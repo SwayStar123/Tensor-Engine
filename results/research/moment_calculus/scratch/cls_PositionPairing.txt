@@ -1,0 +1,8 @@
+position_block_pairing|P1||NO|none|deterministic damped-Adam pairing bound over positions; sums of absolute values
+position_block_pairing_nnz|P1||NO|none|sharper deterministic pairing bound charging eps for nonzero entries
+adam_gain_on_large_sum|P1||YES|POINTWISE-RCF|rational inequality (S/(|S|+eps))^2>=1/4 from eps^2<=theta V<=S^2
+gaussian_row_abs_sum|G2||YES|HALFLINE|E|linear Gaussian| = sqrt(2/pi) sigma per row, summed over n rows
+positive_part_square_jensen|D1||PART|DISTFREE-SOS|Jensen for convex (max(0,y-C))^2; convexity schema not polynomial SOS
+gaussian_fixed_delta_pairing|G4|D1|NO|none|damped sign-like pairing lower bound: Stein-type coherence plus Jensen, not one procedure
+gaussian_fixed_delta_pairing_zero|G4|D1|PART|STEIN|E[sign(S) Z_k] orthant moment then mean-square>=square-of-mean
+gaussian_fixed_delta_witness|G4|S1|PART|STEIN|explicit two-position instance of zero-damping bound

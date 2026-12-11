@@ -1,0 +1,3 @@
+adam_sde_limit_column_sums|P1|R1|NO|none|EMA weight column sums bounds; Bernoulli-type inequality symbolic in K
+adam_sde_limit_classes|A1|R1|NO|none|Adam sum-of-updates mean/variance bounds uniform in K with explicit constants
+adam_sde_limit_decay|P1||NO|none|(1-l/K)^K between e^-2l and e^-l; transcendental pointwise

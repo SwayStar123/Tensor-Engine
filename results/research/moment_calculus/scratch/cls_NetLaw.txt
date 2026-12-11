@@ -1,0 +1,23 @@
+adam_network_unused_input_column_run|R1|P1|NO|none|Adam run invariance when an unused input column is replaced; deterministic
+netsor_mlp_t_steps_network_law|A1|R1|NO|none|SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit
+adam_mlp_t_steps_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+adam_net_avg_all_degrees_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+norm_mlp_adam_t_steps_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+norm_mlp_adam_eps0_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+norm_mlp_adam_relu_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+norm_mlp_adam_relu_eps0_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+norm_mlp_t_steps_network_law|A1|R1|NO|none|SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit
+norm_mlp_tanh_network_law|A1|R1|NO|none|SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit
+adam_relu_t_steps_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+batch_mlp_t_steps_network_law|A1|R1|NO|none|SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit
+batch_relu_mlp_t_steps_network_law|A1|R1|NO|none|SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit
+batch_relu_network_law_fresh|A1|R1|NO|none|SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit
+batch_relu_network_law_one_step|A1|R1|NO|none|SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit
+adam_batch_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+adam_batch_relu_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+adam_batch_relu_limit_network_law|A1|R1|NO|none|Adam network trained from iid N(0,1) init converges in probability to program limit
+muon_batch_network_law|A1|R1|NO|none|Muon network trained from iid N(0,1) init converges in probability to program limit
+muon_mlp_t_steps_network_law|A1|R1|NO|none|Muon network trained from iid N(0,1) init converges in probability to program limit
+muon_eps0_network_law|A1|R1|NO|none|witness: no limit exists for eps=0 Muon network at T=1
+netsor_relu_mlp_t_steps_network_law|A1|R1|NO|none|SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit
+attention_adam_network_law|A1|R1|NO|none|attention Adam network law: convergence in probability to program limit

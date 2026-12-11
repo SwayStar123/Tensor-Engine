@@ -1,0 +1,4 @@
+dropout_forward|D1||YES|DISTFREE-SOS|Bernoulli-mask factorisation: unbiased, E y^2 = E x^2/q
+dropout_noise|D1||YES|DISTFREE-SOS|pairwise independent masks give noise second moment (1-q)/q E x^2
+dropout_noise_sum|D1||YES|DISTFREE-SOS|second moment of weighted noise sum with arbitrary input-dependent weights
+dropout_fresh_pair|D1||YES|DISTFREE-SOS|independent fresh masks: cross moment equals undropped, factorised

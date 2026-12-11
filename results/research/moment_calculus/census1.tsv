@@ -1,0 +1,357 @@
+name	area	KIND	secondary	MOMENT_DECIDABLE	PROCEDURE	proof_file:line_span	proof_lines	reason
+sde_steps	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:21-23	3	division cancellation identity on reals
+sde_gradient_noise	Schedules	D1	-	YES	DISTFREE-SOS	Proofs/Schedules.lean:31-41	11	variance of mean of independent centred terms
+sde_moment_candidate	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:53-55	3	sqrt(s^2/n)=s/sqrt n pointwise
+sde_transform_response	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:63-65	3	exp additivity
+sde_fixed_mean_response	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:73-75	3	linear exponent-algebra identity
+sde_fixed_integrated_covariance	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:83-84	2	linear exponent algebra, two conjuncts
+sde_fixed_matching	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:92-95	4	linear iff over reals
+sde_horizon_response	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:103-115	13	linear exponent iff system
+sde_decay_displacement	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:123-125	3	linear exponent iff
+sde_filtered_noise	Schedules	P1	-	NO	none	Proofs/Schedules.lean:333-415	83	EMA weight sums over symbolic k, geometric bounds
+sde_step_rms	Schedules	P1	-	NO	POINTWISE-RCF	Proofs/Schedules.lean:133-136	4	exp product identity
+sde_step_diffusion	Schedules	P1	-	NO	none	Proofs/Schedules.lean:144-173	30	geometric tsum identities
+sde_filter_partial_sum	Schedules	P1	-	NO	none	Proofs/Schedules.lean:183-247	65	filter partial-sum bounds, symbolic k
+sde_beta_clock	Schedules	A1	P1	NO	none	Proofs/Schedules.lean:280-331	52	log bounds plus Theta clock equivalence
+gradient_noise_scale	Schedules	D1	P1,R1	PART	DISTFREE-SOS	Proofs/Schedules.lean:427-427	1	SGD-step expected loss with independent noise; rest real algebra
+weight_decay_equilibrium	Schedules	R1	P1	NO	none	Proofs/Schedules.lean:433-433	1	weight-decay recurrence norm equilibrium
+gaussian_conditioning_one_sided	Gaussian	G5	-	NO	none	Proofs/Gaussian.lean:23-72	50	one-sided Gaussian conditioning laws/independence
+gaussian_conditioning_two_sided	Gaussian	G5	-	NO	none	Proofs/Gaussian.lean:74-164	91	two-sided Gaussian conditioning
+gaussian_conditioning_projections	Gaussian	G5	-	NO	none	Proofs/Gaussian.lean:166-202	37	projection independence for Gaussian matrix
+gaussian_conditioning_rank_one	Gaussian	G5	-	NO	none	Proofs/Gaussian.lean:204-244	41	rank-one conditioning, law identity
+mlp_layer_concentration	Limits	G5	G1	PART	WICK	Proofs/Limits.lean:23-26	4	law of linear map + chi2 moments (symbolic m,d)
+mlp_gaussian_process_limit	Limits	A1	G2	NO	none	Proofs/Limits.lean:28-32	5	width limit in probability of MLP kernel
+netsor_master_theorem	Limits	A1	G5	NO	none	Proofs/Limits.lean:42-52	11	NETSOR master theorem limit
+noncancel_correlated	Positivity	D1	-	YES	DISTFREE-SOS	Proofs/Positivity.lean:32-40	9	nonneg correlation noncancellation, second moments
+noncancel_sum	Positivity	D1	-	YES	DISTFREE-SOS	Proofs/Positivity.lean:48-54	7	pairwise nonneg cross terms in sum of squares
+centred_sum_noncancel	Positivity	D1	P1	PART	DISTFREE-SOS	Proofs/Positivity.lean:56-58	3	E(A+B)^2 split plus pointwise triangle on abs values
+fresh_weight_conditioning	Positivity	G5	G1,D1	PART	WICK	Proofs/Positivity.lean:86-101	16	fresh Gaussian weight conditioning, E B^2, symmetry; MemLp conjunct
+fresh_weight_conditioning_sum	Positivity	G5	G1,D1	PART	WICK	Proofs/Positivity.lean:131-134	4	K fresh weights version of 26
+noncancel_strict_dominance	Positivity	D1	P1	YES	DISTFREE-SOS	Proofs/Positivity.lean:165-171	7	reverse triangle in L2 via moments
+rms_norm_output_lower	Positivity	P1	D1	PART	DISTFREE-SOS	Proofs/Positivity.lean:191-194	4	pointwise rmsnorm bound plus Jensen/CS conjunct
+l2_norm_output_lower	Positivity	P1	-	NO	none	Proofs/Positivity.lean:209-211	3	l2norm pointwise lower bound, symbolic n
+rms_norm_backward_lower_init	Positivity	D1	P1	PART	DISTFREE-SOS	Proofs/Positivity.lean:219-221	3	VJP second moment from uncorrelated u plus Jensen; symN
+layer_norm_backward_lower_init	Positivity	D1	P1	PART	DISTFREE-SOS	Proofs/Positivity.lean:229-231	3	centred analogue of 31
+l2_norm_backward_lower_init	Positivity	D1	P1	PART	DISTFREE-SOS	Proofs/Positivity.lean:239-241	3	l2norm analogue of 31
+softmax_spread_lower	Positivity	P1	-	NO	none	Proofs/Positivity.lean:251-253	3	softmax CS spread and exp lower bound
+attend_noise_lower	Positivity	D1	P1	PART	DISTFREE-SOS	Proofs/Positivity.lean:260-267	8	second moment from uncorrelated xi; softmax 1/K bound pointwise
+softmax_backward_lower_init	Positivity	D1	P1	PART	DISTFREE-SOS	Proofs/Positivity.lean:274-284	11	softmax backward second moment at uniform weights
+contract_self_lower	Positivity	D1	-	YES	DISTFREE-SOS	Proofs/Positivity.lean:291-293	3	Jensen E Z^2>=(EZ)^2 for sum of squares
+lerp_lower	Positivity	D1	-	YES	DISTFREE-SOS	Proofs/Positivity.lean:302-304	3	lerp of orthogonal X,Y lower bounds
+offset_lower	Positivity	D1	-	YES	DISTFREE-SOS	Proofs/Positivity.lean:312-314	3	E(X+c)^2 expansion and variance bound
+mul_lower_glu	Positivity	D1	G1	PART	DISTFREE-SOS	Proofs/Positivity.lean:321-323	3	GLU product E x^2 y^2 by independence, nested integrals
+gaussian_layer_kurtosis	Positivity	G1	D1	YES	WICK	Proofs/Positivity.lean:330-335	6	kurtosis 3 propagation through Gaussian layer, fixed and random input
+normalized_residual_forward_lower	Positivity	P1	R1	NO	none	Proofs/Positivity.lean:433-439	7	depth-uniform deterministic residual recurrence bound
+nonsmooth_no_atom	NonSmooth	G5	-	NO	none	Proofs/NonSmooth.lean:16-19	4	Gaussian measure zero of affine-null sets (Fubini)
+netsor_piecewise_master_theorem	NonSmooth	A1	-	NO	none	Proofs/NonSmooth.lean:22-26	5	piecewise NETSOR master theorem
+netsor_piecewise_rank_stable	NonSmooth	A1	-	NO	none	Proofs/NonSmooth.lean:29-30	2	rank stability of NETSOR programs
+netsor_piecewise_master_frozen	NonSmooth	A1	-	NO	none	Proofs/NonSmooth.lean:33-34	2	frozen master theorem
+netsor_gia_diagonal_limit	NonSmooth	A1	-	NO	none	Proofs/NonSmooth.lean:37-39	3	gradient-independence diagonal limit
+netsor_relu_mlp_init	NonSmooth	A1	G2	NO	none	Proofs/NonSmooth.lean:42-46	5	relu MLP at init as NETSOR program limit
+netsor_relu_mlp_t_steps	NonSmooth	A1	R1	NO	none	Proofs/NonSmooth.lean:49-55	7	relu MLP T-step program limit
+netsor_param_controlled_master	NonSmooth	A1	-	NO	none	Proofs/NonSmooth.lean:58-62	5	class-A master theorem
+muon_batch_gradient	MuonBatch	P1	-	NO	none	Proofs/MuonBatch.lean:28-32	5	exact batch gradient formula via HasDerivAt
+muon_batch_executed	MuonBatch	R1	-	NO	none	Proofs/MuonBatch.lean:34-36	3	exact Muon batch trajectory, finite width
+muon_batch_limit	MuonBatch	A1	R1	NO	none	Proofs/MuonBatch.lean:38-40	3	Muon batch limit in probability
+muon_batch_pivots	MuonBatch	A1	R1	NO	none	Proofs/MuonBatch.lean:42-46	5	pivot nondegeneracy of Muon limit
+muon_batch_trained_averages	MuonBatch	A1	R1	NO	none	Proofs/MuonBatch.lean:48-50	3	trained averages limit
+muon_batch_witness	MuonBatch	S1	-	NO	none	Proofs/MuonBatch.lean:52-57	6	non-vacuity witness configuration
+muon_rank_cap	MuonBatch	P1	R1	NO	none	Proofs/MuonBatch.lean:59-64	6	rank cap of orthogonalised matrix
+muon_batch_repeated	MuonBatch	R1	A1	NO	none	Proofs/MuonBatch.lean:66-73	8	expanded-batch exactness and limit for Muon
+muon_batch_tanh_weighted	MuonBatch	R1	A1	NO	none	Proofs/MuonBatch.lean:75-78	4	weighted tanh batch Muon limit
+attention_adam_rank_s_outer	AttentionAdam	R1	-	NO	none	Proofs/AttentionAdam.lean:7-10	4	Adam rank-S matrix action identity
+attention_adam_rank_s_outer_regular	AttentionAdam	P1	-	NO	none	Proofs/AttentionAdam.lean:12-14	3	boundedness/Lipschitz of rank-S Adam map
+attention_adam_matrix_invariant	AttentionAdam	R1	-	NO	none	Proofs/AttentionAdam.lean:16-18	3	Adam matrix run equals trained formula
+attention_adam_run_executed	AttentionAdam	R1	-	NO	none	Proofs/AttentionAdam.lean:20-22	3	attention Adam run equals independent Adam runs
+attention_adam_weights_rank_s	AttentionAdam	R1	-	NO	none	Proofs/AttentionAdam.lean:24-29	6	attention Adam rank-S weight history formula
+attention_adam_t_steps_executed	AttentionAdam	R1	A1	NO	none	Proofs/AttentionAdam.lean:31-33	3	exact attention Adam T-step program identity
+attention_adam_outer_consistent	AttentionAdam	A1	R1	NO	none	Proofs/AttentionAdam.lean:35-37	3	outer-function consistency limit
+attention_adam_limit	AttentionAdam	A1	R1	NO	none	Proofs/AttentionAdam.lean:39-41	3	attention Adam limit in probability
+attention_adam_avg_limit	AttentionAdam	A1	R1	NO	none	Proofs/AttentionAdam.lean:43-45	3	attention Adam averages limit
+attention_adam_step1_output_sign	AttentionAdam	A1	S1	NO	none	Proofs/AttentionAdam.lean:47-49	3	existence of config with output sign
+attention_adam_step1_pivot_vanishes	AttentionAdam	A1	R1	NO	none	Proofs/AttentionAdam.lean:51-53	3	pivot vanishing, limit
+training_sgd_piecewise_linear	TrainingNoAtom	R1	P1	NO	none	Proofs/TrainingNoAtom.lean:12-14	3	exact piecewise linear SGD step algebra
+training_noatom_sgd	TrainingNoAtom	G5	R1,A1	NO	none	Proofs/TrainingNoAtom.lean:16-18	3	no atom at relu kink, Gaussian null sets
+training_batch_sgd_relu_limit	TrainingNoAtom	A1	R1,G5	NO	none	Proofs/TrainingNoAtom.lean:20-22	3	batch SGD relu limit
+training_batch_sgd_relu_limit_bounded	TrainingNoAtom	A1	R1	NO	none	Proofs/TrainingNoAtom.lean:24-31	8	batch SGD relu limit bounded variant
+training_batch_sgd_relu_limit_horizon	TrainingNoAtom	A1	R1	NO	none	Proofs/TrainingNoAtom.lean:33-35	3	batch SGD relu limit horizon variant
+training_adam_relu_limit_horizon	TrainingNoAtom	A1	R1	NO	none	Proofs/TrainingNoAtom.lean:37-40	4	batch Adam relu limit horizon
+training_noatom_sgd_sharp	TrainingNoAtom	G5	S1	NO	none	Proofs/TrainingNoAtom.lean:42-44	3	sharpness witness for no-atom condition
+bounded_matrix_action	UpdateActions	P1	-	NO	none	Proofs/UpdateActions.lean:14-20	7	deterministic Cauchy-Schwarz matrix action bounds
+muon_operator_norm	UpdateActions	P1	R1	NO	none	Proofs/UpdateActions.lean:22-24	3	Muon direction operator norm bound
+adam_direction_bound	UpdateActions	R1	P1	NO	none	Proofs/UpdateActions.lean:30-48	19	Adam/Lion direction bounds over gradient sequences
+adam_clock_bound	UpdateActions	R1	P1	NO	none	Proofs/UpdateActions.lean:50-62	13	Adam per-step betas clock bound
+adam_horizon_bound	UpdateActions	R1	P1	NO	none	Proofs/UpdateActions.lean:64-71	8	Adam horizon bounds
+ademamix_slow_moment	UpdateActions	R1	P1	NO	none	Proofs/UpdateActions.lean:73-79	7	AdEMAMix slow moment identity
+sign_row_action	UpdateActions	D1	-	YES	DISTFREE-SOS	Proofs/UpdateActions.lean:81-83	3	E(sum W_j X_j)^2 under independence and bounded W
+sign_gaussian_model	UpdateActions	G3	D1	YES	PAIRKERNEL	Proofs/UpdateActions.lean:85-87	3	sign(cX+R)X orthant kernel feeding sign_row_action bound
+update_gains_cover	UpdateActions	S1	P1	NO	none	Proofs/UpdateActions.lean:89-90	2	update-gain cover statement for rule exponents
+adam_actions	UpdateActions	R1	A1,D1	NO	none	Proofs/UpdateActions.lean:92-94	3	Adam/Lion layer action bounds along ray
+sign_coherent_actions	UpdateActions	R1	A1,D1	NO	none	Proofs/UpdateActions.lean:96-97	2	sign-coherent layer action bounds
+muon_actions	UpdateActions	R1	A1,D1	NO	none	Proofs/UpdateActions.lean:99-99	1	Muon layer action bounds
+sgd_actions	UpdateActions	R1	A1,D1	NO	none	Proofs/UpdateActions.lean:101-101	1	SGD layer action bounds
+trained_opnorm_gain	TrainedRules	P1	-	NO	none	Proofs/TrainedRules.lean:18-19	2	operator-norm gain, deterministic
+trained_gaussian_event	TrainedRules	G5	A1	NO	none	Proofs/TrainedRules.lean:21-24	4	Gaussian matrix operator-norm event probability
+propagation_split	TrainedRules	D1	G1,G5	PART	WICK	Proofs/TrainedRules.lean:26-28	3	init-weight action split; E ms(We) exact, op-norm bound not
+propagation_split_nonvacuous	TrainedRules	S1	-	NO	none	Proofs/TrainedRules.lean:84-90	7	non-vacuity witness for propagation_split
+propagation_zdot	TrainedRules	A1	G5	NO	none	Proofs/TrainedRules.lean:65-75	11	zdot bound in limit program
+trained_propagation_gain	TrainedRules	P1	S1	NO	none	Proofs/TrainedRules.lean:92-93	2	exponent-vector inequalities of propagation gain rule
+trained_conditioning	TrainedRules	D1	-	NO	none	Proofs/TrainedRules.lean:95-99	5	conditional measure basics
+trained_in_probability	TrainedRules	A1	-	NO	none	Proofs/TrainedRules.lean:101-102	2	in-probability transfer along ray
+trained_output_in_probability	TrainedRules	A1	-	NO	none	Proofs/TrainedRules.lean:150-153	4	output in-probability along ray
+rule_model_mlp2_trained	TrainedRules	A1	R1	NO	none	Proofs/TrainedRules.lean:104-105	2	rule-model MLP2 trained exponent bounds
+rule_model_mlp2_trained_gaussian	TrainedRules	A1	G5	NO	none	Proofs/TrainedRules.lean:107-110	4	Gaussian instance of 100
+rule_model_mlp2_adam_trained	TrainedRules	A1	R1	NO	none	Proofs/TrainedRules.lean:112-114	3	Adam trained MLP2 bounds
+rule_model_mlp2_muon_trained	TrainedRules	A1	R1	NO	none	Proofs/TrainedRules.lean:116-118	3	Muon trained MLP2 bounds
+rule_model_mlp2_adam_trained_gaussian	TrainedRules	A1	R1	NO	none	Proofs/TrainedRules.lean:120-123	4	Adam natural form Gaussian instance
+rule_model_mlp2_muon_trained_gaussian	TrainedRules	A1	R1	NO	none	Proofs/TrainedRules.lean:125-128	4	Muon natural form Gaussian instance
+trained_nonvacuous	TrainedRules	S1	-	NO	none	Proofs/TrainedRules.lean:130-134	5	concrete witness for trained rules
+trained_nonvacuous_history	TrainedRules	S1	-	NO	none	Proofs/TrainedRules.lean:136-141	6	non-vacuity with Adam history
+trained_nonvacuous_history_muon	TrainedRules	S1	-	NO	none	Proofs/TrainedRules.lean:143-148	6	non-vacuity with Muon history
+unit_rms_rescale	UpdateNorms	P1	-	NO	none	Proofs/UpdateNorms.lean:71-80	10	RMS homogeneity of matrix
+orthogonal_full_rank_rms	UpdateNorms	P1	-	NO	none	Proofs/UpdateNorms.lean:98-113	16	Frobenius norm of UV^T equals rank
+balanced_unit_rows	UpdateNorms	P1	-	NO	none	Proofs/UpdateNorms.lean:137-152	16	row normalisation exact unit norm
+balanced_diagonal	UpdateNorms	P1	-	NO	none	Proofs/UpdateNorms.lean:190-211	22	balanced normalisation diagonal
+balanced_rank_one_sign	UpdateNorms	P1	-	NO	none	Proofs/UpdateNorms.lean:255-290	36	rank-one normalisation sign
+qk_clip	UpdateNorms	P1	-	NO	POINTWISE-RCF	Proofs/UpdateNorms.lean:302-325	24	bilinear scaling identities of QK-clip
+block_softmax_weights	Compression	P1	-	NO	none	Proofs/Compression.lean:104-137	34	softmax weights range, sum, derivative-free facts
+block_softmax_derivative	Compression	P1	-	NO	none	Proofs/Compression.lean:145-205	61	softmax HasDerivAt formulas
+convex_mean_plus_noise	Compression	D1	P1	PART	DISTFREE-SOS	Proofs/Compression.lean:213-240	28	exact second moment conjunct; others convex-weight real algebra
+pooled_base_lower	Compression	P1	-	NO	none	Proofs/Compression.lean:250-278	29	Gibbs log-sum-exp lower bound
+sink_softmax_normalisation	Compression	P1	-	NO	none	Proofs/Compression.lean:282-350	69	sink softmax normalisation algebra
+keymask_restriction	Compression	P1	-	NO	none	Proofs/Compression.lean:358-390	33	key mask restriction EReal identities
+keymask_hidden_diagonal	Compression	D1	G1	YES	DISTFREE-SOS	Proofs/Compression.lean:524-604	81	contract moments from second/fourth moments of iid weights
+keymask_visible_counts	Compression	P1	-	NO	none	Proofs/Compression.lean:612-627	16	window key counting over Finset
+keymask_attending_counts	Compression	P1	-	NO	none	Proofs/Compression.lean:635-652	18	attending-count Finset identities
+attention_value_backward_energy	AttnBall	P1	-	NO	none	Proofs/AttnBall.lean:9-42	34	attendBackV energy lower bound
+attention_value_weight_gradient	AttnBall	P1	-	NO	none	Proofs/AttnBall.lean:44-65	22	value weight-gradient exact formula
+attention_average_energy	AttnBall	P1	-	NO	none	Proofs/AttnBall.lean:77-168	92	attention average energy deterministic bound
+attention_single_key_zero	AttnBall	P1	-	NO	POINTWISE-RCF	Proofs/AttnBall.lean:181-190	10	K=1 softmax backward is zero
+attention_one_dim_norm_vjp_zero	AttnBall	P1	-	NO	POINTWISE-RCF	Proofs/AttnBall.lean:192-202	11	d=1 rmsnorm VJP zero
+attention_nonuniform_gain_projection_counterexample	AttnBall	P1	-	NO	POINTWISE-RCF	Proofs/AttnBall.lean:204-213	10	concrete d=2 counterexample numerics
+attention_scalar_gain_norm_vjp	AttnBall	P1	-	NO	none	Proofs/AttnBall.lean:215-245	31	scalar-gain rmsnorm VJP closed form
+gaussian_matrix_fourth	AttnBall	G1	P1	PART	WICK	Proofs/AttnBall/SmallBall.lean:10-48	39	E||Mg||^4 via Wick then trace inequality
+gaussian_norm_moments	AttnBall	G1	-	YES	WICK	Proofs/AttnBall.lean:247-253	7	chi2 moments E||g||^2=d, E||g||^4=d(d+2)
+paley_zygmund_finite	AttnBall	D1	-	YES	DISTFREE-SOS	Proofs/AttnBall.lean:255-298	44	finite Paley-Zygmund
+paley_zygmund	AttnBall	D1	-	YES	DISTFREE-SOS	Proofs/AttnBall/SmallBall.lean:50-111	62	Paley-Zygmund on probability space
+gaussian_norm_small_ball	AttnBall	D1	G1	YES	DISTFREE-SOS	Proofs/AttnBall.lean:300-328	29	PZ with chi2 moments gives Gaussian small ball
+gaussian_matrix_small_ball	AttnBall	D1	G1,P1	PART	DISTFREE-SOS	Proofs/AttnBall/SmallBall.lean:113-159	47	PZ with Wick fourth moment bound
+conditional_gaussian_matrix_small_ball	AttnBall	D1	G1	PART	DISTFREE-SOS	Proofs/AttnBall.lean:330-365	36	conditional small ball on product space
+attention_score_bound	AttnBall	P1	-	NO	none	Proofs/AttnBall.lean:367-388	22	score bound from gains, deterministic
+attention_query_conditional_trace	AttnBall	P1	-	NO	none	Proofs/AttnBall.lean:390-423	34	query conditional trace deterministic bound
+attention_query_spread	AttnBall	P1	-	NO	none	Proofs/AttnBall.lean:426-429	4	centred spread decomposition
+gaussian_rms_direction_moment	AttnBall	G5	G2	PART	none	Proofs/AttnBall.lean:431-498	68	E rmsnorm(z)_c rmsnorm(z)_c' ratio; needs sphere-law schema
+attention_reverse_markov	AttnBall	D1	-	YES	DISTFREE-SOS	Proofs/AttnBall.lean:500-524	25	reverse Markov on finite mass
+attention_spread_radius_event	AttnBall	D1	-	YES	DISTFREE-SOS	Proofs/AttnBall.lean:526-600	75	reverse Markov plus Markov on rho2 event
+conditional_event_small_ball	AttnBall	D1	G1	PART	DISTFREE-SOS	Proofs/AttnBall.lean:602-640	39	conditional small ball, product space constants
+attention_query_backward_energy	AttnBall	D1	G1,P1	PART	DISTFREE-SOS	Proofs/AttnBall.lean:642-644	3	softmax-chain backward energy lower bound via small ball
+attention_query_backward_abs	AttnBall	D1	G1,P1	PART	DISTFREE-SOS	Proofs/AttnBall.lean:646-648	3	abs version of 145
+attention_query_backward_energy_upper	AttnBall	G2	P1	PART	none	Proofs/AttnBall.lean:650-652	3	upper bound with inverse-chi2 moment 1/(v(d-2)); symN
+netsor_bplike_plus_master_as	BPLikePlus	A1	-	NO	none	Proofs/BPLikePlus.lean:9-11	3	BP-like NETSOR+ master theorem
+netsor_bplike_plus_witness	BPLikePlus	S1	A1	NO	none	Proofs/BPLikePlus.lean:46-109	64	counterexample witness for erratum
+cdc_plus_initial_master_as	BPLikePlus	A1	-	NO	none	Proofs/BPLikePlus.lean:111-113	3	VarDim NETSOR+ initial master theorem
+cdc_bplike_plus_master_as	BPLikePlus	A1	-	NO	none	Proofs/BPLikePlus.lean:115-117	3	VarDim BP-like master theorem
+netsor_measurable_master_rate	ProgramsMeasurable	A1	-	NO	none	Proofs/ProgramsMeasurable.lean:26-32	7	measurable NETSOR master with rate
+netsor_measurable_pl_limit	ProgramsMeasurable	A1	-	NO	none	Proofs/ProgramsMeasurable.lean:34-36	3	pseudo-Lipschitz limit of NETSOR
+netsor_measurable_rank_stability	ProgramsMeasurable	A1	-	NO	none	Proofs/ProgramsMeasurable.lean:38-40	3	rank stability at rate n^-s
+netsor_measurable_gram_rank_stability	ProgramsMeasurable	A1	-	NO	none	Proofs/ProgramsMeasurable.lean:42-45	4	Gram rank stability
+netsor_measurable_witness	ProgramsMeasurable	S1	A1	NO	none	Proofs/ProgramsMeasurable.lean:47-50	4	counterexample witness program
+netsor_controlled_master_rate	ProgramsMeasurable	A1	-	NO	none	Proofs/ProgramsMeasurable.lean:52-57	6	controlled master theorem
+netsor_controlled_witness	ProgramsMeasurable	S1	A1	NO	none	Proofs/ProgramsMeasurable.lean:59-62	4	controlled counterexample witness
+netsor_measurable_zdot_identification	ProgramsMeasurable	A1	G5	NO	none	Proofs/ProgramsMeasurable.lean:64-65	2	zdot identification of limit law
+netsor_measurable_master_tp3	ProgramsMeasurable	A1	-	NO	none	Proofs/ProgramsMeasurable.lean:67-71	5	NETSOR master theorem with initial vectors
+zdot_ae_derivative_counterexample	ProgramsMeasurable	S1	A1	NO	none	Proofs/ProgramsMeasurable.lean:73-76	4	counterexample for a.e. derivative
+netsor_controlled_gaussian_limit	ProgramsMeasurable	A1	-	NO	none	Proofs/ProgramsMeasurable.lean:78-89	12	controlled Gaussian limit
+netsor_bplike_gaussian_limit	ProgramsMeasurable	A1	-	NO	none	Proofs/ProgramsMeasurable.lean:91-99	9	BP-like Gaussian limit
+netsor_general_modes	ProgramsModes	A1	-	NO	none	Proofs/ProgramsModes.lean:14-15	2	exchangeable modes of convergence
+netsor_initial_vectors_modes	ProgramsModes	A1	-	NO	none	Proofs/ProgramsModes.lean:17-18	2	modes with initial vectors
+netsor_plus_modes	ProgramsModes	A1	-	NO	none	Proofs/ProgramsModes.lean:20-21	2	modes with feedback
+vardim_modes	ProgramsModes	A1	-	NO	none	Proofs/ProgramsModes.lean:23-24	2	VarDim modes
+vardim_modes_reindex	ProgramsModes	A1	-	NO	none	Proofs/ProgramsModes.lean:26-27	2	VarDim modes reindex
+vardim_moment_free_modes	ProgramsModes	A1	-	NO	none	Proofs/ProgramsModes.lean:29-30	2	VarDim moment-free modes
+vardim_moment_free_modes_reindex	ProgramsModes	A1	-	NO	none	Proofs/ProgramsModes.lean:32-33	2	VarDim moment-free modes reindex
+netsor_measurable_modes	ProgramsModes	A1	-	NO	none	Proofs/ProgramsModes.lean:35-36	2	measurable NETSOR modes
+netsor_measurable_modes_witness	ProgramsModes	S1	A1	NO	none	Proofs/ProgramsModes.lean:38-40	3	modes witness with discontinuous phi
+conditional_tails	ProgramsModes	A1	D1	NO	none	Proofs/ProgramsModes.lean:42-43	2	conditional tails a.s. convergence
+conditional_tails_bounded	ProgramsModes	A1	D1	NO	none	Proofs/ProgramsModes.lean:45-46	2	complete convergence from L1 tails
+transformer_adam_executed	TransformerAdam	R1	A1	NO	none	Proofs/TransformerAdam.lean:8-10	3	exact executed transformer Adam program
+transformer_own_executed	TransformerAdam	R1	-	NO	none	Proofs/TransformerAdam.lean:12-14	3	exact own update of transformer parameter groups
+transformer_adam_spec	TransformerAdam	S1	-	NO	none	Proofs/TransformerAdam.lean:16-20	5	IR well-formedness of transformer net
+transformer_adam_limit_program	TransformerAdam	A1	R1	NO	none	Proofs/TransformerAdam.lean:22-24	3	transformer Adam limit program in probability
+transformer_adam_limit	TransformerAdam	A1	R1	NO	none	Proofs/TransformerAdam.lean:26-27	2	transformer Adam limit statement
+transformer_adam_qk_step1	TransformerAdam	A1	R1	NO	none	Proofs/TransformerAdam.lean:29-31	3	QK step-1 limit
+transformer_adam_witness_reg	TransformerAdam	S1	-	NO	none	Proofs/TransformerAdam.lean:33-35	3	witness satisfies Reg
+transformer_adam_witness_gram_pos	TransformerAdam	S1	G5	NO	none	Proofs/TransformerAdam.lean:37-39	3	witness Gram positivity
+transformer_adam_feature_learning	TransformerAdam	A1	R1	NO	none	Proofs/TransformerAdam.lean:41-42	2	feature learning limit statement
+transformer_adam_qk_step1_law	TransformerAdam	A1	G3	NO	none	Proofs/TransformerAdam.lean:44-45	2	QK step-1 law limit
+netsor_first_layer_joint_clt	CLT	A1	G1	NO	none	Proofs/CLT.lean:33-34	2	first-layer joint CLT
+netsor_first_layer_square_clt	CLT	A1	G1	NO	none	Proofs/CLT.lean:54-55	2	first-layer square CLT, variance 2
+homogeneous_energy_clt	CLT	A1	G2	NO	none	Proofs/CLT.lean:57-59	3	homogeneous-energy CLT
+linear_chain_energy_clt	CLT	A1	G1	NO	none	Proofs/CLT.lean:61-62	2	linear chain energy CLT
+relu_he_energy_clt	CLT	A1	G2	NO	none	Proofs/CLT.lean:64-65	2	relu He energy CLT variance 5l
+network_joint_readout_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:36-37	2	network joint readout CLT
+network_joint_readout_clt_free	CLT	A1	-	NO	none	Proofs/CLT.lean:39-40	2	moment-free joint readout CLT
+network_layer_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:42-43	2	network layer CLT
+network_layer_clt_free	CLT	A1	-	NO	none	Proofs/CLT.lean:45-46	2	moment-free network layer CLT
+init_mlp_readout_clt	CLT	A1	G2	NO	none	Proofs/CLT.lean:48-49	2	two-hidden-layer readout CLT with variance formula
+shifted_tanh_mlp_readout_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:51-52	2	shifted tanh MLP readout CLT
+correlated_network_readout_clt	CLT	A1	S1	NO	none	Proofs/CLT.lean:76-78	3	concrete correlated readout CLT
+mlp_readout_test_bound	CLT	A1	G5	NO	none	Proofs/CLT.lean:67-68	2	nonasymptotic Lipschitz-test bound O(1/n) for MLP
+linear_mlp_readout_test_bound	CLT	A1	G5	NO	none	Proofs/CLT.lean:70-71	2	linear MLP readout test bound 2L^2/n
+one_particle_output_not_gaussian	CLT	G1	A1	PART	WICK	Proofs/CLT.lean:73-74	2	variance 1 and 4th moment 9 of product of Gaussians; law inequality
+layered_joint_energy_statistic_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:80-82	3	joint energy-statistic CLT
+two_layer_joint_statistic_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:84-86	3	two-layer joint CLT
+shifted_tanh_cos_joint_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:88-89	2	shifted tanh cos joint CLT
+layered_energy_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:91-92	2	layered energy CLT
+layered_pseudolipschitz_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:94-96	3	layered pseudo-Lipschitz CLT
+layered_finite_pseudolipschitz_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:98-100	3	finite family pseudo-Lipschitz joint CLT
+shifted_tanh_layered_cos_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:102-103	2	shifted tanh layered cos CLT
+layered_gram_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:105-106	2	layered Gram CLT
+layered_gram_statistic_joint_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:108-110	3	Gram statistic joint CLT
+mlp_gram_statistic_joint_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:112-114	3	MLP Gram statistic joint CLT
+linear_mlp_gram_clt_witness	CLT	A1	S1	NO	none	Proofs/CLT.lean:116-117	2	linear MLP Gram CLT witness, variances 1,2
+layered_gram_statistic_joint_clt_smooth	CLT	A1	-	NO	none	Proofs/CLT.lean:119-121	3	smooth Gram statistic joint CLT
+mlp_gram_statistic_joint_clt_smooth	CLT	A1	-	NO	none	Proofs/CLT.lean:123-124	2	smooth MLP Gram statistic CLT
+netsor_clt	CLT	A1	-	NO	none	Proofs/CLT.lean:126-127	2	NETSOR history-statistics CLT
+linear_netsor_clt_witness	CLT	S1	A1	NO	none	Proofs/CLT.lean:129-130	2	linear NETSOR CLT witness covariances 2
+duplicated_mlp_gram_clt_witness	CLT	A1	S1	NO	none	Proofs/CLT.lean:132-133	2	duplicated-input Gram CLT witness
+readout_first_chaos	CLT	G5	G4	PART	WICK	Proofs/CLT.lean:12-14	3	first-chaos Pythagoras decomposition for opaque f in L2(N(0,I))
+readout_init_second_moment	CLT	G2	D1	YES	DISTFREE-SOS	Proofs/CLT.lean:16-17	2	E out=0, E out^2=E phi(z)^2/n by independence
+trained_reader_transcript	CLT	R1	P1	NO	none	Proofs/CLT.lean:26-28	3	exact one-step trained linear readout transcript
+shared_matrix_readout_second_moment	CLT	G1	-	YES	WICK	Proofs/CLT.lean:30-31	2	shared-matrix readout second moment, Gaussian 4th moment; symN
+rectangular_master_univ	Vardim	A1	-	NO	none	Proofs/Vardim.lean:15-16	2	rectangular master theorem, universality
+rectangular_relu_backprop	Vardim	A1	-	NO	none	Proofs/Vardim.lean:18-19	2	rectangular relu backprop convergence in probability
+rectangular_transpose_limit	Vardim	G1	A1	PART	WICK	Proofs/Vardim.lean:21-22	2	exact E(avg-n/m)^2=2n/m^2 plus limit in probability
+rectangular_univ_witness	Vardim	A1	-	NO	none	Proofs/Vardim.lean:24-25	2	Rademacher rectangular witness limit
+stacked_relu_backprop	Vardim	A1	-	NO	none	Proofs/Vardim.lean:27-29	3	stacked relu backprop convergence
+cdc_class_master	Vardim	A1	-	NO	none	Proofs/Vardim.lean:31-32	2	CDC class master theorem
+cdc_channel_factorization	Vardim	A1	G5	NO	none	Proofs/Vardim.lean:34-35	2	CDC channel factorization
+cdc_expansion_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:37-38	2	CDC expansion witness canonicalDot=d
+cdc_class_universality	Vardim	A1	-	NO	none	Proofs/Vardim.lean:40-41	2	CDC class universality
+cdc_iid_law	Vardim	G5	A1	NO	none	Proofs/Vardim.lean:74-75	2	iid law of CDC channels
+cdc_gaussian_kernel	Vardim	G5	A1	NO	none	Proofs/Vardim.lean:77-80	4	CDC Gaussian kernel, jointly Gaussian parts
+cdc_channel_witness	Vardim	S1	G1	NO	none	Proofs/Vardim.lean:82-84	3	four-channel witness, non-constant factors
+cdc_master_commensurate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:43-44	2	CDC master commensurate
+cdc_zdot_identification	Vardim	S1	G5	NO	none	Proofs/Vardim.lean:59-64	6	embedded row equals canonicalRow pointwise
+cdc_plus_zdot_identification	Vardim	S1	G5	NO	none	Proofs/Vardim.lean:66-68	3	ZVarDim recursion statement for feedback programs
+cdc_plus_zdot_derivative	Vardim	G4	A1	NO	none	Proofs/Vardim.lean:70-72	3	expected-partial formula for zdot in program
+cdc_plus_master_commensurate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:46-47	2	CDC plus master commensurate
+cdc_moment_feedback_witness	Vardim	S1	-	NO	none	Proofs/Vardim.lean:49-53	5	moment feedback witness
+cdc_silu_universality_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:55-57	3	silu universality witness
+cdc_master_real_ratios	Vardim	A1	-	NO	none	Proofs/Vardim.lean:86-87	2	CDC master real ratios
+cdc_plus_master_real_ratios	Vardim	A1	-	NO	none	Proofs/Vardim.lean:89-91	3	CDC plus real-ratio master
+cdc_plus_real_ratio_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:93-98	6	real-ratio feedback witness
+vardim_forward_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:99-100	2	VarDim forward rate in probability
+vardim_complete_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:102-103	2	complete convergence from summable widths
+vardim_as_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:105-106	2	almost sure convergence from summable widths
+vardim_as_balanced_profiles	Vardim	A1	-	NO	none	Proofs/Vardim.lean:108-109	2	a.s. convergence on balanced profiles
+vardim_gaussian_forward_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:111-113	3	VarDim limit/rate/a.s. convergence statement
+vardim_gaussian_as_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:115-118	4	VarDim limit/rate/a.s. convergence statement
+vardim_balanced_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:120-121	2	VarDim limit/rate/a.s. convergence statement
+vardim_balanced_complete	Vardim	A1	-	NO	none	Proofs/Vardim.lean:123-124	2	VarDim limit/rate/a.s. convergence statement
+vardim_balanced_as_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:126-127	2	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_balanced_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:129-130	2	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_forward_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:132-134	3	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_as_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:136-137	2	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_as_balanced_profiles	Vardim	A1	-	NO	none	Proofs/Vardim.lean:139-140	2	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_as_of_ratio	Vardim	A1	-	NO	none	Proofs/Vardim.lean:142-143	2	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_balanced_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:145-146	2	non-vacuity witness or counterexample program
+vardim_slow_min_not_as	Vardim	A1	S1	NO	none	Proofs/Vardim.lean:149-150	2	counterexample to a.s./in-probability convergence
+vardim_unbalanced_transpose_not_prob	Vardim	A1	G5	NO	none	Proofs/Vardim.lean:152-153	2	counterexample to a.s./in-probability convergence
+localize_moment_feedback	Vardim	A1	P1	NO	none	Proofs/Vardim.lean:155-157	3	VarDim limit/rate/a.s. convergence statement
+local_feedback_master_real_ratios	Vardim	A1	-	NO	none	Proofs/Vardim.lean:159-161	3	VarDim limit/rate/a.s. convergence statement
+rms_norm_layer_norm_real_ratios	Vardim	A1	-	NO	none	Proofs/Vardim.lean:163-165	3	VarDim limit/rate/a.s. convergence statement
+uniform_tight_empirical_abs_power	Vardim	A1	-	NO	none	Proofs/Vardim.lean:167-169	3	VarDim limit/rate/a.s. convergence statement
+cdc_bplike_plus_master_real_ratios	Vardim	A1	-	NO	none	Proofs/Vardim.lean:171-173	3	VarDim limit/rate/a.s. convergence statement
+cdc_bplike_plus_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:176-197	22	non-vacuity witness or counterexample program
+vardim_feedback_initial_balanced_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:199-201	3	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_initial_as_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:203-205	3	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_initial_as_balanced_profiles	Vardim	A1	-	NO	none	Proofs/Vardim.lean:207-210	4	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_initial_as_of_ratio	Vardim	A1	-	NO	none	Proofs/Vardim.lean:212-214	3	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_initial_bplike_law	Vardim	A1	G5	NO	none	Proofs/Vardim.lean:216-218	3	VarDim limit/rate/a.s. convergence statement
+vardim_feedback_initial_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:221-225	5	non-vacuity witness or counterexample program
+vardim_shared_innovations_as	Vardim	A1	-	NO	none	Proofs/Vardim.lean:227-228	2	VarDim limit/rate/a.s. convergence statement
+vardim_gaussian_shared_innovations_as	Vardim	A1	-	NO	none	Proofs/Vardim.lean:230-232	3	VarDim limit/rate/a.s. convergence statement
+vardim_shared_vs_product	Vardim	A1	-	NO	none	Proofs/Vardim.lean:240-241	2	counterexample to a.s./in-probability convergence
+vardim_shared_feedback_as	Vardim	A1	-	NO	none	Proofs/Vardim.lean:234-235	2	VarDim limit/rate/a.s. convergence statement
+vardim_shared_feedback_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:237-238	2	non-vacuity witness or counterexample program
+vardim_shared_innovations_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:243-245	3	VarDim limit/rate/a.s. convergence statement
+vardim_borel_forward_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:247-251	5	Borel forward rate in probability
+vardim_borel_as_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:253-258	6	Borel a.s. convergence from summable widths
+vardim_controlled_as_poly_profiles	Vardim	A1	-	NO	none	Proofs/Vardim.lean:260-262	3	controlled a.s. convergence poly profiles
+vardim_borel_gaussian_forward_rate	Vardim	A1	G5	NO	none	Proofs/Vardim.lean:264-273	10	Borel Gaussian-input forward rate
+vardim_borel_step_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:310-315	6	Borel step witness program
+vardim_borel_gaussian_witness	Vardim	S1	G5	NO	none	Proofs/Vardim.lean:284-308	25	Gaussian input witness, singular loading
+vardim_shared_step_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:317-318	2	shared-innovation step witness
+vardim_borel_gaussian_as_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:275-282	8	Borel Gaussian a.s. convergence
+vardim_borel_local_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:320-322	3	Borel local rate
+vardim_borel_balanced_rate	Vardim	A1	-	NO	none	Proofs/Vardim.lean:324-326	3	Borel balanced rate
+vardim_borel_balanced_as_of_summable	Vardim	A1	-	NO	none	Proofs/Vardim.lean:328-330	3	Borel balanced a.s. convergence
+vardim_borel_ratio_tendsto	Vardim	A1	-	NO	none	Proofs/Vardim.lean:332-334	3	Borel ratio tendsto
+vardim_borel_reallimit_continuous	Vardim	A1	P1	NO	none	Proofs/Vardim.lean:336-337	2	continuity of real-ratio limit in rho
+vardim_borel_witness	Vardim	S1	A1	NO	none	Proofs/Vardim.lean:339-343	5	Borel witness program
+vardim_transpose_spike_degree	Vardim	P1	-	NO	none	Proofs/Vardim.lean:345-346	2	spike degree recursion bound
+vardim_transpose_refocus	Vardim	P1	G5	NO	none	Proofs/Vardim.lean:348-349	2	refocusing identity plus sign-symmetry reflection bound
+gaussian_poincare_lipschitz	VardimPoincare	G5	G4	NO	none	Proofs/VardimPoincare.lean:8-9	2	Gaussian Poincare for all Lipschitz f
+gaussian_lipschitz_moment	VardimPoincare	G5	G4	NO	none	Proofs/VardimPoincare.lean:11-12	2	Gaussian Lipschitz moment bound for all f
+restricted_event_lipschitz_moment	VardimPoincare	G5	G4	NO	none	Proofs/VardimPoincare.lean:14-15	2	restricted-event Lipschitz moment bound
+gaussian_poincare_witness	VardimPoincare	G1	P1	PART	WICK	Proofs/VardimPoincare.lean:17-18	2	Var of linear Gaussian functional; Lipschitz conjunct pointwise
+hyper_feedback_expansion	HyperFeedback	P1	-	NO	none	Proofs/HyperFeedback.lean:67-73	7	linear feedback expansion in marker z
+hyper_feedback_secant	HyperFeedback	P1	-	NO	none	Proofs/HyperFeedback.lean:75-78	4	deterministic secant formula for hyper update
+hyper_feedback_truncation	HyperFeedback	P1	-	NO	none	Proofs/HyperFeedback.lean:80-83	4	norm bound on feedback coefficients
+sde_beta_clock_kernel	FilterKernels	P1	-	NO	none	Proofs/FilterKernels.lean:96-119	24	EMA kernel l1 gap bounds
+sde_frozen_filter_moments	FilterKernels	D1	P1	PART	DISTFREE-SOS	Proofs/FilterKernels.lean:258-277	20	frozen filter second moments plus EMA weight bounds
+head_softmax_extremes	HeadScores	P1	-	NO	none	Proofs/HeadScores.lean:8-11	4	causal softmax weight ratios
+head_share_sup	HeadScores	A1	D1	NO	none	Proofs/HeadScores.lean:13-14	2	head share supremum in rule exponents
+entry_attainment_criterion	StepShare	P1	-	NO	none	Proofs/StepShare.lean:11-12	2	trace/Gram algebra with numeric witness
+damped_entry_share	StepShare	P1	-	NO	none	Proofs/StepShare.lean:14-14	1	damped entry share finite-sum bound
+rank_window	StepShare	P1	-	NO	none	Proofs/StepShare.lean:16-16	1	rank-window counting bound
+rank_fraction_spread	StepShare	P1	-	NO	none	Proofs/StepShare.lean:18-18	1	rank fraction spread bound
+damping_floor_limit	StepShare	A1	P1	NO	none	Proofs/StepShare.lean:20-20	1	damping floor limits of real sequences
+sign_response_sum	SignStein	D1	-	YES	DISTFREE-SOS	Proofs/SignStein.lean:12-12	1	E(sum X sign G)^2 = n + n(n-1)mu^2 from independent pairs
+sign_sum_second_moment	SignStein	D1	-	YES	DISTFREE-SOS	Proofs/SignStein.lean:14-15	2	sum second-moment bounds under pairwise independence
+sign_sum_small_ball	SignStein	D1	-	YES	DISTFREE-SOS	Proofs/SignStein.lean:17-18	2	fourth-moment transfer and small-ball from moment ratios
+sign_sum_coherent	SignStein	D1	-	PART	DISTFREE-SOS	Proofs/SignStein.lean:20-20	1	probability lower bound for coherent sum; needs PZ with derived 4th moment
+sign_noncancellation_counterexamples	SignStein	D1	P1	PART	POINTWISE-RCF	Proofs/SignStein.lean:22-23	2	explicit finite-law Rademacher/sign counterexample arithmetic
+activated_covariance_counterexamples	SignStein	P1	G2	NO	none	Proofs/SignStein.lean:25-26	2	identities in pi, sqrt pi for relu moments, literal constants
+gaussian_effective_positions	SignStein	P1	G1	NO	none	Proofs/SignStein.lean:28-30	3	covariance ratio algebra for Gaussian positions
+sign_stein_witness	SignStein	G3	D1	PART	PAIRKERNEL	Proofs/SignStein.lean:32-32	1	E X sign(X+Y)=1/sqrt(pi), Z moments 1,3, sum second moment; independence conjuncts
+transpose_sandwich	TransposeBounds	P1	-	NO	none	Proofs/TransposeBounds.lean:10-11	2	Hilbert-space orthonormal sandwich identity
+transpose_sandwich_limit	TransposeBounds	A1	P1	NO	none	Proofs/TransposeBounds.lean:13-17	5	sandwich on limit row map
+transpose_event_core	TransposeBounds	P1	-	NO	none	Proofs/TransposeBounds.lean:19-23	5	deterministic core of transpose event bound
+transpose_event_program	TransposeBounds	G5	A1	NO	none	Proofs/TransposeBounds.lean:25-28	4	transpose event bound on executed Gaussian program
+transpose_unordered	TransposeBounds	P1	-	NO	none	Proofs/TransposeBounds.lean:30-31	2	unordered transpose norm bound
+radial_share_bound	TransposeBounds	P1	-	NO	none	Proofs/TransposeBounds.lean:33-34	2	radial share bound
+per_token_step0_backward	TransposeBounds	G5	G1	NO	none	Proofs/TransposeBounds.lean:36-41	6	per-token step-0 backward band concentration
+shallow_mu_limit	TP4bMu	A1	-	NO	none	Proofs/TP4bMu.lean:8-10	3	shallow mu-limit statement
+shallow_mu_recursion	TP4bMu	A1	-	NO	none	Proofs/TP4bMu.lean:12-14	3	shallow mu recursion ket expectation limit
+mlp_mu_limit	TP4bMu	A1	-	NO	none	Proofs/TP4bMu.lean:16-18	3	MLP mu-limit
+mlp_test_predictions	TP4bMu	A1	-	NO	none	Proofs/TP4bMu.lean:20-22	3	MLP test predictions mu-limit
+architecture_mu_limit	TP4bMu	A1	-	NO	none	Proofs/TP4bMu.lean:24-26	3	architecture mu-limit
+primitive_architecture_mu_limit	TP4bMu	A1	-	NO	none	Proofs/TP4bMu.lean:28-31	4	primitive architecture mu-limit
+shipped_adam_mu_limit	TP4bMu	A1	R1	NO	none	Proofs/TP4bMu.lean:33-35	3	Adam MLP mu-limit
+history_mu_limit	TP4bMu	A1	-	NO	none	Proofs/TP4bMu.lean:37-39	3	history mu-limit
+history_mu_limit_complete	TP4bMu	A1	-	NO	none	Proofs/TP4bMu.lean:41-43	3	history mu-limit complete
+adam_eps0_shallow_predictions	TP4bMu	A1	R1	NO	none	Proofs/TP4bMu.lean:45-47	3	Adam eps=0 shallow predictions limit
+adam_eps0_two_step_counterexample	TP4bMu	S1	A1	NO	none	Proofs/TP4bMu.lean:49-50	2	eps=0 Adam counterexample
+relu_positive_product_counterexample	TP4bMu	P1	-	NO	POINTWISE-RCF	Proofs/TP4bMu.lean:52-54	3	concrete finite counterexample for relu product claim
+scalar_readout_gradient	TP4bMu	P1	-	NO	none	Proofs/TP4bMu.lean:56-58	3	scalar readout gradient sums errors
+netsor_gp_marginal	TPCor	A1	G5	NO	none	Proofs/TPCor.lean:6-7	2	NETSOR Gaussian-process marginal limit
+netsor_gp_kernel_ae	TPCor	A1	-	NO	none	Proofs/TPCor.lean:9-10	2	GP kernel a.e. convergence
+gp_marginal	TPCor	A1	-	NO	none	Proofs/TPCor.lean:12-13	2	GP marginal for rectangular program
+vardim_gp_kernel_ae	TPCor	A1	-	NO	none	Proofs/TPCor.lean:15-16	2	VarDim GP kernel a.e.
+network_ntk_at_init	TPCor	A1	-	NO	none	Proofs/TPCor.lean:18-19	2	network NTK at init limit
+mlp_ntk_at_init	TPCor	A1	-	NO	none	Proofs/TPCor.lean:21-22	2	MLP NTK at init a.s. limit
+mlp_trace_kernel	TPCor	P1	-	NO	none	Proofs/TPCor.lean:24-25	2	reverse-pass contraction equals kernel recursion
+ntk_at_real_ratios	TPCor	A1	-	NO	none	Proofs/TPCor.lean:27-28	2	NTK at real ratios limit
+rectangular_transpose_ntk	TPCor	A1	-	NO	none	Proofs/TPCor.lean:30-31	2	rectangular transpose NTK limit
+quadratic_gate_covariance_index	TPCor	A1	G1	NO	none	Proofs/TPCor.lean:33-34	2	quadratic-gate covariance index rate and values
+no_deterministic_ntk	TPCor	A1	-	NO	none	Proofs/TPCor.lean:36-37	2	no deterministic NTK counterexample
+independent_widths_no_output_limit	TPCor	A1	-	NO	none	Proofs/TPCor.lean:39-40	2	independent widths no output limit
+training_on_coupling	TPCor	A1	R1	NO	none	Proofs/TPCor.lean:42-43	2	training on coupling limit
+ntk_training_dynamics	TPCor	A1	R1	NO	none	Proofs/TPCor.lean:45-46	2	NTK training dynamics limit
+ntk_trajectory_in_distribution	TPCor	A1	R1	NO	none	Proofs/TPCor.lean:48-49	2	NTK trajectory in distribution
+regular_matrix_network	TPCor	S1	A1	NO	none	Proofs/TPCor.lean:51-52	2	regular matrix network witness
+local_feedback_zdot_identification	VardimZdot	S1	A1	NO	none	Proofs/VardimZdot.lean:7-9	3	ZVarDim recursion for local feedback
+class_zdot_identification	VardimZdot	S1	A1	NO	none	Proofs/VardimZdot.lean:11-13	3	ZVarDim recursion for class seeds
+c2_character_support	CharSupport	S1	-	NO	none	Proofs/CharSupport.lean:9-36	28	character-support checker soundness

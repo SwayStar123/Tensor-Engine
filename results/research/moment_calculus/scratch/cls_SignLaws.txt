@@ -1,0 +1,1 @@
+sign_product_arcsine|G3|G2|YES|PAIRKERNEL|E[sign Z1 sign Y] = (2/pi) arcsin rho and orthant probability

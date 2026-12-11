@@ -1,0 +1,2 @@
+tp4_certified_optimum|S1||NO|none|LP lexicographic optimum certificate for SGD MLP
+tp4_feasible_without_max_init|S1||NO|none|LP feasibility witness point without max init

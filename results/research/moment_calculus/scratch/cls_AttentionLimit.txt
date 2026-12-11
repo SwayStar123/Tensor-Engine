@@ -1,0 +1,11 @@
+attention_t_steps_executed|S1|R1|NO|none|executed attention SGD network equals TP program exactly at every width
+attention_backward_is_gradient|P1||NO|none|HasDerivAt: executed backward is the loss gradient
+attention_limit|A1|R1|NO|none|attention network width limit / limit-moment table under SGD
+attention_t_steps_limit|A1|R1|NO|none|attention network width limit / limit-moment table under SGD
+attention_init_uniform|A1|R1|NO|none|attention network width limit / limit-moment table under SGD
+attention_step2_closed_form|P1||YES|POINTWISE-RCF|polynomial algebra (ring) of step-2 score closed form and nonvanishing
+attention_step2_limit_general|A1|R1|NO|none|attention network width limit / limit-moment table under SGD
+attention_step2_tokens|A1|R1|NO|none|attention network width limit / limit-moment table under SGD
+attention_step2_limit|A1|R1|NO|none|attention network width limit / limit-moment table under SGD
+attention_step2_general_closed_form|P1||PART|POINTWISE-RCF|factorisation of general-S step-2 score; sums over symbolic S
+attention_adam_first_step|R1|P1|YES|POINTWISE-RCF|first Adam step g0/(|g0|+eps) algebra, sign and coherent-gain bounds

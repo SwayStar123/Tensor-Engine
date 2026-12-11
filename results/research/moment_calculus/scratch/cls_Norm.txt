@@ -1,0 +1,11 @@
+rms_norm_output|P1||YES|POINTWISE-RCF|ms of RMSNorm output = g^2 ms/(ms+eps); algebraic with sqrt
+rms_norm_output_nonuniform|P1||YES|POINTWISE-RCF|convex-weight identity and sandwich bounds; algebraic
+rms_norm_backward|P1||PART|POINTWISE-RCF|ms of VJP identity in sums sum u^2, sum ux, sum x^2; algebraic
+rms_norm_backward_adjoint|P1||NO|none|HasDerivAt adjoint of RMSNorm VJP
+layer_norm_backward|P1||PART|POINTWISE-RCF|centred-norm VJP ms identity; algebraic in sums
+layer_norm_backward_adjoint|P1||NO|none|HasDerivAt adjoint of LayerNorm VJP
+l2_norm_output|P1||YES|POINTWISE-RCF|unit-L2 norm output sum of squares identity
+l2_norm_backward|P1||PART|POINTWISE-RCF|L2-norm VJP ms identity in sums; algebraic
+l2_norm_backward_adjoint|P1||NO|none|HasDerivAt adjoint of L2-norm VJP
+normalized_residual_forward|P1||YES|POINTWISE-RCF|nGPT residual mix identity and ms ratio bound
+normalized_residual_backward|P1||NO|none|HasDerivAt adjoints plus bounds for nGPT residual

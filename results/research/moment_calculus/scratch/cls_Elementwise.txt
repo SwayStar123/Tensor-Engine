@@ -1,0 +1,45 @@
+act_gelu_exact|P1|G2|NO|none|erf/GELU defs vs Gaussian cdf plus derivative formulas; no expectation
+act_relu_forward|G2|P1|YES|HALFLINE|relu homogeneity plus E relu(z)^2 = v*const
+act_bounded_forward|P1|N1|NO|none|transcendental pointwise bounds on tanh/silu/gelu/relu6/hardswish
+act_sigmoid_forward|P1||NO|none|sigmoid lower bound via exp; transcendental pointwise
+act_hardsigmoid_forward|D1|P1|YES|DISTFREE-SOS|piecewise-linear bound plus symmetric-law second-moment bound
+act_abs_forward|G2|P1|YES|HALFLINE|abs homogeneity and E|z|^2 = v
+act_leaky_relu_forward|G2|P1|YES|HALFLINE|leaky relu second moment per slope s, plus sandwich
+act_exp_forward|P1||NO|none|exp range bounds on bounded entries
+act_exp_lipschitz|P1||NO|none|exp bi-Lipschitz on [-R,R] via mean value theorem
+act_exp_backward|P1||NO|none|derivative of exp plus vjp mean-square bounds
+act_exp_subgaussian_forward|D1||PART|DISTFREE-SOS|MGF hypotheses; Jensen-type bounds on E exp(2x)
+act_exp_subgaussian_change|D1||NO|none|MGF hypotheses at lambda 4, Holder-style change bound, long
+act_exp_subgaussian_backward|D1|P1|PART|DISTFREE-SOS|independence factorisation conjunct plus Jensen/MGF bounds
+act_exp_nonpositive_forward|P1||NO|none|exp on nonpositive entries; transcendental pointwise bounds
+act_exp_nonpositive_change|P1||NO|none|exp 1-Lipschitz on (-inf,0]
+act_exp_nonpositive_backward|P1|D1|PART|DISTFREE-SOS|deterministic vjp bound plus independent-gradient factorisation
+act_sqrt_forward|D1|P1|YES|DISTFREE-SOS|sqrt squares back; mean^2<=ms by Cauchy-Schwarz on uniform law
+act_sqrt_lipschitz|P1||YES|POINTWISE-RCF|sqrt Lipschitz on [m,inf): real-closed-field per entry
+act_sqrt_backward|P1||PART|POINTWISE-RCF|derivative conjunct NO; vjp bound is RCF
+act_gaussian_moments|G2||PART|WICK|bounds E act(z)^2 <= v via pointwise domination; sigmoid identity not closed form
+act_lipschitz|P1||PART|POINTWISE-RCF|piecewise-linear acts decidable; tanh/sigmoid/gelu Lipschitz transcendental
+act_backward_adjoint|P1||NO|none|HasDerivAt adjoint identities for activations
+act_backward|P1||PART|POINTWISE-RCF|piecewise acts decidable; transcendental vjp bounds not
+mul_forward|D1||YES|DISTFREE-SOS|E[(XY)^2]=E X^2 E Y^2 by independence
+mul_backward_adjoint|P1||NO|none|HasDerivAt of product adjoint
+mul_backward|D1||YES|DISTFREE-SOS|independent gradient factorisation of second moment
+mul_delta|P1||YES|POINTWISE-RCF|polynomial identity and 3-term Cauchy bound
+add_forward|D1||YES|DISTFREE-SOS|variance of orthogonal sum
+add_bound|P1||YES|POINTWISE-RCF|(x+y)^2<=2(x^2+y^2) lifted to means
+add_backward|P1||NO|none|HasDerivAt adjoint of add
+gain_forward|P1||YES|POINTWISE-RCF|ms of gain output identity and sandwich bounds
+gain_backward|P1||PART|POINTWISE-RCF|HasDerivAt conjunct NO; ms identities RCF
+gain_delta|P1||YES|POINTWISE-RCF|polynomial change identity and 3-term bound
+broadcast_backward_adjoint|P1||NO|none|HasDerivAt adjoints of broadcast/expand ops
+broadcast_backward_sum|D1||YES|DISTFREE-SOS|second moment of sum of mean-zero uncorrelated terms
+gain_param_gradient|D1||YES|DISTFREE-SOS|second moment of weighted sum of uncorrelated terms
+residual_forward|D1||YES|DISTFREE-SOS|variance of orthogonal sum over L blocks
+residual_backward|P1||PART|POINTWISE-RCF|HasDerivAt conjuncts NO; ms(scale) identity RCF
+lerp_forward|D1|P1|YES|DISTFREE-SOS|lerp identity, bound, orthogonal second moment
+lerp_backward|P1||PART|POINTWISE-RCF|HasDerivAt conjuncts NO; ms identities RCF
+lerp_delta|P1||YES|POINTWISE-RCF|polynomial change identity and 7-term bound
+reshape_forward|P1||NO|none|combinatorial reindex mean-square statement
+reshape_backward_scatter|P1||NO|none|combinatorial scatter mean-square identity
+concat_forward|P1||NO|none|combinatorial concat mean-square weighted-mean identities
+expand_forward|P1||NO|none|combinatorial repeat mean-square identity

@@ -1,0 +1,5 @@
+vardim_ratio_modes|A1||NO|none|variable-dimension modes/limit statement over growing widths
+vardim_ratio_modes_as|A1||NO|none|variable-dimension modes/limit statement over growing widths
+vardim_box_modes|A1||NO|none|variable-dimension modes/limit statement over growing widths
+every_coupling_equivalence|A1||NO|none|equivalence of a.s./summable/every-coupling convergence notions
+vardim_shared_adversarial_fields|A1|S1|NO|none|counterexample: modes fail on slow log schedule

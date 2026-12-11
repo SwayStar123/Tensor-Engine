@@ -1,0 +1,1065 @@
+#0 Sums/sum_of_mean_plus_noise act=None
+ S: For K terms m + xi_j with xi_j pairwise uncorrelated (E[xi_i xi_j] = 0 for i != j), mean zero, second moment s^2, in L^2: E[(sum_j (m + xi_j))^2] = K^2 m^2 + K s^2 (the s
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ), (∀ j, MemLp (ξ j) 2) → (∀ i j, i ≠ j → ∫ ω, ξ i ω * ξ j ω = 0) → (∀ j, ∫ ω, ξ j ω = 0) → (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) → ∫ ω, (Ops.sumFin K fun j => m + ξ j ω) ^ 2 = (K : ℝ) ^ 2 * m ^ 
+#1 Sums/equicorrelated_sum act=None
+ S: Coherence model of a sum (the engine's K_eff): K terms X_j in L^2 (any joint law) with average second moment v (sum_j E[X_j^2] = K v) and average off-diagonal product c (
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ), (∀ j, MemLp (X j) 2) → ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v → ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c → ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = 
+#2 Sums/centred_mean_square act=None
+ S: Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products sum to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (X : Fin n → Ω → ℝ), (∀ j, MemLp (X j) 2) → ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 → ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
+#3 Steps/sgd_step_two_layer act=None
+ S: One SGD step on the two-layer linear net y = `Ops.linear` k2 W2 (`Ops.linear` k1 W1 x) with output gradient dy (= dL/dy, any loss; deterministic algebra, no approximation
+ L: ∀ (n m p : ℕ) (k1 k2 η1 η2 : ℝ) (W1 V1 : Fin m → Fin n → ℝ) (W2 V2 : Fin p → Fin m → ℝ) (x : Fin n → ℝ) (dy : Fin p → ℝ), HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.linear k2 (fun i' j => W2 i' j + t * V2 i' j) (Ops.linear k1 W1 x) i) (∑ i, ∑ j, (dy i * Ops.linear k1 W1 x j * k2) * V2 i j) 0 ∧ HasDeri
+#4 Steps/transpose_reuse_action act=None
+ S: A random p x m matrix W (fan_in m, fan_out p) acting (`Ops.linear` k) on the change dx = `Ops.linearT` k W dy that backprop through W produces, z = k^2 W W^T dy. Hypothes
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (m p : ℕ) (k s μ4 : ℝ) (W : Fin p → Fin m → Ω → ℝ) (dy : Fin p → ℝ), (∀ i j, MemLp (W i j) 4) → iIndepFun (fun q : Fin p × Fin m => W q.1 q.2) → (∀ i j, ∫ ω, W i j ω = 0) → (∀ i j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) → (∀ i j, ∫ ω, (
+#5 Steps/sgd_step_correlation act=None
+ S: The precise point where independence fails. Two-layer linear net as in `sgd_step_two_layer`, W1 and x fixed, W2 random with (for the entries used) E[W2_ij] = 0, E[W2_ij^2
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n m p : ℕ) (k1 k2 η1 s : ℝ) (W1 : Fin m → Fin n → ℝ) (W2 : Fin p → Fin m → Ω → ℝ) (x : Fin n → ℝ) (dy : Fin p → ℝ) (i : Fin p), (∀ a j, MemLp (W2 a j) 2) → (∀ a j, a ≠ i → ∫ ω, W2 i j ω * W2 a j ω = 0) → (∀ j, ∫ ω, W2 i j ω 
+#6 Steps/sign_rank_one_action act=None
+ S: For a rank-one gradient G = a b^T (one sample through a linear layer: a = the backward signal, b = the input), sign(G_ij) = sign(a_i) sign(b_j) exactly (Real.sign, sign(0
+ L: ∀ (m n : ℕ) (k : ℝ) (a : Fin m → ℝ) (b x : Fin n → ℝ) (i : Fin m), (∀ j, Real.sign (a i * b j) = Real.sign (a i) * Real.sign (b j)) ∧ (∀ j, (a i * b j) / Real.sqrt ((a i * b j) ^ 2) = Real.sign (a i * b j)) ∧ Ops.linear k (fun i' j => Real.sign (a i' * b j)) x i = k * (Real.sign (a i) * ∑ j, Real.si
+#7 Steps/transpose_reuse_mixed act=None
+ S: A random p x m matrix W (fan_in m, fan_out p; ALL entries independent, in L^4, mean zero, second moment s^2, fourth moment mu4) acting (`Ops.linear` k) on an input change
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (m p : ℕ) (k s μ4 : ℝ) (W : Fin p → Fin m → Ω → ℝ) (v : Fin p → ℝ) (e : Fin m → Ω → ℝ), (∀ i j, MemLp (W i j) 4) → iIndepFun (fun q : Fin p × Fin m => W q.1 q.2) → (∀ i j, ∫ ω, W i j ω = 0) → (∀ i j, ∫ ω, (W i j ω) ^ 2 = s ^ 
+#8 Steps/transpose_reuse_upper act=None
+ S: The gain of a random p x m matrix W (fan_in m, fan_out p; all entries independent, in L^4, mean zero, second moment s^2, fourth moment mu4) on an input change dx that may
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (m p : ℕ) (k s μ4 : ℝ) (W : Fin p → Fin m → Ω → ℝ) (dx : Fin m → Ω → ℝ), (∀ i j, MemLp (W i j) 4) → iIndepFun (fun q : Fin p × Fin m => W q.1 q.2) → (∀ i j, ∫ ω, W i j ω = 0) → (∀ i j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) → (∀ i j, ∫ 
+#9 Steps/transpose_reuse_spectral act=None
+ S: The operator norm of a RECTANGULAR p x m matrix W of independent N(0, 1) entries (the entry scale s sits in the factor k; fan_in m, fan_out p): (1) except on an event of 
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (m p : ℕ) (k : ℝ) (W : Fin p → Fin m → Ω → ℝ) (dx : Fin m → Ω → ℝ), iIndepFun (fun q : Fin p × Fin m => W q.1 q.2) → (∀ i j, HasLaw (W i j) (gaussianReal 0 1)) → volume {ω | ¬ ∀ u : Fin m → ℝ, ∑ i, (∑ j, W i j ω * u j) ^ 2 ≤ 
+#10 Programs/netsor_resample_law act=None
+ S: Exact resampling at EVERY width n (no limit, no nondegeneracy). Program (`Programs.gvarsR`): M square n x n matrices W_0, ..., W_(M-1) with iid N(0, 1) entries (one iid f
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, Measurable (φ k)) → ∀ n k : ℕ, (Programs.matsLaw M n).map (Programs.gvarsR mat σ φ n k) = (Limits.weightLaw n k).map (Programs.resG mat σ φ n k)
+#11 Programs/netsor_reuse_master_theorem act=None
+ S: Master theorem (Tensor Programs I) for NETSOR programs WITHOUT transposes, matrices REUSED, in probability, with NO nondegeneracy hypothesis. Program (`Programs.gvarsR`):
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (k : ℕ) (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, ψ (P
+#12 Programs/netsor_reuse_limit_kernel act=None
+ S: Yang's kernel for NETSOR programs with matrix reuse. Setting and hypothesis of `netsor_reuse_master_theorem` (pseudo-Lipschitz φ_k; no nondegeneracy hypothesis). (1) The 
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (k : ℕ) (a b : Fin k), ∫ ξ, Programs.mv (Programs.limStage mat σ φ k) ξ a * Programs.mv (Programs.limStage mat σ φ k) ξ b ∂(Programs.stdPi k) = (if mat a = mat b th
+#13 Programs/netsor_transpose_resample_law act=None
+ S: Exact resampling with transposes at EVERY width n (no limit, no nondegeneracy). Program (`Programs.gvarsT`): M square n x n matrices with iid N(0, 1) entries (`Programs.m
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, Measurable (φ k)) → ∀ n k : ℕ, Programs.FwdThenBwd mat tr k → (Programs.matsLaw M n).map (Programs.gvarsT mat tr σ φ n k) = (Limits.weightLaw n k).map (Programs.resT mat tr σ φ n k)
+#14 Programs/netsor_transpose_master_theorem act=None
+ S: Master theorem for NETSOR⊤ programs of class FwdThenBwd, in probability. Program (`Programs.gvarsT`): M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (k : ℕ), Programs.FwdThenBwd mat tr k → ∀ (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (
+#15 Programs/gaussian_stein act=None
+ S: Stein's lemma (Gaussian integration by parts), exact. (1) Z ~ N(0, v), any v >= 0 (v = 0: Dirac): for f differentiable everywhere with derivative f' and |f(x)|, |f'(x)| <
+ L: (∀ (v : NNReal) (f f' : ℝ → ℝ), (∀ x, HasDerivAt f (f' x) x) → ∀ (C : ℝ) (q : ℕ), (∀ x, |f x| ≤ C * (1 + |x|) ^ q) → (∀ x, |f' x| ≤ C * (1 + |x|) ^ q) → ∫ x, x * f x ∂(gaussianReal 0 v) = v * ∫ x, f' x ∂(gaussianReal 0 v)) ∧ (∀ (k : ℕ) (j : Fin k) (f : (Fin k → ℝ) → ℝ) (f' : (Fin k → ℝ) → (Fin k → ℝ
+#16 Programs/netsor_transpose_zdot act=None
+ S: Yang's Ż formula for NETSOR⊤ programs of class FwdThenBwd (limit of `netsor_transpose_master_theorem`): each matrix used at most once forward, then at most once transpose
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → (∀ k, Differentiable ℝ (φ k)) → ∀ (s t : ℕ) (hst : s < t), mat s = mat t → tr t = true → Programs.FwdThenBwd mat tr (t + 1) → (Programs.thetaStar mat 
+#17 Programs/netsor_used_once_from_reuse act=None
+ S: For a NETSOR program whose first k instructions use distinct matrices (φ pseudo-Lipschitz): (1) at every width n the G-vars of the nested presentation (`Limits.gvars` und
+ L: ∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → (∀ {M : ℕ} (mat : ℕ → Fin M) (k : ℕ), (∀ s j, s < j → j < k → mat s ≠ mat j) → (∀ n : ℕ, (Limits.progLaw n k).map (Limits.gvars σ φ n k) = (Programs.matsLaw M n).map (Programs.gvarsR mat σ φ n
+#18 Programs/netsor_general_resample_law act=None
+ S: Exact resampling for general NETSOR⊤ at EVERY width n (no limit, no nondegeneracy, no class restriction). Program (`Programs.gvarsT`, any `tr`): M square n x n matrices w
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, Measurable (φ k)) → ∀ n k : ℕ, (Programs.matsLaw M n).map (Programs.gvarsT mat tr σ φ n k) = (Limits.weightLaw n k).map (Programs.resGen mat tr σ φ (n := n) k)
+#19 Programs/netsor_general_master_theorem act=None
+ S: Master theorem for general NETSOR⊤ programs, in probability, with NO nondegeneracy hypothesis. Program (`Programs.gvarsT`, any `tr`): M square n x n matrices with iid N(0
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n {Ws |
+#20 Programs/netsor_general_special_cases act=None
+ S: Every φ_k pseudo-Lipschitz; no nondegeneracy hypothesis. (1) No transposes (tr ≡ false): the executed programs coincide (`gvarsT` with tr ≡ false is `gvarsR`) and the gen
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → (∀ (K : ℕ), (∀ n, Programs.gvarsT mat (fun _ => false) σ φ n K = Programs.gvarsR mat σ φ n K) ∧ ∀ ξ, Programs.zG mat (fun _ => false) σ φ K (Programs.thetaStarG mat (
+#21 Programs/netsor_hypotheses_satisfiable act=None
+ S: (1) `NonDegenerateG` holds for a program OUTSIDE the class FwdThenBwd: one matrix W used forward, then transposed, then forward again (g0 = W 1, g1 = Wᵀ 1, g2 = W x² with
+ L: (∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ v, φ 0 v = 1) → (∀ v, φ 1 v = 1) → σ 0 ≠ 0 → σ 1 ≠ 0 → Programs.NonDegenerateG (fun _ => (0 : Fin 1)) (fun k => decide (k = 1)) σ φ 3 ∧ ¬ Programs.FwdThenBwd (fun _ => (0 : Fin 1)) (fun k => decide (k = 1)) 3) ∧ (∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k 
+#22 Programs/netsor_moment_master_theorem act=None
+ S: Master theorem for NETSOR⊤+, in probability, with convergence of the moments. NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): as in
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), Programs.GenX.RankStableG mat tr σ φ ψ K → (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε
+#23 Programs/netsor_rank_stability act=None
+ S: Rank stability of NETSOR⊤+ programs (φ and ψ jointly pseudo-Lipschitz, horizon K). (1) `Programs.GenX.NonDegenerateG … K` implies `Programs.GenX.RankStableG … K` (it excl
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Programs.GenX.RankStableG mat tr σ φ ψ K) ∧ (Programs.GenX.DegMomentFree mat tr σ φ ψ
+#24 Programs/netsor_rank_stability_general act=None
+ S: Exact at every width and draw. (1) NETSOR⊤+ (φ, ψ jointly pseudo-Lipschitz) whose zero-limit-pivot uses and the earlier uses of their classes do not read the moments (`Pr
+ L: (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), Programs.GenX.DegMomentFree mat tr σ φ ψ K → (∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), ∃ ξ, Programs.GenX.zG mat tr σ φ K
+#25 Programs/netsor_moment_master_stable act=None
+ S: Master theorem for NETSOR⊤+ with mean-square stable nonlinearities, in probability, with NO rank or nondegeneracy hypothesis. NETSOR⊤+ program (`Programs.GenX.gvarsT` wit
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ), (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) → (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ 
+#26 Programs/netsor_mlp_sgd_step_limit_free act=None
+ S: The program of `netsor_mlp_sgd_step_limit` (one μP SGD step of x ↦ ⟨v, act(W act(U x)/√n)⟩_n, `Programs.GenX.mlpPhi`, `mlpPsi`). (1) Hypotheses: act, act' (`dact`) and ℓ'
+ L: (∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw 5 n {Ws | ε ≤ |(∑ i, f (Programs.GenX
+#27 Programs/netsor_mlp_t_steps_free act=None
+ S: The program of `netsor_mlp_t_steps` (T μP SGD steps, U, W and v trained, `Programs.GenX.tPhi`, `tPsi`). Hypotheses: act, act' (`dact`) and ℓ' (`dl`) Lipschitz and act' bo
+ L: ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.
+#28 Programs/netsor_mlp_t_steps_executed_free act=None
+ S: The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T μP SGD steps on x0 = (1, 0), starting from the program's arrays, `Progr
+ L: ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.netOut act (Programs.GenX.tState act d
+#29 Programs/netsor_first_use_pivot act=None
+ S: For the FIRST use u of its class (no earlier use of the same matrix in the same direction) of a NETSOR⊤+ program with φ jointly pseudo-Lipschitz, the limit pivot is `chol
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ {K u : ℕ}, (∀ t < u, Programs.cls mat tr t ≠ Programs.cls mat tr u) → (Programs.cholRec (Programs.cls mat tr) (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaSta
+#30 Programs/netsor_moment_zdot_stein act=None
+ S: Stein form of the limit Ż coefficients of a NETSOR⊤+ program (contains general NETSOR⊤: no moments), for any number of forward and transposed uses. For an instruction k a
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ {K k t : ℕ} (htk : t < k), Programs.cls mat tr t = Programs.oppClass mat tr k → Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t = ∫ ξ, ξ ⟨t, h
+#31 Programs/netsor_mlp_sgd_step_limit act=None
+ S: Instance of `netsor_moment_master_theorem`: one μP SGD step (learning rate η n on each weight, single sample ξ, loss derivative ℓ' = dl) of x ↦ f = ⟨v, act(W act(U x)/√n)
+ L: ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ x, act x ≠ 0) → (∃ y, dact y ≠ 0) → dl 0 ≠ 0 → Programs.GenX.NonDegenerateG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.ml
+#32 Programs/netsor_mlp_sgd_step_executed act=None
+ S: Exact, every width n, every weight value. The executed network (`Programs.GenX.netH1`, `netH2`, `netOut`: h1 = `Ops.linear 1 U x`, h2 = `Ops.linear (1/√n) W act(h1)`, f =
+ L: ∀ (act dact dl ℓ : ℝ → ℝ) (ρ s η : ℝ), (∀ x, HasDerivAt act (dact x) x) → (∀ f, HasDerivAt ℓ (dl f) f) → (∀ {n : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) (x : Fin 2 → ℝ), (∀ i, HasDerivAt (fun t => ℓ (Programs.GenX.netOut act W U (fun k => v k + if k = i then t else 0) x)) 
+#33 Programs/netsor_mlp_tanh_logistic act=None
+ S: act = tanh (act' = 1 − tanh², `Programs.GenX.hasDerivAt_tanh`) with the logistic loss ℓ(f) = log(1 + e^(−f)) (`Programs.GenX.logistic`, ℓ'(f) = −(1 + e^f)⁻¹ = `dlogistic`
+ L: ((∀ x, HasDerivAt Real.tanh (1 - Real.tanh x ^ 2) x) ∧ (∀ f, HasDerivAt Programs.GenX.logistic (Programs.GenX.dlogistic f) f) ∧ Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧ Programs.GenX.Lip Programs.GenX.dlogistic ∧ (∃ x, Real.tanh x ≠ 0) ∧ (∃ y, 1 - Real.tanh y 
+#34 Programs/netsor_later_use_pivot act=None
+ S: NETSOR⊤+, φ jointly pseudo-Lipschitz, u < K. (1) Gram-Schmidt in L²: if the limit pivots of the earlier uses of u's class are nonzero, then E res_u(ξ)² = L*_uu², res_u = 
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ {K u : ℕ}, u < K → (∀ s < u, Programs.cls mat tr s = Programs.cls mat tr u → Programs.cholRec (Programs.cls mat tr) (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.th
+#35 Programs/netsor_mlp_t_steps act=None
+ S: T SGD steps (learning rate η n on U, W and v) of x ↦ ⟨v, act(W act(U x)/√n)⟩_n on one input ξ (|ξ| = 1) as a NETSOR⊤+ program (`Programs.GenX.tMat`, `tTr`, `tPhi`, `tPsi`
+ L: (∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → η ≠ 0 → Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) → (∃ B, ∀ x, |act x| ≤ B) → Programs.GenX.NonDegenerateG (Programs.GenX.tMat T) (Progr
+#36 Programs/netsor_yang_zdot act=None
+ S: NETSOR⊤+ (contains general NETSOR⊤), φ jointly pseudo-Lipschitz, an instruction k < K, and C' the class opposite to k (the earlier uses of the same matrix in the other di
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ {K k : ℕ}, k < K → (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k → Programs.GenX.cholK mat tr σ φ ψ K k t t ≠ 0) → (∀ i < k, Programs.cls mat tr i = Pro
+#37 Programs/netsor_zdot_identification act=None
+ S: Every NETSOR⊤+ program (`Programs.GenX`, moments allowed), φ jointly pseudo-Lipschitz, NO pivot hypothesis (0⁻¹ = 0). Stage-K limit row: ξ ~ N(0, I_K), Z = `zG`, x̃^a = `
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ K : ℕ, (∀ i j : ℕ, i < K → j < K → ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K i ξ * Programs.GenX.zHat mat tr σ φ ψ K j ξ ∂(Programs.stdPi K) = if Programs.cls mat tr i = 
+#38 Programs/netsor_mlp_t_steps_executed act=None
+ S: Exact, every width n, every weight value, by induction on the steps. Executed network of `netsor_mlp_sgd_step_executed` on the training input x0 = (1, 0), starting from t
+ L: ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), (∀ {n : ℕ} (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) (t : ℕ), t ≤ T → Programs.GenX.netOut act (Programs.GenX.tState act dact dl η T Ws t).2.1 (Programs.GenX.tState act dact dl η T Ws t).1 (Programs.GenX.tState act dact dl η T Ws t).2.2 ![1, 0] = Pro
+#39 Programs/training_step_exact act=None
+ S: Exact at EVERY width n and every weight value. Network (`Programs.Training`): fixed input ξ ∈ R^d (d fixed), width n; one iid N(0, 1) array E : n x (d+1) (`Limits.weightL
+ L: (∀ {n d : ℕ} (φ φ' ℓ dloss : ℝ → ℝ) (m : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ : Fin d → ℝ), HasDerivAt ℓ (dloss (Programs.Training.out φ m U v ξ)) (Programs.Training.out φ m U v ξ) → (∀ i, HasDerivAt (fun t => ℓ (Programs.Training.out φ m U (fun k => v k + if k = i then t else 0) ξ)) (Progr
+#40 Programs/training_step_mup_limit act=None
+ S: Limit in probability as n → ∞ (weights redrawn at every n), no rate. Network (`Programs.Training`): fixed input ξ ∈ R^d (d fixed), width n; one iid N(0, 1) array E : n x 
+ L: ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M η : ℝ) (ξ ξ' : Fin d → ℝ), (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) → ContinuousAt dloss 0 → Programs.CvP (fun n => Limits.weightLaw n (d + 1)) (fun n E => Programs.Training.chi φ dloss (1 / n) (Programs.Training.Ue E) (Programs.Tra
+#41 Programs/training_step_ntk_contrast act=None
+ S: NTK scaling of the same network (readout multiplier m = 1/√n, lrU = lrV = η; `training_step_exact` otherwise): (1) exactly, at every width, h̄'_i - h̄_i = -η χ (⟨ξ,ξ̄⟩/d)
+ L: ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M η : ℝ) (ξ ξ' : Fin d → ℝ), (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) → Continuous dloss → (∀ (n : ℕ) (E : Fin n → Fin (d + 1) → ℝ) (i : Fin n), Programs.Training.hidAfter φ φ' dloss (1 / Real.sqrt n) η (Programs.Training.Ue E) (Progr
+#42 Programs/training_multistep_mup_limit act=None
+ S: T μP SGD steps (m = 1/n, lrU = lrV = η n) on one training input ξ, in probability as n → ∞, no rate. Network (`Programs.Training`): fixed input ξ ∈ R^d (d fixed), width n
+ L: ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ Lφ' η : ℝ) (ξ ξ' : Fin d → ℝ), (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → (∀ x y, |φ' x - φ' y| ≤ Lφ' * |x - y|) → Continuous dloss → (∀ t, Programs.Training.thetaStar φ φ' dloss η ξ t = dloss (∫ r, Programs.Training.fRow φ φ' η ξ t (Programs.Training.thetaStar φ φ' dlo
+#43 Programs/training_adam_step_limit act=None
+ S: One μP Adam step, in probability as n → ∞, no rate. Network (`Programs.Training`): fixed inputs in R^d (d fixed), width n; one iid N(0, 1) array E : n x (d+1) (`Limits.we
+ L: ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M β₁ β₂ ε η : ℝ) (ξ ξ' : Fin d → ℝ), (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) → ContinuousAt dloss 0 → β₁ ≠ 1 → β₂ ≠ 1 → 0 < ε → (∀ g, Programs.Training.adamFirst β₁ β₂ ε g = Programs.Training.adamDir ε g) ∧ (∀ x y, |Programs.Training
+#44 Programs/training_adam_feature_positivity act=None
+ S: For fixed-fan-in one-hidden-layer μP, the first Adam self-input feature-change limit is positive when η, χ, and ξ are nonzero, ε > 0, and the bounded measurable derivativ
+ L: ∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M β₁ β₂ η ε : ℝ) (ξ : Fin d → ℝ), (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) → ContinuousAt dloss 0 → β₁ ≠ 1 → β₂ ≠ 1 → η ≠ 0 → 0 < ε → dloss 0 ≠ 0 → ξ ≠ 0 → 0 < (Programs.stdPi d) {u | φ' (Programs.Training.hinit ξ u) ≠ 0} → ∃ c, 0 < c
+#45 Programs/training_batch_sgd_limit act=None
+ S: T μP SGD steps on a fixed batch ξ_0, ..., ξ_(B-1) (gradient of the mean loss (1/B) Σ_b ℓ_b(f(ξ_b)), m = 1/n, lr = η n), in probability as n → ∞, no rate. Network (`Progra
+ L: ∀ {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (Lφ η : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ), (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → (∀ b, Continuous (dloss b)) → (∀ {n : ℕ} (E : Fin n → Fin (d + 1) → ℝ) (t : ℕ) (i : Fin n), (Programs.Training.trajB φ φ' dloss η B ξs E t).1 i = (Programs.Training.rsB φ φ' η 
+#46 Programs/training_adam_multistep_limit act=None
+ S: T μP Adam steps on a fixed batch, in probability as n → ∞, no rate. Network (`Programs.Training`): fixed inputs in R^d (d fixed), width n; one iid N(0, 1) array E : n x (
+ L: ∀ {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (Lφ η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ), (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → (∀ b, Continuous (dloss b)) → 0 ≤ β₁ → β₁ < 1 → 0 ≤ β₂ → β₂ < 1 → 0 < ε → (∀ {n : ℕ} (E : Fin n → Fin (d + 1) → ℝ) (t : ℕ) (i : Fin n), (Programs.Training.trajA φ φ' dl
+#47 RuleCheck/rule_model_graph_sound act=None
+ S: Semantics of an exponent vector e: along a ray on which every axis a grows as N^(r_a) (r_a >= 0), e has the real exponent val(e) = sum_a e_a r_a; a quantity q(N) (a secon
+ L: ∀ (A : Finset String) (r : String → ℝ) (q : Nat → ℝ → ℝ) (nodes : List Rules.GNode) (env final : List Rules.Exp), Rules.propagate env nodes = some final → (∀ i (hi : i < env.length), Rules.Upper A r (q i) env[i]) → (∀ k (hk : k < nodes.length), Rules.LocalSound A r nodes[k] (nodes[k].inputs.map q) (
+#48 RuleCheck/rule_model_forward_graph_from_claims act=None
+ S: Forward graph soundness instantiated by the per-op theorems: in a graph of ops (each with its parameter scales and context) whose every op has its per-op hypotheses (`Fwd
+ L: ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) → ∀ (q : Nat → ℝ → ℝ) (ops : List Rules.FOp) (env final : List Rules.Exp), Rules.propagate env (ops.map fun o => Rules.forwardNode o.op o.inputs o.p o.ctx) = some final → (∀ i (hi : i < env.length), Rules.Upper A r (q i) env[i]) → (∀ k (hk : k <
+#49 RuleCheck/rule_model_evaluate_sound act=None
+ S: solve.evaluate's propagation, residual streams included (Rules/Sweep.lean: `sweep` models solve._propagate, `evaluateStreams` its loop; equal to solve on every derivation
+ L: ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) → ∀ (q : Nat → Rules.ChangeQ) (ops : List Rules.GOp) (nIn : Nat) (vals : List Rules.ChangeVal) (S : Rules.Streams) (k : Nat), Rules.evaluateStreams true ops (Rules.inputVals nIn) Rules.MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k) → (∀ i,
+#50 RuleCheck/rule_model_mlp2_real act=None
+ S: The engine's derived exponents bound the 2-hidden-layer ReLU MLP with Adam (the behaviour dump's mlp2_relu) UNDER GRADIENT INDEPENDENCE (Yang's GIA: the init weights' row
+ L: ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) → ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3), M.Claims A r → Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Ml
+#51 RuleCheck/rule_model_mlp2_real_nonvacuous act=None
+ S: A concrete network meets every hypothesis of rule_model_mlp2_real (`Mlp2Net.Claims`) on the ray along which the axis `width` grows as N (A = {width}, r = 1), with the eng
+ L: Rules.witnessNet.Claims Rules.wA Rules.wr ∧ Rules.SizeTheta Rules.wA Rules.wr Rules.wn1 (Rules.Mlp2.width 1) ∧ Rules.SizeTheta Rules.wA Rules.wr Rules.wn2 (Rules.Mlp2.width 1) ∧ (∀ a, 0 ≤ Rules.wr a) ∧ (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length), Rules
+#52 RuleCheck/rule_model_pretrained_head_nonvacuous act=None
+ S: A pretrained head meets every hypothesis of `FwdHyp.grown` on the ray along which `width` grows as N (A = {width}, r = 1) and the model's forward gives its logits the exp
+ L: Rules.FwdHyp Rules.wA Rules.wr Rules.GrownWitness.headOp Rules.GrownWitness.headP Rules.GrownWitness.headCtx [Rules.EQ Rules.WΩ Rules.wn2 Rules.GrownWitness.X] Rules.GrownWitness.qy ∧ (Rules.forwardNode Rules.GrownWitness.headOp [0] Rules.GrownWitness.headP Rules.GrownWitness.headCtx).rule [Rules.Ex
+#53 RuleCheck/rule_language_sound act=None
+ S: Soundness of the rule language once for every rule written in it (Rules/Lang.lean's eval, the rules generated into Rules/Gen.lean). `Reads env e q`: the real quantity q i
+ L: ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) → ∀ (env : Rules.Env) (e : Rules.Expr) (q : ℝ → ℝ), Rules.Reads A r env e q → ∀ s ts s', (Rules.eval env e).run s = .ok (ts, s') → Rules.ChecksHold s' → Rules.UpperSum A r q ts
+#54 RuleCheck/rule_language_forward_graph_sound act=None
+ S: Graph soundness of the generated forward rules: in a graph each of whose ops either has its per-op hypotheses (`FwdHyp`; the per-op theorems run the generated rules of th
+ L: ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) → ∀ (q : Nat → ℝ → ℝ) (ops : List Rules.FOp) (env final : List Rules.Exp), Rules.propagate env (ops.map fun o => Rules.forwardNode o.op o.inputs o.p o.ctx) = some final → (∀ i (hi : i < env.length), Rules.Upper A r (q i) env[i]) → (∀ k (hk : k <
+#55 Coefficients/coefficient_certificate act=None
+ S: Soundness of exact rational interval arithmetic, as an executable check (`Coefficients.check`, exact `Rat`): a certificate lists a box (one rational interval per configur
+ L: ∀ c : Coefficients.Certificate, Coefficients.check c = true → (∃ θ : ℕ → ℝ, Coefficients.InBox c.box θ) ∧ ∀ θ : ℕ → ℝ, Coefficients.InBox c.box θ → ∀ k ∈ c.coefs, k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0
+#56 Coefficients/atom_sqrt_enclosure act=None
+ S: The sqrt atom's check (`Coefficients.atomOk .sqrt`): if out.lo <= 0 or out.lo^2 <= arg.lo, and 0 <= out.hi and arg.hi <= out.hi^2 (rational comparisons), then Real.sqrt x
+ L: ∀ arg out : Coefficients.Interval, Coefficients.atomOk .sqrt arg out = true → ∀ x : ℝ, arg.Mem x → out.Mem (Real.sqrt x)
+#57 Coefficients/atom_pi_enclosure act=None
+ S: π lies in the checker's enclosure [3141592/10^6, 3141593/10^6] (Mathlib's `Real.pi_gt_d6`, `Real.pi_lt_d6`). Exact.
+ L: Coefficients.piInterval.Mem Real.pi
+#58 Coefficients/atom_gauss_enclosure act=None
+ S: The gauss atom's check (`Coefficients.atomOk (.gauss m)` = `ActLower.bracketOk m`): if it accepts the enclosure [out.lo, out.hi] for the variance interval [arg.lo, arg.hi
+ L: ∀ (m : ActLower.Moment) (arg out : Coefficients.Interval), Coefficients.atomOk (.gauss m) arg out = true → ∀ x : ℝ, arg.Mem x → out.Mem (m.eval x)
+#59 Coefficients/atom_cdf_enclosure act=None
+ S: The cdf atom's check (`Coefficients.atomOk (.cdf m)` = `ActLower.cdfOk m`): if it accepts the enclosure [out.lo, out.hi] for the argument interval [arg.lo, arg.hi], the s
+ L: ∀ (m : ℕ) (arg out : Coefficients.Interval), Coefficients.atomOk (.cdf m) arg out = true → ∀ x : ℝ, arg.Mem x → out.Mem (cdf (gaussianReal 0 1) x)
+#60 Coefficients/atom_arctan_enclosure act=None
+ S: The arctan atom's check (`Coefficients.atomOk .arctan`): the enclosure [out.lo, out.hi] of arctan over [arg.lo, arg.hi] is accepted iff (out.lo <= -15708/10000, or arg.lo
+ L: ∀ arg out : Coefficients.Interval, Coefficients.atomOk .arctan arg out = true → ∀ x : ℝ, arg.Mem x → out.Mem (Real.arctan x)
+#61 Coefficients/coef_algebraic_analytic act=None
+ S: Every coefficient expression is a real-analytic function of the constants wherever it is regular: for k constants (θ : Fin k → ℝ, extended by 0 to ℕ → ℝ), an expression w
+ L: ∀ (k : ℕ) (e : Coefficients.Expr) (θ0 : Fin k → ℝ), e.Regular k (Coefficients.extend θ0) → AnalyticAt ℝ (fun θ : Fin k → ℝ => e.eval (Coefficients.extend θ)) θ0
+#62 Coefficients/cross_entropy_uniform_gradient act=None
+ S: The cross-entropy gradient with respect to the logits is p - onehot(y). At uniform p = 1/V over V classes (the limit of vanishing logits: when the logit scale tends to 0 
+ L: ∀ (V : ℕ) (y : Fin V), 0 < V → (∑ i : Fin V, ((1 : ℝ) / V - if i = y then 1 else 0) ^ 2 = ((V : ℝ) - 1) / V) ∧ (∑ i : Fin V, |(1 : ℝ) / V - if i = y then 1 else 0| = 2 * ((V : ℝ) - 1) / V) ∧ (2 ≤ V → ∀ i, ((1 : ℝ) / V - if i = y then 1 else 0) ≠ 0)
+#63 Coefficients/cross_entropy_exchangeable_gradient act=None
+ S: The cross-entropy gradient p - onehot(y), p the executed row softmax (`Ops.softmaxRow`) of logits s over V classes, at any logit scale. If permuting the classes of the lo
+ L: ∀ (V : ℕ) (Ω : Type) [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (s : Ω → Fin V → ℝ) (y : Ω → Fin V), 0 < V → Measurable s → Measurable y → (∀ σ : Equiv.Perm (Fin V), μ.map (fun ω => (s ω ∘ σ, y ω)) = μ.map (fun ω => (s ω, y ω))) → ∫ ω, ∑ i, |Ops.softmaxRow (s ω) i - if i = y ω then
+#64 Coefficients/relu_shift_tail_lower act=None
+ S: For a ~ N(0, v) (v > 0, `gaussianReal 0 v.toNNReal`) and L >= 0: E[min(L, max(a, 0))] >= L (1 - Phi(L / sqrt v)), Phi = `cdf (gaussianReal 0 1)`. min(L, max(a, 0)) = 1[a 
+ L: ∀ v L : ℝ, 0 < v → 0 ≤ L → L * (1 - cdf (gaussianReal 0 1) (L / Real.sqrt v)) ≤ ∫ a, min L (max a 0) ∂(gaussianReal 0 v.toNNReal)
+#65 Coefficients/gaussian_regression act=None
+ S: Gaussian regression with an independent variable. On a product probability space (P1 x P2): (X, Y) jointly Gaussian on the first factor (`HasGaussianLaw`, any covariance)
+ L: ∀ (Ω₁ Ω₂ α : Type) [MeasurableSpace Ω₁] [MeasurableSpace Ω₂] [MeasurableSpace α] (P₁ : Measure Ω₁) (P₂ : Measure Ω₂) [IsProbabilityMeasure P₁] [IsProbabilityMeasure P₂] (X Y : Ω₁ → ℝ) (A : Ω₂ → α), HasGaussianLaw (fun ω => (X ω, Y ω)) P₁ → P₁[X] = 0 → P₁[Y] = 0 → 0 < Var[Y; P₁] → ∀ g : α → ℝ → ℝ, Me
+#66 Coefficients/adam_step_lower act=None
+ S: For every real g and eps >= 0: g psi(g) >= |g| - eps, with psi(g) = g / (|g| + eps) (Lean's division, 0 / 0 = 0). Lean proves only this pointwise inequality (exact: g^2 >
+ L: ∀ g ε : ℝ, 0 ≤ ε → |g| - ε ≤ g * (g / (|g| + ε))
+#67 Coefficients/adam_step_half act=None
+ S: For every real g != 0 and eps with 0 <= eps <= |g|: |psi(g)| >= 1/2, psi(g) = g / (|g| + eps) (first Adam step). Exact: |g| / (|g| + eps) >= 1/2 iff eps <= |g|.
+ L: ∀ g ε : ℝ, 0 ≤ ε → 0 < |g| → ε ≤ |g| → 1 / 2 ≤ |g / (|g| + ε)|
+#68 Coefficients/fixed_norm_output_lower act=None
+ S: For d coordinates x_0, ..., x_{d-1} on a probability space (measurable; only x_0 is constrained: x_0 ~ N(0, v), v > 0; the others arbitrary, e.g. dependent), ms = (1/d) s
+ L: ∀ (Ω : Type) [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (d : ℕ) (hd : 0 < d) (v ε δ : ℝ) (x : Fin d → Ω → ℝ), 0 < v → 0 ≤ ε → 0 < δ → δ < 1 → (∀ i, Measurable (x i)) → P.map (x ⟨0, hd⟩) = gaussianReal 0 v.toNNReal → (1 - δ) * (1 - Real.sqrt (2 * d * (ε * (1 - δ) / δ) / (Real.pi * v
+#69 Coefficients/smooth_shift_lower act=None
+ S: For F differentiable with an S2-Lipschitz derivative (|F''| <= S2 for a twice differentiable F; S2 >= 0 follows): (1) Taylor, |F(s + d) - F(s) - F'(s) d| <= S2 d^2 / 2 (m
+ L: ∀ (F F' : ℝ → ℝ) (S2 : ℝ), (∀ x, HasDerivAt F (F' x) x) → (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) → (∀ s d : ℝ, |F (s + d) - F s - F' s * d| ≤ S2 * d ^ 2 / 2) ∧ (∀ s u c : ℝ, c * F' s ^ 2 * u ^ 2 - S2 / 2 * c ^ 2 * F' s ^ 2 * |u| ^ 3 ≤ -u * (F (s - c * F' s * u) - F s)) ∧ (∀ s u k η ε : ℝ, 0 ≤ η → 0 ≤
+#70 Coefficients/activation_derivative_sups act=None
+ S: For each of tanh, sigmoid, SiLU and exact GELU as executed (`Ops.tanhAct` / `Ops.sigmoid` / `Ops.silu` / `Ops.gelu`, with the executed backward `Ops.<act>Vjp 1 x` as the 
+ L: ((∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.tanhAct y) (Ops.tanhVjp 1 x) x) ∧ (∀ x : ℝ, |Ops.tanhVjp 1 x| ≤ {k_tanh_sup1}) ∧ (∀ x y : ℝ, |Ops.tanhVjp 1 x - Ops.tanhVjp 1 y| ≤ {k_tanh_sup2} * |x - y|)) ∧ ((∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.sigmoid y) (Ops.sigmoidVjp 1 x) x) ∧ (∀ x : ℝ, |Ops.sigmoidVj
+#71 Coefficients/smooth_readout_bracket_gelu act=gelu
+ S: For every real shift coefficient c and all centred Gaussian variances, including zero, the nested expectation of the executed gelu derivative D(s) D(s-c D(s)u) is at leas
+ L: ∀ c : ℝ, ∀ σ τ : NNReal, {k_lower} ≤ ∫ p : ℝ × ℝ, Ops.geluVjp 1 p.1 * Ops.geluVjp 1 (p.1 - c * Ops.geluVjp 1 p.1 * p.2) ∂(gaussianReal 0 σ).prod (gaussianReal 0 τ)
+#72 Coefficients/smooth_readout_bracket_silu act=silu
+ S: For every real shift coefficient c and all centred Gaussian variances, including zero, the nested expectation of the executed silu derivative D(s) D(s-c D(s)u) is at leas
+ L: ∀ c : ℝ, ∀ σ τ : NNReal, {k_lower} ≤ ∫ p : ℝ × ℝ, Ops.siluVjp 1 p.1 * Ops.siluVjp 1 (p.1 - c * Ops.siluVjp 1 p.1 * p.2) ∂(gaussianReal 0 σ).prod (gaussianReal 0 τ)
+#73 MuonLimit/muon_orthogonalise_core act=None
+ S: Exact, over the reals, every n ≥ 1, any K, any eps scale ε0, any number of steps. (1) One Newton-Schulz step X ↦ a X + (b X Xᵀ + (c X Xᵀ)(X Xᵀ)) X (`Ops.nsStepMatrix`) ma
+ L: (∀ {n K : ℕ} (a b c : ℝ) (A B : Matrix (Fin n) (Fin K) ℝ) (R : Matrix (Fin K) (Fin K) ℝ), Ops.nsStepMatrix a b c (A * R * Matrix.transpose B) = A * Programs.GenX.Muon.nsCore a b c (Matrix.transpose A * A) (Matrix.transpose B * B) R * Matrix.transpose B) ∧ (∀ {n K : ℕ}, 0 < n → ∀ (steps : ℕ) (ε0 : ℝ)
+#74 MuonLimit/muon_mlp_t_steps_executed act=None
+ S: Exact, every width n, every weight value, every T, μ, ks, λ, η, ε0. Network (`Programs.GenX.netOut`, as in `netsor_mlp_sgd_step_executed`): f = ⟨v, act(W act(U x)/√n)⟩_n 
+ L: ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ} (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) (t : ℕ), t ≤ T → Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1 (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1 (Prog
+#75 MuonLimit/muon_mlp_t_steps_limit act=None
+ S: Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`), for every T, ks, λ, μ, η. Network and program of `muon_mlp_t_steps_executed`. Hypotheses: act, ac
+ L: ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact
+#76 MuonLimit/muon_mlp_trained_averages act=None
+ S: The executed network of `muon_mlp_t_steps_executed` (`Programs.GenX.Muon.muState`), under the hypotheses of `muon_mlp_t_steps_limit`. For every t ≤ T, Lipschitz φ and k ∈
+ L: ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact
+#77 MuonLimit/muon_mlp_t_steps_pivots act=None
+ S: For the program of `muon_mlp_t_steps_limit`, under: act, act', ℓ' Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; μ ≠ −1 (
+ L: ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 → Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) → (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 → (∀ w < T, 0 < Pro
+#78 MuonLimit/muon_eps0_one_step act=None
+ S: Exact, every width n ≥ 1, every weight value (U, W, v), every ks, λ, ℓ'. Setting: μ = 0, act = id, act' = 1, η = 0 (U and v frozen), ε0 = 0, x0 = (1, 0), network of `muon
+ L: ∀ (dl : ℝ → ℝ) (ks : ℕ) (lam : ℝ) {n : ℕ}, 0 < n → ∀ (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)), Programs.GenX.netOut id (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).2.1 (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).1 (Programs.GenX.Muon.muRun 0 
+#79 MuonLimit/muon_eps0_degenerate_no_limit act=None
+ S: Setting (the witness): one step (T = 1), no momentum (μ = 0), act = id, act' = 1, η = 0 so U and v are frozen and only the hidden matrix moves, x0 = (1, 0), ε0 = 0, any k
+ L: ∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 → Programs.GenX.Muon.tauM 1 0 (Programs.GenX.Muon.muMomStar 1 0 ks (Programs.GenX.Muon.nzExec 0) id (fun _ => 1) id 0 lam) 0 = 0 ∧ (∀ c : ℝ, ¬ ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut id (Progr
+#80 MuonLimit/muon_tau_alternative_needed act=None
+ S: The setting of `muon_eps0_degenerate_no_limit`. The hypotheses of `muon_mlp_t_steps_limit` other than the alternative (act, act', ℓ' Lipschitz, act' bounded, ε0 ≥ 0) do n
+ L: ¬ (∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.n
+#81 MuonLimit/muon_eps0_degenerate_undetermined act=None
+ S: The setting of `muon_eps0_degenerate_no_limit`. An existence statement (the losses ℓ'' = |·|, −|·| below are not standard losses; they are Lipschitz, vanish at 0 and have
+ L: ∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 → (∀ (nz dl₂ : ℝ → ℝ), dl₂ 0 = 0 → (∀ a ≤ Programs.GenX.tK 1, Programs.GenX.thetaStarG (Programs.GenX.tMat 1) (Programs.GenX.tTr 1) (fun _ => 1) (Programs.GenX.Muon.muPhi 1 0 ks nz id (fun _ => 1) dl₂ 0 lam) (Programs.GenX.Muon.muPsi 1 0 ks nz id (fun _ => 1) dl₂ 0 lam)
+#82 Rates/mlp_init_rate act=None
+ S: Rate of the Gaussian-process limit of an MLP at init, single FIXED input. Setting exactly as mlp_gaussian_process_limit (`Limits.law`, `Limits.pre`): input x in R^d0 fixe
+ L: (∀ (σ : ℝ) (φ : ℝ → ℝ) (L q0 : ℝ) (n : ℕ), Rates.postConst σ φ L q0 n 0 = 0 ∧ (∀ l : ℕ, Rates.postConst σ φ L q0 n (l + 1) = (((8 * |φ 0| ^ 4) + ((48 * L ^ 4) * Limits.kernel σ φ q0 l ^ 2)) + (((((48 * L ^ 4) / n) + (L ^ 2 + (((2 * |φ 0|) * L) / Real.sqrt (Limits.kernel σ φ q0 l))) ^ 2) * σ ^ 4) * R
+#83 Rates/mlp_pair_rate act=None
+ S: Rate of the cross-input (2 x 2) kernel of an MLP at init: two FIXED inputs x, x' in R^d0 pushed through the SAME weights (`Limits.pre d0 n σ φ x l z` and `... x' l z` on 
+ L: (∀ (σ : ℝ) (φ : ℝ → ℝ) (d0 : ℕ) (x x' : Fin d0 → ℝ), Rates.kernel2 σ φ x x' 0 = ⟨σ ^ 2 * Ops.meanSquare d0 x, σ ^ 2 * Rates.meanProd d0 x x', σ ^ 2 * Ops.meanSquare d0 x'⟩ ∧ ∀ l : ℕ, Rates.kernel2 σ φ x x' (l + 1) = ⟨σ ^ 2 * Rates.gauss2 (fun y => φ y.1 ^ 2) (Rates.kernel2 σ φ x x' l), σ ^ 2 * Rates
+#84 Rates/used_once_init_rate act=None
+ S: Rate of the master theorem for NETSOR programs in which every matrix is used once (`Limits.gvars`, `Limits.progLaw`: instruction k computes g^k = `Ops.linear` (σ_k/√n) W^
+ L: (∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (Lφ : ℕ → ℝ) (w : (k : ℕ) → Fin k → ℝ), (∀ k, Rates.uoVar σ φ k = (Limits.gaussIter k (Limits.progVar σ φ k) (fun u => φ k u ^ 4) - Rates.uoG σ φ k ^ 2)) ∧ (∀ (k : ℕ) (e : Fin k → ℝ), Rates.uoX σ φ Lφ w k e = ((Lφ k * Real.sqrt (∑ j, w k j ^ 2 * e j ^ 2
+#85 Rates/residual_init_rate act=None
+ S: The instance of used_once_init_rate for the residual MLP of residual_init_limit (`Programs.ResNet.execX`: the stream x_l = g^0 + c Σ_(1 <= j <= l) g^j, g^0 = (s0/√n) W^0 
+ L: ∀ (act : ℝ → ℝ) (La s0 σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) → ∀ n l : ℕ, 0 < n → (l < L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (Ops.linear (σw / Real.sqrt n) ω.2 (fun j => act (Programs.ResNet.execX act s0 σw c l ω.1 j)))) - Real.sqrt (σw ^ 2 * Programs.ResNet.Fsq
+#86 Rates/mlp_init_rate_homogeneous act=None
+ S: Setting of mlp_init_rate (`Limits.pre`, `Limits.law`; any d0, x, σ, l, n >= 1) for φ positively homogeneous, φ(c y) = c φ(y) for c >= 0 (relu, leaky relu, id; Lipschitz f
+ L: (∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ) (n : ℕ), Rates.homSq σ φ q0 n 0 = q0 ^ 2 ∧ (∀ l : ℕ, Rates.homSq σ φ q0 n (l + 1) = ((σ ^ 4 * (Rates.homG φ ^ 2 + (Rates.homKappa φ / n))) * Rates.homSq σ φ q0 n l)) ∧ Rates.homConst σ φ q0 n 0 = 0 ∧ (∀ l : ℕ, Rates.homConst σ φ q0 n (l + 1) = (σ ^ 4 * ((Rates.homKapp
+#87 Rates/first_layer_rate act=None
+ S: First layer of the MLP of mlp_init_rate, any φ (`Limits.pre … 0` does not depend on φ; any d0, x, σ, n >= 1): with q_0 = `Limits.kernel` at layer 0 = σ² ms(x), E (ms(h^1)
+ L: ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (n : ℕ), 0 < n → ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x 0 z) - Limits.kernel σ φ (Ops.meanSquare d0 x) 0) ^ 2) ∂(Limits.law d0 n 1) ≤ ENNReal.ofReal ((2 * Limits.kernel σ φ (Ops.meanSquare d0 x) 0 ^ 2) / n)
+#88 Rates/gauss_iter_wsum act=None
+ S: The iterated Gaussian integral of f(Σ_j a_j u_j), u_j ~ N(0, v_j) independent (`Limits.gaussIter`), for f pseudo-Lipschitz (|f x − f y| <= La (1 + |x| + |y|)^p |x − y|, L
+ L: ∀ (m : ℕ) (a : Fin m → ℝ) (f : ℝ → ℝ) (La : ℝ) (p : ℕ), 0 ≤ La → Programs.ResNet.PL1 f La p → ∀ v : Fin m → NNReal, Limits.gaussIter m v (fun u => f (∑ j, a j * u j)) = Limits.gaussAvg f (∑ j, a j ^ 2 * (v j : ℝ)).toNNReal
+#89 Rates/embed_law act=None
+ S: A fan-in-d0 layer on a fixed x, (s/√d0) W x with W an n × d0 matrix of iid N(0, 1) entries, has the law of the n × n layer (s √ms(x) / √n) W' 1 on the all-ones vector (bo
+ L: ∀ (n d0 : ℕ) (s : ℝ) (x : Fin d0 → ℝ), (Limits.weightLaw n d0).map (fun W => Ops.linear (s / Real.sqrt d0) W x) = (Limits.weightLaw n n).map (fun W => Ops.linear (s * Real.sqrt (Ops.meanSquare d0 x) / Real.sqrt n) W (fun _ => 1))
+#90 Rates/rms_window act=None
+ S: RMS-scale windows. (1) Positions: for X_a a.e. measurable, w_a, M_a >= 0, E (X_a − r_a)² <= M_a/n: E (√Σ w_a X_a² − √Σ w_a r_a²)² <= Σ w_a M_a / n (reverse triangle inequ
+ L: (∀ {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ), (∀ a ∈ s, AEMeasurable (X a) μ) → ∀ (r M w : ι → ℝ) (n : ℕ), (∀ a ∈ s, 0 ≤ w a) → (∀ a ∈ s, 0 ≤ M a) → (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) → ∫⁻ ω, ENNReal.ofReal ((Real.
+#91 Rates/residual_init_window act=None
+ S: The executed residual MLP (`Rates.execE`: layer 0 is `Ops.linear (s/√d0) W⁰ x` with W⁰ an n × d0 matrix of iid N(0, 1) entries, independent of the block matrices; a looku
+ L: ∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) → ∀ (d0 : ℕ) {ι : Type*} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ), (∀ a ∈ P, 0 ≤ w a) → ∀ n l : ℕ, 0 < n → l < L → ∀ rlo rhi rt F : ℝ, 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ Real.sqrt (∑ a ∈ P, w a * (σw ^ 2 * Pro
+#92 Rates/mse_window_interval act=None
+ S: Mean-square scale of rms_window (2): X a.e. measurable, the true limit x and the reported value r_t in [r_lo, r_hi] (r_lo > 0), F'² = F² min(r_lo/r_t, r_t/r_hi) > 1 and E
+ L: ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ → ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi → 1 < F ^ 2 * min (rlo / rt) (rt / rhi) → ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) → μ {ω | X ω < rt / F ^ 2 ∨
+#93 NormAdam/norm_mlp_adam_t_steps_executed act=None
+ S: Exact, every width n, every weight value, no analytic hypothesis. Network (`Programs.NormAdam`, `Cfg` = (act, act', ℓ', η, β₁, β₂, ε_Adam, ε_norm, γ, η_G)): f = ⟨v, act(W
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (Programs.NormAdamExec.K T + 1) n → ℝ), (∀ (k : ℕ), k < Programs.NormAdamExec.K T → ∀ i : Fin n, Programs.NormAdamExec.aA c T Ws i k = (if Programs.NormAdamExec.aTr k then Ops.linearT (1 / Real.sqrt n) (Programs.blk Ws (Programs.NormAd
+#94 NormAdam/norm_mlp_adam_outer_consistent act=None
+ S: For every configuration with act and ℓ' Lipschitz, 0 < β₂ < 1, ε_Adam > 0 (`AdamMlp.RegA c.adam`) and ε_norm > 0 (together `NormAdamExec.RegA` of the network's program, `
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam → 0 < c.εNorm → e.WF → (∀ x, e.eval ![x] = c.dact x) → Programs.AdamMlp.OuterPL (Programs.NormAdamExec.Fstar c T) ∧ Programs.AdamMlp.OuterPL (Programs.NormAdamExec.Gstar c T) ∧ Programs.NormAdam
+#95 NormAdam/norm_mlp_adam_pw_limit act=None
+ S: For the network and programs of `norm_mlp_adam_t_steps_executed`. Hypotheses: act and ℓ' Lipschitz, 0 < β₂ < 1, ε_Adam > 0 (`AdamMlp.RegA c.adam`) and ε_norm > 0 (togethe
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) → 0 < c.εNorm → Programs.NormAdamExec.KinkFree c T e (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) → 
+#96 NormAdam/norm_mlp_adam_t_steps_limit act=None
+ S: The instance of `norm_mlp_adam_pw_limit` with the step-free expression e = `fnE act' (var 0)` (no kink, so its no-atom hypothesis holds): act and ℓ' Lipschitz, 0 < β₂ < 1
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact → 0 < c.εNorm → (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.NormAdamExec.K T + 1) n {Ws | ε ≤ |Programs.NormAdam.outN c (Programs.Nor
+#97 NormAdam/norm_mlp_adam_pivots act=None
+ S: `NormAdamExec.AllPivots` holds for the consistent pair of `norm_mlp_adam_outer_consistent` under `AdamMlp.Reg c.adam` (act, act', ℓ' Lipschitz, act and act' bounded, 0 < 
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm → c.η ≠ 0 → c.γ ≠ 0 → Function.Injective c.act → (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ t < T, c.dl (Programs.NormAdamExec.fLim c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T
+#98 NormAdam/norm_mlp_adam_tanh_logistic act=None
+ S: For c = `NormAdamExec.tanhCfg` (tanh, 1 − tanh², `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ, η_G) with 0 < β₂ < 1, ε_Adam > 0: `AdamMlp.Reg c.adam` holds, so with ε_n
+ L: ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA → let c := Programs.NormAdamExec.tanhCfg η β₁ β₂ εA εN γ ηG Programs.AdamMlp.Reg c.adam ∧ (0 < εN → η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → Programs.NormAdamExec.AllPivots c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T))
+#99 NormAdam/norm_mlp_adam_sigmoid_logistic act=None
+ S: For c = `NormAdamExec.sigmoidCfg` (σ = `Real.sigmoid` > 0, σ (1 − σ), `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ, η_G) with 0 < β₂ < 1, ε_Adam > 0: `AdamMlp.Reg c.ada
+ L: ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA → let c := Programs.NormAdamExec.sigmoidCfg η β₁ β₂ εA εN γ ηG Programs.AdamMlp.Reg c.adam ∧ (0 < εN → η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → Programs.NormAdamExec.AllPivots c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T
+#100 NormAdam/norm_mlp_adam_pw_eps0_limit act=None
+ S: Hypotheses: the network of `norm_mlp_adam_t_steps_executed` with ε_norm ≥ 0 (ε_norm = 0 included), act and ℓ' Lipschitz, 0 < β₂ < 1, ε_Adam > 0 (`AdamMlp.RegA c.adam`); a
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) → 0 ≤ c.εNorm → (∃ y₀ m : ℝ, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) → (∃ δ₁ : ℝ, 0 < δ₁ ∧ ∀
+#101 NormAdam/norm_mlp_adam_eps0_limit act=None
+ S: The instance of `norm_mlp_adam_pw_eps0_limit` with the step-free expression e = `fnE act' (var 0)` (no kink, so its no-atom hypothesis holds for every δ): ε_norm ≥ 0, `Ad
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact → 0 ≤ c.εNorm → (∃ y₀ m : ℝ, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) → ∃ δ₀ : ℝ, 0 < δ₀ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₀ → (∀ t : ℕ, t ≤ T → ∀ ξ, δ < (P
+#102 NormAdam/norm_mlp_adam_tanh_eps0 act=None
+ S: For c = `NormAdamExec.tanhCfg` with any η, β₁, γ, η_G, ε_norm and 0 < β₂ < 1, ε_Adam > 0: `AdamMlp.Reg c.adam` holds (it implies `RegA` and the act' hypotheses of `norm_m
+ L: ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA → let c := Programs.NormAdamExec.tanhCfg η β₁ β₂ εA εN γ ηG Programs.AdamMlp.Reg c.adam ∧ ∃ y₀ m : ℝ, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)
+#103 NormAdam/norm_mlp_adam_relu_null_top act=None
+ S: For a program p of `norm_mlp_adam_t_steps_executed` with ANY norm scale (every hypothesis is on p, `NormAdamExec.Cfg` with its scale: the network's program or `clip c δ`)
+ L: ∀ (p : Programs.NormAdamExec.Cfg) (T : ℕ), Programs.NormAdamExec.RegA p → p.act = Ops.relu → p.dact = Programs.GenX.NonSmooth.heav → (∀ t : ℕ, t < T → p.dl (∫ ξ, Programs.NormAdamExec.vv p (Programs.NormAdamExec.uStar p T (Programs.NormAdamExec.Fstar p T) (Programs.NormAdamExec.Gstar p T) ξ) (Progra
+#104 NormAdam/norm_mlp_adam_relu_limit act=None
+ S: The instance of `norm_mlp_adam_pw_limit` with e = step(var 0) whose no-atom hypothesis is `norm_mlp_adam_relu_null_top` (for the network's program, ε_norm > 0): the netwo
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → Programs.GenX.Lip c.dl → (∀ t : ℕ, t < T → c.dl (∫ ξ, Programs.NormAdamExec.vv c (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAda
+#105 NormAdam/norm_mlp_adam_relu_eps0_limit act=None
+ S: The instance of `norm_mlp_adam_pw_eps0_limit` with e = step(var 0): the network of `norm_mlp_adam_t_steps_executed` with act = `Ops.relu`, act' = 1[· > 0] = `NonSmooth.he
+ L: ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → Programs.GenX.Lip c.dl → (∃ δ₁ : ℝ, 0 < δ₁ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₁ → ∀ t : ℕ, t < T → c.dl (∫ ξ, Programs.NormAdamExec.vv (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAd
+#106 NormAdam/norm_mlp_adam_relu_logistic act=None
+ S: For c = `NormAdamExec.reluCfg` (relu, 1[· > 0], `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ, η_G): act = relu, act' = heav, ℓ' Lipschitz and never 0 (so nonzero at eve
+ L: ∀ η β₁ β₂ εA εN γ ηG : ℝ, let c := Programs.NormAdamExec.reluCfg η β₁ β₂ εA εN γ ηG c.act = Ops.relu ∧ c.dact = Programs.GenX.NonSmooth.heav ∧ Programs.GenX.Lip c.dl ∧ ∀ f, c.dl f ≠ 0
+#107 NormAdam/norm_mlp_adam_moments_executed act=None
+ S: Exact at every width and every parameter value. For the norm network x1 = g act(Ux)/sqrt(ms(act(Ux)) + ε_norm), with trained gain g, `NormAdam.run` applies the executed g
+ L: ∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S₀ : Programs.NormAdam.Net n), Programs.NormAdam.zeroMoments S₀ → ∀ t : ℕ, (∀ i j, (Programs.NormAdam.run c S₀ t).mU i j = Programs.AdamMlp.ema c.β₁ (fun r : Fin t => Programs.NormAdam.gradU c (Programs.NormAdam.run c S₀ r) i j)) ∧ (∀ i j, (Programs.NormAdam.ru
+#108 NormAdam/norm_mlp_adam_parameters_executed act=None
+ S: Exact at every width and every parameter value, without analytic hypotheses. After t executed steps of the normalised network, every entry of U, W, v and g is its initial
+ L: ∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S₀ : Programs.NormAdam.Net n) (t : ℕ), (∀ i j, (Programs.NormAdam.run c S₀ t).U i j = S₀.U i j - c.η * ∑ s : Fin t, Programs.NormAdam.updateU c (Programs.NormAdam.run c S₀ s) s i j) ∧ (∀ i j, (Programs.NormAdam.run c S₀ t).W i j = S₀.W i j - c.η / Real.sqrt n *
+#109 NormAdam/norm_mlp_adam_gradient_factorization act=None
+ S: Exact at every finite width and every parameter value, without distributional or analytic hypotheses. The RMS statistic in the executed normalised MLP is the empirical se
+ L: ∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S : Programs.NormAdam.Net n), Ops.meanSquare n (Programs.NormAdam.actN c S) = Programs.NormAdam.normMoment c S ∧ ((∀ i j, Programs.NormAdam.gradU c S i j = (1 / (n : ℝ)) * Programs.NormAdam.scaledGradU c S i * Programs.NormAdam.x0 j) ∧ (∀ i j, Programs.NormAdam
+#110 StableDegree/degree_transfer act=None
+ S: Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a width-indexed array is a function of n and of the matrices to n rows of length k (sup n
+ L: (∀ {M K : ℕ} (G G' : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin K → ℝ), (∀ s : Fin K, Programs.Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) → ∀ p : ℕ, Programs.StableDeg.TailUI (p + 1) G → Programs.StableDeg.TailUI (p + 1) G' → ∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f
+#111 StableDegree/degree_upgrade act=None
+ S: Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a width-indexed array is a function of n and of the matrices to n rows of length k (sup n
+ L: (∀ {M k j : ℕ} (G : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ) (Z : (Fin j → ℝ) → Fin k → ℝ), (∀ c, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun ξ => Z ξ c) L p) → Programs.StableDeg.ConvDeg 1 G Z → ∀ p : ℕ, Programs.StableDeg.TailUI (p + 1) G → Programs.StableDeg.ConvDeg p G Z) ∧ (∀ {M
+#112 StableDegree/stable_master_degree act=None
+ S: Notation (TailUI, ConvDeg, tailPow) as in `degree_transfer` and `degree_upgrade`. Program and hypotheses of `netsor_moment_master_stable` (NETSOR⊤+ program with input map
+ L: (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), ∀ (K : ℕ), (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) → (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr 
+#113 StableDegree/mlp_t_steps_degree act=None
+ S: Notation (TailUI, ConvDeg, tailPow) as in `degree_transfer` and `degree_upgrade`. The program of `netsor_mlp_t_steps_free` (T muP SGD steps of x -> <v, act(W act(U x)/sqr
+ L: ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) (p : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → (Programs.StableDeg.ConvDeg p (fun n Ws => Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1) (Programs.Ge
+#114 StableDegree/adam_net_avg_degree act=None
+ S: Notation (TailUI, ConvDeg, tailPow) as in `degree_transfer` and `degree_upgrade`. The network, trained quantities and hypotheses of `adam_mlp_t_steps_limit` (μP Adam, T s
+ L: (∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ, (Programs.StableDeg.ConvDeg p (fun n Ws i d => Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i) (fun ξ d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2 (Programs.
+#115 StableDegree/adam_init_gvars_tailui act=None
+ S: Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a width-indexed array is a function of n and of the matrices to n rows of length k (sup n
+ L: ∀ (c : Programs.AdamMlp.Cfg) (T p : ℕ), Programs.StableDeg.TailUI (p + 1) (fun n Ws i (j : Fin 2) => Programs.AdamMlp.aA c T Ws i (j : ℕ))
+#116 StableDegree/adam_net_avg_all_degrees act=None
+ S: Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`), `Reg c` and the quantities of `adam_net_avg_degree` (`netQ c T Ws k t i`: neuron i of h1_
+ L: (∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 = 2 → ∀ t < (sel d).2, Programs.cholRec (Programs.cls (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr) (Programs.GenX.gramG (Programs.AdamMlp.aMat T) Programs.Ad
+#117 StableDegree/adam_loss_scalar_bound act=None
+ S: Under `Reg c` and `t ≤ T`, the executed loss derivative exceeds some fixed threshold with probability tending to zero (the executed output converges, `adam_mlp_t_steps_li
+ L: ∀ (c : Programs.AdamMlp.Cfg) (T t : ℕ), Programs.AdamMlp.Reg c → t ≤ T → ∃ C : ℝ, 0 < C ∧ Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | C < |c.dl (Programs.GenX.netOut c.act (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W (Programs.AdamMlp.run c (Programs.A
+#118 StableDegree/tailui_algebra act=None
+ S: TailUI is preserved by uniformly bounded scalar multiplication, scalar multiplication outside a fixed-threshold event of vanishing probability, and addition of arrays dom
+ L: (∀ {M k q : ℕ} (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ) (a : (n : ℕ) → (Programs.Idx M n → ℝ) → ℝ) (C : ℝ), 0 < C → (∀ n Ws, |a n Ws| ≤ C) → Programs.StableDeg.TailUI q H → Programs.StableDeg.TailUI q (fun n Ws i s => a n Ws * H n Ws i s)) ∧ (∀ {M k k' q : ℕ} (A B : (n : ℕ) → (Prog
+#119 RatesPair/mlp_kernel_rate act=None
+ S: Setting: the MLP of `Limits.pre` / `Limits.law` (`mlp_gaussian_process_limit`, `mlp_init_rate`): K FIXED inputs x_1, ..., x_K in R^d0 (d0 arbitrary, fixed as n grows) pus
+ L: (∀ (K d0 : ℕ) (x : Fin K → Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ), RatesPair.kernelK σ φ x 0 = σ ^ 2 • RatesPair.meanGram d0 x ∧ (∀ (l : ℕ) (a b : Fin K), RatesPair.kernelK σ φ x (l + 1) a b = σ ^ 2 * RatesPair.gaussK (RatesPair.kernelK σ φ x l) (fun y => φ (y a) * φ (y b))) ∧ (∀ l : ℕ, RatesPair.kernelK σ
+#120 RatesPair/mlp_pair_rate_unbounded act=None
+ S: The K = 2 case of mlp_kernel_rate in the Cholesky language of mlp_pair_rate, for an UNBOUNDED Lipschitz φ. Setting as mlp_pair_rate: two FIXED inputs x, x' in R^d0 throug
+ L: (∀ S : Rates.Cov2, 0 < S.a → 0 < S.b - S.c ^ 2 / S.a → RatesPair.pairLam S = S.a * (S.b - S.c ^ 2 / S.a) / (S.a + S.b) ∧ ∀ v : Fin 2 → ℝ, RatesPair.pairLam S * ∑ a, v a ^ 2 ≤ RatesPair.quad (RatesPair.covMat S) v) ∧ (∀ (S : Rates.Cov2), 0 < S.a → 0 ≤ S.b - S.c ^ 2 / S.a → ∀ g : ℝ × ℝ → ℝ, Continuous
+#121 RatesPair/mlp_training_step_rate act=None
+ S: Rate of the TP4 limit after one μP SGD step (L¹, O(n^-1/2)). Network and step exactly as `training_step_exact` / `training_step_mup_limit` (`Programs.Training`): n × d in
+ L: (∀ {d : ℕ} (φ : ℝ → ℝ) (Lφ M η : ℝ) (ξ ξ' : Fin d → ℝ), RatesPair.growD φ Lφ M η ξ ξ' = 1 + Programs.Training.inA ξ + Programs.Training.inA ξ' + |η| * (|φ 0| + Lφ * Programs.Training.inA ξ) + |η| * |Programs.Training.gram ξ ξ'| * M) ∧ (∀ d : ℕ, RatesPair.mom4 d = ∫ r, ((1 + ‖r‖) ^ 2) ^ 2 ∂(Programs.
+#122 ErfBridge/erf_bridge_float_is_generic act=None
+ S: Transcription, exact. `ErfBridge.taylorLoop`, `ErfBridge.cfLoop`, `ErfBridge.erfPos` are the Maclaurin loop, the continued-fraction loop and the three branches of `Ops.fl
+ L: (∀ t : Float, ErfBridge.taylorLoop t = Ops.erfTaylorSum t) ∧ (∀ t : Float, ErfBridge.cfLoop t = Ops.erfcContFrac t) ∧ (∀ x : Float, Ops.floatErf x = if x.isNaN then x else if x < 0 then -(ErfBridge.erfPos x.abs) else ErfBridge.erfPos x.abs) ∧ (∀ x : ℝ, ErfBridge.realErf x = if x < 0 then -(ErfBridge
+#123 ErfBridge/erf_bridge_series act=None
+ S: Branch 1 (Maclaurin loop), exact, over the reals. The loop `taylorLoop` is the partial sum T_40(t) = sum_{k<40} (-1)^k t^(2k+1) / (k! (2k+1)) (the recursion a_n = -a_{n-1
+ L: (∀ t : ℝ, ErfBridge.taylorLoop t = ErfBridge.taylorPoly t 40) ∧ (∀ (t : ℝ) (m : ℕ), 0 ≤ t → 2 / Real.sqrt Real.pi * ErfBridge.taylorPoly t (2 * m) ≤ (Ops.ScalarErf.erf t : ℝ) ∧ (Ops.ScalarErf.erf t : ℝ) ≤ 2 / Real.sqrt Real.pi * ErfBridge.taylorPoly t (2 * m + 1)) ∧ (∀ t : ℝ, 0 ≤ t → t < 1 → |(ErfBr
+#124 ErfBridge/erf_bridge_continued_fraction act=None
+ S: Branch 2 (Laplace's continued fraction), over the reals. With the moments J_m(t) = int_0^inf u^m exp(-u^2 - 2 t u) du (t >= 0: positive, finite) integration by parts give
+ L: (∀ t : ℝ, 0 ≤ t → 2 * ErfBridge.mom t 1 + 2 * t * ErfBridge.mom t 0 = 1 ∧ ∀ n : ℕ, 0 < ErfBridge.mom t n ∧ ((n : ℝ) + 1) * ErfBridge.mom t n = 2 * ErfBridge.mom t (n + 2) + 2 * t * ErfBridge.mom t (n + 1)) ∧ (∀ t : ℝ, 0 ≤ t → 1 - (Ops.ScalarErf.erf t : ℝ) = Real.exp (-t ^ 2) / (Real.sqrt Real.pi * (
+#125 ErfBridge/erf_bridge_tail act=None
+ S: Branch 3 (the +-1 tail), over the reals: erfPos t = 1 for t >= 6, and 0 <= 1 - erf t <= exp(-t^2)/(sqrt(pi) t) (Laplace's representation with t + rho_0 >= t) <= exp(-36)/
+ L: ∀ t : ℝ, 6 ≤ t → ErfBridge.erfPos t = 1 ∧ 0 ≤ 1 - (Ops.ScalarErf.erf t : ℝ) ∧ |(ErfBridge.erfPos t : ℝ) - Ops.ScalarErf.erf t| ≤ 1 / (2 * 10 ^ 16)
+#126 ErfBridge/erf_bridge_total act=None
+ S: The algorithm over the reals against the true erf, for every real x: |realErf x - erf x| <= 1/(2e16) = 5e-17 (attained in order of magnitude only just above |x| = 6, wher
+ L: (∀ x : ℝ, (Ops.ScalarErf.erf (-x) : ℝ) = -(Ops.ScalarErf.erf x : ℝ)) ∧ (∀ x : ℝ, |ErfBridge.realErf x - (Ops.ScalarErf.erf x : ℝ)| ≤ 1 / (2 * 10 ^ 16)) ∧ (∀ x : ℝ, |x| < 6 → |ErfBridge.realErf x - (Ops.ScalarErf.erf x : ℝ)| ≤ 1 / 10 ^ 18)
+#127 ErfBridge/erf_bridge_gelu act=None
+ S: `Ops.gelu` and `Ops.geluVjp` (ATen's formulas: x (1/2) (1 + erf(x sqrt(1/2))); dy ((1/2)(1 + erf(x sqrt(1/2))) + x (2/sqrt(pi)) sqrt(1/2) (1/2) exp(-x x/2))) over the rea
+ L: (∀ (e : ℝ → ℝ) (x : ℝ), ErfBridge.geluWith e x = x * (1 / 2) * (1 + e (x * Real.sqrt (1 / 2)))) ∧ (∀ (e : ℝ → ℝ) (dy x : ℝ), ErfBridge.geluVjpWith e dy x = dy * ((1 / 2) * (1 + e (x * Real.sqrt (1 / 2))) + x * (2 / Real.sqrt Real.pi * Real.sqrt (1 / 2) * (1 / 2) * Real.exp (x * x * -(1 / 2))))) ∧ (∀
+#128 AttentionHeads/heads_merge_projection act=None
+ S: Exact, every n, H, weights and head outputs. For W_O : n x (H n) whose blocks are the W_O^h (`woCat`) and the concatenation of the heads' vectors (`mergeH`, the engine's 
+ L: ∀ {H n : ℕ} (f : ℝ) (WO : Fin H → Fin n → Fin n → ℝ) (A : Fin H → Fin n → ℝ) (i : Fin n), Ops.linear f (Programs.Heads.woCat WO) (Programs.Heads.mergeH A) i = ∑ hd, Ops.linear f (WO hd) (A hd) i
+#129 AttentionHeads/heads_t_steps_executed act=None
+ S: Exact, every width n, every weight value, by induction on the steps. Network (`Programs.Heads`; H heads, S, d, T fixed, only the width n -> ∞): inputs x_p ∈ ℝ^d (p < S po
+ L: ∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ) {n : ℕ} (Ws : Programs.Idx (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n → ℝ) (t : Fin (T + 1)), Programs.Heads.Inv x η dl Ws t ∧ ∀ (hd : Fin H) (p q : Fin S), Programs.Heads.nF (Programs.Heads.exSt x η dl Ws
+#130 AttentionHeads/heads_backward_is_gradient act=None
+ S: Exact, every width n, every weight value. The executed multi-head network of `heads_t_steps_executed` (S positions fixed, inputs x : Fin S → Fin d → ℝ, weights `Programs.
+ L: ∀ {H S d n : ℕ} (ℓ dl : Fin S → ℝ → ℝ), (∀ p f, HasDerivAt (ℓ p) (dl p f) f) → ∀ (W D : Programs.Heads.NW H d n) (x : Fin S → Fin d → ℝ), HasDerivAt (fun t => Programs.Heads.lossN ℓ (W.line D t) x) (Programs.Heads.gradDot dl W D x) 0
+#131 AttentionHeads/heads_limit act=None
+ S: Network (`Programs.Heads`; H heads, S, d, T fixed, only the width n -> ∞): inputs x_p ∈ ℝ^d (p < S positions), H_p = `Ops.linear 1 E x_p` with a TRAINED embedding E : n x
+ L: (∀ y : ℝ, Programs.GenX.Lip (fun f : ℝ => f - y)) ∧ ∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) → (∀ (f : (Fin (Programs.AttnNet.nIns (Programs.Heads.numbering H S d T)) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε → Fil
+#132 AttentionHeads/heads_t_steps_limit act=None
+ S: Network (`Programs.Heads`; H heads, S, d, T fixed, only the width n -> ∞): inputs x_p ∈ ℝ^d (p < S positions), H_p = `Ops.linear 1 E x_p` with a TRAINED embedding E : n x
+ L: ∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) → ∀ (t : Fin (T + 1)) (hd : Fin H) (p q : Fin S), Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n) (fun n Ws => Programs.Heads.nF (Progra
+#133 AttentionHeads/heads_init_uniform act=None
+ S: Network (`Programs.Heads`; H heads, S, d, T fixed, only the width n -> ∞): inputs x_p ∈ ℝ^d (p < S positions), H_p = `Ops.linear 1 E x_p` with a TRAINED embedding E : n x
+ L: ∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) → ∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H T x η dl ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.sc hd (Programs.Heads.t0 T) p q)) = 0 ∧ Programs.CvP (fun n => Program
+#134 AttentionHeads/heads_first_step_attention act=None
+ S: Network (`Programs.Heads`; H heads, S, d, T fixed, only the width n -> ∞): inputs x_p ∈ ℝ^d (p < S positions), H_p = `Ops.linear 1 E x_p` with a TRAINED embedding E : n x
+ L: ∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) → ∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H T x η dl ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.dp hd (Programs.Heads.t0 T) p q)) = 0 ∧ Programs.CvP (fun n => Program
+#135 AttentionHeads/heads_onehot_embedding act=None
+ S: Exact, every width n and weight value. Inputs x_p = e_(tok p) (`oneHotX`, tok : positions → vocabulary). (1) The executed embedding output is the column of the token: H_p
+ L: ∀ {H S d T : ℕ} (tok : Fin S → Fin d) (η : ℝ) (dl : Fin S → ℝ → ℝ) {n : ℕ} (Ws : Programs.Idx (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n → ℝ) (t : Fin (T + 1)), (∀ (W : Programs.Heads.NW H d n) (p : Fin S) (i : Fin n), Programs.Heads.nH W (Programs.Heads.oneHotX tok) p i = 
+#136 AttentionHeads/heads_step2_limit act=None
+ S: Setting: H heads, S positions (any H, S), d = S distinct one-hot tokens (x = identity, `Programs.AttnNet.Ch.xI`), T = 2 SGD steps, squared loss dl p f = f - y_p, the netw
+ L: (∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.sc hd 1 p q)) = 0) ∧ (∀ p : Fin S, Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η 
+#137 AttentionHeads/heads_step2_tokens act=None
+ S: Setting: H heads, S positions, ANY inputs x_p in R^d (any d; one-hot x_p = e_tok(p) with repeated tokens included) with token Gram G = x x^T (`AttnNet.Gx x`), T = 2 SGD s
+ L: (∀ {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y) ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.sc hd 1 p q)) = 0) ∧ (∀ p : Fin S, Programs.Heads.hdMomStar H 2 x η (Programs.AttnNe
+#138 Routing/route_normalizer act=None
+ S: k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the
+ L: ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → 0 < a → (∀ j, a ≤ s j ∧ s j ≤ b) → (k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧ ∑ j, c * (s j / ∑ i, s i) = c ∧ ∀ j, a / ((k : ℝ) * b) ≤ s j / ∑ i, s i ∧ s j / ∑ i, s i ≤ b / ((k : ℝ) * a)
+#139 Routing/route_forward act=None
+ S: out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != 
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (k : ℕ) (c : ℝ) (w : Fin k → ℝ) (y : Fin k → Ω → ℝ), (∀ j, MemLp (y j) 2) → (∀ i j, i ≠ j → ∫ ω, y i ω * y j ω = 0) → ∫ ω, (c * ∑ j, w j * y j ω) ^ 2 = c ^ 2 * ∑ j, w j ^ 2 * ∫ ω, (y j ω) ^ 2
+#140 Routing/route_backward_values act=None
+ S: out_d = c sum_{e in T} w_e v_{e,d} over a selected set T of the n members is linear in the values, with adjoint: sum_d g_d out_d = sum_{e,d} (1[e in T] c w_e g_d) v_{e,d}
+ L: ∀ (n D : ℕ) (T : Finset (Fin n)) (c : ℝ) (w : Fin n → ℝ) (g : Fin D → ℝ), (∀ v : Fin n → Fin D → ℝ, ∑ d, g d * (c * ∑ e ∈ T, w e * v e d) = ∑ e, ∑ d, (if e ∈ T then c * w e * g d else 0) * v e d) ∧ (∑ e, ∑ d, (if e ∈ T then c * w e * g d else 0) ^ 2) / ((n : ℝ) * D) = c ^ 2 * ((∑ e ∈ T, w e ^ 2) / n
+#141 Routing/route_weight_change act=None
+ S: Normalised weights over a fixed selected set, w_j = s_j / S (S = sum_j s_j > 0), new scores s' (S' = sum_j s'_j > 0), any values v_j and their weighted mean u = sum_j w_j
+ L: ∀ (k : ℕ) (s s' v : Fin k → ℝ), 0 < ∑ j, s j → 0 < ∑ j, s' j → (∑ j, s' j / (∑ i, s' i) * v j) - (∑ j, s j / (∑ i, s i) * v j) = (∑ j, (s' j - s j) * (v j - ∑ i, s i / (∑ l, s l) * v i)) / ∑ i, s' i
+#142 Routing/route_weights_split act=None
+ S: k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector g^ (the output gradient's direction): exactly, |sum_e x_e|^2 = (sum_e <x_e, g^>)
+ L: ( ∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (gh : Fin D → ℝ), ∑ d, gh d ^ 2 = 1 → ∑ d, (∑ e, x e d) ^ 2 = (∑ e, ∑ d, x e d * gh d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * gh c) * gh d)) ^ 2) ∧ (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (k m : ℕ) (s : NNReal) (c : Fin k → ℝ
+#143 Routing/sparse_rms act=None
+ S: A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exact
+ L: ∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), (∀ i, i ∉ T → a i = 0) → (∑ i, a i ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
+#144 Routing/selected_rms act=None
+ S: Any vector y in R^n and a set T of k > 0 coordinates: (1/k) sum_{i in T} y_i^2 <= (n/k) (1/n) sum_i y_i^2, with equality iff y vanishes off T. Deterministic. Exponent rea
+ L: ∀ (n : ℕ) (T : Finset (Fin n)) (y : Fin n → ℝ), 0 < T.card → (∑ i ∈ T, y i ^ 2) / T.card ≤ ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ∧ ((∑ i ∈ T, y i ^ 2) / T.card = ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ↔ ∀ i, i ∉ T → y i = 0)
+#145 Routing/sparse_aligned_sum act=None
+ S: A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entri
+ L: ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) → (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧ ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
+#146 Routing/routed_effective_positions act=None
+ S: A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability
+ L: (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ), (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) → Pairwise (fun i j => IndepFun (B i) (B j)) → ∫ ω, (1 + ∑ i, B i ω) = {t0} * 1 + {t1} * (n * q) ∧ varianc
+#147 Routing/act_softplus_forward act=None
+ S: softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: softplu
+ L: (∀ z : ℝ, 0 < Ops.softplus z ∧ Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|) ∧ Ops.softplus z ≤ Real.log 2 + |z|) ∧ (∀ (n : ℕ) (x : Fin n → ℝ), Ops.meanSquare n (fun i => Ops.softplus (x i)) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧ Ops.meanSqua
+#148 Routing/act_softplus_lipschitz act=None
+ S: softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are not Lipschitz: softplus jumps by tau = log(1 + e^-20) ~ 2.06e-9 at 2
+ L: (Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ, 20 < z → Ops.softplus z = z) ∧ (∀ a b : ℝ, |Ops.softplus a - Ops.softplus b| ≤ |a - b| + Real.log (1 + Real.exp (-20)) ∧ |Ops.sqrtSoftplus a - Ops.sqrtSoftplus b| ≤ 1 / 2 * |a - b| + Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) 
+#149 Routing/act_softplus_backward act=None
+ S: The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_s
+ L: (∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧ HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧ (∀ dy x : ℝ, |Ops.softplusVjp dy x| ≤ |dy| ∧ |Ops.sqrtSoftplusVjp dy x| ≤ |dy| / 2) ∧ ∀ (n : ℕ) (dy x : Fin n → ℝ), Ops.meanSquare n (fun i => Ops
+#150 StepConstants/step_gaussian_atoms act=None
+ S: The Gaussian atoms of a first step. For S ~ N(0, v) (v > 0, `gaussianReal 0 v`): E|S| = sqrt(2/pi) sqrt(v) (the constant of a sign step: the first-order gain of sign desc
+ L: (∀ v : NNReal, v ≠ 0 → ∫ z, |z| ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧ (∀ v : NNReal, ∫ z, z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ)) ∧ (∀ v : NNReal, v ≠ 0 → ∫ z, z * Real.sign z ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧ (∀ v : NNReal, v ≠ 0 → ∀ᵐ z ∂(gaussianReal 0 v), Real.sign 
+#151 StepConstants/step_first_order_gain act=None
+ S: The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one gradient G_ij = k delta_i x_j (one use: the backward signal delta
+ L: (∀ (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ), (∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j)) = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧ (∑ i, ∑ j, (k * (δ i * x j)) * Real.sign (k * (δ i * x j)) = |k| * (∑ i, |δ i|) * ∑ j, |x j|) ∧ (k ≠ 0 → ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2 = (∑ i,
+#152 StepConstants/step_gain_gaussian act=None
+ S: Expected first-order gains for Gaussian backward signals and the forward values as given. A weight (m outputs, n inputs, fused multiplier k) used at K positions u has the
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (m K n : ℕ) (k σ : ℝ) (Z : Fin m → Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ), (∀ i, AdamPositions.StdNoise (Z i)) → (∀ (i : Fin m) (j : Fin n), ∫ ω, |k * ∑ u, (σ * Z i u ω) * x u j| = |k| * |σ| * {k_sign_mean} * Real.sqrt (∑ u, 
+#153 StepConstants/step_function_space_sign act=None
+ S: The sign step from the logits' side. A weight's m outputs have Jacobian entries J_wi = sigma Z_iw to V logits (Z_i = (Z_iw)_w standard Gaussian noise, independent over th
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (m V : ℕ) (σ : ℝ) (l : Fin V → ℝ) (Z : Fin m → Fin V → Ω → ℝ) (v : Fin V), 0 < σ → ∑ w, l w ^ 2 ≠ 0 → (∀ i, AdamPositions.StdNoise (Z i)) → iIndepFun (fun i ω w => Z i w ω) → (∫ ω, ∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (
+#154 StepConstants/step_norm_mean act=None
+ S: The mean of the Euclidean norm of K iid N(0, sigma^2) inputs, which a sign step's gain on a dense layer reads (`step_gain_gaussian` with random x): exactly E||x|| = |sigm
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z → (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧ (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧ (K = 1 → σ ≠ 0 → ∫ ω, Real.
+#155 StepConstants/softmax_backward_second_moment act=None
+ S: The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the q + 1 unmasked keys of row q, for any scores s) applied to wei
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ), (∀ k, MemLp (dP k) 2) → (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) → (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) → ∀ k, ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP
+#156 StepConstants/sink_softmax_backward_second_moment act=None
+ S: The sink softmax backward map as executed (`Ops.causalSinkBackRow` / `Ops.causalSinkBackSink`, row q of `sink_softmax`: softmax over the q + 1 unmasked keys and a sink sl
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ), (∀ k, MemLp (dP k) 2) → (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) → (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) → (∀ k, ∫ ω, (Ops.causalSinkBackRow q s b (fun k' => 
+#157 StepConstants/weighted_sum_fourth_moment act=None
+ S: For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gra
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ), iIndepFun v → (∀ k, MemLp (v k) 4) → (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) → (∀ k, ∫ ω, v k ω ^ 4 = κ) → ∫ ω, (∑ k, c k * v k ω) ^ 4 = 3 * (∑ k, c k ^ 2) ^ 2 + 
+#158 StepConstants/step_function_space_coherent act=None
+ S: The change of a logit by a step of a weight with m rows used at K positions, exactly, in the positions model of `positions_sign_action` (T3). Row i has backward signals g
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {K R n m : ℕ} (A : Fin K → Fin R → ℝ) (q : Fin K) (J : Fin m → ℝ) (g : Fin m → Fin K → ℝ) (Z : Fin n → Fin R → Ω → ℝ), (∀ j, AdamPositions.StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → (∀ i, AdamPositions.posVar A (g i
+#159 StepConstants/readout_coherence act=None
+ S: The second moments of a Gaussian random map composed after a fixed Jacobian. Let W be p x n with independent standard Gaussian entries (columns W_a, a < n, independent st
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) → ∀ (A : Fin p → Fin p → ℝ), (∀ i j, A i j = A j i) → (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i
+#160 StepConstants/quintic_divided_difference act=None
+ S: The scalar divided difference of the composed Newton--Schulz quintic, as executed. For p(x) = a x + b x^3 + c x^5 and P = p^k, D = (t P(t) - s P(s)) / (t^2 - s^2) and its
+ L: (∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) → ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) → (∀ k s t, D (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * D k s t + p^[k] s * p^[k] t * (b + c 
+#161 Capture/capture_frame act=None
+ S: The executed Muon direction satisfies the stated lower Gram bound and upper operator bound; a row-wise input-frame gap yields the stated aggregate capture bound.
+ L: ∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ), 0 ≤ eps → (∀ u : Fin n → ℝ, {k_lower} ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2 ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ∧ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l)
+#162 Capture/attained_damping_floor act=None
+ S: For the matrix g that the executed Muon direction `Ops.orthogonalise k eps g` normalises (eps >= 0, as `EngineOptimizer` requires; g is the filtered buffer, the floor's Y
+ L: (∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c → 0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2) → (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) ↔ c / (1 + c) ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)) ∧ (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) → ∀ u : Fin n
+#163 Capture/capture_descent act=None
+ S: The executed Muon direction has the stated positive inner-product lower bound.
+ L: ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → {k_lower} * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ≤ ∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l
+#164 Capture/linear_mean_decomposition act=None
+ S: The shared `Ops.linearWeightVjp` for one executed plain linear op splits exactly into its position-mean term and centred remainder.
+ L: ∀ (m n N : ℕ), 0 < N → ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n), Ops.linearWeightVjp k y x i l = (N : ℝ) * k * ((N : ℝ)⁻¹ * ∑ j, y j i) * ((N : ℝ)⁻¹ * ∑ j, x j l) + k * ∑ j, y j i * (x j l - (N : ℝ)⁻¹ * ∑ j', x j' l)
+#165 Capture/momentum_ledger act=None
+ S: Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails run from a zero state, if each old gradient's projection is at most 
+ L: ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n L' n' T : ℕ) (f f' : ℕ → ℝ) (c r : Fin n → ℝ) (c' r' : Fin n' → ℝ) (qmax dmax : ℝ) (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ), let h : ℕ → ℝ := fun k => f k + if 1 ≤ k then ∑ i, c i * r i ^ k else 0 let e : ℕ → ℝ := fun k => f' k + if 1 ≤ k t
+#166 Capture/key_position_null act=None
+ S: Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every k
+ L: (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ), Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧ (∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s) ∧ (∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d →
+#167 Capture/depth_cone act=None
+ S: The weighted Kantorovich inequality gives the stated cone-coherence bound.
+ L: ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) → 4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
+#168 Capture/tied_coherence act=None
+ S: For every nonzero matrix and nonnegative damping, the executed five-step shared Muon direction descends on the sum of use-site gradients -G and 2G but ascends at the firs
+ L: ∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ), 0 ≤ eps → G ≠ 0 → let u := Ops.orthogonalise 5 eps G 0 < ∑ i, ∑ j, G i j * u i j ∧ ∑ i, ∑ j, (-G i j) * u i j < 0 ∧ 0 < ∑ i, ∑ j, (2 * G i j) * u i j
+#169 Lipschitz/lipschitz_composition act=None
+ S: Composition of l1-combined Lipschitz bounds in any pseudometric spaces. An op f of inputs x = (x_i)_i satisfies dist(f x, f x') <= sum_i L_i dist(x_i, x'_i) for x, x' in 
+ L: ∀ {ι σ : Type} [Fintype ι] [Fintype σ] {X : ι → Type} [∀ i, PseudoMetricSpace (X i)] {Z : σ → Type} [∀ s, PseudoMetricSpace (Z s)] {Y : Type} [PseudoMetricSpace Y] (f : (∀ i, X i) → Y) (u : ∀ i, (∀ s, Z s) → X i) (L : ι → ℝ) (K : ι → σ → ℝ) (S : Set (∀ i, X i)) (T : Set (∀ s, Z s)), (∀ i, 0 ≤ L i) →
+#170 Lipschitz/lipschitz_growth_algebra act=None
+ S: Exponent algebra. For f, g : N -> R eventually nonnegative with upper exponents a and b (f(n) <= n^(a + eps) eventually, for every eps > 0), f g, f + g, min(f, g) and max
+ L: (∀ (f g : ℕ → ℝ) (a b : ℝ), (∀ᶠ n in Filter.atTop, 0 ≤ f n) → (∀ᶠ n in Filter.atTop, 0 ≤ g n) → (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, f n ≤ (n : ℝ) ^ (a + ε)) → (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, g n ≤ (n : ℝ) ^ (b + ε)) → (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, f n * g n ≤ (n : ℝ) ^ ((a + b) + ε)) ∧ (∀ 
+#171 Lipschitz/lipschitz_residual_product act=None
+ S: Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). For fam
+ L: (∀ (s : Finset ℕ) (c : ℕ → ℝ), (∀ i ∈ s, 0 ≤ c i) → 1 + ∑ i ∈ s, c i ≤ ∏ i ∈ s, (1 + c i) ∧ ∏ i ∈ s, (1 + c i) ≤ Real.exp (∑ i ∈ s, c i) ∧ Real.exp ((∑ i ∈ s, min (c i) 1) / 2) ≤ ∏ i ∈ s, (1 + c i)) ∧ (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) → (∀
+#172 Lipschitz/lipschitz_stack_recurrence act=None
+ S: Linear recurrences with nonnegative coefficients. If x_(l+1) <= a_l x_l + b_l (a_l >= 0), then x_L <= (prod_(l<L) a_l) x_0 + sum_(j<L) b_j prod_(j<l<L) a_l, the solution 
+ L: (∀ (x a b : ℕ → ℝ), (∀ l, 0 ≤ a l) → ((∀ l, x (l + 1) ≤ a l * x l + b l) → ∀ L : ℕ, x L ≤ (∏ l ∈ Finset.range L, a l) * x 0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l) ∧ ((∀ l, a l * x l + b l ≤ x (l + 1)) → ∀ L : ℕ, (∏ l ∈ Finset.range L, a l) * x 0 + ∑ j ∈ Finset.range L, b j * 
+#173 ProgramsAS/as_rate_ideals act=None
+ S: A rate ideal of order 2 (`Rate.RateIdeal I 2`) is a class of null sequences of bad-event probabilities closed under domination by any smaller sequence and under sums, con
+ L: Rate.RateIdeal Rate.ProbRate 2 ∧ Rate.RateIdeal Rate.SummableRate 2 ∧ Rate.RateIdeal Rate.InvSqRate 2 ∧ ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) → (Rate.InvSqRate a → I a) ∧ (I a → Rate.ProbRate a)
+#174 ProgramsAS/as_coupling act=None
+ S: (1) First Borel–Cantelli under any coupling: if X_n on (Ω_n, μ_n) has ∑_n μ_n(|X_n − c| >= ε) < ∞ for every ε > 0, then for every space (Ω', P) with measurable W_n : Ω' →
+ L: (∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (c : ℝ), (∀ (ε : ℝ), 0 < ε → ∑' n, μ n {x | ε ≤ |X n x - c|} ≠ ⊤) → ∀ {Ω' : Type*} [MeasurableSpace Ω'] (P : Measure Ω') (W : ∀ n, Ω' → Ω n), (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = μ n) → ∀ᵐ ω ∂P, Filt
+#175 ProgramsAS/netsor_general_master_as act=None
+ S: General NETSOR⊤ (the program, hypotheses and limit Z of `netsor_general_master_theorem`: φ_k pseudo-Lipschitz, no nondegeneracy, degenerate programs included). For every 
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n → Programs.m
+#176 ProgramsAS/netsor_bplike_master_as act=None
+ S: TP2's NETSOR⊤ master theorem (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal`). Program, φ_k pseudo-Lipschitz and coupling as in `netsor_general_master_as`; `Programs
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (rd : Fin M → Bool), (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (K : ℕ), Programs.BPLike mat tr φ rd K → (∀ s t, Programs.pg (Programs.thetaStarG mat tr σ φ K K) 2 s t = 0) ∧ (∀ a b : Fin K, ∫
+#177 ProgramsAS/netsor_bplike_witness act=None
+ S: Two `Programs.BPLike` programs outside FwdThenBwd with pseudo-Lipschitz nonlinear φ. (1) A forward use of W after its transposed use on an input that reads the transposed
+ L: Programs.BPLike Programs.witMat Programs.witTr Programs.witPhi Programs.witRd 5 ∧ ¬ Programs.FwdThenBwd Programs.witMat Programs.witTr 5 ∧ (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.witPhi k) L p) ∧ Programs.BPLike Programs.wit2Mat Programs.wit2Tr Programs.wit2Phi Programs.witRd 4 ∧ ¬
+#178 ProgramsAS/netsor_moment_master_rate act=None
+ S: NETSOR⊤+ (the program, test functions and limits of `netsor_moment_master_theorem`; φ, ψ jointly pseudo-Lipschitz). (1) For every rate ideal I (`as_rate_ideals`): if the 
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → Rate.RankStableI I mat tr σ φ ψ K → (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Li
+#179 ProgramsAS/netsor_moment_master_stable_as act=None
+ S: The program, degree-1 test functions and limits of `netsor_moment_master_stable` (no joint regularity of φ, ψ in the moments). Hypotheses: every input φ_k (k < K) is `Pro
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ), (∀ k < K, ProgramsAS.StableLipAt 0 (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) → (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ψ b) (fun c : Fin b => Programs.GenX.momStar mat 
+#180 ProgramsAS/netsor_moment_master_complete act=None
+ S: The program, test functions and limits of `netsor_moment_master_joint_pl`; φ, ψ jointly pseudo-Lipschitz; NO rank, pivot or nondegeneracy hypothesis; no initial data (Gau
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+#181 ProgramsAS/netsor_moment_norm_complete act=None
+ S: The program and limits of `netsor_moment_master_joint_pl` (sup norm on Fin K → ℝ); φ, ψ jointly pseudo-Lipschitz; no rank hypothesis. For every real q > 0 and ε > 0, P(|(
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), ∀ q : ℝ, 0 < q → ∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n → Programs.matsLaw M n {Ws | ε ≤ |(∑ i, ‖Programs.GenX.gva
+#182 ProgramsAS/netsor_rank_stability_rate act=None
+ S: NETSOR⊤+ with φ, ψ jointly pseudo-Lipschitz, horizon K. (0) `RankStableI ProbRate` is `RankStableG` (definitional). For every rate ideal I: (1) `NonDegenerateG` implies `
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), (Rate.RankStableI Rate.ProbRate mat tr σ φ ψ K ↔ Programs.GenX.RankStableG mat tr σ φ ψ K) ∧ ∀ (I : (ℕ → ENNReal) → Prop), Rate.Rate
+#183 ProgramsAS/netsor_asrankstab_bridge act=None
+ S: NETSOR⊤+, φ, ψ jointly pseudo-Lipschitz, horizon K; H: the executed inputs of uses t <= u < K of the class of u. (1) TP3's form (`ProgramsAS.YangRankStable`, `assm:asRank
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (W : ∀ n, Ω → Programs.Idx M n → ℝ), (∀ n, Measurable (W
+#184 ProgramsAS/netsor_asrankstab_witness act=None
+ S: One matrix W used forward four times on x̃⁰ = x̃¹ = x̃³ = 1 and x̃² = (1 + m²) 1, m = (1/n) Σ_i (g⁰_i)² (`ProgramsAS.ywMat`, `ywTr`, `ywSig`, `ywPhi`, `ywPsi`; φ, ψ joint
+ L: ¬ Programs.GenX.DegMomentFree ProgramsAS.ywMat ProgramsAS.ywTr ProgramsAS.ywSig ProgramsAS.ywPhi ProgramsAS.ywPsi 4 ∧ ¬ Programs.GenX.NonDegenerateG ProgramsAS.ywMat ProgramsAS.ywTr ProgramsAS.ywSig ProgramsAS.ywPhi ProgramsAS.ywPsi 4 ∧ Programs.GenX.JointPL ProgramsAS.ywPhi ∧ Programs.GenX.JointPL 
+#185 ProgramsAS/netsor_mlp_sgd_step_rate act=None
+ S: The program and hypotheses of `netsor_mlp_sgd_step_limit` (act, act', ℓ' Lipschitz, act ≢ 0, act' ≢ 0, ℓ'(0) ≠ 0). (1) Every pseudo-Lipschitz average of the seven G-vars 
+ L: ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ x, act x ≠ 0) → (∃ y, dact y ≠ 0) → dl 0 ≠ 0 → (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n → Programs.
+#186 ProgramsAS/netsor_mlp_t_steps_as act=None
+ S: The T-step program and hypotheses of `netsor_mlp_t_steps` (act, act', ℓ' Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0). tanh wit
+ L: ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → η ≠ 0 → Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) → (∃ B, ∀ x, |act x| ≤ B) → (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ)
+#187 ProgramsAS/netsor_mlp_sgd_step_free_as act=None
+ S: The program and hypotheses of `netsor_mlp_sgd_step_limit_free` (one μP SGD step; act, act' and ℓ' Lipschitz, act' bounded; any Lipschitz ℓ', the logistic and the squared 
+ L: ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n → Programs.matsLaw 5 n {Ws | ε ≤ |(∑ i, f 
+#188 ProgramsAS/netsor_mlp_t_steps_free_as act=None
+ S: The T-step program and hypotheses of `netsor_mlp_t_steps_free` (act, act' and ℓ' Lipschitz, act' bounded). NO nondegeneracy hypothesis: act ≢ 0, act' ≢ 0, ℓ'(0) ≠ 0 are n
+ L: ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n → Programs.matsLaw 
+#189 ProgramsAS/netsor_mlp_t_steps_executed_as act=None
+ S: The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T μP SGD steps on x0 = (1, 0), `Programs.GenX.sgdRun`), hypotheses of `ne
+ L: ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → η ≠ 0 → Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) → (∃ B, ∀ x, |act x| ≤ B) → (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ
+#190 ProgramsAS/netsor_mlp_t_steps_executed_free_as act=None
+ S: The executed network of `netsor_mlp_t_steps_executed_as` (`Programs.GenX.sgdRun` on x0 = (1, 0)) under the hypotheses of `netsor_mlp_t_steps_executed_free` (act, act' and
+ L: ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n → Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact
+#191 ProgramsAS/netsor_mlp_tanh_logistic_as act=None
+ S: act = tanh, the logistic loss; the executed output after one μP SGD step on x0 = (1, 0) (`Programs.GenX.sgdRun`), evaluated on x̄ = (ρ, s). The networks start from iid N(
+ L: ∀ (ρ s η : ℝ), (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n → Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut Real.tanh (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ 1).2.1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 
+#192 ProgramsAS/netsor_mlp_step_executed_free_as act=None
+ S: The executed one-step network of `netsor_mlp_tanh_logistic_as` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n, one μP SGD step on x0 = (1, 0), `Programs.GenX.sgdRun`) for ANY act, act', 
+ L: ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n → Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ 1).2.
+#193 ProgramsAS/rank_stability_witness act=None
+ S: Two concrete NETSOR⊤+ programs (`ProgramsAS.Witness`, K = 5; Gaussian G-vars g0, g1, g2, moments m1 = ⟨g0⟩, m2 = ⟨g1⟩, and a degenerate pair of uses of one matrix, the ea
+ L: (Programs.GenX.RankStableG ProgramsAS.Witness.wMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.wPhi ProgramsAS.Witness.wPsi 5 ∧ ¬ Rate.RankStableI Rate.SummableRate ProgramsAS.Witness.wMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.wPhi ProgramsAS.Witness
+#194 ProgramsAS/block_master_rate act=None
+ S: Block programs (the setting, test functions and limits of `block_master_theorem` and `block_moments`; `Blocks.BlockPL`). (1) For every rate ideal I: if the block nonlinea
+ L: ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ), (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → (Blocks.BlockMomentFree S ∨ Rate.RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) → (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : 
+#195 ProgramsAS/netsor_initial_vectors act=None
+ S: NETSOR⊤+ with d initial vectors (`Programs.IV.gvarsV`): rows v_j iid N(μ, S) (Mathlib's `multivariateGaussian`; S positive semidefinite, otherwise Mathlib's junk value, t
+ L: ∀ {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin (d + k) → ℝ) → ℝ) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ), (∀ n, (Programs.matsLaw (M + d) n).map (fun Ws => (Programs.IV.vOf μ (CFC.sqrt S) Ws, Programs.IV.restr Ws)) = Programs.IV.ivLaw M n
+#196 ProgramsAS/netsor_bplike_inputs act=None
+ S: TP2's BP-like NETSOR⊤ master theorem with input G-vars (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal`, `defn:BPlike`, `eqn:extendedMuSigma`). Inputs: d G-vars with 
+ L: (∀ {d : ℕ} (tr : ℕ → Bool) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ) (K : ℕ), (∀ k, tr k = false) → Programs.IV.BPLikeV tr φ (fun _ => false) K) ∧ ∀ {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (ro : Fin d → 
+#197 ProgramsAS/netsor_initial_scalars act=None
+ S: NETSOR⊤+ whose inputs and moments read r deterministic scalars c n at width n (`ProgramsAS.xS`: σ_k φ_k(c n; m; g_j), ψ_b(c n; m; g_j)) with c n → c₀. Hypotheses: (scalar
+ L: (∀ {r : ℕ} (i : Fin r) (g : (k : ℕ) → (Fin k → ℝ) → ℝ) (k q : ℕ) (L : ℝ), Limits.PseudoLipschitz (g k) L q → ∀ m0 : Fin (r + k) → ℝ, ProgramsAS.StableLipAt q (ProgramsAS.joinS (fun k c _ u => c i * g k u) k) m0) ∧ ∀ {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin r → ℝ)
+#198 Universality/netsor_general_master_univ act=None
+ S: A NETSOR⊤ program of K instructions on M square n x n matrices W_0..W_(M-1) (`Programs.gvarsT`): instruction k < K computes g^k = `Ops.linear (σ_k/√n) W_(mat k) φ_k(g^0..
+ L: ∀ {μ : Measure ℝ}, Programs.Univ.Std μ → (∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) → ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, Programs.Univ.PolySmooth (φ k)) → ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → Progr
+#199 Universality/netsor_general_master_univ_subg act=None
+ S: `netsor_general_master_univ` with the moment hypothesis replaced by sub-Gaussianity (`Programs.Univ.SubG`: some c with E exp(s x) ≤ exp(c s²/2); every bounded mean-0 law 
+ L: ∀ {μ : Measure ℝ}, Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, Programs.Univ.PolySmooth (φ k)) → ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → Programs.Univ.MasterConcl (
+#200 Universality/master_univ_mix act=None
+ S: `netsor_general_master_univ` when only the matrices in a set S of {0..M-1} have i.i.d. μ entries (`Programs.Univ.mixLaw`: the others are Gaussian), μ standardised with ev
+ L: (∀ {μ : Measure ℝ}, Programs.Univ.Std μ → (∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) → ∀ {M : ℕ} (S : Finset (Fin M)) (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, Programs.Univ.PolySmooth (φ k)) → ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoL
+#201 Universality/netsor_general_master_univ_lip act=None
+ S: A NETSOR⊤ program of K instructions on M square n x n matrices W_0..W_(M-1) (`Programs.gvarsT`): instruction k < K computes g^k = `Ops.linear (σ_k/√n) W_(mat k) φ_k(g^0..
+ L: ∀ {μ : Measure ℝ}, Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ L : ℝ, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖) → ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → Programs.Uni
+#202 Universality/netsor_layered_univ act=None
+ S: A LAYERED program without transposes (`Programs.gvarsR`: g^k = `Ops.linear (σ_k/√n) W_(mat k) φ_k(g^0..g^(k-1))`; `Programs.Univ.Layered`: φ_k reads only G-vars of matric
+ L: (∀ {μ : Measure ℝ}, Programs.Univ.Std μ → (∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) → ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ), Programs.Univ.Layered mat φ K → (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ)
+#203 Universality/netsor_layered_haar act=None
+ S: A layered program (as `netsor_layered_univ`: no transposes, φ_k reads only G-vars of earlier matrices) with every φ_k pseudo-Lipschitz of any degree (relu and relu² inclu
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ), Programs.Univ.Layered mat φ K → (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs
+#204 Universality/haar_orthogonal_init act=None
+ S: The orthogonal init law (`Programs.Univ.Haar.haarLaw n`: the Q of Gram-Schmidt on the columns of an n x n matrix with i.i.d. N(0, 1) entries, torch's QR with the diag(R) 
+ L: (∀ n : ℕ, ∀ᵐ A ∂Programs.Univ.Haar.haarLaw n, A ∈ Matrix.orthogonalGroup (Fin n) ℝ) ∧ (∀ {n : ℕ} {U : Matrix (Fin n) (Fin n) ℝ}, U ∈ Matrix.orthogonalGroup (Fin n) ℝ → (Programs.Univ.Haar.haarLaw n).map (U * ·) = Programs.Univ.Haar.haarLaw n) ∧ (∀ {n : ℕ} {V : Matrix (Fin n) (Fin n) ℝ}, V ∈ Matrix.o
+#205 Universality/haar_transposed_witness act=None
+ S: The one-matrix program g⁰ = W 1/√n, g¹ = Wᵀ g⁰/√n (σ = 1, W n x n, `Programs.Univ.Haar.witG`; ms(v) = (1/n) Σ_i v_i², `Programs.Stab.ms`). Under Haar-orthogonal W (`haarM
+ L: (∀ {n : ℕ}, 0 < n → ∀ᵐ Ws ∂Programs.Univ.Haar.haarMats 1 n, Programs.Stab.ms (fun j => Programs.Univ.Haar.witG Ws j 1) = 1) ∧ (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.matsLaw 1 n {Ws | ε ≤ |Programs.Stab.ms (fun j => Programs.Univ.Haar.witG Ws j 1) - 2|}) Filter.atTop (nhds 0))
+#206 Universality/operator_norm_subgaussian act=None
+ S: For one n x n matrix with independent entries that are each sub-Gaussian with parameter c (`ProbabilityTheory.HasSubgaussianMGF id c`; any entry laws, not necessarily ide
+ L: (∀ {M n : ℕ} {c : NNReal} {ν : Programs.Idx M n → Measure ℝ} [∀ e, IsProbabilityMeasure (ν e)], (∀ e, ProbabilityTheory.HasSubgaussianMGF id c (ν e)) → ∀ w : Fin M, Programs.Univ.prodLaw ν {Ws | ¬ Programs.Stab.OpNormLe (fun i j => Programs.blk Ws w i j / Real.sqrt n) (8 * Real.sqrt c)} ≤ ENNReal.of
+#207 Universality/entry_laws_standardised act=None
+ S: (1) The uniform law on [-√3, √3] and the Rademacher law (±1, probability 1/2) are standardised (mean 0, variance 1) and sub-Gaussian; so is the standard Gaussian truncate
+ L: (Programs.Univ.Std (Programs.Univ.uniformLaw (Real.sqrt 3)) ∧ Programs.Univ.SubG (Programs.Univ.uniformLaw (Real.sqrt 3))) ∧ (Programs.Univ.Std Programs.Univ.rademacher ∧ Programs.Univ.SubG Programs.Univ.rademacher) ∧ (∀ {a : ℝ}, 0 < a → Programs.Univ.Std (Programs.Univ.truncGauss a) ∧ Programs.Univ
+#208 Universality/netsor_tanh_uniform act=None
+ S: The tanh program (`Programs.Univ.tanhNl`: φ_0 = 1, φ_k = tanh(g^(k-1)); any matrix and transpose pattern, any σ) on matrices with i.i.d. uniform entries on [-√3, √3] (`Pr
+ L: (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → Programs.Univ.MasterConcl (Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) M) mat tr σ Programs.Univ.tanhNl K ψ) ∧ (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ
+#209 Universality/netsor_tanh_two_matrix_witness act=None
+ S: The two-instruction tanh program on two DISTINCT matrices (`Programs.Univ.twoMat`: instruction 0 uses W_0, instruction 1 uses W_1; no transposes; `Programs.Univ.tanhNl`: 
+ L: ∀ σ : ℕ → ℝ, (∫ ξ, Programs.zG Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.tanhNl 2 (Programs.thetaStarG Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.tanhNl 2 2) ξ 1 ^ 2 ∂(Programs.stdPi 2) = σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂(ProbabilityTheory.gaussianReal 0 1)) ∧ (σ 0 ≠ 0 
+#210 Universality/netsor_relu_two_matrix_witness act=None
+ S: The two-instruction relu program on two distinct matrices (`Programs.Univ.twoMat`, no transposes; `Programs.Univ.reluNl`: φ_0 = 1, φ_1 = max(g⁰, 0); any σ): (1) the Gauss
+ L: ∀ σ : ℕ → ℝ, (∫ ξ, Programs.zG Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.reluNl 2 (Programs.thetaStarG Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.reluNl 2 2) ξ 1 ^ 2 ∂(Programs.stdPi 2) = σ 1 ^ 2 * σ 0 ^ 2 / 2) ∧ (σ 0 ≠ 0 → σ 1 ≠ 0 → 0 < σ 1 ^ 2 * σ 0 ^ 2 / 2) ∧ (∀ ε : ℝ, 0 < 
+#211 Universality/netsor_mlp_t_steps_executed_univ act=None
+ S: The executed network of `netsor_mlp_t_steps_executed_free` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n, T μP SGD steps on x0 = (1, 0), `Programs.GenX.tState`) when the matrices in a s
+ L: ∀ {act dact dl : ℝ → ℝ} {B : ℝ} {μ : Measure ℝ} {η : ℝ} {T : ℕ}, Programs.Univ.Std μ → Programs.Univ.SubG μ → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => act (u 0)) → Programs.Univ.PolySmooth (fun u : Fi
+#212 Universality/netsor_mlp_t_steps_network_law_univ act=None
+ S: The network law `netsor_mlp_t_steps_network_law` with the hidden matrix W (n x n) i.i.d. μ (`Programs.GenX.netLawMu μ 2 n`: U n x 2 and v i.i.d. N(0, 1), W independent), 
+ L: ∀ (μ : Measure ℝ), Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => act (u 0)) → Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => dact (u 0)) → Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃
+#213 Universality/netsor_mlp_tanh_logistic_univ act=None
+ S: (1) tanh and 1 - tanh² are PolySmooth. (2) The uniform law on [-√3, √3] is standardised and sub-Gaussian. (3) For tanh with the logistic loss (`Programs.GenX.dlogistic`) 
+ L: (Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => Real.tanh (u 0)) ∧ Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => 1 - Real.tanh (u 0) ^ 2)) ∧ (Programs.Univ.Std (Programs.Univ.uniformLaw (Real.sqrt 3)) ∧ Programs.Univ.SubG (Programs.Univ.uniformLaw (Real.sqrt 3))) ∧ ∀ μ : Measure ℝ, Programs.Univ.St
+#214 RatesGeneral/netsor_master_rate act=None
+ S: Exponent-only result (the n^-1/2 rate and the 1/δ dependence; the constants are astronomical, not a usable width). Non-asymptotic master theorem for NETSOR⊤+ (the program
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ) (cφ cψ : ℕ → RatesGen.QC) (lam Θ : ℝ), RatesGen.PhiReg φ cφ Θ K → RatesGen.PhiReg ψ cψ Θ K → 0 < lam → (∀ u < K, RatesGen.PivotOK lam (Programs.cholRec (Programs.cls mat tr) (Programs.GenX
+#215 RatesGeneral/netsor_limit_param_bound act=None
+ S: Exponent-only, as `netsor_master_rate`. Under (ii) of `netsor_master_rate`, and (i) at every moment bound Θ' >= 0, every entry of θ*_K is bounded by `RatesGen.thBd` (defi
+ L: ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ) (cφ cψ : ℝ → ℕ → RatesGen.QC) (lam : ℝ), (∀ Θ, 0 ≤ Θ → RatesGen.PhiReg φ (cφ Θ) Θ K) → (∀ Θ, 0 ≤ Θ → RatesGen.PhiReg ψ (cψ Θ) Θ K) → 0 < lam → (∀ u < K, RatesGen.PivotOK lam (Programs.chol
+#216 RatesGeneral/netsor_mlp_t_steps_rate act=None
+ S: Exponent-only, as `netsor_master_rate` (the constant below is no usable width). The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n train
+ L: ∀ (act dact dl : ℝ → ℝ) (κ η lam : ℝ) (T : ℕ), (∀ x y, |act x - act y| ≤ κ * |x - y|) → (∀ x y, |dact x - dact y| ≤ κ * |x - y|) → (∀ x y, |dl x - dl y| ≤ κ * |x - y|) → |act 0| ≤ κ → (∀ x, |dact x| ≤ κ) → |dl 0| ≤ κ → (∀ Θ, RatesGen.PhiReg (Programs.GenX.tPhi act dact dl η T) (fun _ => RatesGen.tPh
+#217 RatesGeneral/netsor_mlp_t_steps_rate_witness act=None
+ S: T = 1, act = id, dact = 1, dl(f) = f − y with y ≠ 0, η ≠ 0 (μP SGD on ℓ(f) = (f − y)²/2 of the linear network; κ = max(1, |y|) satisfies the regularity hypotheses). Every
+ L: ∀ (y η : ℝ), y ≠ 0 → η ≠ 0 → let act : ℝ → ℝ := fun x => x let dact : ℝ → ℝ := fun _ => 1 let dl : ℝ → ℝ := fun f => f - y let T : ℕ := 1 let lam : ℝ := min 1 (min |y| |η * y|) (∀ u < Programs.GenX.tK T, lam ≤ Programs.cholRec (Programs.cls (Programs.GenX.tMat T) (Programs.GenX.tTr T)) (Programs.Gen
+#218 RatesGeneral/netsor_master_rate_witness act=None
+ S: One matrix W used forward, transposed, then forward on the transposed output: g0 = W 1, g1 = Wᵀ 1, g2 = W g1 (σ ≡ 1, φ_2(m; u) = u_1, every other input 1, no moments). Ev
+ L: let mat : ℕ → Fin 1 := fun _ => 0 let tr : ℕ → Bool := fun k => decide (k = 1) let σ : ℕ → ℝ := fun _ => 1 let φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k _ u => if k = 2 then Programs.eg u 1 else 1 let ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ => 0 (∀ u < 3, 1 ≤ Programs.cho
+#219 RatesGeneral/rate_to_width act=None
+ S: For any family X_n with P(|X_n − x*| >= t) <= A/(n t²) + B/n (n >= 1, t > 0; `RatesGen.CvR`), x* > 0, F > 1, δ > 0: every n >= `RatesGen.widthMin` = (A / (x* (1 − F⁻²))² 
+ L: ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (xs : ℝ) (r : RatesGen.RC) (F δ : ℝ), RatesGen.CvR μ X xs r → 0 < xs → 1 < F → 0 < δ → ∀ n : ℕ, 1 ≤ n → RatesGen.widthMin r xs F δ ≤ n → μ n {ω | X n ω < xs / F ^ 2 ∨ F ^ 2 * xs < X n ω} ≤ ENNReal.ofReal δ
+#220 RatesGeneral/mse_window act=None
+ S: (1) `RatesGen.mse_to_width`: for X measurable on a probability space or any measure space, x* > 0, F > 1, ∫ (X − x*)² <= M/n implies μ{X < x*/F² or X > F² x*} <= M / (n (
+ L: (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ → ∀ (xs F M : ℝ) (n : ℕ), 0 < xs → 1 < F → ∫⁻ ω, ENNReal.ofReal ((X ω - xs) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) → μ {ω | X ω < xs / F ^ 2 ∨ F ^ 2 * xs < X ω} ≤ ENNReal.ofReal (M / (n * (xs * (1 - 1 / F ^ 2)) ^ 2))) ∧ (∀ {Ω
+#221 AdamSde/adam_sde_scale_invariance act=None
+ S: For any weight rows a, c, innovations ξ, f, e and s > 0: Σ a (f + s ξ) / (√(Σ c (f + s ξ)²) + e s) = Σ a (f/s + ξ) / (√(Σ c (f/s + ξ)²) + e). So the law of the steps depe
+ L: ∀ (n : ℕ) (a c ξ : Fin n → ℝ) (f s e : ℝ), 0 < s → (∑ k, a k * (f + s * ξ k)) / (Real.sqrt (∑ k, c k * (f + s * ξ k) ^ 2) + e * s) = (∑ k, a k * (f / s + ξ k)) / (Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e)
+#222 AdamSde/adam_sde_centring act=None
+ S: For independent innovations ξ_k with sign-symmetric integrable laws μ_k (μ_k∘neg = μ_k, E|ξ_k| < ∞; not nec. identical), any weight rows a, c and e > 0, the step u(r) = Σ
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (μ : Fin n → Measure ℝ) [∀ k, IsProbabilityMeasure (μ k)] (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ), (∀ k, Integrable (fun y => y) (μ k)) → (∀ k, (μ k).map (fun y => -y) = μ k) → iIndepFun ξ → (∀ k, HasLaw (ξ k) (
+#223 AdamSde/adam_sde_cross_covariance act=None
+ S: For iid innovations with a sign-symmetric law μ and E ξ² < ∞: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and bounded measurable φ (the integrand is integrable, so the zero is not the
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ), Integrable (fun y => y ^ 2) μ → μ.map (fun y => -y) = μ → iIndepFun ξ → (∀ k, HasLaw (ξ k) μ) → 0 < e → let ψ : (Fin n → 
+#224 AdamSde/adam_sde_susceptibility act=None
+ S: For iid N(0, 1) innovations, ANY weight rows a, c and e > 0, R(r) = E u(r), u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e), is differentiable at every r with R'(r) = E[u(r) Σ
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e → let u : ℝ → Ω → ℝ := fun r ω => (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e) (∀ 
+#225 AdamSde/adam_sde_linear_response act=None
+ S: For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: |E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → let u : ℝ → Ω → ℝ := fun r ω => (
+#226 AdamSde/adam_sde_susceptibility_bounds act=None
+ S: For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums and e > 0, J = Σ_k a_k E[ξ_k² / (√(Σ c ξ²) + e)] satisfies Σ_k a_k / (√(1 + 2 c_k) + e) ≤ J ≤ 1 / e and |J − 1/(
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e → (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → ∑ k, a k = 1 → ∑ k, c k = 1 → let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.
+#227 AdamSde/adam_sde_denominator_second_moment act=None
+ S: For iid N(0, 1) innovations, a row c with Σ c = 1 and any r: V = Σ c (r + ξ)² has E(V − (1 + r²))² = (2 + 4r²) Σ c² exactly, so E(V/(1 + r²) − 1)² ≤ 2 Σ c².
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (r : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → ∑ k, c k = 1 → let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2 ∫ ω, (V ω - (1 + r ^ 2)) ^ 2 = (2 + 4 * r ^ 2) * 
+#228 AdamSde/adam_sde_denominator_fourth_moment act=None
+ S: For iid N(0, 1) innovations, a row c with Σ c = 1 and any r: V = Σ c (r + ξ)² has E(V − (1 + r²))⁴ = 48 (1 + 4r²) Σ c⁴ + 12 (1 + 2r²)² (Σ c²)² exactly (independence induc
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (r : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → ∑ k, c k = 1 → let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2 ∫ ω, (V ω - (1 + r ^ 2)) ^ 4 = 48 * (1 + 4 * r ^ 
+#229 AdamSde/adam_sde_denominator_window act=None
+ S: For iid N(0, 1) innovations, K rows c_t with Σ_k c_tk = 1 over a common window, any r and λ > 0: P(∃ t, |V_t/(1 + r²) − 1| ≥ λ) ≤ Σ_t (48 Σ c_t⁴ + 12 ρ_t⁴)/λ⁴ (Markov on 
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n K : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin K → Fin n → ℝ) (r lam : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → (∀ t, ∑ k, c t k = 1) → 0 < lam → let V : Fin K → Ω → ℝ := fun t ω => ∑ k, c t k * (r + ξ k ω) ^ 2 volu
+#230 AdamSde/adam_sde_integrated_covariance act=None
+ S: For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 with Σ_k c_tk = 1 over a common window and e > 0, S = Σ_t u_t and M = Σ_t Σ_k a_tk ξ_k (W_k = Σ_t a_tk) satisfy Var M = Σ
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n K : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin K → Fin n → ℝ) (e : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e → (∀ t k, 0 ≤ a t k) → (∀ t k, 0 ≤ c t k) → (∀ t, ∑ k, c t k = 1) → let ψ : Fin K → Ω → ℝ := fun t 
+#231 AdamSde/adam_sde_executed_tie act=None
+ S: At gradients g_j = f + s ξ_j (constant mean f and scale s over the window: a frozen parameter) and eps = e s (s > 0, constant β1, β2 ∈ [0, 1)), the executed one-coordinat
+ L: ∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 < s → let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0 let c : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0 (∀ 
+#232 AdamSde/adam_sde_ema_rho act=None
+ S: For 0 ≤ β < 1, t ≥ 1: Σ_{k=1}^t emaWeight β t k² = ((1 − β)/(1 + β)) ((1 + β^t)/(1 − β^t)).
+ L: ∀ (b : ℝ) (t : ℕ), 0 ≤ b → b < 1 → 1 ≤ t → ∑ k ∈ Finset.Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t))
+#233 AdamSde/adam_sde_ema_lambda act=None
+ S: For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 (0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)
+ L: ∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0 let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0 (b1 ^ 2 < b2 → ∑ k, a k ^ 2 / c k ≤ b
+#234 AdamSde/adam_sde_var_m_lower act=None
+ S: For K unit-sum rows over n innovations, Σ_k W_k = K (W_k = Σ_t a_tk), so by Cauchy–Schwarz K² ≤ n Σ_k W_k²; on the shipped window (n = K) Var M_K = Σ W² ≥ K.
+ L: ∀ (n K : ℕ) (a : Fin K → Fin n → ℝ), (∀ t, ∑ k, a t k = 1) → ∑ k, ∑ t, a t k = K ∧ (K : ℝ) ^ 2 ≤ n * ∑ k, (∑ t, a t k) ^ 2
+#235 AdamSde/adam_sde_neg_moment act=None
+ S: For iid N(0, 1) innovations, a row c ≥ 0 with at least m > 2p weights c_k ≥ c_* > 0 (p ≥ 1) and any r: V = Σ c (r + ξ)² has 1/V^p integrable and E[1/V^p] ≤ 1/Π_{j < p} ((
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m p : ℕ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → (∀ k, 0 ≤ c k) → 0 < cs → 1 ≤ p → 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card → let V : 
+#236 AdamSde/adam_sde_linear_response_uniform act=None
+ S: For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and E[1/V(s)] ≤ K (1/V(s) integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1, K > 0: |E u(r
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e → (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → 0 < K → (∀ s, 
+#237 AdamSde/adam_sde_ema_linear_response act=None
+ S: For the shipped bias-corrected rows (as in adam_sde_executed_tie) at step t + 1 ≥ 3 of a window of K steps, iid N(0, 1) innovations ξ_1, ξ_2, …, any β1 ∈ [0, 1), β2 ∈ [β_
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 bmin e : ℝ) (t : Fin K), iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) → 0 ≤ b1 → b1 < 1 → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e → 2 ≤ (t : ℕ) → let a : Fin K → ℝ := fun k => if k ≤ t the
+#238 AdamSde/adam_sde_ema_neg_moment act=None
+ S: For the shipped bias-corrected β2 rows (as in adam_sde_executed_tie, β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations ξ_1, ξ_2, …, 
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (ξ : ℕ → Ω → ℝ) (b2 : ℕ → ℝ) (bmin : ℝ) (p : ℕ), iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) → 0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → 1 ≤ p → let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k => if k ≤ t then Ops.
+#239 AdamSde/adam_sde_linear_response_efree act=None
+ S: For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and E[1/V(s)] ≤ K₁, E[1/V(s)³] ≤ K₃ (integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1: J 
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K₁ K₃ : ℝ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e → (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → 0 < K₁ → 0
+#240 AdamSde/adam_sde_ema_linear_response_efree act=None
+ S: For the shipped bias-corrected rows (as in adam_sde_executed_tie; β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovat
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (ξ : ℕ → Ω → ℝ) (b1 b2 : ℕ → ℝ) (bmin e : ℝ), iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) → 0 < e → 0 < bmin → (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1) → let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+#241 AdamSde/adam_sde_integrated_covariance_efree act=None
+ S: For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 over a common window with c_tk = 0 ⇒ a_tk = 0, e > 0, and E[1/V_t²] ≤ K₂ (integrable, V_t = Σ_k c_tk ξ_k²) for the rows t
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n K : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin K → Fin n → ℝ) (e K₂ : ℝ) (t₀ : ℕ), iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e → 0 < K₂ → (∀ t k, 0 ≤ a t k) → (∀ t k, 0 ≤ c t k) → (∀ t k, c t k = 0 → a t k = 0) → (
+#242 AdamSde/adam_sde_ema_integrated_covariance_efree act=None
+ S: For the shipped bias-corrected rows (β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1), β_min > 0), iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: S_K ∈ 
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (ξ : ℕ → Ω → ℝ) (b1 b2 : ℕ → ℝ) (bmin e : ℝ), iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) → 0 < e → 0 < bmin → (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1) → let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
+#243 UniformInTime/uniform_in_time act=None
+ S: μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. Small-target basin (0 < η ≤ 1/784, |y| ≤ 2⁻⁷⁹): the executed output converges to 
+ L: ∀ η y : ℝ, 0 < η → η ≤ 1 / 784 → |y| ≤ (2 ^ 79 : ℝ)⁻¹ → ∀ ε > 0, Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤ |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input - fixedLimit η y t|}) atTop (nhds 0)
+#244 UniformInTime/uniform_in_time_order_one act=None
+ S: μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. Order-one targets (|y| ≤ 1, 0 < η ≤ 2⁻⁹⁶⁰): the executed output converges to the 
+ L: ∀ η y : ℝ, 0 < η → η ≤ (2 ^ 960 : ℝ)⁻¹ → |y| ≤ 1 → ∀ ε > 0, Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤ |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input - fixedLimit η y t|}) atTop (nhds 0)
+#245 UniformInTime/feature_learning act=None
+ S: μP two-hidden-layer tanh MLP, one input, squared loss, SGD at fixed lr η, Gaussian init. For 0 < η, η|y| ≤ 1/98304 and y ≠ 0 (both basins above), one executed SGD step mo
+ L: ∀ η y : ℝ, 0 < η → η * |y| ≤ 1 / 98304 → y ≠ 0 → 0 < featureMovementConstant ∧ (2 ^ 38 : ℝ)⁻¹ ≤ featureMovementConstant ∧ Tendsto (fun n => weightsLaw n {w | featureMovementConstant * η ^ 2 * y ^ 2 ≤ norm₂ (x (coordinates (step η y w)) - x (coordinates w)) ^ 2}) atTop (nhds 1)
+#246 UniformInTime/adam_uniform_in_time act=None
+ S: The executed μP Adam MLP (`AdamMlp.run`, tanh, squared loss, iid init `netLawD 2`) with 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y, Y ≥ 1, 0 < η ≤ η₀(ε, β₁, Y) (`eta0`, β₂-fr
+ L: ∀ η β₁ β₂ e0 Y y : ℝ, 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η → η ≤ UniformInTime.Adam.eta0 e0 β₁ Y → let c := AdamMlp.Cfg.mk Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η β₁ β₂ e0 ∀ δ > 0, Tendsto (fun n => netLawD 2 n {θ | ∃ t, δ ≤ |netOut c.act (AdamMlp.
+#247 AbsInt/absint_of_kinds act=None
+ S: Init soundness from per-kind obligations. Along a ray (A, r), r ≥ 0: for a graph whose certificate run (`certRun`, each node's generated rule and its constants) succeeds,
+ L: ∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω}, (∀ a, 0 ≤ r a) → ∀ (μ : Measure Ω) (X : Net Ω) (nodes : List (Node Ω)) (env : List Cert) (final : List (Except String Cert)), certRun env nodes = some final → (∀ i (hi : 
+#248 AbsInt/absint_deps_run act=None
+ S: The certificates' sources are a function of the ops alone: wherever the certificate run succeeds, every known tensor's sources are those of `depsRun` on the nodes' ops fr
+ L: ∀ {Ω : Type} {env : List Cert} {nodes : List (Node Ω)} {final : List (Except String Cert)}, certRun env nodes = some final → ∃ ds, depsRun (env.map (·.deps)) (nodes.map (·.op)) = some ds ∧ List.Forall₂ (fun v d => ∀ c, v = .ok c → c.deps = d) final ds
+#249 AbsInt/absint_witness act=None
+ S: The init theorem is not vacuous: on the width ray, an all-ones input of size ⌈N⌉ through the engine's Mlp2 ops (a Gaussian linear map, a relu, a quarter-scaled copy of th
+ L: ∀ asm : String → Prop, certRun witnessEnv witnessNodes = some witnessFinal ∧ (∀ i (hi : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (witnessNet.dim i) (witnessNet.val i) witnessFinal[i]) ∧ ∃ es, propagate (witnessEnv.map (·.exp)) (witnessNodes.map Node.rule)
+#250 AbsInt/absint_step_of_kinds act=None
+ S: Step-t soundness from per-kind obligations. Along a ray, r ≥ 0: for an update U having its declared moments and the tensors their declared cross terms, a graph whose step
+ L: ∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω}, (∀ a, 0 ≤ r a) → ∀ (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω), d.MomentSat A r μ U → ∀ (X0 X : Net Ω), (∀ a b e C, d.cross a b = some (e, C) → CrossBound A r μ (.of 
+#251 AbsInt/absint_step_sweep act=None
+ S: The step exponents are the sweep's: when no tensor of a successful step run is UNKNOWN, its exponents are the sweep (`sweep`) of the nodes with every op's stream field er
+ L: ∀ {Ω : Type} (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : List StepCert) (final : List (Except String StepCert)), stepRun d env nodes = some final → (∀ v ∈ final, ∃ c, v = .ok c) → ∀ (S : Streams), ∃ vals, sweep true (nodes.map fun n => ⟨n.op.op, n.op.inputs, n.op.p, n.op.ctx, none⟩) (env.map
+#252 AbsInt/absint_step_witness act=None
+ S: The step theorem is not vacuous: on the width ray, an unchanged all-ones input, the engine's Mlp2 hidden linear op declared with an independent update structure, Gaussian
+ L: ∀ asm : String → Prop, stepRun stepDecl [stepIn] stepNodes = some stepFinal ∧ stepOut.2.changed ∧ stepOut.2.lo.isSome ∧ ∀ i (hi : i < stepFinal.length), StepConc AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (.of stepNet0 stepNet i) stepFinal[i]
+#253 AbsInt/absint_step_witness_aligned act=None
+ S: The step theorem covers the aligned rule on an update of SGD's shape: on the width ray, the engine's Mlp2 hidden linear op declared aligned, Gaussian init weights and a r
+ L: ∀ asm : String → Prop, stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal ∧ alignedOut.2.changed ∧ alignedOut.2.lo.isSome ∧ ∀ i (hi : i < alignedFinal.length), StepConc AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (.of stepNet0 alignedNet i) alignedFinal[i]
+#254 AbsInt/absint_step_witness_hidden act=None
+ S: The aligned step bound is two-sided on a random hidden input: the engine's Mlp2 hidden linear op declared aligned, on the unchanged input x0 = relu(g) with g iid standard
+ L: ∀ asm : String → Prop, stepRun hidDecl [hidIn] [hidNode] = some hidFinal ∧ hidOut.2.changed ∧ hidOut.2.lo.isSome ∧ ∀ i (hi : i < hidFinal.length), StepConc AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (.of hidNet0 hidNet i) hidFinal[i]
+#255 AbsInt/absint_step_witness_chain act=None
+ S: A change propagates through a non-identity kind: the aligned linear witness's changed output, scaled by N^(-1/2) (a scale node), runs with every step value known and the 
+ L: ∀ asm : String → Prop, stepRun stepDecl [stepIn] [alignedNode, chainScale] = some chainFinal ∧ chainOut.2.changed ∧ chainOut.2.lo.isSome ∧ ∀ i (hi : i < chainFinal.length), StepConc AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (.of chainNet0 chainNet i) chainFinal[i]
+#256 AbsInt/absint_reduce_witness act=None
+ S: A precondition resting on a stated assumption is not vacuous: on the width ray, the engine's mean over ⌈N⌉ iid standard Gaussian positions (position_reduce, size width, f
+ L: ∀ (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ), certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .ok reduceOut] ∧ reduceOut.stated = statedOf "position_reduce" ∧ reduceOut.stated ≠ [] ∧ ∀ i (hi : i < 2), ConcE AbsInt.wA (fun _ => 1) asm S gaussianEntries (reduceNet.dim i) (reduce
+#257 AbsInt/absint_witness_mlp2 act=None
+ S: The init theorem applies to the engine's whole Mlp2 graph (`Mlp2.ops`: W_in, zero-init bias b_in, relu, W_h1, zero-init b_h1, relu, W_out, zero-init b_out; hidden width ⌈
+ L: ∀ asm : String → Prop, mlpNodes.map (·.op) = Mlp2.ops.map GOp.toFOp ∧ certRun [constCert 1 1] mlpNodes = some mlpFinal ∧ (∀ i (hi : i < mlpFinal.length), ConcE AbsInt.wA (fun _ => 1) asm (pairSrc mlpSrc) gaussianEntries (mlpNet.dim i) (mlpNet.val i) mlpFinal[i]) ∧ ∃ es, propagate ([constCert 1 1].ma
+#258 AbsInt/absint_witness_catnorm act=None
+ S: The init theorem applies to the engine's whole CatNorm graph (`CatNorm.ops`: two linear embeddings W_1, W_2 of the input, their concat as torch.cat, an RMS norm without a
+ L: ∀ asm : String → Prop, catNodes.map (·.op) = CatNorm.ops.map GOp.toFOp ∧ certRun [constCert 1 1] catNodes = some catFinal ∧ (∀ i (hi : i < catFinal.length), ConcE AbsInt.wA (fun _ => 1) asm (pairSrc catSrc) gaussianEntries (catNet.dim i) (catNet.val i) catFinal[i]) ∧ ∃ es, propagate ([constCert 1 1]
+#259 AbsInt/absint_witness_attn_prefix act=None
+ S: The init theorem applies to the engine's Attn graph up to its projections (`Attn.ops.take 5`: the embedding, the RMS norm ln with its unit gain over ⌈N⌉ features and torc
+ L: ∀ asm : String → Prop, attnNodes.map (·.op) = (Attn.ops.take 5).map GOp.toFOp ∧ certRun [constCert 1 1] attnNodes = some attnFinal ∧ (∀ i (hi : i < attnFinal.length), ConcE AbsInt.wA (fun _ => 1) asm (pairSrc attnSrc) gaussianEntries (attnNet.dim i) (attnNet.val i) attnFinal[i]) ∧ ∃ es, propagate ([
+#260 AbsInt/absint_witness_parallel act=None
+ S: The init theorem applies to the engine's parallel block up to its scores (`Parallel.ops.take 14`: the embedding; W_q and RoPE; W_k, RoPE and expand of the one kv head to 
+ L: ∀ asm : String → Prop, parNodes.map (·.op) = (Parallel.ops.take 14).map GOp.toFOp ∧ certRun [constCert 1 1] parNodes = some parFinal ∧ (∀ i (hi : i < parFinal.length), ConcE AbsInt.wA (fun _ => 1) asm (pairSrc parSrc) gaussianEntries (parNet.dim i) (parNet.val i) parFinal[i]) ∧ ∃ es, propagate ([con
+#261 AbsInt/obl_act_exec act=None
+ S: Hypotheses: fn with a Gaussian moment witness w (E φ(Z)² ≤ hi_w v for Z ~ N(0, v); φ(z)² ≤ lip z²; with a lower moment m, m(T) E_ρ v ≤ E_ρ E φ(Z_v)² on every mixing law ρ
+ L: AbsInt.obl_act_exec
+#262 AbsInt/obl_add_dominant act=None
+ S: Hypotheses: Ops.biasAdd of two inputs of the output's size, any joint law. Conclusion: Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's comp
+ L: AbsInt.obl_add_dominant
+#263 AbsInt/obl_identity_exec act=None
+ S: Hypotheses: One input, no pretrained part, executed as the identity, the input's size. Conclusion: Exponent ξ, the input's certificate (moment facts and deps; the row lay
+ L: AbsInt.obl_identity_exec
+#264 AbsInt/obl_position_reduce_orthogonal act=None
+ S: Hypotheses: Given the kind's stated assumptions (`Node.stated`: the primitive's), the K reduced positions of each output entry pairwise orthogonal in L² at init beyond N0
+ L: AbsInt.obl_position_reduce_orthogonal
+#265 AbsInt/obl_scale_constant act=None
+ S: Hypotheses: Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size. Conclusion: Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0))
+ L: AbsInt.obl_scale_constant
+#266 AbsInt/obl_linear_fresh_gaussian act=None
+ S: Hypotheses: Ops.linear by kf with weights whose rows are functions of the node's own draw p (its parameter), L²-orthogonal of second moment s² (gauss: s G, G's rows stand
+ L: AbsInt.obl_linear_fresh_gaussian
+#267 AbsInt/obl_grouped_fresh_gaussian act=None
+ S: Hypotheses: A broadcast grouped op (every member reads the whole input x; one dense Ops.linear by the members' stacked G·out × in matrix): Ops.linear by kf with weights w
+ L: AbsInt.obl_grouped_fresh_gaussian
+#268 AbsInt/obl_reshape_bijection act=None
+ S: Hypotheses: One input, no pretrained part, Ops.reindex by a bijection of the entries. Conclusion: Exponent ξ, the input's certificate (moment facts and deps; the row layo
+ L: AbsInt.obl_reshape_bijection
+#269 AbsInt/obl_act_offset act=None
+ S: Hypotheses: fn with a witness w: its executed op φ (`actOp`; sigmoid: Ops.sigmoid; hardsigmoid: Ops.hardSigmoid; softplus: Ops.softplus, torch's threshold 20; sqrt_softpl
+ L: AbsInt.obl_act_offset
+#270 AbsInt/obl_act_range act=None
+ S: Hypotheses: fn with a witness w: its executed op φ (`actOp`; exp: Real.exp) with lo ≤ φ(z)² ≤ hi for |z| ≤ M (M ≥ 0, lo > 0); the input's entries a.s. in the range |x_i| 
+ L: AbsInt.obl_act_range
+#271 AbsInt/obl_add_orthogonal act=None
+ S: Hypotheses: Ops.biasAdd of two inputs of the output's size, any joint law; the sources independent (`Sources`). The inputs are orthogonal (`Cert.orth`) when their certifi
+ L: AbsInt.obl_add_orthogonal
+#272 AbsInt/obl_offset_centered act=None
+ S: Hypotheses: Ops.offsetBy a fixed deterministic table c with ms(c) ∈ [cLo, cHi] beyond N0 (cLo > 0), the input's size. Conclusion: Exponent max(ξ, 0) (ADD_FORWARD). Input 
+ L: AbsInt.obl_offset_centered
+#273 AbsInt/obl_bias_random_init act=None
+ S: Hypotheses: B the node's own draw (`MeanZeroDraw`: a function of its parameter p's source, entries in L² of mean zero), fresh (p absent from x's deps), the sources indepe
+ L: AbsInt.obl_bias_random_init
+#274 AbsInt/obl_lerp_orthogonal act=None
+ S: Hypotheses: A random init weight only (a deterministic one: lerp_deterministic): w the node's own draw (`MeanZeroDraw` of its parameter p), fresh (p absent from a's and b
+ L: AbsInt.obl_lerp_orthogonal
+#275 AbsInt/obl_lerp_deterministic act=None
+ S: Hypotheses: A deterministic weight w (a function of N alone), every w_j² ≤ sHi N^(2σ) beyond N0 (sHi ≥ 0), σ the parameter's declared scale; Ops.lerpMix (a + w (b − a)) o
+ L: AbsInt.obl_lerp_deterministic
+#276 AbsInt/obl_concat_parts act=None
+ S: Hypotheses: Any law; parts ps (the engine's input sizes s_i, the dominant one tot) of sizes d_i ∈ [c_i, C_i] N^(s_i) (c_i > 0), the output's d ∈ [ct, Ct] N^tot (ct > 0) a
+ L: AbsInt.obl_concat_parts
+#277 AbsInt/obl_depth_push_append act=None
+ S: Hypotheses: Any law; the stack (input 0) and the pushed entry (input 1) concatenated (Ops.concat2) by a bijection of the entries, beyond N0 the stack at least L > 0 times
+ L: AbsInt.obl_depth_push_append
+#278 AbsInt/obl_gain_bounded act=None
+ S: Hypotheses: Ops.gainMul by a deterministic gain w with every w_j² ∈ [cLo, cHi] N^(2σ) beyond N0 (cLo > 0, the output nonempty), σ the parameter's declared scale; the inpu
+ L: AbsInt.obl_gain_bounded
+#279 AbsInt/obl_grouped_batched act=None
+ S: Hypotheses: A batched grouped op: the stacked G·O × fi member weights, row i applied (Ops.linear by kf) to the slice of fi entries of its own member (a bijective layout o
+ L: AbsInt.obl_grouped_batched
+#280 AbsInt/obl_shortconv_random_taps act=None
+ S: Hypotheses: One input of sequences × positions × channels (a bijective layout), the output in its layout, executed as Ops.shortConv on each sequence (primitives.shortconv
+ L: AbsInt.obl_shortconv_random_taps
+#281 AbsInt/obl_norm_eps_dominated act=None
+ S: Hypotheses: RMS (l2 = false) or unit-L2 norm: Ops.rmsnormGain / Ops.l2normGain (eps ≥ 0) of each of P positions of D normalised entries (a bijective layout, the output in
+ L: AbsInt.obl_norm_eps_dominated
+#282 AbsInt/obl_attend_coherent act=None
+ S: Hypotheses: No pretrained part; executed as Ops.attendMap (primitives.attend.attend) through layout bijections: output entry (l, q, c) = Σ_k p_lqk v_lkc over K ≤ CK keys 
+ L: AbsInt.obl_attend_coherent
+#283 AbsInt/obl_depth_read_convex act=None
+ S: Hypotheses: No pretrained part; executed as Ops.depthRead (primitives.depth_read.depth_read: softmax over the sources of the query's dot with their RMS-normalised keys, a
+ L: AbsInt.obl_depth_read_convex
+#284 AbsInt/obl_pool_fixed_any act=None
+ S: Hypotheses: No pretrained part; executed as Ops.pool or, with overlap, Ops.poolOverlap (primitives.pool.pool: per channel the block softmax of the biased logits times the
+ L: AbsInt.obl_pool_fixed_any
+#285 AbsInt/obl_softmax_fixed_keys act=None
+ S: Hypotheses: One input, the scores, of the output's size: the executed softmax (primitives.softmax.softmax: Ops.softmaxRow unmasked, Ops.causalSoftmaxRow causal) on each o
+ L: AbsInt.obl_softmax_fixed_keys
+#286 AbsInt/obl_sinkhorn_fixed_size act=None
+ S: Hypotheses: One input, the logits, of the output's size: Ops.sinkhorn (any iters, eps ≥ 0) on each of a nonempty batch of n × n matrices (any batch size), n ≥ 1 and the r
+ L: AbsInt.obl_sinkhorn_fixed_size
+#287 AbsInt/obl_expand_copies act=None
+ S: Hypotheses: One input, no pretrained part; executed as Ops.expandCopies, K N ≥ 1 copies of every entry, laid out by a bijection of the output onto feature × copy (any lay
+ L: AbsInt.obl_expand_copies
+#288 AbsInt/obl_rope_rotation act=None
+ S: Hypotheses: One input of the output's size, no pretrained part; its entries the P N rows of h N + h N features (a bijection onto row × feature), row p rotated by Ops.rope
+ L: AbsInt.obl_rope_rotation
+#289 AbsInt/obl_keymask_visible act=None
+ S: Hypotheses: No keymask op on reals: the torch keymask fills the masked scores with −inf, which no real tensor holds, and the softmax after it reads only the visible ones,
+ L: AbsInt.obl_keymask_visible
+#290 AbsInt/obl_zero_exact act=None
+ S: Hypotheses: One input; executed as the zero tensor. Conclusion: Exponent the rule's (input 0); q ≡ 0: upper only, hi = 0 at every N ≥ 1 (N0 = 0). Law: m4 = 0; deps the in
+ L: AbsInt.obl_zero_exact
+#291 AbsInt/obl_linear_zero_init act=None
+ S: Hypotheses: σ absent (the rule's zero-init branch); executed as Ops.linear by kf with weights W ≡ 0. Conclusion: q ≡ 0 whatever the rule's exponent (LINEAR_ZERO_INIT_GROW
+ L: AbsInt.obl_linear_zero_init
+#292 AbsInt/obl_bias_zero_init act=None
+ S: Hypotheses: One input of the output's size; σ absent, the grown part of exponent g (the rule reads it); executed as Ops.biasAdd of bias entries ≡ 0 (broadcast or indexed)
+ L: AbsInt.obl_bias_zero_init
+#293 AbsInt/obl_spatial_transform_fixed act=None
+ S: Hypotheses: Constant padding and integer-factor nearest upsampling, no cropping: one input, no pretrained part; executed as Ops.reindex by σ N of the input with the pad c
+ L: AbsInt.obl_spatial_transform_fixed
+#294 AbsInt/obl_mul_fourth_moment act=None
+ S: Hypotheses: Ops.mulElem of two inputs of the output's size, any joint law, no pretrained part. UNKNOWN (`Node.missingFact`) unless both inputs have an effective m4 M_a, M
+ L: AbsInt.obl_mul_fourth_moment
+#295 AbsInt/obl_contract_self_diagonal act=None
+ S: Hypotheses: Ops.contract per block (`contractExec`: score (g, q, k) = kf Σ_c a_(g,q,c) b_(g,k,c) over layouts of the inputs and scores) of two inputs, any joint law (e.g.
+ L: AbsInt.obl_contract_self_diagonal
+#296 AbsInt/obl_identity_step act=None
+ S: Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; execu
+ L: AbsInt.obl_identity_step
+#297 AbsInt/obl_reshape_step act=None
+ S: Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; execu
+ L: AbsInt.obl_reshape_step
+#298 AbsInt/obl_scale_step act=None
+ S: Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; execu
+ L: AbsInt.obl_scale_step
+#299 AbsInt/obl_linear_step_outer act=None
+ S: Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); a use not under a route (support_over absent; a routed use's shared / loc
+ L: AbsInt.obl_linear_step_outer
+#300 AbsInt/obl_linear_step_unchanged_input act=None
+ S: Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); a use not under a route (support_over absent; a routed use's shared / loc
+ L: AbsInt.obl_linear_step_unchanged_input
+#301 AbsInt/obl_expand_step act=None
+ S: Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At in
+ L: AbsInt.obl_expand_step
+#302 AbsInt/obl_keymask_step act=None
+ S: Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At in
+ L: AbsInt.obl_keymask_step
+#303 AbsInt/obl_rope_step act=None
+ S: Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k, k ≥ 2
+ L: AbsInt.obl_rope_step
+#304 AbsInt/obl_spatial_transform_step act=None
+ S: Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At in
+ L: AbsInt.obl_spatial_transform_step
+#305 AbsInt/obl_zero_step act=None
+ S: Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At in
+ L: AbsInt.obl_zero_step
+#306 AbsInt/obl_concat_step act=None
+ S: Hypotheses: Parts with step certificates (a changed one of the node's order k), any number. At init, with the parts: Any law; parts ps (the engine's input sizes s_i, the 
+ L: AbsInt.obl_concat_step
+#307 AbsInt/obl_gain_step act=None
+ S: Hypotheses: One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ). At init: Ops.gainMul by a deterministic gain w with every w_j² ∈ [cLo, cH
+ L: AbsInt.obl_gain_step
+#308 AbsInt/obl_lerp_step act=None
+ S: Hypotheses: Two inputs a, b with step certificates. At init: A random init weight only (a deterministic one: lerp_deterministic): w the node's own draw (`MeanZeroDraw` of
+ L: AbsInt.obl_lerp_step
+#309 AbsInt/obl_lerp_det_step act=None
+ S: Hypotheses: Two inputs a, b with step certificates. At init: A deterministic weight w (a function of N alone), every w_j² ≤ sHi N^(2σ) beyond N0 (sHi ≥ 0), σ the paramete
+ L: AbsInt.obl_lerp_det_step
+#310 AbsInt/obl_shortconv_step act=None
+ S: Hypotheses: One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ). At init: One input of sequences × positions × channels (a bijective layou
+ L: AbsInt.obl_shortconv_step
+#311 SinkhornSensitivity/sinkhorn_column_sensitivity act=None
+ S: Executed Sinkhorn (`torch_ops.sinkhorn`, Lean `Ops.sinkhorn`), n >= 1, K iterations, logits |Z| <= H, directions |E| <= 1, over the reals (float rounding not covered). Fo
+ L: (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (i j : Fin n), 1 ≤ n → 0 < ε → ε < 1 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) → ∃ d : ℝ, HasDerivAt (fun s : ℝ => Real.log (Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j)) d 0 ∧ |d| ≤ 2 + 8 / SinkhornSensitivity.sinkGap ε H) ∧
+#312 HyperDepth/sinkhorn_leakage act=None
+ S: For at least two iterations and any logits, every column sum of the executed mixer is at most n/(n+eps), so each column leaks at least eps/(n+eps) of a copy-constant stre
+ L: ∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters eps Z i j ≤ (n : ℝ) / (n + eps)
+#313 HyperDepth/sinkhorn_stack_sup act=None
+ S: Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write
+ L: (∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ), (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) → ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ + ∑ j ∈ Fins
+#314 HyperDepth/sinkhorn_stack_consensus act=None
+ S: Executed stack, bounded logits |Z| <= H with 4 exp(8 H) eps <= 1, iters >= 2: every column sum of Ops.sinkhorn is within delta = 4 exp(8 H) eps of one (proved from SINKHO
+ L: (∀ {n iters : ℕ} {eps H : ℝ}, 1 ≤ n → 2 ≤ iters → 0 ≤ eps → 4 * Real.exp (8 * H) * eps ≤ 1 → ∀ (Z : Fin n → Fin n → ℝ), (∀ i j, |Z i j| ≤ H) → ∀ j, |∑ i, Ops.sinkhorn iters eps Z i j - 1| ≤ 4 * Real.exp (8 * H) * eps) ∧ (∀ {n d iters : ℕ} (L : ℕ) {eps H : ℝ}, 1 ≤ n → 2 ≤ iters → 0 ≤ eps → 4 * Real.e
+#315 HyperDepth/sinkhorn_row_defect act=None
+ S: The executed Sinkhorn's row sums (`torch_ops.sinkhorn`: softmax + eps, column step, iters - 1 (row, column) rounds, + eps in each denominator) under |Z| <= H with 4 exp(8
+ L: (∀ (q g D0 : ℝ) (D : ℕ → ℝ), 0 ≤ q → q < 1 → D 0 ≤ D0 → (∀ t, D (t + 1) ≤ q * (q * D t + g) + g) → ∀ t, D t ≤ q ^ (2 * t) * D0 + g * (1 - q ^ (2 * t)) / (1 - q)) ∧ (∀ (n : ℕ) (r : Fin n → ℝ) (d e : ℝ), 0 < n → (∀ i j, r i ≤ Real.exp d * r j) → (1 - e) * n ≤ ∑ i, r i → ∑ i, r i ≤ n → ∀ j, 1 - e ≤ Rea
+#316 HyperDepth/stream_mean_retention act=None
+ S: One block Y_k = sum_j M_jk X_j + s c_k b of streams X = 1 mu^T + D (S = ||D||_F^2) mixed by the executed Sinkhorn under |Z| <= H: its row sums are within delta of 1 (SINK
+ L: (∀ (a b φ y : ℝ), 0 ≤ a → 0 ≤ b → 0 < φ → φ ≤ 1 → a - b ≤ y → 0 ≤ y → φ * ((1 - φ) * a ^ 2) - (1 - φ) * b ^ 2 ≤ φ * y ^ 2) ∧ (∀ (n K τ e δ φ θ ρ a s a' s' W : ℝ), 1 ≤ n → 0 < φ → φ ≤ 1 → 0 < θ → 0 ≤ a → 0 ≤ W → n * (n - 1) ≤ K → s ≤ K * a → ρ = (1 - φ) * (1 - δ) ^ 2 - (1 / φ - 1) * (δ ^ 2 * K / n) →
+#317 Readouts/aligned_readout_exponent act=None
+ S: A reader update d^-a v changes the readout d^-1/2 (w + d^-a v)^T x by exactly d^(1/2-a) Q_d, Q_d = (1/d) v^T x the empirical alignment. Assuming Q_d tight, the change van
+ L: (∀ {d : ℕ}, 1 ≤ d → ∀ (a : ℝ) (v x : Fin d → ℝ), (d : ℝ)⁻¹ ^ (1 / 2 : ℝ) * ∑ i, ((d : ℝ) ^ (-a) * v i) * x i = (d : ℝ) ^ (1 / 2 - a) * Readouts.Q d v x) ∧ (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} (Q : ℕ → Ω → ℝ), Readouts.BoundedInProb μ Q → ∀ a : ℝ, 1 / 2 < a → TendstoInMeasure μ (fun (d 
+#318 GateLevel/two_cone_level act=None
+ S: A certified two-cone rejection has level at most eta. z: the seeds' mean coordinates, S their sample covariance (symmetric) with inverse Sinv (symmetric, positive semidef
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (d : ℕ) (n thr q η : ℝ) (K : Set (Fin d → ℝ)) (μ : Fin d → ℝ) (z : Ω → Fin d → ℝ) (S Sinv : Ω → Matrix (Fin d) (Fin d) ℝ), 0 ≤ n → q ≤ thr → μ ∈ K → (∀ k ∈ K, ∀ t : ℝ, 0 ≤ t → t • k ∈ K) → (∀ ω, (S ω).IsSymm) → (∀ ω, (Sinv ω)
+#319 GateLevel/polar_shift act=None
+ S: Lowering the last coordinate makes a direction polar to the cone of the law's atoms: if every generator g has c.g <= s g_last (s: the bound on c.f / f_W over the atoms fr
+ L: ∀ (W : ℕ) (c : Fin W → ℝ) (s : ℝ) (G : Set (Fin W → ℝ)) (last : Fin W), (∀ g ∈ G, c ⬝ᵥ g ≤ s * g last) → ∀ k ∈ PointedCone.hull ℝ G, (c - s • Pi.single last 1) ⬝ᵥ k ≤ 0
+#320 GateLevel/certified_distance_formula act=None
+ S: `certified_distance`'s per-seed formula is the Cauchy-Schwarz bound of `two_cone_level`: for seeds Z_s (m >= 2) and x_s = w.Z_s, total = sum x_s, spread = sum x_s^2 - tot
+ L: ∀ (m d : ℕ) (Z : Fin m → Fin d → ℝ) (w : Fin d → ℝ), 2 ≤ m → let zbar : Fin d → ℝ := fun j => (∑ s, Z s j) / m let S : Matrix (Fin d) (Fin d) ℝ := fun i j => (∑ s, (Z s i - zbar i) * (Z s j - zbar j)) / (m - 1) let total := ∑ s, w ⬝ᵥ Z s let spread := ∑ s, (w ⬝ᵥ Z s) ^ 2 - total ^ 2 / m total ^ 2 * 
+#321 GateLevel/drift_level act=None
+ S: Gate 2.1's one-sided bound on theta = sum_k a_k m*_k has level at most slope + gap + sign + joint (= LEVEL) under any divergence. Per width k with a_k != 0 (W' of them) r
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (W : ℕ) (a mstar : Fin W → ℝ) (t s reach : Ω → Fin W → ℝ) (bound : Ω → ℝ) (J : Set Ω), 0 < (Finset.univ.filter fun k => a k ≠ 0).card → (∀ ω k, min (a k * t ω k) (a k * s ω k) ≤ a k * reach ω k) → (∀ ω, (∀ k, a k * mstar k ≤ 
+#322 GateLevel/sequential_drift_level act=None
+ S: `drift_level` at every look: at looks k < looks, if each look's bound satisfies `drift_level`'s hypotheses with the shares slope, gap, sign, joint scaled by 2^-(k+1) (sam
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (W looks : ℕ) (a mstar : Fin W → ℝ) (t s reach : ℕ → Ω → Fin W → ℝ) (bound : ℕ → Ω → ℝ) (J : ℕ → Set Ω), 0 < (Finset.univ.filter fun k => a k ≠ 0).card → (∀ k < looks, ∀ ω i, min (a i * t k ω i) (a i * s k ω i) ≤ a i * reach 
+#323 GateLevel/sign_tail_domination act=None
+ S: A sign cut has level at most its binomial tail under any missingness: independent events A_s (seed s's latent contrast positive), each of probability at most 1/2 (a null 
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n k : ℕ) (A : Fin n → Set Ω) (count : Ω → ℕ), (∀ i, MeasurableSet (A i)) → iIndepSet A → (∀ i, volume (A i) ≤ 1 / 2) → (∀ ω, (count ω : ℝ) ≤ ∑ i, (A i).indicator (fun _ => (1 : ℝ)) ω) → volume {ω | k ≤ count ω} ≤ ENNReal.ofR
+#324 GateLevel/projected_form act=None
+ S: p37 (28)'s statistic in closed form: with Sinv symmetric positive semidefinite and mu' Sinv mu > 0, inf_t (z - t mu)' Sinv (z - t mu) = z' Sinv z - (mu' Sinv z)^2 / (mu' 
+ L: ∀ (d : ℕ) (Sinv : Matrix (Fin d) (Fin d) ℝ) (z μ : Fin d → ℝ), Sinv.IsSymm → (∀ v : Fin d → ℝ, 0 ≤ v ⬝ᵥ (Sinv *ᵥ v)) → 0 < μ ⬝ᵥ (Sinv *ᵥ μ) → ⨅ t : ℝ, (z - t • μ) ⬝ᵥ (Sinv *ᵥ (z - t • μ)) = z ⬝ᵥ (Sinv *ᵥ z) - (μ ⬝ᵥ (Sinv *ᵥ z)) ^ 2 / (μ ⬝ᵥ (Sinv *ᵥ μ))
+#325 GateLevel/certified_rejection_level act=None
+ S: The rejection's form as coded has level at most eta, given the shift bounds the atoms (`family_slopes`) and thr >= q (`certified_threshold`), both computed in Python only
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (W d n : ℕ) (thr q η v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d) (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → Fin n → Fin W → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ), 2 ≤ n → q ≤ thr → 0 < v → (∀ i, 
+#326 GateLevel/exact_law_level act=None
+ S: An exact law's rejection (K = {0}: n zbar' S^-1 zbar above thr >= q) has level at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`)
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (d : ℕ) (n thr q η : ℝ) (z : Ω → Fin d → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ), q ≤ thr → volume {ω | q < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η → volume {ω | thr < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal 
+#327 GateLevel/sign_reach_level act=None
+ S: A sign reach cuts a null point with probability at most the sum of its tests' levels: tests j (the slope and the g gaps), each count at most the number of its independent
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n g : ℕ) (A : Fin (g + 1) → Fin n → Set Ω) (count : Fin (g + 1) → Ω → ℕ) (kk : Fin (g + 1) → ℕ) (ℓ : Fin (g + 1) → ℝ), (∀ j i, MeasurableSet (A j i)) → (∀ j, iIndepSet (A j)) → (∀ j i, volume (A j i) ≤ 1 / 2) → (∀ j ω, (coun
+#328 GateLevel/spent_level act=None
+ S: Spending share / 2^(k+1) at look k bounds a wrong decision over any number of looks by the share: events E_k (look k's wrong rejection), each of probability at most alpha
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (looks : ℕ) (α : ℝ) (E : ℕ → Set Ω), 0 ≤ α → (∀ k < looks, volume (E k) ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) → volume (⋃ k < looks, E k) ≤ ENNReal.ofReal α ∧ ({k_fail} : ℝ) + {k_pass} = 1 / 20
+#329 GateLevel/sequential_rejection_level act=None
+ S: The coded rejection, run at looks k < looks on the first n_k seeds of one seed stream (n_k >= 2, thresholds thr_k >= q_k), has probability at most alpha of rejecting at s
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (W d : ℕ) (looks : ℕ) (n : ℕ → ℕ) (thr q : ℕ → ℝ) (α v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d) (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → ℕ → Fin W → ℝ) (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ), 
+#330 GateLevel/sequential_exact_level act=None
+ S: `exact_law_level` at every look: rejecting at some look k < looks (n_k zbar_k' S_k^-1 zbar_k above thr_k >= q_k) has probability at most alpha when each look's Hotelling 
+ L: ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (d looks : ℕ) (n thr q : ℕ → ℝ) (α : ℝ) (z : ℕ → Ω → Fin d → ℝ) (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ), 0 ≤ α → (∀ k < looks, q k ≤ thr k) → (∀ k < looks, volume {ω | q k < n k * (z k ω ⬝ᵥ (Sinv k ω *ᵥ z k ω))} ≤ ENNReal.o
+#331 GateLevel/decay_contrast_null act=None
+ S: Each decay bound's null holds every law on its side of its start ratio moved at least as far as the registered rate. f_1, f_W: a law's means at the first and last width (
+ L: ∀ (fW f1 ρ κ τ c : ℝ), 0 ≤ f1 → 0 ≤ ρ → 0 ≤ κ → (0 ≤ τ → τ ≤ κ → fW ≤ ρ * f1 → ρ * κ ≤ c → τ * fW - c * f1 ≤ 0) ∧ (κ ≤ τ → ρ * f1 ≤ fW → c ≤ ρ * κ → c * f1 - τ * fW ≤ 0)
+#332 RoutedCount/routed_count_bounds act=None
+ S: (1) For vectors a_1..a_k: k sum_e |a_e|^2 - |sum_e a_e|^2 = sum_(e < f) |a_e - a_f|^2. (2) For square-integrable member terms X_1..X_k in R^D (k >= 1, any joint law) with
+ L: (∀ {k D : ℕ} (a : Fin k → Fin D → ℝ), (k : ℝ) * ∑ e, a e ⬝ᵥ a e - (∑ e, a e) ⬝ᵥ (∑ e, a e) = ∑ e, ∑ f, if e < f then (a e - a f) ⬝ᵥ (a e - a f) else 0) ∧ (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {k D : ℕ} (X : Fin k → Ω → Fin D → ℝ), (∀ e i, MemLp (fun ω => X e ω i
+#333 RoutedCount/reflection_odd_cross_zero act=None
+ S: A random element W of any measurable space whose law is invariant under a measurable map sigma (sigma(W) has W's law), and measurable X_e, X_f into R^D with X_e(sigma w) 
+ L: (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {E : Type*} [MeasurableSpace E] {D : ℕ} (W : Ω → E) (σ : E → E) (Xe Xf : E → Fin D → ℝ), Measurable σ → Measurable Xe → Measurable Xf → IdentDistrib (fun ω => σ (W ω)) W → (∀ w, Xe (σ w) = -Xe w) → (∀ w, Xf (σ w) = Xf w) → ∫
+#334 SignFlip/slice_flip_zero_cross_moment act=None
+ S: Real random variables X, Y with (X, Y) =d (-X, Y) (negating the parameter slice X reads, a sign-symmetric draw independent of the rest, preserves the joint law and leaves
+ L: (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X Y : Ω → ℝ), IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume → Integrable (fun ω => X ω * Y ω) → ∫ ω, X ω * Y ω = 0) ∧ ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω
+#335 SignFlip/norm_sign_equivariant act=None
+ S: Over ℝ, for every eps, as executed (`Ops.rmsnorm`, `Ops.rmsnormGain`: x_i / sqrt(mean_j x_j^2 + eps) (* g_i); `Ops.l2norm`, `Ops.l2normGain`: x_i / sqrt(sum_j x_j^2 + eps
+ L: ( (∀ (n : ℕ) (eps c : ℝ) (g x : Fin n → ℝ) (S : Finset (Fin n)) (σ : Equiv.Perm (Fin n)) (i : Fin n), let x' := fun j => if j ∈ S then -x j else x j (Ops.rmsnorm eps x' i = if i ∈ S then -Ops.rmsnorm eps x i else Ops.rmsnorm eps x i) ∧ (Ops.rmsnormGain eps g x' i = if i ∈ S then -Ops.rmsnormGain eps
+#336 SignFlip/rope_pair_zero_cross_moment act=None
+ S: Raw moments, products integrable (finite second moments, as in `slice_flip_zero_cross_moment`). (1) On the executed `Ops.rope` over ℝ (rotate-half: pair i = entries i and
+ L: (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ} (X : Fin (h + h) → Ω → ℝ) (base : ℝ) (t : ℕ) (i : Fin h), let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω) → Integrable (fun ω => X (Fin.cast
+#337 TPRMT/tp3_semicircle_trace_moments act=None
+ S: At size N = n+1, let A = W+Wᵀ with iid N(0,1/(2N)) entries of W. For each fixed k ≥ 0, tr(A^k)/N converges almost surely to the Catalan number C_(k/2) for even k and to z
+ L: ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] (X : SquareDraw P 1) (k : ℕ), ASLimit P (fun n ω => normalizedTrace (goe (X.weight n ω 0) ^ k)) (semicircleMoment k)
+#338 TPRMT/tp3_semicircle_esd act=None
+ S: For the symmetrization W+Wᵀ of an iid N(0,1/(2N)) array at each size N = n+1, almost surely the empirical eigenvalue averages converge to their integrals against the semi
+ L: ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] (X : SquareDraw P 1), WeakAS P (fun n ω => esd (goe_hermitian (X.weight n ω 0))) semicircleLaw
+#339 TPRMT/tp3_marchenko_pastur_trace_moments act=None
+ S: For A of size m by N with iid N(0,1/N) entries, m positive and m/N → ρ > 0 as N = n+1 grows, tr((AAᵀ)^k)/m converges almost surely under any coupling across sizes, for ea
+ L: ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {m : ℕ → ℕ} (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ) (k : ℕ), ASLimit P (fun n ω => normalizedTrace (wishart (X.raw n ω) ^ k)) (narayanaMoment ρ k)
+#340 TPRMT/tp3_wishart_column_normalization act=None
+ S: [MP:27] prints “\frac{1}{n}\tr\left(AA^{\trsp}\right)^{k}\to\EV_{\lambda\sim\mump}\lambda^{k}” for A of size m by n with iid N(0,1/n) entries [MP:14]. At m = 2n, independ
+ L: let X := RectDraw.canonical fun n => 2 * (n + 1) let P := Measure.infinitePi fun n => Limits.weightLaw (2 * (n + 1)) (n + 1) let T := fun n ω => (wishart (X.raw n ω)).trace / (n + 1 : ℕ) ASLimit P T 2 ∧ ¬ ASLimit P T (moment (marchenkoPastur 2) 1)
+#341 TPRMT/tp3_marchenko_pastur_esd act=None
+ S: For A of size m by N with iid N(0,1/N) entries, m positive and m/N → ρ > 0 as N = n+1 grows, almost surely the row empirical eigenvalue averages of AAᵀ converge simultane
+ L: ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {m : ℕ → ℕ} (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ), WeakAS P (fun n ω => esd (wishart_hermitian (X.raw n ω))) (marchenkoPastur ρ)
+#342 TPRMT/tp3_gaussian_diagonal_free act=None
+ S: At square width N = n+1, use finitely many independent weights with iid N(0,σ_w²/N) entries. All diagonals in a fixed finite family may depend on the draw ω, with a unifo
+ L: ∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [IsProbabilityMeasure P] (X : SquareDraw P M) (b : (n : ℕ) → Ω → Fin D → Fin (n + 1) → ℝ) (R : ℝ) (hb : ∀ n ω d i, |b n ω d i| ≤ R) (σ : Fin M → ℝ), AsymptoticallyFree P (fun n ω w => σ w • X.weight n ω w) (fun n ω d => Matrix.diagonal (b 
+#343 TPRMT/tp3_gaussian_deterministic_free act=None
+ S: At square width N = n+1, use finitely many independent weights with iid N(0,σ_w²/N) entries and any fixed finite family of real deterministic matrices with a common opera
+ L: ∀ {Ω : Type u} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [IsProbabilityMeasure P] (X : SquareDraw P M) (B : (n : ℕ) → Fin D → Square (n + 1)) (R : ℝ) (hB : ∀ n d, Programs.Stab.OpNormLe (B n d) R) (σ : Fin M → ℝ), AsymptoticallyFree P (fun n ω w => σ w • X.weight n ω w) (fun n _ => B n)
+#344 TPRMT/tp3_independent_sign_diagonals_counterexample act=None
+ S: [J:67–69] prints “Furthermore, for any mutually independent partition $\mathcal{X}_{1},\ldots,\mathcal{X}_{k}$ of $\{Z^{x}:x\in\pi\}$, the random diagonal matrix collecti
+ L: let P := Measure.infinitePi fun n => Limits.weightLaw (n + 1) 4 let A := fun n (G : (n : ℕ) → Fin (n + 1) → Fin 4 → ℝ) (w : Fin 4) => Matrix.diagonal fun i => signGate (signInput (G n) w i) let word : List (Fin 4) := [1, 0, 1, 0] ASLimit P (fun n G => centeredTrace (word.map (A n G))) 1 ∧ ¬ Centered
+#345 TPRMT/tp3_body_gram_trace_moments act=None
+ S: For a Gaussian MLP with positive input dimension d, fixed input x and s square transitions at width N = n+1, the first-layer weights have variance 1/d and the independent
+ L: ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ} (hg : GateData φ g) (x : Fin d → ℝ) (k : ℕ), ASLimit P (fun n ω => normalizedTrace (bodyGram φ g x s (X.raw n ω) ^ k)) (productMoments (fun j : Fin s => gateMome
+#346 TPRMT/tp3_mlp_body_gate_spectra act=None
+ S: Same model as tp3_body_gram_trace_moments. The Gram ESD of the body gate product and its singular-value ESD converge almost surely for all compactly supported continuous 
+ L: ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ} (hg : GateData φ g) (x : Fin d → ℝ), let μ := fun n ω => esd (bodyGram_hermitian φ g x s (X.raw n ω)) ∃! ν : Measure ℝ, (CompactLaw ν ∧ (∀ᵐ y ∂ν, 0 ≤ y) ∧ ∀ k, m
+#347 TPRMT/tp3_mlp_body_derivative_esd act=None
+ S: Same model as tp3_body_gram_trace_moments. Require g to equal the classical derivative of φ Lebesgue-almost everywhere, and at zero if any gated layer has zero limiting p
+ L: ∀ {d : ℕ} {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ} (hg : GateData φ g) (x : Fin d → ℝ) (hder : ∀ᵐ z ∂volume, HasDerivAt φ (g z) z) (hzero : ∀ j : Fin s, 0 < Limits.kernel 1 φ ((∑ i, x i ^ 2) / d) j ∨ HasDerivAt φ
+#348 TPRMT/tp3_linear_gate_square_counterexample act=None
+ S: [J:79] prints “\Spec{J^{\trsp}J}\asto\mu_{\phi'(Z^{h^{1}})}\boxtimes\cdots\boxtimes\mu_{\phi'(Z^{h^{L-1}})}\boxtimes\mump^{\boxtimes(L-1)}”. [J:81] defines each gate fact
+ L: let X := MLPDraw.canonical 1 1 let P := Measure.infinitePi fun n => Limits.law 1 (n + 1) 2 let φ := fun z : ℝ => 2 * z let g := fun _ : ℝ => (2 : ℝ) let x := fun _ : Fin 1 => (1 : ℝ) let μ := fun n ω => esd (bodyGram_hermitian φ g x 1 (X.raw n ω)) ASLimit P (fun n ω => normalizedTrace (bodyGram φ g 
+#349 TPRMT/tp3_identity_two_weights_not_mp act=None
+ S: [J:85] prints “When $\phi$ is identity, \cref{thm:JacSVMLP} just recovers the Marchenko-Pastur Law.” This remark holds exactly at L = 2. For L ≥ 3 TP3's formula [J:79] gi
+ L: let X := MLPDraw.canonical 1 2 let P := Measure.infinitePi fun n => Limits.law 1 (n + 1) 3 let g := fun _ : ℝ => (1 : ℝ) let x := fun _ : Fin 1 => (1 : ℝ) let T := fun k : ℕ => fun n ω => normalizedTrace (bodyGram id g x 2 (X.raw n ω) ^ k) ASLimit P (T 2) 3 ∧ ASLimit P (T 3) 12 ∧ ∀ ρ : ℝ, 0 < ρ → ¬ 
+#350 VardimStretched/gaussian_lipschitz_concentration act=None
+ S: For every K-Lipschitz f (K > 0) on any finite-dimensional real inner product space E and every u >= 0, P(|f - E f| >= u) <= 2 exp(-2 u^2 / (pi^2 K^2)) under stdGaussian E
+ L: ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] {K : NNReal} {f : E → ℝ}, LipschitzWith K f → 0 < K → ∀ {u : ℝ}, 0 ≤ u → stdGaussian E {x | u ≤ |f x - ∫ y, f y ∂stdGaussian E|} ≤ ENNReal.ofReal (2 * Real.exp (-(2 * u ^ 2 / (Real
+#351 VardimStretched/vardim_forward_stretched_rate act=None
+ S: P444 §4 item 4 (refereed: A Thm 1.2 and 1.6, B Thm T1.A2 and T1.B2). For moment-free forward pseudo-Lipschitz programs with constant initial vectors (gates of degree p) a
+ L: ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε), ∃ a > (0 : ℝ), ∃ K : ℝ≥0, ∀ n : C → ℕ, (∀ b, 0 <
+#352 VardimStretched/vardim_forward_stretched_iff act=None
+ S: P444 §4 item 4 (refereed: A Thm 1.2 and 1.6, B Thm T1.A2 and T1.B2). On a ratio schedule (n_c / w → ρ_c > 0, no monotonicity), every forward moment-free pseudo-Lipschitz 
+ L: ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D p pψ : ℕ), 1 ≤ D → ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ}, (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) → ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m ^ VardimReal.forwardExponent D p pψ))) ↔ ∀ (
+#353 VardimStretched/vardim_lipschitz_balanced_rate act=None
+ S: P444 §4 item 5 (refereed: A Thm 1.1(1) and 1.5, B Thm T1.A1(1) and T1.B1). For Lipschitz programs (jointly pseudo-Lipschitz of degree 0) with transposes, matrix reuse and
+ L: ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L R Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ} (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hR : 1 ≤ R) (c : C), ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ∃ N₀ : ℕ, ∀ n : C → ℕ, Var
+#354 VardimStretched/vardim_lipschitz_stretched_iff act=None
+ S: P444 §4 item 5 (refereed: A Thm 1.1(1) and 1.5, B Thm T1.A1(1) and T1.B1). On a ratio schedule (n_c / w → ρ_c > 0), every Lipschitz program with transposes, matrix reuse 
+ L: ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ}, (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) → ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m))) ↔ ∀ (S : VardimReal.Spec C) (T : ℕ) (L : ℝ), VardimReal.FeedbackP

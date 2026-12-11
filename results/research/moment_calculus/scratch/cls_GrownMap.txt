@@ -1,0 +1,4 @@
+normalized_update_operator|P1||NO|none|operator-norm bounds for matrix with fixed Frobenius norm
+grown_block_jacobian|P1||NO|none|operator-norm perturbation bound of grown block Jacobian
+grown_step_certificate|P1||NO|none|deterministic step certificate with norm bounds
+grown_depth_certificate|P1|R1|NO|none|depth-uniform certificate for near-identity block maps

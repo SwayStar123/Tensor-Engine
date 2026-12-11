@@ -1,0 +1,293 @@
+### pw Routing/act_softplus_backward
+
+(∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
+    HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧
+  (∀ dy x : ℝ, |Ops.softplusVjp dy x| ≤ |dy| ∧ |Ops.sqrtSoftplusVjp dy x| ≤ |dy| / 2) ∧
+  ∀ (n : ℕ) (dy x : Fin n → ℝ),
+    Ops.meanSquare n (fun i => Ops.softplusVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplusVjp (dy i) (x i)) ≤ (1 / 2) ^ 2 * Ops.meanSquare n dy
+
+
+### pw Capture/key_position_null
+(∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
+  Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
+(∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s) ∧
+(∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
+  Ops.contract k a (fun j c => b j c + b0 c) = fun i j => Ops.contract k a b i j + (∑ c, a i c * b0 c) * k) ∧
+∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
+    (v : Fin n → ℝ) (c : ℝ),
+  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+  (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
+  (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
+  (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
+
+### pw Norm/l2_norm_backward_adjoint
+
+∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < Ops.sumSq n x + eps →
+  HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2normGain eps g (fun j => x j + t * v j) i)
+      (∑ j, Ops.l2normGainVjp eps g dy x j * v j) 0 ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2norm eps (fun j => x j + t * v j) i)
+      (∑ j, Ops.l2normVjp eps dy x j * v j) 0
+
+
+### gauss ActLower/act_gaussian_brackets
+
+∀ (a b lo hi : ℚ) (v : ℝ), (a : ℝ) ≤ v → v ≤ b →
+  (ActLower.bracketOk .tanhSq a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .siluSq a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .sigmoidSq a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .reluD a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .tanhD a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .sigmoidD a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .siluD a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .geluSq a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .geluD a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi)
+
+
+### abs AdamSde/adam_sde_linear_response_uniform
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K : ℝ),
+  iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
+  (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → 0 < K →
+  (∀ s, |s| ≤ 1 → Integrable (fun ω => 1 / ∑ k, c k * (s + ξ k ω) ^ 2) ∧
+    ∫ ω, 1 / ∑ k, c k * (s + ξ k ω) ^ 2 ≤ K) →
+  let u : ℝ → Ω → ℝ := fun r ω =>
+    (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
+  let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
+  ∀ r, |(∫ ω, u r ω) - J * r| ≤ max ((1 + 2 * Real.sqrt (2 * K)) / e ^ 2) (3 / e) * r ^ 2
+
+
+### abs AdamSde/adam_sde_centring
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (n : ℕ) (μ : Fin n → Measure ℝ) [∀ k, IsProbabilityMeasure (μ k)]
+  (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
+  (∀ k, Integrable (fun y => y) (μ k)) → (∀ k, (μ k).map (fun y => -y) = μ k) →
+  iIndepFun ξ → (∀ k, HasLaw (ξ k) (μ k)) → 0 < e →
+  let u : ℝ → Ω → ℝ := fun r ω =>
+    (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
+  (∀ r, Integrable (u r)) ∧ (∀ r, ∫ ω, u (-r) ω = -∫ ω, u r ω) ∧ ∫ ω, u 0 ω = 0
+
+
+### abs StepConstants/sink_softmax_backward_second_moment
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ),
+  (∀ k, MemLp (dP k) 2) →
+  (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
+  (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
+  (∀ k, ∫ ω, (Ops.causalSinkBackRow q s b (fun k' => dP k' ω) k) ^ 2
+    = σ ^ 2 * (Ops.causalSinkRow q s b k) ^ 2 *
+        (1 - 2 * Ops.causalSinkRow q s b k + ∑ j, (Ops.causalSinkRow q s b j) ^ 2)) ∧
+  ∫ ω, (Ops.causalSinkBackSink q s b (fun k' => dP k' ω)) ^ 2
+    = σ ^ 2 * (Ops.causalSinkWeight q s b) ^ 2 * ∑ j, (Ops.causalSinkRow q s b j) ^ 2
+
+
+### pw ErfBridge/erf_bridge_continued_fraction
+
+(∀ t : ℝ, 0 ≤ t → 2 * ErfBridge.mom t 1 + 2 * t * ErfBridge.mom t 0 = 1 ∧
+  ∀ n : ℕ, 0 < ErfBridge.mom t n ∧
+    ((n : ℝ) + 1) * ErfBridge.mom t n = 2 * ErfBridge.mom t (n + 2) + 2 * t * ErfBridge.mom t (n + 1)) ∧
+(∀ t : ℝ, 0 ≤ t → 1 - (Ops.ScalarErf.erf t : ℝ) =
+  Real.exp (-t ^ 2) / (Real.sqrt Real.pi * (t + ErfBridge.mom t 1 / ErfBridge.mom t 0))) ∧
+(∀ t : ℝ, 1 ≤ t → |(t + ErfBridge.mom t 1 / ErfBridge.mom t 0) - ErfBridge.cfLoop t| ≤ 1 / 10 ^ 18) ∧
+(∀ t : ℝ, 1 ≤ t → t < 6 → |(ErfBridge.erfPos t : ℝ) - Ops.ScalarErf.erf t| ≤ 1 / 10 ^ 18)
+
+
+### gauss ShiftExp/shift_expectation_nonvacuity
+
+∃ (F F' : ℝ → ℝ) (v τ : NNReal) (S2 B c k η ε L : ℝ),
+  (∀ x, HasDerivAt F (F' x) x) ∧
+  (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) ∧ Measurable F' ∧
+  (∀ x, 0 ≤ F' x) ∧ (∀ x, |F' x| ≤ B) ∧ 0 < B ∧
+  τ ≠ 0 ∧ 0 ≤ c ∧ 0 < k ∧ 0 ≤ η ∧ 0 ≤ ε ∧ 0 < L ∧ L ≤ k * η / 2 ∧
+  0 < c * (τ : ℝ) ^ 2 * (∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) *
+    (1 - S2 * Real.sqrt (2 / Real.pi) * c * τ) ∧
+  0 < η * (k * (Real.sqrt (2 / Real.pi) * τ) *
+    ((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B - S2 * k * η / 2) - ε) ∧
+  0 < L * (k * (Real.sqrt (2 / Real.pi) * τ) *
+    ((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B - L * S2 / 2) - ε) / k
+
+
+### abs Recurrence/delta_rule_shared_projection
+(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (T : ℕ) (w : Fin T → ℝ) (k v : Fin T → Ω → ℝ) (Ck Cv : Fin T → Fin T → ℝ),
+  (∀ s r, Integrable (fun ω => k s ω * k r ω * (v s ω * v r ω))) →
+  (∀ s r, ∫ ω, k s ω * k r ω * (v s ω * v r ω) = Ck s r * Cv s r) →
+  ∫ ω, (∑ s, w s * k s ω * v s ω) ^ 2 = ∑ s, ∑ r, w s * w r * (Ck s r * Cv s r)) ∧
+∀ (T r : ℕ) (w : Fin T → ℝ) (y : Fin T → Fin r → ℝ) (C : Fin T → Fin T → ℝ),
+  (∀ s, 0 ≤ w s) → (∀ s, ∑ i, y s i ^ 2 = 1) → (∀ s t, C s t = ∑ i, y s i * y t i) →
+  ∑ s, w s ^ 2 ≤ ∑ s, ∑ t, w s * w t * C s t ^ 2 ∧
+  ∑ s, ∑ t, w s * w t * C s t ^ 2 ≤ (∑ s, w s) ^ 2 ∧
+  (∑ s, w s) ^ 2 ≤ r * ∑ s, ∑ t, w s * w t * C s t ^ 2
+
+
+### pw FilterStates/sde_fixed_stationary_state
+
+∀ (b S : ℝ) (x : ℤ → ℝ), 0 ≤ b → b < 1 → (∀ j, |x j| ≤ S) →
+  let M : (ℤ → ℝ) → ℤ → ℝ := fun x t => (1 - b) * ∑' j : ℕ, b ^ j * x (t - j)
+  (∀ t, |M x t| ≤ S) ∧
+  (∀ t, M x (t + 1) = b * M x t + (1 - b) * x (t + 1)) ∧
+  (∀ n : ℕ, Ops.adamEma b (fun k => (1 - b) * x k) n = M x n - b ^ n * M x 0) ∧
+  (∀ y : ℤ → ℝ, (∀ t, y (t + 1) = b * y t + (1 - b) * x (t + 1)) → (∃ Y, ∀ t, |y t| ≤ Y) → y = M x) ∧
+  (∀ (x' : ℤ → ℝ) (δ : ℝ), (∀ j, |x' j| ≤ S) → (∀ j, |x j - x' j| ≤ δ) → ∀ t, |M x t - M x' t| ≤ δ)
+
+
+### abs Positivity/l2_norm_backward_lower_init
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
+  0 < n → 0 ≤ eps → 0 < Ops.sumSq n x + eps →
+  (∀ j, MemLp (u j) 2) →
+  (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+  (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
+  ∫ ω, Ops.meanSquare n (Ops.l2normVjp eps (fun j => u j ω) x)
+      = (1 - Ops.sumSq n x / (Ops.sumSq n x + eps) * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps)) / n)
+        * (s ^ 2 / (Ops.sumSq n x + eps)) ∧
+    (1 - 1 / (n : ℝ)) * (s ^ 2 / (Ops.sumSq n x + eps))
+      ≤ ∫ ω, Ops.meanSquare n (Ops.l2normVjp eps (fun j => u j ω) x)
+
+
+### pw AdamSde/adam_sde_ema_rho
+
+∀ (b : ℝ) (t : ℕ), 0 ≤ b → b < 1 → 1 ≤ t →
+  ∑ k ∈ Finset.Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t))
+
+
+### pw Elementwise/lerp_backward
+
+∀ (n : ℕ) (dy a b w v u : Fin n → ℝ),
+  HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.lerpMix (a i + t * v i) (b i) (w i))
+      (∑ i, Ops.lerpVjpA (dy i) (w i) * v i) 0 ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.lerpMix (a i) (b i + t * v i) (w i))
+      (∑ i, Ops.lerpVjpB (dy i) (w i) * v i) 0 ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.lerpMix (a i) (b i) (w i + t * u i))
+      (∑ i, Ops.lerpVjpW (dy i) (a i) (b i) * u i) 0 ∧
+    Ops.meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i)) = (∑ i, dy i ^ 2 * w i ^ 2) / n ∧
+    Ops.meanSquare n (fun i => Ops.lerpVjpA (dy i) (w i))
+      ≤ 2 * (Ops.meanSquare n dy + Ops.meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i)))
+
+
+### abs Coefficients/fixed_norm_output_lower
+
+∀ (Ω : Type) [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]
+  (d : ℕ) (hd : 0 < d) (v ε δ : ℝ) (x : Fin d → Ω → ℝ),
+  0 < v → 0 ≤ ε → 0 < δ → δ < 1 → (∀ i, Measurable (x i)) →
+  P.map (x ⟨0, hd⟩) = gaussianReal 0 v.toNNReal →
+    (1 - δ) * (1 - Real.sqrt (2 * d * (ε * (1 - δ) / δ) / (Real.pi * v))) ≤
+      ∫ ω, Ops.meanSquare d (fun i => x i ω) / (Ops.meanSquare d (fun i => x i ω) + ε) ∂P
+
+
+### pw Elementwise/act_sqrt_forward
+
+(∀ z : ℝ, 0 ≤ z → Ops.sqrtAct z ^ 2 = z) ∧
+  ∀ (n : ℕ) (m : ℝ) (x : Fin n → ℝ), 0 < n → 0 < m → (∀ i, m ≤ x i) →
+    m ≤ Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ^ 2 ≤ Ops.meanSquare n x
+
+
+### abs SignFlip/rope_pair_zero_cross_moment
+(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
+  (X : Fin (h + h) → Ω → ℝ) (base : ℝ) (t : ℕ) (i : Fin h),
+  let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
+  Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω) →
+  Integrable (fun ω => X (Fin.castAdd h i) ω ^ 2) → Integrable (fun ω => X (Fin.natAdd h i) ω ^ 2) →
+  ∫ ω, X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω = 0 →
+  ∫ ω, X (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.natAdd h i) ω ^ 2 →
+  ∫ ω, Y (Fin.castAdd h i) ω * Y (Fin.natAdd h i) ω = 0 ∧
+    ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, Y (Fin.natAdd h i) ω ^ 2 ∧
+    ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2) ∧
+(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
+  (X X' : Fin (h + h) → Ω → ℝ) (base : ℝ) (t t' : ℕ) (i i' : Fin h),
+  let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
+  let Y' := fun j ω => Ops.rope base t' h (fun k => X' k ω) j
+  Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.castAdd h i') ω) →
+  Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω) →
+  Integrable (fun ω => X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω) →
+  Integrable (fun ω => X (Fin.natAdd h i) ω * X' (Fin.natAdd h i') ω) →
+  ∫ ω, X (Fin.castAdd h i) ω * X' (Fin.castAdd h i') ω = 0 →
+  ∫ ω, X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω = 0 →
+  ∫ ω, X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω = 0 →
+  ∫ ω, X (Fin.natAdd h i) ω * X' (Fin.natAdd h i') ω = 0 →
+  ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
+  ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.natAdd h i') ω = 0 ∧
+  ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
+  ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.natAdd h i') ω = 0) ∧
+(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (a b : Ω → ℝ) (c s : ℝ),
+  Integrable (fun ω => a ω * b ω) → Integrable (fun ω => a ω ^ 2) → Integrable (fun ω => b ω ^ 2) →
+  ∫ ω, a ω * b ω = 0 → ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 → c ^ 2 + s ^ 2 = 1 →
+  ∫ ω, (c * a ω - s * b ω) * (s * a ω + c * b ω) = 0 ∧
+    ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, (s * a ω + c * b ω) ^ 2 ∧
+    ∫ ω, (c * a ω - s * b ω) ^ 2 = ∫ ω, a ω ^ 2) ∧
+(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (a b a' b' : Ω → ℝ) (c s c' s' : ℝ),
+  Integrable (fun ω => a ω * a' ω) → Integrable (fun ω => a ω * b' ω) →
+  Integrable (fun ω => b ω * a' ω) → Integrable (fun ω => b ω * b' ω) →
+  ∫ ω, a ω * a' ω = 0 → ∫ ω, a ω * b' ω = 0 → ∫ ω, b ω * a' ω = 0 → ∫ ω, b ω * b' ω = 0 →
+  ∫ ω, (c * a ω - s * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧
+  ∫ ω, (c * a ω - s * b ω) * (s' * a' ω + c' * b' ω) = 0 ∧
+  ∫ ω, (s * a ω + c * b ω) * (c' * a' ω - s' * b' ω) = 0 ∧
+  ∫ ω, (s * a ω + c * b ω) * (s' * a' ω + c' * b' ω) = 0) ∧
+∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω)) (a b a' b' : Ω → ℝ),
+  Integrable (fun ω => a ω * b ω) ∧ Integrable (fun ω => a ω ^ 2) ∧ Integrable (fun ω => b ω ^ 2) ∧
+  ∫ ω, a ω * b ω = 0 ∧ ∫ ω, a ω ^ 2 = ∫ ω, b ω ^ 2 ∧ ∫ ω, a ω ^ 2 = 1 ∧
+  Integrable (fun ω => a ω * a' ω) ∧ Integrable (fun ω => a ω * b' ω) ∧
+  Integrable (fun ω => b ω * a' ω) ∧ Integrable (fun ω => b ω * b' ω) ∧
+  ∫ ω, a ω * a' ω = 0 ∧ ∫ ω, a ω * b' ω = 0 ∧ ∫ ω, b ω * a' ω = 0 ∧ ∫ ω, b ω * b' ω = 0
+
+
+### gauss ActLower/act_relu6_lower
+
+(∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+    l * {k_linear_coef} * v ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * {k_quartic_coef} * (v : ℝ) ^ 2) ∧
+  ∀ (v : NNReal), ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) ≤ {k_upper_coef} * v
+
+
+### abs AdamSdeVariants/adam_sde_scaled_linear_response
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
+  iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
+  (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → 0 < ∑ k, a k → ∑ k, c k = 1 →
+  let u : ℝ → Ω → ℝ := fun r ω =>
+    (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
+  let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
+  ∀ r, |(∫ ω, u r ω) - J * r| ≤ (∑ k, a k + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * r ^ 2
+
+
+### abs SignStein/sign_noncancellation_counterexamples
+(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (Z₁ Z₂ : Ω → ℝ), IndepFun Z₁ Z₂ → Measurable Z₁ → Measurable Z₂ →
+  volume.real {ω | Z₁ ω = 1} = 1 / 2 → volume.real {ω | Z₁ ω = -1} = 1 / 2 →
+  volume.real {ω | Z₂ ω = 1} = 1 / 2 → volume.real {ω | Z₂ ω = -1} = 1 / 2 →
+  volume.real {ω | Z₁ ω + Z₂ ω = 0} = 1 / 2 ∧ ∀ θ : ℝ, 0 < θ → volume.real {ω | θ ≤ (Z₁ ω + Z₂ ω) ^ 2} ≤ 1 / 2) ∧
+(∀ K : ℝ, 3 ≤ K →
+  1 / (2 * K) + 1 / (2 * K) + (1 - 1 / K) = 1 ∧
+  1 / (2 * K) * Real.sqrt K ^ 2 + 1 / (2 * K) * (-Real.sqrt K) ^ 2 + (1 - 1 / K) * 0 ^ 2 = 1 ∧
+  1 / (2 * K) * Real.sqrt K ^ 4 + 1 / (2 * K) * (-Real.sqrt K) ^ 4 + (1 - 1 / K) * 0 ^ 4 = K ∧
+  ∀ r : ℝ, |r| < Real.sqrt 3 →
+    1 / (2 * K) * (Real.sqrt K * Real.sign (Real.sqrt K + r))
+      + 1 / (2 * K) * (-Real.sqrt K * Real.sign (-Real.sqrt K + r)) + (1 - 1 / K) * (0 * Real.sign (0 + r))
+      = 1 / Real.sqrt K ∧
+    (1 / Real.sqrt K) / (1 / Real.sqrt (1 ^ 2 + 1)) = Real.sqrt (2 / K)) ∧
+(∀ (m : ℕ) (X : Fin (2 * m) → ℝ) (c r : ℝ), (∀ j, X j = 1 ∨ X j = -1) → 0 < c → |r| ≠ c →
+  ∑ j : Fin (2 * m), X j * Real.sign (c * X j + (if (j : ℕ) < m then 1 else -1) * X j * r)
+    = if |r| < c then 2 * (m : ℝ) else 0) ∧
+∀ c : ℝ, 0 < c → c ≤ Real.sqrt 3 →
+  (1 / (2 * Real.sqrt 3)) * volume.real (Set.Icc (-Real.sqrt 3) (Real.sqrt 3) ∩ {r | |r| < c}) = c / Real.sqrt 3
+

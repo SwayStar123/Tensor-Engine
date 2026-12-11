@@ -1,0 +1,356 @@
+0|P1||NO|POINTWISE-RCF|division cancellation identity on reals
+1|D1||YES|DISTFREE-SOS|variance of mean of independent centred terms
+2|P1||NO|POINTWISE-RCF|sqrt(s^2/n)=s/sqrt n pointwise
+3|P1||NO|POINTWISE-RCF|exp additivity
+4|P1||NO|POINTWISE-RCF|linear exponent-algebra identity
+5|P1||NO|POINTWISE-RCF|linear exponent algebra, two conjuncts
+6|P1||NO|POINTWISE-RCF|linear iff over reals
+7|P1||NO|POINTWISE-RCF|linear exponent iff system
+8|P1||NO|POINTWISE-RCF|linear exponent iff
+9|P1||NO|none|EMA weight sums over symbolic k, geometric bounds
+10|P1||NO|POINTWISE-RCF|exp product identity
+11|P1||NO|none|geometric tsum identities
+12|P1||NO|none|filter partial-sum bounds, symbolic k
+13|A1|P1|NO|none|log bounds plus Theta clock equivalence
+14|D1|P1,R1|PART|DISTFREE-SOS|SGD-step expected loss with independent noise; rest real algebra
+15|R1|P1|NO|none|weight-decay recurrence norm equilibrium
+16|G5||NO|none|one-sided Gaussian conditioning laws/independence
+17|G5||NO|none|two-sided Gaussian conditioning
+18|G5||NO|none|projection independence for Gaussian matrix
+19|G5||NO|none|rank-one conditioning, law identity
+20|G5|G1|PART|WICK|law of linear map + chi2 moments (symbolic m,d)
+21|A1|G2|NO|none|width limit in probability of MLP kernel
+22|A1|G5|NO|none|NETSOR master theorem limit
+23|D1||YES|DISTFREE-SOS|nonneg correlation noncancellation, second moments
+24|D1||YES|DISTFREE-SOS|pairwise nonneg cross terms in sum of squares
+25|D1|P1|PART|DISTFREE-SOS|E(A+B)^2 split plus pointwise triangle on abs values
+26|G5|G1,D1|PART|WICK|fresh Gaussian weight conditioning, E B^2, symmetry; MemLp conjunct
+27|G5|G1,D1|PART|WICK|K fresh weights version of 26
+28|D1|P1|YES|DISTFREE-SOS|reverse triangle in L2 via moments
+29|P1|D1|PART|DISTFREE-SOS|pointwise rmsnorm bound plus Jensen/CS conjunct
+30|P1||NO|none|l2norm pointwise lower bound, symbolic n
+31|D1|P1|PART|DISTFREE-SOS|VJP second moment from uncorrelated u plus Jensen; symN
+32|D1|P1|PART|DISTFREE-SOS|centred analogue of 31
+33|D1|P1|PART|DISTFREE-SOS|l2norm analogue of 31
+34|P1||NO|none|softmax CS spread and exp lower bound
+35|D1|P1|PART|DISTFREE-SOS|second moment from uncorrelated xi; softmax 1/K bound pointwise
+36|D1|P1|PART|DISTFREE-SOS|softmax backward second moment at uniform weights
+37|D1||YES|DISTFREE-SOS|Jensen E Z^2>=(EZ)^2 for sum of squares
+38|D1||YES|DISTFREE-SOS|lerp of orthogonal X,Y lower bounds
+39|D1||YES|DISTFREE-SOS|E(X+c)^2 expansion and variance bound
+40|D1|G1|PART|DISTFREE-SOS|GLU product E x^2 y^2 by independence, nested integrals
+41|G1|D1|YES|WICK|kurtosis 3 propagation through Gaussian layer, fixed and random input
+42|P1|R1|NO|none|depth-uniform deterministic residual recurrence bound
+43|G5||NO|none|Gaussian measure zero of affine-null sets (Fubini)
+44|A1||NO|none|piecewise NETSOR master theorem
+45|A1||NO|none|rank stability of NETSOR programs
+46|A1||NO|none|frozen master theorem
+47|A1||NO|none|gradient-independence diagonal limit
+48|A1|G2|NO|none|relu MLP at init as NETSOR program limit
+49|A1|R1|NO|none|relu MLP T-step program limit
+50|A1||NO|none|class-A master theorem
+51|P1||NO|none|exact batch gradient formula via HasDerivAt
+52|R1||NO|none|exact Muon batch trajectory, finite width
+53|A1|R1|NO|none|Muon batch limit in probability
+54|A1|R1|NO|none|pivot nondegeneracy of Muon limit
+55|A1|R1|NO|none|trained averages limit
+56|S1||NO|none|non-vacuity witness configuration
+57|P1|R1|NO|none|rank cap of orthogonalised matrix
+58|R1|A1|NO|none|expanded-batch exactness and limit for Muon
+59|R1|A1|NO|none|weighted tanh batch Muon limit
+60|R1||NO|none|Adam rank-S matrix action identity
+61|P1||NO|none|boundedness/Lipschitz of rank-S Adam map
+62|R1||NO|none|Adam matrix run equals trained formula
+63|R1||NO|none|attention Adam run equals independent Adam runs
+64|R1||NO|none|attention Adam rank-S weight history formula
+65|R1|A1|NO|none|exact attention Adam T-step program identity
+66|A1|R1|NO|none|outer-function consistency limit
+67|A1|R1|NO|none|attention Adam limit in probability
+68|A1|R1|NO|none|attention Adam averages limit
+69|A1|S1|NO|none|existence of config with output sign
+70|A1|R1|NO|none|pivot vanishing, limit
+71|R1|P1|NO|none|exact piecewise linear SGD step algebra
+72|G5|R1,A1|NO|none|no atom at relu kink, Gaussian null sets
+73|A1|R1,G5|NO|none|batch SGD relu limit
+74|A1|R1|NO|none|batch SGD relu limit bounded variant
+75|A1|R1|NO|none|batch SGD relu limit horizon variant
+76|A1|R1|NO|none|batch Adam relu limit horizon
+77|G5|S1|NO|none|sharpness witness for no-atom condition
+78|P1||NO|none|deterministic Cauchy-Schwarz matrix action bounds
+79|P1|R1|NO|none|Muon direction operator norm bound
+80|R1|P1|NO|none|Adam/Lion direction bounds over gradient sequences
+81|R1|P1|NO|none|Adam per-step betas clock bound
+82|R1|P1|NO|none|Adam horizon bounds
+83|R1|P1|NO|none|AdEMAMix slow moment identity
+84|D1||YES|DISTFREE-SOS|E(sum W_j X_j)^2 under independence and bounded W
+85|G3|D1|YES|PAIRKERNEL|sign(cX+R)X orthant kernel feeding sign_row_action bound
+86|S1|P1|NO|none|update-gain cover statement for rule exponents
+87|R1|A1,D1|NO|none|Adam/Lion layer action bounds along ray
+88|R1|A1,D1|NO|none|sign-coherent layer action bounds
+89|R1|A1,D1|NO|none|Muon layer action bounds
+90|R1|A1,D1|NO|none|SGD layer action bounds
+91|P1||NO|none|operator-norm gain, deterministic
+92|G5|A1|NO|none|Gaussian matrix operator-norm event probability
+93|D1|G1,G5|PART|WICK|init-weight action split; E ms(We) exact, op-norm bound not
+94|S1||NO|none|non-vacuity witness for propagation_split
+95|A1|G5|NO|none|zdot bound in limit program
+96|P1|S1|NO|none|exponent-vector inequalities of propagation gain rule
+97|D1||NO|none|conditional measure basics
+98|A1||NO|none|in-probability transfer along ray
+99|A1||NO|none|output in-probability along ray
+100|A1|R1|NO|none|rule-model MLP2 trained exponent bounds
+101|A1|G5|NO|none|Gaussian instance of 100
+102|A1|R1|NO|none|Adam trained MLP2 bounds
+103|A1|R1|NO|none|Muon trained MLP2 bounds
+104|A1|R1|NO|none|Adam natural form Gaussian instance
+105|A1|R1|NO|none|Muon natural form Gaussian instance
+106|S1||NO|none|concrete witness for trained rules
+107|S1||NO|none|non-vacuity with Adam history
+108|S1||NO|none|non-vacuity with Muon history
+109|P1||NO|none|RMS homogeneity of matrix
+110|P1||NO|none|Frobenius norm of UV^T equals rank
+111|P1||NO|none|row normalisation exact unit norm
+112|P1||NO|none|balanced normalisation diagonal
+113|P1||NO|none|rank-one normalisation sign
+114|P1||NO|POINTWISE-RCF|bilinear scaling identities of QK-clip
+115|P1||NO|none|softmax weights range, sum, derivative-free facts
+116|P1||NO|none|softmax HasDerivAt formulas
+117|D1|P1|PART|DISTFREE-SOS|exact second moment conjunct; others convex-weight real algebra
+118|P1||NO|none|Gibbs log-sum-exp lower bound
+119|P1||NO|none|sink softmax normalisation algebra
+120|P1||NO|none|key mask restriction EReal identities
+121|D1|G1|YES|DISTFREE-SOS|contract moments from second/fourth moments of iid weights
+122|P1||NO|none|window key counting over Finset
+123|P1||NO|none|attending-count Finset identities
+124|P1||NO|none|attendBackV energy lower bound
+125|P1||NO|none|value weight-gradient exact formula
+126|P1||NO|none|attention average energy deterministic bound
+127|P1||NO|POINTWISE-RCF|K=1 softmax backward is zero
+128|P1||NO|POINTWISE-RCF|d=1 rmsnorm VJP zero
+129|P1||NO|POINTWISE-RCF|concrete d=2 counterexample numerics
+130|P1||NO|none|scalar-gain rmsnorm VJP closed form
+131|G1|P1|PART|WICK|E||Mg||^4 via Wick then trace inequality
+132|G1||YES|WICK|chi2 moments E||g||^2=d, E||g||^4=d(d+2)
+133|D1||YES|DISTFREE-SOS|finite Paley-Zygmund
+134|D1||YES|DISTFREE-SOS|Paley-Zygmund on probability space
+135|D1|G1|YES|DISTFREE-SOS|PZ with chi2 moments gives Gaussian small ball
+136|D1|G1,P1|PART|DISTFREE-SOS|PZ with Wick fourth moment bound
+137|D1|G1|PART|DISTFREE-SOS|conditional small ball on product space
+138|P1||NO|none|score bound from gains, deterministic
+139|P1||NO|none|query conditional trace deterministic bound
+140|P1||NO|none|centred spread decomposition
+141|G5|G2|PART|none|E rmsnorm(z)_c rmsnorm(z)_c' ratio; needs sphere-law schema
+142|D1||YES|DISTFREE-SOS|reverse Markov on finite mass
+143|D1||YES|DISTFREE-SOS|reverse Markov plus Markov on rho2 event
+144|D1|G1|PART|DISTFREE-SOS|conditional small ball, product space constants
+145|D1|G1,P1|PART|DISTFREE-SOS|softmax-chain backward energy lower bound via small ball
+146|D1|G1,P1|PART|DISTFREE-SOS|abs version of 145
+147|G2|P1|PART|none|upper bound with inverse-chi2 moment 1/(v(d-2)); symN
+148|A1||NO|none|BP-like NETSOR+ master theorem
+149|S1|A1|NO|none|counterexample witness for erratum
+150|A1||NO|none|VarDim NETSOR+ initial master theorem
+151|A1||NO|none|VarDim BP-like master theorem
+152|A1||NO|none|measurable NETSOR master with rate
+153|A1||NO|none|pseudo-Lipschitz limit of NETSOR
+154|A1||NO|none|rank stability at rate n^-s
+155|A1||NO|none|Gram rank stability
+156|S1|A1|NO|none|counterexample witness program
+157|A1||NO|none|controlled master theorem
+158|S1|A1|NO|none|controlled counterexample witness
+159|A1|G5|NO|none|zdot identification of limit law
+160|A1||NO|none|NETSOR master theorem with initial vectors
+161|S1|A1|NO|none|counterexample for a.e. derivative
+162|A1||NO|none|controlled Gaussian limit
+163|A1||NO|none|BP-like Gaussian limit
+164|A1||NO|none|exchangeable modes of convergence
+165|A1||NO|none|modes with initial vectors
+166|A1||NO|none|modes with feedback
+167|A1||NO|none|VarDim modes
+168|A1||NO|none|VarDim modes reindex
+169|A1||NO|none|VarDim moment-free modes
+170|A1||NO|none|VarDim moment-free modes reindex
+171|A1||NO|none|measurable NETSOR modes
+172|S1|A1|NO|none|modes witness with discontinuous phi
+173|A1|D1|NO|none|conditional tails a.s. convergence
+174|A1|D1|NO|none|complete convergence from L1 tails
+175|R1|A1|NO|none|exact executed transformer Adam program
+176|R1||NO|none|exact own update of transformer parameter groups
+177|S1||NO|none|IR well-formedness of transformer net
+178|A1|R1|NO|none|transformer Adam limit program in probability
+179|A1|R1|NO|none|transformer Adam limit statement
+180|A1|R1|NO|none|QK step-1 limit
+181|S1||NO|none|witness satisfies Reg
+182|S1|G5|NO|none|witness Gram positivity
+183|A1|R1|NO|none|feature learning limit statement
+184|A1|G3|NO|none|QK step-1 law limit
+185|A1|G1|NO|none|first-layer joint CLT
+186|A1|G1|NO|none|first-layer square CLT, variance 2
+187|A1|G2|NO|none|homogeneous-energy CLT
+188|A1|G1|NO|none|linear chain energy CLT
+189|A1|G2|NO|none|relu He energy CLT variance 5l
+190|A1||NO|none|network joint readout CLT
+191|A1||NO|none|moment-free joint readout CLT
+192|A1||NO|none|network layer CLT
+193|A1||NO|none|moment-free network layer CLT
+194|A1|G2|NO|none|two-hidden-layer readout CLT with variance formula
+195|A1||NO|none|shifted tanh MLP readout CLT
+196|A1|S1|NO|none|concrete correlated readout CLT
+197|A1|G5|NO|none|nonasymptotic Lipschitz-test bound O(1/n) for MLP
+198|A1|G5|NO|none|linear MLP readout test bound 2L^2/n
+199|G1|A1|PART|WICK|variance 1 and 4th moment 9 of product of Gaussians; law inequality
+200|A1||NO|none|joint energy-statistic CLT
+201|A1||NO|none|two-layer joint CLT
+202|A1||NO|none|shifted tanh cos joint CLT
+203|A1||NO|none|layered energy CLT
+204|A1||NO|none|layered pseudo-Lipschitz CLT
+205|A1||NO|none|finite family pseudo-Lipschitz joint CLT
+206|A1||NO|none|shifted tanh layered cos CLT
+207|A1||NO|none|layered Gram CLT
+208|A1||NO|none|Gram statistic joint CLT
+209|A1||NO|none|MLP Gram statistic joint CLT
+210|A1|S1|NO|none|linear MLP Gram CLT witness, variances 1,2
+211|A1||NO|none|smooth Gram statistic joint CLT
+212|A1||NO|none|smooth MLP Gram statistic CLT
+213|A1||NO|none|NETSOR history-statistics CLT
+214|S1|A1|NO|none|linear NETSOR CLT witness covariances 2
+215|A1|S1|NO|none|duplicated-input Gram CLT witness
+216|G5|G4|PART|WICK|first-chaos Pythagoras decomposition for opaque f in L2(N(0,I))
+217|G2|D1|YES|DISTFREE-SOS|E out=0, E out^2=E phi(z)^2/n by independence
+218|R1|P1|NO|none|exact one-step trained linear readout transcript
+219|G1||YES|WICK|shared-matrix readout second moment, Gaussian 4th moment; symN
+220|A1||NO|none|rectangular master theorem, universality
+221|A1||NO|none|rectangular relu backprop convergence in probability
+222|G1|A1|PART|WICK|exact E(avg-n/m)^2=2n/m^2 plus limit in probability
+223|A1||NO|none|Rademacher rectangular witness limit
+224|A1||NO|none|stacked relu backprop convergence
+225|A1||NO|none|CDC class master theorem
+226|A1|G5|NO|none|CDC channel factorization
+227|S1|A1|NO|none|CDC expansion witness canonicalDot=d
+228|A1||NO|none|CDC class universality
+229|G5|A1|NO|none|iid law of CDC channels
+230|G5|A1|NO|none|CDC Gaussian kernel, jointly Gaussian parts
+231|S1|G1|NO|none|four-channel witness, non-constant factors
+232|A1||NO|none|CDC master commensurate
+233|S1|G5|NO|none|embedded row equals canonicalRow pointwise
+234|S1|G5|NO|none|ZVarDim recursion statement for feedback programs
+235|G4|A1|NO|none|expected-partial formula for zdot in program
+236|A1||NO|none|CDC plus master commensurate
+237|S1||NO|none|moment feedback witness
+238|S1|A1|NO|none|silu universality witness
+239|A1||NO|none|CDC master real ratios
+240|A1||NO|none|CDC plus real-ratio master
+241|S1|A1|NO|none|real-ratio feedback witness
+242|A1||NO|none|VarDim forward rate in probability
+243|A1||NO|none|complete convergence from summable widths
+244|A1||NO|none|almost sure convergence from summable widths
+245|A1||NO|none|a.s. convergence on balanced profiles
+246|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+247|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+248|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+249|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+250|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+251|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+252|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+253|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+254|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+255|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+256|S1|A1|NO|none|non-vacuity witness or counterexample program
+257|A1|S1|NO|none|counterexample to a.s./in-probability convergence
+258|A1|G5|NO|none|counterexample to a.s./in-probability convergence
+259|A1|P1|NO|none|VarDim limit/rate/a.s. convergence statement
+260|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+261|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+262|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+263|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+264|S1|A1|NO|none|non-vacuity witness or counterexample program
+265|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+266|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+267|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+268|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+269|A1|G5|NO|none|VarDim limit/rate/a.s. convergence statement
+270|S1|A1|NO|none|non-vacuity witness or counterexample program
+271|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+272|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+273|A1||NO|none|counterexample to a.s./in-probability convergence
+274|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+275|S1|A1|NO|none|non-vacuity witness or counterexample program
+276|A1||NO|none|VarDim limit/rate/a.s. convergence statement
+277|A1||NO|none|Borel forward rate in probability
+278|A1||NO|none|Borel a.s. convergence from summable widths
+279|A1||NO|none|controlled a.s. convergence poly profiles
+280|A1|G5|NO|none|Borel Gaussian-input forward rate
+281|S1|A1|NO|none|Borel step witness program
+282|S1|G5|NO|none|Gaussian input witness, singular loading
+283|S1|A1|NO|none|shared-innovation step witness
+284|A1||NO|none|Borel Gaussian a.s. convergence
+285|A1||NO|none|Borel local rate
+286|A1||NO|none|Borel balanced rate
+287|A1||NO|none|Borel balanced a.s. convergence
+288|A1||NO|none|Borel ratio tendsto
+289|A1|P1|NO|none|continuity of real-ratio limit in rho
+290|S1|A1|NO|none|Borel witness program
+291|P1||NO|none|spike degree recursion bound
+292|P1|G5|NO|none|refocusing identity plus sign-symmetry reflection bound
+293|G5|G4|NO|none|Gaussian Poincare for all Lipschitz f
+294|G5|G4|NO|none|Gaussian Lipschitz moment bound for all f
+295|G5|G4|NO|none|restricted-event Lipschitz moment bound
+296|G1|P1|PART|WICK|Var of linear Gaussian functional; Lipschitz conjunct pointwise
+297|P1||NO|none|linear feedback expansion in marker z
+298|P1||NO|none|deterministic secant formula for hyper update
+299|P1||NO|none|norm bound on feedback coefficients
+300|P1||NO|none|EMA kernel l1 gap bounds
+301|D1|P1|PART|DISTFREE-SOS|frozen filter second moments plus EMA weight bounds
+302|P1||NO|none|causal softmax weight ratios
+303|A1|D1|NO|none|head share supremum in rule exponents
+304|P1||NO|none|trace/Gram algebra with numeric witness
+305|P1||NO|none|damped entry share finite-sum bound
+306|P1||NO|none|rank-window counting bound
+307|P1||NO|none|rank fraction spread bound
+308|A1|P1|NO|none|damping floor limits of real sequences
+309|D1||YES|DISTFREE-SOS|E(sum X sign G)^2 = n + n(n-1)mu^2 from independent pairs
+310|D1||YES|DISTFREE-SOS|sum second-moment bounds under pairwise independence
+311|D1||YES|DISTFREE-SOS|fourth-moment transfer and small-ball from moment ratios
+312|D1||PART|DISTFREE-SOS|probability lower bound for coherent sum; needs PZ with derived 4th moment
+313|D1|P1|PART|POINTWISE-RCF|explicit finite-law Rademacher/sign counterexample arithmetic
+314|P1|G2|NO|none|identities in pi, sqrt pi for relu moments, literal constants
+315|P1|G1|NO|none|covariance ratio algebra for Gaussian positions
+316|G3|D1|PART|PAIRKERNEL|E X sign(X+Y)=1/sqrt(pi), Z moments 1,3, sum second moment; independence conjuncts
+317|P1||NO|none|Hilbert-space orthonormal sandwich identity
+318|A1|P1|NO|none|sandwich on limit row map
+319|P1||NO|none|deterministic core of transpose event bound
+320|G5|A1|NO|none|transpose event bound on executed Gaussian program
+321|P1||NO|none|unordered transpose norm bound
+322|P1||NO|none|radial share bound
+323|G5|G1|NO|none|per-token step-0 backward band concentration
+324|A1||NO|none|shallow mu-limit statement
+325|A1||NO|none|shallow mu recursion ket expectation limit
+326|A1||NO|none|MLP mu-limit
+327|A1||NO|none|MLP test predictions mu-limit
+328|A1||NO|none|architecture mu-limit
+329|A1||NO|none|primitive architecture mu-limit
+330|A1|R1|NO|none|Adam MLP mu-limit
+331|A1||NO|none|history mu-limit
+332|A1||NO|none|history mu-limit complete
+333|A1|R1|NO|none|Adam eps=0 shallow predictions limit
+334|S1|A1|NO|none|eps=0 Adam counterexample
+335|P1||NO|POINTWISE-RCF|concrete finite counterexample for relu product claim
+336|P1||NO|none|scalar readout gradient sums errors
+337|A1|G5|NO|none|NETSOR Gaussian-process marginal limit
+338|A1||NO|none|GP kernel a.e. convergence
+339|A1||NO|none|GP marginal for rectangular program
+340|A1||NO|none|VarDim GP kernel a.e.
+341|A1||NO|none|network NTK at init limit
+342|A1||NO|none|MLP NTK at init a.s. limit
+343|P1||NO|none|reverse-pass contraction equals kernel recursion
+344|A1||NO|none|NTK at real ratios limit
+345|A1||NO|none|rectangular transpose NTK limit
+346|A1|G1|NO|none|quadratic-gate covariance index rate and values
+347|A1||NO|none|no deterministic NTK counterexample
+348|A1||NO|none|independent widths no output limit
+349|A1|R1|NO|none|training on coupling limit
+350|A1|R1|NO|none|NTK training dynamics limit
+351|A1|R1|NO|none|NTK trajectory in distribution
+352|S1|A1|NO|none|regular matrix network witness
+353|S1|A1|NO|none|ZVarDim recursion for local feedback
+354|S1|A1|NO|none|ZVarDim recursion for class seeds
+355|S1||NO|none|character-support checker soundness

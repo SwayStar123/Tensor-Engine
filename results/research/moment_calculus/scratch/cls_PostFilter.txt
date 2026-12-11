@@ -1,0 +1,9 @@
+post_filter_moments|P1||PART|POINTWISE-RCF|geometric-series power sums (HasSum) of filter taps; positivity and cleared relations rational
+post_filter_joint_clock_algebra|P1||YES|POINTWISE-RCF|linear exponent algebra in kappa
+post_filter_response_exponent_algebra|P1||YES|POINTWISE-RCF|linear exponent algebra from 2m-g=1
+post_filter_sign_response|G2|P1|PART|POINTWISE-RCF|sign average zero pointwise is decidable; HasDerivAt of Gaussian-CDF response is not
+post_filter_muon_odd|P1||NO|none|oddness of executed Newton-Schulz orthogonalisation for any shape
+post_filter_muon_scale|P1||NO|none|joint scale invariance of Newton-Schulz with eps
+post_filter_muon_zero_mean|D1|P1|PART|DISTFREE-SOS|symmetric-law mean zero given oddness of the black-box map
+post_filter_muon_descent_mean|P1|G5|NO|none|Gaussian expectation of <G,orth(G)> bounded via pointwise NS inequality; no closed form
+post_filter_muon_susceptibility_trace|G4|P1|PART|STEIN|Gaussian-shift derivative equals E[G f]/v for black-box f; rest via NS inequality

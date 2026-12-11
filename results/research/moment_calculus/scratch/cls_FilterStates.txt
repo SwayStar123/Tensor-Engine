@@ -1,0 +1,2 @@
+sde_fixed_stationary_state|R1|P1|NO|none|stationary EMA state bounded and satisfies recursion; infinite sum
+sde_adam_entrance|R1|P1|NO|none|finite-step Adam update bounds G/e at every t

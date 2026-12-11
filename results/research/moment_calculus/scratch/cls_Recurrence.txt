@@ -1,0 +1,15 @@
+delta_rule_unroll|R1|P1|NO|none|closed-form unroll of the delta-rule scan; recurrence induction
+delta_rule_contraction|P1|R1|NO|none|norm identity/contraction of delta-rule transition; sums over symbolic dimension
+delta_rule_state_bound|R1|P1|NO|none|geometric state bound for contracting recurrence in normed space
+delta_rule_readout_moment|D1|P1|YES|DISTFREE-SOS|second moment of orthogonal-weighted sum plus Cauchy-Schwarz
+delta_rule_shared_projection|D1|P1|PART|DISTFREE-SOS|second moment from factored fourth moments; Gram-matrix inequalities deterministic
+delta_rule_self_read|P1|R1|NO|none|one-step self-read identity with sums over symbolic dimension
+delta_rule_backward_query|P1||NO|none|HasDerivAt query gradient of delta-rule read
+delta_rule_backward_value|P1||NO|none|HasDerivAt value gradient
+delta_rule_backward_key|P1||NO|none|HasDerivAt key gradient of one scan step plus bound
+delta_rule_backward_beta|P1||NO|none|HasDerivAt beta gradient plus Cauchy bound
+delta_rule_backward_decay|P1||NO|none|HasDerivAt decay gradient plus bound
+delta_rule_decay_weights|P1|R1|NO|none|closed form of executed scan as decay-product weighted sum
+delta_rule_state_cap|P1|R1|NO|none|write-erasure telescoping of executed erasing scan
+shortconv_window|D1||YES|DISTFREE-SOS|second moment of window sum with independent orthogonal taps; Cauchy-Schwarz
+bounded_decay_forward|P1||NO|none|range bounds and derivative of exp/sigmoid decay gate

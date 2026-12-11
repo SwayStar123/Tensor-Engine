@@ -1,0 +1,11 @@
+adam_net_exec_eq|S1|R1|NO|none|executed Adam net equals program exactly at every width
+adam_net_mom_limit|A1|R1|NO|none|Adam net limit/continuity/positivity statement in width limit
+adam_net_avg_limit|A1|R1|NO|none|Adam net limit/continuity/positivity statement in width limit
+adam_net_own_limit|A1|R1|NO|none|Adam net limit/continuity/positivity statement in width limit
+adam_net_vown_limit|A1|R1|NO|none|Adam net limit/continuity/positivity statement in width limit
+adam_net_step_alignment|D1|R1|PART|DISTFREE-SOS|E[adS1(G)G]>0 iff sum E[LL]E[RR]>0 for independent factors; positivity step is measure-theoretic
+adam_net_const_history|R1|P1|NO|none|Adam update of constant gradient history equals first step; induction on t
+adam_net_zero_lr_static|A1|R1|NO|none|Adam net limit/continuity/positivity statement in width limit
+adam_net_parity|A1|R1|NO|none|Adam net limit/continuity/positivity statement in width limit
+adam_net_lr_continuity|A1|R1|NO|none|Adam net limit/continuity/positivity statement in width limit
+adam_net_small_lr_positivity|A1|R1|NO|none|Adam net limit/continuity/positivity statement in width limit
