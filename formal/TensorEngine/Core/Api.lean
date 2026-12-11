@@ -6,9 +6,9 @@
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
    scale. Read ops (`reads.*`): `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian
    expectation (`quad`): `Core/GaussApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the tie decider
-   (`ties`): `Core/TiesApi.lean`. A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its report; `cert-whatif
-   <family>|...` reports what it would be with those blocker families accepted (`Cert.accepts`; `decided`: the
-   engine's decisions), a what-if, never a verdict. -/
+   (`ties`): `Core/TiesApi.lean`. A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`):
+   the reply is its report; `cert-whatif <family>|...` reports what it would be with those blocker families accepted
+   (`Cert.accepts`; `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.Scale
 import TensorEngine.Core.ReadsApi
