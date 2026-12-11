@@ -16,8 +16,8 @@ can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 from __future__ import annotations
 
 import copy
-import itertools
 import io
+import itertools
 import math
 import pickle
 import weakref
@@ -726,15 +726,16 @@ class Graph:
         data = io.BytesIO()
         references = {}
 
-        class Record(pickle.Pickler):
-            def persistent_id(self, value):
-                # Copies share tensor sources and code, including local trace functions.
-                if isinstance(value, (_TensorSource, FunctionType, BuiltinFunctionType)):
-                    index, _ = references.setdefault(id(value), (len(references), value))
-                    return index
-                return None
+        def reference(value):
+            # Copies share tensor sources and code, including local trace functions.
+            if isinstance(value, (_TensorSource, FunctionType, BuiltinFunctionType)):
+                index, _ = references.setdefault(id(value), (len(references), value))
+                return index
+            return None
 
-        Record(data, protocol=pickle.HIGHEST_PROTOCOL).dump(self)
+        record = pickle.Pickler(data, protocol=pickle.HIGHEST_PROTOCOL)
+        record.persistent_id = reference
+        record.dump(self)
         return data.getvalue(), tuple(value for _, value in references.values())
 
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
