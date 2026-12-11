@@ -48,7 +48,7 @@ _BINDINGS = '''
 _init, _groups, _apply = init_, param_groups, apply_multipliers
 
 
-_MARKERS_WRITTEN = False        # whether `set_multipliers` was called (not that the model reads what it wrote)
+_MARKERS_WRITTEN = False        # `set_multipliers` was called: not that a custom `store` holds the values it wrote
 
 
 def _require_applied(model):

@@ -11,7 +11,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize, trace
+from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, frontend, parameterize, trace
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
@@ -192,6 +192,17 @@ def test_a_validate_run_neither_supplies_nor_removes_the_markers_values(isolated
     traced.set_multipliers(d.factors, scale, factor_branches(d))
     assert not isinstance(module._recorded(0, False), str)
     traced.init_(build(scale), rules, scale)
+
+
+def test_markers_set_as_plain_values_are_refused_as_set_without_ratios(isolated_markers):
+    """A value in the table with no ratios (not from `Traced.set_multipliers`) is not known to hold at this scale."""
+    name, scale = "marker", CASES["marker"][3]
+    d = derived_case(name)
+    rules, traced, build = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name), CASES[name][0]
+    traced.set_multipliers(d.factors, scale, factor_branches(d))
+    frontend._MULTIPLIERS.update({key: float(value) for key, value in frontend._MULTIPLIERS.items()})
+    with pytest.raises(ValueError, match="markers .* were set without ratios"):
+        traced.init_(build(scale), rules, scale)
 
 
 def test_markers_written_by_the_generated_module_at_one_scale_are_stale_for_a_traced_run_at_another(isolated_markers):

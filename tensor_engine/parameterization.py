@@ -248,6 +248,8 @@ def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: 
             rows.add(row)
         else:
             unplaced.append(p.tensor)
+    together = confirmed | ops | rows       # `excludes` is not monotone: a confirmed premise hands the call to its `at`
+    unplaced += [p.tensor for p in off if p.excludes(ratios, together) and p.tensor not in unplaced]
     if unplaced:
         return f"; no confirmation places {', '.join(sorted(set(unplaced)))}"
     ways = []

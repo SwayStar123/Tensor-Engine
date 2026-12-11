@@ -387,7 +387,7 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
 
 
 @pytest.mark.parametrize("generated", [False, True])
-def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
+def test_init_and_groups_refuse_before_apply_multipliers_and_apply_runs_only_once(generated):
     traced = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())

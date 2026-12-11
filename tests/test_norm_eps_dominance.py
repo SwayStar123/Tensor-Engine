@@ -1668,6 +1668,11 @@ def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_whe
     with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h, .* and other at width=64, once") as error:
         require_branch(both, ratios, STEP_FIELDS)
     require_branch(both, ratios, STEP_FIELDS, frozenset({"h", "other at width=64"}))
+    other = replace(premised, tensor="p2", at=10.0)      # confirming h hands p2 to its own `at`, past this build
+    hand_over = replace(rule, past_crossover=(premised, other))
+    with pytest.raises(DerivationError, match="no confirmation places p2") as error:
+        require_branch(hand_over, ratios, STEP_FIELDS)
+    assert "confirmed=" not in str(error.value)
     stuck = replace(rule, past_crossover=(premised, replace(rows, branch="eps-free")))
     with pytest.raises(DerivationError, match="no confirmation places other") as error:
         require_branch(stuck, ratios, STEP_FIELDS)

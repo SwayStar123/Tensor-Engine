@@ -106,7 +106,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             "writes": traced.numeric_writes(model, written) if written else ()}
     if multipliers is None and (init or groups is not None):
         if not is_applied(model) and (pending := _unapplied(traced, rules, ratios, plan["writes"], confirmed)):
-            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` may set and this model has "
+            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` may set (or refuse) and this model has "
                              "none applied: call apply_multipliers first, then init_ and param_groups")
         if markers is None:
             raise ValueError("`init` and `groups` need the marker values: pass ``markers``")

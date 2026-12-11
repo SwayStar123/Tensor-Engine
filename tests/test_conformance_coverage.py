@@ -589,7 +589,7 @@ def test_verify_traces_under_the_objective_it_is_given(monkeypatch, objective):
         seen.append(kwargs.get("objective"))
         return real(*args, **kwargs)
     monkeypatch.setattr(validate, "trace", spy)
-    monkeypatch.setattr(validate, "verify_traced", lambda traced, *args, **kwargs: traced)
+    monkeypatch.setattr(validate, "verify_traced", lambda build, *args, **kwargs: build)
     validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, objective=objective)
     assert seen == [objective]
 

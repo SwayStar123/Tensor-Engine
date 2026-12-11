@@ -70,14 +70,16 @@ def _applied(case: str):
                              [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)])
 
 
-def _marked_init(set_at: int | None):
+def _marked_init(set_at: int | None, bare: bool = False):
     """`Traced.init_` of the marker GPT at width 128, its marker values set (`Traced.set_multipliers`) at ``set_at``
-    (None: not set)."""
+    (None: not set; ``bare``: as plain floats, without ratios)."""
     scale = CASES["marker"][3]
     traced, d = traced_case("marker"), derived_case("marker")
     with mock.patch.object(frontend, "_MULTIPLIERS", {}):
         if set_at is not None:
             traced.set_multipliers(d.factors, {"width": set_at}, factor_branches(d))
+        if bare:
+            frontend._MULTIPLIERS.update({name: float(value) for name, value in frontend._MULTIPLIERS.items()})
         return traced.init_(CASES["marker"][0](scale), parameterize(d, ADAM), scale)
 
 
@@ -263,6 +265,7 @@ PLANTS = {
         *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
         Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
         Plant(lambda: _plan_markers(False), lambda: _plan_markers(True), raises=ValueError),
+        Plant(lambda: _marked_init(128, bare=True), lambda: _marked_init(128), raises=ValueError),
         Plant(lambda: _marked_init(None), lambda: _marked_init(128), raises=ValueError),
         Plant(lambda: _marked_init(64), lambda: _marked_init(128), raises=ValueError)),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)

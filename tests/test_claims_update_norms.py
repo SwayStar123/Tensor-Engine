@@ -97,7 +97,7 @@ def test_refused_unit_rms_vector_first_step_skips_full_rank_rms():
     assert computed == set()
 
 
-def test_a_transform_without_a_first_step_rule_says_why_and_what_to_do():
+def test_a_transform_without_a_first_step_rule_refuses_and_an_orthogonal_one_has_a_gain():
     law = GradientLaw(4, (Column(8, 1.0, 1.0),), 1.0, Stat(rms=1.0), 1.0)
     with pytest.raises(FirstStepRefused, match="defines no first-step rule, so none exists"):
         Transform().first_step(law, (0.9, 0.95))

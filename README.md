@@ -611,9 +611,9 @@ def held(at):    # the premised sites read as holding at init on the build at `a
 scale, reference = {"width": 64, "depth": 4}, {"width": 32, "depth": 2}
 confirmed = held(scale)
 model = Decoder(**scale)
-traced.init_(model, rules, scale, confirmed=confirmed)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
                          confirmed=confirmed)
+traced.init_(model, rules, scale, confirmed=confirmed)
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
                                                 base_betas=(0.9, 0.99), optimizer=ADAM, reference=reference,
                                                 confirmed=confirmed, reference_confirmed=held(reference)))
