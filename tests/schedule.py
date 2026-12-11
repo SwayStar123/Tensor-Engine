@@ -364,9 +364,11 @@ class RecordTimes:
             rows = old | {unit: row for unit, row in new.items() if unit not in unsettled}
             return {unit: rows[unit] for unit in sorted(rows) if kept(unit)}
         notes = []
-        reference = cores() == REFERENCE_CORES and getattr(session.config.option, "numprocesses", None) == WORKERS
+        option = session.config.option
+        reference = (cores() == REFERENCE_CORES and getattr(option, "numprocesses", None) == WORKERS
+                     and not getattr(option, "maxprocesses", None) and ran >= set(suite_files()))
         if self.only != "memory" and not reference:
-            notes.append(f"time rows kept (not {WORKERS} workers on {REFERENCE_CORES} cores)")
+            notes.append(f"time rows kept (not the whole suite on {WORKERS} workers on {REFERENCE_CORES} cores)")
         elif self.only != "memory":
             items = {}
             for nodeid in self.collected:
@@ -381,7 +383,9 @@ class RecordTimes:
             if units and ran >= set(suite_files()):   # a worker's first start holds the imports of what it collected
                 memory["fresh"] = round(statistics.median(self.first.values()), 2)
             write(FILE_MEMORY, memory | {"units": merged(memory["units"], units)})
-        writer.line(f"--record-times: {self.only or 'both'} table{'s' * (self.only is None)} written"
+        written = [table for table, wrote in (("times", self.only != "memory" and reference),
+                                              ("memory", self.only != "times")) if wrote]
+        writer.line(f"--record-times: {' and '.join(written) or 'no'} table{'s' * (len(written) != 1)} written"
                     + (f", kept the old rows of {sorted(unsettled)}" if unsettled else "")
                     + "".join(f"; {note}" for note in notes), yellow=True)
 

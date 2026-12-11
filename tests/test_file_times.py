@@ -301,11 +301,14 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
         assert by_worker(other[1]) != by_worker(replayed)
 
 
-@pytest.mark.parametrize("workers", [WORKERS, WORKERS - 1])
-def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch, workers):
+@pytest.mark.parametrize("workers, suite", [(WORKERS, []), (WORKERS - 1, []), (WORKERS, ["tests/test_unrun.py"])],
+                         ids=["reference", "other_workers", "part_of_the_suite"])
+def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch, workers,
+                                                                                 suite):
     """`RecordTimes`: an expected failure ran, so it is its unit's cost; a skip is not. Time rows come only from the
-    suite command's run on the reference box."""
+    whole suite on the reference box's workers."""
     monkeypatch.setattr(schedule, "REFERENCE_CORES", cores())
+    monkeypatch.setattr(schedule, "suite_files", lambda: ["tests/test_xfailing.py", "tests/test_skipping.py", *suite])
     for name, table in (("FILE_TIMES", {"seconds": {}}), ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(table))
@@ -326,7 +329,8 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
     config = SimpleNamespace(option=SimpleNamespace(numprocesses=workers), args=["tests"],
                              get_terminal_writer=lambda: writer)
     recorder.pytest_sessionfinish(SimpleNamespace(config=config), pytest.ExitCode.OK)
-    assert read(schedule.FILE_TIMES)["seconds"] == ({"tests/test_xfailing.py": [1.5, 1]} if workers == WORKERS else {})
+    reference = workers == WORKERS and not suite
+    assert read(schedule.FILE_TIMES)["seconds"] == ({"tests/test_xfailing.py": [1.5, 1]} if reference else {})
     assert read(schedule.FILE_MEMORY)["units"] == {"tests/test_xfailing.py": [0.5, 0.25]}
 
 
