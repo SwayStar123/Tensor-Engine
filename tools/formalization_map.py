@@ -1162,6 +1162,9 @@ ASSUMPTION_DISPOSITIONS = {
     "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
     "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
+    "axis extents not derived": "shadow-mode report, not a derivation premise: without the verified core AX checks no traced extent (`tensor_engine.axes.compare`)",
+    "reshapes run": "exact premise of the AX shadow check, certified at every traced build (Lean Ix.premises, theorem premises_hold); the eqv proof assumes it beyond those builds",
+    "counts are positive": "exact premise of the AX shadow check: every extent is a size, at least 1 (hypothesis of eqv_sound); no coefficient rests on it",
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
@@ -1171,7 +1174,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
-    "query cross-row correlation unconfirmed"})
+    "query cross-row correlation unconfirmed", "axis extents not derived", "reshapes run", "counts are positive"})
 
 RESEARCH_AREA_REASONS = {
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
