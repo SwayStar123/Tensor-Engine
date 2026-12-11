@@ -688,7 +688,7 @@ SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_deriva
 
 
 # a selection that may take an entry twice: its scatter accumulates the copies' gradients, read as attained
-SCATTER_KEY = ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g')
+SCATTER_KEY = ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g')
 
 
 def _repeated_entries(op, init) -> bool:
@@ -1295,7 +1295,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
     ('reshape', 'forward', 'select_forward', 0, 'x0'): 'exact: given representative selection',
     ('reshape', 'delta', 'select_forward', 0, 'dx0'): 'exact: given representative selection',
-    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact: given repeated selection',
+    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact',
     # ----- position reduce -----
     ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('position_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
