@@ -2523,8 +2523,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (refusing a helper that does not evaluate) and scopes premises an op's own hooks state to that op (`stated <p>
   <op>`; a parameter's set to its uses). New links: `propagation_split` → `GAUSSIAN_PROPAGATION_DRAWS` (restated for
   non-Gaussian laws), act backward lowers → `ACT_GRADIENT_INDEPENDENCE`, `reshape_backward_scatter` →
-  `INJECTIVE_SELECTION` (decided), backward random/aligned → their regimes. Dropped: `_stated`'s seed of every op's
-  declared premises (rows export their own), `FIXED_MIXING` where the stream is depth-tied. No exponent moved.
+  `INJECTIVE_SELECTION` (decided), backward random/aligned → their regimes, `propagation_split` → unbuilt change
+  independence. Dropped `_stated`'s seed of every op's declared premises (rows export their own). No exponent moved.
 - **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
   `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
   downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).

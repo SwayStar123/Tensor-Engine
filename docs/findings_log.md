@@ -8,11 +8,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Verified the assumption-calculus swarm's findings. Real: the core skipped gain helpers' claims (E1:
 `propagation_split`'s Gaussian draw, `equicorrelated_sum`'s init mean went uncited) and matched premises by name
 across ops (E2: mlp's `W_in` forward premises were covered only by `W_h1`'s); E5, E7, E8 and the backward links of E3
-lacked a Rests link (E7, E8 and E3 latent: the core replays no backward row). Not real: `sparse_aligned_sum` (an
-attainment premise). Removals: `_stated`'s op seed and tied `FIXED_MIXING` held a break-it hunt; the forward/unbuilt
-independence link, hardsigmoid symmetry and the tested-use pairing did not (a live row needs each), so they stay.
-Dropping the seed shrinks no grid stated set: `BROAD_PREMISE_EXPORT` re-adds them, so that export is where
-over-statement lives. What-if certification unchanged on the zoo; strict blockers now name the real premise.
+lacked a Rests link (E7, E8 and E3 latent: the core replays no backward row); review found `propagation_split`'s
+`e` independent of W unlinked too. Not real: `sparse_aligned_sum` (an attainment premise). Removals: `_stated`'s op
+seed held a break-it hunt; tied `FIXED_MIXING` held it but fell to review (noise channels still sum independently),
+as did the forward/unbuilt independence link, hardsigmoid symmetry and the tested-use pairing (a live row needs
+each): they stay. Dropping the seed shrinks no grid stated set: `BROAD_PREMISE_EXPORT` re-adds them, so that export
+is where over-statement lives. Dropout's mask-independent gradient link holds but is kept for the backward replay.
 ## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
 
 The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
