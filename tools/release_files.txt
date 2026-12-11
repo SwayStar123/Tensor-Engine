@@ -489,6 +489,8 @@ formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
+formal/TensorEngine/Core/Moment.lean
+formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Program.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Rank.lean
@@ -1242,6 +1244,8 @@ formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
+formal/TensorEngine/Proofs/Core/Moment.lean
+formal/TensorEngine/Proofs/Core/MomentActs.lean
 formal/TensorEngine/Proofs/Core/Program.lean
 formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
