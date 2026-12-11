@@ -26,7 +26,7 @@ from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG
                                        bounded_decay)
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_min
-from tensor_engine.graph import AVERAGED
+from tensor_engine.graph import AVERAGED, SUMMED, Dim
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
@@ -280,6 +280,22 @@ def test_a_fixed_memory_next_to_an_uncertified_decay_is_reported(erase):
         "the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified"]
     assert derive_for(_kda_graph(erase=erase), ADAM).issues == []
 
+
+    if not erase:
+        graph = Graph(seq=Mono.of(seq=1))
+        dk = graph.dim("dk", base_size=1)
+        q, k, v, decay = (graph.input(name, dk, encoding="dense") for name in ("q", "k", "v", "decay"))
+        y = graph.delta_rule(q, k, v, decay, None, "scan", erase=False)
+        op, prim = y.producer, of(y.producer)
+        for length in (4, 8):
+            values = torch.ones(1, length, 1)
+            assert prim.run(op, [values] * 4, None, None)[0, -1, 0].item() == length
+        span = next(f.length for f in prim.forward_sums(op) if f.what == "memory")
+        assert span == graph.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
+        assert prim.coherence_count_dims(op) == (Dim(AVERAGED, ONE),)
+        resolve_assumptions(graph, Assumptions(init_coherent=((y, (AVERAGED,)),)))
+        with pytest.raises(DerivationError, match="name dims it does not sum or average over"):
+            resolve_assumptions(graph, Assumptions(init_coherent=((y, (SUMMED,)),)))
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])

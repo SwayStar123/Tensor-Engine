@@ -37,7 +37,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import DENSE, Graph, Tensor
+from ..graph import DENSE, SUMMED as SUMMED_COUNT, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -656,6 +656,13 @@ class DeltaRule(Primitive):
 
     def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
+
+    def count_dims(self, op):
+        return (Dim(SUMMED_COUNT, op.attrs["span"]),)
+
+    def coherence_count_dims(self, op):
+        # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
+        return super().count_dims(op)
 
     def forward_sums(self, op):
         # the memory's positions where the whole transition contracts: a gate with a contraction gap and, erasing, an

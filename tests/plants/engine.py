@@ -26,12 +26,12 @@ from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
-from tensor_engine.graph import AVERAGED, Reduction
+from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset
 from tensor_engine.param_geometry import Share, param_geometry
-from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
+from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
 from tensor_engine.primitives.depth_read import _whole
@@ -251,15 +251,29 @@ def _pool_coherence(dim: str):
     return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
 
 
-def _ambiguous_norm_coherence(dim: str):
+def _ambiguous_norm_coherence(dims: tuple[str, ...]):
     g = Graph()
-    d, a, n = g.dim("repeated"), g.dim("unique"), g.dim("n", width=1)
+    d, a, n = g.dim("repeated", base_size=3), g.dim("unique", base_size=2), g.dim("n", width=1, base_size=2)
     x = g.input("x", (d, d, a, n), encoding="dense")
     x.layout = ("batch", g.seq, d, a, d, n)
     over = Reduction.of(g, (d, a), "norm", executed=((2, 3), 6))
-    y = g.norm(x, "norm", gain=False, over=over)
-    g.feature_softmax(y, n, "softmax")   # joint growth consumes the norm's lengths, not its ambiguous anchor
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
+    y = g.norm(x, "norm", gain=False, over=over, eps=0.)
+    z = g.feature_softmax(y, n, "softmax")
+    v = torch.arange(1., 37.).reshape(1, 1, 3, 2, 3, 2)
+    logits = of(y.producer).run(y.producer, [v], None, None)
+    got = of(z.producer).run(z.producer, [logits], None, None)
+    torch.testing.assert_close(got, torch.softmax(v / v.square().mean((2, 3), keepdim=True).sqrt(), -1))
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
+
+
+def _stream_init_coherence(mapped: bool):
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=2), encoding="dense")
+    start = g.stream(x, "stream", Mono.of(depth=1))
+    y = g.stream_map(start, start, "mapped") if mapped else start
+    v = torch.ones(1, 1, 2)
+    assert of(y.producer).run(y.producer, [v] * len(y.producer.inputs), None, None) is v
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (SUMMED,)),)))
 
 
 def _route_coherence(full: bool, names: tuple[str, ...]):
@@ -539,8 +553,10 @@ SOLVE = {
         Plant(_reshape_coherence, _depth_coherence, raises=DerivationError),
         Plant(_score_bias_coherence, lambda: _pool_coherence(AVERAGED), raises=DerivationError),
         Plant(lambda: _pool_coherence("block"), lambda: _pool_coherence(AVERAGED), raises=DerivationError),
-        Plant(lambda: _ambiguous_norm_coherence("n"), lambda: _ambiguous_norm_coherence("unique"),
-              raises=DerivationError),
+        Plant(lambda: _ambiguous_norm_coherence(("n",)),
+              lambda: _ambiguous_norm_coherence(("repeated", "unique")), raises=DerivationError),
+        Plant(lambda: _stream_init_coherence(False), _depth_coherence, raises=DerivationError),
+        Plant(lambda: _stream_init_coherence(True), _depth_coherence, raises=DerivationError),
         Plant(lambda: _route_coherence(False, ("experts",)), lambda: _route_coherence(False, (AVERAGED,)),
               raises=DerivationError),
         Plant(lambda: _route_coherence(True, ("experts", AVERAGED)), lambda: _route_coherence(True, ("experts",)),

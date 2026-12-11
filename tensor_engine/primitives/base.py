@@ -362,17 +362,25 @@ class Accumulation:
 
 
 @dataclass(frozen=True)
+class PhysicalSumAxis:
+    """A reduced physical axis with a known dim but no uniquely identified logical slot."""
+    input: int
+    axis: int
+    dim: Dim
+
+
+@dataclass(frozen=True)
 class ForwardSum:
     """A sum over ``length`` terms that an op's forward adds per output entry (a stream update's: its writes over the
     blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
     never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` anchors its feature coordinates by
-    slots of `Primitive.axis_links` (which need not link anywhere); None means count-only.
+    slots of `Primitive.axis_links` or `PhysicalSumAxis` when only the physical axis is known; None means count-only.
     Count reductions are declared by `Primitive.count_dims`, not by anchors.
     ``count_alias`` names the count when it is also the single anchored coordinate."""
     what: str
     length: Mono
     bounded: bool
-    axes: tuple[tuple, ...] | None
+    axes: tuple[tuple | PhysicalSumAxis, ...] | None
     count_alias: str | None = None
 
 
@@ -1070,11 +1078,14 @@ class Primitive:
         raise NotImplementedError(f"{self.kind}: dependence")
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
-        """The counts ``op`` sums or averages over, as dims of `graph.COUNT` names (size: the count), read through
-        `Assumptions.init_coherent` beside its summed dims: by default its averaged count (`Dependence.averaged`,
-        `graph.AVERAGED`); a `graph.SUMMED` count is one of its summed coordinates (`rules.summed_dims`)."""
+        """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
+        (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
+
+    def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
+        """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
+        return self.count_dims(op)
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
@@ -2968,6 +2979,12 @@ def suffix_axes(rank: int, slots: list) -> list[list]:
 
 def param_axes(op: Op, side: str) -> list:
     return [("param", side, k) for k in range(len(getattr(op.param, side)))]
+
+
+def feature_sum_axis(input_index: int, layout: tuple, dims: tuple, axis: int, dim: Dim) -> tuple | PhysicalSumAxis:
+    """Keep the physical reduction's dim even where its logical slot cannot be identified."""
+    slot = known_feature_axis(layout, dims, axis)
+    return PhysicalSumAxis(input_index, axis % len(layout), dim) if slot is None else ("in", input_index, slot)
 
 
 def feature_axis(layout, dims: tuple, physical: int) -> int:

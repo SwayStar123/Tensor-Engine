@@ -11,7 +11,7 @@ from ..graph import SUMMED, Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..index_maps import IndexMap, Map
 from .base import (first_order, NORMALISED, Dependence, ForwardSum, Primitive, Sums, bounded, coupled_examples,
-                   feature_axis, known_feature_axis, own_first, passes, rescaled, restricted, same_axes)
+                   feature_axis, feature_sum_axis, own_first, passes, rescaled, restricted, same_axes)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -129,11 +129,11 @@ class Scan(Primitive):
     def forward_sums(self, op):
         if op.attrs["fn"] != "sum":
             return ()
-        if op.attrs["over"] is None:
+        if (over := op.attrs["over"]) is None:
             return (ForwardSum("prefix", ONE, False, None),)
         x = op.inputs[0]
-        axis = known_feature_axis(x.physical_layout, x.dims, op.attrs["axis"])
-        return (ForwardSum("prefix", ONE, False, () if axis is None else (("in", 0, axis),)),)
+        axis = feature_sum_axis(0, x.physical_layout, x.dims, op.attrs["axis"], over)
+        return (ForwardSum("prefix", ONE, False, (axis,)),)
 
     def count_dims(self, op):
         return (Dim(SUMMED, ONE),) if op.attrs["fn"] == "sum" and op.attrs["over"] is None else ()

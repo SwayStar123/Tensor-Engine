@@ -714,7 +714,7 @@ def summed_reads(op, ins: list[dict]) -> list[dict]:
     if of(op).sums is Sums.NONE or grows(op.output.dims):
         return ins
     links = [ends for ends in rules.summed_links(op) if grows((rules.slot_dim(op, ends[0]),))]
-    if not links:
+    if not links or grows(rules.unanchored_summed_dims(op)):
         return ins
     extent = dilution_extent(rules.slot_dim(op, ends[0]) for ends in links)
     if not extent:
@@ -1200,7 +1200,7 @@ def _sum_decisions(graph: Graph) -> tuple[dict, dict]:
     i.i.d. zero-mean (a Gaussian product); a pretrained parameter stands in for a draw under `PRETRAINED_SOURCES`."""
     from .primitives import of
     from .primitives.base import sign_symmetric_draw
-    from .rules import reads_init_coherence, slot_dim, summed_links
+    from .rules import reads_init_coherence, slot_dim, summed_links, unanchored_summed_dims
     prov = init_provenance(graph)
     decided: dict[str, Counter] = {}
     premised: dict[str, tuple] = {}
@@ -1225,7 +1225,8 @@ def _sum_decisions(graph: Graph) -> tuple[dict, dict]:
         matrix = p is not None and kind_of(p) == "nn" and not zero
         by_param = zero or matrix and (pretrained or sign_symmetric_draw(op))
         summed = [(slot_dim(op, ends[0]), any(end[0] == "param" for end in ends)) for ends in summed_links(op)]
-        summed += [(d, False) for d in of(op).count_dims(op) if d.name != AVERAGED]
+        summed += [(d, False) for d in unanchored_summed_dims(op)]
+        summed += [(d, False) for d in of(op).coherence_count_dims(op) if d.name != AVERAGED]
         growing = [(d.name, on_param) for d, on_param in summed if grows((d,))]
         recorded = decided.get(op.output.name, Counter())
         if matrix and pretrained and (sides := Counter(name for name, on_param in growing if on_param) - recorded):

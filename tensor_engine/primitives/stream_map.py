@@ -14,7 +14,7 @@ from __future__ import annotations
 from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
-from ..graph import DENSE, SUMMED, Dim, Graph, Tensor
+from ..graph import DENSE, Graph, Tensor
 from ..index_maps import IndexMap, Map
 from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
@@ -66,9 +66,6 @@ class StreamMap(Primitive):
     builders = ("stream_map",)
 
     sums = Sums.NONE  # executes no sum: at init it adds nothing
-
-    def count_dims(self, op):
-        return (Dim(SUMMED, op.attrs["depth"]),)
 
     def forward_sums(self, op):
         return (ForwardSum("depth", op.attrs["depth"], False, None),)      # its own writes' changes add over the blocks
