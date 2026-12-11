@@ -177,17 +177,20 @@ def coherent_average_names(assumptions: Assumptions) -> tuple[str, ...]:
 
 
 def summed_links(op: Op) -> tuple[tuple, ...]:
-    """The input and parameter axes (``("in", input, axis)``, ``("param", side, axis)``) of each coordinate ``op`` sums
-    over: each axis link (`Primitive.axis_links`) of them that joins no output axis, and each such axis no link names
-    (a convolution's kernel window) alone."""
-    sides = ("out_dims", "in_dims") if op.param else ()
-    slots = ([("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
-             + [("param", side, k) for side in sides for k in range(len(getattr(op.param, side)))])
-    links = primitives.of(op).axis_links(op)
-    inner = [tuple(end for end in link if end[0] in ("in", "param")) for link in links]
-    linked = {end for ends in inner for end in ends}
-    summed = tuple(ends for ends, link in zip(inner, links) if ends and all(end[0] != "out" for end in link))
-    return summed + tuple((slot,) for slot in slots if slot not in linked)
+    """Input and parameter slots of each summed coordinate: one axis-link component with no output slot, or an
+    unlinked axis (e.g. a convolution's kernel window)."""
+    from .primitives.base import linked_slots
+    prim = primitives.of(op)
+    linked = linked_slots(op, prim.axis_links(op))
+    summed = []
+    for slot, component in linked.items():
+        if slot == component[0] and not any(end[0] == "out" for end in component):
+            if ends := tuple(end for end in component if end[0] in ("in", "param")):
+                summed.append(ends)
+    slots = [("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
+    if op.param and not prim.elementwise:         # entrywise reads may gather from unlinked storage axes
+        slots += [("param", side, k) for side in ("out_dims", "in_dims") for k in range(len(getattr(op.param, side)))]
+    return tuple(summed) + tuple((slot,) for slot in slots if slot not in linked)
 
 
 def slot_dim(op: Op, end: tuple):

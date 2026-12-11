@@ -198,6 +198,18 @@ def _coherent(build, entry):
     return solve._check_coherent_tensors(graph, Assumptions(init_coherent=(entry(graph, output),)))
 
 
+def _bias_coherence(sliced: bool, fault: bool):
+    g = Graph()
+    d = g.dim("n", width=1, base_size=4)
+    x = g.input("x", d, encoding="dense")
+    if sliced:
+        stored = g.dim("stored", width=1, base_size=8)
+        y = g.bias(x, "b", param_dims=(stored,), param_slice=(Fraction(0), Fraction(1, 2)))
+    else:
+        stored, y = d, g.bias(x, "b")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (stored.name,)),) if fault else ()))
+
+
 COHERENT_FAULTS = (
     lambda g, y: (_two_summed()[1], ("a",)),                    # another graph's tensor
     lambda g, y: (g.tensors["x"], ("a",)),                      # a graph input: no sum
@@ -464,7 +476,10 @@ SOLVE = {
     "tensor_engine.solve:_check_coherent_tensors": tuple(
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
-        for fault in COHERENT_FAULTS) + (
+        for fault in COHERENT_FAULTS) + tuple(
+        Plant(lambda sliced=sliced: _bias_coherence(sliced, True),
+              lambda sliced=sliced: _bias_coherence(sliced, False), raises=DerivationError)
+        for sliced in (False, True)) + (
         Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError),
         Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
