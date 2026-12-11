@@ -23,7 +23,10 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * qx N)) :
       FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
   | linearCoherent {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {k : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {s2 : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
-      (hcoh : initCoherent op ctx.assumptions = true) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
+      (hcoh : initCoherent op ctx.assumptions = true)
+      (hwhole : op.selects = true ∨
+        (if op.transpose then op.paramFanOut else op.paramFanIn).le (coherentSizeOf op ctx.assumptions) = true)
+      (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * s2 N * (n N ^ 2 * qx N))) :
       FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
