@@ -2,6 +2,8 @@
 from tensor_engine import ADAM, Graph, derive_for
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.primitives.norm import _centred_share_failure
+from tensor_engine.primitives.residual import _write_correlation_failure
 from tests.plants import Plant
 
 
@@ -27,13 +29,14 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
     return g
 
 
-def _plant(written):
+def _plant(written, reading):
     def run(fault):
-        return derive_for(model(written=written, fault=fault), ADAM)
+        d = derive_for(model(written=written, fault=fault), ADAM)
+        return reading(d.graph.tensors["y"].producer, d)
     return Plant(lambda: run(True), lambda: run(False), fired=bool, silent=lambda reason: not reason)
 
 
 PLANTS = {
-    "tensor_engine.primitives.norm:_centred_share_failure": _plant(False),
-    "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True),
+    "tensor_engine.primitives.norm:_centred_share_failure": _plant(False, _centred_share_failure),
+    "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True, _write_correlation_failure),
 }
