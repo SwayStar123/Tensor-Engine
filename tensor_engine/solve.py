@@ -133,7 +133,7 @@ from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
-                         derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
+                         derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
                          own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind,
                          UNDECIDED_SUMS, coherent_at_init, premised_sums, undecided_sums)
 from .rules import Assumptions, Channel, ParamScales
@@ -5754,10 +5754,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer neither sums nor
     averages over (`rules.coherence_dims`, or its sum over copies, `provenance.CopySum.over`; `rules.coherent_size`
-    trusts the names) or more often than it does, or only part of the growing summed dims of a contraction whose rules
-    read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear map, a delta rule's scores), or of a sum over
-    copies."""
-    from . import rulelang
+    trusts the names) or more often than it does, or only part of the dims of a sum over copies."""
     outputs = {tensor.source for tensor in graph.tensors.values()}
     copies = {c.site: Counter(d.name for d in c.over) for c in copy_sums(graph)
               if sum_kind(graph, c) == "expand"}      # a parameter use's: its broadcast mean
@@ -5768,20 +5765,11 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         if output.producer is None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
-        summed_dims = rules.summed_dims(op)
         own = copies.get(output.name, Counter())
         named = Counter(d.name for d in rules.coherence_dims(op)) + own
         if Counter(dims) - named:
             raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum or "
                                   f"average over, or more often than it does ({sorted(named.elements())})")
-        rule_set = primitives.of(op).rule_set
-        uniform = rule_set is None or not any(isinstance(n, rulelang.Var) and n.name == rulelang.COHERENT_SIZE.name
-                                              for n in rulelang.walk(rule_set.forward))
-        growing = sorted(d.name for d in summed_dims if grows((d,)))
-        forward = Counter(name for name in dims if name != AVERAGED) - own    # the dims the op's forward sums over
-        if uniform and forward and Counter(growing) - forward:
-            raise DerivationError(f"init_coherent {output.name!r}: {op.kind} reads its init coherence along every "
-                                  f"growing summed dim ({growing}) alike, not along {list(dims)} alone")
         if own & Counter(dims) and own - Counter(dims):
             raise DerivationError(f"init_coherent {output.name!r}: its sum over copies is read coherent as one, along "
                                   f"every dim it sums over ({sorted(own.elements())}), not along {list(dims)} alone")
@@ -9187,7 +9175,7 @@ def _own_scales(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> O
 
 
 def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> Own:
-    """``target``'s input's own component: its weight's rows, the whole output of an upstream use of the same parameter,
+    """``target``'s input's own component: its weight's rows, one term of an upstream use of the same parameter (s k x),
     carried along the tensors `provenance` marks with the weight's own key (a tensor without it has none) by
     `Primitive.own_gains` read on exponents. A stream's start, read at a typical layer, also carries what its blocks
     wrote: a fixed point of `_own_walk` within one pass per stream and one more. Where its uses (the parameter's
@@ -9241,8 +9229,8 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
     own: dict[Tensor, dict] = {}
     written: dict[Tensor, frozenset] = {}
     for op in carriers:
-        if op.param is target.param:
-            own[op.output] = {fwd[op.output]: frozenset()}
+        if op.param is target.param:    # one term of its sum carries the row: s k x (`own_rows`' row coefficient)
+            own[op.output] = {algebra.mul(fwd[op.inputs[0]], algebra.param(op), algebra.factor(op)): frozenset()}
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:
             return f"{op.kind} {op.output.name} carries it with no own rule"
