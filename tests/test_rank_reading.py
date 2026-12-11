@@ -10,15 +10,16 @@ from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
+import mpmath as mp
 import pytest
 
 from tensor_engine import Mono, derive_for, format_table, parameterize, primitives, rules
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
-from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise,
-                                    Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
-                                    _lifted_crossings, _outer_products, counted_rank, lag_bounds, read_rank)
+from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, LAG_LIFT_UNDAMPED, RANK_READING, Assignment, Chain,
+                                    Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
+                                    _lifted_crossings, _outer_products, counted_rank, read_rank)
 from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, mono_min
@@ -28,6 +29,7 @@ from tensor_engine.param_geometry import (UNRECORDED, ParamGeometry, Share, is_m
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.update_norms import SIGN_TERM_COUNT, Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
 from tests.cached import cache
+from tests.test_lag_count import lift_bounds
 
 FAN = 64            # the hidden matrix W's base fans
 FEW, MANY = 16, 256     # R below and above them
@@ -50,9 +52,9 @@ def _rank_derivation(base_uses, transform=Orthogonal(rank="auto")):
 
 
 def _muon_ends(uses):
-    """Muon's lag lift interval at ``uses`` directions per lag: its quintic of its filter (`lag_bounds`, checked against
-    its partial counts and execution in tests/test_lag_count.py)."""
-    return lag_bounds(Orthogonal(), uses)
+    """Muon's lag lift interval at ``uses`` directions per lag (checked against its partial counts and execution in
+    tests/test_lag_count.py)."""
+    return lift_bounds(Orthogonal(), uses)
 
 
 def _muon_lift(uses):
@@ -174,7 +176,7 @@ def _resolved(transform):
     return transform.inner if isinstance(transform, Wrapper) else transform
 
 
-# each with whether its outermost step declares Muon's per-lag response (`Transform.lag_response`): Muon, Dual's
+# each with whether its outermost step declares Muon's lag lift (`Transform.lag_lift`): Muon, Dual's
 # spectral step and UnitRMS by shape (over either) do; Shampoo's rests on the group's betas, SOAP, a graft
 # and a post-moment do not
 TRANSFORMS = [(Orthogonal(rank="auto"), True), (Dual(rank="auto"), True), (Kronecker(rank="auto"), False),
@@ -214,8 +216,8 @@ def test_dual_lifts_by_muons_response_only_outside_a_max_of_uses():
     geometry = param_geometry(_graph(FEW))["W"]
     dual = Dual(rank="auto")
     assert dual.rank_reading(geometry).lifted_by == replace(dual, uses=geometry.norm.uses) and not geometry.norm.uses
-    assert np.array_equal(dual.lag_response(3, FEW), Orthogonal().lag_response(3, FEW))
-    assert replace(dual, uses=(geometry.norm,)).lag_response(3, FEW) is None
+    assert dual.lag_lift == Orthogonal().lag_lift is not None
+    assert replace(dual, uses=(geometry.norm,)).lag_lift is None
 
 
 @pytest.mark.parametrize("base_uses", [FEW, MANY])
@@ -429,7 +431,7 @@ def test_a_lifted_r_past_a_fan_at_the_base_adds_an_above_crossing_past_step_one(
 
 def test_a_lift_interval_bounds_the_above_side_by_its_high_end_past_step_one():
     """fan_out ~ n (base 4) below a fixed R = 11 and a fixed fan_in: r is R in the limit, holding above where fan_out
-    meets it at 11 / 4. Muon's partial lift at R = 11 dips below 1 and rises above it (`lag_bounds`), so past step one
+    meets it at 11 / 4. Muon's partial lift at R = 11 dips below 1 and rises above it (`lift_bounds`), so past step one
     R lies anywhere in [L_lo, L_hi] 11: the conservative end of the above side is L_hi 11 / 4 (constant L_hi), not the
     earlier L_lo 11 / 4."""
     low, high = _muon_ends(11)
@@ -468,24 +470,50 @@ def test_a_lifted_crossing_along_rs_own_axis_solves_l_of_r_times_r():
     step = GRID[1] / GRID[0]        # the oracle's grid: the meeting lies within one step below the point it reports
     assert above.crossover == pytest.approx(ratio, rel=step - 1)
     assert above.constant == pytest.approx(constant, rel=abs(_muon_lift(16 * ratio / step) / constant - 1))
-    x = above.crossover         # the meeting itself, to the bisection's precision
+    x = above.crossover         # the safe-side boundary of the certified meeting enclosure
     assert 64 * x * x == pytest.approx(_muon_lift(16 * x) * 16 * x, rel=1e-9)
 
 
-def test_a_lifted_meeting_past_the_settled_r_is_in_closed_form_not_dropped():
-    """R = 2^20 n against a term 2^12 n^(5/4): lifted, they meet where L 2^20 x = 2^12 x^(5/4), past R = 2^40 (x near
-    2^32), where L is taken settled at L(2^40): x = (2^8 L(2^40))^4 exactly."""
+def test_a_lifted_meeting_beyond_the_old_cutoff_keeps_the_varying_lift():
+    """The meeting beyond R = 2^40 uses the infinite stationary history at its own R, checked at 80 digits."""
     n = Mono.of(width=1)
     uses = BaseCount("uses", "uses", n, 2 ** 20)
     fan = BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12)
     (below,) = _lifted_crossings("width", Fraction(5, 4), (uses, fan), Orthogonal(), 1)
-    settled = lag_bounds(Orthogonal(), 2.0 ** 40)[1]
-    assert below[0].holds == "below" and below[0].ratio == pytest.approx((2 ** 8 * settled) ** 4, rel=1e-9)
-    assert below[1] == settled and below[0].counts == (fan, uses)
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
+    with mp.workdps(80):
+        a, b, c = map(mp.mpf, NEWTON_SCHULZ)
+        mu = mp.mpf(Orthogonal().momentum)
+        h0 = mp.mpf(1 + Orthogonal().momentum)
+        norm = h0 ** 2 + mu ** 4 / (1 - mu ** 2)
+
+        def mapped(s):
+            for _ in range(NEWTON_SCHULZ_STEPS):
+                s = a * s + b * s ** 3 + c * s ** 5
+            return s
+
+        def lift(x):
+            r = 2 ** 20 * x
+            return mp.fsum(mapped(h / mp.sqrt(norm * r)) ** 2
+                           for h in [h0, *(mu ** (k + 1) for k in range(1, 1024))]) / mapped(1 / mp.sqrt(r)) ** 2
+
+        root = mp.findroot(lambda s: s / 4 - mp.log(256 * lift(mp.exp(s))), 32 * mp.log(2))
+        expected = float(mp.exp(root))
+        assert below[0].holds == "below" and below[0].ratio == pytest.approx(expected, rel=1e-9)
+        assert below[0].ratio <= mp.exp(root)       # the safe side
+        # the constant is the lift's enclosed high end at the crossing, at most its width and the lift's log slope
+        # over the log distance to the root away from the 80-digit lift there
+        q, lifted = 1 / (2 ** 20 * below[0].ratio), Orthogonal().lag_lift
+        high = lifted.enclose(q, q).high
+        band = mp.exp(lifted.lipschitz(q) * (root - mp.log(below[0].ratio))) * (1 + mp.mpf(high[1] - high[0]) / high[0])
+        assert lift(mp.exp(root)) <= below[1] <= lift(mp.exp(root)) * band
+        frozen = (2 ** 8 * _muon_lift(2.0 ** 40)) ** 4
+        assert abs(frozen / expected - 1) > 1e-9
+    assert below[0].counts == (fan, uses)
     # a shrinking R = 64 / x (a routed share) below the fan at the lift's low end: its stretch ends at one term per
     # step, x = 64, unlifted
     shrinking = BaseCount("uses", "uses", Mono.of(width=-1), 64)
-    assert shrinking.base * lag_bounds(Orthogonal(), shrinking.base)[0] < fan.base
+    assert shrinking.base * _muon_ends(shrinking.base)[0] < fan.base
     ((end, constant),) = _lifted_crossings("width", Fraction(-1), (shrinking, fan), Orthogonal(), 0)
     assert (end.holds, end.ratio, end.other, end.counts, constant) == ("below", pytest.approx(shrinking.base), 0,
                                                                        (shrinking, _ONE_TERM), 1.0)
@@ -597,13 +625,13 @@ def _fixed_vocab_graph(vocab_size: int, base_uses: int = 1024):
 
 @pytest.mark.parametrize("kind", [Balanced, SignOrthogonal])
 def test_rank_crossover_reports_an_unknown_lift_when_the_use_count_grows(kind):
-    """One fixed distinct input caps rank at the base, where the lag response exists. Growing uses leave its domain."""
+    """One fixed distinct input caps rank at the base, where the lag lift exists. Growing uses leave its domain."""
     geometry = param_geometry(_fixed_vocab_graph(1, base_uses=1))["W"]
     transform = kind(rank="auto", momentum=0)
     reading = transform.rank_reading(geometry)
     assert transform.resolved(geometry).rank == reading.rank == "one"
     assert {term.input for _, term in reading.limits} == {"input_set"}     # r along every axis
-    assert lag_bounds(transform, 1) == (1.0, 1.0) and lag_bounds(transform, 2) is None
+    assert transform.lag_lift.constant and transform.lag_lift.single_direction     # L = 1, at one direction only
     (crossing,) = reading.crossovers_at("W")
     assert (crossing.axis, crossing.holds, crossing.regime) == ("batch", "above", "past step one")
     assert (crossing.crossover, crossing.constant) == (None, None)
@@ -713,8 +741,8 @@ def test_a_routed_member_reads_its_share_of_the_uses(base_uses):
     assert share in (FEW, MANY) and geometry.uses + op.attrs["exposure_scale"] == geometry.uses
     rank, crossings = _expected(replace(geometry, base_uses=int(share), routed=()), _muon_ends)
     assert _read(geometry).rank == rank and _read(geometry).base == min(share, FAN)
-    assert _read(geometry).stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT)
-    assert _read(param_geometry(graph)["gate"]).stated == (RANK_READING, LAG_LIFT)
+    assert _read(geometry).stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT, LAG_LIFT_UNDAMPED)
+    assert _read(param_geometry(graph)["gate"]).stated == (RANK_READING, LAG_LIFT, LAG_LIFT_UNDAMPED)
     derivation = derive_for(graph, Chain(Orthogonal(rank="auto")))
     _matches(_rank_crossovers(derivation, "up"), crossings)
     found = [c for c in derivation.crossovers.get(("delta", "up"), ()) if c.claim == RANK_READING.name]
@@ -794,7 +822,7 @@ def test_a_routed_member_whose_share_shrinks_reads_it_until_one_term_per_step(ba
     share = _outer_products(geometry)[0]
     reading = _read(geometry)
     assert share.size.get("width") == -1 and any(_ONE_TERM in c.counts for c, _, _ in reading.bounds)
-    assert reading.stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT, ROUTED_SELECTION)
+    assert reading.stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT, LAG_LIFT_UNDAMPED, ROUTED_SELECTION)
     assert (reading.rank, reading.base) == (ExactRank(share.size), min(share.base, FAN))
     above = [("above", pytest.approx((share.base / FAN) ** 0.5))] if share.base > FAN else []
     assert [(c.holds, c.ratio) for c in reading.crossings if c.axis == "width"] == above + [("below", share.base)]

@@ -8,10 +8,11 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, MultiplierFree, UnitInit, derive, parameterize
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.exponents import Mono
-from tensor_engine.formats import BF16, FP16, FP32
+from tensor_engine.formats import BF16, E4M3, FP16, FP32, FP64
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tensor_engine.precision.stagnation import (STEP_SCALE, StepLaw, fixes, guaranteed_fraction, ratio,
-                                                schedule_tail, stagnation, stall_ratio, stays, unchanged_fraction)
+from tensor_engine.precision.stagnation import (STEP_SCALE, Arc, SchedulePiece, StepLaw, fixes, guaranteed_fraction,
+                                                ratio, schedule_tail, stagnation, stall_ratio, stays,
+                                                unchanged_fraction)
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import TrainingScale, schedule
 from tests import bands
@@ -130,7 +131,8 @@ def test_stall_ratio_is_where_the_level_of_entries_stall(law, level):
     # sure-stall part (|d| < u|w|/2) never exceeds it
     weight_rms = 0.05
     r = stall_ratio(BF16, weight_rms, law, level)
-    fraction = lambda ratio_: unchanged_fraction(BF16, weight_rms, lambda x: law.cdf(x / (ratio_ * weight_rms)))
+    fraction = lambda ratio_: unchanged_fraction(
+        BF16, weight_rms, lambda x: law.cdf(Fraction(x) / (Fraction(weight_rms) * Fraction(ratio_))))
     assert fraction(r) >= level > fraction(r * (1 + 1e-9))
     assert guaranteed_fraction(float(BF16.unit_roundoff) / 2, r, law) <= fraction(r)
     n = 400_000
@@ -255,6 +257,13 @@ def test_nonpositive_base_is_rejected():
         stagnation(derive(mlp()), ADAM, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.125, 0.0)}, {"width": 64})
 
 
+def test_an_unreachable_stall_level_is_refused_not_a_zero_crossing():
+    """At weight RMS 400 in E4M3 the overflow mass keeps the stalled fraction below 0.99 at every ratio."""
+    assert math.erf(float(E4M3.overflow) / (400 * math.sqrt(2))) < 0.99
+    with pytest.raises(ValueError, match="not reached"):
+        stagnation(derive(mlp()), ADAM, E4M3, StepLaw.GAUSSIAN, 0.99, {"W_h1": (400, 1)}, {"width": 64})
+
+
 def _kahan(w, step, steps):
     """Kahan-compensated updates in the storage dtype: every op rounds to it."""
     c = torch.zeros_like(w)
@@ -317,14 +326,71 @@ def test_schedule_tail_closed_forms(peak):
     level, weight = 0.5, 0.05
     limit = stall_ratio(BF16, weight, StepLaw.GAUSSIAN, level)
     tail = lambda shape: schedule_tail(BF16, weight, peak, StepLaw.GAUSSIAN, level, shape)
-    assert tail(lambda t: 1 - t) == pytest.approx(limit / peak, abs=1e-9)
-    assert tail(lambda t: (1 + math.cos(math.pi * t)) / 2) == pytest.approx(
+    assert tail((SchedulePiece(0, 1, 1, 0),)) == pytest.approx(limit / peak, abs=1e-9)
+    assert tail((SchedulePiece(0, 1, 1, 0, "cosine"),)) == pytest.approx(
         1 - math.acos(2 * limit / peak - 1) / math.pi, abs=1e-9)
     # a warmup below the level does not count: only the final stretch
-    assert tail(lambda t: t / 0.5 if t < 0.5 else 2 * (1 - t)) == pytest.approx(limit / (2 * peak), abs=1e-9)
+    assert tail((SchedulePiece(0, 0.5, 0, 1), SchedulePiece(0.5, 1, 1, 0))) == pytest.approx(
+        limit / (2 * peak), abs=1e-9)
+    assert abs(tail((SchedulePiece(0, 1, 1, 0),)) - limit / (2 * peak)) > 1e-4
 
 
 def test_schedule_tail_edges():
     limit = stall_ratio(BF16, 0.05, StepLaw.CONSTANT, 0.5)
-    assert schedule_tail(BF16, 0.05, 2 * limit, StepLaw.CONSTANT, 0.5, lambda t: 1.0) == 0.0
-    assert schedule_tail(BF16, 0.05, limit / 2, StepLaw.CONSTANT, 0.5, lambda t: 1.0) == 1.0
+    assert schedule_tail(BF16, 0.05, 2 * limit, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),)) == 0.0
+    assert schedule_tail(BF16, 0.05, limit / 2, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),)) == 1.0
+
+
+_SIM_ENTRIES, _SIM_STEPS, _SIM_RMS, _SIM_LEVEL = 1 << 16, 1000, 0.05, 0.5
+_SIM_SHAPES = {
+    "linear decay": (SchedulePiece(0, 1, 1, 0),),
+    "cosine decay": (SchedulePiece(0, 1, 1, 0, "cosine"),),
+    "warmup cosine": (SchedulePiece(0, 0.1, 0, 1), SchedulePiece(0.1, 1, 1, 0.1, "cosine")),
+    "step decay": (SchedulePiece(0, 0.5, 1, 1), SchedulePiece(0.5, 0.8, 0.3, 0.3), SchedulePiece(0.8, 1, 0.1, 0.1)),
+    "warmup stable decay": (SchedulePiece(0, 0.05, 0, 1), SchedulePiece(0.05, 0.8, 1, 1), SchedulePiece(0.8, 1, 1, 0)),
+    "constant, moving": (SchedulePiece(0, 1, 1, 1),),
+    "constant, stalled": (SchedulePiece(0, 1, 0.1, 0.1),),
+    "stall inside a piece": (SchedulePiece(0, 0.6, 1, 1), SchedulePiece(0.6, 1, 1, 0.05)),
+    "two stalls": (SchedulePiece(0, 0.4, 1, 0), SchedulePiece(0.4, 0.7, 0, 1), SchedulePiece(0.7, 1, 1, 0.2)),
+    "one-step stall": (SchedulePiece(0, 0.999, 1, 1), SchedulePiece(0.999, 1, 0.1, 0.1)),
+}
+_SIM_DTYPES = {FP32: torch.float32, FP64: torch.float64}
+
+
+def _schedule_value(shape, tau: float) -> float:
+    piece = next(p for p in shape if p.start <= tau < p.end)
+    u = (tau - piece.start) / (piece.end - piece.start)
+    u = (1 - math.cos(math.pi * u)) / 2 if piece.kind is Arc.COSINE else u
+    return piece.first + (piece.last - piece.first) * u
+
+
+def _simulated_tail(dtype, peak: float, shape) -> float:
+    """The stalled tail of Gaussian weights stored in ``dtype`` under Gaussian steps of RMS value(tau) peak weight RMS,
+    accumulated by the executed add (`EngineOptimizer`'s in-place step): the steps after the last one at which fewer
+    than the level of the entries kept their value, over the run's steps."""
+    gen = torch.Generator().manual_seed(0)
+    w = (torch.randn(_SIM_ENTRIES, generator=gen, dtype=torch.float64) * _SIM_RMS).to(dtype)
+    moving = -1
+    for i in range(_SIM_STEPS):
+        scale = _schedule_value(shape, (i + 0.5) / _SIM_STEPS) * peak * _SIM_RMS
+        step = (torch.randn(_SIM_ENTRIES, generator=gen, dtype=torch.float64) * scale).to(dtype)
+        new = w + step
+        if (new == w).double().mean().item() < _SIM_LEVEL:
+            moving = i
+        w = new
+    return (_SIM_STEPS - 1 - moving) / _SIM_STEPS
+
+
+@pytest.mark.parametrize("name", _SIM_SHAPES)
+@pytest.mark.parametrize("fmt", [FP32, pytest.param(FP64, marks=pytest.mark.slow)], ids=lambda f: f.name)
+def test_schedule_tail_matches_a_step_by_step_simulation(one_thread, fmt, name):
+    """Steps of RMS 4 x the stall ratio at peak: each step's kept fraction is a mean of independent entries, within a
+    binomial band of the level wherever the model's fraction is beyond it (Bonferroni over every step of every case),
+    so the simulated tail lies between the model's at level +- band, give or take one step (steps sit at cell
+    middles). The weights drift by a relative variance of at most steps x peak^2 (3e-11 in fp32): no band."""
+    shape = _SIM_SHAPES[name]
+    peak = 4 * stall_ratio(fmt, _SIM_RMS, StepLaw.GAUSSIAN, _SIM_LEVEL)
+    band = bands.proportion(_SIM_ENTRIES, _SIM_LEVEL, tests=_SIM_STEPS * len(_SIM_SHAPES) * len(_SIM_DTYPES))
+    low, high = (schedule_tail(fmt, _SIM_RMS, peak, StepLaw.GAUSSIAN, _SIM_LEVEL + side * band, shape)
+                 for side in (1, -1))
+    assert low - 1 / _SIM_STEPS <= _simulated_tail(_SIM_DTYPES[fmt], peak, shape) <= high + 1 / _SIM_STEPS

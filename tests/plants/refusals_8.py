@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import replace
+from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
 from unittest import mock
@@ -25,12 +26,15 @@ from tensor_engine.compounding import Base, GroupExponents
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
 from tensor_engine.exponents import Envelope
-from tensor_engine.formats import FP16
+from tensor_engine.formats import E4M3, FP16
 from tensor_engine.frontend import ParameterMap, trace
 from tensor_engine.gradient_spectrum import spread_exponent
 from tensor_engine.graph import Count, Dim, Graph, IdMap, Reduction, _unreserved, count_value, parameter_axes
 from tensor_engine.init_law import InitLaw
+from tensor_engine.intervals import I, divide
+from tensor_engine.lag_enclosure import _range
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.newton_schulz import newton_schulz_energy
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.param_geometry import param_geometry
@@ -60,6 +64,9 @@ from tests.plants.refusals_3 import context
 from tests.test_delta_rule_gate_laws import BASE as GATE_BASE, RATIO, T, graph as gated
 
 WIDE = Mono.of(width=1)
+
+_ARC = stagnation.SchedulePiece(0, 1, 1, 0)
+_ARC_AFTER_GAP = stagnation.SchedulePiece(0.5, 1, 0, 0)     # leaves (0.4, 0.5) uncovered
 
 
 # ---- the graph's declarations -----------------------------------------------------------------------------------
@@ -279,6 +286,16 @@ NUMERICS = {
     "tensor_engine.precision.stagnation:stagnation": guards(
         lambda rms: stagnation.stagnation(_mlp_adam(), ADAM, FP16, stagnation.StepLaw.CONSTANT, 0.5,
                                           {"W_h1": (rms, 1e-3)}, {"width": 64}), (0.125,), [(0.0,)]),
+    "tensor_engine.precision.stagnation:SchedulePiece.__post_init__": guards(
+        stagnation.SchedulePiece, (0, 1, 1, 0), [(0, 0, 1, 0), (0, 1, -1, 0), (0, math.inf, 1, 0),
+                                                 (0, 1, 1, 0, "inverse sqrt")]),
+    "tensor_engine.precision.stagnation:schedule_tail": guards(
+        lambda peak, shape: stagnation.schedule_tail(E4M3, 1, peak, stagnation.StepLaw.GAUSSIAN, 0.5, shape),
+        (1, (_ARC,)), [(0, (_ARC,)), (1, ()), (1, (stagnation.SchedulePiece(0, 0.4, 1, 0), _ARC_AFTER_GAP))]),
+    "tensor_engine.precision.stagnation:unchanged_fraction": guards(
+        lambda rms: stagnation.unchanged_fraction(E4M3, rms, lambda x: 1.0), (1.0,), [(0.0,), (math.inf,)]),
+    "tensor_engine.lag_enclosure:_range": guards(_range, (newton_schulz_energy, 1.0), [(newton_schulz_energy, 4.0)]),
+    "tensor_engine.intervals:divide": guards(divide, (I.of(1), I.of(2)), [(I.of(1), I(Decimal(-1), Decimal(1)))]),
     "tensor_engine.precision.stagnation:stays": guards(stagnation.stays, (FP16, 1, 0), [(FP16, Fraction(1, 3), 0)]),
     "tensor_engine.gradient_spectrum:spread_exponent": guards(spread_exponent, (1,), [(-1,)]),
     "tensor_engine.init_law:matrices": guards(_matrices, (False,), [(True,)], DerivationError),

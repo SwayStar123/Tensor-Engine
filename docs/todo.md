@@ -235,9 +235,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: the smooth activations without a closed kernel (tanh, silu, sigmoid, softplus, ...) still take
     a 2-D correlation quadrature (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
-    `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
-    (d) Soundness gaps: `_lifted_crossings` misses two crossings in one step; `schedule_tail` misses a stretch inside a
-    cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
+    `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
+    (d) Open from the lag lift: a term tied with R in exponent swaps with R L at no ratio box, so where R may tie a
+    meeting's pair a crossing's counts are read at stretch middles and its constant is undetermined
+    (`_lifted_crossings`); a double root or unsplit near-tangency of R L is refused; R below one per lag is unknown,
+    not derived. The budgets count cells, not time: one enclosure takes about 1 s up to momentum 0.999 and
+    up to a minute at 0.99999, and one near-tied meeting about a minute at 0.999.
+    (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
@@ -958,7 +962,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
 - **Rank-one gaps left by the fixed-rank reading** (break-it, 2026-11-19): a `Grafted` "auto" part lets a declared
   "one" part skip `check_rank_one`; `counted_uses` skips a SignOrthogonal whose declared count chose "full"; Balanced
-  at fixed R > 1 states nothing on the rows tau keeps; a transform without `lag_response` (Shampoo, SOAP, Balanced)
+  at fixed R > 1 states nothing on the rows tau keeps; a transform without `lag_lift` (Shampoo, SOAP, Balanced)
   never reads "one", even at momentum 0 (one-sided SOAP "auto" is refused).
 - **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.

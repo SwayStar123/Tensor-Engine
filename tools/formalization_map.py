@@ -779,6 +779,9 @@ ASSUMPTION_DISPOSITIONS = {
     "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
                  "below the fan it meets); shared directions lift less; checked against execution "
                  "(tests/test_lag_count.py)"),
+    "lag lift undamped": ("conditional modelling assumption — the lift reads the transform's damping eps as "
+                          "negligible beside what it damps; their ratio is a base constant the rules leave open "
+                          "(where eps dominates L is the filter's power ratio)"),
     "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
                                              "constant: the coherence coefficient is assumed nonzero for generic base "
                                              "constants only; where it vanishes a larger init is stable"),

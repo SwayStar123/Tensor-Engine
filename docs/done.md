@@ -2519,3 +2519,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **O17(d) and `lag_count` exact (#561).** The lag lift of a geometric filter (weights w_k, tail weight eps_t =
+  sum_(k>=t) w_k, ratio rho) is closed form in lam = 1 / (1 - eps_t): L_t(q) A(q) = sum_k lam w_k A(q lam w_k) -
+  sum_j (lam - 1)(1 - rho) rho^j A(q (lam - 1)(1 - rho) rho^j), A(u) = p(sqrt u)^2 / u. Its lam-derivative splits t
+  into monotone ranges (`_pieces`); the values at range ends are enclosed lag sums sum_(k<t) v_k A(q v_k) (lags past
+  K bounded by A's range), not a series in q. Both ends are enclosed to rounding up to momentum 0.99999 (`_LAGS`; at
+  0.999 L = 4176.13 in a box 1.3e-12 wide relative, read with eps negligible: `LAG_LIFT_UNDAMPED`); other filters, R
+  below one per lag and non-finite bases are refused. A lifted meeting is isolated (a Newton image strictly inside a
+  monotone cell, or a closed form inside one) or refused as unresolved; a crossing's constant is undetermined where R
+  may tie its meeting's pair. Step schedules may jump where arcs join (checked against a step-by-step float32/float64
+  simulation); `schedule_tail`'s stall limit stays float erf (a diagnostic). The scan-gap checks plant master's grid
+  and cell scans (`tests/scan_gaps.py`).
