@@ -714,9 +714,10 @@ LEAN = {
     "tensor_engine.rulelang.lean:_modelled_axis": guards(lean._modelled_axis, ("copy_axis",), [("over",)]),
     "tensor_engine.rulelang.lean:_rank_argument": guards(lean._rank_argument, (Var("rank"),),
                                                          [(MaxOf(Var("rank")),)]),
-    "tensor_engine.rulelang.lean:expr": guards(lean.expr, (UpdateGains(Var("fan_in"), Var("fan_out"), Str("structure"),
-                                                                      Var("positions"), Var("rank")),),
-                                               [(MaxOf(Var("rank")),)]),
+    "tensor_engine.rulelang.lean:expr": (
+        guards(lean.expr, (UpdateGains(Var("fan_in"), Var("fan_out"), Str("structure"),
+                                     Var("positions"), Var("rank")),), [(MaxOf(Var("rank")),)])
+        + guards(lean.expr, (Var("fan_in"),), [(object(),)], raises=TypeError)),
     "tensor_engine.rulelang.lean:_fold": guards(lean._fold, ("add", (), {}, "zero"), [("add", (), {})]),
     "tensor_engine.rulelang.lean:rule_sets": Plant(_duplicate_rule_set, lean.rule_sets, raises=ValueError),
     "tensor_engine.rulelang.lean:parts": Plant(_aliased_parts, lean.parts, raises=ValueError),

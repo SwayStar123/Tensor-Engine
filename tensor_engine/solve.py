@@ -7024,7 +7024,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     with _scoped(name for name, s in scales.items() if s.sigma is None):
         absorption.refresh(graph)
         refresh_use_attrs(graph)
-        return _evaluate(graph, scales, assumptions, factors, unsettled)
+        d = _evaluate(graph, scales, assumptions, factors, unsettled)
+    d._record_graphs()
+    return d
 
 
 def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono] | None,
