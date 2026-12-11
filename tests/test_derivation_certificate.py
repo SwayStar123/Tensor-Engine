@@ -198,7 +198,7 @@ def test_the_cores_desideratum_coverage_is_within_the_engines(model):
 
 
 def _context(assumptions: Assumptions, channel: str):
-    return SimpleNamespace(assumptions=assumptions, channel=channel, deviation_axis=None, feeds=[],
+    return SimpleNamespace(assumptions=assumptions, channel=channel, deviation_axis=None, tied=False, feeds=[],
                            deviation=lambda t, axis: None)
 
 

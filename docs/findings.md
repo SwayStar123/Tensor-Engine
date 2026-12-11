@@ -730,6 +730,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72](findings_log.md#2026-12-10--constantsact_moment-misses-exps-high-moments-e-exp3z4-reads-42e29-not-e72)
 - [Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent](findings_log.md#2026-12-10--audit-e1e3-a-sum-read-clt-keeps-its-terms-parity-an-average-over-an-undecided-position-mean-is-read-coherent)
 - [F1: at a graph-fixed branch multiplier the depth law's one whole-write ratio misreads the learned change](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)
 - [A skewed token law moves no exponent at a fixed vocabulary; uniform ids were never needed there](findings_log.md#2026-12-10--a-skewed-token-law-moves-no-exponent-at-a-fixed-vocabulary-uniform-ids-were-never-needed-there)

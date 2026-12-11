@@ -11,7 +11,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   its input's (None: output ~ input, as for the identity or sin at an O(1) input).
 * ``torch``: the executed function (`torch_ops.act`), a callable or the dotted path of a torch function
   (resolved on use, so that this module, and the IR importing it, do not need torch).
-* ``numpy``: the same function on numpy arrays, for the unit-scaling quadrature (`constants.act_rms`).
+* ``numpy``: the same function on numpy arrays, for the float quadratures (`constants`).
 * ``modules`` / ``functions`` / ``methods``: what traces to it in torch code (`frontend`): module classes,
   functions (dotted paths) and tensor-method names, called with exactly the non-default ``options`` (e.g. GELU's
   ``approximate="tanh"``; a module's options are its attributes). ``formulas``: torch functions of one tensor that
@@ -34,7 +34,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   variance (`constants.act_abs`).
 * ``derivative``: phi' on numpy arrays (the backward constants). ``gaussian``: its closed-form Gaussian expectations
   (`closed_forms`: the pieces of a piecewise polynomial, or exp's, sin's or exact GELU's forms); without it, or for
-  what it leaves open, `constants` integrates numerically.
+  what it leaves open, `constants` integrates numerically, checked inside ``program``'s certified enclosure.
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
@@ -50,6 +50,10 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   nonpositive input lies in (0, 1].
 * ``floored``: for an activation Lipschitz and bounded below only on inputs at least a positive m (sqrt), in place of
   ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
+* ``program``: phi as a `gauss_quad.Program`, for the verified core's certified Gaussian expectations; every
+  activation has one except a floored one, which is NaN on a Gaussian input's negative half (no moments). Equal to
+  the executed function by test, not proof, up to ``program_excess``: sup (program - executed) >= 0, an approximation
+  every certified moment states (softplus's program omits torch's threshold: x above 20, log(1 + e^-20) lower).
 * ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
   only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
   (`primitives.act.capped`).
@@ -102,7 +106,7 @@ DECAY_FLOAT32_GAP = 2.0 ** -24
 class Float32Contraction:
     """An executed cap whose non-NaN outputs retain a gap after conversion to float32."""
     gap: float
-    _consumer_bound: float = field(init=False, repr=False)
+    consumer_bound: float = field(init=False, repr=False)   # the executed cap: 1 - gap rounded down to float32
     execution_dtype = "float32"
 
     def __post_init__(self):
@@ -114,7 +118,7 @@ class Float32Contraction:
         consumer_bound = np.float32(exact_bound)
         if float(consumer_bound) > exact_bound:
             consumer_bound = np.nextafter(consumer_bound, np.float32(0.0))
-        object.__setattr__(self, "_consumer_bound", float(consumer_bound))
+        object.__setattr__(self, "consumer_bound", float(consumer_bound))
 
     def wrap(self, fn):
         """Make the certificate part of execution rather than unchecked activation metadata."""
@@ -151,7 +155,7 @@ class _CertifiedFloat32Contraction:
             raise TypeError("certified contraction executors require an exact Float32Contraction")
 
     def __call__(self, x):
-        return _cap_for_float32(self.fn(x), self.float32_contraction._consumer_bound)
+        return _cap_for_float32(self.fn(x), self.float32_contraction.consumer_bound)
 
 
 DECAY_CONTRACTION = Float32Contraction(DECAY_FLOAT32_GAP)
@@ -192,6 +196,10 @@ def _gelu_tanh_formula(x):
 
 def _gelu_tanh_numpy(x):
     return 0.5 * x * (1.0 + np.tanh(math.sqrt(2.0 / math.pi) * (x + 0.044715 * x ** 3)))
+
+
+SOFTPLUS_THRESHOLD = 20.0                          # F.softplus returns x above it
+SOFTPLUS_THRESHOLD_GAP = math.log1p(math.exp(-SOFTPLUS_THRESHOLD))   # the most log(1 + e^x) exceeds x there
 
 
 def sqrt_softplus(x):
@@ -242,6 +250,13 @@ def _gelu_tanh_program(b, x):
 
 def _gelu_program(b, x):
     return b.mul(b.scaled(F(1, 2), x), b.add(b.rat(1), b.erf(b.mul(b.sqrt(b.rat(F(1, 2))), x))))
+
+
+def _bounded_decay_program(b, x):
+    """min(e^(g_min sigmoid x), the executed cap), min(a, c) = (a + c - |a - c|) / 2."""
+    decay = b.exp(b.scaled(F(DECAY_LOG_FLOOR), _sigmoid_program(b, x)))
+    cap = b.rat(F(DECAY_CONTRACTION.consumer_bound))
+    return b.scaled(F(1, 2), b.sub(b.add(decay, cap), _abs_program(b, b.sub(decay, cap))))
 
 
 def _leaky_relu_program(b, x, slope):
@@ -384,7 +399,8 @@ class Activation:
     nonpositive: tuple[float, float, tuple[str, str, str]] | None = None   # on_range, x <= 0: sup |phi|, |phi'|, claims
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     reflection: float | None = None          # f(x) + f(-x) for every x, where constant and the function not odd
-    program: Callable | None = None          # (b, x) -> slot: phi in `gauss_quad.Program`, read by the core
+    program: Callable | None = None          # (b, x) -> slot: phi in `gauss_quad.Program` (None: floored)
+    program_excess: float = 0.0              # sup (program - executed) >= 0 (softplus: torch's threshold)
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
@@ -398,6 +414,8 @@ class Activation:
         if sum(bounds) != 1 or not paired or regimes and self.on_range is None:
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
                              "on a range with where it reaches a magnitude, or that it is floored")
+        if (self.program is None) != self.floored:
+            raise ValueError("an activation has a Gaussian-expectation program exactly when it is not floored")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
             raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
         contraction = getattr(self.torch, "float32_contraction", None)
@@ -599,14 +617,16 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       reaches=math.log, subgaussian_claims=("ACT_EXP_SUBGAUSSIAN_FORWARD", "ACT_EXP_SUBGAUSSIAN_CHANGE",
                                                             "ACT_EXP_SUBGAUSSIAN_BACKWARD"),
                       nonpositive=(1.0, 1.0, ("ACT_EXP_NONPOSITIVE_FORWARD", "ACT_EXP_NONPOSITIVE_CHANGE",
-                                              "ACT_EXP_NONPOSITIVE_BACKWARD"))),
+                                              "ACT_EXP_NONPOSITIVE_BACKWARD")),
+                      program=lambda b, x: b.exp(x)),
     # |sin z| <= min(|z|, 1), |sin'| <= 1: the bounds the bounded-input rules use for tanh (output ~ input for an O(1)
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
     # No forward claim (output ~ input); on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for v <= 1
     # (claims.ACT_SIN_LOWER).
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
-                      derivative=np.cos, gaussian=Sin, lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                      derivative=np.cos, gaussian=Sin, lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
+                      program=lambda b, x: b.sin(x)),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
@@ -614,7 +634,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5), derivative=_bounded_decay_derivative,
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
-                                magnitude=(1.0, 0.0, 1.0)),
+                                magnitude=(1.0, 0.0, 1.0), program=_bounded_decay_program),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
     # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
     # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by
@@ -626,7 +646,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
                            gaussian_mean_nonzero=True,
-                           lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
+                           lipschitz=1.0, magnitude=(math.log(2), 1.0, None), program=lambda b, x: b.softplus(x),
+                           program_excess=SOFTPLUS_THRESHOLD_GAP),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
@@ -634,7 +655,9 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)), derivative=_sqrt_softplus_derivative,
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
                                 positive_floor="bounded_input", gaussian_mean_nonzero=True, lipschitz=0.31909,
-                                magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None)),
+                                magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None),
+                                program=lambda b, x: b.sqrt(b.softplus(x)),
+                                program_excess=SOFTPLUS_THRESHOLD_GAP / (2 * math.sqrt(SOFTPLUS_THRESHOLD))),
     "leaky_relu": _leaky_relu(0.01),
     # sqrt' = 1 / (2 sqrt x) blows up at 0: Lipschitz (1 / (2 sqrt m)) and bounded below (sqrt m) only on an input
     # floored at a positive constant m (`assumptions.positive_input_floor`, `primitives.base.entry_floor`); refused

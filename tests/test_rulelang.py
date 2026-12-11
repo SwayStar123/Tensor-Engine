@@ -74,12 +74,15 @@ def test_a_ported_kind_has_no_hand_written_rule_left(direction):
 
 
 
-def test_docs_state_the_single_source_count():
-    root = TARGET.parents[3]
+def single_source_count() -> str:
+    """The pattern of the docs' "N of M" count of primitives whose rules are rule-language data."""
     ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
-    count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
-    for path in (root / "README.md", root / "docs/formalization.md"):
-        assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
+    return rf"{ported} of (?:the )?{len(PRIMITIVES)}"
+
+
+def test_readme_states_the_single_source_count():
+    readme = TARGET.parents[3] / "README.md"
+    assert re.search(single_source_count(), readme.read_text(encoding="utf-8")), "stale single-source count in README"
 
 # ----- the evaluator --------------------------------------------------------------------------------------------------
 
@@ -547,7 +550,7 @@ def test_a_failing_rule_names_its_inputs_and_expressions():
 
 
 class _DeviationCtx(_Ctx):
-    deviation_axis = "n"
+    deviation_axis, tied = "n", False
 
     def __init__(self, seen):
         super().__init__()
