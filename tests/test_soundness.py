@@ -158,13 +158,13 @@ def _window_over_blocks():
 
 
 def _dropped_weights():
-    """Dropout on the weights of a one-key window: a dropped weight leaves its row no key."""
+    """Dropout on the weights of a two-key window: a dropped weight leaves query 0, which sees one key, no key."""
     g = Graph()
     d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     h = g.linear(g.input("x", d, encoding="dense"), d, "W")
     v = g.linear(h, (heads, hd), "W_v")
     scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
-    probs = g.dropout(g.softmax(g.keymask(scores, "masked", "window", count=1), "probs", mask="none"), 0.5, "dropped")
+    probs = g.dropout(g.softmax(g.keymask(scores, "masked", "window", count=2), "probs", mask="none"), 0.5, "dropped")
     g.loss(g.linear(g.attend(probs, v, "attn"), g.dim("out"), "head"))
     return g
 
