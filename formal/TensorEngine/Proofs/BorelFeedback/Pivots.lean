@@ -132,7 +132,42 @@ structure HybridHyp (P : Program M L) (K : ℕ) (dead : Set ℕ) (c : Coefficien
 /-- With no dead coordinates, joint oscillation is exactly composed parameter control. -/
 lemma deadOsc_empty_iff (P : Program M L) (c : Coefficients L) {k : ℕ} (F : Row k × Row L → ℝ) :
     P.deadOsc ∅ c F ↔ H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F) := by
-  sorry
+  have hdead : P.deadAt (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt]
+  have hcard : Fintype.card ↑(P.deadAt (∅ : Set ℕ) k) = 0 := by simp [hdead]
+  letI : Subsingleton (Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) k))) := by
+    rw [hcard]
+    infer_instance
+  have hzero (u : Row (Fintype.card ↑(P.pos k))) : P.surrogate ∅ k u = 0 :=
+    Subsingleton.elim _ _
+  constructor
+  · rintro ⟨r₀, C, p, N, D, h⟩
+    refine ⟨⟨h.measurable.comp ((measurable_fst.prodMk measurable_const).prodMk measurable_snd),
+      r₀, h.envelope.positive, C, p, ?_⟩, r₀, D, h.envelope, N, h.nullMeas, h.null, ?_⟩
+    · intro u t ht
+      simpa only [Program.comp, norm_zero, add_zero] using h.growth u 0 t ht
+    · intro r hr hrr u hu t ht
+      have hw := h.osc r hr hrr u hu 0 t (by simpa only [hzero, sub_zero, norm_zero] using hr.le) ht
+      simpa only [hzero, Program.comp] using hw
+  · rintro ⟨⟨hFm, r₀, h₀, C, p, hb⟩, r₁, D, he, N, hNm, hN, ho⟩
+    have he' : Envelope (P.reducedLaw k) (min r₀ r₁) D := by
+      obtain ⟨A, q, hA⟩ := he.bound
+      exact ⟨lt_min h₀ he.positive, ⟨A, q, fun r hr hrr => hA r hr (hrr.trans (min_le_right _ _))⟩,
+        fun r hr hrr => he.integrable r hr (hrr.trans (min_le_right _ _)), he.vanishes⟩
+    have hEq (x : (Row (Fintype.card ↑(P.pos k)) × Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) k))) × Row L) :
+        F (P.embed ∅ c k x.2 x.1.1 x.1.2, x.2) = P.comp c F (x.1.1, x.2) := by
+      rw [show x.1.2 = 0 from Subsingleton.elim _ _]
+      rfl
+    have hMe : Measurable (fun x : (Row (Fintype.card ↑(P.pos k)) ×
+        Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) k))) × Row L => P.comp c F (x.1.1, x.2)) :=
+      hFm.comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd)
+    refine ⟨min r₀ r₁, C, p, N, D, ⟨?_, he', hNm, hN, ?_, ?_⟩⟩
+    · exact (funext hEq).symm ▸ hMe
+    · intro u v t ht
+      rw [show v = 0 from Subsingleton.elim _ _]
+      simpa only [norm_zero, add_zero, Program.comp] using hb u t (ht.trans (min_le_left _ _))
+    · intro r hr hrr u hu v t _ ht
+      rw [show v = 0 from Subsingleton.elim _ _, hzero]
+      exact ho r hr (hrr.trans (min_le_right _ _)) u hu t ht
 
 /-- Same-orientation actual input vectors read from an executed prefix. -/
 def Program.inSpan (P : Program M L) {n k : ℕ} (G : Fin n → Row k) (j : ℕ) : Prop :=
