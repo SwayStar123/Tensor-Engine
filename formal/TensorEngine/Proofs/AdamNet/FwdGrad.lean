@@ -868,6 +868,128 @@ lemma id1 (hwf : F.WF) (hd : F.Diff) (hn : 0 < n) (c : Tag) :
     rw [← hsum]
     field_simp
 
+
+/-! ### The pushes of an instruction, summed over its coordinates -/
+
+lemma list_sum_sum {ι : Type} [Fintype ι] (l : List G) (f : G → ι → ℝ) :
+    (l.map fun p => ∑ a, f p a).sum = ∑ a, (l.map fun p => f p a).sum := by
+  induction l with
+  | nil => simp
+  | cons p l ih => simp [ih, Finset.sum_add_distrib]
+
+lemma list_sum_add (l : List G) (f g : G → ℝ) :
+    (l.map fun p => f p + g p).sum = (l.map f).sum + (l.map g).sum := by
+  induction l with
+  | nil => simp
+  | cons p l ih =>
+    simp only [List.map_cons, List.sum_cons, ih]
+    ring
+
+lemma list_sum_mul (l : List G) (f : G → ℝ) (r : ℝ) : (l.map fun p => f p * r).sum = (l.map f).sum * r := by
+  induction l with
+  | nil => simp
+  | cons p l ih => simp [ih, add_mul]
+
+lemma sum_flatten_map (l : List (List G)) (g : G → ℝ) :
+    ((l.flatten).map g).sum = (l.map fun m => (m.map g).sum).sum := by
+  simp [List.map_flatten, List.sum_flatten, Function.comp_def]
+
+lemma cots_fe_diff (hd : F.Diff) (c : Tag) : ∀ p ∈ F.cots c, p.1.Diff := by
+  intro p hp
+  have hdc := hd.1 c
+  rcases h : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [h] at hdc
+  · rw [cots_fwd h] at hp
+    rw [List.mem_singleton.1 hp]
+    exact hdc
+  · rw [cots_row h] at hp
+    rw [List.mem_singleton.1 hp]
+    exact hdc
+  · rw [cots_mom h] at hp
+    rcases List.mem_pair.1 hp with rfl | rfl
+    · exact hdc.1
+    · exact hdc.2
+
+variable (F L)
+
+/-- The moment term t of a push at coordinate i, weighted by the tangent of its moment. -/
+def mt (t : MomTerm F.GTag Tag Vec) (i : Fin n) : ℝ :=
+  t.c (fun r => F.mval L (F.fw (t.ms r)) 0) * (F.val L t.l i 0 * F.val L t.r i 0) * F.momT L t.b
+
+/-- The pushes of the cotangents of c to the row a at coordinate i. -/
+def Rc (c a : Tag) (i : Fin n) : ℝ :=
+  ((F.cots c).map fun p => F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i 0).sum
+
+/-- The pushes of the cotangents of c to the vector parameter v at coordinate i. -/
+def Yc (c : Tag) (v : Vec) (i : Fin n) : ℝ :=
+  ((F.cots c).map fun p => ((p.1.vjpVec F.fw v (p.2.map Sum.inl)).map
+    fun q => F.val L q.1 i 0 * F.val L q.2 i 0).sum).sum
+
+/-- The pushes of the cotangents of c to the moments at coordinate i. -/
+def Mc (c : Tag) (i : Fin n) : ℝ :=
+  ((F.cots c).map fun p => ((p.1.vjpMom F.fw (p.2.map Sum.inl)).map fun t => F.mt L t i).sum).sum
+
+/-- The moment terms of c: coefficient times pair moment times the tangent of the moment. -/
+def Zc (c : Tag) : ℝ :=
+  ∑ j : Fin (F.nmt c), (F.term c j).c (fun r => F.mval L (F.fw ((F.term c j).ms r)) 0) *
+    F.mval L (.inr ⟨c, j⟩) 0 * F.momT L (F.term c j).b
+
+variable {F L}
+
+lemma S_eq (hwf : F.WF) (hd : F.Diff) (c : Tag) :
+    F.S L c = ∑ i, (∑ a, F.Rc L c a i * F.rowT L a i + ∑ v, F.Yc L c v i * L.dw v i + F.Mc L c i) := by
+  have hT := diffble (L := L) hwf hd
+  have hp : ∀ p ∈ F.cots c, F.pair L p = ∑ i, (∑ a, F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i 0 * F.rowT L a i +
+      ∑ v, ((p.1.vjpVec F.fw v (p.2.map Sum.inl)).map fun q => F.val L q.1 i 0 * F.val L q.2 i 0).sum * L.dw v i +
+      ((p.1.vjpMom F.fw (p.2.map Sum.inl)).map fun t => F.mt L t i).sum) := fun p hp =>
+    Finset.sum_congr rfl fun i _ => chain hT i p.1 (cots_fe_diff hd c p hp) (p.2.map Sum.inl)
+  rw [S, List.map_congr_left hp, list_sum_sum]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  simp only [list_sum_add, list_sum_sum, list_sum_mul]
+  rfl
+
+lemma val_adRow (a : Tag) (i : Fin n) (s : ℝ) :
+    F.val L (F.adRow a) i s = ∑ c, ((F.cots c).map fun p => F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i s).sum := by
+  unfold val adRow
+  rw [Net.reW_sum]
+  refine Eq.trans ?_ ((Fintype.equivFin Tag).symm.sum_comp (fun c =>
+    ((F.cots c).map fun p => F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i s).sum))
+  refine Finset.sum_congr rfl fun c _ => ?_
+  rw [Net.reW_sum]
+  exact sum_get (F.cots _) (fun p => F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i s)
+
+lemma vOuter_eq (v : Vec) (i : Fin n) : F.net.vOuterW L.W L.w v i = ∑ c, F.Yc L c v i := by
+  show ∑ p : Fin (F.vpairs v).length, F.net.reW L.W L.w ((F.vpairs v).get p).1 i *
+    F.net.reW L.W L.w ((F.vpairs v).get p).2 i = _
+  rw [sum_get (F.vpairs v) (fun q => F.net.reW L.W L.w q.1 i * F.net.reW L.W L.w q.2 i)]
+  simp only [vpairs, sum_flatten_map, List.map_map, Yc, val_zero]
+  rw [← Fin.sum_univ_def]
+  refine Eq.trans (Finset.sum_congr rfl fun c _ => ?_) ((Fintype.equivFin Tag).symm.sum_comp (fun c => ((F.cots c).map fun p => ((p.1.vjpVec F.fw v (p.2.map Sum.inl)).map
+    fun q => F.net.reW L.W L.w q.1 i * F.net.reW L.W L.w q.2 i).sum).sum))
+  simp only [Function.comp_apply, sum_flatten_map, List.map_map, Function.comp_def]
+
+lemma Mc_eq (hwf : F.WF) (hn : 0 < n) (c : Tag) : ∑ i, F.Mc L c i = n * F.Zc L c := by
+  have hn' : (n : ℝ) ≠ 0 := by positivity
+  have hZ : F.Zc L c = ∑ j : Fin (F.nmt c), (∑ i, F.mt L (F.term c j) i) / n :=
+    Finset.sum_congr rfl fun j _ => by
+      rw [mval_pm hwf c j 0]
+      simp only [mt, ← Finset.sum_mul, ← Finset.mul_sum]
+      ring
+  have hmap : ∀ p ∈ F.cots c, ∑ i, ((p.1.vjpMom F.fw (p.2.map Sum.inl)).map fun t => F.mt L t i).sum =
+      ((p.1.vjpMom BTag.fw p.2).map fun t0 => ∑ i, F.mt L (t0.map Sum.inl) i).sum := fun p _ => by
+    rw [show p.1.vjpMom F.fw (p.2.map Sum.inl) = (p.1.vjpMom BTag.fw p.2).map (MomTerm.map Sum.inl) from
+      FE.vjpMom_map Sum.inl p.1 p.2, ← list_sum_sum, List.map_map]
+    rfl
+  rw [hZ, ← Finset.sum_div, mul_div_cancel₀ _ hn']
+  calc ∑ i, F.Mc L c i
+      = ((F.cots c).map fun p => ∑ i, ((p.1.vjpMom F.fw (p.2.map Sum.inl)).map fun t => F.mt L t i).sum).sum :=
+        (list_sum_sum _ _).symm
+    _ = ((F.cots c).map fun p => ((p.1.vjpMom BTag.fw p.2).map fun t0 => ∑ i, F.mt L (t0.map Sum.inl) i).sum).sum := by
+        rw [List.map_congr_left hmap]
+    _ = ∑ j : Fin (F.nmt c), ∑ i, F.mt L (F.term c j) i := by
+        refine Eq.trans ?_ (sum_get (F.momTerms c) (fun t0 => ∑ i, F.mt L (t0.map Sum.inl) i)).symm
+        rw [momTerms, sum_flatten_map, List.map_map]
+        rfl
+
 end FNet
 
 end TensorEngine.Programs.AdamNet
