@@ -9576,8 +9576,8 @@ class _Builder:
         dimensions = tuple(dim % rank for dim, rank in zip(dimensions, ranks))
         dim = dimensions[0]
         if x.axes[dim].role in ("batch", "pos"):
-            # unlaid parts store the batch first and are joined by default (`_joined_axis`) at their last stored
-            # position axis; any other axis is laid out
+            # unlaid parts store the batch at axis 0, and the executor joins their last stored position axis by default
+            # (`_joined_axis`); any other axis is laid out
             unlaid = all(v.physical_axes is None for v in floats)
             batch = unlaid and x.axes[dim].role == "batch"
             joined = unlaid and x.axes[dim].role == "pos" and all(axis.role != "pos" for axis in x.axes[dim + 1:]) \

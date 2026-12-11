@@ -8217,7 +8217,9 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     _check_graph(traced, model, inputs, gm, recorder.values)
 
 
-def test_concat_of_a_transposed_value_concatenates_its_executed_axis():
+@pytest.mark.parametrize("dim", [0, 1])
+def test_concat_of_a_transposed_value_concatenates_its_executed_axis(dim):
+    """Along the positions (dim 0) or the batch (dim 1), each stored apart from its traced dim."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8225,9 +8227,9 @@ def test_concat_of_a_transposed_value_concatenates_its_executed_axis():
 
         def forward(self, x):
             y = self.proj(x).transpose(0, 1)
-            return torch.cat((y, 2 * y), dim=0).transpose(0, 1)
+            return torch.cat((y, 2 * y), dim=dim).transpose(0, 1)
 
-    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("joined", ["keys", "queries", "batch"])
