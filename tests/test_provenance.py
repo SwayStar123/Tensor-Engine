@@ -852,8 +852,9 @@ def test_muon_hidden_updates_are_finite_rank():
 
 
 def states_transient_and_gradient_regimes(orders, derivation) -> bool:
-    """The recurrence reports transient/alignment premises and the gradient regimes at both scales."""
-    expected = {TRANSIENT_PROPAGATION}
+    """The recurrence reports transient/alignment premises, its interval reads' (`Orders.interval_inputs`) and the
+    gradient regimes at both scales."""
+    expected = {TRANSIENT_PROPAGATION, *(s for stated in orders.interval_inputs.values() for s in stated)}
     if orders.trained_alignment:
         expected.add(TRAINED_ALIGNMENT)
     for scale in (GradientScale.INIT, GradientScale.TRAINING):
@@ -926,11 +927,12 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         replace(derivation.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def deficient_state(derived, scales, assumptions, forward=None, layers=True, forward_at=None, earliest=None):
+    def deficient_state(derived, scales, assumptions, forward=None, layers=True, forward_at=None, earliest=None,
+                        **interval):
         nonlocal calls
         calls += 1
         change, tensor_grad, grads, read = real_state(derived, scales, assumptions, forward, layers, forward_at,
-                                                      earliest)
+                                                      earliest, **interval)
         if calls > 1:       # past the start's training state
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
@@ -1199,12 +1201,12 @@ def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
     calls = 0
 
     def increasing_state(derivation, scales, assumptions, forward=None, layers=True, forward_at=None,
-                         earliest=None):
+                         earliest=None, **interval):
         nonlocal calls
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
         change, tensor_grad, grads, read = real_state(derivation, scales, assumptions, forward, layers, forward_at,
-                                                      earliest)
+                                                      earliest, **interval)
         if calls == 1:       # the start's training state
             return change, tensor_grad, grads, read
         for p in training:

@@ -11,6 +11,7 @@ from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph
                            format_table, parameterize, trace, validate)
 from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
+from tensor_engine.objectives import seed_attained
 from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -215,11 +216,24 @@ def _hand_built(objective, out=None):
     return graph
 
 
+@pytest.mark.parametrize("classes,attained", [(None, False), (1, False), (2, True)])
+def test_cross_entropy_over_one_class_or_no_class_dims_has_no_attained_seed(classes, attained):
+    """p - onehot over one class is identically zero; a boundary without dims is one class (`seed_attained`)."""
+    graph = Graph()
+    out = graph.dim("out", base_size=1)
+    y = graph.linear(graph.input("x", graph.dim("in")), out, "W")
+    graph.loss(graph.feature_reduce(y, out, (), "s", "sum", (-1,), False) if classes is None
+               else graph.linear(y, graph.dim("c", base_size=classes), "U"), CROSS_ENTROPY)
+    (t,) = graph.loss_inputs
+    assert seed_attained(graph, t) is attained
+
+
 def test_a_fixed_boundary_needs_no_feature_reduction():
     rules = [parameterize(derive_for(_hand_built(Objective("mse", f, "mean", "mean"), lambda g: g.dim("out")), SGD),
                           SGD) for f in (None, "sum", "mean")]
     assert rules[0] == rules[1] == rules[2]
-    assert not any(UNIT_LOSS_GRADIENT in rule.assumes for rule in rules[0].values())
+    # mse's derivative vanishes as the output nears its target (P452 Ex Z): its Theta(1) seed is read, not derived
+    assert all(UNIT_LOSS_GRADIENT in rule.assumes for rule in rules[0].values())
 
 
 def test_an_independent_objective_seeds_only_its_own_parameters():
@@ -496,8 +510,9 @@ def test_the_module_loss_seeds_a_batch_sum():
 
 def test_the_table_carries_the_unit_loss_gradient_caveat():
     """`format_table` marks the rules resting on `UNIT_LOSS_GRADIENT` (a boundary growing with the width) and states it;
-    a fixed boundary's rules carry neither."""
-    growing, fixed = (parameterize(derive_for(_hand_built(MSE, out), SGD), SGD) for out in (None, lambda g: g.dim("o")))
+    a fixed cross-entropy boundary's rules carry neither."""
+    growing, fixed = (parameterize(derive_for(_hand_built(law, out), SGD), SGD)
+                      for law, out in ((MSE, None), (CROSS_ENTROPY, lambda g: g.dim("o"))))
     table = format_table(growing)
     marked = {name for name, rule in growing.items() if UNIT_LOSS_GRADIENT in rule.assumes}
     assert marked and all(line.split()[0].endswith("+") == (line.split()[0].rstrip("*+") in marked)
