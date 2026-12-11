@@ -34,6 +34,7 @@ Two open, as failing tests there (no fix yet):
   Repeated ids tie keys, so a row's scores are correlated (rho 1 / vocab) and E Σp² falls below the row law's
   i.i.d. value (0.414 against 0.453 at vocab 4; a tied-key Monte Carlo gives 0.418). The row law reads only the
   scores' RMS.
+
 ## 2026-12-11 — Blind wave P470: 2857 of 2982 compared cells agree; the open losses are ε at coherent sums
 
 14 new cases (SWA, GQA along r, Mamba-2, nGPT stream, DeepSeek MoE, KDA, GDN, CNN, ViT, ResNet, Kimi K3) against

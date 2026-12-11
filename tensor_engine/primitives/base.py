@@ -729,7 +729,8 @@ class Primitive:
     def fact_producers(self, op: Op) -> tuple[Op, ...]:
         """The producers whose executed values this op's rules read through their facts (`value_bounds`,
         `contraction_certificate`, `unit_l2_over`): unit scaling leaves them unscaled.
-        Probed: `soundness.check_fact_producers` refutes the default's claim wherever it is false."""
+        Probed: `soundness.check_fact_producers` refutes the default's claim where the facts reach the op's forward
+        sums or issues (a read elsewhere is not probed)."""
         return ()
 
     def channel_law(self, op: Op, inner):
