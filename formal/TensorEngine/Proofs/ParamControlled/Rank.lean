@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.Clamp
-import TensorEngine.Proofs.Programs.NonSmooth.RankPWThm
+import TensorEngine.Proofs.ParamControlled.Defs
+import TensorEngine.Proofs.Programs.NonSmooth.PB
 import TensorEngine.Proofs.ProgramsAS.Yang
 
 open Filter MeasureTheory Topology

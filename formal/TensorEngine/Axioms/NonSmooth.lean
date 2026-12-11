@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.NonSmooth
+import TensorEngine.Proofs.ParamControlled.Regularity
 import TensorEngine.Proofs.ParamControlled.Witness
 
 namespace TensorEngine
@@ -46,5 +47,8 @@ namespace TensorEngine
 #print axioms Programs.GenX.ParamControlled.external_hypotheses
 #print axioms Programs.GenX.ParamControlled.example_readout_hypotheses
 #print axioms Programs.GenX.ParamControlled.example_feedback_hypotheses
+#print axioms Programs.GenX.ParamControlled.pb_comp_pb
+#print axioms Programs.GenX.ParamControlled.localRegAt_of_paramControl
+#print axioms Programs.GenX.ParamControlled.classA_of_jointPL
 
 end TensorEngine

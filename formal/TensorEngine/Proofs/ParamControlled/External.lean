@@ -1,4 +1,7 @@
+import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.OffRank
+import TensorEngine.Proofs.Programs.NonSmooth.Osc
+import TensorEngine.Proofs.Programs.NonSmooth.PB
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal

@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.External
+import TensorEngine.Proofs.ParamControlled.Clamp
+import TensorEngine.Proofs.ParamControlled.OffRank
 import TensorEngine.Proofs.ParamControlled.Rank
 
 open Filter MeasureTheory ProbabilityTheory Topology
@@ -20,6 +21,7 @@ def LocalConclusionAS : Prop :=
   ∀ f : p.Test, p.LocalTest f →
     ConvergesAS P (fun n ω => p.average f n (W.weights n ω)) (p.expect f)
 
+omit [IsProbabilityMeasure P] in
 lemma as_of_complete (h : LocalConclusion p SummableRate) : LocalConclusionAS p W :=
   ⟨fun b hb => ae_tendsto_of_summable (h.1 b hb) P W.weights W.measurable W.marginal,
     fun f hf => ae_tendsto_of_summable (h.2 f hf) P W.weights W.measurable W.marginal⟩

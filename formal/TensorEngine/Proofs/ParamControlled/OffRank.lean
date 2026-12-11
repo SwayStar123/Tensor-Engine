@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.ExternalDefs
 
 open MeasureTheory ProbabilityTheory

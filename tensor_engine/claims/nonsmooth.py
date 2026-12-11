@@ -9,22 +9,25 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "NonSmooth"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "TensorEngine.Proofs.Programs.Degenerate.FrozenLimit",
-                                 "TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs",
-                                 "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs",
-                                 "TensorEngine.Proofs.Programs.NonSmooth.ClassADefs",
-                                 "TensorEngine.Proofs.ParamControlled.Modes",
-                                 "TensorEngine.Proofs.ParamControlled.Anticipative")
+LEAN_IMPORTS: tuple[str, ...] = (
+    "Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+    "TensorEngine.Proofs.ParamControlled.Anticipative",
+    "TensorEngine.Proofs.ParamControlled.Bridge",
+    "TensorEngine.Proofs.ParamControlled.External",
+    "TensorEngine.Proofs.ParamControlled.Modes",
+    "TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs",
+    "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs",
+)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "TensorEngine.Programs", "TensorEngine.Programs.GenX",
               "TensorEngine.Programs.GenX.NonSmooth", "TensorEngine.Programs.GenX.ParamControlled",
               "TensorEngine.Programs.NoRank", "TensorEngine.ProgramsAS", "TensorEngine.Rate",
               "Filter")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.ParamControlled.Witness",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.ParamControlled.Regularity", "TensorEngine.Proofs.ParamControlled.Witness")
 EXTRA_THEOREMS = tuple(
     f"Programs.GenX.ParamControlled.{name}"
     for name in ("transpose_hypotheses", "normalization_hypotheses", "yang_hypotheses", "external_hypotheses",
-                 "example_readout_hypotheses", "example_feedback_hypotheses")
+                 "example_readout_hypotheses", "example_feedback_hypotheses",
+                 "pb_comp_pb", "localRegAt_of_paramControl", "classA_of_jointPL")
 )
 
 NS = "Programs.GenX.NonSmooth"

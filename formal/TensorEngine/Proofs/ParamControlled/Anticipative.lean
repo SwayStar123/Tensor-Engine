@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ParamControlled.ExternalDefs
 import TensorEngine.Proofs.ParamControlled.NoRank
 
 open MeasureTheory ProbabilityTheory

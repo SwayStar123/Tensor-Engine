@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.Defs
+import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open Filter MeasureTheory Topology
 open scoped ENNReal

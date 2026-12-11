@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.ParamControlled.Bridge
-import TensorEngine.Proofs.ParamControlled.ExternalDefs
-import TensorEngine.Proofs.Programs.NoRank.Zdot
-import TensorEngine.Proofs.Programs.Measurable.Master
+import TensorEngine.Proofs.ParamControlled.Defs
+import TensorEngine.Proofs.Programs.NonSmooth.PB
+import TensorEngine.Proofs.Programs.Tight
 
 open Filter MeasureTheory Topology
 open scoped ENNReal
@@ -10,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
-open Rate NonSmooth NoRank
+open Rate NonSmooth
 
 /-- Sup norm on the selected coordinates (zero for the empty set). -/
 def maskedNorm {k : ℕ} (S : Set ℕ) (u : Fin k → ℝ) : ℝ := by

@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.ParamControlled.Modes
-import TensorEngine.Proofs.ParamControlled.Regularity
 import TensorEngine.Proofs.ParamControlled.Anticipative
-import TensorEngine.Proofs.ProgramsAS.YangWitness
+import TensorEngine.Proofs.ParamControlled.Bridge
+import TensorEngine.Proofs.ParamControlled.External
+import TensorEngine.Proofs.ParamControlled.Modes
 
 open Filter MeasureTheory ProbabilityTheory Topology
 
