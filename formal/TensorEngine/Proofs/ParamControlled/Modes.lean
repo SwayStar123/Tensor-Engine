@@ -1,3 +1,4 @@
+-- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.OffRank
 import TensorEngine.Proofs.ParamControlled.Rank
@@ -99,14 +100,6 @@ lemma limit_rank_eq_A (hA : ClassALoc p) {u : ℕ} (hu : u < p.K) (h0 : p.pivotS
     (Matrix.of fun a b : earlier p.mat p.tr u => gramG p.mat p.tr p.σ p.φ u (p.star u) a b).rank := by
   sorry
 
-/-- The executed empirical Gram pivot vanishes when adjoining the input preserves rank. -/
-lemma pivot_zero_of_executed_rank_eq {u n : ℕ} (X : Idx M n → ℝ)
-    (h : (Matrix.of fun (i : Fin n) (t : (insert u (earlier p.mat p.tr u) : Finset ℕ)) =>
-      p.input u t n X i).rank =
-      (Matrix.of fun (i : Fin n) (t : earlier p.mat p.tr u) => p.input u t n X i).rank) :
-    p.pivot n u X = 0 := by
-  sorry
-
 /-- Cor 2.4(1) pathwise consequence of the two rank equalities. -/
 theorem pivot_zero_of_ranks_A (hA : ClassALoc p) {u n : ℕ} (hu : u < p.K) (h0 : p.pivotStar u = 0)
     (X : Idx M n → ℝ)
@@ -117,7 +110,7 @@ theorem pivot_zero_of_ranks_A (hA : ClassALoc p) {u n : ℕ} (hu : u < p.K) (h0 
     (h₂ : (Matrix.of fun (i : Fin n) (t : earlier p.mat p.tr u) => p.input u t n X i).rank =
       (Matrix.of fun a b : earlier p.mat p.tr u => gramG p.mat p.tr p.σ p.φ u (p.star u) a b).rank) :
     p.pivot n u X = 0 := by
-  exact pivot_zero_of_executed_rank_eq p X (h₁.trans ((limit_rank_eq_A p hA hu h0).trans h₂.symm))
+  exact ProgramsAS.pivot_zero_of_executed_rank_eq p.mat p.tr p.σ X (h₁.trans ((limit_rank_eq_A p hA hu h0).trans h₂.symm))
 
 lemma rank_of_yang_A (hA : ClassALoc p)
     (hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ P W.weights p.K) : p.rank ProbRate := by

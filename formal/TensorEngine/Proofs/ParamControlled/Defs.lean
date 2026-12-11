@@ -1,3 +1,4 @@
+-- owner: S-G5b
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.NonSmooth.ClassADefs
 import TensorEngine.Proofs.Programs.Rate.Master
@@ -58,8 +59,8 @@ abbrev Spec.pivotStar (a : ℕ) :=
 
 /-- Local-in-moment analogue of ClassA. -/
 structure ClassALoc : Prop where
-  measurablePhi : ∀ a, Measurable (stacked (p.φ a))
-  measurablePsi : ∀ a, Measurable (stacked (p.ψ a))
+  measurablePhiTail : ∀ a, p.K ≤ a → Measurable (stacked (p.φ a))
+  measurablePsiTail : ∀ a, p.K < a → Measurable (stacked (p.ψ a))
   input : ∀ a < p.K, LocalRegAt (p.φ a) (fun b => p.mstar b) (p.row a)
   moment : ∀ b ≤ p.K, LocalRegAt (p.ψ b) (fun c => p.mstar c) (p.row b)
 

@@ -1,3 +1,4 @@
+-- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Defs
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
@@ -21,10 +22,11 @@ abbrev Spec.frozenRow (k : ℕ) :=
   Programs.zG p.mat p.tr p.σ p.frozen k (Programs.thetaStarG p.mat p.tr p.σ p.frozen p.K k)
 
 /-- Adjoining an arbitrary moment slot does not change the first four slots of moment-free inputs. -/
-lemma rel_thetaStarG_gen {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
+lemma rel_thetaStarG_gen (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
     (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K k : ℕ) :
-    RelP (Programs.thetaStarG p.mat p.tr p.σ φ K k)
-      (thetaStarG p.mat p.tr p.σ (phiMF φ) ψ K k) := by
+    RelP (Programs.thetaStarG mat tr σ φ K k)
+      (thetaStarG mat tr σ (phiMF φ) ψ K k) := by
   sorry
 
 lemma phiMF_frozen : phiMF p.frozen = phiFrozen p.mat p.tr p.σ p.φ p.ψ p.K := by
@@ -35,7 +37,7 @@ lemma phiMF_frozen : phiMF p.frozen = phiFrozen p.mat p.tr p.σ p.φ p.ψ p.K :=
 theorem frozen_star_bridge {k : ℕ} (hk : k ≤ p.K) :
     RelP (Programs.thetaStarG p.mat p.tr p.σ p.frozen p.K k) (p.star k) ∧
     p.frozenRow k = p.row k := by
-  have hr := rel_thetaStarG_gen p (φ := p.frozen) p.ψ p.K k
+  have hr := rel_thetaStarG_gen p.mat p.tr p.σ (φ := p.frozen) p.ψ p.K k
   have hz := fun e => zG_rel (mat := p.mat) (tr := p.tr) (σ := p.σ) (φ := p.frozen) hr e
   rw [phiMF_frozen p, thetaStar_frozen p.mat p.tr p.σ p.φ p.ψ (K := p.K) k hk] at hr hz
   exact ⟨hr, funext fun e => (hz e).trans
@@ -70,11 +72,6 @@ theorem zG_eq_zRow_ae {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
   | succ k ih =>
     have h := ih (Nat.le_of_succ_le hk)
     exact frozen_snoc_ae p hk h (frozen_last_eq_zRow p hT hφ hφT hk h)
-
-/-- Borel frozen nonlinearities give a measurable four-slot row map. -/
-lemma measurable_frozenRow (hφ : ∀ a, Measurable (p.frozen a)) (k : ℕ) :
-    Measurable (p.frozenRow k) := by
-  sorry
 
 /-- P447b Lemma 3.3a(2), law identification for a frozen program admitting a TestClass. -/
 theorem limLaw_frozen_eq_map_zG {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}

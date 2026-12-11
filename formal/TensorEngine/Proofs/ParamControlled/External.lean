@@ -1,3 +1,4 @@
+-- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.OffRank
 import TensorEngine.Proofs.Programs.NonSmooth.Osc
@@ -19,6 +20,7 @@ variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasur
 structure TestData (Ω : Type*) (k l : ℕ) where
   rows : ∀ n, Ω → Fin n → Fin k → ℝ
   limit : (Fin k → ℝ) → Fin k → ℝ
+  measurableLimit : Measurable limit
   Θ : ℕ → Ω → Fin l → ℝ
   center : Fin l → ℝ
 

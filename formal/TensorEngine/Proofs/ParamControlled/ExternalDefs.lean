@@ -1,4 +1,6 @@
+-- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Defs
+import TensorEngine.Proofs.TPCor.RMT.Moments
 import Mathlib.Probability.Independence.Basic
 
 open Filter MeasureTheory ProbabilityTheory Topology
@@ -63,11 +65,11 @@ def ExtSpec.badRank (θ : Fin l → ℝ) (u n : ℕ) : Set (Idx M n → ℝ) :=
     (e.atParam θ).pivot n a W ≠ 0}
 
 /-- A.s. convergence to a constant on the given space. -/
-def ConvergesAS {Ω A : Type*} [MeasurableSpace Ω] [TopologicalSpace A]
+abbrev ConvergesAS {Ω A : Type*} [MeasurableSpace Ω] [TopologicalSpace A]
     (P : Measure Ω) (X : ℕ → Ω → A) (c : A) : Prop :=
-  ∀ᵐ ω ∂P, Tendsto (fun n => X n ω) atTop (𝓝 c)
+  TPCor.RMT.ASLimit P X c
 
-/-- Rate ideal or a.s. convergence for normed parameter spaces. -/
+/-- Norm deviations whose probability tails belong to the rate ideal. -/
 def ParamCvI {Ω A : Type*} [MeasurableSpace Ω] [NormedAddCommGroup A]
     (I : (ℕ → ℝ≥0∞) → Prop) (P : Measure Ω) (X : ℕ → Ω → A) (c : A) : Prop :=
   ∀ ε > 0, I (fun n => P {ω | ε ≤ ‖X n ω - c‖})

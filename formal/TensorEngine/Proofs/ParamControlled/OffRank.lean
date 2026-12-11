@@ -1,4 +1,6 @@
-import TensorEngine.Proofs.ParamControlled.ExternalDefs
+-- owner: S-G5b
+import TensorEngine.Proofs.ParamControlled.OffRankStages
+import TensorEngine.Proofs.ParamControlled.Clamp
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -11,66 +13,33 @@ open Rate
 
 variable {M l : ℕ} (e : ExtSpec M l)
 
-/-- Rank failure up to k on the resampled Gaussian space. -/
-def resampledRank (θ : Fin l → ℝ) (k n : ℕ) : Set (Fin n → Fin k → ℝ) :=
-  {E | ∃ a : Fin k, usedLater e.mat e.K a ∧ e.limit.pivotStar a = 0 ∧
-    thetaHatG e.mat e.tr e.σ (e.atParam θ).φ (e.atParam θ).ψ e.K k E a a 0 ≠ 0}
+/-- A local program with its moment arguments clamped at their original starred values. -/
+def ExtSpec.clampedMoments (r : ℝ) : ExtSpec M l :=
+  { e with
+    φ := fun a x u => e.φ a (clampBox (fun b => e.limit.mstar b) r x.1, x.2) u
+    ψ := fun a x u => e.ψ a (clampBox (fun b => e.limit.mstar b) r x.1, x.2) u }
 
-/-- Final readout from the resampled rows, including the terminal moment. -/
-def resampledAverage (f : e.Test) (θ : Fin l → ℝ) (n : ℕ) (E : Fin n → Fin e.K → ℝ) : ℝ :=
-  let p := e.atParam θ
-  let rows := resGen e.mat e.tr (xM e.σ p.φ p.ψ) e.K E
-  (∑ i, f ((fun b => momF p.ψ rows b), θ) (rows i)) / n
-
-/-- One deviation-minus-rank event in row space, shared by both preimages. -/
-def rowEvent (f : e.Test) (θ : Fin l → ℝ) (n : ℕ) (ε : ℝ) :
-    Set (Fin n → Fin e.K → ℝ) :=
-  {G | ε ≤ |(∑ i, f ((fun b => momF (e.atParam θ).ψ G b), θ) (G i)) / n - e.expect f|} \
-  {G | ∃ a < e.K, usedLater e.mat e.K a ∧ e.limit.pivotStar a = 0 ∧
-    cholRec (cls e.mat e.tr) (empGram (xM e.σ (e.atParam θ).φ (e.atParam θ).ψ) G) a a ≠ 0}
-
-/-- The two representations of the single Borel row event as preimages. -/
-lemma off_rank_preimages (he : ExtLocal e) (f : e.Test) (hf : e.LocalTest f)
-    (θ : Fin l → ℝ) (n : ℕ) (ε : ℝ) :
-    MeasurableSet (rowEvent e f θ n ε) ∧
-    (e.atParam θ).rows e.K n ⁻¹' rowEvent e f θ n ε =
-      ({W | ε ≤ |e.average f θ n W - e.expect f|} \ e.badRank θ e.K n) ∧
-    resGen e.mat e.tr (xM e.σ (e.atParam θ).φ (e.atParam θ).ψ) e.K ⁻¹' rowEvent e f θ n ε =
-      ({E | ε ≤ |resampledAverage e f θ n E - e.expect f|} \ resampledRank e θ e.K n) := by
+/-- Choose common local radii and make the executed maps globally bounded in the moment variable. -/
+lemma ext_global_near_of_clamp (he : ExtLocal e) :
+    ∃ r > 0, ExtLocal (e.clampedMoments r) ∧ GlobalNear (e.clampedMoments r) r := by
   sorry
 
-/-- Transport one Borel difference set, rather than estimating the two marginals separately. -/
-lemma single_preimage_transport (he : ExtLocal e) (f : e.Test) (hf : e.LocalTest f)
-    (θ : Fin l → ℝ) (n : ℕ) (ε : ℝ) :
-    matsLaw M n ({W | ε ≤ |e.average f θ n W - e.expect f|} \ e.badRank θ e.K n) =
-    Limits.weightLaw n e.K
-      ({E | ε ≤ |resampledAverage e f θ n E - e.expect f|} \ resampledRank e θ e.K n) := by
+/-- Compare local and clamped readouts: the first moment escape controls their difference off rank failure. -/
+lemma transfer_off_rank_clamp (he : ExtLocal e) {r : ℝ} (hr : 0 < r)
+    (hs : ∀ k ≤ e.K, UniformStageOff (e.clampedMoments r) k)
+    (hread : ∀ g : (e.clampedMoments r).Test, (e.clampedMoments r).LocalTest g →
+      UniformOff (e.clampedMoments r) e.K
+        (fun θ n E => resampledAverage (e.clampedMoments r) g θ n E) ((e.clampedMoments r).expect g))
+    (f : e.Test) (hf : e.LocalTest f) :
+    UniformOff e e.K (fun θ n E => resampledAverage e f θ n E) (e.expect f) := by
   sorry
 
-/-- Growth uniform locally in θ and polynomial in the entire (moment,row) vector. -/
-def GlobalNear (δ : ℝ) : Prop :=
-  (∀ a < e.K, ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m θ u, ‖θ - e.center‖ ≤ δ →
-    |e.φ a (m, θ) u| ≤ C * (1 + ‖(m, u)‖)^q) ∧
-  ∀ b ≤ e.K, ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m θ u, ‖θ - e.center‖ ≤ δ →
-    |e.ψ b (m, θ) u| ≤ C * (1 + ‖(m, u)‖)^q
-
-/-- Shared stage-calculus interface with an exceptional event and a uniform external parameter. -/
-lemma uniform_stage_off_rank (he : ExtLocal e) {r : ℝ} (hr : 0 < r) (hg : GlobalNear e r)
-    (k : ℕ) (hk : k ≤ e.K) (ε : ℝ) (hε : 0 < ε) :
-    ∃ δ > 0, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
-      Limits.weightLaw n k
-        ({E | ε ≤ ‖thetaHatG e.mat e.tr e.σ (e.atParam θ).φ (e.atParam θ).ψ e.K k E - e.limit.star k‖} \
-          resampledRank e θ k n) ≤ C / (n : ℝ≥0∞)^2 := by
-  sorry
-
-/-- Global resampled readout with an arbitrary locally regular test clamped in its parameter argument. -/
-lemma resampled_off_rank (he : ExtLocal e) (f : e.Test) (hf : e.LocalTest f)
-    (ε : ℝ) (hε : 0 < ε) :
-    ∃ δ > 0, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
-      Limits.weightLaw n e.K
-        ({E | ε ≤ |resampledAverage e f θ n E - e.expect f|} \ resampledRank e θ e.K n)
-        ≤ C / (n : ℝ≥0∞)^2 := by
-  sorry
+lemma resampled_off_rank (he : ExtLocal e) (f : e.Test) (hf : e.LocalTest f) :
+    UniformOff e e.K (fun θ n E => resampledAverage e f θ n E) (e.expect f) := by
+  obtain ⟨r, hr, he', hg⟩ := ext_global_near_of_clamp e he
+  have hs := uniform_stage_off_rank (e.clampedMoments r) he' hr hg
+  exact transfer_off_rank_clamp e he hr hs
+    (uniform_readout_of_stage (e.clampedMoments r) he' hr hg (hs e.K le_rfl)) f hf
 
 /-- P447b Thm 2.3, uniform deterministic version (l = 0 gives the parameter-free version). -/
 theorem uniform_off_rank (he : ExtLocal e) (f : e.Test) (hf : e.LocalTest f) (ε : ℝ) (hε : 0 < ε) :

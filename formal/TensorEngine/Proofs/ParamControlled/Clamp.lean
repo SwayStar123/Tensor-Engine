@@ -1,4 +1,6 @@
+-- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Global
+import TensorEngine.Proofs.RatesGeneral.MasterClamp
 
 open MeasureTheory
 open scoped ENNReal
@@ -12,7 +14,7 @@ variable {M : ℕ} (p : Spec M) {I : (ℕ → ℝ≥0∞) → Prop}
 
 /-- Coordinatewise projection onto a closed sup-norm box. -/
 def clampBox {a : ℕ} (m₀ : Fin a → ℝ) (δ : ℝ) (m : Fin a → ℝ) : Fin a → ℝ :=
-  fun b => max (m₀ b - δ) (min (m₀ b + δ) (m b))
+  m₀ + RatesGen.clampM (δ - 1) (m - m₀)
 
 /-- Clamp each moment argument around its limiting value. -/
 def Spec.clamped (δ : ℝ) : Spec M :=
@@ -27,7 +29,7 @@ def CommonRadius (δ : ℝ) : Prop :=
   ∀ a ≤ p.K, ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m u, ‖m - (fun b : Fin a => p.mstar b)‖ ≤ δ →
     |p.ψ a m u| ≤ C * (1 + ‖u‖)^q
 
-/-- Escape of any moment strictly before u; the final test uses u = K+1. -/
+/-- Escape of any moment strictly before u. -/
 def escape (q : Spec M) (k u : ℕ) (δ : ℝ) (n : ℕ) : Set (Idx M n → ℝ) :=
   {W | ∃ b < u, δ ≤ |q.moment k b n W - p.mstar b|}
 
@@ -43,12 +45,44 @@ lemma classA_clamp (h : ClassALoc p) {δ : ℝ} (hδ : 0 < δ) (hr : CommonRadiu
     (p.clamped δ).Global := by
   sorry
 
+lemma clampBox_eq {a : ℕ} {m₀ m : Fin a → ℝ} {δ : ℝ} (hm : ‖m - m₀‖ ≤ δ) :
+    clampBox m₀ δ m = m := by
+  unfold clampBox
+  have h : ‖m - m₀‖ ≤ (δ - 1) + 1 := by linarith
+  rw [RatesGen.clampM_eq h]
+  abel
+
+/-- Executed rows and all their readout moments agree before escape. -/
+lemma exec_rows_clamp {δ : ℝ} (hδ : 0 < δ) {u n : ℕ}
+    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n) :
+    (p.clamped δ).rows u n W = p.rows u n W ∧
+    ∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W := by
+  have h := RatesGen.exec_agree_at p.mat p.tr p.σ (K := u)
+    (φ := (p.clamped δ).φ) (ψ := (p.clamped δ).ψ) (φ' := p.φ) (ψ' := p.ψ) W
+  have hr := h fun k hk x => by
+    have hnorm : ‖(fun b : Fin k => (p.clamped δ).moment u b n W) - (fun b : Fin k => p.mstar b)‖ ≤ δ :=
+      (pi_norm_le_iff_of_nonneg hδ.le).2 fun b => by
+        rw [Real.norm_eq_abs]
+        exact (lt_of_not_ge fun hge => hW ⟨b, b.isLt.trans_le hk, hge⟩).le
+    exact ⟨congrArg (fun m => p.φ k m x) (clampBox_eq hnorm),
+      congrArg (fun m => p.ψ k m x) (clampBox_eq hnorm)⟩
+  exact ⟨hr.1.symm, fun b hb => (hr.2 b hb).symm⟩
+
+/-- Only the pivot comparison remains after sharing the execution congruence. -/
+lemma exec_pivot_clamp {δ : ℝ} (hδ : 0 < δ) {u n : ℕ} (hu : u ≤ p.K)
+    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n)
+    (hr : (p.clamped δ).rows u n W = p.rows u n W)
+    (hm : ∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W) :
+    (p.clamped δ).pivot n u W = p.pivot n u W := by
+  sorry
+
 lemma exec_eq_clamp_of_not_bad {δ : ℝ} (hδ : 0 < δ) {u n : ℕ} (hu : u ≤ p.K)
     {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n) :
     (p.clamped δ).rows u n W = p.rows u n W ∧
     (∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W) ∧
     (p.clamped δ).pivot n u W = p.pivot n u W := by
-  sorry
+  let h := exec_rows_clamp p hδ hW
+  exact ⟨h.1, h.2, exec_pivot_clamp p hδ hu hW h.1 h.2⟩
 
 /-- At step u use only the moments strictly before u, then transfer the next pivot. -/
 lemma pivotsOKI_clamp (hI : RateIdeal I 2) (hG : GlobalStage I) {δ : ℝ} (hδ : 0 < δ)

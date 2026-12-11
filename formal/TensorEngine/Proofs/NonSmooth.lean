@@ -1,3 +1,4 @@
+-- owner: S-G5b
 /- Proofs of the generated claim statements of area NonSmooth (`TensorEngine/Generated/NonSmooth.lean`, generated
    from `tensor_engine/claims/nonsmooth.py`). One `<claim>_identity_holds` per claim; the work is in
    `Proofs/Programs/NonSmooth/*.lean`. -/
@@ -5,6 +6,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
 import TensorEngine.Proofs.ParamControlled.Bridge
 import TensorEngine.Proofs.ParamControlled.External
+import TensorEngine.Proofs.ParamControlled.NoRank
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
 import TensorEngine.Proofs.Programs.NonSmooth.RankPWExample
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
