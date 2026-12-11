@@ -14,11 +14,12 @@ import numpy as np
 import pytest
 
 from tensor_engine import lipschitz as L, lipschitz_growth as G
-from tensor_engine.calculus import MomentStatistic, _meeting, memoryless
+from tensor_engine.calculus import MomentStatistic, _meeting
 from tensor_engine.compounding import Base, GroupExponents, flush_gradient, onsets
 from tensor_engine.crossover import BaseCount
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import FP16, FP32
+from tensor_engine.lag_enclosure import LagLift
 from tensor_engine.linear_filter import Filter
 from tensor_engine.max_norm import bound, solves
 from tensor_engine.min_width import _residual_shape
@@ -336,7 +337,9 @@ def test_an_unreachable_stall_level_is_refused():
             stall_ratio(FP16, weight, StepLaw.GAUSSIAN, most + (1 - most) / 2)
         level = most * rng.uniform(0.3, 0.9)
         r = stall_ratio(FP16, weight, StepLaw.GAUSSIAN, level)
-        assert unchanged_fraction(FP16, weight, lambda x: StepLaw.GAUSSIAN.cdf(x / (r * weight))) >= level
+        # the |step| CDF at x / (r w) formed exactly: the fraction `stall_ratio` searches
+        scale = Fraction(r) * Fraction(weight)
+        assert unchanged_fraction(FP16, weight, lambda x: StepLaw.GAUSSIAN.cdf(x / scale)) >= level
 
 
 def test_the_null_threshold_is_an_upper_bound():
@@ -364,21 +367,14 @@ def test_a_crossover_meeting_is_correctly_rounded():
 
 
 def test_a_filter_has_memory_exactly():
-    """Master: a lag amplitude of 1e-30 (L = 1 + 1e-60) was read as sup L = 1 by `math.isclose`."""
-    class Stub:
-        def __init__(self, a0, lag):
-            self.a0, self.lag = a0, lag
-
-        def lag_response(self, t, uses):
-            out = np.zeros(t)
-            out[0] = self.a0
-            if t > 1:
-                out[1] = self.lag
-            return out
+    """Master: a lag amplitude of 1e-30 (L = 1 + 1e-60) was read as sup L = 1 by `math.isclose`. A lift is constant
+    (L = 1, `read_rank`'s rank one) only where no lag past the first carries weight, as a tap or a tail."""
     rng = random.Random(11)
     for _ in range(50):
-        lag = rng.choice([0.0, 10.0 ** rng.uniform(-300, -1)])
-        assert memoryless(Stub(rng.uniform(0.1, 10), lag), 1) == (lag == 0.0)
+        first, lag = rng.uniform(0.1, 10), rng.choice([0.0, 10.0 ** rng.uniform(-300, -1)])
+        # Test the filter's structure, not the rounding of its squared lag weights.
+        for filt in (Filter((first, lag)), Filter((first,), ((lag, 0.5),))):
+            assert LagLift(filt, None).constant == (lag == 0.0)
 
 
 def test_a_block_factor_is_one_exactly():
