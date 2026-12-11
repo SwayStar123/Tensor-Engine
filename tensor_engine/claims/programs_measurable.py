@@ -453,3 +453,360 @@ CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEAS
           NETSOR_BPLIKE_GAUSSIAN_LIMIT)
 
 __all__ = claim_exports(globals())
+
+
+# S-G5vd: quarantine these exact claim identities until their Lean leaves are proved.
+# They intentionally do not enter CLAIMS, the generated release modules, or the axiom gate.
+VARDIM_SKELETON_CLAIMS = tuple(
+    Claim(name=name, used_by="No rule reads this unproved skeleton claim.", statement=statement,
+          terms=(), lean_identity=identity)
+    for name, statement, identity in (
+        (
+            "vardim_null_ratio_invariance",
+            'P446 2.2: arbitrary cross factors, nonzero class scales, and class laws given by mask pushforwards.',
+            """
+∀ {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {φ : (k : ℕ) → Row k → ℝ} {σ τ : Fin (2*M) → ℝ} {γ δ : ℕ → ℝ} (hφ : ∀ k, Measurable (φ k)) (hg : ∀ k, PolyBounded (φ k))
+  (hσ : ∀ w, σ w ≠ 0) (hτ : ∀ w, τ w ≠ 0) (k : ℕ),
+SameNull ((limLaw mat tr (fun j => σ (cls mat tr j)) φ γ) k) ((limLaw mat tr (fun j => τ (cls mat tr j)) φ δ) k) ∧
+  (∀ w, retained mat tr (fun j => σ (cls mat tr j)) φ ((limLaw mat tr (fun j => σ (cls mat tr j)) φ γ) k) w = retained mat tr (fun j => τ (cls mat tr j)) φ ((limLaw mat tr (fun j => τ (cls mat tr j)) φ δ) k) w) ∧
+  (qStar mat tr (fun j => σ (cls mat tr j)) φ ((limLaw mat tr (fun j => σ (cls mat tr j)) φ γ) k) = 0 ↔ qStar mat tr (fun j => τ (cls mat tr j)) φ ((limLaw mat tr (fun j => τ (cls mat tr j)) φ δ) k) = 0) ∧
+  (qStar mat tr (fun j => σ (cls mat tr j)) φ ((limLaw mat tr (fun j => σ (cls mat tr j)) φ γ) k) = 0 → cStar mat tr (fun j => σ (cls mat tr j)) φ ((limLaw mat tr (fun j => σ (cls mat tr j)) φ γ) k) = cStar mat tr (fun j => τ (cls mat tr j)) φ ((limLaw mat tr (fun j => τ (cls mat tr j)) φ δ) k)) ∧
+  (∀ {C : Type} [DecidableEq C] (out : ℕ → C) (c : C),
+    SameNull (((limLaw mat tr (fun j => σ (cls mat tr j)) φ γ) k).map (fun u j => if out j = c then u j else (0 : ℝ) : Row k → Row k))
+      (((limLaw mat tr (fun j => τ (cls mat tr j)) φ δ) k).map (fun u j => if out j = c then u j else (0 : ℝ) : Row k → Row k)))
+""",
+        ),
+        (
+            "vardim_local_prefix_event",
+            "P446 2.3 prefix extraction: use P76's padded rows, before cropping to an active window.",
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {S : Spec C} {T : ℕ} {r : C → ℝ} (P : MeasProgram S T) (hr : ∀ b, 0 < r b)
+  {A : (k : ℕ) → (Row k → ℝ) → Prop}
+  (hA : TestClass S.mat S.tr (fun a => localScale S r (cls S.mat S.tr a))
+    (rowGate S T) (localTheta S S.tr r) A) (s : ℕ),
+LocalPrefixSupport S T r s
+""",
+        ),
+        (
+            "vardim_borel_rank_box",
+            'P446 2.3: balanced moment-free null/linear/Gram stability, using AE-zero for nonnegative zero tests.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (c : C) (P₀ : Program C M 0) {R : ℝ} (hR : 1 ≤ R)
+  (hm : ∀ k < K, Measurable (fun u => P₀.gate k u 0))
+  (hg : ∀ k < K, PolyBounded (fun u => P₀.gate k u 0)),
+ZeroStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
+  RelationsStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
+  GramStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c)
+""",
+        ),
+        (
+            "vardim_feedback_local",
+            'P446 3.1: exact-composed feedback at one positive ratio, including arbitrary ratio schedules.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : Program C M L} {c : C} {f : Row K × Row L → ℝ} {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f),
+LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
+""",
+        ),
+        (
+            "vardim_feedback_box",
+            'P446 3.2: moving centres and box modes use box hypotheses, ratio-schedule modes use only the local ratio.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, ExactHyp P (P.balanced r) K c f),
+CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
+  BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
+  Exchangeable P .source K ∧
+  (TestBounded f → BalancedModes.{u} P .source c f R) ∧
+  (P.globalPoly K → GlobalPoly f →
+    EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
+    BalancedModes.{u} P .source c f R)
+""",
+        ),
+        (
+            "vardim_feedback_ratio_modes",
+            'P446 3.2(4b): bounded and polynomial modes need only the single positive limiting ratio.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
+  (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop),
+Exchangeable P .source K ∧
+  (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
+  (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
+  (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
+  ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
+    (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
+    ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
+  DistinctRows (K := K) P .source n (P.balanced ρ)
+""",
+        ),
+        (
+            "vardim_feedback_rank_box",
+            'P446 3.3: constant-branch rigidity, parameter-free zero/relation/Gram stability, and scalar-tube transfer.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) {R : ℝ} (hR : 1 ≤ R)
+  (h : ∀ r ∈ ratioBox R, ConstantHyp P (P.balanced r) K),
+Rigid P (ratioBox R) P.balanced K ∧
+  ZeroStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c) ∧
+  RelationsStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c) ∧
+  GramStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c) ∧
+  TubeRelations P c (R := R) K ∧ TubeGram P c (R := R) K
+""",
+        ),
+        (
+            "vardim_controlled_forward",
+            'P446 4.1: unbalanced Convention I is forward-only, with ratio-free centred Gaussian population.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) (h : CtrlHyp P c f unitScales) (hf : ∀ k < K, P.tr k = false),
+(∀ k ≤ K, IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
+    ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧
+  P.Tails ⊤ .source K c f (fun _ => unitScales) (allDraws M) ∧
+  LatticeAS.{u} P c f .source Set.univ (fun _ => unitScales)
+""",
+        ),
+        (
+            "vardim_rankfree_box",
+            'P446 4.2: rank-free balanced-box feedback, no H2; linear gates and quadratic moment/test growth.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {R : ℝ} (h : ∀ r ∈ ratioBox R, RankFreeHyp P (P.balanced r) K c f),
+CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M)
+""",
+        ),
+        (
+            "vardim_class_factor",
+            'P449 6.0: class factorization, class-diagonal reconstruction, and localization by sections.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {k : ℕ} {P : Program C M L} {p : Scales} {q : StagePolicy L} (h : Valid P p q K) (hk : k ≤ K),
+((P.pop p k).law.map (splitPositive P p k) = Measure.pi (fun c => classPosLaw P p k c)) ∧
+  (∀ dead b t (x y : Row k) c, P.mask c x = P.mask c y →
+    P.mask c (P.embed p dead b k t (pick (P.pos p k) x) (pick (P.deadAt p dead k) x)) =
+    P.mask c (P.embed p dead b k t (pick (P.pos p k) y) (pick (P.deadAt p dead k) y)))
+""",
+        ),
+        (
+            "vardim_hybrid_local",
+            'P449 6.1: local VarDim repaired hybrid feedback and the ratio-schedule modes.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : Program C M L} {c : C} {f : Row K × Row L → ℝ} {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : HybridHyp P (P.balanced ρ) K c f),
+LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
+""",
+        ),
+        (
+            "vardim_hybrid_box",
+            'P449 6.2: partitions may vary with ratio; bounded and globally polynomial modes on the box.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f),
+CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
+  BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
+  Exchangeable P .source K ∧
+  (TestBounded f → BalancedModes.{u} P .source c f R) ∧
+  (P.globalPoly K → GlobalPoly f →
+    EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
+    BalancedModes.{u} P .source c f R)
+""",
+        ),
+        (
+            "vardim_rank_local",
+            'P449 6.3: keep the event fixed at the reference ratio and use the global-in-zero-row polynomial bound.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : Program C M L} {c : C} {f : Row K × Row L → ℝ} {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : RestrictedHyp P (P.balanced ρ) K)
+  (hf : P.zeroOsc (P.balanced ρ) (P.classTest c f)),
+LocalTails P ρ c f (fun n => P.rankEvent (P.balanced ρ) .source n K) ∧
+    RatioConclusions.{u} P .source c f ρ (fun n => P.rankEvent (P.balanced ρ) .source n K)
+""",
+        ),
+        (
+            "vardim_rank_box",
+            'P449 6.4: fixed-pattern continuity independent of the probability of the fixed rank event.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {R : ℝ} {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZeros P K R)
+  (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
+  (hf : ∀ r ∈ ratioBox R, P.zeroOsc (P.balanced r) (P.classTest c f)),
+CentersContinuous P (ratioBox R) P.balanced c f ∧ SeedContinuity P K R ∧ SurrogateContinuity P K R ∧
+  BoxTails P R c f (fun n => P.rankEvent (P.balanced a) .source n K) ∧
+  BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1))
+    (fun n => P.rankEvent (P.balanced a) .source n K) ∧
+  RankBoxCorollaries P c f (R := R) (fun n => P.rankEvent (P.balanced a) .source n K)
+""",
+        ),
+        (
+            "vardim_dominating_rank_rigidity",
+            'P449 6.5: nonvanishing dominating events force a common zero-pivot pattern.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) {R : ℝ} (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, MeasurableSet (A n))
+  (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
+  (hd : DominatesLocally P A K R) (hn : FloorNonvanishing A R),
+ConstantZeros P K R
+""",
+        ),
+        (
+            "vardim_counterexample_6A",
+            'CE 6A: the moving rank event can be universal on the bad schedule even with continuous zero centre.',
+            """
+∃ (P : Program (Fin 2) 3 4) (f : Row 6 × Row 4 → ℝ) (ε : ℝ) (η : ℝ≥0∞),
+    0 < ε ∧ 0 < η ∧
+    (∀ r ∈ ratioBox 2, RestrictedHyp P (P.balanced r) 6 ∧
+      P.zeroOsc (P.balanced r) (P.classTest 1 f) ∧ P.realLimit (P.balanced r) 1 f = 0) ∧
+    ContinuousOn (fun r => (P.pop (P.balanced r) 6).θ) (ratioBox 2) ∧
+    (∀ j, let n := profile6A j
+      n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 6 = Set.univ) ∧
+    (∀ᶠ j in atTop, let n := profile6A j
+      η ≤ matsLaw 3 (Width n) {W | ε ≤ |P.average .source n 1 f W|})
+""",
+        ),
+        (
+            "vardim_counterexample_6B",
+            'CE 6B: for every q > 2, a linearly bounded gate and degree-q test give blow-up only in the box claim.',
+            """
+∀ (q : ℝ) (hq : 2 < q),
+let α := (q-2)/(2*q)
+  let P := program6B α
+  let f := test6B q
+  SpikeAdmissible α q ∧
+  P.realLimit (P.balanced ![1,3/2]) 0 f = 0 ∧
+  Tendsto (fun j => P.realLimit (P.balanced (minimumRatios (profile6B j).1)) 0 f) atTop atTop ∧
+  (∀ j, let n := profile6B j
+    n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 4 = Set.univ) ∧
+  Tendsto (fun j => let n := profile6B j
+    matsLaw 2 (Width n) {W | P.average .source n 0 f W = 0}) atTop (𝓝 1)
+""",
+        ),
+        (
+            "vardim_directed_feedback",
+            'P449 7.1: local and box sufficiency; reorderings are encoded by common execution and agree only on overlaps.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {R : ℝ} (hR : 1 ≤ R),
+(∀ g : Edge C → ℝ, (∀ e, 0 ≤ g e) → DirectedLocal P c f (P.steinEdges K) g) ∧
+  let E := P.steinEdges K
+  (∀ _h : ∀ g ∈ gammaBox E R, ExactHyp P (P.edgeScales g) K c f ∨ HybridHyp P (P.edgeScales g) K c f,
+    DirectedBoxRate P c f E R ∧
+    BoxAS.{u} P .input c f (directedBox E R) (P.edgeScales ∘ edgeRatios E) (allDraws M) ∧
+    LatticeAS.{u} P c f .input (directedBox E R) (P.edgeScales ∘ edgeRatios E) ∧
+    (∀ n : ℕ → PosProfile C, (∀ j, n j ∈ directedBox E R) → Tendsto (fun j => minDim (n j).1) atTop atTop →
+      InProbability P .input c f n (fun j => P.edgeScales (edgeRatios E (n j)))) ∧
+    Exchangeable P .input K ∧ DirectedModes.{u} P c f E R) ∧
+  (∀ {ι : Type*} [Fintype ι] (A : ι → Reordered P c f),
+    (∀ i g, g ∈ gammaBox ((A i).program.steinEdges K) R →
+      ExactHyp (A i).program ((A i).program.edgeScales g) K c (A i).test ∨
+      HybridHyp (A i).program ((A i).program.edgeScales g) K c (A i).test) →
+    ReorderingConclusion P c f A R) ∧
+  ((∀ g ∈ gammaBox E R, ConstantHyp P (P.edgeScales g) K) → DirectedRigidity (K := K) P c R) ∧
+  (OneOrientation P K → CtrlHyp P c f unitScales →
+    P.Tails ⊤ .input K c f (fun _ => unitScales) (allDraws M))
+""",
+        ),
+        (
+            "vardim_directed_moment_free",
+            'P449 7.1-MF: ratio-invariant null sets, local zero bounds, and directed-box Gram rank stability.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : Program C M 0) (c : C) {E : Set (Edge C)} {R : ℝ} (hR : 1 ≤ R) (hE : P.steinEdges K ⊆ E)
+  (h : MomentFreeRegular P),
+Rigid P Set.univ P.edgeScales K ∧
+  (∀ g : Edge C → ℝ, ∀ k ≤ K, ZeroStable P .input c k (comap (edgeRatios E) (𝓝 g))
+    (P.classLaw (P.edgeScales g) k c)) ∧
+  ZeroStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c) ∧
+  RelationsStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c) ∧
+  GramStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c)
+""",
+        ),
+        (
+            "vardim_directed_rankfree",
+            'P449 7.2: on all used edges only n_in / n_out is bounded (RMS-to-RMS transfer).',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {R : ℝ}
+  (h : ∀ g ∈ gammaBox (P.allEdges K) R, RankFreeHyp P (P.edgeScales g) K c f),
+DirectedBoxRate P c f (P.allEdges K) R
+""",
+        ),
+        (
+            "vardim_conventionI_directed",
+            'P449 7.3(2): companion hypotheses include the joint scalar/vanishing-coordinate control; all centres agree on the positive locus.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, CompanionHyp P c f σ),
+ContinuousOn (companionCenter P c f) (sigmaBox P K R) ∧
+  (∀ σ ∈ sigmaBox P K R, (∀ m, 0 < σ m) →
+    companionCenter P c f σ = ((P.pop (sourceScales P σ) K).θ, P.realLimit (sourceScales P σ) c f)) ∧
+  P.Tails (Filter.principal (directedBox (conventionIEdges P K) R)) .source K c f
+    (sourceScales P ∘ transposeScales P K) (allDraws M) ∧
+  LatticeAS.{u} P c f .source (directedBox (conventionIEdges P K) R) (sourceScales P ∘ transposeScales P K)
+""",
+        ),
+        (
+            "vardim_initial_scalars",
+            'P449 7.3A: varying deterministic initial scalars, encoded as fixed seed slots.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fin L → Option ℝ}
+  {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
+  (hη : InitialScalars P η η₀ F) (hl : ActiveLimits P v p F K)
+  (h : ExactHyp (P.seeded η₀) p K c f ∨ HybridHyp (P.seeded η₀) p K c f),
+∀ ε > (0 : ℝ), Rate F fun n => matsLaw M (Width n) {W |
+    ε ≤ |(P.seeded (η n)).average v n c f W - (P.seeded η₀).realLimit p c f| ∨
+    ε ≤ ‖(P.seeded (η n)).parameters v n K W - ((P.seeded η₀).pop p K).θ‖}
+""",
+        ),
+        (
+            "vardim_companion_identify",
+            'P449 7.3B: exact positive-scale identification for each prefix and its scalar vector.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : Program C M L) (σ₀ σ : Fin M → ℝ) (hσ : ∀ m, 0 < σ m)
+  (h : P.scalarRegular (sourceScales P σ) K ∧
+    P.integrands (fun k g => Measurable g ∧ PolyBounded (fun u => g (u, (P.pop (sourceScales P σ) k).θ))) K),
+∀ k ≤ K,
+  ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).law.map (diagonal P σ₀ σ) =
+    (P.pop (sourceScales P σ) k).law ∧
+  ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).θ = (P.pop (sourceScales P σ) k).θ
+""",
+        ),
+        (
+            "vardim_counterexample_76",
+            'CE 7.6: feedback can hide the opposite read in moment scalars although it is absent from the G-only graph.',
+            """
+∃ (P : Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),
+    U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
+    U.skeleton.source = P.source ∧ U.skeleton.target = P.target ∧
+    U.reads 0 = ∅ ∧ U.reads 1 = ∅ ∧ U.reads 2 = {0} ∧
+    (∀ k < 3, ∀ r, U.Opp r k → IsEmpty (Derivation U k r)) ∧
+    (∀ k < 3, ∀ (u v : Row k) (t : Row 4),
+      (∀ j : Fin k, j.val ∈ U.reads k → u j = v j) → P.gate k u t = P.gate k v t) ∧
+    ExactHyp P unitScales 3 1 (fun x => x.1 2) ∧
+    (∀ k < 3, 0 < P.pivot unitScales k) ∧
+    P.realLimit unitScales 1 (fun x : Row 3 × Row 4 => x.1 2) = 0 ∧
+    (∀ B : ℝ, Tendsto (fun j => let n := profile76 j
+      matsLaw 2 (Width n) {W | P.average .input n 1 (fun x : Row 3 × Row 4 => x.1 2) W ≤ B}) atTop (𝓝 0)) ∧
+    (∀ ε > (0 : ℝ), Tendsto (fun j => let n := profile76 j
+      matsLaw 2 (Width n) {W | ε ≤
+        |P.average .input n 1 (fun x : Row 3 × Row 4 => Real.tanh (x.1 2)) W - 1|}) atTop (𝓝 0))
+""",
+        ),
+        (
+            "vardim_stein_direct_necessity",
+            'P449 7.1-Nec(1): explicit linear witness with a divergent mean on every divergent direct-edge schedule.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k),
+(∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =
+    (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
+      √((n.1 (U.skeleton.inputClass k) : ℝ) / n.1 (U.skeleton.outputClass k)) *
+        winAvg (n.1 (U.skeleton.inputClass k)) (fun i => x i ^ 2))) ∧
+  (∀ n, Tendsto (fun j => ((n j : PosProfile C).1 (U.skeleton.inputClass k) : ℝ) /
+    (n j).1 (U.skeleton.outputClass k)) atTop atTop →
+    Tendsto (fun j => minDim (n j).1) atTop atTop →
+    (∀ B : ℝ, Tendsto (fun j => matsLaw M (Width (n j)) {W | chainMean U [r,k] k (n j) W ≤ B}) atTop (𝓝 0)) ∧
+    CosOscillates U (r := r) (k := k) n)
+""",
+        ),
+        (
+            "vardim_stein_monomial_necessity",
+            'P449 7.1-Nec(2): monomial obstruction for all trees; the per-edge ratio conclusion requires distinct endpoints.',
+            """
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ} (T : Refocusing U k r),
+(∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
+  (∀ n : PosProfile C, (1 : ℝ≥0∞) / (16 * 9 ^ (2*T.right.length-1)) ≤
+    matsLaw M (Width n) {W | Refocusing.monomial U T n / 2 ≤ |chainMean U T.chain k n W|}) ∧
+  (∀ n, Tendsto (fun j => Refocusing.monomial U T (n j)) atTop atTop →
+    ¬ ScheduleTight n (fun j => chainMean U T.chain k (n j))) ∧
+  (∀ a, 0 < Refocusing.exponent U T a →
+    Tendsto (fun j => Refocusing.monomial U T (wideClass a j)) atTop atTop) ∧
+  (∀ a b, U.skeleton.edge k = (a,b) → a ≠ b → 0 < Refocusing.exponent U T a →
+    Tendsto (fun j => ((wideClass a j).1 a : ℝ) / (wideClass a j).1 b) atTop atTop ∧
+    ¬ ScheduleTight (wideClass a) (fun j => chainMean U T.chain k (wideClass a j)))
+""",
+        ),
+    )
+)
