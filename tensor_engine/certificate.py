@@ -4,8 +4,8 @@ the derivation's graph IR with what justifies every LP row, for the verified cor
 row, and each pinned one uncertified.
 
 The bound lines (`op`: each op's fields, inputs, output, stream, factor and own-change budget; `var`: each LP
-variable's kind and owner; the axis, the assumptions, each parameter's transform descriptor (`xf`, whose update
-structure the core decides), the lex order, the pins, the stated and decided premises) are the
+variable's kind and owner; the axis and a ray's rates, the assumptions, each parameter's transform descriptor (`xf`,
+whose update structure and rank the core decides), the lex order, the pins, the stated and decided premises) are the
 trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the other mode, of
 other exponents than the solve's, or a certified value other than the engine's. The core rebuilds from them the rows
 the recipe imposes (`op` lines carry `unit`, `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
@@ -24,12 +24,13 @@ from fractions import Fraction
 from urllib.parse import quote, unquote
 
 from . import core, rules, solve
-from .assumptions import Assumptions, Decision
+from .assumptions import Assumptions, Decision, ExactRank
 from .claims import solver_certificates as sc
+from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
 from .roles import stream_maps
-from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, param_fields, token
+from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token
 
 UNAVAILABLE = "uncertified (core unavailable)"
 BOUND = ("op ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "stated ", "decided ")  # the bound lines' prefixes
@@ -188,12 +189,24 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     return whys
 
 
+def _rank_source(a: Assumptions) -> None:
+    """Every parameter with a descriptor has its core rank as its `update_ranks` entry (an exact rank: an `ExactRank`):
+    a manually set entry has no descriptor, else the certificate would read the descriptor's in its place."""
+    entries = dict(a.update_ranks)
+    for name, descriptor in a.transforms:
+        rank, entry = core.update_rank(descriptor), entries.get(name)
+        if not (isinstance(entry, ExactRank) if rank == core.EXACT else entry == rank):
+            raise ValueError(f"parameter {name}: update rank {entry} is not its descriptor's ({descriptor}); an entry "
+                             "set by hand has no descriptor")
+
+
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()))
     derivation = box["d"]
+    _rank_source(derivation.assumptions)
     graph = derivation.graph
     stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
     decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
@@ -210,7 +223,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
         lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
-        lines += [f"axis {axis}", f"assume {_assume(derivation.assumptions, enc)}",
+        lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
+                  f"assume {_assume(derivation.assumptions, enc)}",
                   *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
                   "order " + (",".join(map(str, cert.order)) or "-")]
         pins = [f"pin {i}" for i in cert.pins]
@@ -286,10 +300,7 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
         return Report(accept, None, "", (), {v: UNAVAILABLE for i, v in enumerate(emitted.variables)
                                              if i in emitted.solution})
     request = f"cert-whatif {'|'.join(sorted(accept))}" if accept else "cert"
-    status, _, answer = core.request(request + "\n" + emitted.text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"cert: {answer}")
-    head, assume, *lines = answer.split("\n")
+    head, assume, *lines = core.ask(request + "\n" + emitted.text).split("\n")
     prefix = what_if_head(accept)
     if not head.startswith(prefix) or (not accept and head.startswith("what-if")):
         raise core.CoreError(f"cert: a report of another mode than {prefix or 'strict'}")

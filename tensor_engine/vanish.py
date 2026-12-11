@@ -19,10 +19,7 @@ def _reply(instructions: tuple[str, ...], slot: int, level: int, points: list[in
     """The core's verdict over the cells [n_i, n_(i+1)]·2^-level and the left ends of those it left undecided."""
     text = " ".join(["vanish", str(len(instructions)), *instructions, str(slot), str(level), str(len(points)),
                      *map(str, points)])
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"vanish: {answer}")
-    verdict, *opened = answer.split()
+    verdict, *opened = core.ask(text).split()
     return verdict, [int(a) for a in opened]
 
 

@@ -2521,3 +2521,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
 - **Centred norms and correlated writes (O27).** Exact affine lineage refutes a dominant uniform input to LayerNorm
   and a normalised residual write dominated by a signed copy of its stream. The affected rules are not derived.
+- **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
+  `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
+  downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).
+  `backward_scale` certifies at init a Gaussian source used once (no prefix, no group) with a token-separable downstream
+  per token where its query budget fails, at a family eps from the base build's n_in and per-step Q (refused at
+  eps >= 1, ln(3Q / delta) / fan growing along a family axis, or a loss law not declared per entry; fixed batch
+  stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
+  per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
+  an unrolled model the last block's attention output, its MLP and the head.
