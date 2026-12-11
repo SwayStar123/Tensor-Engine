@@ -624,7 +624,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The transient referee's H7: mixed coherence states between the brackets (box them or state it).
   - Inputs: ε_norm at width-small staircase inputs (`NORM_EPS_NEGLIGIBLE`'s scope), ε-dominated ones as N2.
   - Boxes: forward rules', one in another stream feeding a divergence; init-order attainment past the rows.
-  - Readings: non-default `orders` readings' premises, sticky upper marks, the Lean corner read, max-plus form.
+  - Readings: non-default `orders` readings' premises, sticky upper marks, the Lean corner read, max-plus form;
+    `solve.forward_premises` still states the concat premises the derivation decided (#694's ``decided``).
   - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
     fuzz 34's first-block zero.
   Next (P450
