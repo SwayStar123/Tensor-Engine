@@ -1,13 +1,16 @@
 /- Which claims a replay's results rest on (`usedExpr`, as the engine logs them) and whether each is attained
-   (`attainedAt`; `Core/Cert.lean`'s `replay` reads both).
+   (`attainedAt`; `Core/Cert.lean`'s `replay` reads both), and the nodes of the update-attainment decision
+   (`gradNode`, `Core/Gradient.lean`).
 
    A claim reading at an op is attained (`claims.attainment.Unattained`: it reaches its terms as a lower bound) unless the
    claim's unattainment is the op's decision (`Claim.unattained`), or it is an UPPER claim one of whose terms has, among
-   `positivity.ATTAINS`' rows of the op's kind, direction and variant naming only its operands, none or one that is not
-   exact, lower or conditional with no structural gate, or whose premise is not stated (`Generated/Readings.lean`). The
-   op's variant (an activation's subgaussian or nonpositive reading) is decided by the engine: every variant of its `fn`
-   must attain the reading. -/
+   `positivity.ATTAINS`' rows of the op's kind, direction, variant and result slot naming only its operands, none, or one
+   neither attained (exact, lower or conditional with no structural gate, on a stated premise) nor of the role (the
+   term's value) of an attained row (`Generated/Readings.lean`). The op's variant (an activation's subgaussian or
+   nonpositive reading) is decided by the engine: every variant of its `fn` must attain the reading. -/
 import TensorEngine.Core.CertData
+import TensorEngine.Core.Gradient
+import TensorEngine.Rules.Gen
 import TensorEngine.Generated.Readings
 
 namespace TensorEngine.Core.Cert
@@ -135,18 +138,73 @@ def variants (g : GOp) : List String :=
       (·.variant)).eraseDups
   else [""]
 
-/-- The table's rows for term `t` of `claim` read by op `g` in `direction` under `variant`. -/
-def readingRows (g : GOp) (direction claim variant : String) (t : Nat) : List Generated.Reading :=
+/-- The table's rows of `claim` read by op `g` in `direction` under `variant` at result slot `slot` (`none`: any). -/
+def readingRows (g : GOp) (direction claim variant : String) (slot : Option Nat) : List Generated.Reading :=
   Generated.readings.filter fun r => r.kind == Protocol.str g.fields "kind" "_" && r.direction == direction &&
-    r.claim == claim && r.variant == variant && r.term == t && r.operands.all (operandNames g).contains
+    r.claim == claim && r.variant == variant && r.operands.all (operandNames g).contains &&
+    slot.all fun i => r.slot == toString i || "_" ++ r.slot == (operandNames g).getD i ""
 
-/-- `claim`'s reading by op `g` in `direction` is attained under every variant the op may take, on stated premises. -/
-def attainedAt (c : Cert) (g : GOp) (direction claim : String) : Bool :=
+/-- `claim`'s reading by op `g` in `direction` (at result slot `slot`) is attained under every variant the op may take,
+    on stated premises: each term has rows, each attained or of the same role (the same value) as an attained row, so
+    the claim's max reaches it. -/
+def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat := Option.none) : Bool :=
   let stated := fun (p : String) => p.isEmpty || c.stated.contains p && (c.decided.lookup p).isNone
   !Generated.unattainedClaims.contains claim && match Generated.upperClaims.lookup claim with
   | Option.none => true
-  | some n => !(variants g).isEmpty && (variants g).all fun v => (List.range n).all fun t =>
-      let rows := readingRows g direction claim v t
-      !rows.isEmpty && rows.all fun r => r.attained && stated r.premise
+  | some n => !(variants g).isEmpty && (variants g).all fun v =>
+      let rows := readingRows g direction claim v slot
+      let reached := rows.filter fun r => r.attained && stated r.premise
+      (List.range n).all fun t =>
+        let own := rows.filter (·.term == t)
+        !own.isEmpty && own.all fun r => reached.any (·.role == r.role)
+
+/-- `e` gives a value in `env` and every claim it reads there is attained in `direction` at `slot`: the claims of its
+    branches taken as `replay` takes them (`Expr.specialize`), or, where a fact the engine decides picks a branch, of
+    every branch (`usedExpr` of `e`). -/
+def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Option Nat) (env : Env) (e : Expr) :
+    Bool :=
+  let attained := fun (cs : List String) => cs.all fun claim => attainedAt c g direction claim slot
+  match (((e.specialize env own []).run ([], [])).run' {} : Except String _) with
+  | .ok (taken, chosen, condClaims) =>
+    taken.linear [] && (((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty) &&
+      if (chosen ++ taken.decided env own true).all (c.acceptsDecided <| label ·) then
+        (usedExpr env [] taken).all.any fun cs => attained (condClaims ++ cs)
+      else (usedExpr env [] e).all.any attained
+  | .error _ => false
+
+/-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
+    scales, its parameter zero at init where it has no `sigma` variable. An edge is attained where the op sends a gradient
+    there outside a bounded copy sum and its backward rule gives one there on attained claims (`attainedRun`); its use
+    where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does. What does
+    not evaluate is not attained. -/
+def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
+  let pname := Protocol.str g.fields "pname" "_"
+  let base : Gradient.Node :=
+    { ins := g.ins, out := g.out, loss := g.loss, pass := g.ins.map (fun _ => false), attains := false,
+      param := (Protocol.pctDecode pname).toOption.filter (· != "_") }
+  let built : Except String Gradient.Node := do
+    let (_, f, own) ← fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩
+    let op ← Protocol.opInfo f
+    let ctx ← Protocol.context f
+    let a := c.withRanks (c.withStructures ctx.assumptions)
+    let xs := op.inputSizes.map fun _ => Exp.one
+    let unit := fun (kind : String) => (slot c kind pname).map fun _ => Exp.one
+    let p : Option ParamScales := if pname == "_" then Option.none else some { sigma := unit "sigma", mu := unit "mu" }
+    let factor := g.factor.map fun _ => Exp.one
+    let env : Env := { op, xs, g := some Exp.one, p, ctx := { assumptions := a, factor } }
+    let edge := fun (i : Nat) => i < xs.length && !g.csum && g.sends.getD i false &&
+      (Gen.backwardRules op.kind).any fun rs => match rs.backward with
+        | .each e => attainedRun c g own "backward" (some i) { env with item := some i } e
+        | .inputs es => (es[i]?).any (attainedRun c g own "backward" (some i) env)
+    let use := g.live && !g.osum && (Gen.paramActivationRules op.kind).any fun rs =>
+      rs.paramActivation.any (attainedRun c g own "param_activation" Option.none
+        { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } })
+    pure { base with pass := (List.range g.ins.length).map edge, attains := use }
+  built.toOption.getD base
+
+/-- The parameters whose update the core shows attained (`Gradient.updateAttained`). -/
+def attainedUpdates (c : Cert) : List String :=
+  let ns := (List.range c.ops.length).zipWith (gradNode c) c.ops
+  ((ns.filterMap (·.param)).eraseDups).filter (Gradient.updateAttained ns)
 
 end TensorEngine.Core.Cert

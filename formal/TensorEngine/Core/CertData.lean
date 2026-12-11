@@ -34,6 +34,11 @@ structure GOp where
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
+  loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
+  sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
+  csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
+  osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
+  live : Bool                             -- it passes its parameter a gradient (`gradient_reach`'s live uses)
   fields : Protocol.Fields
 
 structure Call where
@@ -57,6 +62,7 @@ structure Cert where
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
+  updated : List String := []             -- the parameters whose update the core shows attained (`attainedUpdates`)
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, a pin (no chained certificate),
     or an unclassified refusal. -/
@@ -363,14 +369,17 @@ def attainedInputs (c : Cert) (channel : String) (k : Nat) : Bool :=
     | Option.none => false
   | Option.none => false
 
-/-- Call `k` runs its parameter's update live (`mu` set): in an attained-change row, that the update is attained,
-    which `solve.unattained_gradients` decides. -/
+/-- Call `k` runs its parameter's update live (`mu` set) where the core does not show it attained (`updated`): in an
+    attained-change row, it reads the update as attained, which `solve.unattained_gradients` decides. -/
 def liveUpdate (c : Cert) (k : Nat) : Bool :=
-  (c.calls[k]?).any fun call => Protocol.str call.fields "mu" "_" != "_"
+  (c.calls[k]?).any fun call => Protocol.str call.fields "mu" "_" != "_" &&
+    (c.ops[call.op]?).all fun g => (Protocol.pctDecode (Protocol.str g.fields "pname" "_")).toOption.all
+      (!c.updated.contains ·)
 
-/-- Why a live update in an attained-change row is refused in the strict check. -/
+/-- Why a live update the core does not show attained is refused in an attained-change row in the strict check. -/
 def attainedUpdate : String :=
-  "reads its update as attained, decided by the engine (solve.unattained_gradients): no core fact checker"
+  "reads its update as attained, decided by the engine (solve.unattained_gradients): the core shows no attained \
+    gradient path to it (Core/Gradient.lean)"
 
 /-- Input `t`'s change variable in `channel`: its `D<channel>`, else, for a view of a stream, the stream's change
     there. -/
@@ -431,8 +440,8 @@ def why : List String → Except String Why
   | ts => throw s!"bad justification {ts}"
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf`
-    decides it). -/
+    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
+    fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
@@ -451,9 +460,11 @@ def gop (tokens : List String) : Except String GOp := do
            | s => Protocol.pctDecode s,
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
-         psum := Protocol.str f "psum" "0" == "1",
+         psum := Protocol.str f "psum" "0" == "1", loss := Protocol.str f "loss" "0" == "1",
+         sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
+         osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "draw", "psum", "selects"].contains k }
+           "split", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

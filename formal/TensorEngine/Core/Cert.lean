@@ -238,7 +238,7 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option String
     some s!"the core does not show the desideratum covers {g.out}: a rerun at its inputs' exact scales is not shown \
       attained"
   else if !c.acceptsDecided "update attained" && l.own.any (·.any fun (key, _) => match key.toList with
-      | '$' :: ds => (parseNatChars ds).any fun i => (c.vars[i]?).any (·.1 == "mu")
+      | '$' :: ds => (parseNatChars ds).any fun i => (c.vars[i]?).any fun (k, o) => k == "mu" && !c.updated.contains o
       | _ => false) then
     some s!"{g.out}'s own change reads its update as attained (solve.unattained_gradients finds the weak ones): no \
       core fact checker"
@@ -538,6 +538,7 @@ def report (c : Cert) : List String :=
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
-  return "\n".intercalate (report { ← parse text with whatIf })
+  let c ← parse text
+  return "\n".intercalate (report { c with whatIf, updated := attainedUpdates c })
 
 end TensorEngine.Core.Cert

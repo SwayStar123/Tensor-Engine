@@ -29,7 +29,8 @@ from .claims import solver_certificates as sc
 from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
-from .primitives.base import sign_symmetric_draw
+from .onset import gradient_reach
+from .primitives.base import backward_cuts, sign_symmetric_draw
 from .roles import stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token
 
@@ -112,9 +113,16 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]
     own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
     its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
-    core's init-coherence decision, `Core/Coherence.lean`), then each LP variable's kind and owner."""
+    core's init-coherence decision, `Core/Coherence.lean`), and what the core's update-attainment decision reads
+    (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
+    (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
+    own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
+    each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
+    gradients, live_uses = gradient_reach(graph)
+    inputs, own = solve.copy_cut_sites(graph, a)
+    losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
@@ -127,7 +135,13 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
-                "psum": "1" if op.param is not None and _param_sums(op) else "0"}
+                "psum": "1" if op.param is not None and _param_sums(op) else "0",
+                "loss": "1" if op.output.name in losses else "0",
+                "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
+                                  for stopped in backward_cuts(op)[0]) or "-",
+                "csum": "1" if op.output.name in inputs else "0",
+                "osum": "1" if op.output.name in own else "0",
+                "live": "1" if op.output.name in live_uses else "0"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
