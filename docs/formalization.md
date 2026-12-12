@@ -1489,8 +1489,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   for pseudo-Lipschitz maps and tests, fixed-threshold tails are O(n⁻ˢ) at every order for general NETSOR⊤
   (`netsor_general_master_fast`). For NETSOR⊤+, `netsor_pc_master` accepts any polynomial rate ideal under
   pivot control at the corresponding stage (`Programs/Resampling/Pivots`). In particular, `netsorGenM_master_fast`
-  gives all orders for jointly pseudo-Lipschitz maps under `PivotsOKI FastRate`. The rank-free jointly
-  pseudo-Lipschitz result `netsor_moment_master_complete` gives O(n⁻²).
+  gives all orders for jointly pseudo-Lipschitz maps under `PivotsOKI FastRate`. For jointly PL programs
+  the rank-free theorem `master_complete_of_momBdd` holds in every `RateIdeal I s`;
+  `netsor_moment_master_complete` states its O(n⁻²) specialization.
   Order 2 gives a.s. convergence under every coupling of widths (`netsor_general_master_as`).
   Summability is equivalent to a.s. convergence under Yang's product coupling (`as_coupling`).
   NETSOR⊤+ under rank stability in the same rate ideal
@@ -3154,8 +3155,10 @@ Completed; see `done.md` ("P0.8.5 Rule-model drift").
 
 The parametric LLN uses one envelope estimate (`Rate.lln_envelope`, `envelope_bad_subset`).
 Separate arguments handle frozen comparisons, Borel kernels by restricted absolute continuity,
-non-Gaussian entries and outer products. Only `OuterRate/Shadow` and `RatesGeneral/ParamMain` also
-induct on empirical parameters: they track explicit error bounds rather than membership in a rate ideal.
+non-Gaussian entries and outer products. For square programs, only `OuterRate/Shadow` and
+`RatesGeneral/ParamMain` also induct on empirical parameters, to track explicit error bounds.
+For rectangular programs, `VardimRate/Forward` inducts on empirical Cholesky factors
+(`sampleFactor_tendsto_of`).
 
 ### Lean helper duplicates (trains 7 and 9 audits)
 - tanh: `hasDerivAt_tanh'` / `GenX.hasDerivAt_tanh` / `Univ.hasDerivAt_tanh` / `UniformInTime.Tanh.tanh_deriv`; private

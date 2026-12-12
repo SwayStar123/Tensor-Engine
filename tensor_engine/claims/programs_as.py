@@ -7,7 +7,8 @@ infrastructure under `formal/TensorEngine/Proofs/Programs/Rate/`).
 For pseudo-Lipschitz maps and tests, fixed-tolerance tails are O(n⁻ˢ) at every order s for general NETSOR⊤
 without a rank assumption. With scalar moment feedback (NETSOR⊤+), the same estimate holds under pivot control
 at that order (`Rate.RankStableI` in `Programs/Resampling/Pivots.lean`). Feedback can break exact linear relations
-at finite width. For jointly pseudo-Lipschitz programs, the separate rank-free result gives O(n⁻²).
+at finite width. For jointly pseudo-Lipschitz programs, the rank-free `master_complete_of_momBdd` holds
+in every `RateIdeal I s`; `netsor_moment_master_complete` states the O(n⁻²) specialization.
 Summability gives almost-sure convergence under every coupling of widths. Under Yang's independent product
 coupling it is also necessary (docs/papers/tp2.md §2.15 [N:373-384]).
 
@@ -295,7 +296,7 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
              "`netsor_moment_master_theorem`; with I = `ProbRate` part (1) is that theorem, I = `InvSqRate` gives "
              "O(n⁻²) and I = `SummableRate` a.s. convergence"),
     statement=("NETSOR⊤+ (the program, test functions and limits of `netsor_moment_master_theorem`; φ, ψ jointly "
-               "pseudo-Lipschitz). (1) For every rate ideal I (`as_rate_ideals`): if the zero-limit-pivot events "
+               "pseudo-Lipschitz). (1) For every polynomial rate ideal I, if the zero-limit-pivot events "
                "lie in I (`Rate.RankStableI I`: every use of a matrix used again before K whose limit pivot "
                "is 0 has a nonzero empirical pivot only with probabilities in I) then for every pseudo-Lipschitz f and "
                "ε > 0 the bad-event probabilities P(|(1/n) Σ_i f(g_i) − E f(Z)| >= ε) and, for every b <= K, "
@@ -315,7 +316,7 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
     terms=(),
     lean_identity=f"""
 {_HEAD}
-  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → Rate.RankStableI I mat tr σ φ ψ K →
+  (∀ (I : (ℕ → ENNReal) → Prop) {{s : ℕ}}, Rate.RateIdeal I s → Rate.RankStableI I mat tr σ φ ψ K →
     {_rate_concl(_GEN, "M", "K")}) ∧
   (Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K →
     {_coupling("M")}
@@ -421,7 +422,8 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "probability -> 1; on it the executed statistic moves by at most C n^(-1/4) on the Euclidean "
                "n^δ-neighbourhood of the executed rows (`ExecStable`, with Gaussian distance moments by the Poincaré "
                "inequality in `DistMoment` / `Concentrate`, `ExecL2`), and the in-probability statement upgrades to "
-               "bad events O(n⁻²) (`ProgramsAS.master_complete_of_momBdd`), hence a.s. under every coupling "
+               "bad events in every polynomial rate ideal (`ProgramsAS.master_complete_of_momBdd`). "
+               "Order 2 gives the stated bound and a.s. convergence under every coupling "
                "(`ProgramsAS.master_as_of_momBdd`). For random initial scalars and A3(1) continuous parameter-only "
                "moments, `master_initial_ae` gives a.s. convergence on the given space and `master_initial_complete` "
                "gives summability under complete scalar convergence (P70 §4); in NE⊗OR⊤, `nexort_ae` gives the "
@@ -475,19 +477,19 @@ NETSOR_RANK_STABILITY_RATE = Claim(
     used_by=("the rank hypothesis `RankStableI` of `netsor_moment_master_rate`, discharged as "
              "`netsor_rank_stability` discharges `RankStableG`"),
     statement=("NETSOR⊤+ with φ, ψ jointly pseudo-Lipschitz, horizon K. (0) `RankStableI ProbRate` is "
-               "`RankStableG` (definitional). For every rate ideal I: (1) `NonDegenerateG` implies `RankStableI I` "
+               "`RankStableG`. For every polynomial rate ideal I: (1) `NonDegenerateG` implies `RankStableI I` "
                "(immediate: no zero limit pivot to constrain); (2) `DegMomentFree` implies it: each "
                "zero-limit-pivot use is an exact fixed linear combination of the earlier inputs of its class at "
                "every width (`netsor_rank_stability` (2)), so its empirical pivot is 0 surely and the pivot events "
                "have probability 0; (3) `MomentFree φ` (general NETSOR⊤) implies it; (4) `RankStableI I` implies "
                "`RankStableG` (immediate: rate ideals are null). So NETSOR⊤ and NETSOR⊤+ programs whose degenerate "
-               "uses do not read the moments get O(n⁻²) and a.s. with no rank hypothesis."),
+               "uses ignore moments get O(n⁻ˢ) at every order and a.s. convergence without a rank hypothesis."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
   Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
   (Rate.RankStableI Rate.ProbRate mat tr σ φ ψ K ↔ Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
-  ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
+  ∀ (I : (ℕ → ENNReal) → Prop) {s : ℕ}, Rate.RateIdeal I s →
     (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
     (Programs.GenX.DegMomentFree mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
     (Programs.GenX.MomentFree φ → Rate.RankStableI I mat tr σ φ ψ K) ∧

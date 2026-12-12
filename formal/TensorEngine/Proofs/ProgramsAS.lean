@@ -62,7 +62,7 @@ theorem netsor_moment_norm_complete_identity_holds : netsor_moment_norm_complete
 
 theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_identity :=
   fun mat tr σ φ ψ hφ hψ K =>
-    ⟨Iff.rfl, fun _ hI =>
+    ⟨Iff.rfl, fun _ {_} hI =>
       ⟨Rate.rankStableI_of_nonDegenerate mat tr σ,
         Rate.rankStableI_of_degMomentFree mat tr σ hI.zero hφ hψ,
         fun hMF => Rate.rankStableI_of_degMomentFree mat tr σ hI.zero hφ hψ
