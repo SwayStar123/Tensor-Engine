@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Dim
 
@@ -379,14 +380,19 @@ def walk(t: Term, *, bodies: bool = True):
     """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
     seen: dict[int, Term] = {}
 
+    active = set()
     stack = [(t, False)]
     while stack:
         x, done = stack.pop()
         if id(x) in seen:
             continue
         if done:
+            active.remove(id(x))
             seen[id(x)] = x
             continue
+        if id(x) in active:
+            raise DerivationError("cycle in a definition; use Rec for recurrence")
+        active.add(id(x))
         stack.append((x, True))
         if bodies and isinstance(x, Rec):
             stack.extend(((x.out, False), (x.next, False)))
