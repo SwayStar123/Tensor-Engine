@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderExecution
 import TensorEngine.Proofs.BorelFeedback.BaireSelector
 import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
 import TensorEngine.Proofs.BorelFeedback.VarDim.SineDecoder
@@ -86,29 +87,6 @@ theorem vardim_counterexample_6A :
   obtain ⟨q, Φ, _, _, h, ht⟩ := boundary_c3_decoder
   obtain ⟨hp, hc, hr⟩ := boundary_c3_population q Φ h
   exact ⟨program6A Φ, test6A q, 1, 1/3, one_pos, ENNReal.div_pos one_ne_zero (by norm_num), hp, hc, hr, ht⟩
-
-/-- CE 7.6 square-vs-linear profile (classes c=0 and d=1). -/
-def profile76 (j : ℕ) := twoWidths ((j+1)^2-1) j
-
-/-- The last G-input reads only the independent noise G-var directly, and reads the reused matrix via scalars. -/
-def program76 (D : Decoder76) : Program (Fin 2) 2 4 where
-  mat k := if k = 0 then 1 else 0
-  tr k := decide (k = 2)
-  source _ := 1
-  target _ := 0
-  time _ := 2
-  ordered := fun _ _ _ => le_rfl
-  momentClass _ := 0
-  scalar j :=
-    if j = 0 then .moment (fun x => D.paired (x.1 0) (x.1 1))
-    else if j = 1 then .moment (fun x => x.1 0)
-    else if j = 2 then .map (fun t => D.amplitude (fun i => eg t i.val))
-    else .map (fun t => D.frequency (fun i => eg t i.val))
-  φ k x := if h : k = 2 then
-    let a := x.2 ⟨2, h.ge⟩
-    let b := x.2 ⟨3, h.ge⟩
-    1 + (if b = 0 then 0 else a * Real.sin (eg x.1 0 / b))
-    else 1
 
 /-- The G-only graph has no refocusing trees despite feedback through the scalar DAG. -/
 lemma decoder76_usage (D : Decoder76) :
@@ -252,15 +230,6 @@ private lemma decoder76_law (D : Decoder76) :
     fin_cases j
     rfl
 
-private def decoderProj {l : ℕ} (t : Row l) : Row 2 := fun i => eg t i.val
-
-private lemma continuous_decoderProj {l : ℕ} : Continuous (decoderProj (l := l)) := by
-  refine continuous_pi fun i => ?_
-  unfold decoderProj eg
-  split
-  · exact continuous_apply _
-  · exact continuous_const
-
 private lemma decoder76_theta (D : Decoder76) (h : GoodDecoder76 D) :
     let P := program76 D
     let p := P.edgeScales 0
@@ -314,14 +283,6 @@ private lemma decoder76_theta (D : Decoder76) (h : GoodDecoder76 D) :
     change D.amplitude (decoderProj (prior (2 : Fin 4) t)) = 0
     rw [h2]
     exact h.2.2.2.2.2.1
-
-private lemma decoder76_input (D : Decoder76) (u : Row 2) (t : Row 4) :
-    (program76 D).gate 2 u t = 1 + t 2 * Real.sin (u 0 / t 3) := by
-  change 1 + (if t 3 = 0 then 0 else t 2 * Real.sin (u 0 / t 3)) = _
-  split
-  · rename_i he
-    simp [he]
-  · rfl
 
 private lemma decoder76_h1 (D : Decoder76) (μ : Measure (Row 2)) [IsProbabilityMeasure μ]
     (θ : Row 4) (hz : θ 2 = 0) :
