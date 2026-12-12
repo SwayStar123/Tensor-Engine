@@ -1,4 +1,5 @@
 /- Finite geometric tails, including memory comparable to or longer than the run. -/
+import Mathlib.Analysis.SpecificLimits.Normed
 import TensorEngine.Proofs.Core.TimeHeads
 
 namespace TensorEngine.Core.Time
@@ -59,7 +60,7 @@ private theorem dominates (hr : Reads r ⟨x, .pos⟩) (hs : Reads s ⟨y, .pos�
   exact add_le_add h.2.1.2 (h.2.2.2.trans (mul_le_mul (le_abs_self d) (Order.le_val hy hb hk)
     (y.val_pos hb hk).le (abs_nonneg _)))
 
-private theorem reads_top (hr : Reads r ⟨x, .pos⟩) (hs : Reads s ⟨y, .pos⟩) (ht : top x y = .ok z)
+theorem reads_top (hr : Reads r ⟨x, .pos⟩) (hs : Reads s ⟨y, .pos⟩) (ht : top x y = .ok z)
     (hu : Late fun B K => max (r B K) (s B K) ≤ u B K ∧ u B K ≤ r B K + s B K) : Reads u ⟨z, .pos⟩ := by
   unfold top at ht
   split_ifs at ht with h h'
@@ -161,5 +162,55 @@ theorem Memory.runSum {f : ℝ → ℝ → ℝ} {a l : Lead} (hr : Memory r x) (
   refine (e.and hr.gap.positive.run).mono fun B n h => ?_
   have hp : 0 < cutoff r B n := lt_max_of_lt_left h.2
   rw [← h.1, ← mul_assoc, mul_div_cancel_right₀ _ hp.ne']
+
+theorem geometric_fixed {r : ℝ} (hr : 0 < 1 - r) {L n : ℕ} (h : L ≤ n) :
+    geometric r L n = r ^ L / (1 - r) - r ^ n / (1 - r) := by
+  rw [← sub_div, eq_div_iff hr.ne']
+  unfold geometric
+  simp_rw [pow_add]
+  rw [← Finset.mul_sum, mul_assoc, geom_sum_mul_neg, mul_sub, mul_one, ← pow_add, Nat.add_sub_of_le h]
+
+private theorem decay {ρ : ℝ} (h : 0 ≤ ρ) (hr : ρ < 1) (p : ℝ) :
+    ∃ n : ℕ, ∀ m ≥ n, ρ ^ m ≤ (m : ℝ) ^ p := by
+  obtain ⟨d,hd⟩ := exists_nat_ge (-p)
+  have ht := tendsto_pow_const_mul_const_pow_of_lt_one d h hr
+  obtain ⟨n,hn⟩ := _root_.Filter.eventually_atTop.mp (ht.eventually_lt_const zero_lt_one)
+  refine ⟨n+1, fun m hm => ?_⟩
+  have hp : (1 : ℝ) ≤ m := by exact_mod_cast (show 1 ≤ m by omega)
+  have le := Real.rpow_le_rpow_of_exponent_le hp hd
+  rw [Real.rpow_natCast, Real.rpow_neg (zero_le_one.trans hp)] at le
+  have l := (mul_le_mul_of_nonneg_right le (pow_nonneg h m)).trans (hn m (by omega)).le
+  rwa [inv_mul_le_iff₀ (by positivity), mul_one] at l
+
+/-- Uniform in the batch: discarding from n onwards saves any step power, not any batch power. -/
+theorem Memory.residual {f : ℝ → ℝ → ℝ} {a : Lead} (hr : Memory r .zero) (hf : Reads f a) (p : ℚ) :
+    ReadsRun (fun B n => -f B n * (r B n ^ n / (1 - r B n))) ⟨⟨a.order.batch,p⟩,.unknown⟩ := by
+  obtain ⟨b,hb,hs⟩ := hf.upper
+  obtain ⟨d,hd,_,hg⟩ := hr.gap
+  let ρ := max 0 (1-d)
+  obtain ⟨n, hn⟩ := decay (show 0 ≤ ρ from le_max_left ..)
+    (max_lt zero_lt_one (by linarith)) ((p : ℝ) - a.order.steps)
+  let F := fun B K => if (⌊K⌋₊ : ℝ) = K then -f B K * (r B K ^ ⌊K⌋₊ / (1 - r B K)) else 0
+  have len : Late fun _ K => (n : ℝ) ≤ K := ⟨max 1 n, le_max_left .., fun _ _ _ h => (le_max_right ..).trans h⟩
+  refine ⟨F, ⟨b/d, (((len.and hs).and hg).and hr.ratio.positive).mono ?_⟩,
+    0, fun B _ m _ => by simp [F]⟩
+  rintro B hB K hK ⟨⟨⟨hm,hf⟩,hg⟩,hp⟩
+  have hgap : d ≤ 1 - r B K := by simpa using hg.1
+  have hpow : r B K ^ ⌊K⌋₊ ≤ (⌊K⌋₊ : ℝ) ^ ((p : ℝ) - a.order.steps) :=
+    (pow_le_pow_left₀ hp.le (le_max_of_le_right (by linarith)) _).trans (hn _ (Nat.le_floor hm))
+  dsimp only [F]
+  split
+  · rename_i e
+    rw [e, Real.rpow_sub (zero_lt_one.trans_le hK)] at hpow
+    rw [abs_mul, abs_neg, abs_div, abs_of_pos (pow_pos hp _), abs_of_pos (hd.trans_le hgap)]
+    refine (mul_le_mul hf (div_le_div₀ (by positivity) hpow hd hgap)
+      (div_pos (pow_pos hp _) (hd.trans_le hgap)).le (by
+      exact (mul_pos hb (a.order.val_pos hB hK)).le)).trans ?_
+    unfold Order.val
+    have hk : 0 < K := zero_lt_one.trans_le hK
+    field_simp
+    exact le_rfl
+  · rw [abs_zero]
+    exact (mul_pos (div_pos hb hd) (Order.val_pos _ hB hK)).le
 
 end TensorEngine.Core.Time
