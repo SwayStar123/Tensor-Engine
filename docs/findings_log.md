@@ -51,6 +51,16 @@ read n^-1 that `NORMALISER_INIT_ROWS`' failing row premise puts at n^-1/2 (revie
 `INIT_KINK_DENSITY` (an under-read change, either direction) and `EPS_DAMPED_ONSET`'s attainment sources (earliest
 layer, placed reads, seeds, structure) are not transient and stay; its upper-mark source is already empty in the class.
 The collapse is about the engine's arithmetic: B1 C4's Adam beta2 < beta1^2 over-step is accepted and unstated (todo).
+## 2026-12-12 — Frozen reads, pins and forward independence need no Python in the certificates; still 9 of 355
+
+Every frozen row of the zoo and llama-dense is a norm reading its input's scale at 1, its cap: dropping a divisor read
+at its cap relaxes the true row at any true scale (`relax_implied`, `certified_maximal`), so it needs no chained
+certificate. A joint ray's pins are the per-axis solves' values (`chain_sound`); forward independence is a graph
+closure over the stream's layers (`Core/Dependence.lean`). Strict first blockers: frozen 44, pinned 36 and decided
+premise 54 all gone; certified 9, given inputs 2 (a multiplier fixed off its axes, counted apart); init coherence 200,
+unstated premise 81 (mostly `unbuilt change independence`, E1), desideratum coverage 56. Reviews found two holes in
+the earlier checker: a depth-tied weight's sum was read CLT (the one-layer closure missed the stream's feedback; only
+the split-read refusal hid it), and a listed row did not check a gain helper's premise (`equicorrelated_sum`).
 ## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
 
 Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch
