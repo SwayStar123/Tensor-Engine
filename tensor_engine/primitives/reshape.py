@@ -75,6 +75,10 @@ def _unspecified(op):
     return op.attrs.get("slice") and not op.attrs.get("select") and recorded.isdisjoint(op.attrs)
 
 
+def _placement(x):
+    return x.physical_layout if x.physical_layout is not None else x.placement
+
+
 def _keeps_positions(op) -> bool:
     """Whether the output at each position regroups the input's entries at that position only."""
     x, attrs = op.inputs[0], op.attrs
@@ -82,7 +86,7 @@ def _keeps_positions(op) -> bool:
         return True
     if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
         return False                        # may select positions
-    layout = x.physical_layout
+    layout = _placement(x)
     if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
             attrs["order"], layout)):
         return False                        # moves a position axis
@@ -100,7 +104,7 @@ def _positions_from_positions(op) -> bool:
     """Whether each output position axis (no feature `Dim`) reads input position axes only: `_keeps_positions`, but an
     axis order moves whole axes, keeping every entry's features, recorded layout or not (refused where its length is
     not the recorded layout's)."""
-    attrs, layout = op.attrs, op.inputs[0].physical_layout
+    attrs, layout = op.attrs, _placement(op.inputs[0])
     if "order" not in attrs or {"physical_identity", "position_index", "physical_index", "physical_shape"} & set(attrs):
         return _keeps_positions(op)
     return layout is None or len(attrs["order"]) == len(layout)
@@ -130,9 +134,23 @@ def _regroup(x, before, after, targets, extents):
     return term.move(x.labels[:start] + result, ix, x)
 
 
+def _storage(attrs):
+    """Without a placement only the permutation's rank or the selected axis is known."""
+    def slots(n):
+        return tuple(term.Label(f"axis{i}", term.STORAGE) for i in range(n))
+
+    if "order" in attrs:
+        return slots(len(attrs["order"]))
+    if "physical_index" not in attrs and "source_batch_axis" not in attrs:
+        return (term.Label("storage", term.STORAGE), term.P)
+    axis = attrs["physical_index"][0] if "physical_index" in attrs else attrs["source_batch_axis"]
+    # The unaddressed run can have any length, including zero.
+    return (*slots(axis + 1), term.P) if axis >= 0 else (term.P, *slots(-axis))
+
+
 def _physical(op, before):
     attrs = op.attrs
-    labels = movement.axes(before)
+    labels = movement.axes(before) if before is not None else _storage(attrs)
     if "order" in attrs:
         return term.move(tuple(labels[j] for j in attrs["order"]), term.Radix((), ()), term.Input(labels, 0))
     if "physical_index" in attrs:
@@ -142,6 +160,8 @@ def _physical(op, before):
     extents = tuple(batch if a == "batch" else a for a in shape)
     targets = tuple(replace(l, attr=("physical_shape", j)) if l.dim else l
                     for j, l in enumerate(movement.axes(shape, tag=":out")))
+    if before is None:
+        return term.move(targets, term.Radix(labels, targets, extents), term.Input(labels, 0))
     shared = {i: targets[j] for i, j in row_major_kept(before, shape) if targets[j].dim}
     x = term.Input(tuple(shared.get(i, lab) for i, lab in enumerate(labels)), 0)
     return _regroup(x, before, shape, targets, extents)
@@ -170,11 +190,7 @@ def _reshape(op):
     if attrs.get("physical_identity"):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
-        before = x.physical_layout
-        if before is None:
-            rank = len(attrs["order"]) if "order" in attrs else 2 + len(x.dims)
-            before = ("batch", *("position",) * (rank - len(x.dims) - 1), *x.dims)
-        return _physical(op, before)
+        return _physical(op, _placement(x))
     selected = attrs["select"] if "select" in attrs else {}
     lead = (term.B, term.P)
     if "position_index" in attrs:
@@ -237,10 +253,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             return super().axis_links(op)
-        if x.physical_layout is not None:
-            return self._executed_links(op, tuple(x.physical_layout))
-        if "order" in op.attrs and x.placement is not None:
-            return self._executed_links(op, x.placement)
+        if (before := _placement(x)) is not None:
+            return self._executed_links(op, before)
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):
             raise UnlinkedAxes(f"{why}cannot tell its repeated dims apart")
