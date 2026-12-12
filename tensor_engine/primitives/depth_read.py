@@ -51,7 +51,7 @@ from ..rulelang import semantics
 from . import linear
 from ..defn import matrix
 from ..defn import term
-from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
+from .base import (UNIT, Dependence, Primitive, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
@@ -182,9 +182,7 @@ def _partial(op) -> bool:
 
 class DepthRead(Primitive):
     kind = "depth_read"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
@@ -309,9 +307,6 @@ class DepthRead(Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
-
-    def param_roles(self, op):
-        return ("in",) * len(op.param.shape)                # the query is summed against every source's unit key
 
     def dependence(self, op):
         return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law

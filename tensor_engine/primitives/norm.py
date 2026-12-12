@@ -213,7 +213,6 @@ def _expression(kind, x, over, groups, axes, gain, eps, clamp):
 
 class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
-    sums_operands = False
     unit_constant = False
     constant_param = True                   # starts at ones
 

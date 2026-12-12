@@ -9,8 +9,8 @@ from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, Dependence, Primitive, own_sum, weight_gradient, weight_std,
-                   per_entry_support, use_positions)
+from .base import (Dependence, Primitive, own_sum, weight_gradient, weight_std,
+                   use_positions)
 
 
 def _expression(a, b, w):
@@ -22,9 +22,6 @@ class Lerp(Primitive):
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
     claims = rule_set.claims()
     unit_constant = False
-    gradient_order = first_order
-    sums_operands = True
-
     builders = ("lerp",)
 
     def defn(self, op):
@@ -47,9 +44,6 @@ class Lerp(Primitive):
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
 
-    def parameter_multiplied_inputs(self, op):
-        return (0, 1)
-
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
 
@@ -71,12 +65,6 @@ class Lerp(Primitive):
                     terms.append(grads[1] + relative)
                 centered[i][axis] = mono_max(terms) if terms else None
         return grads, centered
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
-
-    def gradient_support(self, op):
-        return per_entry_support(op)
 
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis

@@ -29,7 +29,7 @@ from ..exponents import ONE, is_mono
 from ..defn import term
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from .base import (first_order, ANY, SCALE, Dependence, Primitive,
+from .base import (ANY, SCALE, Dependence, Primitive,
                    attr_axes, coupled_examples, gradient_formed, own_first)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
@@ -45,9 +45,7 @@ ROOT_DEGREES = (1, 3, 5)            # odd binomial-series degrees tried (`_root`
 
 class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 

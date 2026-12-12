@@ -7,7 +7,7 @@ from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, AT_LEAST, EXACT, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+from .base import (AT_LEAST, EXACT, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, heavier,
                    mix, own_sum, released_zeros_stated, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
@@ -22,9 +22,6 @@ class Add(BaseValue, InitRows, Primitive):
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("add"))
     claims = rule_set.claims()
     unit_constant = False
-    gradient_order = first_order
-    sums_operands = True
-
     def base_value(self, op, bases, graph):
         """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
         write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
@@ -110,9 +107,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def scalar_function(self, op):
         return ()
-
-    def jet(self, op, xs):
-        return xs[0] + xs[1]
 
     def predict(self, op, xs, ctx):
         return mix(xs[0], xs[1])

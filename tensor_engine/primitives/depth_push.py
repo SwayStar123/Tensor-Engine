@@ -21,7 +21,7 @@ from ..graph import Graph, Tensor
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..defn import term
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
+from .base import MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
@@ -43,9 +43,7 @@ UNCORRELATED = Stated(
 class DepthPush(Gather, Primitive):
     kind = "depth_push"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     stream_role = "update"
 
     builders = ("depth_push",)

@@ -29,7 +29,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import matrix
-from .base import (first_order, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
+from .base import (Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
                    weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
@@ -83,10 +83,7 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 class ShortConv(Primitive):
     kind = "shortconv"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
@@ -121,9 +118,6 @@ class ShortConv(Primitive):
     rule_set = rulelang.RuleSet("shortconv", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
     claims = rule_set.claims()
-
-    def param_roles(self, op):
-        return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
 
     def dependence(self, op):
         # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence

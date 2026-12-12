@@ -19,9 +19,9 @@ from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, UNIT, Accumulation,
+from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
-                   Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, floor_read, identical_share, key_axis, mix, per_entry_support, stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
+                   Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, floor_read, identical_share, key_axis, mix, stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 
@@ -138,9 +138,7 @@ def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
 
 class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     kind = "residual"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     constant_param = True                   # starts at ones
     stream_role = "update"
 
@@ -381,13 +379,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def projects_backward(self, op):
         return _normalized(op)          # nGPT's RMS norm of the updated stream over its features
 
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
-
-    def gradient_support(self, op):
-        declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
-        return per_entry_support(op, declared)
-
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
@@ -396,9 +387,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return op.param is not None         # a normalised residual's step is the branch multiplier
 
     def parameter_scaled_inputs(self, op):
-        return (1,) if _normalized(op) else ()
-
-    def parameter_multiplied_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
     def own_gains(self, op):

@@ -18,7 +18,7 @@ from ..defn import term
 from ..graph import Graph, Tensor, exact_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import (first_order, KEPT, MASKED, ZERO, Accumulation, Dependence, PairCounts,
+from .base import (KEPT, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, expect, mobius, set_partitions
@@ -72,9 +72,7 @@ TWO_VISIBLE_KEYS = Stated(
 
 class Softmax(Primitive):
     kind = "softmax"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
 

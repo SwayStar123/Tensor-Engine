@@ -10,7 +10,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+from .base import (NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
                    scaled_tail, subgaussian)
 
 
@@ -22,10 +22,7 @@ class Mul(Primitive):
     kind = "mul"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("mul"))
     claims = rule_set.claims()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
     builders = ("mul",)
 
     def defn(self, op):
@@ -33,9 +30,6 @@ class Mul(Primitive):
         return term.Defn(out, lambda xs, w, ctx: xs[0] * xs[1])
 
     sums = Sums.NONE  # elementwise
-
-    def multiplicative_inputs(self, op):
-        return ((0, 1), (1, 0))
 
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
@@ -83,9 +77,6 @@ class Mul(Primitive):
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign
 
-    def linear_inputs(self, op):
-        return (0, 1)
-
     def dependence(self, op):
         return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
 
@@ -98,9 +89,6 @@ class Mul(Primitive):
 
     def scalar_function(self, op):
         return ()
-
-    def jet(self, op, xs):
-        return xs[0] * xs[1]
 
     def predict(self, op, xs, ctx):
         (x, rho), (y, sigma) = xs

@@ -14,7 +14,7 @@ from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (first_order, HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
+from .base import (HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, attr_axes, contracted_pairs, own_sum,
                    pairwise_contractions, union_restrictions, visible_keys)
 from .dependence import Gather
@@ -118,9 +118,7 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
 
 class Concat(Gather, Primitive):
     kind = "concat"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     joins_operands = True
 
     rule_set = rulelang.RuleSet(

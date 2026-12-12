@@ -10,7 +10,7 @@ from ..graph import DENSE, Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -68,9 +68,7 @@ def _nearest(x, i, scale):
 class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     builders = ("spatial_transform",)
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis

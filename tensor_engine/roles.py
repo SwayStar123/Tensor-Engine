@@ -741,7 +741,7 @@ def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
     of which is used to compute the other (the skip); else ``None``."""
     if of(op).stream_role == "update":
         return op.inputs[0], op.inputs[1]
-    if of(op).sums_operands:
+    if of(op).sums_operands(op):
         a, b = op.inputs
         for skip, branch in ((a, b), (b, a)):
             if skip is not branch and depends_on(branch, skip):

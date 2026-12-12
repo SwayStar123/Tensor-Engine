@@ -180,7 +180,6 @@ def _registered() -> tuple:
 class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     _, assumes, own_stated = _registered()
-    sums_operands = False
     unit_constant = True
 
     def conditional_mean(self, op, given):
@@ -257,9 +256,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         if a.on_range is not None:
             return tails[0] if bounded(tails[0]) else None
         return tails[0]
-
-    def dead_entries(self, op):
-        return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there
 
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction

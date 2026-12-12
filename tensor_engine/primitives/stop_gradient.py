@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+from .base import KEPT, BaseValue, Dependence, Primitive, Sums, own_first
 
 
 def _expression(x):
@@ -25,10 +25,8 @@ def _expression(x):
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
-    gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
-    sums_operands = False
     unit_constant = False
 
     def base_value(self, op, bases, graph):
@@ -71,9 +69,6 @@ class StopGradient(BaseValue, Primitive):
 
     def scalar_function(self, op):
         return ()
-
-    def jet(self, op, xs):
-        return xs[0].detached()
 
     def predict(self, op, xs, ctx):
         return xs[0]

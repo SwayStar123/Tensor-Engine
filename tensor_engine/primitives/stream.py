@@ -8,7 +8,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
+from .base import (AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, own_first)
 
 
@@ -65,9 +65,7 @@ class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.identity(),
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     stream_role = "start"
 
     builders = ("stream",)

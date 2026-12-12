@@ -12,7 +12,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import first_order, Dependence, Primitive, Sums, own_first
+from .base import Dependence, Primitive, Sums, own_first
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -28,10 +28,7 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 class Rope(Primitive):
     kind = "rope"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
     builders = ("rope",)
 
     def vanishing_order(self, op, orders, n):
@@ -124,9 +121,6 @@ class Rope(Primitive):
                 centered[0][axis] = None if part is None else rules.backward(
                     op, xs, part, p, factor, a)[0]
         return grads, centered
-
-    def linear_inputs(self, op):
-        return (0,)
 
     def dependence(self, op):
         return Dependence()     # an orthogonal map of its one input at each position

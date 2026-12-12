@@ -88,7 +88,6 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
-    sums_operands = False
     unit_constant = False
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols

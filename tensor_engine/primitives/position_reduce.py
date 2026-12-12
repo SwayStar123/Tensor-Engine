@@ -12,7 +12,7 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
+from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
@@ -41,9 +41,7 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True

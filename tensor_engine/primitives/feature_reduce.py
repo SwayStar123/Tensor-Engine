@@ -13,7 +13,7 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import Var, linear_reduction
-from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
+from .base import (NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
                    Tail, bounded, derived_factor, feature_sum_axis, independent_along, restricted,
                    scaled_tail, NONPOSITIVE)
 from .base import PhysicalSumAxis, forward_accumulation
@@ -49,9 +49,7 @@ OPERATIONS = get_args(Operation)
 
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     claims = ("EQUICORRELATED_SUM",)
     builders = ("feature_reduce",)
     output_factor = True

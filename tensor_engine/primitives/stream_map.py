@@ -17,7 +17,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, Dependence, DepthShare, OwnGains, Primitive, Sums)
+from .base import (Dependence, DepthShare, OwnGains, Primitive, Sums)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -44,9 +44,7 @@ def _expression(stream, value, depth=None):
 class StreamMap(Primitive):
     kind = "stream_map"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.through, 2))
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     stream_role = "update"
 
     builders = ("stream_map",)
