@@ -130,7 +130,8 @@ class Sinkhorn(Primitive):
 
     def forward_sums(self, op):
         # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
-        return (ForwardSum("rows", op.attrs["rows"].size, True), ForwardSum("columns", op.attrs["cols"].size, True))
+        return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
+                ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
 
     def index_map(self, op):
         return position_wise(op)  # projects one position's (rows, cols) logits
