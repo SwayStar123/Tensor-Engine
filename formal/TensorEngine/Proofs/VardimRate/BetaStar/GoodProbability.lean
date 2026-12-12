@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.EventRates
 import TensorEngine.Proofs.VardimRate.BetaStar.Envelope
 import TensorEngine.Proofs.VardimRate.BetaStar.UniformAverage
 import TensorEngine.Proofs.VardimRate.BetaStar.Fluctuation
