@@ -434,6 +434,8 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     if p == 2 and (c := exact_second_moment(fn)) is not None:
         return r * r * c
     forms = _forms(fn)
+    if isinstance(forms, Piecewise):
+        return forms.moment_at_rms(p, r)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
     value = _quadrature(lambda x: f(x) ** p, r, _gaussian(fn).breakpoints)
@@ -651,6 +653,8 @@ def act_abs(fn: str, input_rms: float = 1.0) -> float:
 def _derivative_moment(fn: str, p: int, r: float) -> float:
     """E[fn'(x)^p] for x ~ N(0, r^2), closed form or quadrature of the analytic derivative."""
     forms = _forms(fn, derivative=True)
+    if isinstance(forms, Piecewise):
+        return forms.moment_at_rms(p, r)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
     g = _derivative(fn)
