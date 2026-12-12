@@ -188,6 +188,9 @@ theorem flow_sound (form : Form) (xs : List Rows) (values : List Life) (caps : R
       (sources ≠ [] ∧ ∀ v ∈ sources, v ≠ .unknown ∧ (l = .distinct → v = .distinct)) := by
   dsimp only
   cases form <;> try exact Or.inr (lineage_sound h)
+  case sum =>
+    simp only [flow] at h ⊢
+    split_ifs at * <;> simp_all
   all_goals simp only [flow] at h ⊢
   all_goals try split_ifs at *
   all_goals try contradiction

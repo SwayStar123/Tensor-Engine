@@ -190,6 +190,7 @@ def showRows (r : Rows) : String :=
 
 def rowForm : Parser Form := do
   match ← token with
+  | "sum" => pure .sum
   | "scores" => pure .scores
   | "mask" => pure .mask
   | "join" => pure .join

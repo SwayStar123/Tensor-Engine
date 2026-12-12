@@ -1538,11 +1538,27 @@ def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
     return frozenset(key for key, read in edges.items() if read.unknown and key not in branch)
 
 
+def _unplaced_tables(graph):
+    """Indexed uses with no row witness, or whose pairs can be hidden on the way to or from the table."""
+    from .primitives.base import visible_keys
+    tables = [op for op in graph.ops if op.param is not None and primitives.of(op).index_map(op).indexed]
+    if not tables:
+        return ()
+    reads, _ = position_reads(graph)
+    masked = set()
+    for op in reversed(graph.ops):
+        prim = primitives.of(op)
+        if op.output in masked or prim.index_map(op).mask is not None and not reads[op.output].unread:
+            masked.update(op.inputs[i] for i in prim.pair_pullback_inputs(op))
+    return tuple(op for op in tables if not reads[op.output].some or op.output in masked
+                 or visible_keys(op.output) is not None)
+
+
 def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict,
                   seen: dict, edges: frozenset) -> dict[str, Scale | None]:
     """Where withholding ``edges`` changes a gradient's lower bound, the bound through the other edges alone."""
     # An indexed parameter needs a witness at its table entries, not just at its input row.
-    indexed = [op for op in graph.ops if op.param is not None and primitives.of(op).index_map(op).indexed]
+    indexed = rule_memo.once(("unplaced tables", graph), graph, lambda: _unplaced_tables(graph))
     if not edges and not indexed:
         return {}
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
@@ -1557,9 +1573,13 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     """Live index-map reads whose certainty rests on the same premise."""
+    from .assumptions import VISIBLE_TOKEN_VARIATION
+
     def find():
         _, reads = position_reads(graph)
         groups = defaultdict(set)
+        if varied := index_maps.token_reads(graph, _branched(graph), reads):
+            groups[VISIBLE_TOKEN_VARIATION].update(varied)
         for op in graph.ops:
             for i, m in enumerate(primitives.of(op).index_map(op).inputs):
                 edge = id(op), i

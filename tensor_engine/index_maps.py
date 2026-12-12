@@ -154,10 +154,15 @@ def unknown(op: Op) -> IndexMap:
     return IndexMap((Map("top", "top"),) * len(op.inputs), None)
 
 
-def position_wise(op: Op, rows: int | None = 1, *, origins=(), pairs=False) -> IndexMap:
+def position_wise(op: Op, rows: int | None = 1, *, origins=None, pairs=False) -> IndexMap:
     """Every input read at the output's position, each entry its own coordinate where the op is elementwise."""
     from .primitives import of
-    return IndexMap((Map(passes=of(op).elementwise),) * len(op.inputs), rows, uniform=rows == 1,
+    prim = of(op)
+    if origins is None:
+        point = rows == 1 and prim.elementwise and not prim.sums_operands
+        killed = op.param is not None and op.param.zero_init and prim.parameter_multiplied_inputs(op)
+        origins = tuple(range(len(op.inputs))) if point and not killed else ()
+    return IndexMap((Map(passes=prim.elementwise),) * len(op.inputs), rows, uniform=rows == 1,
                     origins=origins, pairs=pairs)
 
 
@@ -618,10 +623,19 @@ def entry(op, decl):
     return prim.hidden_after(op, MASKED) == KEPT, weights
 
 
+def _unopposed(op):
+    """Exclude sums with opposite copies of one affine source (including x + (-x))."""
+    from .affine_lineage import terms
+    a, b = (terms(t, lambda _: False) for t in op.inputs)
+    return not any(t.source is not None and c * b.get(t, 0) < 0 for t, c in a.items())
+
+
 def _form(op, decl, spans):
     from .primitives import of
     if decl.mask is not None:
         return "mask", decl.mask
+    if decl.rows == 1 and of(op).sums_operands and _unopposed(op):
+        return "sum", RowSupport()
     if of(op).contracts_pairs:
         keys = spans[op.inputs[1]]
         known = keys not in (None, FREE)
@@ -637,13 +651,13 @@ def _form(op, decl, spans):
     return "other", RowSupport()
 
 
-def _flows(graph, declarations, spans):
+def _flows(graph, declarations, spans, varied):
     from .graph import DENSE, ONE_HOT, POSITION_INDEX
     rows, uses = {}, {}
     for t in graph.tensors.values():
         if t.producer is None:
-            # A token lookup can repeat the very same id: live, not separated.
-            life = {DENSE: "distinct", POSITION_INDEX: "distinct", ONE_HOT: "live"}.get(t.encoding, "unknown")
+            tokens = "distinct" if varied and any(d.extent != 1 for d in t.dims) else "live"
+            life = {DENSE: "distinct", POSITION_INDEX: "distinct", ONE_HOT: tokens}.get(t.encoding, "unknown")
             rows[t] = _Rows(life=life)
     for op in graph.ops:
         decl = declarations[op.output]
@@ -798,12 +812,25 @@ def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
     return _backward(graph, cut, spans, _floors(graph, spans), floor, [])
 
 
-def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list) -> tuple[dict, dict]:
+def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
+    """Edges whose placement is lost without the visible-token variation premise."""
+    from .graph import ONE_HOT
+    from .primitives import of
+    if not core.available() or not any(t.encoding == ONE_HOT for t in graph.tensors.values()):
+        return frozenset()
+    if not any(of(op).index_map(op).mask is not None for op in graph.ops):
+        return frozenset()
+    spans = _spans(graph)
+    _, without = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, [], varied=False)
+    return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
+
+
+def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
     from .primitives import of
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
-        rows, uses = _flows(graph, declarations, spans)
+        rows, uses = _flows(graph, declarations, spans, varied)
     # Need.compete for key cross-entropy, Need.unknown for an unspecified cotangent.
     demands = {t: {"3" if graph.objectives[t].law == "cross_entropy" else "0"} for t in graph.loss_inputs}
     unlocated = set()
@@ -838,5 +865,5 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         thresholds.extend(recorded)
         return found
     seeds = {t: seed(t) for t in graph.loss_inputs}
-    return dataflow.backward(graph, f"index reads {'eventually' if at is EVENTUALLY else f'from {at}'}", seeds, pull,
-                             join, NONE, cut)
+    name = "eventually" if at is EVENTUALLY else f"from {at}"
+    return dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)

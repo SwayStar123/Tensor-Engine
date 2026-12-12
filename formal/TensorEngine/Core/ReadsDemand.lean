@@ -25,7 +25,7 @@ def lineage (xs : List Life) : Life :=
   else if xs.contains .live then .live else .distinct
 
 inductive Form where
-  | other | scores | mask | join | normalize | consume | entry (logits weights : Bool)
+  | other | sum | scores | mask | join | normalize | consume | entry (logits weights : Bool)
   deriving Inhabited
 
 def flow (form : Form) (xs : List Rows) (values : List Life) (caps : Rows) : Rows :=
@@ -33,6 +33,11 @@ def flow (form : Form) (xs : List Rows) (values : List Life) (caps : Rows) : Row
   let held := xs.any (fun x => x.zone != .clear && x.zone != .raw)
   let life := lineage values
   match form with
+  | .sum =>
+    -- An additive use with no opposing term retains a live summand. Products need all factors.
+    let support := if xs.any (·.life == .distinct) then Life.distinct
+      else if xs.any (·.life == .live) then Life.live else Life.unknown
+    { life := support, zone := if held then .lost else .clear }
   | .scores => { caps with life := lineage (xs.map (·.life)), zone := .raw }
   | .mask => { caps with life := first.life, zone := .masked }
   | .consume => {}

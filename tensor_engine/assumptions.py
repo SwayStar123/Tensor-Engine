@@ -2376,6 +2376,13 @@ TRAINED_GAIN_READING = Stated(
     "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
     "is early there")
 
+VISIBLE_TOKEN_VARIATION = Stated(
+    "visible token variation",
+    "Where a masked score read needs competition, the visible token IDs (or token blocks for pooled keys) "
+    "are not all equal on the rows used to place the gradient. Repeated IDs can make distinct slots give "
+    "identical keys and cancel the query gradient.")
+
+
 FIXED_ID_LAW = Stated(
     "fixed id law",
     "Every size in the sweep trains on the same tokenizer and data mix, so each lookup row's token frequency is the "
