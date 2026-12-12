@@ -17,12 +17,12 @@ from scipy.integrate import quad
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, constants, copies, core, derive_for, gauss_quad, index_maps,
                            lint, ray_domain, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity, Orthogonal, read_rank
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.model_zoo.models import transformer
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.sde import Exposure, TrainingScale, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
@@ -182,6 +182,7 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     shifted = core.unit_shift(original, Mono.of(experts=-v))
     assert shifted.get("experts").denominator.bit_length() > 16000
     assert core.unit_shift(shifted, Mono.of(experts=v)) == original
+    core.lag_ends(0.2, -1.0, 0.8, (1.0, 1.0), 1, 0, 2 ** -40)
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
@@ -198,7 +199,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "lineage", "lineage_energy", "exclusion",
+        "half_line_moments", "lineage", "lineage_energy", "exclusion", "lag_ends",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -243,6 +244,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert verdict.excluded is core.UNKNOWN and verdict.limits == (limit,)
     assert core.UNAVAILABLE.name in verdict.explain()
     assert ray_domain.intersection((mono_min((x, -x)),), x.axes) is None
+    assert core.lag_ends(1, 1, 0.5, (1, 1), 1, 0, 0.5) is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
@@ -301,6 +303,17 @@ def test_a_joint_domain_can_consist_of_just_a_wall():
     groups = ((w, -h), (-w, h), (-w, -h), (w, h, w - h * 2), (w, h, h * 2 - w))
     limits = (ray_domain.RayLimit("scores", Envelope(groups), "outside the stated domain"),)
     assert ray_domain.joint_remaining(limits, "width", "heads", ()) is True
+
+
+def test_without_the_core_only_a_nonconstant_lift_loses_its_crossing(monkeypatch):
+    width = Mono.of(width=1)
+    geometry = ParamGeometry(width, width, uses=Mono(), base_fan_in=64, base_fan_out=64, base_uses=4)
+    monkeypatch.setattr(core, "_LIB", None)
+    (past,) = read_rank(geometry, Orthogonal()).crossovers_at("W")
+    assert past.regime == "past step one" and past.crossover is None and past.constant is None
+    assert core.UNAVAILABLE in past.under
+    one = read_rank(geometry, Orthogonal(momentum=0))
+    assert not one.crossovers_at("W") and core.UNAVAILABLE not in one.stated
 
 
 def _time_params():

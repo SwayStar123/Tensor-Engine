@@ -9,7 +9,7 @@ from tensor_engine import lag_enclosure
 from tensor_engine.calculus import _lifted_crossings
 from tensor_engine.formats import E4M3, FP16
 from tensor_engine.intervals import I
-from tensor_engine.lag_enclosure import LagLift, odd_polynomial_energy
+from tensor_engine.lag_enclosure import LagLift, OddEnergy
 from tensor_engine.linear_filter import Filter
 from tensor_engine.precision import stagnation
 from tests import scan_gaps
@@ -28,7 +28,7 @@ def _tail() -> I:
 
 
 def _trend_case(invert: bool) -> bool:
-    lift = LagLift(Filter.ema(0.5), lambda u: odd_polynomial_energy((1.0, 1.0), 1, u))
+    lift = LagLift(Filter.ema(0.5), OddEnergy((1.0, 1.0), 1))
     trend = lag_enclosure._trend
     with mock.patch.object(lag_enclosure, "_trend", lambda *args: -trend(*args) if invert else trend(*args)):
         ends = lag_enclosure._enclose.__wrapped__(lift, 0.5, 0.5)

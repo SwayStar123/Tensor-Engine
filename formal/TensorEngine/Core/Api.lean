@@ -3,7 +3,9 @@
    Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
    `error <message>`. Scales (`le`, `witness`, `max`, `add`, `unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
-   `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the parity (`parity`):
+   `Core/GaussApi.lean`; lag lifts (`lag`): `Core/LagApi.lean`;
+   the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
+   the parity (`parity`):
    `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
    the product comparison (`sign-log`): `Core/SignLogApi.lean`;
@@ -15,6 +17,7 @@
    `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.ExclusionApi
+import TensorEngine.Core.LagApi
 import TensorEngine.Core.LineageApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
@@ -54,6 +57,7 @@ def proved : List (String × List String) :=
    ("moment", ["TensorEngine.Core.Moment.sound", "TensorEngine.Core.MomentApi.run_ok_iff"]),
    ("lineage", ["TensorEngine.Core.Lineage.refute_sound"]),
    ("lineage.energy", ["TensorEngine.Core.Lineage.energy_sound"]),
+   ("lag", ["TensorEngine.Core.Lag.check_sound", "TensorEngine.Core.Lag.energy_eq"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
@@ -73,6 +77,7 @@ def call (request : String) : String :=
     | some "quad" => GaussApi.run.run' tokens
     | some "moment" => MomentApi.run.run' tokens
     | some "lineage" | some "lineage.energy" => LineageApi.run.run' tokens
+    | some "lag" => LagApi.run.run' tokens
     | some "proved" => if tokens.length == 1
       then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
       else .error "trailing input"

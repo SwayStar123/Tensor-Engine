@@ -504,6 +504,23 @@ def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
     return bool(first), tuple(Fraction(n, d) for n, d in zip(numbers[::2], numbers[1::2]))
 
 
+@verified(lambda *args: None)
+@lru_cache(maxsize=1 << 14)
+def lag_ends(a: float, c: float, r: float, coefficients: tuple[float, ...], steps: int, lo: float, hi: float
+             ) -> tuple[tuple[Fraction, Fraction], ...] | None:
+    """Low, high and stationary lift over [lo, hi], or no certificate (`Core.Lag.check_sound`)."""
+    def rationals(xs):
+        return " ".join(_fraction(Fraction(x)) for x in xs)
+
+    answer = ask(f"lag {rationals((a, c, r))} {steps} {len(coefficients)} {rationals(coefficients)} "
+                 f"{rationals((lo, hi))}")
+    if answer == "_":
+        return None
+    precision, *ends = map(int, answer.split())
+    return tuple((Fraction(l, 1 << precision), Fraction(h, 1 << precision))
+                 for l, h in zip(ends[::2], ends[1::2], strict=True))
+
+
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
     op, *rest = text.split()
     tokens = iter(rest)
@@ -526,7 +543,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ",
-                            "lineage ", "lineage.energy ", "exclusion ")):
+                            "lineage ", "lineage.energy ", "exclusion ", "lag ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

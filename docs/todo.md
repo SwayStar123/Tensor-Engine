@@ -258,8 +258,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     laws (SHAMPOO2 first steps on most networks). Balance, factoring, signs, post-moments, action, #235's routed draw.
     (c) Scalar constants: energy laws beyond Gaussian activations (unknown mixtures still Gamma-matched);
     non-Gaussian activation inputs' correlation and derivative maps.
-    (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined; the
-    lifted-crossing rank decision (`lag_enclosure`, read by `RankReading.crossovers_at`) is Python: port to the core.
+    (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
+    Port larger q, slopes, meeting isolation and rank selection to the core.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
     conditional expectation given the common draw is derived. (h) Certified activation

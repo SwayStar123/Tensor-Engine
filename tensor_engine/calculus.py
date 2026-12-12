@@ -1824,6 +1824,13 @@ class RankReading:
         regime = f"'{self.rank}'" if isinstance(self.rank, str) else str(self.rank)
         return f"r = {self.base} at the base, growth {_growth(self.size)} (regime {regime})"
 
+    @property
+    def _missing_lag_core(self) -> bool:
+        if self.lifted_by is None or core.available():
+            return False
+        lift = self.lifted_by.lag_lift
+        return lift is not None and not lift.constant
+
     @functools.cached_property
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
         """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
@@ -1838,7 +1845,8 @@ class RankReading:
             ones = [(c, 1.0) for c in self.crossings if c.axis == axis]  # boundary: float — step one's constant
             try:
                 lifted = ([pair for end in (0, 1) for pair in
-                           _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)] if read else None)
+                           _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)]
+                          if read and not self._missing_lag_core else None)
             except _NoLagLift:
                 lifted = None
             unknown_terms = moved | {self.terms[0].input} if read and lifted is None else moved
@@ -1875,7 +1883,9 @@ class RankReading:
         """Its premises, with `INPUT_SET_DRIFT` for a drifting input set and `ROUTED_SELECTION` where a regime ends at
         one term per step."""
         selected = any(_ONE_TERM in crossing.counts for crossing, _, _ in self.bounds)
-        return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ()) + ((ROUTED_SELECTION,) if selected else ())
+        unavailable = (core.UNAVAILABLE,) if self._missing_lag_core else ()
+        return (self.premises + unavailable + ((INPUT_SET_DRIFT,) if self.drifting else ())
+                + ((ROUTED_SELECTION,) if selected else ()))
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The `bounds` as change crossovers of a min (`Claim.terms_kind` "alternatives"): the lifted ones from

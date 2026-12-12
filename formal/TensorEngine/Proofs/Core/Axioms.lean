@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Difference
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.Lag
 import TensorEngine.Proofs.Core.LineageRows
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
@@ -20,6 +21,9 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
+
+#print axioms TensorEngine.Core.Lag.check_sound
+#print axioms TensorEngine.Core.Lag.energy_eq
 
 namespace TensorEngine.Core
 
