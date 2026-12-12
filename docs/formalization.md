@@ -1173,7 +1173,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   jointly PL (moments, row) test and every moment, no rank hypothesis. Route: P68: deterministic execution stability
   (`execErr_le`, P68 (9) with repair R1), Gaussian distance moments E d_A^(2k) ≤ (k + √2)^(2k) for γ(A) ≥ ½ (from the
   repo's Poincaré; P68's constant 4^k (k!)² not needed), a typical set from `MomBdd` and the in-probability limits
-  (`cvI_invSq_of_typical`). With random scalars, `master_initial_ae` and `master_initial_complete` give the a.s. and
+  (`cvI_of_typical`). The fixed-threshold proof gives O(n⁻ˢ) for every s (`master_complete_of_momBdd`).
+  With random scalars, `master_initial_ae` and `master_initial_complete` give the a.s. and
   complete forms under the corresponding scalar hypotheses (G1); `nexort_ae` (G10) is the NE⊗OR⊤ given-space theorem.
 - **G9 (Lean partial) VarDim.**
   - **G9a / F2 (P71).** `cdc_plus_master_real_ratios` gives rank-free convergence in prob. and Lʳ for global joint PL
@@ -1460,9 +1461,11 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   (`netsor_moment_factor_rewrite`); with it one μP SGD step holds at every degree with act, act', ℓ' Lipschitz only,
   ℓ'(f*) = 0 included (`netsor_mlp_sgd_step_all_degrees`)
 - [x] Almost-sure convergence (`claims/programs_as.py`, `Proofs/ProgramsAS/`; rate ideals in `Proofs/Programs/Rate/`):
-  bad-event probabilities in a rate ideal (→ 0, summable, O(n⁻²); fourth-moment LLN), a.s. under every coupling of the
-  widths, equivalent to a.s. under Yang's product coupling (`as_coupling`). General NETSOR⊤ at O(n⁻²) with no new
-  hypothesis (`netsor_general_master_as`); NETSOR⊤+ under rank stability in the same rate ideal
+  an even-moment LLN gives fixed-threshold tails O(n⁻ˢ) at every order for general NETSOR⊤
+  (`netsor_general_master_fast`) and for NETSOR⊤+ with the same pivot control (`netsorGenM_master_fast`).
+  Order 2 gives a.s. convergence under every coupling of widths (`netsor_general_master_as`).
+  Summability is equivalent to a.s. convergence under Yang's product coupling (`as_coupling`).
+  NETSOR⊤+ under rank stability in the same rate ideal
   (`netsor_moment_master_rate`, `netsor_rank_stability_rate`); NETSOR⊤+ with no rank hypothesis for `StableLipAt`
   nonlinearities, degree-1 tests (`netsor_moment_master_stable_as`, frozen-program comparison;
   `rank_stability_witness`); MLP SGD step / T steps incl. the `_free` forms, executed networks from iid N(0, 1) weights
@@ -2635,16 +2638,11 @@ Stages: (1) single-matrix Gaussian conditioning (completed; the original Monte C
 root cause is unverified); (2) NETSOR in probability; (3) NETSOR⊤; (4) training (TP4). Plus the remaining L2 / L3
 items above. Rounds 4-6 are done (`docs/done.md`). Open:
 
-- **Almost-sure convergence** (task 39, `claims/programs_as.py`; done for general NETSOR⊤ (O(n⁻²)), NETSOR⊤+ under
-  summable zero-pivot events, NETSOR⊤+ with no rank hypothesis for `StableLipAt` nonlinearities (degree-1 tests), the
-  MLP programs incl. `_free`, executed networks, blocks: "L4 — infinite-width limits"). Open:
-  (i) JointPL outside `StableLipAt` and tests of degree > 1 under in-probability `RankStableG` only; first missing
-  lemma: rated higher-moment closeness of executed and frozen G-vars, ∀ r, CvI I (avg ‖P_i − F_i‖^(2r)) 0 (the
-  operator-norm bound gives only r = 1, and running both programs as one doubled program makes it rank unstable);
-  (ii) a.s. for the other frozen-route and piecewise limits (Adam, Muon, batch, NormAdam, attention,
+- **Almost-sure convergence** (task 39, `claims/programs_as.py`; fixed-tolerance tails O(n⁻ˢ) at every order
+  for general NETSOR⊤ and jointly PL NETSOR⊤+ without a rank hypothesis; see G8). Open:
+  (i) a.s. for the other frozen-route and piecewise limits (Adam, Muon, batch, NormAdam, attention,
   `netsor_piecewise_master_theorem`, the fixed-fan-in `training_*`) and a rank-free block analogue;
-  (iii) O(n^-q) fixed-tolerance bounds for every q (G10 covers TP4b's Gaussian a.s. Õ(n^-1/2) error rate);
-  (iv) the remaining copies of the in-probability induction (`General/RowCvp`, `General/X/MRowCvp`, `Transpose`,
+  (ii) the remaining copies of the in-probability induction (`General/RowCvp`, `General/X/MRowCvp`, `Transpose`,
   `NonSmooth`, `cvp_norm_parG(M)`, `Stab.gvars_msApprox`) are not yet `ProbRate` instances, and
   `Exec.netLawD_run_bad` repeats `NetLaw/Transport.netLaw_tendsto_unused`'s read-off.
 - **Engine soundness** (task 43, `Soundness/`; "Engine soundness", whose "Open (todo P0.4)" holds the short form).
@@ -3134,7 +3132,6 @@ Completed; see `done.md` ("P0.8.5 Rule-model drift").
 - Gaussian second moments: `Limits.gaussAvg_sq` is a one-line corollary of `GaussMoments.integral_sq_gaussianReal_zero`;
   still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; the half-line
   second moments (relu, abs, leaky) are `Core.Moment.{relu,abs,leaky}_second`, decided by the core.
-- `integrable_one_add_norm_pow` ×4 (RatesGeneral, Stein, RegLLN, `VardimPL.PLCovariance`).
 - `Univ/Haar/Witness.isClosed_opNormLe` (per-block `DepthRay.isClosed_opNormLe`).
 - Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`, `CLT.cvp_of_tendsto` vs
   `Blocks.cvp_of_tendsto`.
