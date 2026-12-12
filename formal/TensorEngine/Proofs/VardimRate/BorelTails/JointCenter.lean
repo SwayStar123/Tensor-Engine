@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.KernelBall
 import TensorEngine.Proofs.VardimRate.BorelTails.KernelCost
-import TensorEngine.Proofs.VardimRate.BorelTails.WeightedKernel
 
 open Filter MeasureTheory
 open scoped ENNReal Topology

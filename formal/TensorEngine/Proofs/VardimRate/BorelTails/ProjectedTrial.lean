@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Programs.Measurable.CondLaw
+import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 import TensorEngine.Proofs.VardimRate.BorelTails.MarginalSpike
 import TensorEngine.Proofs.VardimRate.BorelTails.ProductTilt
 import TensorEngine.Proofs.VardimRate.BorelTails.TrialSection

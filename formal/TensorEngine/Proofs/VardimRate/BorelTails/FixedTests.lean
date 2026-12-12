@@ -2,6 +2,7 @@ import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.VardimRate.BorelTails.Calibration
 import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost
+import TensorEngine.Proofs.VardimRate.BorelTails.JointTests
 import TensorEngine.Proofs.VardimRate.BorelTails.WeightedTests
 
 open Filter MeasureTheory

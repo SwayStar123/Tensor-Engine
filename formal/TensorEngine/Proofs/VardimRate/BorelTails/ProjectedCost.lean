@@ -1,5 +1,3 @@
-import TensorEngine.Proofs.GaussPi
-import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.VardimRate.BorelTails.ProjectedTrial
 import TensorEngine.Proofs.VardimRate.BorelTails.TrialAverage
 

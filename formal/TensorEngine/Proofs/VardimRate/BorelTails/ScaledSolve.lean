@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Measurable.SeedCont
 import TensorEngine.Proofs.VardimRate.BorelTails.ScaledPair
 
 open Filter Finset Topology Matrix

@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.Measurable.RowConcentration
+import Mathlib.Algebra.Order.Star.Real
+import TensorEngine.Proofs.Programs.Measurable.Concentration
 import TensorEngine.Proofs.VardimRate.BorelTails.Marginal
 import TensorEngine.Proofs.VardimRate.BorelTails.TrialTilt
 

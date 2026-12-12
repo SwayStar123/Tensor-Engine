@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.VardimRate.BorelTails.ProjectedCost
-import TensorEngine.Proofs.GaussPi
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal

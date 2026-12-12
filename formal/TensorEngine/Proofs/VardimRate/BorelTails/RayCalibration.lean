@@ -1,5 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.VardimRate.BorelTails.Calibration
 import TensorEngine.Proofs.VardimRate.BorelTails.RatioRays
 import TensorEngine.Proofs.VardimRate.BorelTails.WeightedTests
