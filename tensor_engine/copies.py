@@ -554,7 +554,9 @@ def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, 
         target = _feedback_context(ctx, checking)
         previous = {t: (pair[0], pair[1]) for t, pair in state.items()}
         parts = deviation_pass(graph, flow, fwd, change, scales, updates, target, previous)
-        feedback = {r: dict(enumerate(parts[r])) for r in updates_in_flow}
+        # A finite crossover probe asks whether all rows have stopped moving at the horizon.
+        rows = updates_in_flow if sweeps is None else parts
+        feedback = {r: dict(enumerate(parts[r])) for r in rows}
         return target, parts, feedback
 
     return _feedback(sweep, {}, f"copy deviations along {flow.axis}", sweeps)[1]

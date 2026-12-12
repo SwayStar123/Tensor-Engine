@@ -8001,7 +8001,8 @@ def _swept(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
                                                    like, True, weak, ceiling, held)
         found = _trained_deviations(graph, flows, fwd, change, scales, ctx, sweeps=sweeps)
-        if found == deviations or not ctx.settled:
+        # An unsettled raised probe still needs its response at the requested horizon (sign only).
+        if found == deviations or (sweeps is None and not ctx.settled):
             return ctx, fwd, change, streams
         deviations, like = found, ctx
     if sweeps is not None:
