@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveEventGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowTransfer
 import TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowKernel
@@ -65,8 +66,8 @@ variable {P v p F} {q : StagePolicy L}
 lemma positive_window_event (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k) (S : WindowSupport P v p F q k)
     (hS : Reconstruction P v p F q S) (hb : SeedRates P v p F q k) :
-    ∃ T : PositiveWindow P v p F q k, ∀ n, T.event n ⊆ S.good n := by
-  sorry
+    ∃ T : PositiveWindow P v p F q k, ∀ n, T.event n ⊆ S.good n :=
+  family_positive_window_event_of_seeds fixed_window_rate_algebra fixed_lifts_profile_rates h hl hk hp S hS hb
 
 /-- Moment cutoff for projected innovation concentration on an active window. -/
 lemma positive_window_moments (h : Valid P p q K) (hl : ActiveLimits P v p F K) (hk : k < K) (hp : 0 < P.pivot p k)

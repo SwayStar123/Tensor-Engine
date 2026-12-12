@@ -276,10 +276,4 @@ lemma family_positive_window_event_of_seeds {D : WindowFamily C L} (hD : WindowR
   obtain ⟨hX,hU,hC,hD⟩ := T.frame z E hE
   exact ⟨hX,hU,hC,hD,T.live z E hE hp,fun i => (T.leverage z E hE i).trans_lt (by norm_num)⟩
 
-lemma positive_window_event_of_seeds (h : Valid P p q K) (hl : ActiveLimits P v p F K)
-    (hk : k < K) (hp : 0 < P.pivot p k) (S : WindowSupport P v p F q k)
-    (hS : Reconstruction P v p F q S) (hb : SeedRates P v p F q k) :
-    ∃ T : FamilyPositiveWindow (WindowFamily.fixed (L := L) F) P v p q k, ∀ n, T.event n ⊆ S.good n :=
-  family_positive_window_event_of_seeds fixed_window_rate_algebra fixed_lifts_profile_rates h hl hk hp S hS hb
-
 end TensorEngine.BorelFeedback.VarDim
