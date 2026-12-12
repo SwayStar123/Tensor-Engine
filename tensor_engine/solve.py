@@ -141,7 +141,7 @@ from .rulelang.semantics import unrecorded
 from .rulelang.vocabulary import earliest as at_earliest
 
 if TYPE_CHECKING:
-    from .sde import Undetermined
+    from .sde import Exposure, Undetermined
     from .exchange import Certificate as ExchangeCertificate
     from .roles import Block
 
@@ -617,6 +617,14 @@ class Derivation(DesiderataReport):
         stepped = self.stepped
         return frozenset(op.output.name for op in self.graph.ops if op.param is not None
                          and op.param.name in stepped and op.output.name in self.gradient_uses)
+
+    @cached_property
+    def schedule_exposures(self) -> tuple[dict[str, Exposure], dict[str, str]]:
+        """The exposures and gradient-unit refusals shared by all schedules on this derivation."""
+        from .sde import exposure_unit_errors, parameter_exposures
+        uses = self.trained_uses
+        exposures = parameter_exposures(self.graph, uses)
+        return exposures, exposure_unit_errors(self, exposures, uses)
 
     @property
     def dropped(self) -> frozenset[str]:

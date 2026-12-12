@@ -8,6 +8,7 @@
 * the frontend: an nn.Module MoE traced along width and an experts axis derives with no issues and trains a step;
 * under scale-invariant updates the router's per-axis product is degenerate where width and the experts grow
   together; the sampled joint rule `derive` returns is not;
+* conformance along the granularity axis (forward, gradients, parameter gradients);
 * the router-score activations (softplus, sqrt_softplus).
 """
 from __future__ import annotations
@@ -40,8 +41,8 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EX
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
-from tensor_engine.calculus import (RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated,
-                                    _outer_products)
+from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
+from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
@@ -59,7 +60,7 @@ from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
-from tensor_engine.exponents import ONE, ray_label
+from tensor_engine.exponents import ONE, Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset, validate
@@ -76,7 +77,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import lineage, solve
 from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
-from tensor_engine.validate import _unrefused, held_reading
+from tensor_engine.validate import (SMALL_SIZES, Executed, _unrefused, compare, expected_quantities, held_reading, measure, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -2757,12 +2758,65 @@ def test_held_selection_replays_a_routes_first_draw(configuration):
 
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
+TOL = SMALL_SIZES       # the finite-size allowance (`Route.conformance_case`)
 INIT = Assumptions(gradient_scale="init")       # a first step measured at init
+
+
+def _checks_bound() -> int:
+    """The most statistical checks one test here makes: a slope margin and a law's F on each forward and change row of
+    the largest graph measured (`moe_block`), each Bonferroni share of the family's rate (`LEVEL`)."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    return 2 * sum(quantity in ("forward", "delta") for quantity, _ in expected_quantities(graph))
+
+
+# each statistical check's false-alarm rate under its null: gate 1a.1's whole rate (`claims.SPENT_LEVEL`'s two shares)
+# over the most checks one test makes (Bonferroni)
+LEVEL = float(SPENT_LEVEL.value("fail") + SPENT_LEVEL.value("pass")) / _checks_bound()
+
+
+def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int,
+              assumptions=INIT):
+    """The derivation (by default at the init reading), its checks along ``axis`` and the per-seed RMS ({ratio: {key:
+    [seeds]}})."""
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
+                                       assumptions=assumptions)
+    checks = compare(d.graph, d, axis, ratios, data, rules, executed=executed)
+    return d, _Measured(data, executed), {(c.quantity, c.name): c for c in checks}
+
+
+class _Measured(dict):
+    """`measure`'s per-ratio data with the floored divisors' evidence of its runs (`Executed`), which a reread of the
+    same measurement under another derivation (`_row`) carries."""
+    def __init__(self, data, executed):
+        super().__init__(data)
+        self.executed = executed
+
+
+def _row(graph, derivation, axis: str, ratios, data, key):
+    """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
+    batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
+    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios},
+                       executed=Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True,
+                                         on_branch=data.executed.on_branch, above_eps=data.executed.above_eps,
+                                         off_branch=data.executed.off_branch))
+    return check
+
+
+def _band(check, seeds: int, ratios) -> float:
+    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired slopes, seeds - 1 degrees of
+    freedom)."""
+    return float(stats.t.isf(LEVEL, seeds - 1)) * check.se
 
 
 def _scores_frozen(graph):
     graph.freeze("embed", "ln", "W_router")
     return graph
+
+
+GRANULARITY = dict(ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16)
+
+
+TWO_GAP = {("delta", "moe"), ("delta", "res"), ("delta", "routed")}    # `test_granularity_conformance`
 
 
 def _subexpressions(expr):
@@ -2884,6 +2938,49 @@ def test_member_private_input_is_structural():
         "private": True, "iid": False, "tokens": False}
 
 
+def _router_only(normalize: bool) -> Graph:
+    """The router-only MoE block along width x granularity jointly (axis "t")."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus", normalize=normalize)
+    graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
+    return graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
+
+
+@cache
+def _router_only_measured(optimizer, normalize: bool, seeds: int, base_sizes=tuple(MOE_BASE.items()), batch=2, seq=16):
+    """`_router_only` measured at the init reading."""
+    return _measured(_router_only(normalize), optimizer, "t", (1, 2, 4), dict(base_sizes),
+                     seeds=seeds, batch=batch, seq=seq)
+
+
+def _rise(derivation, axis: str, base: dict, uses: int, ratios=(1, 2, 4), without=()) -> float:
+    """The most the derivation's finite-size factors (`Derivation.rises`, but those ``without`` states) raise a change's
+    slope along ``axis`` at the measured sizes: each factor's log-log slope, summed over all of them (a derived bound
+    for every row only where each factor's statement derives every part it reads at 1: not the centering's along part
+    under an update not linear in the gradient, where the check tests it)."""
+    from tensor_engine.torch_model import Shape
+    graph, total = derivation.graph, 0.0
+    for rise in derivation.rises:
+        if rise.stated not in without:
+            factors = [rise.factor(lambda x, r=r: x.value({axis: r}) if isinstance(x, Mono)
+                                   else Shape(base, {axis: r}, {}).size(graph, x.name), uses) for r in ratios]
+            total += float(np.polyfit(np.log(ratios), np.log(factors), 1)[0])
+    return total
+
+
+PAST_FACTORS_BASE = {**MOE_BASE, "experts": 16, "topk": 8}
+
+
+@pytest.mark.parametrize("base, batch, seq", [(MOE_BASE, 2, 16), (PAST_FACTORS_BASE, 1, 4)], ids=["base", "past"])
+def test_sgd_routed_change_is_refused_by_its_transient(base, batch, seq):
+    """Under SGD the two measurements above derive no coefficient: the router's step-2 transient update (t^-1/2)
+    outgrows its steady bound (t^-1) along t, so the damped recurrence over-steps (`solve._steps_hold`)."""
+    with pytest.raises(DerivationError, match=re.escape(
+            "over-steps in the damped recurrence: orders: transient update order for parameter W_router exceeds its "
+            "steady bound on the ray t=1: t^(-1/2) > t^-1")):
+        # seeds: the refusal precedes any run
+        _router_only_measured(SGD, True, seeds=2, base_sizes=tuple(base.items()), batch=batch, seq=seq)
+
+
 def _identity_values_moe() -> Graph:
     """`moe_block("sqrt_softplus", shared_act="softplus")` with an identity activation on the route's values."""
     g = Graph()
@@ -2910,6 +3007,17 @@ def _growing_experts_router(identity_values: bool = False) -> Graph:
     graph = _identity_values_moe() if identity_values else moe_block("sqrt_softplus", shared_act="softplus")
     graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
     return graph.along({"experts": Fraction(1)}, axis="t")
+
+
+def _fixed_k_growing_experts(optimizer, assumptions=INIT, identity_values: bool = False):
+    """Routed change and its slope allowances at 16 positions per step over 32 seeds."""
+    graph = _growing_experts_router(identity_values)
+    base, seeds, ratios = {**MOE_BASE, "experts": 16}, 32, (1, 2, 4)
+    d, _, checks = _measured(graph, optimizer, "t", ratios, base, seeds=seeds, batch=1, seq=16,
+                             assumptions=assumptions)
+    routed = checks["delta", "routed"]
+    engine = float(held_reading(d).delta["routed"].get("t"))
+    return d, routed, engine, TOL + _band(routed, seeds, ratios), _rise(d, "t", base, 16)
 
 
 def _rescaled_sign():
@@ -3003,13 +3111,15 @@ def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
 
 
 # polar steps declared at rank one (`rank_one_gradient`)
-@pytest.mark.parametrize("step", [Chain(Orthogonal(rank="one"), "muon_rank_one"),
-                                  Chain(Rotated(True, True, rank="one"), "soap_rank_one")], ids=lambda s: s.name)
+RANK_ONE_STEPS = {"muon": Chain(Orthogonal(rank="one"), "muon_rank_one"),
+                  "soap": Chain(Rotated(True, True, rank="one"), "soap_rank_one")}
+
+
+@pytest.mark.parametrize("step", sorted(RANK_ONE_STEPS))
 def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
     """The rank check refuses rank-one Muon and two-sided SOAP when the router reads rank 16."""
-    graph = validate.at_measurement(_growing_experts_router(), {**MOE_BASE, "experts": 16}, {}, batch=1, seq=16)
     with pytest.raises(DerivationError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
-        derive_for(graph, step, INIT)
+        _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
 def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions():
@@ -3032,6 +3142,9 @@ def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions()
 
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule): the
 # members' damped rows need ~26
+MUON_GRANULARITY_SEEDS = powered_seeds(26)
+
+
 # ----- router-score activations -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fn", ["softplus", "sqrt_softplus"])

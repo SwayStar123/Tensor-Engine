@@ -123,26 +123,26 @@ def test_a_traced_batch_sum_scales_the_step_by_the_batch():
     assert sums["sum"]["adam"].eps - sums["mean"]["adam"].eps == Mono.of(batch=1)
 
 
-def test_a_batch_sum_scales_a_dense_step_by_b_and_leaves_an_exposed_one_undetermined():
-    """A batch-sum objective multiplies every gradient by the global B: a dense parameter's SGD lr drops by B; an
-    expert, whose schedule reads its exposed batch, gets no iso-horizon family and is left undetermined, never scaled
-    by its exposure."""
+def test_a_batch_sum_scales_every_step_by_exactly_the_global_b():
+    """A batch-sum objective multiplies every gradient by the global B, so every parameter's SGD lr drops by B,
+    including an expert whose schedule reads its exposed batch (`sde.seen_scale`: the exposure's unit change first,
+    then B)."""
     from tensor_engine.model_zoo.models import topk_moe
+    from tests.summed_objective import objective_factor
     schedules = {}
+    factors = {}
     for reduce in ("mean", "sum"):
         graph = topk_moe(growing_experts=True)
         (t,) = graph.loss_inputs
         graph.objectives[t] = Objective("cross_entropy", "sum", "mean", reduce)
+        factors[reduce] = objective_factor(graph)
         schedules[reduce] = parameter_schedules(derive_for(graph, SGD), SGD, MATCHED)
     exposed = {name for name, s in schedules["mean"].items() if s.exposure.scale.powers}
     assert exposed and exposed < set(schedules["mean"])
     assert all(isinstance(schedules["mean"][name].lr, Mono) for name in schedules["mean"])
     for name, mean in schedules["mean"].items():
         summed = schedules["sum"][name].lr
-        if name in exposed:
-            assert "no iso-horizon family" in summed.reason, name
-        else:
-            assert summed - mean.lr == -Mono.of(batch=1), name
+        assert summed - mean.lr == factors["mean"] - factors["sum"] == -Mono.of(batch=1), name
 
 
 def test_a_traced_batch_reduction_is_the_returned_objective():

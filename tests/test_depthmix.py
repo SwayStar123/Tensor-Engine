@@ -6,7 +6,7 @@
   derivation of a Block AttnRes decoder (a pre-norm transformer's rules under either depth coherence), the frontend
   tracing a plain nn.Module that calls the torch-level functions;
 * a tensor computed outside a stream's block and read by every block (a global KV read by every decoder block):
-  its gradient sums over the blocks (`solve._repeated_reads`);
+  its gradient sums over the blocks (`solve._repeated_reads`), measured along depth;
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
 import re
@@ -34,6 +34,7 @@ from .patching import patch_depth_coherence
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
 n = lambda p: Mono.of(width=p)  # noqa: E731
+READ_SEEDS = 64     # independent models behind a read's band: the bootstrap's least
 
 
 class _Ctx:
@@ -535,6 +536,9 @@ def test_an_unwritten_stack_beside_its_own_partial_reads_the_partial():
     assert own != rules.param_activation(op, [embed, other], d.assumptions)
 
 
+IDENTITY_SHAPE = ({"width": 2, "depth": 16}, {"stack": 2})       # d_model 64, 32 blocks
+
+
 def _conditioned_stack(shared: bool) -> Graph:
     """A depth stack whose block multiplies its read by a projection of a conditioning input: computed once before the
     stream (``shared``, read by every block) or inside the block (one per layer)."""
@@ -875,6 +879,7 @@ def test_a_tensor_read_by_every_block_sums_their_gradients():
 
 # Finite-size allowance (`validate.off`): 2-16 blocks of a decoder, the sum over blocks' subleading terms; and the seeds
 # giving every check k se within it (`validate.off`'s power rule)
+OUTSIDE_SIZES, OUTSIDE_SEEDS = 0.2, 12
 
 
 def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
@@ -889,3 +894,5 @@ def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     d = derive(g, init_independent_of=("depth_outer", "depth_mid"))
     assert d.grad["enc.attn_norm.linear"].get("depth_outer") == -1     # its own block's gradient
     assert d.grad["map_out"].get("depth_outer") == 0                    # L blocks x 1/L each (coherent)
+
+

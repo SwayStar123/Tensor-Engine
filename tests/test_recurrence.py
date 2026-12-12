@@ -18,7 +18,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,

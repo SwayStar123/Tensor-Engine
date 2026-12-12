@@ -138,8 +138,14 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
     c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
     m = g.act(g.linear(X, (n, n), "Wm"), "sigmoid", name="m")            # not doubly stochastic
-    with pytest.raises(DerivationError, match="mixing_bound"):
-        g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
+    branch = g.mix(c, X, n, "read")
+    with pytest.raises(DerivationError, match=r"hyper_residual res: mixing m lacks a product bound across depth.*"
+                                              r"g\.sinkhorn\(logits, n, n, name\) or "
+                                              r"torch_ops\.sinkhorn\(logits, eps=self\.eps\) "
+                                              r"with a writable float self\.eps"):
+        g.hyper_residual(X, m, c, branch, "res")
+    bounded = g.sinkhorn(m, n, n, "bounded")
+    assert g.hyper_residual(X, bounded, c, branch, "res").producer.inputs[1] is bounded
 
 
 def _assert_sinkhorn_reads_unknown(d, reported=()):

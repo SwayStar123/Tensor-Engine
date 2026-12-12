@@ -28,7 +28,6 @@ from tensor_engine.update_norms import ADAFACTOR, NORMUON, PostSecondMoment
 from tensor_engine.solve import eps_params
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, conformance, engine_slope, n_tests
 
-
 # every executed transform, the duals and a graft composed of two, and the refreshed statistics reused between refreshes
 TRANSFORMS = executed_transforms() + (Dual(kind="spectral"), Dual(kind="rows"), Grafted(Identity(), Elementwise()),
                                       Kronecker("1/4", "1/4", every=2), Rotated(every=2))
@@ -318,6 +317,9 @@ def test_no_merged_mean_is_read_as_zero(graph):
         assert {r.open_mean for r in readings[name]} == {counts[pool].scale}, name
 
 
+# blocks of 8 to 128 positions over 32 x 128: past the small blocks' transient, the logits' map's mean visible
+SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1, 4, 16), seq=128, batch=32,
+                seeds=14)
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
@@ -579,3 +581,17 @@ def test_compare_leaves_a_determined_row_with_an_unmeasured_unit_unresolved():
 def test_an_undamped_optimizer_has_no_damped_rows():
     assert not _damped(conformance(mlp(), LION, "width", **{**MLP, "seeds": 2}))
 
+
+@pytest.mark.parametrize("b2", [0.9, 0.99])
+def test_soap_forms_its_eigenbasis_from_the_bias_corrected_statistics(b2):
+    """`Rotated` declares `second_moment_bias_corrected`: after the first step the corrected Gram statistics (and so the
+    eigenvalues eps is added to) are G G^T and G^T G whatever b2."""
+    g = torch.randn(4, 3, generator=torch.Generator().manual_seed(1), dtype=torch.double)
+    transform = Rotated(True, True, rank="full")
+    assert transform.second_moment_bias_corrected
+    with recording() as found:
+        transform.execute(g, {}, 1, (0.9, b2), 1e-12, weight=torch.ones_like(g))
+    sizes = [use.size() for quantity, use in found.events if quantity in transform.shifted_quantities]
+    spectra = [torch.linalg.eigvalsh(gram).abs() for gram in (g @ g.T, g.T @ g)]
+    expected = [(s ** 2).sum().item() / s.sum().item() for s in spectra]
+    assert sizes == pytest.approx(expected, rel=1e-9)

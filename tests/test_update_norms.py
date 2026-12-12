@@ -13,6 +13,7 @@ import torch
 
 from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, TrainingScale, core, derive_for, parameterize
+from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
                                     Elementwise, OneUseDirection, Identity, Orthogonal, executed_transforms,
