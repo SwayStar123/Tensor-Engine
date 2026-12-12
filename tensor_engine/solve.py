@@ -100,7 +100,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
-                          name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
+                          name_fields, nested_share, non_lazy_tensor, nondegenerate_read,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Fired, Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
@@ -1681,31 +1681,28 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
-    """State each applying desideratum, also on the rules it bound (`Derivation.bound`), naming its open and failed
-    members; record FAILED if any failed. Where every member reads attained the members are named open all the same:
-    that reading rests on `absorption` knowing every change an op ignores, which break-it rounds keep refuting (lerp of
-    equal operands, attend over values equal at every key; todo), so it is never recorded derived."""
-    covered = [t.name for t in d._learning() if d.delta[t.name] is not None]
+    """State each open member on the derivation and the rules its family moved. Failures are not premises.
+    Without gaps, keep all members open: the attained reading still relies on absorption being complete."""
     regimes = d.regimes()
-    read = [r for r in d.reads if r.enforced]
-    named = [f"{r.tensor} (read by {r.op})" for r in read]
-    # an op absorbing every change reaching it (`absorption`) is constant in its parameters' updates
-    silent = [f"{op.output.name} (absorbs every change)" for op in graph.ops if op.attrs.get("silent")]
-    cases = {"non_lazy": (non_lazy_tensors, covered, d.unattained_non_lazy() + d.exempt_non_lazy(),
-                          list(d.lazy()) + silent),
-             "nondegenerate": (nondegenerate_reads, named,
-                               [f"{r.tensor} (read by {r.op})" for r in read if regimes[r] == "unknown"],
-                               [f"{r.tensor} (read by {r.op})" for r in d.degenerate()])}
+    reads = [r for r in d.reads if r.enforced]
     for family in d.assumptions.desiderata:
-        statement, members, open_members, failed = cases[family]
-        if not members and not failed:
-            continue
-        item = statement(open_members if open_members or failed else members, failed)
-        d.stated += (item,)
-        for name in d.bound.get(family, ()):      # the rules it moved rest on its open and failed members
-            d.param_stated[name] = d.param_stated.get(name, ()) + (item,)
-        if failed:
-            d.decided += (Decided(item.name, Decision.FAILED, "; ".join(sorted(failed))),)
+        if family == "non_lazy":
+            members = [non_lazy_tensor(t.name) for t in d._learning() if d.delta[t.name] is not None]
+            opened = [non_lazy_tensor(t) for t in d.unattained_non_lazy() + d.exempt_non_lazy()]
+            failed = {non_lazy_tensor(t).name: t for t in d.lazy()}
+            for op in graph.ops:
+                if op.attrs.get("silent"):
+                    t = op.output.name
+                    failed[non_lazy_tensor(t).name] = f"{t} (absorbs every change)"
+        else:
+            members = [nondegenerate_read(r.tensor, r.op) for r in reads]
+            opened = [nondegenerate_read(r.tensor, r.op) for r in reads if regimes[r] == "unknown"]
+            failed = {nondegenerate_read(r.tensor, r.op).name: f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
+        items = tuple(dict.fromkeys(s for s in (opened if opened or failed else members) if s.name not in failed))
+        d.stated += items
+        for name in d.bound.get(family, ()):
+            d.param_stated[name] = d.param_stated.get(name, ()) + items
+        d.decided += tuple(Decided(name, Decision.FAILED, why) for name, why in sorted(failed.items()))
 
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:

@@ -244,7 +244,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     graph = derivation.graph
     _, zeros = zero_at_init(graph, zero_init_params(derivation))
     stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
-    decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
+    decided = [(d.name, "failed" if d.outcome is Decision.FAILED else _deciders(d.reason))
+               for d in derivation.decided]
     ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
     for k, lex in enumerate(lexes):
@@ -266,7 +267,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
             lines += _given(derivation, axis, enc.index)
         pins = [f"pin {i}" for i in cert.pins]
         premises = [f"stated {token(s.name)}" for s in stated]
-        premises += [f"decided {token(d.name)} {token(_deciders(d.reason))}" for d in decided]
+        premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
         bound = digest(lines + pins + premises)
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
         lines += pins

@@ -163,8 +163,6 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
     have eq : f = "non_lazy" := by simpa using hf
     subst f
     split at h
-    · cases h
-    split at h
     · rename_i j g l found
       split at h
       · cases h

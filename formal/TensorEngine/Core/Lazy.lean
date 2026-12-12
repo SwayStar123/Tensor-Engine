@@ -6,8 +6,14 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules TensorEngine.Solver
 
-/-- The premise the non-laziness desideratum rests on (`assumptions.non_lazy_tensors`). -/
-def nonLazyPremise : String := "non-lazy tensors"
+/-- The same family and instance split as `assumptions.per_op`. -/
+def memberName (key site : String) : String :=
+  s!"{(Generated.readingsAt.lookup key).getD key} at {site}"
+
+def statedMember (c : Cert) (name : String) : Bool :=
+  c.stated.contains name && (c.decided.lookup name).isNone
+
+def nonLazyPremise (g : GOp) : String := memberName "non_lazy" g.out
 
 /-- A forward scale variable term `t` reads with a negative coefficient. -/
 def negativeF (c : Cert) (t : Exp) : Option Nat :=
@@ -82,8 +88,6 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   if !((Protocol.str c.assume "ds" "-").splitOn "|").contains family then
     throw (Rejection.other s!"a {family} desideratum the derivation does not enable (assume ds)")
   if family != "non_lazy" then throw (Rejection.other s!"a {family} desideratum: not rebuilt by the checker")
-  if !c.stated.contains nonLazyPremise then
-    throw (Rejection.mk "unstated premise" s!"the desideratum rests on {nonLazyPremise}, not stated")
   let atOp := lazyRead ()
   let lazy := (List.range c.ops.length).filterMap fun j => (c.ops[j]?).map fun g => (j, g, atOp j g)
   -- one own term: an alternative of several (a union piece) is not implied by the desideratum
@@ -98,9 +102,13 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
       | some (out, e) => { e with text := s!"{msg} ({out}'s is not rebuilt: {e})" }
       | Option.none => Rejection.other msg)
   if let some why := uncovered c replays g l then throw why
+  let premise := nonLazyPremise g
+  if !statedMember c premise then
+    throw (Rejection.mk "unstated premise" s!"the desideratum rests on {premise}, not stated or decided")
   let read := l.calls.filterMap (fun k => (replays.getD k (.error (.other ""))).toOption) ++ l.reruns
   let claims := (read.flatMap (·.claims)).eraseDups
   if let some e := unstated c (restsOn c j claims) then throw e
-  pure (claims, (restsOn c j claims).map (·.2) ++ read.flatMap (·.direct), read.all (·.frag))
+  let premises := (restsOn c j claims).map (·.2) ++ read.flatMap (·.direct)
+  pure (claims, premise :: premises, read.all (·.frag))
 
 end TensorEngine.Core.Cert

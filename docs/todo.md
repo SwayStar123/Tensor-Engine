@@ -53,12 +53,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R0 Certified derivations (owner, 2026-12-09).** Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
-  desideratum terms. Remaining decisions: init coherence beyond parameter-side sums (attention scores' `contract`),
-  `measurable.independent_where_read`, the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
+  desideratum terms beyond per-member premises. Pins chain across solves; regime reads use attained forward
+  scales or individual premises. Remaining decisions: init coherence beyond parameter-side sums,
+  the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
   upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
-  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Chained certificates for pins;
-  union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on
+  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces;
+  the replay lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on
   the same emitter. → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is

@@ -3,7 +3,7 @@
 Python emits one chain per derivation (`tensor_engine/certificate.py`): one `cert` request, solves and reports
 separated by `solve` lines (`Core/Chain.lean`). The core reports each step `certified <x*> fragment|syntactic <claims>
 <premises> <pins>` or `uncertified: <first rejection>`, each pin certified (`given` or `product`) or uncertified, each
-rejected row's reason and each uncertified coefficient's blocker family (`familyOf`). Free text is percent-encoded,
+rejected row's reason and each uncertified coefficient's blocker family (`Rejection.family`). Free text is encoded,
 decoded only after splitting the reply into records.
 Without the core every exponent is `uncertified (core unavailable)`. `check(..., accept=families)` (`cert-whatif`)
 accepts those blocker families: a what-if, never a verdict. Its report names them (`Report.accepted`) and
@@ -43,30 +43,24 @@ replay error, a missing divisor scale, a unit tensor, split forward reads, a var
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `absorbed` (any absorption mark per input), `trainable` (a trainable parameter),
-`zero` (exactly zero at init, `onset.zero_at_init`),
-`draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
+`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
 
-Desideratum coverage (`Cert.uncovered`, `Desired`): an op is covered when outside a stream, with own change
-terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
-reading: `Generated/Readings.lean`), and its own change reads no update unless the attained update is accepted. Each
-covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed.
-Without own terms, `changesAt` can witness the row with an inherited change. Positive changes use a recursively
-attained lower bound (`changesAt_sound`), each forward read an unassisted scale. A stream needs `grown-map attainment`
-and at most one update or moving start; a witness cannot read its own stream even transitively. A carried
-change alone is not rebuilt. These checks do not justify listed rows or extend `covered`.
+## Desiderata
 
-The nondegenerate check (`nondegenerate_met`) visits every regime read of each recipe forward call, saturating
-or not. Other logged evaluations impose no new reads. The gain plus the operand's attained exponent must be
-nonnegative: unit graph input, parameter sigma, or a recursively computed scale without `attained divisors`.
-Alternatively an attained update or non-absorbed own change may meet the threshold. A change witness
-(`Core/Change.lean`) takes the minimum of a lower replay's pair, checking delta roles in the readings table,
-using only attained updates and unassisted scales. It needs `attained change not cancelled` unless the only
-term across all channels. Witnesses need their claims' premises; solve-wide premises (a superset, including
-eligible readings outside the dual) are reported with every certified step.
-Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
-lowers them (a weaker disjunction, met by `x*` or refused).
+The engine states each open member separately. A failure is a `FAILED` decision, not a premise. The checker
+reports the member premises a solve uses with every certified step (`named_reported`), not all those stated.
+
+* Non-lazy (`Desired`): each op outside a stream needs a complete change alternative for each forward term.
+  A covered op's rows are imposed, even when missed. Coverage requires own change and attained calls and
+  updates (`uncovered`, `Generated/Readings.lean`). At other ops, met rows are imposed; a miss or a row not
+  rebuilt (including inherited-only and carried changes) needs `non-lazy tensor at <output>`. Listed LP rows
+  still need coverage, a single alternative and that tensor's premise.
+* Nondegenerate (`nondegenerate_met`): every op must have a recipe forward call and every such call must replay.
+  For each regime read, saturating or not, the gain plus the attained forward exponent must be nonnegative
+  (unit graph input, parameter sigma, or a recursively computed scale without a divisor attainment premise).
+  Otherwise the exact read needs `nondegenerate read at <escaped operand> at <output>`. A witness reports the
+  premises of the forward scales it uses. No assumed change is counted as a forward witness.
 
 ## Pins
 
@@ -132,11 +126,10 @@ of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`:
 of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to it is not proved, and the report says per
 coefficient whether its rows' replays stay in the fragment.
 
-Pruning (`Proofs/Core/Prune.lean`): `prune_exact` proves equal maxima at every point if each dropped term
-is below a kept one by constants. In result, sum, union, sequence and let-body positions, a symbolic `maxOf`
-is read as the list's maximum, not a componentwise maximum of coefficients. Inexact pruning there is removed
-before analysis and execution. `unpruned_max`: all retained terms are present with unchanged effects and the
-same maximum wherever the local pruning orders hold. Elsewhere inexact symbolic pruning is refused.
+Pruning (`Proofs/Core/Prune.lean`): only at the result, through sums, unions, sequence results and let bodies,
+may pruning compare unknowns. `prune_exact` proves equal maxima at every point if each dropped term is below
+a kept one by constants. Otherwise replay keeps all terms there (`unpruned_max`: unchanged effects and maximum
+where the pruning order holds). A term selector cannot use this argument. Symbolic `maxOf` stays refused.
 
 Unproved: full substitution through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
 `propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report.

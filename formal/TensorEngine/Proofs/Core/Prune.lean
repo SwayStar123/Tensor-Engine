@@ -1,5 +1,5 @@
 /- A symbolic pruning preserves the maximum when it drops only terms below kept ones by constants.
-   In result positions we can also keep all terms: at any point respecting the pruning order this
+   Only in result positions can we use this or keep all terms: at any point respecting the pruning order this
    changes neither the maximum nor effects, and loses no term. -/
 import TensorEngine.Proofs.Core.Floor
 

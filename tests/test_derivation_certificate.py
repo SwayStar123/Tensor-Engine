@@ -201,6 +201,54 @@ def test_the_emitted_norm_rows_replay():
     assert frozen.isdisjoint(certificate.check([emitted])[0].rejected)
 
 
+def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):
+    """Bind the example's other forward premises so only the chosen member varies."""
+    from tensor_engine.rulecheck_fields import token
+
+    statements = {f"stated {token(n)}" for n in drop}
+    lines = [line.replace("zero=0", "zero=1") if zero and line.startswith("op 0 ") else line
+             for line in e.text.splitlines() if not line.startswith("decided ") and line not in statements]
+    for name in (*add, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
+        line = f"stated {token(name)}"
+        if line not in lines:
+            lines.append(line)
+    lines += [f"decided {token(n)} failed" for n in failed]
+    return plants._checked(lines, accept, rebound=True, of=lambda: e)
+
+
+@needs_core
+@pytest.mark.parametrize("kind", ["norm", "softmax"])
+def test_a_regime_needs_its_own_premise_only_without_an_attained_forward_witness(kind):
+    graph = Graph()
+    d, w = graph.dim("d"), graph.dim("w", width=1)
+    a = graph.linear(graph.input("x", d), w, "a")
+    t = graph.norm(a, "n", gain=False) if kind == "norm" else graph.softmax(a, "n", keys=Mono(), queries=Mono())
+    graph.loss(graph.linear(t, d, "b"))
+    _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM, Assumptions(desiderata=("nondegenerate",))))
+    member = assumptions.nondegenerate_read("a", "n").name
+    accept = frozenset({"kind M", "init coherence"})
+    known = _members(e, accept, drop=(member,))
+    assert known.reads and all(member not in ps for _, ps in known.reads.values())
+    # A divisor premise suffices for the norm's upper rows, never its regime.
+    other = (attained_divisors("a").name, assumptions.nondegenerate_read("a", "other").name)
+    missing = _members(e, accept, zero=True, drop=(member,), add=other)
+    assert not missing.reads and any(f"needs {member}," in w for w in missing.verdicts.values())
+    stated = _members(e, accept, zero=True, add=(*other, member))
+    assert stated.reads and all(member in ps and other[1] not in ps for _, ps in stated.reads.values())
+    assert not _members(e, accept, zero=True, add=(*other, member), failed=(member,)).reads
+
+
+@needs_core
+def test_an_inherited_only_norm_needs_its_non_lazy_member():
+    _, es = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM, Assumptions(desiderata=("non_lazy",))))
+    member = assumptions.non_lazy_tensor("ln").name
+    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    known = _members(es[0], accept)
+    assert known.reads and all(member in ps for _, ps in known.reads.values())
+    missing = _members(es[0], accept, drop=(member,))
+    assert not missing.reads and any("inherited change only" in w and member in w for w in missing.verdicts.values())
+
+
 def test_the_cores_divisor_premise_is_the_engines():
     premise = attained_divisors("x")
     assert premise.name == f"{premise.family} at x"

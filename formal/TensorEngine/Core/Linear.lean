@@ -60,16 +60,6 @@ def pruneExact (env : Env) (b : Expr) : Bool :=
 def binding (env : Env) (n : String) (v : Expr) : Option Env :=
   ((eval env v).run' {}).toOption.map fun xs => { env with bound := (n, xs) :: env.bound }
 
-/-- In result positions a symbolic maximum means the maximum of the list, not the componentwise
-    maximum of its coefficient vectors. -/
-def Expr.maxima (bound : List String) : Expr → Expr
-  | .sum a b => .sum (a.maxima bound) (b.maxima bound)
-  | .cat a b => .cat (a.maxima bound) (b.maxima bound)
-  | .seq a b => .seq a (b.maxima bound)
-  | .letE n a b => .letE n a (b.maxima (if a.tainted bound then n :: bound else bound))
-  | .maxOf b => if b.tainted bound then .prune b else .maxOf b
-  | e => e
-
 /-- Drop inexact prunings only where the terms arrive unchanged or summed. -/
 def Expr.unpruned (env : Env) : Expr → Expr
   | .sum a b => .sum (a.unpruned env) (b.unpruned env)
@@ -80,50 +70,57 @@ def Expr.unpruned (env : Env) : Expr → Expr
   | e => e
 
 mutual
-/-- No inexact comparison in `e` reads a value that may hold an unknown. -/
-def Expr.linear (bound : List String) (env : Option Env := none) : Expr → Bool
+/-- No comparison in `e` (any branch) reads a value that may hold an unknown. -/
+def Expr.linear (bound : List String) : Expr → Bool
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
-  | .deviation _ _ o => o.linear bound env
-  | .each _ b => b.linear bound none
-  | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b => b.linear bound env
-  | .prune b => (!b.tainted bound || env.any (pruneExact · b)) && b.linear bound env
-  | .maxOf b => !b.tainted bound && b.linear bound env
-  | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound env
-  | .saturate a b => a.linear bound (env.map Env.atExact) && b.linear bound env
+  | .deviation _ _ o => o.linear bound
+  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b => b.linear bound
+  | .maxOf b | .prune b => !b.tainted bound && b.linear bound
+  | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound
+  | .saturate a b => a.linear bound && b.linear bound
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ =>
-    a.linear bound env && b.linear bound env
-  | .ite c a b => c.linear bound env && a.linear bound env && b.linear bound env
-  | .claim _ args _ | .actingClaim _ args _ _ _ => args.linear bound env
-  | .case _ cs => cs.linear bound env
-  | .letE n v b => v.linear bound env &&
-    b.linear (if v.tainted bound then n :: bound else bound) (env.bind (binding · n v))
-  | .acting parts _ _ _ => parts.linear bound env
+    a.linear bound && b.linear bound
+  | .ite c a b => c.linear bound && a.linear bound && b.linear bound
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.linear bound
+  | .case _ cs => cs.linear bound
+  | .letE n v b => v.linear bound && b.linear (if v.tainted bound then n :: bound else bound)
+  | .acting parts _ _ _ => parts.linear bound
   | .updateGains fi fo _ pos rank _ =>
     !(fi.tainted bound || fo.tainted bound || pos.tainted bound || rank.tainted bound) &&
-      fi.linear bound env && fo.linear bound env && pos.linear bound env && rank.linear bound env
+      fi.linear bound && fo.linear bound && pos.linear bound && rank.linear bound
   | .propagationGain fi fo share _ =>
     !(fi.tainted bound || fo.tainted bound || share.tainted bound) &&
-      fi.linear bound env && fo.linear bound env && share.linear bound env
+      fi.linear bound && fo.linear bound && share.linear bound
 
-def Args.linear (bound : List String) (env : Option Env := none) : Args → Bool
+def Args.linear (bound : List String) : Args → Bool
   | .nil => true
-  | .cons _ e rest => e.linear bound env && rest.linear bound env
+  | .cons _ e rest => e.linear bound && rest.linear bound
 
-def Parts.linear (bound : List String) (env : Option Env := none) : Parts → Bool
+def Parts.linear (bound : List String) : Parts → Bool
   | .nil => true
-  | .cons e rest => e.linear bound env && rest.linear bound env
+  | .cons e rest => e.linear bound && rest.linear bound
 
-def Cases.linear (bound : List String) (env : Option Env := none) : Cases → Bool
+def Cases.linear (bound : List String) : Cases → Bool
   | .nil => true
-  | .cons _ e rest => e.linear bound env && rest.linear bound env
+  | .cons _ e rest => e.linear bound && rest.linear bound
 
-def Cond.linear (bound : List String) (env : Option Env := none) : Cond → Bool
+def Cond.linear (bound : List String) : Cond → Bool
   | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
-  | .absent e => e.linear bound env
-  | .le a b => !a.tainted bound && !b.tainted bound && a.linear bound env && b.linear bound env
-  | .not c => c.linear bound env
-  | .and a b | .or a b => a.linear bound env && b.linear bound env
+  | .absent e => e.linear bound
+  | .le a b => !a.tainted bound && !b.tainted bound && a.linear bound && b.linear bound
+  | .not c => c.linear bound
+  | .and a b | .or a b => a.linear bound && b.linear bound
 end
+
+/-- Only in maximum-preserving result positions may an exact prune read unknowns.
+    In particular a term selection or a let value uses the ordinary guard. -/
+def Expr.linearResult (env : Env) (bound : List String) : Expr → Bool
+  | .sum a b | .cat a b => a.linearResult env bound && b.linearResult env bound
+  | .seq a b => a.linear bound && b.linearResult env bound
+  | .letE n a b => a.linear bound && (binding env n a).any fun inner =>
+    b.linearResult inner (if a.tainted bound then n :: bound else bound)
+  | .prune b => (!b.tainted bound || pruneExact env b) && b.linear bound
+  | e => e.linear bound
 
 mutual
 /-- The claims `e` reads (any branch): the readings whose stated premises a replay of it rests on. -/

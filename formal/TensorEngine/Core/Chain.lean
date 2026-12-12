@@ -15,7 +15,8 @@ def chain (cs : List Cert) : List Solved :=
 
 def report (s : Solved) : List String :=
   let rs := replays s.cert
-  s.lines (covered s.cert rs) (readsOf s.cert rs (divisorPremises (lowerCall s.cert) s.cert rs))
+  let solve := if s.steps.any (·.2.isNone) then solvePremises s.cert rs else []
+  s.lines (covered s.cert rs) (readsOf s.cert rs solve)
 
 /-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do

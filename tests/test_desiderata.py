@@ -25,6 +25,7 @@ from tensor_engine.exponents import ONE, Affine, Var, mono_max
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
+from tensor_engine.rulecheck_fields import untoken
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_mlp, mlp, prenorm_tanh_stack,
                                             readout_into_stack, transformer)
@@ -94,26 +95,30 @@ def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"),
                          ("norm", "res_attn"), ("act", "W_up"), ("norm", "res_mlp")]
     # every member reads attained, yet both stay stated, every member named open: never recorded derived
-    assert not {o.name for o in d.decided} & set(STATED) and {s.name for s in d.stated} >= set(STATED)
-    assert _listed(d, "nondegenerate reads")[0] == {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
+    assert not _decisions(d) and {s.family for s in d.stated} >= set(STATED)
+    assert _listed(d, "nondegenerate read")[0] == {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
     off = derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",))
-    assert not {s.name for s in off.stated} & set(STATED)
-    assert not {o.name for o in off.decided} & set(STATED)
+    assert not {s.family for s in off.stated} & set(STATED)
+    assert not _decisions(off)
 
 
-STATED = ("non-lazy tensors", "nondegenerate reads")
+STATED = ("non-lazy tensor", "nondegenerate read")
 UNCANCELLED = "attained change not cancelled"
 
 
-def _listed(d, name: str) -> tuple[set[str], set[str]]:
-    """The members a desideratum's statement names open and failed (`assumptions.desideratum_outcomes`); empty where it
-    is not stated."""
-    statement = next((s.statement for s in d.stated if s.name == name), None)
-    if statement is None:
-        return set(), set()
-    found = re.match(r"(?:open: (.*?)\. )?(?:failed: (.*?)\. )?Each ", statement)
-    assert found and any(found.groups()), statement
-    return tuple(set(group.split("; ")) if group else set() for group in found.groups())
+def _decisions(d):
+    return {o.name: o for o in d.decided if o.name.startswith(tuple(f"{f} at " for f in STATED))}
+
+
+def _listed(d, family: str) -> tuple[set[str], set[str]]:
+    """Each open member has a premise. A failure is decided, never stated."""
+    opened = {s.name.removeprefix(f"{family} at ") for s in d.stated if s.family == family}
+    if family == "nondegenerate read":
+        opened = {f"{untoken(t)} (read by {op})" for t, op in (item.split(" at ", 1) for item in opened)}
+    failed = {n: o.reason for n, o in _decisions(d).items()
+              if n.startswith(f"{family} at ") and o.outcome is Decision.FAILED}
+    assert not failed.keys() & {s.name for s in d.stated}
+    return opened, set(failed.values())
 
 
 # graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:
@@ -134,14 +139,14 @@ BESIDE = {"deep_transformer": {"ln_attn", "ln_f", "ln_mlp"}, "readout_stack": se
 
 @pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(LEFT_OPEN))
 def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, request):
-    """A tensor non-lazy only through an unattained part of its change is named "non-lazy tensors" where its attained
+    """A tensor non-lazy only through an unattained part of its change is named "non-lazy tensor" where its attained
     part stays below its natural scale, else "attained change not cancelled" (never both). Each named open read lacks
     an attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with one is not named. Where no member is open every member is named all the same (`solve._decide_desiderata`:
     an attained reading rests on `absorption`). Nothing fails on either."""
     d = derive_for(graph(), ADAM)
     expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
-    tensors, failed_tensors = _listed(d, "non-lazy tensors")
-    reads, failed_reads = _listed(d, "nondegenerate reads")
+    tensors, failed_tensors = _listed(d, "non-lazy tensor")
+    reads, failed_reads = _listed(d, "nondegenerate read")
     uses = next((s.statement.split(": ")[0] for s in d.stated if s.name == UNCANCELLED), "")
     uncancelled = {use.split(" (non-lazy")[0] for use in uses.split("; ")
                    if use.endswith(" (non-lazy)") or " (non-lazy, beside stream " in use}
@@ -169,28 +174,26 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
         assert ONE.le(r.scale(d))          # its bound reaches Theta(1): open, not degenerate
 
 
-DESIDERATA_DECIDED = ("nondegenerate reads", "non-lazy tensors")     # the desiderata records (others: #339's)
 HALF_DEPTH = [case[:4] for case in derivation_cases()
               if case[0].split(" / ")[0] in ("deep_alpha_half", "deep_normalized_alpha_half")
               and case[0].endswith(" / default")]
 
 
 @pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])
-def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, assumptions):
+def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assumptions):
     """A read the derived point makes vanish on a ray (`degenerate`: the half-depth stacks' softmax scores) and a lazy
-    tensor are failures, not discharges: each desideratum's statement names them failed, the derivation records each
+    tensor are failures, not discharges: the derivation records each
     as FAILED (never DERIVED), and the reach tool counts each failure unchecked once."""
     d = derive_for(make(), optimizer, assumptions)
     degenerate = {f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
     lazy = set(d.lazy())
     assert degenerate and len(d.degenerate_issues()) == len(degenerate)
-    assert _listed(d, "nondegenerate reads")[1] == degenerate
-    assert _listed(d, "non-lazy tensors")[1] == lazy
-    names = ["nondegenerate reads"] + (["non-lazy tensors"] if lazy else [])
-    failures = {o.name: o.reason for o in d.decided if o.outcome is Decision.FAILED and o.name in names}
-    assert failures == {"nondegenerate reads": "; ".join(sorted(degenerate)),
-                        **({"non-lazy tensors": "; ".join(sorted(lazy))} if lazy else {})}
-    assert not {o.name for o in d.decided if o.outcome is Decision.DERIVED} & set(names)
+    assert _listed(d, "nondegenerate read")[1] == degenerate
+    assert _listed(d, "non-lazy tensor")[1] == lazy
+    names = {f"non-lazy tensor at {t}" for t in lazy} | {
+        f"nondegenerate read at {r.tensor} at {r.op}" for r in d.degenerate()}
+    assert _decisions(d).keys() == names
+    assert all(o.outcome is Decision.FAILED for o in _decisions(d).values())
     assessed = reach.assess(d, [], "grid:" + label, {})
     counts = reach.counts(assessed)
     assert counts["failed records"] == sum(o.outcome is Decision.FAILED for o in d.decided)
@@ -198,8 +201,8 @@ def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, ass
     unstated = sum(o.outcome is Decision.FAILED and o.name not in assessed["stated"] for o in d.decided)   # #339's
     assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED
                                       for a in assessed["stated"].values()) + unstated
-    assert all(assessed["stated"][name]["status"] not in reach.DISCHARGED for name in names)
-    alone = {"stated": {name: assessed["stated"][name] for name in names},
+    assert names.isdisjoint(assessed["stated"])
+    alone = {"stated": {},
              "decided": [o for o in assessed["decided"] if o["name"] in names]}
     assert reach.unchecked(alone) == len(names)
 
@@ -219,8 +222,8 @@ def test_a_failed_non_lazy_tensor_is_measured_lazy():
     d = derive_for(make(), ADAM)
     lazy = {"embed", "ln_attn", "W_q", "W_k"}
     assert {o.name: o.reason for o in d.decided
-            if o.outcome is Decision.FAILED and o.name in DESIDERATA_DECIDED} == {
-        "non-lazy tensors": "; ".join(sorted(lazy))}
+            if o.outcome is Decision.FAILED and o.name in _decisions(d)} == {
+        f"non-lazy tensor at {t}": t for t in lazy}
     checks = _width_checks(make(), ratios=(1, 2, 4, 8), base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16,
                                                               "d_ff": 64}, batch=2, seq=4)
     def gap(name):
@@ -242,8 +245,8 @@ def test_a_failed_nondegenerate_read_is_measured_degenerate():
         return g
     d = derive_for(graph(), ADAM, init={"W_in": Mono.of(width=F(-1, 2))})
     assert {o.name: o.reason for o in d.decided
-            if o.outcome is Decision.FAILED and o.name in DESIDERATA_DECIDED} == {
-        "nondegenerate reads": "W_in (read by h0)"}
+            if o.outcome is Decision.FAILED and o.name in _decisions(d)} == {
+        "nondegenerate read at W_in at h0": "W_in (read by h0)"}
     checks = _width_checks(graph(), d, ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1)
     assert ("delta", "W_in") not in checks and checks["forward", "W_in"].measured < -(0.5 - SIZES)
 
@@ -286,9 +289,9 @@ def test_a_shift_the_softmax_ignores_moves_no_attention(optimizer):
     ratios = (1, 2, 4, 8)
     d = derive_for(_key_bias_attention(False), optimizer)
     assert d.delta["probs"] is None
-    assert {o.name: (o.outcome, o.reason) for o in d.decided if o.name in ("non-lazy tensors", "nondegenerate reads")} == {
-        "non-lazy tensors": (Decision.FAILED, "probs (absorbs every change)"),
-        "nondegenerate reads": (Decision.FAILED, "scores (read by probs)")}
+    assert {o.name: (o.outcome, o.reason) for o in _decisions(d).values()} == {
+        "non-lazy tensor at probs": (Decision.FAILED, "probs (absorbs every change)"),
+        "nondegenerate read at scores at probs": (Decision.FAILED, "scores (read by probs)")}
     found = _relative_changes(optimizer, False, ratios)
     assert max(found["probs"]) < FLOAT32_ROUNDING < 10 * FLOAT32_ROUNDING < min(found["scores"]), found
     slope = np.polyfit(np.log(ratios), np.log(found["forward scores"]), 1)[0]
@@ -422,8 +425,8 @@ def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
     found = _moves(build, optimizer)
     assert max(found["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(found["a"]), found
     d = derive_for(build(), optimizer)
-    assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
-    assert "non-lazy tensors" in {s.name for s in d.stated}
+    assert "non-lazy tensor at z" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
+    assert "non-lazy tensor" in {s.family for s in d.stated}
 
 
 def _scalar_shifts(kind: str = "layer", per_feature: bool = False, side: str | None = "shift", gain: bool = False,
@@ -530,8 +533,8 @@ def test_an_undeclared_absorption_keeps_non_laziness_stated(case):
               for name in (mover, "z")}
     assert max(change["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change[mover]), change
     d = derive_for(build(), ADAM)
-    assert "non-lazy tensors" not in {o.name for o in d.decided}
-    assert "z" in _listed(d, "non-lazy tensors")[0]
+    assert "non-lazy tensor at z" not in {o.name for o in d.decided}
+    assert "z" in _listed(d, "non-lazy tensor")[0]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
@@ -615,8 +618,8 @@ def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimiz
     slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
     assert slope < -(0.5 - SIZES), slope
     d = derive_for(build(), optimizer)
-    assert "nondegenerate reads" in {s.name for s in d.stated}
-    assert "nondegenerate reads" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["scores"]
+    assert "nondegenerate read" in {s.family for s in d.stated}
+    assert not any(o.name.startswith("nondegenerate read at ") and o.outcome is Decision.DERIVED for o in d.decided)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
@@ -625,7 +628,7 @@ def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open(optimizer):
     rests on that bound: it stays named open, not dropped."""
     d = derive_for(moe_block(), optimizer)
     assert "routed" in d.exempt and "routed" not in d.lazy()
-    assert "routed" in _listed(d, "non-lazy tensors")[0]
+    assert "routed" in _listed(d, "non-lazy tensor")[0]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
@@ -757,8 +760,8 @@ def test_a_forced_laziness_is_derived_and_reported():
     blocks = {"W_q", "W_up", "act", "W_down", "attn"}
     assert set(d.lazy()) >= blocks and blocks <= set(d.exempt)
     assert unmet["non_lazy"] == {t: c for t, c in d.lazy().items() if t not in d.exempt}
-    assert _listed(d, "non-lazy tensors")[1] == set(d.lazy())
-    assert _listed(d, "non-lazy tensors")[0] == set(d.unattained_non_lazy() + d.exempt_non_lazy())
+    assert _listed(d, "non-lazy tensor")[1] == set(d.lazy())
+    assert _listed(d, "non-lazy tensor")[0] == set(d.unattained_non_lazy() + d.exempt_non_lazy())
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
@@ -801,7 +804,7 @@ def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
     unmet = d.unmet()
     assert set(unmet.pop("conflict")) == {"width=1"}
     assert unmet == {"non_lazy": {t: half for t in ("embed", "ln_attn")}}
-    assert _listed(d, "non-lazy tensors")[1] == {"embed", "ln_attn", "W_q", "W_k"}
+    assert _listed(d, "non-lazy tensor")[1] == {"embed", "ln_attn", "W_q", "W_k"}
     assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
 
@@ -1249,7 +1252,8 @@ def _rule_renamed(rule, tensors, params):
     parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
-        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at") or s.family == "attained divisors"
+        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
+        or s.family in (*STATED, "attained divisors")
         else _held_renamed(s, params) if s.name == "inits held on joint rays"
         else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
         if s.name == "one-sided gradient coefficients"
@@ -2014,9 +2018,9 @@ def test_non_laziness_binds_exactly_where_dropping_it_moves_a_rule(graph, init, 
                                                                          without.params[name].mu)}
     moved |= {params.get(t, t) for t, factor in on.factors.items() if factor != without.factors[t]}
     assert bool(moved) is binds and set(on.bound.get("non_lazy", ())) == moved
-    assert "non-lazy tensors" not in {o.name for o in on.decided} and "non-lazy tensors" in {s.name for s in on.stated}
+    assert not _decisions(on) and "non-lazy tensor" in {s.family for s in on.stated}
     assert {name for name, rule in parameterize(on, ADAM).items()
-            if any(s.name == "non-lazy tensors" for s in rule.assumes)} == moved
+            if any(s.family == "non-lazy tensor" for s in rule.assumes)} == moved
 
 
 def test_desiderata_that_bind_only_together_are_stated_on_each():

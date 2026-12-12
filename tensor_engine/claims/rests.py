@@ -3,9 +3,9 @@
 `Stated(name, ..., consequence=...)` call in the engine's sources whose name and consequence are literals, read
 statically (so the table does not depend on what a run imported or called); and, keyed by family, every premise stated
 per op (`assumptions.per_op`: `<family> at <op>`), from every one an activation's rules can state
-(`primitives.act.per_op_premises`); and, keyed by a rule reading no claim carries, divisor attainment and floor branches
-(`by_reading`). A `Stated` call with a computed name or consequence, or a `per_op` call of a family the table lacks, is
-`computed`: no entry, a gap (`tests/test_derivation_certificate.py`)."""
+(`primitives.act.per_op_premises`); and, keyed by a rule reading no claim carries, desiderata, divisor attainment
+and floor branches (`by_reading`). A `Stated` call with a computed name or consequence, or a `per_op` call of a family
+the table lacks, is `computed`: no entry, a gap (`tests/test_derivation_certificate.py`)."""
 from __future__ import annotations
 
 import ast
@@ -54,10 +54,11 @@ def by_family() -> tuple[tuple[str, str], ...]:
 
 @cache
 def by_reading() -> tuple[tuple[str, str], ...]:
-    """Per-op readings without a claim: divisor attainment and a floored divisor's branch."""
-    from ..assumptions import attained_divisors, floor_branch, floor_reading
+    """Per-op readings without a claim: desiderata, divisor attainment and floor branches."""
+    from ..assumptions import attained_divisors, floor_branch, floor_reading, non_lazy_tensor, nondegenerate_read
     floors = tuple((floor_reading(bound), floor_branch("op", bound, "").family) for bound in (False, True))
-    return (*floors, ("divisor", attained_divisors("op").family))
+    return (*floors, ("divisor", attained_divisors("op").family),
+            ("non_lazy", non_lazy_tensor("op").family), ("nondegenerate", nondegenerate_read("x", "op").family))
 
 
 def computed() -> list[tuple[str, int]]:

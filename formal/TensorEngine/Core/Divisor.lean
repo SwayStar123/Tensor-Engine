@@ -158,13 +158,8 @@ def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Checked (Li
     (inChannels ["forward"] rp).mapM fun p =>
       (operandRows c [] p).elim (throw (Rejection.other s!"a term of call {k} is not along {c.axis}")) pure
 
-/-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
-def divisorPremises (c : Cert) (rs : List Replay) : List String :=
-  let roots := (List.range c.calls.length).flatMap fun k =>
-    (candidates lowerCall c rs Option.none k).flatMap fun out => match out with
-      | .error _ => []
-      | .ok d => (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e =>
-        (c.vars[e.1]?).map (·.2)
+/-- Only the forward calls behind the scales the solve uses. -/
+def scalePremises (c : Cert) (rs : List Replay) (roots : List String) : List String :=
   let (_, used) := (List.range c.ops.length).foldr (init := (roots.eraseDups, [])) fun j (needed, used) =>
     match c.ops[j]? with
     | some g =>
@@ -174,6 +169,15 @@ def divisorPremises (c : Cert) (rs : List Replay) : List String :=
         (g.ins ++ needed, (rests.map (·.2)) ++ used)
     | Option.none => (needed, used)
   (used.filter c.stated.contains).eraseDups
+
+/-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
+def divisorPremises (c : Cert) (rs : List Replay) : List String :=
+  let roots := (List.range c.calls.length).flatMap fun k =>
+    (candidates lowerCall c rs Option.none k).flatMap fun out => match out with
+      | .error _ => []
+      | .ok d => (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e =>
+        (c.vars[e.1]?).map (·.2)
+  scalePremises c rs roots
 
 /-- Read `F` variables at their owner's entry, all others at `x*`. -/
 def scaleRead (c : Cert) (ss : Scales) (v : Nat) : Checked Rat :=

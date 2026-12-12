@@ -699,9 +699,9 @@ ASSUMPTION_DISPOSITIONS = {
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
-    "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
+    "non-lazy tensor": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
                          "`desiderata.DesiderataReport.unmet`)"),
-    "nondegenerate reads": ("solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; "
+    "nondegenerate read": ("solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; "
                             "unmet: `desiderata.DesiderataReport.unmet`)"),
     "normalised-stream transport": ("conditional pathwise hypothesis — the engine's clause is stated, not proved. "
                                     "For the additive pre-norm stream the MLP and attention sublayer bounds and the "
@@ -1173,7 +1173,7 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
+    "validation-only spectra", "non-lazy tensor", "nondegenerate read", "independent summed coordinates",
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",

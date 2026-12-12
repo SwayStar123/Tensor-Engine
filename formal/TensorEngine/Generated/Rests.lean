@@ -131,7 +131,9 @@ def restsAt : List (String × String) := [
 def readingsAt : List (String × String) := [
   ("floor_bound=0", "floored divisor eps-free branch"),
   ("floor_bound=1", "floored divisor floor-bound branch"),
-  ("divisor", "attained divisors")
+  ("divisor", "attained divisors"),
+  ("non_lazy", "non-lazy tensor"),
+  ("nondegenerate", "nondegenerate read")
 ]
 
 end TensorEngine.Generated

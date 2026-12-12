@@ -455,8 +455,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         crossover = {s for found in d.crossovers.values() for c in found for s in c.stated}
         assert crossover <= set(d.stated)       # a recorded crossover's premises reach `stated` (tests/test_crossovers.py)
         # the solver's, stated with their members (an attained part read beside an unattained rest: `bound_types`)
-        desiderata = {"non-lazy tensors", "nondegenerate reads", "attained change not cancelled"}
-        return tuple(s for s in d.stated if s not in primitive | capture | crossover and s.name not in desiderata
+        desiderata = {"non-lazy tensor", "nondegenerate read", "attained change not cancelled"}
+        return tuple(s for s in d.stated if s not in primitive | capture | crossover
+                     and (s.family or s.name) not in desiderata
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
     # Muon's scale-free capture does not imply attainment: its matrices state it too (`attained_damping_floor`)

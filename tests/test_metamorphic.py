@@ -380,7 +380,7 @@ def test_cancelling_writes_witness_no_non_lazy_read_downstream():
     """Control: a frozen stream with equal and opposite residual writes (y and -y; an auxiliary loss keeps y's writer
     trained) cancels exactly at the downstream norm, executed through `GraphModel`. The stream's grown channel is only
     the writes' coherent bound there (the writes' outputs are partial), so the norm reading it gets no non-lazy row:
-    it stays open in the stated 'non-lazy tensors' rather than witnessed by that upper term."""
+    it stays open in the stated non-lazy members rather than witnessed by that upper term."""
     g = Graph()
     vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
     h = g.stream(g.linear(g.input("tokens", vocab), width, "W_e"), "stream", depth=Mono.of(depth=1))
@@ -403,8 +403,7 @@ def test_cancelling_writes_witness_no_non_lazy_read_downstream():
     assert (read_after - read_before).abs().max().item() < 1e-12 * max(moved)     # the writes cancel at the read
     built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
     assert not [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
-    (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
-    assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
+    assert "read" in d.unattained_non_lazy() and "non-lazy tensor at read" in {s.name for s in d.stated}
 
 
 def _writes(kind: str):
@@ -477,8 +476,7 @@ def test_cancelling_writes_witness_no_non_lazy_read(kind, monkeypatch):
     assert _read_rows(_writes("one"))[1]
     d, rows = _read_rows(_writes(kind))
     assert not rows
-    (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
-    assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
+    assert "read" in d.unattained_non_lazy() and "non-lazy tensor at read" in {s.name for s in d.stated}
     from tensor_engine import solve
     if kind in START:
         assert "read" not in d.carried_reads        # the write copies the start carry's source: withheld
