@@ -590,9 +590,11 @@ class MatrixUse(Primitive):
 
     # ----- init prediction ------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
+        from ..defn import laws
+        if definition := self.defn(op):
+            return laws.predict(definition.out, op, xs, ctx)
         x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+        return laws.projected(op, x, summed_side(op), _selects(op), ctx) * ctx.factor(op), rho
 
     def channel_law(self, op, inner):
         """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it

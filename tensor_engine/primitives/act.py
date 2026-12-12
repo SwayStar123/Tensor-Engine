@@ -11,10 +11,9 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_input_range, nonpositive_input,
+from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
                            positive_input_floor, subgaussian_input)
 from ..capture import Law
-from ..constants import exact_second_moment
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -23,12 +22,11 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..defn import term
 from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
-                   sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
+                   subgaussian, NONPOSITIVE, entry_ceiling)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -238,36 +236,11 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def keeps_entries(self, op):
         return False
-    def base_value(self, op, bases, graph):
-        """Its decided second moment (`constants.exact_second_moment`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
-        ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The core
-        decides c for a Gaussian y; for any symmetric y it is the pairing phi(y)^2 + phi(-y)^2 = 2 c y^2, stated only."""
-        x = op.inputs[0].producer
-        c = exact_second_moment(executed(op))
-        if c is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
-            return None
-        if not sign_symmetric_draw(x):
-            return None
-        return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
-
     def conditional_mean(self, op, given):
         """f(y) + f(-y) = r (`Activation.reflection`, sigmoid's 1) at an input symmetric given ``given``
         (`centred_write`): E[f(y) | given] = r / 2."""
         r = ACTIVATIONS[executed(op)].reflection
         return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
-
-    def vanishing_order(self, op, orders, n):
-        """Entrywise, from the verified core's zero set of the activation's program on inputs in [-8, 8]
-        (`vanish.act_zero_set`; the program assumed to be the executed function, `tests/test_gauss_quad.py`): infinite
-        where it has no zero there, the input's order where its only zero is a simple one at 0 (|f(x)| >= c|x|); both
-        rest on `ACT_ZEROS_IN_RANGE` (no zero or decay toward 0 beyond 8). Else (undecided, no program, no core)
-        not derived."""
-        verdict = act_zero_set(executed(op))
-        if verdict == UNDECIDED:
-            return None
-        if ACT_ZEROS_IN_RANGE not in orders.stated:
-            orders.stated.append(ACT_ZEROS_IN_RANGE)
-        return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
 
     def defn(self, op):
         from .. import torch_ops
@@ -401,10 +374,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
-    def channel_law(self, op, inner):
-        law = inner()
-        return law if law is None or ACTIVATIONS[op.attrs["fn"]].preserves_values else law.mapped(op)
-
     def overlap_carry(self, op, i):
         return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
 
@@ -524,11 +493,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def constants(self, op, step):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-
-    def predict(self, op, xs, ctx):
-        from ..constants import act_corr, act_rms
-        x, rho = xs[0]
-        return act_rms(executed(op), x), act_corr(executed(op), x, rho)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

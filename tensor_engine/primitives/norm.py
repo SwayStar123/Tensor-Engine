@@ -9,7 +9,7 @@ from typing import Annotated, Literal, get_args
 
 from .. import affine_lineage, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, LAYER_NORM_UNCORRELATED,
+                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED,
                            NORM_EPS_NEGLIGIBLE,
                            NORMALISER_TAIL,
                            SHARED_BATCH_MEAN,
@@ -27,12 +27,12 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..defn import term
-from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
-                   Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
-                   constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
+from .base import (first_order, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
+                   BaseValue, Dependence, FloorRows, InitRows, OwnGains,
+                   Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum,
+                   constant_start, couples_slots, floor_bound, floor_read, gradient_formed,
                    mapped_parameter, passes, per_entry_support, refuse_unknown_gain, rescaled, undeclared,
-                   unit_start, unknown_value, use_positions, weight_gradient)
+                   unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 NORM_PROFILE_FLOOR = Stated(
@@ -288,12 +288,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def keeps_entries(self, op):
         return False
 
-    def vanishing_order(self, op, orders, n):
-        """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
-        sqrt(eps) near 0) or over fewer entries, scaled by a bounded factor: the input's order there."""
-        whole = n >= reduction_count(op, orders.ctx) and _against(op, _eps(op, orders.ctx)) == 0
-        return math.inf if whole else orders.of(op.inputs[0], n)
-
     def defn(self, op):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
@@ -545,15 +539,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
-    def law(self, op, ins, sweep):
-        # its mean square over a feature group is fixed at every position; over a growing one a Gaussian stays one (its
-        # statistic a law-of-large-numbers constant) unless a gain of unknown value multiplies it (a scale mixture)
-        group = _feature_group(op)
-        if group is None:
-            return None
-        known = op.param is None or unknown_value(op) is None
-        return "gaussian" if group == "growing" and ins[0] == "gaussian" and known else "steady"
-
     def own_gains(self, op):
         # divides by its input's scale, times its gain's sign; a statistic over a growing count of trailing features
         # concentrates, so the coefficient is deterministic
@@ -652,51 +637,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         The builder refuses eps < 0, so not floored is exactly eps = 0 (`exactly_scale_free`)."""
         return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) != 0)
 
-    def eps_moment(self, op, ins, bases):
-        # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
-        if not self.floored(op):
-            return None
-        kind, entries = op.attrs["norm_kind"], _summed_entries(op)
-        moment = ins[0] * 2 + (op.attrs["over"].size if kind == "l2" else ONE)      # an L2 norm sums it over its dims
-        # a centred statistic is at most the input's; a sum over undeclared sizes at least one entry's
-        base, n, eps = bases[0], _row_entries(op), _against(op, _eps(op))
-        if base is None:
-            ratio = None
-        elif kind == "layer" and base.side == AT_LEAST and n is not None and set(op.attrs["over"].extents) <= base.centred:
-            # centred, uncorrelated entries: E var = (1 - 1/n) E m
-            ratio, side = floor_ratio(eps, base.scaled(math.sqrt(1 - 1 / n))), AT_LEAST
-        else:
-            ratio = floor_ratio(eps / (entries or 1), base)
-            side = bounding(base.side, AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT)
-        if ratio is None:           # not derived, or a moment past the float range: read at the unit base constant
-            return moment, eps / (entries or 1), UNIT
-        return moment, ratio, side
-
-    def base_value(self, op, bases, graph):
-        """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
-        (`unit_start`) times the constant one; exact without a floor. Floored, an upper bound: E m / D^2 is at most
-        its value at E m (concave), equal only where the rows' moment concentrates, which no rule derives (a row
-        moment tending to Z^2 gives E Z^2 / (1 + Z^2) ~ 0.34 at E m = eps, not 0.5). Not derived for a centred
-        statistic or a floored one over a fixed entry count. An input bounded from below only leaves m / D^2 <= 1: at
-        most c (the moment may be far above eps)."""
-        entries = _summed_entries(op)
-        if entries is None or op.attrs["norm_kind"] == "layer" or not (op.param is None or unit_start(op)):
-            return None
-        gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
-        if not self.floored(op):
-            return Base(gain, EXACT)
-        if not provenance.count_grows(op.attrs["over"].size) or bases[0] is None or bases[0].side == UNIT:
-            return None
-        if bases[0].side == AT_LEAST:
-            passed = 1.0
-        else:
-            if (ratio := floor_ratio(_against(op, _eps(op)) / entries, bases[0])) is None:
-                return None     # a moment past the float range
-            passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)
-        # every row above eps (`FLOOR_ROWS_ABOVE_EPS`) keeps m / D^2 >= 1/2 (a clamp: 1)
-        return Base(gain * math.sqrt(passed), AT_MOST, gain * (1.0 if op.attrs.get("clamp") else math.sqrt(0.5)),
-                    premises=frozenset({Premise(FLOOR_ROWS_CHECK, op.output.name)}))
-
     def eps_statistic(self, op, xs, w, ctx):
         import torch
 
@@ -774,37 +714,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         x = xs[0] - _per_statistic(op, xs[0], mean) if op.attrs["norm_kind"] == "layer" else xs[0]
         return _per_statistic(op, x.pow(2), mean).sqrt()
 
-    def channel_law(self, op, inner):
-        """A statistic over trailing feature dims, its gain absent or ones at init, passes a widened chain's law through
-        its width limit (`channel_law.ChannelLaw.normed`)."""
-        over = op.attrs["over"]
-        ones = op.param is None or (not op.param.zero_init and op.param.init_law is None
-                                    and unknown_value(op) is None)
-        if _not_feature_statistics(op) or not all(isinstance(e, Dim) for e in over.extents) or not ones:
-            return None
-        law = inner()
-        return None if law is None else law.normed(over.extents)
-
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
         if kind != "l2" and (why := _not_feature_statistics(op)):
             raise DerivationError(why)
-        n = reduction_count(op, ctx)
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
-        eps = _eps(op, ctx)
-        if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
-            attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
-        else:
-            denominator = n * ms + eps if kind == "l2" else ms + eps
-            attenuation = math.sqrt(ms / denominator) if ms else 0.0
-        parameter_gain = ctx.init_scale(op) if op.param is not None else 1.0
-        if parameter_gain is not None and op.param is not None:
-            parameter_gain *= ctx.multiplier(op)
-        if op.param is not None and "parameter_map" in op.attrs:
-            parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
-        parameter_gain = 0.0 if parameter_gain is None else parameter_gain
-        gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
-        return gain, xs[0][1]
+        return super().predict(op, xs, ctx)
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
@@ -1037,18 +951,6 @@ def _statistic(op, a, coef, centred=None):
 def _order(op, x, power):
     """The true statistic's order in r: r^(2 lead + l2's growing power) times the leading coefficients' (`_statistic`)."""
     return 2 * x.lead + (power if op.attrs["norm_kind"] == "l2" else 0)
-
-
-def _row_entries(op) -> float | None:
-    """The entries one statistic reads at the base build (None: a size not declared)."""
-    over = op.attrs["over"]
-    sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents]
-    return None if None in sizes else math.prod(sizes) / over.groups
-
-
-def _summed_entries(op) -> float | None:
-    """The entries an l2 norm's statistic sums at the base build (None: a size not declared); 1 for a mean square."""
-    return _row_entries(op) if op.attrs["norm_kind"] == "l2" else 1
 
 
 def _against(op, eps) -> float:

@@ -26,6 +26,8 @@ def test_every_primitive_defines_the_required_rules(kind):
     primitive = primitives.PRIMITIVES[kind]
     assert primitive.kind == kind
     for name in REQUIRED:
+        if name == "predict" and type(primitive).defn is not Primitive.defn:
+            continue        # the term supplies it
         assert primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not \
             getattr(Primitive, name), f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
