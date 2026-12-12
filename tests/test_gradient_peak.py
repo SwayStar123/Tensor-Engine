@@ -396,9 +396,16 @@ def test_adam_label_step_is_flat_at_the_rendered_lr_and_eps(optimizer):
                                  weight=torch.full_like(g, 1 / 32))
         return .01 * rule.lr.value(ratios) * abs(step[0].sum().item())
 
+    def expected(classes):
+        # Uniform scores. For a normalized step the LR's 1/sqrt(d) cancels the RMS divisor's 1/sqrt(d).
+        eps = 1 / math.sqrt(classes)
+        label = (classes - 1) / (classes - 1 + classes * eps)
+        other = 1 / (1 + classes * eps)
+        return label if optimizer is ADAM else label / math.sqrt(label ** 2 + (classes - 1) * other ** 2)
+
     assert rule.eps == Mono.of(width="-1/2")
     assert rule.lr == (Mono() if optimizer is ADAM else rule.eps)
-    assert label_step(16384) / label_step(64) == pytest.approx(1, rel=.125)
+    assert label_step(16384) / label_step(64) == pytest.approx(expected(16384) / expected(64))
     if optimizer is ADAM:
         assert damping(d, optimizer, steps=1).update("p", 1).status == "upper_bound"
     else:
