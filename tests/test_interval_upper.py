@@ -20,9 +20,10 @@ import torch
 from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize
 from tensor_engine import onset as onset_module
 from tensor_engine import solve as solve_module
-from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY, NORMALISER_ATTAINED,
-                                      NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
-                                      SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
+from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, FIXED_ID_LAW, INIT_KINK_DENSITY,
+                                      NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS,
+                                      NORMALISER_NO_CANCELLATION, ROW_MEMORY, SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT,
+                                      UPDATE_INPUT_ALIGNMENT, Assumptions, GradientScale)
 from tensor_engine.calculus import Kronecker, check_betas
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import deep_transformer, transformer
@@ -73,6 +74,17 @@ def model_c(gain: bool, optimizer=SGD):
     if gain:
         scales["V"] = ParamScales(n("-1/2"), n("-1/2"), n("-1/2"))
     return _hand(g, scales, optimizer)
+
+
+def model_c_ids():
+    """Model C read through a one-hot id u over a fixed vocab (init n^-1 behind M, lr n^-1/2): M's rows recur."""
+    g = Graph()
+    d, o = g.dim("d", width=1), g.dim("o")
+    y = g.norm(g.linear(g.input("u", g.dim("vocab")), d, "M"), "norm", gain=False, eps=0.0)
+    g.loss(g.linear(g.linear(y, d, "V"), o, "w"), CROSS_ENTROPY)
+    g.freeze("w")
+    return _hand(g, {"M": ParamScales(n(-1), n("-1/2"), n("-1/2")), "w": ParamScales(n(-1), None, None),
+                     "V": ParamScales(n("-1/2"), n("-1/2"), n("-1/2"))})
 
 
 def model_d():
@@ -153,6 +165,36 @@ def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient(monkeypatch)
     assert second.value <= width(peak_gradients(e, SGD)["M"]) + second.band
     monkeypatch.setattr(onset_module, "init_forward", lambda d: {})
     assert second.value > width(peak_gradients(model_c(gain=True), SGD)["M"]) + second.band
+
+
+def _peaks(e, monkeypatch, **patches) -> dict:
+    """`peak_gradients` of ``e`` with ``onset``'s ``patches`` in place."""
+    with monkeypatch.context() as m:
+        for name, value in patches.items():
+            m.setattr(onset_module, name, value)
+        e.orders_memo.clear()
+        return peak_gradients(e, SGD)
+
+
+def test_an_id_inputs_box_corner_rises_to_its_attained_change(monkeypatch):
+    """M's rows recur (`onset.rows_recur`), so step 1's attained change of M, above its init order, raises its box's
+    lower corner: M's peak is the box-free reading, below the init corner's; the read states the gate's premises."""
+    e = model_c_ids()
+    gated = _peaks(e, monkeypatch)
+    assert gated == _peaks(e, monkeypatch, init_forward=lambda d: {})
+    assert not _peaks(e, monkeypatch, rows_recur=lambda g, t: False)["M"].le(gated["M"])
+    e.orders_memo.clear()
+    assert {UPDATE_INPUT_ALIGNMENT, FIXED_ID_LAW, ROW_MEMORY, NORMALISER_NO_CANCELLATION} <= set(
+        orders(e, SGD).interval_inputs["M"])
+
+
+def test_an_ungated_raise_hides_model_cs_step_two_gradient(monkeypatch):
+    """Model C's fresh dense u fails the gate; raising its box's corner anyway reads M's peak box-free, which the
+    executed step-2 gradient exceeds (`test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient`)."""
+    e = model_c(gain=True)
+    gated = _peaks(e, monkeypatch)
+    ungated = _peaks(e, monkeypatch, rows_recur=lambda g, t: True)
+    assert ungated == _peaks(e, monkeypatch, init_forward=lambda d: {}) and not gated["M"].le(ungated["M"])
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD])
