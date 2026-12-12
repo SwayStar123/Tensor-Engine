@@ -69,6 +69,15 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkey
     uncapped = spanned.declarations()
     first_span = derive_for(spanned, ADAM)
     assert first_span.graph.tensors["W"].producer.attrs["span_rank"]
+    assert first_span.graph.tensors["U"] is spanned.tensors["U"]
+    assert first_span.graph.params == spanned.params
+    assert first_span.graph.init_use(spanned.params["W"]) is first_span.graph.tensors["W"].producer
+    changed = spanned.with_zero_init(("W",))
+    assert changed.params["W"] is not spanned.params["W"] and changed.params["W"].zero_init
+    assert changed.tensors["W"].producer.param is changed.params["W"]
+    assert changed.tensors["U"] is spanned.tensors["U"] and changed.dims["d"] is spanned.dims["d"]
+    assert changed.params["W_out"] is spanned.params["W_out"]
+    assert changed.loss_inputs[0].producer.inputs[0].producer.inputs[0] is changed.tensors["W"]
     derive_for(spanned, SGD)
     derive(spanned)
     assert spanned.declarations() == uncapped

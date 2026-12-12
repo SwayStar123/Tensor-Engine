@@ -272,7 +272,9 @@ def test_live_unstepped_parameter_needs_no_transform_limit():
     frozen = copy.deepcopy(d.graph)
     frozen.params["W_in"].trainable = False
     finite = finite_trace(d.graph, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=0.05)
-    expected = finite_trace(frozen, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=0.05)
+    held = derive_for(frozen, optimizer)
+    expected = finite_trace(frozen, held, parameterize(held, optimizer), optimizer, base, {}, tokens, targets, 2,
+                            inputs=inputs, base_lr=0.05)
     assert finite["grads"][0][("W_in", 0)].abs().max() > 0
     for step in range(3):
         for key, value in finite["params"][step].items():

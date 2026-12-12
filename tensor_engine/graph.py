@@ -502,8 +502,8 @@ class Graph:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
         of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
-        derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from
-        the encoding."""
+        derivation reads lookup geometry and input symmetry from the encoding; `GraphModel` also uses it to build
+        the input and its base constants."""
         if encoding not in INPUT_ENCODINGS:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         if origin not in INPUT_ORIGINS:
@@ -733,19 +733,62 @@ class Graph:
             self.base_uses[name] = base * math.prod(sizes)
         return count
 
+    def _fork(self) -> "Graph":
+        """Own the registries, sharing the declarations they contain."""
+        graph = copy.copy(self)
+        for key, value in vars(self).items():
+            if isinstance(value, (dict, list)):
+                setattr(graph, key, value.copy())
+        return graph
+
+    def rewritten(self, params: dict[Param, Param], attrs: dict[Op, dict]) -> "Graph":
+        """Path-copy changed uses and their consumers. Unchanged IR nodes keep their identity."""
+        if not params and not attrs:
+            return self
+        graph = self._fork()
+        graph.params.update((p.name, p) for p in params.values())
+        for i, op in enumerate(self.ops):
+            inputs = tuple(graph.tensors[t.name] for t in op.inputs)
+            if op.param in params or op in attrs or inputs != op.inputs:
+                output = graph.tensors[op.output.name] = copy.copy(op.output)
+                updated = replace(op, inputs=inputs, output=output, param=params.get(op.param, op.param),
+                                  attrs=attrs[op] if op in attrs else op.attrs.copy())
+                output.producer = updated
+                if op.param in params and self.init_use(op.param) is op:
+                    updated.param.init_use = updated
+                graph.ops[i] = updated
+        graph.loss_inputs = [graph.tensors[t.name] for t in self.loss_inputs]
+        graph.return_inputs = [graph.tensors[t.name] for t in self.return_inputs]
+        graph.unit_tensors = [graph.tensors[t.name] for t in self.unit_tensors]
+        graph.objectives = {graph.tensors[t.name]: objective for t, objective in self.objectives.items()}
+        return graph
+
+    def init_use(self, param: Param) -> Op | None:
+        """The parameter's original initializing use in this graph, or its declaration if pruned."""
+        op = param.init_use
+        if op is None:
+            return None
+        t = self.tensors.get(op.output.name)
+        return t.producer if t is not None and t.source is op.output.source else op
+
     def with_zero_init(self, names) -> "Graph":
         """The graph at these zero starts, without changing the caller's declarations."""
-        changed = [name for name in names if not self.params[name].zero_init]
+        changed = {p: replace(p, zero_init=True, init_law="const" if p.init_law is not None else None)
+                   for name in names if not (p := self.params[name]).zero_init}
         if not changed:
             return self
-        graph = copy.deepcopy(self)
-        for name in changed:
-            p = graph.params[name]
-            p.zero_init = True
+        graph = self.rewritten(changed, {})
+        for p in changed.values():
             if p.init_law is not None:
-                p.init_law = graph.init_laws[name] = "const"
-                graph.init_constants[name] = 0.0
+                graph.init_laws[p.name] = "const"
+                graph.init_constants[p.name] = 0.0
         return graph
+
+    def refreshed(self, refresh) -> "Graph":
+        """Run the attribute writers on private op dictionaries, committing only actual changes."""
+        draft = self.rewritten({}, {op: op.attrs.copy() for op in self.ops})
+        refresh(draft)
+        return self.rewritten({}, {op: new.attrs for op, new in zip(self.ops, draft.ops) if op.attrs != new.attrs})
 
     def declarations(self) -> Declarations:
         """Record IR fields by value, preserving graph references and opaque callback identities."""
@@ -784,8 +827,14 @@ class Graph:
                 return type(item), value(vars(item))
             return item
 
-        records = tuple((type(node), tuple((name, value(item)) for name, item in vars(node).items()))
-                        for node in ir)
+        def record(node):
+            # Shared parameters retain the original use as their anchor, not a second upstream graph.
+            items = vars(node)
+            if isinstance(node, Param):
+                items = items | {"init_use": self.init_use(node)}
+            return type(node), tuple((name, value(item)) for name, item in items.items())
+
+        records = tuple(record(node) for node in ir)
         stated = (CALLABLE_DECLARATIONS,) if callbacks else ()
         return Declarations(records, tuple(callbacks.values()), stated)
 
@@ -911,11 +960,9 @@ class Graph:
             live = {id(op) for op in Graph.upstream_ops(roots)}
         if len(live) == len(source.ops):
             return source
-        g = copy.deepcopy(source)
-        for original, op in zip(source.ops, g.ops):
-            if id(original) not in live:
-                del g.tensors[op.output.name]
-        g.ops = [op for original, op in zip(source.ops, g.ops) if id(original) in live]
+        g = source._fork()
+        g.tensors = {name: t for name, t in source.tensors.items() if t.producer is None or id(t.producer) in live}
+        g.ops = [op for op in source.ops if id(op) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
         g.params = {name: p for name, p in g.params.items() if name in used}     # each keeps its `init_use`
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
@@ -1028,8 +1075,8 @@ class Graph:
         if not all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
                    for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors)):
             return None
-        if any(matched.get(id(p.init_use), p.init_use) is not self.params[mapping.get(name, name)].init_use
-               for name, p in self.params.items()):
+        initial = {name: self.init_use(p) for name, p in self.params.items()}
+        if any(matched.get(id(op), op) is not initial[mapping.get(name, name)] for name, op in initial.items()):
             return None         # a parameter's entries drawn at a use the map sends elsewhere (`Param.init_use`)
         names = {t.name: image.get(id(t), t).name for t in self.tensors.values()}
         if any(names.get(a, b) != b for a, b in mapping.items()):

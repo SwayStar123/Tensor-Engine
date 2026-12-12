@@ -82,15 +82,17 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
     traced = trace(Projection, lambda model: (torch.randn(2, model.linear.in_features, 5),),
                    (4, 8), {"source": "BFT"}, objective=CROSS_ENTROPY)
     assert traced.graph.position_extents == {("source", 2): (5, Mono())}
-    derivation = derive_for(traced.graph, ADAM)
-    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                       Shape(traced.base_sizes, traced.ratios({"width": 4}), {}))
-    assert draw_inputs(model, batch=2, T=3)["source"].shape == (2, 5, 4)
+
+    def at(width):
+        derivation = derive_for(traced.graph, ADAM)
+        return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                          Shape(traced.base_sizes, traced.ratios({"width": width}), {}))
+
+    assert draw_inputs(at(4), batch=2, T=3)["source"].shape == (2, 5, 4)
     traced.graph.position_extents[("source", 2)] = (5, Mono.of(width=1))        # an extent that scales with the width
-    wide = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                      Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    assert draw_inputs(wide, batch=2, T=3)["source"].shape[1] == 10
+    assert draw_inputs(at(8), batch=2, T=3)["source"].shape[1] == 10
     traced.graph.position_extents[("source", 1)] = (3, Mono())
+    model = at(4)
     with pytest.raises(UnsupportedMeasurementError,
                        match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
         draw_inputs(model, batch=2, T=3)
@@ -2648,8 +2650,10 @@ def test_a_probe_leaves_the_flat_default_where_the_spectrum_is_not_identified():
     probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=200, seq=1, seed=0)
     assert all(len(v) <= 200 for v in probe.forward.values()) and probe.forward
 
-def _small_model(optimizer=ADAM):
+
+def _small_model(optimizer=ADAM, *, encoding="one_hot"):
     graph = mlp(depth=1, biases=False)
+    graph.tensors["x"].encoding = encoding
     derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
     return GraphModel(graph, derivation, parameterize(derivation, optimizer),
                       Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {}))
@@ -2691,8 +2695,7 @@ def test_op_scales_are_composed_in_forward_and_backward_constants():
 
 def test_dense_input_default_is_gaussian_and_can_be_stated_explicitly():
     from tensor_engine.step_constants import Stat
-    model = _small_model()
-    model.graph.tensors["x"].encoding = "dense"
+    model = _small_model(encoding="dense")
     default = step_constants(model, ADAM, betas=DEFAULT_BETAS)
     assert default.input_laws["x"].kurt == 3
     assert default.input_laws["x"].abs == pytest.approx(math.sqrt(2 / math.pi))
@@ -2950,8 +2953,7 @@ def test_selecting_input_overrides_are_reported(name):
 
 
 def test_input_report_identifies_default_gaussian_law():
-    model = _small_model()
-    model.graph.tensors["x"].encoding = "dense"
+    model = _small_model(encoding="dense")
     default = step_constants(model, ADAM, betas=DEFAULT_BETAS)
     assert any("independent zero-mean Gaussian" in s.statement for s in default.stated)
 
@@ -2959,8 +2961,7 @@ def test_input_report_identifies_default_gaussian_law():
 def test_input_reports_identify_supplied_correlations():
     from tensor_engine.step_constants import Stat
     from tensor_engine.use_kernels import Uses
-    model = _small_model()
-    model.graph.tensors["x"].encoding = "dense"
+    model = _small_model(encoding="dense")
     a = step_constants(model, ADAM, batch=4, input_stats={"x": Stat(1, rho=0)}, betas=DEFAULT_BETAS)
     b = step_constants(model, ADAM, batch=4, input_stats={"x": Stat(1, rho=1, rho_across=0.25)}, betas=DEFAULT_BETAS)
     assert a.stated != b.stated

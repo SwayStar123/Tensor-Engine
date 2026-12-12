@@ -5867,13 +5867,13 @@ def unstepped_graph(graph: Graph) -> tuple[Graph, frozenset[str], dict[str, tupl
                         zero_params)        # cycle: onset imports solve
     reached = graph.reaching()
     unreached = frozenset(graph.params.keys() - reached.params.keys())
-    graph = copy.deepcopy(reached) if reached is graph else reached
+    graph = reached
     ignored = sorted(untrained(graph))
     if not ignored:
-        return _refreshed(graph), unreached, {}
+        return graph.refreshed(_refresh), unreached, {}
     reliance = invariant_reliance(graph)
     zeros = zero_params(graph)
-    g = copy.deepcopy(graph)
+    g = graph.rewritten({graph.params[name]: replace(graph.params[name]) for name in ignored}, {})
     for name in ignored:
         if name not in zeros or _forward_free(g, name):
             g.params[name].trainable = False
@@ -5887,7 +5887,7 @@ def unstepped_graph(graph: Graph) -> tuple[Graph, frozenset[str], dict[str, tupl
             _bypass(g, op)
         del g.params[name]
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph)).reliance
-    return _refreshed(g), unreached, {
+    return g.refreshed(_refresh), unreached, {
         name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
         if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ())) for name in ignored}
 
@@ -5911,7 +5911,8 @@ def _bypass(g: Graph, op: Op) -> None:
     """Drops ``op`` from ``g``, its readers reading its input instead."""
     x, y = op.inputs[0], op.output
     for reader in g.ops:
-        reader.inputs = tuple(x if t is y else t for t in reader.inputs)
+        if y in reader.inputs:
+            reader.inputs = tuple(x if t is y else t for t in reader.inputs)
     g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
     if y in g.objectives:
         if x in g.objectives:
