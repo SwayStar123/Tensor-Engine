@@ -840,12 +840,16 @@ private def orElseRefused (a : Expr) : Bool :=
 /-- The model's own comparison is one instance of projection. -/
 theorem projectMin_eval (env : Env) (e : Expr) :
     projectMin (fun a b => if a.le b then a else b) env e = eval env e := by
-  fun_induction projectMin (fun a b => if a.le b then a else b) env e with
-  | case1 => simp_all only [eval]
-  | case2 => simp_all only [eval]
-  | case3 => simp_all only [eval]
-  | case4 => simp only [eval]
-  | case5 => simp
+  cases e with
+  | letE n a b =>
+    simp only [projectMin, eval]
+    congr 1
+    funext xs
+    exact projectMin_eval _ b
+  | cat a b | ite _ a b => simp only [projectMin, eval, projectMin_eval env a, projectMin_eval env b]
+  | saturate => simp only [projectMin, eval]
+  | _ => simp [projectMin]
+termination_by structural e
 
 /-- Fusing both projections preserves the terms and effects, including those of the unselected arm. -/
 theorem projectMin_map {α : Type} (pick : Exp → Exp → α) (env : Env) (e : Expr) :
@@ -853,19 +857,25 @@ theorem projectMin_map {α : Type} (pick : Exp → Exp → α) (env : Env) (e : 
       let pairs ← pairedTerms env e
       pure (pairs.map fun p => pick p.1 p.2)) := by
   unfold pairedTerms
-  fun_induction projectMin pick env e with
-  | case1 => simp_all only [projectMin, bind_assoc]
-  | case2 => simp_all only [projectMin, bind_assoc, pure_bind, List.map_append]
-  | case3 =>
-    simp_all only [projectMin, bind_assoc]
+  cases e with
+  | letE n a b =>
+    simp only [projectMin, bind_assoc]
     congr 1
-    funext b
-    split <;> rfl
-  | case4 => simp only [projectMin, bind_assoc, pure_bind, List.map_cons, List.map_nil]
-  | case5 =>
-    rw [projectMin]
-    simp [List.map_map, Function.comp_def]
-    all_goals assumption
+    funext xs
+    exact projectMin_map pick _ b
+  | cat a b =>
+    simp only [projectMin, projectMin_map pick env a, projectMin_map pick env b, pairedTerms, bind_assoc,
+      pure_bind, List.map_append]
+  | ite _ a b =>
+    simp only [projectMin, bind_assoc]
+    congr 1
+    funext choice
+    split
+    · exact projectMin_map pick env a
+    · exact projectMin_map pick env b
+  | saturate => simp only [projectMin, bind_assoc, pure_bind, List.map_cons, List.map_nil]
+  | _ => simp [projectMin, List.map_map, Function.comp_def]
+termination_by structural e
 
 /-- At every real valuation, compare the operands at that point, not their symbolic coefficients.
     The two projections align exactly and the value of every result is their pointwise minimum. -/

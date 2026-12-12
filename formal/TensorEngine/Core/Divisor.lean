@@ -102,13 +102,20 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
     | some e => .error (e.prefixed s!"call {k}: ")
     | Option.none => .ok (rp.claims, rests.map (·.2), rp.frag)
   | _ =>
-    let failed := tried.findSome? fun (_, out) => match out with
+    -- An unrelated exact-input or attained call cannot explain a mismatch of a replayed recipe term.
+    let mismatch := Rejection.other s!"no replayed term of calls {calls} in the variable's channels justifies the row"
+    let failure := tried.findSome? fun (_, out) => match out with
       | .error e => some e
       | .ok _ => Option.none
-    let why := failed.orElse fun _ => calls.findSome? fun k => match rs.getD k (.error (.other s!"no call {k}")) with
-      | .error e => some (e.prefixed s!"call {k}: ")
-      | .ok _ => (incomplete c k).map Rejection.other
-    .error (why.getD (.other s!"no replayed term of calls {calls} in the variable's channels justifies the row"))
+    if !tried.isEmpty then .error (failure.getD mismatch) else
+      let why := calls.findSome? fun k => do
+        let call ← c.calls[k]?
+        let g ← c.ops[call.op]?
+        guard (own.all (ownedBy c g))
+        match rs.getD k (.error (.other s!"no call {k}")) with
+        | .error e => some (e.prefixed s!"call {k}: ")
+        | .ok _ => (incomplete c k).map Rejection.other
+      .error (why.getD mismatch)
 
 /-- Row `r` against its justification: what it read, else why it is rejected. -/
 def rowCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) : Why → Checked Read

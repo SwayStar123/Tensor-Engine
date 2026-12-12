@@ -125,7 +125,7 @@ theorem matching_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
     cases he
     simp only [Bool.and_eq_true] at hm
     exact matches_implied hs hy.caps (candidate_meets hy ho) hm.2
-  · cases h
+  · split at h <;> cases h
 
 theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead c rs s y) {w : Why}
     (h : rowCheck lower lazyRead c rs r w = .ok read) : evalR r.form y ≤ r.bound := by
