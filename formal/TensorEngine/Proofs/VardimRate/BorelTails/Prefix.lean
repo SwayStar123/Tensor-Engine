@@ -23,8 +23,7 @@ def Cheap (H : TailScale) (bad : A.ι → ℝ≥0∞) : Prop :=
 abbrev prefixRows (k : ℕ) (z : A.ι) (E : Fin (A.N z) → Fin k → ℝ) :=
   GenX.resGen mat tr (A.X z) k E
 
-/-- All earlier zero-pivot regressions are exact, and positive-pivot parameters stay bounded.
-Use the repository's full-row embeddings of the reduced laws, rather than rebuilding a reduced coordinate type. -/
+/-- All earlier zero-pivot regressions are exact, and positive-pivot parameters stay bounded. -/
 def PriorRegression (k : ℕ) (z : A.ι) (E : Fin (A.N z) → Fin k → ℝ) (B : ℝ) : Prop :=
   ∀ j : Fin k,
     let ν := limLaw mat tr σ φ θ j.val
@@ -40,7 +39,7 @@ def PriorRegression (k : ℕ) (z : A.ι) (E : Fin (A.N z) → Fin k → ℝ) (B 
     (0 < qStar mat tr σ φ ν →
       (∀ i, projU input SU i i ≤ 1/4) ∧
       ‖regCoefN mat tr σ φ ν (A.X z) (A.ω z (oppClass mat tr j)) e‖ ≤ B ∧
-      gsNrm (cls mat tr) input j / Real.sqrt (A.N z) ≤ B)
+      gsNrm (cls mat tr) input j ≤ B)
 
 /-- Stopped Gaussian envelopes and restricted row support on a single good event. -/
 def PrefixGood (H : TailScale) (R X : ℕ → ℝ → ℝ) (k : ℕ) : Prop :=
@@ -77,7 +76,7 @@ abbrev LocalControl (H : TailScale) (G : (k : ℕ) → ((Fin k → ℝ) → ℝ)
 def WeightedTest (d : ℕ → ℝ) (B : ℝ) (k : ℕ) (f : (Fin k → ℝ) → ℝ) : Prop :=
   ∃ L > (0 : ℝ), ∀ r ≥ 1, ∀ u, (∀ j : Fin k, |u j| ≤ r ^ d j) → |f u| ≤ L * r ^ B
 
-/-- A fixed positive-pivot prefix event with exact retained spans, bounded scale and leverage. -/
+/-- A fixed positive-pivot prefix event with exact retained spans, nonzero scale and bounded leverage. -/
 def PositivePrefix (k : ℕ) (z : A.ι) (E : Fin (A.N z) → Fin k → ℝ) : Prop :=
   let ν := limLaw mat tr σ φ θ k
   let SX := retained mat tr σ φ ν (cls mat tr k)

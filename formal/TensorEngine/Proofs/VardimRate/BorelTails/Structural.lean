@@ -93,9 +93,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
   have hgood := hg hq
   obtain ⟨ha,hgs,hi,hw⟩ := he.1 hgood
   refine ⟨⟨fun h => (hq.ne' h).elim,fun _ => ⟨hgood.2,ha.trans hck,?_⟩⟩,fun i => ?_⟩
-  · have hn : (1:ℝ) ≤ A.N z := by exact_mod_cast A.N_pos z
-    have hs' : 1 ≤ Real.sqrt (A.N z) := by simpa only [Real.sqrt_one] using Real.sqrt_le_sqrt hn
-    exact (div_le_self (Real.sqrt_nonneg _) hs').trans (hgs.trans hck)
+  · exact hgs.trans hck
   · let r := 1 + ‖E i‖
     have hr : 1 ≤ r := le_add_of_nonneg_right (norm_nonneg _)
     have hs' := (hsL r hr).1

@@ -28,7 +28,7 @@ def LastRegression (A : Design mat tr σ φ θ) (k : ℕ) (z : A.ι)
   (0 < qStar mat tr σ φ ν →
     (∀ i, projU x SU i i ≤ 1/4) ∧
     ‖regCoefN mat tr σ φ ν (A.X z) (A.ω z (oppClass mat tr k)) (initCol E)‖ ≤ B ∧
-    gsNrm (cls mat tr) x k / Real.sqrt (A.N z) ≤ B)
+    gsNrm (cls mat tr) x k ≤ B)
 
 private lemma old_col (j : Fin k) :
     GenX.colOf (prefixRows A (k+1) z E) j = GenX.colOf (prefixRows A k z (initCol E)) j := by
