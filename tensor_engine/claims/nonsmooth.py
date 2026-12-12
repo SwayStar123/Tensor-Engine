@@ -742,7 +742,8 @@ NETSOR_PC_GOODBAD_SPLIT_MIXED = Claim(
 NETSOR_PC_MOMBDD_CHARACTERIZATION = Claim(
     name="netsor_pc_mombdd_characterization",
     used_by="Links convergence of local readouts and tightness of the full empirical moments",
-    statement="Tight empirical moments characterize the local class A probability limit and row approximation; tight Ż moments suffice.",
+    statement=("Tight empirical moments are equivalent to local class A readout convergence in probability "
+               "together with asymptotic closeness of the executed and frozen rows. Tight Ż moments suffice."),
     terms=(),
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M)

@@ -413,7 +413,7 @@ def netsor_pc_goodbad_split_mixed_identity : Prop :=
       (_hm : ParamClose μ m m₀) (_hGF : RowsClose μ G F) (_hS : MaskedMomBdd μ S G),
     CvI ProbRate μ (fun n ω => (∑ i, readError q f m m₀ G F n ω i) / n) 0
 
-/-- Tight empirical moments characterize the local class A probability limit and row approximation; tight Ż moments suffice.
+/-- Tight empirical moments are equivalent to local class A readout convergence in probability together with asymptotic closeness of the executed and frozen rows. Tight Ż moments suffice.
     Used by: Links convergence of local readouts and tightness of the full empirical moments. -/
 def netsor_pc_mombdd_characterization_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
