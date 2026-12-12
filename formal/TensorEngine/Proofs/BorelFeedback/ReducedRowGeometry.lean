@@ -28,20 +28,6 @@ lemma norm_picked_le_reduced (S : Finset (Fin k)) (u : Row (Fintype.card ↑S)) 
   · simpa using norm_nonneg u
   · simpa using norm_nonneg u
 
-/-- The positive and singular restrictions, reassembled, recover the original row. -/
-lemma merge_picks (P : Program M L) (k : ℕ) (u : Row k) :
-    P.merge k (pick (P.pos k) u) (pick (P.deadAt Set.univ k) u) = u := by
-  funext i
-  by_cases hi : i ∈ P.pos k
-  · simp only [Program.merge,hi,if_true]
-    exact picked_pick_of_mem _ _ _ hi
-  · have hz : P.pivot i.val = 0 := le_antisymm
-      (le_of_not_gt fun hp => hi (Finset.mem_filter.2 ⟨Finset.mem_univ _,hp⟩))
-      (integral_nonneg fun _ => sq_nonneg _)
-    have hm : i ∈ P.deadAt Set.univ k := by simp [Program.deadAt,Program.zeros,hz]
-    simp only [Program.merge,hi,if_false]
-    exact picked_pick_of_mem _ _ _ hm
-
 /-- The reassembled row is bounded by the sum of the two coordinate norms. -/
 lemma norm_merge_le (P : Program M L) (k : ℕ) (u : Row (Fintype.card ↑(P.pos k)))
     (v : Row (Fintype.card ↑(P.deadAt Set.univ k))) :
@@ -51,18 +37,6 @@ lemma norm_merge_le (P : Program M L) (k : ℕ) (u : Row (Fintype.card ↑(P.pos
   split_ifs
   · exact (norm_picked_le_reduced _ _ _).trans (le_add_of_nonneg_right (norm_nonneg v))
   · exact (norm_picked_le_reduced _ _ _).trans (le_add_of_nonneg_left (norm_nonneg u))
-
-/-- Restricting a selected family to an earlier prefix cannot increase its norm. -/
-lemma norm_pick_restr_le {j : ℕ} (hjk : j ≤ k)
-    (S : Finset (Fin j)) (T : Finset (Fin k)) (hST : ∀ i ∈ S, i.castLE hjk ∈ T) (u : Row k) :
-    ‖pick S (GenX.restrRow hjk u)‖ ≤ ‖pick T u‖ := by
-  refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => ?_
-  let a := (Fintype.equivFin ↑S).symm i
-  have hA := hST a.val a.property
-  have he : pick S (GenX.restrRow hjk u) i = picked T (pick T u) (a.val.castLE hjk).val :=
-    (picked_pick_of_mem T u (a.val.castLE hjk) hA).symm
-  rw [he]
-  exact norm_picked_le_reduced _ _ _
 
 private lemma restricted_picked_pos {j : ℕ} (hjk : j ≤ k) (w : Row k) {a : ℕ} (ha : a < j) :
     picked (P.pos j) (pick (P.pos j) (GenX.restrRow hjk w)) a =
@@ -162,31 +136,6 @@ lemma pick_embed_dead {dead : Set ℕ} {c : Coefficients L} (t : Row L)
   have hp : a.val ∉ P.pos k := by simp [Program.pos,hz]
   change P.embed dead c k t u v a.val = v i
   simp [Program.embed,picked,a,ha,hp,a.val.isLt]
-
-lemma pick_merge_dead (P : Program M L) (k : ℕ)
-    (u : Row (Fintype.card ↑(P.pos k))) (v : Row (Fintype.card ↑(P.deadAt Set.univ k))) :
-    pick (P.deadAt Set.univ k) (P.merge k u v) = v := by
-  classical
-  have he := pick_embed_dead (P := P) (dead := Set.univ) (c := fun _ _ => 0) (0 : Row L) u v
-  have hh : P.embed Set.univ (fun _ _ => 0) k 0 u v = P.merge k u v := by
-    funext i
-    by_cases hi : i ∈ P.pos k
-    · simp [Program.embed, Program.merge, hi]
-    · have hz : P.pivot i.val = 0 := le_antisymm
-        (le_of_not_gt fun hp => hi (Finset.mem_filter.2 ⟨Finset.mem_univ _,hp⟩))
-        (integral_nonneg fun _ => sq_nonneg _)
-      have hm : i ∈ P.deadAt Set.univ k := by simp [Program.deadAt,Program.zeros,hz]
-      simp [Program.embed,Program.merge,hi,hm]
-  rwa [hh] at he
-
-lemma pick_merge_pos (P : Program M L) (k : ℕ)
-    (u : Row (Fintype.card ↑(P.pos k))) (v : Row (Fintype.card ↑(P.deadAt Set.univ k))) :
-    pick (P.pos k) (P.merge k u v) = u := by
-  funext i
-  let a := (Fintype.equivFin ↑(P.pos k)).symm i
-  have ha : a.val ∈ P.pos k := a.property
-  change P.merge k u v a.val = u i
-  simp [Program.merge,picked,a,ha,a.val.isLt]
 
 lemma sum_picked_coords {d : ℕ} (S : Finset (Fin d)) (u : Row (Fintype.card ↑S))
     (f : Fin d → ℝ) :

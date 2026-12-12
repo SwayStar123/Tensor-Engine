@@ -78,13 +78,4 @@ lemma inputAt_population (P : Program M L) {a k : ℕ} (ha : a ≤ k) (u : Row k
   funext j
   exact population_scalar_preserved P j.val j.property ha
 
-/-- Earlier retained inputs are the restriction of the later retained class to that prefix. -/
-lemma retained_prefix_filter (h : Standing P K) {k j : ℕ} (hk : k < K) (hj : j < k)
-    {w : Fin (2*M)} (hw : cls P.mat P.tr j = w) :
-    P.same j = (retained P.mat P.tr 1 P.freeze (P.pop k).law w).filter (· < j) := by
-  ext a
-  unfold Program.same
-  rw [hw, Finset.mem_filter, mem_retained_population h (hj.trans hk), mem_retained_population h hk]
-  exact ⟨fun ⟨ha,hc,hp⟩ => ⟨⟨ha.trans hj,hc,hp⟩,ha⟩, fun ⟨⟨_,hc,hp⟩,ha⟩ => ⟨ha,hc,hp⟩⟩
-
 end TensorEngine.BorelFeedback

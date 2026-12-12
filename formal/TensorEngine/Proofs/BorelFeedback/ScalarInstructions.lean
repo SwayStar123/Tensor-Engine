@@ -9,13 +9,13 @@ open MeasureTheory TensorEngine.Programs
 variable {M L : ℕ} {P : Program M L}
 
 /-- Process a prefix of the scalar indices, updating a visible coordinate at most once. -/
-private def triangularScalarFold (ok : Fin L → Prop) [DecidablePred ok]
+def triangularScalarFold (ok : Fin L → Prop) [DecidablePred ok]
     (F : Fin L → Row L → ℝ) (t : Row L) (n : ℕ) (hn : n ≤ L) : Row L :=
   Fin.foldl n (fun v j => if ok (j.castLE hn) then
     Function.update v (j.castLE hn) (F (j.castLE hn) v) else v) t
 
 /-- The values written by a triangular update may be evaluated on the final vector. -/
-private lemma triangularScalarFold_reads (ok : Fin L → Prop) [DecidablePred ok]
+lemma triangularScalarFold_reads (ok : Fin L → Prop) [DecidablePred ok]
     (F : Fin L → Row L → ℝ) (t : Row L)
     (hF : ∀ i (x y : Row L), (∀ j : Fin L, j < i → x j = y j) → F i x = F i y) :
     ∀ (n : ℕ) (hn : n ≤ L),
@@ -109,13 +109,6 @@ lemma evalScalars_instruction {n k : ℕ} (G : Fin n → Row k) (j : Fin L) (hj 
     (empiricalScalarRhs_causal P G) L le_rfl).1 j j.isLt hj
   rw [← empiricalScalarFold P G] at h
   simpa only [empiricalScalarRhs,dite_eq_left hj] using h
-
-lemma evalScalars_future_zero {n k : ℕ} (G : Fin n → Row k) (j : Fin L) (hj : k < P.time j) :
-    P.evalScalars G j = 0 := by
-  have h := (triangularScalarFold_reads (fun i => P.time i ≤ k) (empiricalScalarRhs P G) 0
-    (empiricalScalarRhs_causal P G) L le_rfl).2 j (Or.inr (not_le_of_gt hj))
-  rw [← empiricalScalarFold P G] at h
-  exact h
 
 private def populationScalarRhs (P : Program M L) {k : ℕ} (μ : Measure (Row k))
     (j : Fin L) (v : Row L) : ℝ :=

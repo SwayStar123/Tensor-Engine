@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 import TensorEngine.Proofs.BorelFeedback.VarDim.Model
 
 open Finset MeasureTheory
@@ -12,75 +13,6 @@ open VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L : ℕ}
 variable {P : Program C M L}
-
-/-- Process a prefix of the scalar indices, updating a visible coordinate at most once. -/
-private def triangularScalarFold (ok : Fin L → Prop) [DecidablePred ok]
-    (F : Fin L → Row L → ℝ) (t : Row L) (n : ℕ) (hn : n ≤ L) : Row L :=
-  Fin.foldl n (fun v j => if ok (j.castLE hn) then
-    Function.update v (j.castLE hn) (F (j.castLE hn) v) else v) t
-
-/-- The values written by a triangular update may be evaluated on the final vector. -/
-private lemma triangularScalarFold_reads (ok : Fin L → Prop) [DecidablePred ok]
-    (F : Fin L → Row L → ℝ) (t : Row L)
-    (hF : ∀ i (x y : Row L), (∀ j : Fin L, j < i → x j = y j) → F i x = F i y) :
-    ∀ (n : ℕ) (hn : n ≤ L),
-      let v := triangularScalarFold ok F t n hn
-      (∀ i : Fin L, i.val < n → ok i → v i = F i v) ∧
-        (∀ i : Fin L, (n ≤ i.val ∨ ¬ ok i) → v i = t i) := by
-  intro n
-  induction n with
-  | zero =>
-    intro hn
-    exact ⟨fun i hi => (Nat.not_lt_zero _ hi).elim, fun _ _ => rfl⟩
-  | succ n ih =>
-    intro hn
-    let j : Fin L := ⟨n, hn⟩
-    let v := triangularScalarFold ok F t n (Nat.le_of_succ_le hn)
-    have hOld := ih (Nat.le_of_succ_le hn)
-    have he : triangularScalarFold ok F t (n+1) hn =
-        if ok j then Function.update v j (F j v) else v := by
-      unfold triangularScalarFold
-      rw [Fin.foldl_succ_last]
-      rfl
-    dsimp only
-    rw [he]
-    by_cases hj : ok j
-    · rw [if_pos hj]
-      refine ⟨?_,?_⟩
-      · intro i hi hoi
-        have hv : F i (Function.update v j (F j v)) = F i v := by
-          apply hF
-          intro a ha
-          have hn' : a ≠ j := by
-            intro hEq
-            have hval := congrArg Fin.val hEq
-            change a.val = n at hval
-            have hal : a.val < i.val := ha
-            omega
-          simp [Function.update_of_ne hn']
-        rw [hv]
-        by_cases hi' : i = j
-        · subst i
-          simp
-        · rw [Function.update_of_ne hi']
-          apply hOld.1 _ _ hoi
-          have hn' : i.val ≠ n := fun h => hi' (Fin.ext h)
-          omega
-      · intro i hi
-        have hi' : i ≠ j := by
-          intro heq
-          subst i
-          rcases hi with ha|ha
-          · exact (Nat.not_succ_le_self n) ha
-          · exact ha hj
-        rw [Function.update_of_ne hi']
-        exact hOld.2 _ (hi.imp (Nat.le_of_succ_le) id)
-    · rw [if_neg hj]
-      refine ⟨?_,fun i hi => hOld.2 _ (hi.imp Nat.le_of_succ_le id)⟩
-      intro i hi hoi
-      apply hOld.1 _ _ hoi
-      have hn' : i.val ≠ n := fun heq => hj ((Fin.ext heq : i=j) ▸ hoi)
-      omega
 
 private def empiricalRhs (P : Program C M L) (n : PosProfile C) (seed : Fin L → Option ℝ)
     {N k : ℕ} (G : Fin N → Row k) (j : Fin L) (v : Row L) : ℝ :=
