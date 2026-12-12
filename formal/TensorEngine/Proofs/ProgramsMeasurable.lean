@@ -12,7 +12,6 @@ import TensorEngine.Proofs.BorelFeedback.Selector
 import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeRank
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity
-import TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes
 import TensorEngine.Proofs.Programs.Measurable.GramStability
 import TensorEngine.Proofs.TPCor.BorelMaster
 import TensorEngine.Proofs.TPCor.BorelZInit
@@ -149,9 +148,6 @@ theorem borel_feedback_cutoff_identity_holds : borel_feedback_cutoff_identity :=
 
 theorem vardim_null_ratio_invariance_identity_holds : vardim_null_ratio_invariance_identity :=
   @BorelFeedback.VarDim.vardim_null_ratio_invariance
-
-theorem vardim_local_prefix_event_identity_holds : vardim_local_prefix_event_identity :=
-  @BorelFeedback.VarDim.vardim_local_prefix_event
 
 theorem vardim_class_factor_identity_holds : vardim_class_factor_identity :=
   @BorelFeedback.VarDim.vardim_class_factor
