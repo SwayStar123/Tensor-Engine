@@ -3,7 +3,7 @@
    Tokens as in `Core/Api.lean` (a scale: `Core/ScaleCodec.lean`; every scale here must be well formed). `_` is none
    for an optional int, rational or scale. A step description is `<degree num den> <damped> <matched 0|1> <mu> <sized>
    <eps>`, a parameter `<step description> <onset> <stepping 0|1> <moved>`, the parameters `<n> (<name> <parameter>)…`
-   with distinct names. A key is `<name> <copy 0|1>`; readings, or a state's grown, history or attained orders, are
+   with distinct names. A key is `<name> <copy 0|1>`; readings, or a state's four orders, are
    `<n> (<key> <scale>)…`, an absent key none; a set of keys is `<n> <key>…`.
 
    Ops: `time.class <K> <parameters> <readings>…` (the readings of steps 1 … K+1) answers `true` / `false`

@@ -1,5 +1,6 @@
 /- Compaction keeps exactly the same order. Every successful round preserves the state codec's invariant. -/
 import TensorEngine.Proofs.Core.TimeCodec
+import TensorEngine.Proofs.Except
 
 namespace TensorEngine.Core.Time
 
@@ -175,12 +176,6 @@ theorem ValidOpt.join {a b : Option Scale} (ha : ValidOpt a) (hb : ValidOpt b) :
     | none => exact ha
     | some y =>
       exact ((ha x rfl).merge (hb y rfl)).some
-
-private theorem bind_ok {α β : Type} {a : Except String α} {f : α → Except String β} {b : β}
-    (h : a >>= f = .ok b) : ∃ x, a = .ok x ∧ f x = .ok b := by
-  cases a with
-  | error => contradiction
-  | ok x => exact ⟨x, rfl, h⟩
 
 private theorem valid_order {d : StepDesc} {g h u : Option Scale} (hd : ValidDesc d)
     (hg : ValidOpt g) (hh : ValidOpt h) (he : stepOrder d g h = .ok u) : ValidOpt u := by

@@ -444,11 +444,28 @@ theorem staircase_collapse (ps : String → Param) (names : List String)
   obtain ⟨y, h1, h2, h3, h4⟩ := key k hk
   exact ⟨y, _, h1, hy, h2, h3, h4⟩
 
+/-- The trajectory with the rule evaluator in the loop: `F k` reads off the states before step `k`, newest first,
+    `U k` marks upper readings off them. Each round leaves the core's text for the next round to parse. -/
+def runF (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
+    (U : Nat → List State → String → Bool) : Nat → Except String (List State)
+  | 0 => pure [State.zero]
+  | k + 1 => do
+    let xs ← runF ps names F U k
+    let x ← round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero)
+    return (← TimeApi.roundTrip names x) :: xs
+
+/-- The readings `runF` feeds step `k` (none where an earlier step failed). -/
+def fed (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
+    (U : Nat → List State → String → Bool) (k : Nat) : Key → Option Scale :=
+  match runF ps names F U (k - 1) with
+  | .ok xs => F k xs
+  | .error _ => fun _ => none
+
 theorem runF_succ {ps : String → Param} {names : List String}
-    {F : Nat → List State → Key → Option Scale} {U : Nat → List State → String → Bool} {N : State → Except String State}
-    {k : Nat} {xs : List State} {y : State} (hxs : runF ps names F U N k = .ok xs)
+    {F : Nat → List State → Key → Option Scale} {U : Nat → List State → String → Bool}
+    {k : Nat} {xs : List State} {y : State} (hxs : runF ps names F U k = .ok xs)
     (hr : round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero) = .ok y)
-    (hy : N y = .ok y) : runF ps names F U N (k + 1) = .ok (y :: xs) := by
+    (hy : TimeApi.roundTrip names y = .ok y) : runF ps names F U (k + 1) = .ok (y :: xs) := by
   simp only [runF, hxs, bind, Except.bind]
   simp only [hr, hy]
   rfl
@@ -456,24 +473,24 @@ theorem runF_succ {ps : String → Param} {names : List String}
 /-- Staircase collapse with the rule evaluator in the loop (`F k` and `U k` read off the whole states before step
     `k`, newest first, so a reading may depend on any earlier update), the class checked at the readings the undamped
     run is fed: the damped and undamped runs coincide through step K+1, and the grown state after step `j` is the
-    staircase. The state between rounds passes through the core's text codec. -/
+    staircase. The parameter and reading parsers guarantee `hnames`, `hp` and `hr` (`Post.params_valid`,
+    `Post.orders_valid`). The state between rounds passes through the core's text codec. -/
 theorem staircase_feedback (ps : String → Param) (names : List String)
     (F : Nat → List State → Key → Option Scale) (U : Nat → List State → String → Bool) (K : Nat)
     (hnames : ValidNames names) (hp : ∀ n ∈ names, ValidDesc (ps n).desc)
-    (hr : ∀ k, 1 ≤ k → k ≤ K + 1 → ValidOrders names (fed (undampedPs ps) names F U (TimeApi.roundTrip names) k))
-    (hclass : staircaseClass ps names K (fed (undampedPs ps) names F U (TimeApi.roundTrip names)) = .ok true) :
-    ∀ k ≤ K + 1, runF ps names F U (TimeApi.roundTrip names) k =
-        runF (undampedPs ps) names F U (TimeApi.roundTrip names) k ∧
-      ∃ xs, runF ps names F U (TimeApi.roundTrip names) k = .ok xs ∧
+    (hr : ∀ k, 1 ≤ k → k ≤ K + 1 → ValidOrders names (fed (undampedPs ps) names F U k))
+    (hclass : staircaseClass ps names K (fed (undampedPs ps) names F U) = .ok true) :
+    ∀ k ≤ K + 1, runF ps names F U k =
+        runF (undampedPs ps) names F U k ∧
+      ∃ xs, runF ps names F U k = .ok xs ∧
         ∀ j ≤ k, (xs.getD (k - j) State.zero).grown = staircase ps names j := by
-  let N := TimeApi.roundTrip names
   have hmu : ∀ n ∈ names, Canonical (ps n).desc.mu := fun n hn g hg m hm =>
     ⟨m, ((hp n hn).mu.2 g hg m hm).1⟩
   obtain ⟨hd, honset, hmoved, h2⟩ := class_facts hclass
   have hK : InK ps names K := fun n hn => ⟨honset n hn, hmoved n hn⟩
   have hgood : Good ps names := fun n hn => ⟨(hd n hn).1, (hd n hn).2, hmu n hn⟩
   have hgoodU := good_undamped hgood
-  have main : ∀ k ≤ K + 1, ∃ xs, runF ps names F U N k = .ok xs ∧ runF (undampedPs ps) names F U N k = .ok xs ∧
+  have main : ∀ k ≤ K + 1, ∃ xs, runF ps names F U k = .ok xs ∧ runF (undampedPs ps) names F U k = .ok xs ∧
       Valid names (xs.headD State.zero) ∧ ∀ j ≤ k, (xs.getD (k - j) State.zero).grown = staircase ps names j := by
     intro k
     induction k with
@@ -488,7 +505,7 @@ theorem staircase_feedback (ps : String → Param) (names : List String)
       have hx : (xs.headD State.zero).grown = staircase ps names k := by
         have := hgr k le_rfl
         cases xs <;> simpa using this
-      have hfed : fed (undampedPs ps) names F U N (k + 1) = F (k + 1) xs := by
+      have hfed : fed (undampedPs ps) names F U (k + 1) = F (k + 1) xs := by
         simp [fed, hxsU]
       have hH : H2 ps names (k + 1) (F (k + 1) xs) := by
         rw [← hfed]

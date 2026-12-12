@@ -6,6 +6,9 @@ namespace TensorEngine.Core.Protocol
 
 def Clean (s : String) : Prop := s ≠ "" ∧ ' ' ∉ s.toList
 
+theorem tokens_append (a b : String) : tokens (a ++ " " ++ b) = tokens a ++ tokens b := by
+  simp [tokens, String.toList_split_char, List.splitOn_append_cons_self]
+
 theorem tokens_intercalate (ts : List String) (h : ∀ t ∈ ts, Clean t) :
     tokens (" ".intercalate ts) = ts := by
   unfold tokens

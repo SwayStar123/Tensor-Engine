@@ -239,21 +239,4 @@ def undamped (d : StepDesc) : StepDesc := if d.degree < 0 then d else { d with e
 
 def undampedPs (ps : String → Param) : String → Param := fun n => { ps n with desc := undamped (ps n).desc }
 
-/-- The trajectory with the rule evaluator in the loop: `F k` reads off the states before step `k`, newest first,
-    `U k` marks upper readings off them; `N` is what the engine's decode of a state between rounds does to it. -/
-def runF (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
-    (U : Nat → List State → String → Bool) (N : State → Except String State) : Nat → Except String (List State)
-  | 0 => pure [State.zero]
-  | k + 1 => do
-    let xs ← runF ps names F U N k
-    let x ← round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero)
-    return (← N x) :: xs
-
-/-- The readings `runF` feeds step `k` (none where an earlier step failed). -/
-def fed (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
-    (U : Nat → List State → String → Bool) (N : State → Except String State) (k : Nat) : Key → Option Scale :=
-  match runF ps names F U N (k - 1) with
-  | .ok xs => F k xs
-  | .error _ => fun _ => none
-
 end TensorEngine.Core.Time
