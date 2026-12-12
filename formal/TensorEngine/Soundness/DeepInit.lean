@@ -13,6 +13,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (Tight CvP stdG stdPi)
+open Programs.GenX.NonSmooth
 
 variable {k d n : ℕ}
 
@@ -95,7 +96,6 @@ private lemma cvP_succ (hS : Hyp S)
   set p := xstar k with hp
   set ρ := Real.sqrt (∫ y, S.φ (S.scale m * y) ^ 2 ∂gaussianReal 0 1) with hρ
   set c := S.c (hidL m, .sigma) with hc
-  have hc0 : 0 ≤ c := (hS.consts _).le
   -- the activation feeding weight m has RMS → ρ
   have h1 : CvP (fun n => stdG (HidRest k d n m)) (fun n r => rms (hidIn m S p r)) ρ := by
     have hX : ∀ n, Measurable fun r : HidRest k d n m → ℝ => (∑ i, hidIn m S p r i ^ 2) / n := fun n =>
@@ -109,15 +109,13 @@ private lemma cvP_succ (hS : Hyp S)
     exact (cvP_of_mp (μ := fun n => stdG (HidRest k d n m)) (μ' := fun n => law k d n)
       (f := fun n z => (hidSplit m z).1) (fun n => measurePreserving_fst.comp (mp_hidSplit m n)) hX hcomp).sqrt
   -- the law of large numbers with the random scale `c rms (hidIn)`
-  obtain ⟨K, hK, hK0, hlip⟩ := hF.lipschitz_scale hc0 ρ
-  have h2 := lln_paramProd (fun n => stdG (HidRest k d n m)) (r := 1) (fun θ x => F (c * θ 0 * x))
-    (fun _ => ρ) K (hF.memLp_scale (c * ρ) 1) hK (fun θ x hθ => ?_)
-    (θ := fun n r _ => rms (hidIn m S p r)) (fun _ => h1)
-  swap
-  · have h0 : |θ 0 - ρ| ≤ ‖θ - fun _ => ρ‖ := by
-      have := norm_le_pi_norm (θ - fun _ => ρ) 0
-      rwa [Real.norm_eq_abs, Pi.sub_apply] at this
-    exact (hlip (θ 0) x (h0.trans hθ)).trans (mul_le_mul_of_nonneg_right h0 (hK0 x))
+  have hr : LocReg (fun θ (x : Fin 1 → ℝ) => F (c * θ * x 0)) ρ := by
+    obtain ⟨_, _, h⟩ := hF
+    have ht : LocReg (K := 1) (fun θ _ => θ) ρ :=
+      LocReg.param fun _ _ => le_of_eq (Real.norm_eq_abs _).symm
+    exact LocReg.comp_pl (pl1_fin.1 h) (F := fun _ θ x => c * θ * x 0)
+      fun _ => ((LocReg.const c).mul ht).mul (LocReg.of_pl (Programs.pseudoLipschitz_coord 0))
+  have h2 := lln_paramProd (fun n => stdG (HidRest k d n m)) (Ψ := fun θ x => F (c * θ * x)) hr h1
   -- given the past, weight m's output is `rms · ζ` (`gaussLayer`)
   have hrms : ∀ n, Measurable fun r : HidRest k d n m → ℝ => rms (hidIn m S p r) := fun n => by
     refine Measurable.sqrt (Measurable.div_const (Finset.measurable_sum _ fun i _ => ?_) _)

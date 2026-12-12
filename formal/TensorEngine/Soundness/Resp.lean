@@ -15,7 +15,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (stdPi stdG flipA)
-open Programs.Training (memLp_of_pow_bound adamDir adamDir_lip)
+open Programs.Training (adamDir adamDir_lip)
 
 /-! ### Gaussian facts -/
 
@@ -88,9 +88,9 @@ section Rows
 variable {d : ℕ}
 
 /-- A function with `|w| ≤ C (1 + ‖r‖)` has every power in L². -/
-lemma memLp_pow_row {w : (Fin (d + 1) → ℝ) → ℝ} (hw : Continuous w) {C : ℝ} (hC : 0 ≤ C)
+lemma memLp_pow_row {w : (Fin (d + 1) → ℝ) → ℝ} (hw : Continuous w) {C : ℝ} (_hC : 0 ≤ C)
     (hb : ∀ r, |w r| ≤ C * (1 + ‖r‖)) (q : ℕ) : MemLp (fun r => w r ^ q) 2 (stdPi (d + 1)) :=
-  memLp_of_pow_bound (hw.pow q).aestronglyMeasurable (pow_nonneg hC q) q fun r => by
+  Programs.GenX.NonSmooth.memLp_two_of_bound (hw.pow q).measurable (C := C ^ q) (p := q) fun r => by
     rw [abs_pow, ← mul_pow]
     exact pow_le_pow_left₀ (abs_nonneg _) (hb r) q
 

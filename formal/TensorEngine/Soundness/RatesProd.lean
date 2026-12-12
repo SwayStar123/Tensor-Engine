@@ -2,7 +2,7 @@
    `lln_paramProd` (the law of large numbers with random parameters that depend on the past), `cvP_chi2_weighted`
    (conditional Chebyshev for Σ D_i² (ζ_i² − 1)), the quadratic minimum, and the unit-vector fourth moment. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import TensorEngine.Proofs.Programs.Training.LocPoly
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import TensorEngine.Soundness.Rates
 import TensorEngine.Soundness.Vec
 
@@ -13,7 +13,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (Tight CvP stdG)
-open Programs.Training (lln_param_of_cvP)
+open Programs.GenX.NonSmooth
 
 section Prod
 
@@ -30,29 +30,19 @@ private lemma cvP_prod_snd {X : ∀ n, (Fin n → ℝ) → ℝ} {c : ℝ} (h : C
   h.transport (fun _ => measurable_snd) fun n => by
     rw [Measure.map_snd_prod, measure_univ, one_smul]
 
-/-- `lln_param_of_cvP` on a product space: random parameters `θ n ω` of the past `ω ~ μ n` converging in probability,
-    and the sample `ζ ~ N(0, I_n)` fresh. -/
-theorem lln_paramProd {r : ℕ} (Ψ : (Fin r → ℝ) → ℝ → ℝ) (θs : Fin r → ℝ) (K : ℝ → ℝ)
-    (hΨ : MemLp (Ψ θs) 2 (gaussianReal 0 1)) (hK : MemLp K 2 (gaussianReal 0 1))
-    (hlip : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ ‖θ - θs‖ * K x)
-    {θ : ∀ n, Ω n → Fin r → ℝ} (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (θs a)) :
+/-- Rows supplied by a fresh standard Gaussian, with parameters from the past. -/
+theorem lln_paramProd {Ψ : ℝ → ℝ → ℝ} {a : ℝ} (hΨ : LocReg (fun θ (x : Fin 1 → ℝ) => Ψ θ (x 0)) a)
+    {θ : ∀ n, Ω n → ℝ} (hθ : CvP μ θ a) :
     CvP (fun n => (μ n).prod (stdG (Fin n))) (fun n p => (∑ i, Ψ (θ n p.1) (p.2 i)) / n)
-      (∫ x, Ψ θs x ∂(gaussianReal 0 1)) :=
-  by
-  have hA : CvP (fun n => stdG (Fin n)) (fun n z => (∑ i, Ψ θs (z i)) / n) (∫ x, Ψ θs x ∂(gaussianReal 0 1)) :=
-    CvP.pi_mean (gaussianReal 0 1) hΨ
-  have hB : CvP (fun n => stdG (Fin n)) (fun n z => (∑ i, K (z i)) / n) (∫ x, K x ∂(gaussianReal 0 1)) :=
-    CvP.pi_mean (gaussianReal 0 1) hK
-  have hA' : CvP (fun n => (μ n).prod (stdG (Fin n))) (fun n p => (∑ i, Ψ θs (p.2 i)) / n)
-      (∫ x, Ψ θs x ∂(gaussianReal 0 1)) :=
-    cvP_prod_snd μ (X := fun n z => (∑ i, Ψ θs (z i)) / n) hA
-  have hB' : CvP (fun n => (μ n).prod (stdG (Fin n))) (fun n p => (∑ i, K (p.2 i)) / n)
-      (∫ x, K x ∂(gaussianReal 0 1)) :=
-    cvP_prod_snd μ (X := fun n z => (∑ i, K (z i)) / n) hB
-  have hθ' : ∀ a, CvP (fun n => (μ n).prod (stdG (Fin n))) (fun n p => θ n p.1 a) (θs a) :=
-    fun a => cvP_prod_fst μ (X := fun n ω => θ n ω a) (hθ a)
-  exact lln_param_of_cvP (μ := fun n => (μ n).prod (stdG (Fin n))) Ψ θs K hlip (fun _ p i => p.2 i)
-    hA' hB' hθ'
+      (∫ x, Ψ a x ∂(gaussianReal 0 1)) := by
+  have mp := measurePreserving_funUnique (gaussianReal 0 1) (Fin 1)
+  have he : (∫ x, Ψ a (x 0) ∂Programs.stdPi 1) = ∫ x, Ψ a x ∂gaussianReal 0 1 := mp.integral_comp' (Ψ a)
+  refine CvP.congr_lim he
+    (lln_param_reg_of_rows (μ := fun n => (μ n).prod (stdG (Fin n))) hΨ (fun _ p i _ => p.2 i) ?_ (fun n p => θ n p.1) ?_)
+  · intro g hg
+    exact cvP_prod_snd μ (X := fun n z => (∑ i, g (fun _ => z i)) / n)
+      ((CvP.pi_mean _ (hg.comp_measurePreserving mp.symm)).congr_lim (mp.symm.integral_comp' g))
+  · simpa only [CvP, Real.norm_eq_abs] using cvP_prod_fst μ hθ
 
 /-! ### Weighted χ² -/
 

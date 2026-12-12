@@ -1,5 +1,5 @@
 /- Tools of the forward-init limit (`Soundness/DeepInit.lean`): pseudo-Lipschitz functions of one variable and
-   their Gaussian L² / Lipschitz-in-scale bounds, convergence in probability pulled back along measure-preserving
+   their Gaussian L² bounds, convergence in probability pulled back along measure-preserving
    maps, and the deterministic scales `Setup.scale` (positive for every layer). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Limits.Netsor
@@ -25,7 +25,7 @@ private lemma norm_fin1 (u : Fin 1 → ℝ) : ‖u‖ = |u 0| := by
   rw [Pi.norm_def]
   simp
 
-private lemma pl1_fin {F : ℝ → ℝ} {L : ℝ} {p : ℕ} :
+lemma pl1_fin {F : ℝ → ℝ} {L : ℝ} {p : ℕ} :
     (∀ a b, |F a - F b| ≤ L * (1 + |a| + |b|) ^ p * |a - b|) ↔
       Limits.PseudoLipschitz (fun u : Fin 1 → ℝ => F (u 0)) L p := by
   refine ⟨fun h u u' => ?_, fun h a b => ?_⟩
@@ -85,54 +85,6 @@ lemma PL1.memLp_scale {F : ℝ → ℝ} (hF : PL1 F) (a : ℝ) (v : NNReal) :
         gcongr
         exact one_add_mul_le a y
     _ = C * (1 + |a|) ^ q * (1 + |y|) ^ q := by rw [mul_pow, mul_assoc]
-
-/-- `θ ↦ F (c θ x)` is Lipschitz near `θs`, with a constant of polynomial growth in `x`. -/
-lemma PL1.lipschitz_scale {F : ℝ → ℝ} (hF : PL1 F) {c : ℝ} (hc : 0 ≤ c) (θs : ℝ) :
-    ∃ K : ℝ → ℝ, MemLp K 2 (gaussianReal 0 1) ∧ (∀ x, 0 ≤ K x) ∧
-      ∀ θ x, |θ - θs| ≤ 1 → |F (c * θ * x) - F (c * θs * x)| ≤ |θ - θs| * K x := by
-  obtain ⟨L, p, h⟩ := hF
-  set M : ℝ := 1 + 2 * c * (|θs| + 1) with hM
-  have hM1 : 1 ≤ M := by
-    have : 0 ≤ c * (|θs| + 1) := by positivity
-    linarith
-  set K : ℝ → ℝ := fun x => |L| * c * M ^ p * (1 + |x|) ^ (p + 1) with hK
-  have hK0 : ∀ x, 0 ≤ K x := fun x => by positivity
-  refine ⟨K, memLp_gauss_of_growth (by fun_prop) (C := |L| * c * M ^ p) (q := p + 1) (fun x => ?_) 1, hK0,
-    fun θ x hθ => ?_⟩
-  · rw [abs_of_nonneg (hK0 x)]
-  · set d := |θ - θs| with hd
-    have h1 : |θ| ≤ |θs| + 1 := by
-      have := abs_sub_abs_le_abs_sub θ θs
-      linarith
-    have h2 : 1 + |c * θ * x| + |c * θs * x| ≤ M * (1 + |x|) := by
-      have ha : |c * θ * x| ≤ c * (|θs| + 1) * |x| := by
-        rw [abs_mul, abs_mul, abs_of_nonneg hc]
-        gcongr
-      have hb : |c * θs * x| ≤ c * (|θs| + 1) * |x| := by
-        rw [abs_mul, abs_mul, abs_of_nonneg hc]
-        gcongr
-        linarith [abs_nonneg θs]
-      rw [hM]
-      nlinarith [abs_nonneg x, mul_nonneg hc (abs_nonneg θs), mul_nonneg hc (abs_nonneg x)]
-    have h3 : |c * θ * x - c * θs * x| = c * |x| * d := by
-      rw [show c * θ * x - c * θs * x = c * x * (θ - θs) by ring, abs_mul, abs_mul, abs_of_nonneg hc]
-    calc |F (c * θ * x) - F (c * θs * x)|
-        ≤ L * (1 + |c * θ * x| + |c * θs * x|) ^ p * |c * θ * x - c * θs * x| := h _ _
-      _ ≤ |L| * (M * (1 + |x|)) ^ p * (c * |x| * d) := by
-          rw [h3]
-          gcongr
-          exact le_abs_self L
-      _ ≤ d * K x := by
-          simp only [hK]
-          rw [mul_pow]
-          have : |x| ≤ 1 + |x| := by linarith
-          have hx : (1 + |x|) ^ p * |x| ≤ (1 + |x|) ^ p * (1 + |x|) :=
-            mul_le_mul_of_nonneg_left this (by positivity)
-          have hp : 0 ≤ |L| * M ^ p * c * d := by positivity
-          calc |L| * (M ^ p * (1 + |x|) ^ p) * (c * |x| * d)
-              = |L| * M ^ p * c * d * ((1 + |x|) ^ p * |x|) := by ring
-            _ ≤ |L| * M ^ p * c * d * ((1 + |x|) ^ p * (1 + |x|)) := mul_le_mul_of_nonneg_left hx hp
-            _ = d * (|L| * c * M ^ p * (1 + |x|) ^ (p + 1)) := by ring
 
 /-! ### Convergence in probability along measure-preserving maps -/
 

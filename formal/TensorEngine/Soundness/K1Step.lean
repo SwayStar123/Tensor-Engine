@@ -1,6 +1,8 @@
 /- The k = 1 network after one step at x*: the readout's coherence (`coherence_one`) and the output change
    (`outChange_one`) are bounded away from 0. Both are row averages with random parameters (1/ρ, 1/r) of the exact
-   step (`K1StepBasic`, `lln_param_of_cvP`), with limits of sign -s, s = sign ℓ'(f₀). -/
+   step (`K1StepBasic`, `lln_param_reg`), with limits of sign -s, s = sign ℓ'(f₀). -/
+import TensorEngine.Proofs.Programs.NonSmooth.Scalar
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import TensorEngine.Soundness.K1StepBasic
 import TensorEngine.Soundness.NonDegK
 import TensorEngine.Soundness.PairSign
@@ -12,7 +14,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (CvP stdPi flipA flipA_measurePreserving)
-open Programs.Training (lln_memLp lln_param_of_cvP memLp_of_sq_bound)
+open Programs.GenX.NonSmooth
 
 /-! ### Row functions of linear growth and pairing -/
 
@@ -22,9 +24,6 @@ variable {m : ℕ}
 
 /-- A continuous function growing at most affinely. -/
 def Lin (f : (Fin m → ℝ) → ℝ) : Prop := Continuous f ∧ ∃ C : ℝ, 0 ≤ C ∧ ∀ r, |f r| ≤ C * (1 + ‖r‖)
-
-lemma Lin.const (c : ℝ) : Lin fun _ : Fin m → ℝ => c :=
-  ⟨continuous_const, |c|, abs_nonneg c, fun r => le_mul_of_one_le_right (abs_nonneg c) (by linarith [norm_nonneg r])⟩
 
 lemma Lin.sub {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) : Lin fun r => f r - g r := by
   obtain ⟨hfc, C, hC, hfC⟩ := hf
@@ -62,20 +61,10 @@ lemma Lin.mul_bdd {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Continuous 
 lemma Lin.mul_const {f : (Fin m → ℝ) → ℝ} (hf : Lin f) (c : ℝ) : Lin fun r => f r * c := by
   simpa [mul_comm] using hf.const_mul c
 
-lemma Lin.abs {f : (Fin m → ℝ) → ℝ} (hf : Lin f) : Lin fun r => |f r| := by
-  obtain ⟨hfc, C, hC, hfC⟩ := hf
-  exact ⟨hfc.abs, C, hC, fun r => by simpa using hfC r⟩
-
-/-- A product of two functions of linear growth is in L². -/
-lemma Lin.memLp_mul {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
-    MemLp (fun r => f r * g r) 2 (stdPi m) := by
-  obtain ⟨hfc, C, hC, hfC⟩ := hf
-  obtain ⟨hgc, D, hD, hgD⟩ := hg
-  refine memLp_of_sq_bound (hfc.mul hgc).aestronglyMeasurable (C * D) fun r => ?_
-  rw [abs_mul]
-  calc |f r| * |g r| ≤ (C * (1 + ‖r‖)) * (D * (1 + ‖r‖)) :=
-        mul_le_mul (hfC r) (hgD r) (abs_nonneg _) (mul_nonneg hC (by positivity))
-    _ = C * D * (1 + ‖r‖) ^ 2 := by ring
+lemma Lin.reg {Θ : Type*} [SeminormedAddCommGroup Θ] {θ₀ : Θ} {f : (Fin m → ℝ) → ℝ} (hf : Lin f) :
+    LocReg (fun _ x => f x) θ₀ := by
+  obtain ⟨hc, C, hC, hb⟩ := hf
+  exact LocReg.of_row hc.measurable hC 1 fun x => by simpa using hb x
 
 lemma lin_last {d : ℕ} : Lin fun r : Fin (d + 1) → ℝ => r (Fin.last d) :=
   Lin.coord _
@@ -95,7 +84,7 @@ lemma Lin.lip {f : (Fin m → ℝ) → ℝ} {g : ℝ → ℝ} {K : NNReal} (hg :
 
 lemma Lin.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
     Integrable (fun r => f r * g r) (stdPi m) :=
-  (hf.memLp_mul hg).integrable one_le_two
+  ((hf.reg (θ₀ := (0 : ℝ))).mul hg.reg).memLp.integrable one_le_two
 
 lemma Lin.integrable_sq {f : (Fin m → ℝ) → ℝ} (hf : Lin f) : Integrable (fun r => f r ^ 2) (stdPi m) := by
   simpa [sq] using hf.integrable_mul hf
@@ -138,32 +127,6 @@ section Rows
 
 variable {d : ℕ} (S : Setup 1 d)
 
-/-- One constant bounding every Lipschitz constant and growth constant of φ, Λ and the step direction. -/
-lemma lip_const (hS : Hyp S) : ∃ M : ℝ, 0 ≤ M ∧
-    (∀ x y, |S.φ x - S.φ y| ≤ M * |x - y|) ∧ (∀ x, |S.φ x| ≤ M * (1 + |x|)) ∧
-    (∀ x y, |S.lamK x - S.lamK y| ≤ M * |x - y|) ∧ (∀ x, |S.lamK x| ≤ M * |x|) ∧
-    (∀ x y, |S.dnK x - S.dnK y| ≤ M * |x - y|) ∧ (∀ x, |S.dnK x| ≤ M * |x|) := by
-  obtain ⟨K₁, h₁⟩ := hS.lip
-  obtain ⟨K₂, h₂⟩ := lamK_lip S hS
-  obtain ⟨K₃, h₃⟩ := dnK_lip S hS
-  set M : ℝ := K₁ + K₂ + K₃ + |S.φ 0| with hM
-  have hφ0 := abs_nonneg (S.φ 0)
-  have e₁ : (K₁ : ℝ) ≤ M := by linarith [K₂.coe_nonneg, K₃.coe_nonneg]
-  have e₂ : (K₂ : ℝ) ≤ M := by linarith [K₁.coe_nonneg, K₃.coe_nonneg]
-  have e₃ : (K₃ : ℝ) ≤ M := by linarith [K₁.coe_nonneg, K₂.coe_nonneg]
-  have up : ∀ {K : NNReal}, (K : ℝ) ≤ M → ∀ t : ℝ, 0 ≤ t → (K : ℝ) * t ≤ M * t :=
-    fun hK t ht => mul_le_mul_of_nonneg_right hK ht
-  have odd0 : ∀ {g : ℝ → ℝ} {K : NNReal}, LipschitzWith K g → (K : ℝ) ≤ M → g 0 = 0 → ∀ x, |g x| ≤ M * |x| :=
-    fun hg hK h0 x => by
-      have := abs_le_of_lipschitzWith hg x
-      rw [h0, abs_zero, zero_add] at this
-      exact this.trans (up hK _ (abs_nonneg x))
-  refine ⟨M, by linarith [K₁.coe_nonneg, K₂.coe_nonneg, K₃.coe_nonneg],
-    fun x y => (lip_abs h₁ x y).trans (up e₁ _ (abs_nonneg _)), fun x => ?_,
-    fun x y => (lip_abs h₂ x y).trans (up e₂ _ (abs_nonneg _)), odd0 h₂ e₂ (lamK_odd S hS).map_zero,
-    fun x y => (lip_abs h₃ x y).trans (up e₃ _ (abs_nonneg _)), odd0 h₃ e₃ (dnK_odd S).map_zero⟩
-  nlinarith [abs_le_of_lipschitzWith h₁ x, up e₁ _ (abs_nonneg x), K₁.coe_nonneg, K₂.coe_nonneg, K₃.coe_nonneg]
-
 lemma lin_hRow {k : ℕ} (S : Setup k d) (hS : Hyp S) : Lin (hRowK S) := by
   have hC : 0 ≤ S.c (0, .sigma) * ∑ a, |S.x a| :=
     mul_nonneg (hS.consts (0, .sigma)).le (Finset.sum_nonneg fun _ _ => abs_nonneg _)
@@ -185,14 +148,6 @@ lemma lin_phiRow {k : ℕ} (S : Setup k d) (hS : Hyp S) : Lin fun r => S.φ (hRo
 /-- The shifted first pre-activation of a row: the row's step is `h - σ Λ(τ b)` for σ = sign ℓ'(f₀). -/
 def hShift (σ τ : ℝ) (r : Fin (d + 1) → ℝ) : ℝ := hRowK S r - σ * S.lamK (τ * bRow S r)
 
-lemma lin_hShift (hS : Hyp S) (σ τ : ℝ) : Lin (hShift S σ τ) := by
-  obtain ⟨K, hK⟩ := lamK_lip S hS
-  exact (lin_hRow S hS).sub ((((lin_bRow S hS).const_mul τ).lip hK).const_mul σ)
-
-lemma lin_phiShift (hS : Hyp S) (σ τ : ℝ) : Lin fun r => S.φ (hShift S σ τ r) := by
-  obtain ⟨K, hK⟩ := hS.lip
-  exact (lin_hShift S hS σ τ).lip hK
-
 /-- The coherence summand Z_out (φ(h') - φ(h)) at the parameter θ = (1/ρ, ·). -/
 def psiC (σ : ℝ) (θ : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ) : ℝ :=
   r (Fin.last d) * (S.φ (hShift S σ (θ 0) r) - S.φ (hRowK S r))
@@ -201,105 +156,23 @@ def psiC (σ : ℝ) (θ : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ) : ℝ :=
 def psiT (σ : ℝ) (θ : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ) : ℝ :=
   S.dnK (θ 1 * S.φ (hRowK S r)) * S.φ (hShift S σ (θ 0) r)
 
-lemma hShift_diff {M : ℝ} (hΛ : ∀ x y, |S.lamK x - S.lamK y| ≤ M * |x - y|) {σ : ℝ} (hσ : |σ| ≤ 1)
-    (τ τ' : ℝ) (r : Fin (d + 1) → ℝ) : |hShift S σ τ r - hShift S σ τ' r| ≤ M * |τ - τ'| * |bRow S r| := by
-  have h := hΛ (τ * bRow S r) (τ' * bRow S r)
-  rw [← sub_mul, abs_mul, ← mul_assoc] at h
-  have e : hShift S σ τ r - hShift S σ τ' r = -(σ * (S.lamK (τ * bRow S r) - S.lamK (τ' * bRow S r))) := by
-    simp only [hShift]
-    ring
-  rw [e, abs_neg, abs_mul]
-  calc |σ| * |S.lamK (τ * bRow S r) - S.lamK (τ' * bRow S r)| ≤ 1 * (M * |τ - τ'| * |bRow S r|) :=
-        mul_le_mul hσ h (abs_nonneg _) zero_le_one
-    _ = _ := one_mul _
+lemma reg_phiShift (hS : Hyp S) (σ : ℝ) (θs : Fin 2 → ℝ) :
+    LocReg (fun θ r => S.φ (hShift S σ (θ 0) r)) θs := by
+  obtain ⟨_, hφ⟩ := hS.lip
+  obtain ⟨_, hΛ⟩ := lamK_lip S hS
+  have ht : LocReg (K := d + 1) (fun θ _ => θ 0) θs :=
+    LocReg.param fun θ θ' => norm_le_pi_norm (θ - θ') 0
+  have h := (ht.mul (lin_bRow S hS).reg).comp (lip_abs hΛ)
+  exact ((lin_hRow S hS).reg.sub (h.const_mul σ)).comp (lip_abs hφ)
 
-/-- The pointwise Lipschitz bound of the coherence summand in the parameter, with an L² constant. -/
-lemma psiC_lip (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) :
-    ∃ K : (Fin (d + 1) → ℝ) → ℝ, MemLp K 2 (stdPi (d + 1)) ∧ ∀ (θ θs : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ),
-      |psiC S σ θ r - psiC S σ θs r| ≤ ‖θ - θs‖ * K r := by
-  obtain ⟨M, hM, hφ, -, hΛ, -, -, -⟩ := lip_const S hS
-  refine ⟨fun r => M * M * (|r (Fin.last d)| * |bRow S r|),
-    (lin_last.abs.memLp_mul (lin_bRow S hS).abs).const_mul (M * M), fun θ θs r => ?_⟩
-  have h0 : |θ 0 - θs 0| ≤ ‖θ - θs‖ := by simpa using norm_le_pi_norm (θ - θs) 0
-  have h1 := hφ (hShift S σ (θ 0) r) (hShift S σ (θs 0) r)
-  have h2 := hShift_diff S hΛ hσ (θ 0) (θs 0) r
-  calc |psiC S σ θ r - psiC S σ θs r|
-      = |r (Fin.last d)| * |S.φ (hShift S σ (θ 0) r) - S.φ (hShift S σ (θs 0) r)| := by
-        rw [← abs_mul]
-        congr 1
-        simp only [psiC]
-        ring
-    _ ≤ |r (Fin.last d)| * (M * (M * |θ 0 - θs 0| * |bRow S r|)) :=
-        mul_le_mul_of_nonneg_left (h1.trans (mul_le_mul_of_nonneg_left h2 hM)) (abs_nonneg _)
-    _ ≤ |r (Fin.last d)| * (M * (M * ‖θ - θs‖ * |bRow S r|)) := by gcongr
-    _ = _ := by ring
+lemma reg_psiC (hS : Hyp S) (σ : ℝ) (θs : Fin 2 → ℝ) : LocReg (psiC S σ) θs :=
+  lin_last.reg.mul ((reg_phiShift S hS σ θs).sub (lin_phiRow S hS).reg)
 
-/-- The same for the readout-update summand, at any limit parameter θs. -/
-lemma psiT_lip (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) (θs : Fin 2 → ℝ) :
-    ∃ K : (Fin (d + 1) → ℝ) → ℝ, MemLp K 2 (stdPi (d + 1)) ∧ ∀ (θ : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ),
-      ‖θ - θs‖ ≤ 1 → |psiT S σ θ r - psiT S σ θs r| ≤ ‖θ - θs‖ * K r := by
-  obtain ⟨M, hM, hφ, hφ0, hΛ, hΛ0, hd, hd0⟩ := lip_const S hS
-  set c : ℝ := |θs 0| + |θs 1| + 1 with hc
-  refine ⟨fun r => M ^ 2 * (|S.φ (hRowK S r)| * (1 + |hRowK S r|)) + M ^ 3 * c * (|S.φ (hRowK S r)| * |bRow S r|),
-    ((lin_phiRow S hS).abs.memLp_mul ((Lin.const 1).add (lin_hRow S hS).abs)).const_mul (M ^ 2) |>.add
-      (((lin_phiRow S hS).abs.memLp_mul (lin_bRow S hS).abs).const_mul (M ^ 3 * c)), fun θ r hδ => ?_⟩
-  set δ := ‖θ - θs‖ with hδdef
-  have h0 : |θ 0 - θs 0| ≤ δ := by simpa using norm_le_pi_norm (θ - θs) 0
-  have h1 : |θ 1 - θs 1| ≤ δ := by simpa using norm_le_pi_norm (θ - θs) 1
-  set a := S.φ (hRowK S r) with ha
-  set P := hShift S σ (θ 0) r
-  set Ps := hShift S σ (θs 0) r
-  have hθ0 : |θ 0| ≤ |θs 0| + 1 := by
-    have := abs_sub_abs_le_abs_sub (θ 0) (θs 0)
-    linarith
-  have hP : |P| ≤ |hRowK S r| + M * (|θs 0| + 1) * |bRow S r| := by
-    have e : P = hRowK S r - σ * S.lamK (θ 0 * bRow S r) := rfl
-    have hl : |σ * S.lamK (θ 0 * bRow S r)| ≤ M * (|θs 0| + 1) * |bRow S r| := by
-      rw [abs_mul]
-      calc |σ| * |S.lamK (θ 0 * bRow S r)| ≤ 1 * (M * |θ 0 * bRow S r|) :=
-            mul_le_mul hσ (hΛ0 _) (abs_nonneg _) zero_le_one
-        _ = M * (|θ 0| * |bRow S r|) := by rw [one_mul, abs_mul]
-        _ ≤ M * ((|θs 0| + 1) * |bRow S r|) := by gcongr
-        _ = _ := by ring
-    calc |P| = |hRowK S r - σ * S.lamK (θ 0 * bRow S r)| := by rw [e]
-      _ ≤ |hRowK S r| + |σ * S.lamK (θ 0 * bRow S r)| := abs_sub _ _
-      _ ≤ _ := by linarith
-  have hA : |S.dnK (θ 1 * a) - S.dnK (θs 1 * a)| ≤ M * δ * |a| := by
-    refine (hd _ _).trans ?_
-    rw [← sub_mul, abs_mul]
-    calc M * (|θ 1 - θs 1| * |a|) ≤ M * (δ * |a|) := by gcongr
-      _ = _ := by ring
-  have hB : |S.φ P| ≤ M * (1 + |hRowK S r| + M * (|θs 0| + 1) * |bRow S r|) :=
-    (hφ0 P).trans (mul_le_mul_of_nonneg_left (by linarith) hM)
-  have hC : |S.dnK (θs 1 * a)| ≤ M * (|θs 1| * |a|) := by
-    refine (hd0 _).trans ?_
-    rw [abs_mul]
-  have hD : |S.φ P - S.φ Ps| ≤ M * (M * δ * |bRow S r|) := by
-    refine (hφ _ _).trans (mul_le_mul_of_nonneg_left ?_ hM)
-    refine (hShift_diff S hΛ hσ _ _ r).trans ?_
-    gcongr
-  have key : psiT S σ θ r - psiT S σ θs r =
-      (S.dnK (θ 1 * a) - S.dnK (θs 1 * a)) * S.φ P + S.dnK (θs 1 * a) * (S.φ P - S.φ Ps) := by
-    simp only [psiT, ha]
-    ring
-  rw [key]
-  calc |(S.dnK (θ 1 * a) - S.dnK (θs 1 * a)) * S.φ P + S.dnK (θs 1 * a) * (S.φ P - S.φ Ps)|
-      ≤ |S.dnK (θ 1 * a) - S.dnK (θs 1 * a)| * |S.φ P| + |S.dnK (θs 1 * a)| * |S.φ P - S.φ Ps| := by
-        refine (abs_add_le _ _).trans ?_
-        rw [abs_mul, abs_mul]
-    _ ≤ M * δ * |a| * (M * (1 + |hRowK S r| + M * (|θs 0| + 1) * |bRow S r|)) +
-          M * (|θs 1| * |a|) * (M * (M * δ * |bRow S r|)) := by
-        gcongr
-    _ = δ * (M ^ 2 * (|a| * (1 + |hRowK S r|)) + M ^ 3 * c * (|a| * |bRow S r|)) := by
-        rw [hc]
-        ring
-
-lemma memLp_psiC (hS : Hyp S) (σ : ℝ) (θ : Fin 2 → ℝ) : MemLp (psiC S σ θ) 2 (stdPi (d + 1)) :=
-  lin_last.memLp_mul ((lin_phiShift S hS σ (θ 0)).sub (lin_phiRow S hS))
-
-lemma memLp_psiT (hS : Hyp S) (σ : ℝ) (θ : Fin 2 → ℝ) : MemLp (psiT S σ θ) 2 (stdPi (d + 1)) := by
-  obtain ⟨K, hK⟩ := dnK_lip S hS
-  exact (((lin_phiRow S hS).const_mul (θ 1)).lip hK).memLp_mul (lin_phiShift S hS σ (θ 0))
+lemma reg_psiT (hS : Hyp S) (σ : ℝ) (θs : Fin 2 → ℝ) : LocReg (psiT S σ) θs := by
+  obtain ⟨_, hd⟩ := dnK_lip S hS
+  have ht : LocReg (K := d + 1) (fun θ _ => θ 1) θs :=
+    LocReg.param fun θ θ' => norm_le_pi_norm (θ - θ') 1
+  exact ((ht.mul (lin_phiRow S hS).reg).comp (lip_abs hd)).mul (reg_phiShift S hS σ θs)
 
 end Rows
 
@@ -321,37 +194,20 @@ lemma cvP_par (hS : Hyp S) :
     ∀ a, CvP (fun n => Limits.weightLaw n (d + 1)) (fun _ E => parOf S E a) (parStar S a) := by
   intro a
   fin_cases a
-  · exact ((lln_memLp (memLp_b S hS 2)).sqrt).comp (fun x => 1 / x)
+  · exact ((CvP.pi_mean _ (memLp_b S hS 2)).sqrt).comp (fun x => 1 / x)
       (continuousAt_const.div continuousAt_id (Real.sqrt_pos.2 (b_pos S hS)).ne')
-  · exact ((lln_memLp (memLp_phi_hRowK S hS 2)).sqrt).comp (fun x => 1 / x)
+  · exact ((CvP.pi_mean _ (memLp_phi_hRowK S hS 2)).sqrt).comp (fun x => 1 / x)
       (continuousAt_const.div continuousAt_id (Real.sqrt_pos.2 (phi_hRowK_pos S hS)).ne')
 
 /-- The row average with the random scales converges to its limit at the limit scales. -/
-lemma cvP_rowParam (hS : Hyp S) {G : (Fin 2 → ℝ) → (Fin (d + 1) → ℝ) → ℝ} {K : (Fin (d + 1) → ℝ) → ℝ}
-    (hG : MemLp (G (parStar S)) 2 (stdPi (d + 1))) (hK : MemLp K 2 (stdPi (d + 1)))
-    (hlip : ∀ (θ : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ), ‖θ - parStar S‖ ≤ 1 →
-      |G θ r - G (parStar S) r| ≤ ‖θ - parStar S‖ * K r) :
+lemma cvP_rowParam (hS : Hyp S) {G : (Fin 2 → ℝ) → (Fin (d + 1) → ℝ) → ℝ}
+    (hG : LocReg G (parStar S)) :
     CvP (law 1 d) (fun n z => (∑ i, G (parOf S (rowsOf z)) (rowsOf z i)) / n)
       (∫ r, G (parStar S) r ∂(stdPi (d + 1))) :=
   CvP.transport (μ := fun n => Limits.weightLaw n (d + 1)) (μ' := law 1 d)
     (f := fun n => rowsOf (d := d) (n := n)) (fun n => (rows_mp n).measurable) (fun n => (rows_mp n).map_eq)
     (X := fun n E => (∑ i, G (parOf S E) (E i)) / n)
-    (lln_param_of_cvP (μ := fun n => Limits.weightLaw n (d + 1)) (θ := fun _ E => parOf S E) G (parStar S) K hlip
-      (fun _ E i => E i) (lln_memLp hG) (lln_memLp hK) (cvP_par S hS))
-
-/-- The coherence average converges. -/
-lemma cvP_psiC (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) :
-    CvP (law 1 d) (fun n z => (∑ i, psiC S σ (parOf S (rowsOf z)) (rowsOf z i)) / n)
-      (∫ r, psiC S σ (parStar S) r ∂(stdPi (d + 1))) := by
-  obtain ⟨K, hK, hlip⟩ := psiC_lip S hS hσ
-  exact cvP_rowParam S hS (memLp_psiC S hS σ _) hK fun θ r _ => hlip θ _ r
-
-/-- The readout-update average converges. -/
-lemma cvP_psiT (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) :
-    CvP (law 1 d) (fun n z => (∑ i, psiT S σ (parOf S (rowsOf z)) (rowsOf z i)) / n)
-      (∫ r, psiT S σ (parStar S) r ∂(stdPi (d + 1))) := by
-  obtain ⟨K, hK, hlip⟩ := psiT_lip S hS hσ (parStar S)
-  exact cvP_rowParam S hS (memLp_psiT S hS σ _) hK hlip
+    (lln_param_reg hG (fun _ E => parOf S E) fun _ hδ => tendsto_norm_of_cvP (cvP_par S hS) hδ)
 
 end Lln
 
@@ -410,7 +266,7 @@ lemma parStar_pos (hS : Hyp S) : 0 < parStar S 0 ∧ 0 < parStar S 1 :=
 lemma sigma_integral_psiC_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
     σ * ∫ r, psiC S σ (parStar S) r ∂(stdPi (d + 1)) < 0 := by
   have hθ := (parStar_pos S hS).1
-  have hint : Integrable (psiC S σ (parStar S)) (stdPi (d + 1)) := (memLp_psiC S hS σ _).integrable one_le_two
+  have hint : Integrable (psiC S σ (parStar S)) (stdPi (d + 1)) := (reg_psiC S hS σ (parStar S)).memLp.integrable one_le_two
   have hpos : 0 < ∫ r, -(σ * psiC S σ (parStar S) r) ∂(stdPi (d + 1)) := by
     refine integral_pos_of_ae (fun r => by linarith [(sigma_psiC_neg S hS hσ hθ r).1])
       (hint.const_mul σ).neg ?_
@@ -436,7 +292,7 @@ lemma dn_mul_pair_nonneg (hS : Hyp S) {τ : ℝ} (hτ : 0 < τ) (h u : ℝ) :
 lemma integral_psiT_nonneg (hS : Hyp S) {σ : ℝ} (hθ : 0 < parStar S 1) :
     0 ≤ ∫ r, psiT S σ (parStar S) r ∂(stdPi (d + 1)) := by
   set F := psiT S σ (parStar S) with hF
-  have hint : Integrable F (stdPi (d + 1)) := (memLp_psiT S hS σ _).integrable one_le_two
+  have hint : Integrable F (stdPi (d + 1)) := (reg_psiT S hS σ (parStar S)).memLp.integrable one_le_two
   refine integral_nonneg_of_pair (flipA_measurePreserving {Fin.last d}) hint fun r => ?_
   have e : F r + F (flipA {Fin.last d} r) = S.dnK (parStar S 1 * S.φ (hRowK S r)) *
       (S.φ (hRowK S r - σ * S.lamK (parStar S 0 * bRow S r)) +
@@ -544,7 +400,7 @@ theorem coherence_one : Coherence 1 := by
   refine aboveP_abs_of_two (X := fun _ z => S.coh (xstar 1) z)
     (Y₁ := fun n z => (∑ i, psiC S 1 (parOf S (rowsOf z)) (rowsOf z i)) / n)
     (Y₂ := fun n z => (∑ i, psiC S (-1) (parOf S (rowsOf z)) (rowsOf z i)) / n) hB
-    (cvP_psiC S hS (by norm_num)) (cvP_psiC S hS (by norm_num))
+    (cvP_rowParam S hS (reg_psiC S hS 1 _)) (cvP_rowParam S hS (reg_psiC S hS (-1) _))
     (integral_psiC_ne S hS (Or.inl rfl)) (integral_psiC_ne S hS (Or.inr rfl)) ?_
   filter_upwards [eventually_gt_atTop 0] with n hn z hz
   have hr : layerRms (S.grad (S.init (xstar 1) z)) 0 ≠ 0 := hz
@@ -561,15 +417,15 @@ theorem outChange_one : OutChange 1 := by
     tendsto_of_null (by
       filter_upwards [eventually_gt_atTop 0] with n hn
       exact measure_union_null ((nonDeg_all 1 d S hS n hn _).1 0) (rms_phi_null S _ hS hn (j := 0) Nat.one_pos))
-  have hlim : ∀ σ : ℝ, (σ = 1 ∨ σ = -1) → CvP (law 1 d)
+  have hlim : ∀ σ : ℝ, CvP (law 1 d)
       (fun n z => S.c (Fin.last 1, .sigma) * ((∑ i, psiC S σ (parOf S (rowsOf z)) (rowsOf z i)) / n) -
         S.c (Fin.last 1, .mu) * σ * ((∑ i, psiT S σ (parOf S (rowsOf z)) (rowsOf z i)) / n))
       (S.c (Fin.last 1, .sigma) * ∫ r, psiC S σ (parStar S) r ∂(stdPi (d + 1)) -
-        S.c (Fin.last 1, .mu) * σ * ∫ r, psiT S σ (parStar S) r ∂(stdPi (d + 1))) := fun σ hσ =>
-    ((CvP.const _).mul (cvP_psiC S hS (by rcases hσ with rfl | rfl <;> norm_num))).sub
-      ((CvP.const _).mul (cvP_psiT S hS (by rcases hσ with rfl | rfl <;> norm_num)))
-  refine aboveP_abs_of_two (X := fun _ z => S.f1 (xstar 1) z - S.f0 (xstar 1) z) hB (hlim 1 (Or.inl rfl))
-    (hlim (-1) (Or.inr rfl)) (outLimit_ne S hS (Or.inl rfl)) (outLimit_ne S hS (Or.inr rfl)) ?_
+        S.c (Fin.last 1, .mu) * σ * ∫ r, psiT S σ (parStar S) r ∂(stdPi (d + 1))) := fun σ =>
+    ((CvP.const _).mul (cvP_rowParam S hS (reg_psiC S hS σ _))).sub
+      ((CvP.const _).mul (cvP_rowParam S hS (reg_psiT S hS σ _)))
+  refine aboveP_abs_of_two (X := fun _ z => S.f1 (xstar 1) z - S.f0 (xstar 1) z) hB (hlim 1)
+    (hlim (-1)) (outLimit_ne S hS (Or.inl rfl)) (outLimit_ne S hS (Or.inr rfl)) ?_
   filter_upwards [eventually_gt_atTop 0] with n hn z hz
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or] at hz
   rw [f1_sub_f0_eq S hS hn z hz.1 hz.2]
