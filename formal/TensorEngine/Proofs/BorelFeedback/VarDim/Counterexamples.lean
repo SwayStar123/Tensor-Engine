@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.BoundaryCenter
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundaryModel
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundarySwitch
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
@@ -15,17 +16,6 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
-/-- P446's multiset decoder and selector produce a Borel map flat at the population scalar locus. -/
-lemma boundary_c3_decoder :
-    ∃ (q : ℕ ≃ ℚ) (Φ : Row 3 → ℝ),
-      Measurable Φ ∧ (∀ t, |Φ t| ≤ 1/2) ∧
-      (∀ r ∈ ratioBox (C := Fin 2) 2,
-        (program6A Φ).scalarRegular ((program6A Φ).balanced r) 6 ∧
-          ((program6A Φ).pop ((program6A Φ).balanced r) 6).θ 3 = 0) ∧
-      ∀ᶠ j in atTop, let n := profile6A j
-        (1/3 : ℝ≥0∞) ≤ matsLaw 3 (Width n)
-          {W | 1 ≤ |(program6A Φ).average .source n 1 (test6A q) W|} := by
-  sorry
 
 /-- Positive population pivots away from the endpoint and continuous scalar/observable centres. -/
 lemma boundary_c3_population (q : ℕ ≃ ℚ) (Φ : Row 3 → ℝ)
