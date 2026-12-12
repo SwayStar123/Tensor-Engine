@@ -632,11 +632,34 @@ class Published(NamedTuple):
     refused: dict[str, str]         # own artifacts failing the content check (local file name -> why): not uploaded
 
 
+class Stored:
+    """Stored keys' last-modified times, each read once by its own ranged GET (`Store.head`), ``keys`` up front in
+    parallel: a build reads a few thousand keys of a scope holding hundreds of thousands, which a listing pages through
+    whole."""
+
+    def __init__(self, store, keys=()):
+        self.store, self.times, self.lock = store, {}, threading.Lock()
+        keys = list(dict.fromkeys(keys))
+        with ThreadPoolExecutor(WORKERS) as pool:
+            self.times.update(zip(keys, pool.map(store.head, keys)))
+
+    def get(self, key: str, default=None):
+        if key not in self.times:
+            modified = self.store.head(key)
+            with self.lock:
+                self.times.setdefault(key, modified)
+        modified = self.times[key]
+        return default if modified is None else modified
+
+    def __contains__(self, key: str) -> bool:
+        return self.get(key) is not None
+
+
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
-                  artifacts: Path, listing: dict[str, datetime], known: dict[str, Blob], check) -> Published:
+                  artifacts: Path, listing: Stored, known: dict[str, Blob], check) -> Published:
     """Put a module's mappings, merged over the stored ones, after their artifacts.
 
-    ``listing`` maps the scope's stored keys to their last-modified times, ``known`` holds the module objects already
+    ``listing`` gives a stored key's last-modified time (absent: not stored), ``known`` holds the module objects already
     fetched and unchanged since. Local artifacts are read only for this build's own ``entries`` that the stored object
     does not have yet: such an entry is kept only if ``check(name, bytes)`` finds no defect in its artifact, which is put
     if not listed. A stored entry stays only if its artifact is already listed. An unchanged fresh object is left. The
@@ -734,7 +757,7 @@ def drop_missing(store, key: str, lost: set[str]) -> tuple[int | None, set[str]]
     raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
 
 
-def verify(store, prefix: str, published: list[Published], artifacts: Path, check) -> tuple[list[int], list[str]]:
+def verify(store, published: list[Published], artifacts: Path, check) -> tuple[list[int], list[str]]:
     """After publishing, restore artifacts a concurrent gc deleted: (sizes put, warnings).
 
     Only this build's own artifacts can be restored (from the local cache, and only if they pass ``check``); a module
@@ -742,7 +765,10 @@ def verify(store, prefix: str, published: list[Published], artifacts: Path, chec
     """
     if not published:
         return [], []
-    present, sizes, lost, unfit = {key for key, *_ in store.list(f"{prefix}/")}, [], [], {}
+    refs = list(dict.fromkeys(art_key for module in published for art_key in module.refs))
+    with ThreadPoolExecutor(WORKERS) as pool:
+        present = {art_key for art_key, modified in zip(refs, pool.map(store.head, refs)) if modified is not None}
+    sizes, lost, unfit = [], [], {}
     for module in published:
         for art_key, name in module.refs.items():
             if art_key in present:
@@ -776,7 +802,11 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
     if unreadable:
         notes.append(aggregate("target traces are unreadable and skipped", unreadable))
     per_module, orphans, evicted = {}, [], []
-    artifacts, listing = cache_artifacts(), {key: modified for key, modified, *_ in store.list(f"{prefix}/")}
+    names = [(input_hash, json.loads(line)[1]) for input_hash, line in entries.items()]
+    artifacts = cache_artifacts()
+    listing = Stored(store, [*(tombstone(prefix, input_hash, name) for input_hash, name in names),
+                             *(artifact_key(prefix, name) for _, name in names),
+                             *(f"{prefix}/modules/{digest}.jsonl" for digest in digests.values())])
     for input_hash, line in entries.items():
         if tombstone(prefix, input_hash, json.loads(line)[1]) in listing:
             evicted.append(line)
@@ -788,7 +818,8 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
         notes.append(f"WARNING: {len(evicted)} mappings were evicted from the cache and are not uploaded: {evicted[:3]}")
     if orphans:
         notes.append(f"WARNING: {len(orphans)} mappings match no module trace and are not uploaded: {orphans[:3]}")
-    known = {key: blob for key, blob in (seen or {}).items() if blob is not None and listing.get(key, since) < since}
+    fetched = since and since.replace(microsecond=0)      # a head's Last-Modified is whole seconds
+    known = {key: blob for key, blob in (seen or {}).items() if blob is not None and listing.get(key, since) < fetched}
     tool = functools.cache(leantar)         # only a module archive needs it
 
     def check(name: str, data: bytes, module: str | None = None) -> str | None:
@@ -814,7 +845,7 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
     if refused := sorted({name: why for module in sent for name, why in module.refused.items()}.items()):
         notes.append(aggregate("own artifacts fail the content check and are not uploaded", [why for _, why in refused])
                      + f": the files in {BUILD} disagree with their traces, so delete it")
-    restored, found = verify(store, prefix, [module for module in sent if module.refs], artifacts, check)
+    restored, found = verify(store, [module for module in sent if module.refs], artifacts, check)
     sizes = [size for module in sent for size in module.puts] + restored
     print(f"lean cache: uploaded {len(sizes)} objects, {sum(sizes)} bytes ({time.time() - started:.0f}s)", flush=True)
     if replaced := [module.replaced for module in sent if module.replaced]:
