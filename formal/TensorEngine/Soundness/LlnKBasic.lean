@@ -1,6 +1,6 @@
 /- Polynomially Lipschitz test functions g(p, h, h', η) of four reals: their closure rules and composition with
    `LocReg` row functions. -/
-import TensorEngine.Proofs.Programs.NonSmooth.Scalar
+import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
