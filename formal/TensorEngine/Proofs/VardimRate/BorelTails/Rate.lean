@@ -36,14 +36,52 @@ lemma polynomial_local_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb 
       SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
   sorry
 
+/-- Finite-width law transport, with an arbitrary deterministic centre. -/
+lemma executed_tail_eq_resampled (P : Observable C) (hp : MeasProgram P.spec P.D)
+    (hm : Measurable P.test) (tr : ℕ → Bool) (htr : ∀ k < P.D, tr k = P.spec.tr k)
+    (n : C → ℕ) (hn : ∀ c, 0 < n c) (a ε : ℝ) :
+    tail P n a ε = Limits.weightLaw (outerWidth n) P.D
+      {E | ε ≤ |winAvg (n P.cls) (fun j =>
+        classTest P.spec P.cls P.test (GenX.resGen P.spec.mat tr (paddedInput P.spec P.D n) P.D E j)) - a|} := by
+  let S := P.spec
+  let B : Set (Fin P.D → ℕ → ℝ) := {U | ε ≤ |empiricalAverage S n U P.cls P.test - a|}
+  have hB : MeasurableSet B := measurableSet_le measurable_const
+    ((measurable_empiricalAverage_history S n P.cls hm).sub_const a).abs
+  have hX := hp.measurable_paddedInput n
+  change law S n ((fun W => execute S n W P.D) ⁻¹' B) = _
+  rw [← Measure.map_apply (measurable_execute S hX hn le_rfl) hB, resampled_law S hX htr le_rfl hn,
+    Measure.map_apply (measurable_cropped_resampled S hX tr) hB]
+  congr 1
+  ext E
+  simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, empiricalAverage_crop, resampled,
+    Forward.prefixRows_self]
+  rfl
+
+/-- The local law only needs polynomial bounds on the actual masked row inputs. -/
+lemma masked_dev_transfer (P : Observable C) (hp : MeasProgram P.spec P.D)
+    (hg : ∀ k, PolyBounded (rowGate P.spec P.D k)) (hm : Measurable P.test)
+    (r : C → ℝ) (hr : ∀ c, 0 < r c) (ε : ℝ) (z : PosProfile C) :
+    tail P z.1 (center P r) ε =
+      Limits.weightLaw ((localDesign P hp r hr).N z) P.D
+        (devEvent (localDesign P hp r hr) P.D z P.cls (classTest P.spec P.cls P.test) ε) := by
+  have htr : ∀ k < P.D, P.spec.tr k = P.spec.tr k := fun _ _ => rfl
+  have hT := polyClass (mat := P.spec.mat) (tr := P.spec.tr)
+    (σ := fun a => localScale P.spec r (cls P.spec.mat P.spec.tr a)) (θ := localTheta P.spec P.spec.tr r)
+    (measurable_rowGate P.spec hp) hg
+  have hc := integral_limLaw_eq_realLimit P.spec htr hp hr hT P.cls hm
+  rw [executed_tail_eq_resampled P hp hm _ htr z.1 z.2, center, ← hc]
+  rfl
+
 /-- Polynomially bounded gates give the population-law identification at a positive reference ratio. -/
-lemma local_dev_transfer (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
+lemma local_dev_transfer (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (_hb : 0 ≤ b)
     (hP : Polynomial P q b) (r : C → ℝ) (hr : ∀ c, 0 < r c) (ε : ℝ)
     (z : PosProfile C) :
     tail P z.1 (center P r) ε =
       Limits.weightLaw ((localDesign P hP.1 r hr).N z) P.D
         (devEvent (localDesign P hP.1 r hr) P.D z P.cls (classTest P.spec P.cls P.test) ε) := by
-  sorry
+  exact masked_dev_transfer P hP.1 (rowGate_mem P.spec (Tc := fun _ => PolyBounded)
+    (fun _ => PolyBounded.const 0) (fun hf g ha => hf.comp g ha)
+    (fun k hk => (hP.2.1 k hk).polyBounded (zero_le_one.trans hq))) hP.2.2.1 r hr ε z
 
 /-- Local fixed-centre tail, with a minimum-normalised ratio neighbourhood. -/
 theorem polynomial_local_tail (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
@@ -64,12 +102,68 @@ theorem polynomial_local_tail (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb 
 /-- Finite subcover, centre continuity, and sum of prefactors at the minimum local exponent constant. -/
 lemma local_tails_to_box (P : Observable C) (hp : MeasProgram P.spec P.D) (H : TailScale)
     (hpos : ∀ x ≥ 1, 0 ≤ H.eval x)
-    (hc : ContinuousOn (center P) {r | ∀ c, 0 < r c}) {R : ℝ} (hR : 1 ≤ R)
+    (hc : ContinuousOn (center P) {r | ∀ c, 0 < r c}) {R : ℝ} (_hR : 1 ≤ R)
     (hl : ∀ (r : C → ℝ) (hr : ∀ c, 0 < r c) (ε : ℝ), 0 < ε →
       Cheap (localDesign P hp r hr) H (fun z : PosProfile C => tail P z.1 (center P r) ε))
     (ε : ℝ) (hε : 0 < ε) :
     Upper P (box R) (fun n => center P (minimumRatios n)) H.eval ε := by
-  sorry
+  classical
+  let F (b : C) : Set (C → ℝ) := {v | v b = 1}
+  let B : Set (C → ℝ) := Set.Icc (fun _ => 1) (fun _ => R) ∩ ⋃ b, F b
+  have hB : IsCompact B := isCompact_Icc.inter_right
+    (isClosed_iUnion_of_finite fun b => isClosed_eq (continuous_apply b) continuous_const)
+  let Pos : Set (C → ℝ) := {v | ∀ b, 0 < v b}
+  have hOpen : IsOpen Pos := by
+    simpa only [Pos, Set.ofPred_forall] using isOpen_iInter_of_finite fun b =>
+      isOpen_lt continuous_const (continuous_apply b)
+  have hr (r : B) : r.val ∈ Pos := fun c => zero_lt_one.trans_le (r.property.1.1 c)
+  have hlocal (r : B) :
+      ∃ O : Set (C → ℝ), IsOpen O ∧ r.val ∈ O ∧
+      ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ n ∈ box R, minimumRatios n ∈ O →
+        tail P n (center P (minimumRatios n)) ε ≤
+          ENNReal.ofReal (K * Real.exp (-(a * H.eval (minDim n)))) := by
+    obtain ⟨K, hK, a, ha, hev⟩ := hl r.val (hr r) (ε/2) (half_pos hε)
+    change {z : PosProfile C | tail P z.1 (center P r.val) (ε / 2) ≤
+      ENNReal.ofReal (K * Real.exp (-(a * H.eval (minDim z.1))))} ∈ ratioFilter C r.val at hev
+    obtain ⟨U, hU, hbound⟩ := mem_comap.1 hev
+    have hcont := hc.continuousAt (hOpen.mem_nhds (hr r))
+    have hv : {v : C → ℝ | |center P v - center P r.val| < ε/2} ∈ 𝓝 r.val :=
+      (Metric.tendsto_nhds.1 hcont (ε/2) (half_pos hε)).mono fun _ h => by
+        simpa only [Real.dist_eq] using h
+    refine ⟨interior (U ∩ {v | |center P v - center P r.val| < ε/2}), isOpen_interior,
+      mem_interior_iff_mem_nhds.2 (inter_mem hU hv), K, hK, a, ha, fun n hn hnO => ?_⟩
+    have hn' : Balanced n R (minDim n) := hn
+    have hnO' := interior_subset hnO
+    refine (measure_mono (fun W hW => ?_)).trans (@hbound ⟨n, hn'.pos⟩ hnO'.1)
+    change ε ≤ |average P n W - center P (minimumRatios n)| at hW
+    change ε/2 ≤ |average P n W - center P r.val|
+    have hs := abs_sub_le (average P n W) (center P r.val) (center P (minimumRatios n))
+    rw [abs_sub_comm (center P r.val)] at hs
+    have hv' : |center P (minimumRatios n) - center P r.val| < ε/2 := hnO'.2
+    linarith
+  choose O hO hrO K hK a ha hbound using hlocal
+  have hcover : B ⊆ ⋃ r : B, O r := fun r hr => Set.mem_iUnion.2 ⟨⟨r, hr⟩, hrO ⟨r, hr⟩⟩
+  obtain ⟨t, ht⟩ := hB.elim_finite_subcover O hO hcover
+  let K' : ℝ := 1 + ∑ r ∈ t, K r
+  let d : ℝ := 1 + ∑ r ∈ t, (a r)⁻¹
+  have hK' : 0 < K' := by
+    exact add_pos_of_pos_of_nonneg one_pos (Finset.sum_nonneg fun r _ => (hK r).le)
+  have hd : 0 < d := add_pos_of_pos_of_nonneg one_pos (Finset.sum_nonneg fun r _ => (inv_pos.2 (ha r)).le)
+  refine ⟨K', hK', d⁻¹, inv_pos.2 hd, fun n hn => ?_⟩
+  have hn' : Balanced n R (minDim n) := hn
+  have hm : minimumRatios n ∈ B := by
+    obtain ⟨h1, h2⟩ := minimumRatios_normal hn'.pos
+    have hv : (0 : ℝ) < minDim n := zero_lt_one.trans_le hn'.one_le
+    exact ⟨⟨h1, fun b => (div_le_iff₀ hv).2 (hn'.upper b)⟩, Set.mem_iUnion (s := F).2 h2⟩
+  obtain ⟨r, hr, hnr⟩ := Set.mem_iUnion₂.1 (ht hm)
+  have hKle : K r ≤ K' := (Finset.single_le_sum (fun r _ => (hK r).le) hr).trans (le_add_of_nonneg_left zero_le_one)
+  have hale : d⁻¹ ≤ a r := by
+    have hinv : (a r)⁻¹ ≤ d :=
+      (Finset.single_le_sum (fun r _ => (inv_pos.2 (ha r)).le) hr).trans (le_add_of_nonneg_left zero_le_one)
+    simpa only [inv_inv] using (inv_le_inv₀ hd (inv_pos.2 (ha r))).2 hinv
+  refine (hbound r n hn hnr).trans (ENNReal.ofReal_le_ofReal ?_)
+  exact mul_le_mul hKle (Real.exp_le_exp.2 (neg_le_neg
+    (mul_le_mul_of_nonneg_right hale (hpos _ hn'.one_le)))) (Real.exp_pos _).le hK'.le
 
 /-- P453 moment-free Borel rate with transposes; real labels for the upper bound and a moving box centre. -/
 theorem vardim_borel_stretched_balanced (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
@@ -154,16 +248,45 @@ theorem vardim_borel_bounded_rate (P : Observable C) (hP : Polynomial P 0 0)
   change Upper P (box R) (fun n => center P (minimumRatios n)) (fun x : ℝ => x) ε
   simpa [exponent, id] using vardim_borel_stretched_balanced P 1 0 le_rfl le_rfl hP' hD R ε hR hε
 
+lemma stepGate_growth (k : ℕ) (q : ℝ) (hq : 0 ≤ q) :
+    Growth q (fun u : Fin k → ℝ => 1 * stepGate k u) := by
+  refine ⟨1, one_pos, fun u => ?_⟩
+  simp only [one_mul]
+  refine le_trans ?_ (Real.one_le_rpow (by linarith [norm_nonneg u]) hq)
+  cases k
+  · exact abs_one.le
+  · change |if 0 < u 0 then (1 : ℝ) else 0| ≤ 1
+    split_ifs <;> norm_num
+
+private lemma control_of_bounded {k : ℕ} {f : (Fin k → ℝ) → ℝ} (h : ℝ) (hg : Growth 0 f) :
+    Control h f := by
+  obtain ⟨A, hA, hbound⟩ := hg
+  refine ⟨A, hA, 1, one_pos, fun u => (hbound u).trans ?_⟩
+  rw [Real.rpow_zero]
+  exact mul_le_mul_of_nonneg_left (Real.one_le_exp (by positivity)) hA.le
+
 /-- Existing non-PL step gates give a nonconstant instance of the forward, bounded and controlled assumptions. -/
-lemma step_tail_instances (h : ℝ) (hh : 0 < h) (hh₂ : h < 2) :
+lemma step_tail_instances (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2) :
     let P : Observable Bool := ⟨stepSpec, 2, false, stepTest⟩
     Polynomial P 0 0 ∧ Polynomial P 1 0 ∧ ControlledAt P h ∧ P.spec.Forward P.D := by
-  sorry
+  have hp := (stepGate_program (S := stepSpec) (fun _ => rfl) rfl).1
+  have hm : Measurable stepTest := (measurable_step 1).comp (measurable_pi_apply 1)
+  have hg : Growth 0 stepTest := by
+    refine ⟨1, one_pos, fun u => ?_⟩
+    unfold stepTest
+    split_ifs <;> norm_num
+  exact ⟨⟨hp, fun k _ => stepGate_growth k 0 le_rfl, hm, hg⟩,
+    ⟨hp, fun k _ => stepGate_growth k 1 zero_le_one, hm, hg⟩,
+    ⟨hp, fun k _ => control_of_bounded h (stepGate_growth k 0 le_rfl), hm, control_of_bounded h hg⟩,
+    fun _ _ => rfl⟩
 
 /-- The transposed step witness gives a genuine rectangular box instance of the hypotheses. -/
 lemma transpose_tail_instance :
     Polynomial (⟨transposeSpec, 2, false, fun u => u 1⟩ : Observable Bool) 1 1 := by
-  sorry
+  refine ⟨transpose_hyps.1, fun k _ => stepGate_growth k 1 zero_le_one,
+    measurable_pi_apply 1, 1, one_pos, fun u => ?_⟩
+  rw [one_mul, Real.rpow_one]
+  exact (Real.norm_eq_abs (u 1) ▸ norm_le_pi_norm u 1).trans (by linarith)
 
 #print axioms vardim_borel_stretched_balanced
 #print axioms vardim_borel_stretched_forward
