@@ -369,6 +369,29 @@ class ForwardSum:
     what: str
     length: Mono
     bounded: bool
+    fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
+
+
+def unbounded_forward_sums(x: Tensor):
+    """The unbounded sums upstream of ``x``, with None for an op that has not declared its sums."""
+    from ..graph import Graph
+    from . import of
+    for op in Graph.upstream_ops((x,)):
+        try:
+            sums = of(op).forward_sums(op)
+        except UndeclaredSums:
+            yield op, None
+        else:
+            for s in sums:
+                if not s.bounded:
+                    yield op, s
+
+
+def sum_growth_limits(x: Tensor, count: Mono):
+    """The count's growing directions shared with each upstream sum (including undeclared sums)."""
+    if not count.le(ONE):
+        for op, source in unbounded_forward_sums(x):
+            yield op, source, count if source is None else mono_min((count, source.length))
 
 
 class Sums(Enum):
@@ -443,6 +466,40 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     member's, a silent op's, an attribute not yet read)."""
     known = {"uses", "use_batch", "parameter_detached", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
+
+
+def kept_inputs(op: Op) -> tuple[int, ...]:
+    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
+    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    from . import of
+    primitive = of(op)
+    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+
+
+_FACT_READS: contextvars.ContextVar = contextvars.ContextVar("fact_reads", default=None)
+
+
+def read_through(ops) -> None:
+    """Record the producers a rule read a value fact through (`Primitive.fact_producers`)."""
+    reads = _FACT_READS.get()
+    if reads is not None:
+        reads.update(ops)
+
+
+def upstream_fact(tensor, fact):
+    """Follow held values (`kept_inputs`) to the first producer whose ``fact(primitive, op)`` is not None, recording
+    the producers up to it (`read_through`)."""
+    from . import of
+    producer = tensor.producer
+    if producer is None:
+        return None
+    found = fact(of(producer), producer)
+    if found is None:
+        found = next((found for index in kept_inputs(producer)
+                      if (found := upstream_fact(producer.inputs[index], fact)) is not None), None)
+    if found is not None:
+        read_through((producer,))
+    return found
 
 
 def first_order(self, op: Op, i: int | None) -> int:
@@ -717,6 +774,18 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
         Top: no input's values are read through the op."""
         return ()
+
+    def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
+        """The producers whose executed values the op's forward sums and issues read through value facts, as those
+        rules record them (`read_through`): unit scaling leaves them unscaled. Probed:
+        `soundness.check_fact_producers` refutes a fact read the rules do not record."""
+        token = _FACT_READS.set(set())
+        try:
+            self.forward_sums(op)
+            self.issues(op, assumptions)
+            return frozenset(_FACT_READS.get())
+        finally:
+            _FACT_READS.reset(token)
 
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
@@ -1083,8 +1152,8 @@ class Primitive:
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
-        lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. Under ``Sums.NONE``, none
-        unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own."""
+        lengths (`forward_accumulation`) and its count's ray domain (`solve._growth_limits`).
+        ``Sums.NONE`` has none unless the op adds over a stream's blocks; undeclared sums raise."""
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)
         if self.sums is Sums.NONE:
