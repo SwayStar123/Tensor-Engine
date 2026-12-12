@@ -1,4 +1,4 @@
-/- A coefficient's verdict from a derivation certificate's LP (`Core/Cert.lean` reports it): the LP with each rejected
+/- A coefficient's verdict from a derivation certificate's LP (`Core/Chain.lean` reports it): the LP with each rejected
    row masked to `0 ≤ 0`, restricted to the coefficient's step and the steps it reads, must check. Soundness:
    `Proofs/Core/Verdict.lean`. Lean core only. -/
 import TensorEngine.Core.CertData
@@ -26,30 +26,34 @@ def closure (lp : Certificate) (k : Nat) : List Nat := (reach lp [k] []).mergeSo
 def masked (rows : List Row) (errors : List (Option String)) : List Row :=
   (rows.zip errors).map fun (r, e) => if e.isSome then ⟨[], 0⟩ else r
 
-/-- Coefficient `k`'s LP: the masked rows, step `k` and the steps it reads, no pins. -/
+/-- The pins with a nonzero coefficient in a dual combination in the closure. -/
+def pinReads (c : Cert) (k : Nat) : List Nat :=
+  let used := (closure c.lp k).flatMap fun j =>
+    match c.lp.steps[j]? with
+    | some s => (clean (combine c.lp.rows s.dual)).map (·.1)
+    | Option.none => []
+  c.lp.pins.filter used.contains
+
+/-- Coefficient `k`'s LP: the masked rows, the steps in the closure and exactly the pins they read. -/
 def sub (c : Cert) (rows : List Row) (k : Nat) : Certificate :=
-  { c.lp with rows, pins := [], steps := (closure c.lp k).filterMap (c.lp.steps[·]?) }
+  { c.lp with rows, pins := pinReads c k, steps := (closure c.lp k).filterMap (c.lp.steps[·]?) }
 
 /-- The first row `x*` violates. -/
 def violated (lp : Certificate) : Option Nat :=
   lp.rows.findIdx? fun r => !decide (Solver.eval r.form lp.at ≤ r.bound)
 
-/-- A pinned variable coefficient `k`'s steps read. -/
-def pinRead (c : Cert) (k : Nat) : Option Nat :=
-  (closure c.lp k).findSome? fun j => (c.lp.steps[j]?).bind fun s =>
-    ((normalize (combine c.lp.rows s.dual)).find? fun e => e.2 != 0 && c.lp.pins.contains e.1).map (·.1)
-
-/-- Why coefficient `k` is not certified (`none`: it is): a row `x*` violates, a pin its steps read, the first
-    rejected row its LP's duals read, the LP, or `recipe` (`unmet c`, computed once per report). -/
-def verdict (c : Cert) (errors : List (Option String)) (recipe : Option String) (k : Nat) : Option String :=
+/-- A coefficient needs feasibility, a justification of each pin it reads, a checked masked LP and the recipe. -/
+def verdict (c : Cert) (errors : List (Option String)) (recipe : Option String)
+    (why : Nat → Option String) (k : Nat) : Option String :=
   match violated c.lp with
   | some i => some s!"x* violates row {i}"
   | Option.none =>
     let lp := sub c (masked c.lp.rows errors) k
-    if check lp then recipe
-    else match pinRead c k with
-      | some v => some s!"reads pinned variable {v} (a previous solve's value: no chained certificate)"
-      | Option.none =>
+    match lp.pins.findSome? why with
+    | some reason => some reason
+    | Option.none =>
+      if check lp && (c.lp.steps[k]?).any (fun t => lp.order.contains t.target) then recipe
+      else
         let used := (lp.steps.flatMap (·.dual.map (·.1))).mergeSort (· ≤ ·)
         match used.find? (errors.getD · none |>.isSome) with
         | some i => some s!"row {i}: {(errors.getD i none).getD ""}"

@@ -511,7 +511,7 @@ def test_capture_reads_the_solve_that_returned_the_derivation(monkeypatch):
     monkeypatch.setattr(solve, "_solve_axis_unlogged",
                         lambda rows, variables, order, axis, pinned, desiderata=(): dict.fromkeys(variables, F(0)))
 
-    def fake_solve(*args):
+    def fake_solve(*args, limits):
         variable = next(solved)
         solve._solve_axis([], [variable], [variable], "width", {})
         return SimpleNamespace(desiderata=(), pruning=solve.Pruning((), (), ()), graph=SimpleNamespace(loss_inputs=()),
@@ -526,6 +526,26 @@ def test_capture_reads_the_solve_that_returned_the_derivation(monkeypatch):
     monkeypatch.setattr(solve, "_solve_rows", fake_solve)
     (call,) = sc.capture(run)
     assert call.variables == [x]
+
+
+def test_returned_capture_keeps_the_last_matching_solve_in_order():
+    """A repeated axis moves to its final position. A rejected ray must not hide an earlier matching solve."""
+    ray = {"width": F(1), "depth": F(1)}
+
+    def run():
+        d = derive(mlp(2))
+        calls = solve._solve_log.get().of(d).calls
+        width = calls[-1]
+        v = next(v for v in width.order if v.kind == "mu")
+        bad = width._replace(axis=ray, solution={**width.solution, v: width.solution[v] + 1})
+        boundary = width._replace(axis={**ray, "depth": F(0)})
+        calls.extend([width._replace(axis=ray), width._replace(axis={**ray, "third": F(0)}), width,
+                      bad, bad._replace(axis={**ray, "depth": F(2)}), boundary])
+        return d
+
+    matched, repeated = sc.capture(run, returned_only=True)
+    assert matched.axis == ray and repeated.axis == "width"
+    assert matched.solution == repeated.solution
 
 
 def test_a_logged_solve_is_found_from_the_engine_s_copies_and_never_from_a_missing_pruning_trace():
@@ -544,7 +564,7 @@ def test_maxima_alone_refuses_to_run_inside_a_logged_solve():
     """Its axis solves would be logged as the running solve's (`solve.maxima_alone`)."""
     with solve.solve_log() as log:
         log.running = solve.LoggedSolve()
-        with pytest.raises(solve.DerivationError, match="maxima_alone ran inside a logged coupled solve"):
+        with pytest.raises(solve.EngineBug, match="maxima_alone ran inside a logged coupled solve"):
             solve.maxima_alone(None, None, None, None, set())
 
 

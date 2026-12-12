@@ -3,10 +3,9 @@
    `docs/research/derivation_certificates.md`).
 
    The bound graph, assumptions and generated rules are trusted. Replays justify listed rows; the core also
-   rebuilds the recipe rows and checks feasibility. `Proofs/Core/Cert.lean` proves lexicographic maximality;
+   rebuilds the recipe rows and checks feasibility. `Proofs/Core/Cert.lean` proves maximality holding justified pins;
    the replay link to substitution (`Proofs/Core/Replay.lean`) is not proved. Lean core only. -/
 import TensorEngine.Core.Attained
-import TensorEngine.Core.Sha256
 import TensorEngine.Core.Verdict
 import TensorEngine.Rules.Model
 
@@ -439,47 +438,5 @@ def readsOf (c : Cert) (rs : List Replay) (k : Nat) : List String × List String
     | some r, some w => (rowCheck c rs r w).toOption
     | _, _ => Option.none
   ((read.flatMap (·.1)).eraseDups, (read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
-
-def encode (names : List String) : String :=
-  if names.isEmpty then "-" else ",".intercalate (names.map Protocol.pctEncode)
-
-/-- A blocker line: the family, and whether a what-if may accept it (`refusedFamilies`). -/
-def blocker (target : Nat) (family : String) : String :=
-  s!"blocker {target} {Protocol.pctEncode family} {if refusedFamilies.contains family then "refused" else "open"}"
-
-/-- `rows <justified> <total> graph <sha256 of the bound lines>` (after `what-if (accepted <families>) ` in a what-if),
-    the assumptions, the stated premises, `indep <the ops shown independent>`,
-    `covered <the ops shown covered by the non-laziness desideratum>`, a line per
-    rejected row: `rejected <row> <why>`, a line per step: `<step> <target> certified <x*> fragment|syntactic <claims>
-    <premises>` or `uncertified: <verdict>`, and one per pin: `pin <target> uncertified: ...`; each uncertified one
-    followed by its `blocker` line. -/
-def report (c : Cert) : List String :=
-  let rs := replays c
-  let errs := errors c
-  let recipe := unmet c
-  let rows := s!"rows {(errs.filter Option.isNone).length} {errs.length}"
-  let head := (if c.whatIf.isEmpty then "" else s!"what-if (accepted {"|".intercalate c.whatIf}) ") ++
-    s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
-  let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
-  let steps := List.range c.lp.steps.length
-  let indep := (c.ops.zip c.indep).filterMap fun (g, b) => if b then some g.out else none
-  let rejected := (List.range errs.length).filterMap fun i => (errs.getD i none).map (s!"rejected {i} {·}")
-  head :: s!"assume {assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
-    s!"indep {encode indep}" :: s!"covered {encode (covered c rs)}" :: rejected ++ (steps.flatMap fun k =>
-    let target := (c.lp.steps[k]?.map (·.target)).getD 0
-    match verdict c errs recipe k with
-    | Option.none => let (claims, premises, frag) := readsOf c rs k
-      let fragment := if frag then "fragment" else "syntactic"
-      [s!"{k} {target} certified {c.lp.point.getD target 0} {fragment} {encode claims} {encode premises}"]
-    | some why => [s!"{k} {target} uncertified: {why}", blocker target (familyOf why)]) ++
-    c.lp.pins.flatMap fun t => [s!"pin {t} uncertified: pinned to a previous solve's value (no chained certificate)",
-      blocker t "pinned"]
-
-/-- The reply to a `cert` request (`whatIf`: the families a `cert-whatif` one accepts): its `report`'s lines. -/
-def answer (text : String) (whatIf : List String := []) : Except String String := do
-  if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
-    throw s!"cert-whatif: no what-if accepts family '{f}'"
-  let c ← parse text
-  return "\n".intercalate (report { c with whatIf, updated := attainedUpdates c })
 
 end TensorEngine.Core.Cert

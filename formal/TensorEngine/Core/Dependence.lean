@@ -19,6 +19,7 @@ structure Carry where
   output : String
   own : List String           -- parameters local to the block
   block : List String         -- the block's ops, by output
+deriving BEq
 
 private def distinct (xs : List String) : Bool := xs.eraseDups.length == xs.length
 

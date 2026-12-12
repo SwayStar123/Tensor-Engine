@@ -5,11 +5,12 @@ smallest family sets (over those stacks; greedy, and marked so, past `SEARCH` ca
 each target count, each pruned by joint re-checks (the core's `cert-whatif`, duals re-solved over the rows it accepts:
 `certificate.redual`): a stack is one coefficient's path, and a joint set's re-solved duals can need fewer families.
 
-    python -m tools.cert_whatif [--models m ...] [--targets 1 10 50]"""
+    python -m tools.cert_whatif [--models m ...] [--targets 1 10 50] [--strict]"""
 from __future__ import annotations
 
 import argparse
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from functools import cache
 from itertools import combinations
 
@@ -28,11 +29,12 @@ def stacks(emitted: dict) -> dict:
     while need:
         groups = {}
         for (m, k, v), accept in need.items():
-            groups.setdefault((m, k, accept), []).append(v)
+            groups.setdefault((m, accept), []).append((k, v))
         need = {}
-        for (m, k, accept), names in groups.items():
-            report = checked(emitted[m][k], accept)
-            for v in names:
+        for (m, accept), names in groups.items():
+            reports = checked(emitted[m], accept)
+            for k, v in names:
+                report = reports[k]
                 family, open_ = (None, False) if report.verdicts[v] == "certified" else report.blockers[v]
                 if open_ and family not in accept:
                     need[m, k, v] = accept | {family}
@@ -76,15 +78,33 @@ def prune(chosen: frozenset, target: int, joint) -> frozenset:
     return chosen
 
 
+def emit(model: str) -> list[certificate.Emitted]:
+    g = plain(model).graph
+    return certificate.emit(lambda: derive_for(g, ADAM))[1]
+
+
+def strict(model: str) -> Counter:
+    """First blockers for one derivation, or certified."""
+    return Counter("given" if report.justified.get(v) == "given" else report.blockers.get(v, (verdict,))[0]
+                   for report in certificate.check(emit(model)) for v, verdict in report.verdicts.items())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", nargs="+", choices=MODELS, default=MODELS)
     parser.add_argument("--targets", nargs="+", type=int, default=[1, 10, 50])
+    parser.add_argument("--strict", action="store_true", help="only count strict verdicts and first blockers")
     args = parser.parse_args()
+    if args.strict:
+        with ProcessPoolExecutor(max_workers=4) as pool:
+            counts = sum(pool.map(strict, args.models), Counter())
+        print(f"coefficients {sum(counts.values())}, certified strictly {counts['certified']}")
+        for family, n in counts.most_common():
+            print(f"  {n:4d}  {family}")
+        return
     emitted = {}
     for m in args.models:
-        g = plain(m).graph
-        emitted[m] = certificate.emit(lambda: derive_for(g, ADAM))[1]
+        emitted[m] = emit(m)
         print(f"emitted {m}", flush=True)
     done = stacks(emitted)
     print(f"coefficients {len(done)}, certified strictly {sum(not s and f is None for s, f in done.values())}")
@@ -101,7 +121,8 @@ def main() -> None:
 
     @cache
     def joint(accept: frozenset) -> int:
-        return sum(r == "certified" for es in emitted.values() for e in es for r in checked(e, accept).verdicts.values())
+        return sum(r == "certified" for es in emitted.values() for report in checked(es, accept)
+                   for r in report.verdicts.values())
 
     for target in dict.fromkeys([*args.targets, len(reachable)]):
         chosen, exact = smallest(reachable, target)
