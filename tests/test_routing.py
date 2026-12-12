@@ -3363,8 +3363,8 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
     and the rest adds as sqrt(k) (claims.ROUTE_WEIGHTS_SPLIT): normalised, along width x granularity (D and k grow
     together) the change conforms and the training reading's aligned one (the derivation under
     `gradient_scale="training"`) fails; unnormalised weights grow with k, the router's lr follows and both readings
-    agree (12 seeds: the t margin separates the two readings). The measured passes hold the selection, so the rows
-    are the derivation's held reading (`validate.held_reading`)."""
+    agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test. The measured passes hold the
+    selection, so the rows are the derivation's held reading (`validate.held_reading`)."""
     ratios = (1, 2, 4)
     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]
@@ -3417,10 +3417,10 @@ def _rising(check, rise: float, seeds: int, ratios=(1, 2, 4)) -> bool:
     return -TOL - band <= check.error <= rise + band
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_routed_weights_factor(optimizer):
     """At the base (k = 2, N = 4, 32 positions; router-only, normalised, along width x granularity, 12 seeds) the
-    routed and score changes rise toward the rules from below by the same weights' factor (their
+    routed change and the scores' rise toward the rules from below by the same weights' factor under all three (their
     errors within the band of their standard errors in quadrature), by no more than the finite-size factors the
     derivation reads allow (`_rise`: the selected-mean centering and, under Muon, the router update's row-space share).
     Muon's scores need the row-space share: without it the bound fails. The next test removes both factors."""
@@ -3437,12 +3437,13 @@ def test_routed_weights_factor(optimizer):
 PAST_FACTORS_BASE = {**MOE_BASE, "experts": 16, "topk": 8}
 
 
-@pytest.mark.parametrize("optimizer, seeds", [(ADAM, 12), (MUON, 48)], ids=["adam", "muon"])
+@pytest.mark.parametrize("optimizer, seeds", [(ADAM, 12), (SGD, 128), (MUON, 48)], ids=["adam", "sgd", "muon"])
 def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
     """With k_base = 8 (centering 7/8 -> 31/32) and 4 positions per step (at most 4 distinct inputs, below N_base = 16:
-    Muon's row-space share is 1) the routed and score changes conform below and lie within their remaining
-    finite-size rise above (`_rising`), and the training reading's aligned routed change fails.
-    The derivation reads the centering for normalised weights only."""
+    Muon's row-space share is 1) the routed change and the scores' conform below and lie within their remaining
+    finite-size rise above (`_rising`) under all three, and the training reading's aligned routed change fails.
+    ``seeds``: the fewest whose standard error separates the errors from TOL (SGD's step is the noisiest). The
+    derivation reads the centering for normalised weights only. Muon at more positions per step: the next test."""
     d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base_sizes=tuple(PAST_FACTORS_BASE.items()),
                                            batch=1, seq=4)
     rise = _rise(d, "t", PAST_FACTORS_BASE, 4)
@@ -3454,17 +3455,6 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
               for normalize in (True, False)}
     assert {n: SELECTED_MEAN_CENTERING in s for n, s in stated.items()} == {True: True, False: False}
     assert (ROW_SPACE_SHARE in stated[True]) == (optimizer is MUON)
-
-
-@pytest.mark.parametrize("base,batch,seq", [(MOE_BASE, 2, 16), (PAST_FACTORS_BASE, 1, 4)],
-                         ids=["finite-size factors", "past finite-size factors"])
-def test_init_sized_sgd_oversteps_the_router_steady_bound(base, batch, seq):
-    from tensor_engine.validate import at_measurement
-
-    graph = at_measurement(_router_only(True), base, {}, batch=batch, seq=seq)
-    d = derive_for(graph, SGD, INIT, init_independent_of=("depth",))
-    with pytest.raises(DerivationError, match="transient update order for parameter W_router exceeds its steady bound"):
-        parameterize(d, SGD)
 
 
 @pytest.mark.parametrize("normalize", [True, False])
