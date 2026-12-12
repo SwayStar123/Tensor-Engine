@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.Degrees
 import TensorEngine.Proofs.VardimRate.BetaStar.InputFitCoordinates
 import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
 
@@ -70,10 +71,8 @@ theorem incoming_degree_g_le (p : ℕ) (t : Fin P.T) :
   Nat.pow_le_pow_right (Nat.succ_pos _) (by omega)
 
 theorem incoming_degree_h_le (p : ℕ) (t : Fin P.T) (ht : 0 < P.rank t) :
-    (p+1)*P.incomingDegree p t ≤ (p+1)^((P.rank t+1)/2) := by
-  unfold incomingDegree
-  rw [← pow_succ']
-  exact Nat.pow_le_pow_right (Nat.succ_pos _) (by omega)
+    (p+1)*P.incomingDegree p t ≤ (p+1)^((P.rank t+1)/2) :=
+  (remainder_degree_slack p (P.rank t) (P.rank t-1) (by omega)).1
 
 end Program
 end TensorEngine.VardimReal.BetaStar
