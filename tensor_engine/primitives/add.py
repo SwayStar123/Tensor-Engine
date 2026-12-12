@@ -9,10 +9,10 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from ..index_maps import position_wise
+from ..defn import pointwise, term
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
+                   mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -47,15 +47,13 @@ class Add(BaseValue, InitRows, Primitive):
                 return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
         return None
 
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
-
     builders = ("add",)
 
-    sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
+    def defn(self, op):
+        out = term.co("add", *pointwise.inputs(op))
+        return term.Defn(out, lambda xs, w, ctx: xs[0] + xs[1])
 
-    def index_map(self, op):
-        return position_wise(op)
+    sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
     def exchangeable_inputs(self, op):
         return (0, 1)           # a + b = b + a
@@ -160,9 +158,6 @@ class Add(BaseValue, InitRows, Primitive):
         return ()
 
     def jet(self, op, xs):
-        return xs[0] + xs[1]
-
-    def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]
 
     def predict(self, op, xs, ctx):

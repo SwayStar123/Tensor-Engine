@@ -6,10 +6,10 @@ from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCOR
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from ..index_maps import position_wise
+from ..defn import pointwise, term
 from .base import (first_order, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
@@ -51,14 +51,21 @@ class Gain(BaseValue, Primitive):
     def keeps_entries(self, op):
         return False
 
-    def axis_links(self, op):
-        axes = parameter_axes(op.inputs[0].dims, op.param.out_dims, op.output.name)     # as executed (`aligned`)
-        return same_axes(op, [0]) + [[("param", "out_dims", j), ("in", 0, k)] for j, k in enumerate(axes)]
-
     builders = ("gain",)
 
-    def index_map(self, op):
-        return position_wise(op)
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        out = term.co("mul", x, pointwise.weight(op), grads=(None, "weight gradient"))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            if "channel_axis" in op.attrs:            # one feature axis, at that executed axis
+                shape = [1] * xs[0].dim()
+                shape[op.attrs["channel_axis"]] = w.numel()
+                return torch_ops.gain(xs[0], w.reshape(shape))
+            return torch_ops.gain(xs[0], aligned(op, w))
+
+        return term.Defn(out, execute)
 
     @staticmethod
     def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
@@ -67,9 +74,6 @@ class Gain(BaseValue, Primitive):
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name))
-
-    def forward_sums(self, op):
-        return ()                           # its parameter's gradient sums; the forward multiplies
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
@@ -172,14 +176,6 @@ class Gain(BaseValue, Primitive):
         norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
         return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
                        also={"max": weight * x.size_in("max")})
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        if "channel_axis" in op.attrs:            # one feature axis, at that executed axis
-            shape = [1] * xs[0].dim()
-            shape[op.attrs["channel_axis"]] = w.numel()
-            return torch_ops.gain(xs[0], w.reshape(shape))
-        return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]

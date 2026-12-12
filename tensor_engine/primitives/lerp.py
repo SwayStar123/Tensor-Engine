@@ -15,9 +15,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
-from ..index_maps import position_wise
+from ..defn import pointwise, term
 from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
-                   param_axes, same_axes, suffix_axes, per_entry_support, use_positions)
+                   per_entry_support, use_positions)
 
 
 # the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
@@ -66,17 +66,13 @@ class Lerp(Primitive):
     def keeps_entries(self, op):
         return False
 
-    def axis_links(self, op):
-        # the executor broadcasts the weight against a's trailing axes
-        return same_axes(op, [0, 1]) + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
-
     builders = ("lerp",)
 
-    def index_map(self, op):
-        return position_wise(op)
-
-    def forward_sums(self, op):
-        return ()                           # its parameter's gradient sums; the forward adds two terms
+    def defn(self, op):
+        a, b = pointwise.inputs(op)
+        change = term.co("mul", pointwise.weight(op), term.co("sub", b, a), grads=("weight gradient", None))
+        out = term.co("add", a, change)
+        return term.Defn(out, lambda xs, w, ctx: xs[0] + w * (xs[1] - xs[0]))
 
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
@@ -176,9 +172,6 @@ class Lerp(Primitive):
             return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
         return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
                        weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
-
-    def run(self, op, xs, w, ctx):
-        return xs[0] + w * (xs[1] - xs[0])
 
     def predict(self, op, xs, ctx):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
