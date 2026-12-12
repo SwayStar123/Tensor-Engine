@@ -90,7 +90,7 @@ lemma gaussian_selection (M : ℝ) (hM : 1 ≤ M) :
     apply Real.exp_le_exp.2
     linarith
   have hu : b * s / L ≤ 1 := div_le_one_of_le₀
-    ((mul_le_one₀ (min_le_left _ _) hs.le hs₁).trans hL) hL₀.le
+    (((mul_le_of_le_one_left hs.le (min_le_left _ _)).trans hs₁).trans hL) hL₀.le
   have hlow : b * s / L ≤ x * p.toReal := by
     calc
       _ ≤ g * A / 3 * s / L := by

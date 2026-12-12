@@ -111,7 +111,7 @@ lemma refocus_bad_moment (k : ℕ) (h : ℝ) (_hk : 1 ≤ k) (hh : 0 < h) (hhk :
             (Real.one_le_exp (by linarith [sq_nonneg x])))
 
 /-- Borel G1 on bounded clips and monotone convergence give divergence of the actual statistic. -/
-lemma refocus_diverges_of_clips (k : ℕ) (h : ℝ) (hh : 0 < h)
+lemma refocus_diverges_of_clips (k : ℕ) (h : ℝ) (_hh : 0 < h)
     (hi : (∫⁻ x, ENNReal.ofReal (expPowerTest h 1 x) ∂refocusRowLaw k) = ∞) :
     ∀ L : ℝ, Tendsto (fun n : ℕ => law (refocusSpec k) (fun _ => n)
       {W | L ≤ average (refocus k (expPowerTest h 1)) (fun _ => n) W}) atTop (𝓝 1) := by
@@ -317,7 +317,7 @@ lemma refocus_occurrence_failure
       calc
         (c/2) / x = c * (Real.sqrt x)⁻¹ / (2 * Real.sqrt x) := by
           field_simp
-          <;> rw [Real.sq_sqrt hx₀.le]
+          rw [Real.sq_sqrt hx₀.le]
         _ ≤ c * x ^ (-(7/18:ℝ)) / Real.sqrt (Real.log (2+x)) := by
           have : 0 < Real.log (2+x) := Real.log_pos (by linarith)
           gcongr

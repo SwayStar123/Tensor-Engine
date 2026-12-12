@@ -22,7 +22,7 @@ lemma box_cost_sum (R : ℝ) (H : TailScale) (hH : H.Valid) (a : ℝ) (ha : 0 < 
   by_cases hR : 1 ≤ R
   case neg =>
     have : IsEmpty (box (C := C) R) := ⟨fun n => hR (show Balanced n.val R (minDim n.val) from n.property).R_one_le⟩
-    letI : Fintype (box (C := C) R) := Fintype.ofIsEmpty
+    let : Fintype (box (C := C) R) := Fintype.ofIsEmpty
     exact (hasSum_fintype _).summable
   let s := Fintype.card C + 1
   have hs : 0 < (s : ℝ) := Nat.cast_pos.2 (Nat.succ_pos _)

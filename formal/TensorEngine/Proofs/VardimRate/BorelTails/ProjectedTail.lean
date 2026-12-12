@@ -229,7 +229,7 @@ lemma projected_bounded_tail {m : ℕ} (hm : 0 < m) (P : Matrix (Fin m) (Fin m) 
     exact le_abs.1 (show t ≤ |Z T| from h)
   have heq : -t^2 / (2 * (2*M^2/(m : ℝ))) = -((m : ℝ)*t^2/(4*M^2)) := by
     field_simp
-    <;> ring
+    ring
   refine (measureReal_mono (μ := μ) hsub').trans ((measureReal_union_le _ _).trans ?_)
   rw [two_mul, ← heq]
   exact add_le_add (hG.measure_ge_le ht.le) (hG.neg.measure_ge_le ht.le)

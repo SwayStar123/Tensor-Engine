@@ -118,7 +118,9 @@ lemma transpose_graph_instance :
   · intro u v huv
     interval_cases k
     · rw [Subsingleton.elim u v]
-    · have h : u = v := funext fun j => huv j (by simp) (by fin_cases j <;> rfl)
+    · have h : u = v := funext fun j => huv j (by simp) (by
+        fin_cases j
+        rfl)
       rw [h]
 
 #print axioms vardim_borel_graph_rate

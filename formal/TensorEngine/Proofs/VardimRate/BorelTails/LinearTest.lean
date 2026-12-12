@@ -35,7 +35,7 @@ lemma LinearTest.precomp (hf : LinearTest H k f) {L : ℝ} (hl : 0 < L)
     rw [mul_assoc]
     exact mul_le_mul_of_nonneg_left hu hl.le
 
-lemma Growth.linearTest {q β : ℝ} (hf : Growth q f) (hq : 0 ≤ q) (hβ : 0 < β)
+lemma Growth.linearTest {q β : ℝ} (hf : Growth q f) (hq : 0 ≤ q) (_hβ : 0 < β)
     (hbudget : q * β ≤ 2) : LinearTest (.power β) k f := by
   refine ⟨(hf.control hq one_pos).controlled one_pos one_lt_two, fun K hK => ?_⟩
   obtain ⟨A,hA,hf⟩ := hf
