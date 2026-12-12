@@ -7,7 +7,7 @@ from tensor_engine import Mono
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.index_maps import extents, position_map
+from tensor_engine.index_maps import POSITION_WISE, extents, position_map
 from tensor_engine.input_set import distinct_inputs, use_bound
 from tensor_engine.param_geometry import is_lookup_input, param_geometry
 from tensor_engine.parameterization import Rule, Status
@@ -404,7 +404,10 @@ def test_reshapes_selecting_or_moving_positions_gather_one_slot():
     unbound = g.slice(x, (head_dim,), "unbound")
     unbound.producer.attrs["physical_index"] = (2, 0)
     for t in (moved, selected, unbound):
-        assert position_map(t.producer).gathers and position_map(t.producer).rows is None
+        if t is unbound:
+            assert position_map(t.producer) == POSITION_WISE  # only a feature axis is removed
+        else:
+            assert position_map(t.producer).gathers and position_map(t.producer).rows is None
         g.loss(g.linear(g.norm(t, f"ln_{t.name}"), head_dim, f"W_{t.name}", over=(head_dim,)))
     bounds = distinct_inputs(g)
     for t in (moved, selected, unbound):
