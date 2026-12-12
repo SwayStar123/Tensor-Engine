@@ -1339,7 +1339,7 @@ class Primitive(TapeLowering):
             read = derived_keys(op, term_for(self, op), own_pairs(x), visible_keys(x))
             pairs = PairCounts(read.count, read.queries, op.attrs.get("given", (False, False)))
             return KeyRestriction(pairs, MASKED, empty=read.empty)
-        if view.kind == "unknown":
+        if view.kind == "unknown" and any(l.sort == term.KEY for l in term_for(self, op).out.labels):
             from .. import core
             why = "key projection unavailable" if core.available() else core.UNAVAILABLE.name
             return KeyRestriction(None, MASKED, why, empty=True)

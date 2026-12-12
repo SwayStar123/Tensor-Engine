@@ -62,7 +62,7 @@ class FeatureSoftmax(Primitive):
         else:
             axis, ids = op.attrs["axis"], op.attrs["groups"]
             labels = list(term.laid_out(x, features))
-            pos = labels[axis] = replace(labels[axis], count=ONE)
+            pos = labels[axis] = replace(labels[axis], count=ONE, extent=len(ids))
             scores = term.Input(tuple(labels), 0)
             target = term.Label("target", term.POSITION, extent=pos)
             same = term.pred(("=", ("table", ids, pos), ("table", ids, target)))
