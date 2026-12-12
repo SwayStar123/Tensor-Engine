@@ -24,8 +24,7 @@ from ..defn import matrix, term
 from ..defn.rules import derive
 from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
-from .base import forward_accumulation
+                   fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -164,25 +163,8 @@ def input_gradient(op, d, length):
     active = op.attrs["support"] - over.size if over in summed else ONE
     stated = (TRAINED_GAIN_READING,) + ((ALIGNED_MEMBERS,) if members else ()) + (
         support_stated(op) if over in summed else ())
-    if length is None:
-        length = read_fans(op)[1] + total_size(members) + active
     return Accumulation("input gradient", length, contribution - factor - s.trained - g + active / 2, stated,
                         forward=False)
-
-
-def grouped_sums(op, d):
-    if _selects(op):
-        return (_row_gradient(op, d),) if op.param.trainable else ()
-    x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
-    entry = s.trained
-    factor = derived_factor(op, d)
-    trained = (TRAINED_GAIN_READING,)
-    sums = [forward_accumulation(op, "forward", d.trained(y) - factor - entry - d.trained(x), trained)]
-    if gradient_formed(op, d, 0):
-        sums.append(input_gradient(op, d, None))
-    if op.param.trainable:
-        sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
-    return tuple(sums)
 
 
 class MatrixUse(Primitive):
@@ -401,13 +383,6 @@ class MatrixUse(Primitive):
                                          for key, value in attrs.items()})
 
     # ----- init prediction ------------------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        from ..defn import laws
-        if definition := self.defn(op):
-            return laws.predict(definition.out, op, xs, ctx)
-        y = laws.matrix(op, definition).apply(op, laws.opaque(xs[0]), ctx)
-        return y.scaled(ctx.factor(op)).moments
-
     def channel_law(self, op, inner):
         from ..defn.laws import matrix
         return matrix(op, self.defn(op)).channel(op, inner)
@@ -471,8 +446,8 @@ class MatrixUse(Primitive):
         if ins[-len(operands):] != operands:
             ins = (term.B, term.P, *prefix, *operands)
         outs = ins[:-len(operands)] + group + other
-        y = term.ein(outs, term.Input(ins, 0, lookup), w, name="forward")
-        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
+        out = _expression(term.Input(ins, 0, lookup), w, outs)
+        return term.Defn(out, lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
 
 def _expression(x, w, out):

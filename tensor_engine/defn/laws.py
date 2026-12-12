@@ -258,11 +258,6 @@ def _projection(op, source, w, summed):
 
 
 def matrix(op, definition):
-    """A matrix use: read the actual contraction, or the declared sides where it has no term."""
-    if definition is None:
-        from ..primitives.linear import fan_dims
-        from ..param_geometry import is_lookup_input
-        return Projection(*fan_dims(op), is_lookup_input(op.inputs[0]), op.attrs.get("kernel") is not None)
     out = definition.out
     while isinstance(out, t.Move) and isinstance(out.ix, t.Radix):
         out, = out.args
@@ -339,7 +334,8 @@ def _average(queries, keys, score, mask, values):
 def _ein(y, op, read, ctx):
     from .key_sum import over_keys
     a, b = y.args
-    summed = (set(a.labels) | set(b.labels)) - set(y.labels)
+    from .contractions import summed as bound
+    summed = set(bound(y))
     if isinstance(b, t.Param) and summed <= set(b.labels):
         return _projection(op, a, b, summed).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
