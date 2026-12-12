@@ -14,7 +14,6 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from .. import constants
-from ..activations import ACTIVATIONS
 from ..assumptions import Stated
 from ..init_law import InitLaw
 from ..exponents import ONE
@@ -273,16 +272,14 @@ class Selected:
     eps: float | None = None
 
     def contract(self, v, scale, ctx):
-        from ..selected import energy
+        from ..selected import admissible, energy
         k, s = self.mask.executed_k(ctx), self.score.rms
         image = self.score.image
         if self.eps is None and self.mask.every:
             return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))
         if image and image.scale > 0 and self.ranks_score:
             row = image.source.rows.get((self.mask.along.dim,))
-            act = ACTIVATIONS[image.fn]
-            if (row and row.passed is None and not row.fixed and act.monotone and act.nonnegative
-                    and act.positive_floor and (self.eps is not None or act.magnitude is not None)):
+            if row and row.passed is None and not row.fixed and admissible(image.fn, self.eps):
                 eps = None if self.eps is None else self.eps / image.scale
                 low, high = energy(image.fn, image.source.rms, row.n, k, eps)
                 if eps is None:
