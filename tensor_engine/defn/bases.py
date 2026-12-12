@@ -41,7 +41,7 @@ def base_counts(op, graph, defn):
         yield BaseCount(out.name, f"blocks of stream {start}", out.count, graph.base_depths.get(start))
     yield from tap_counts(defn)
     if op.param is not None:
-        if (mat := structure.matrix(out)) and "out" in structure.roles(out):
+        if mat := structure.matrix(out):
             roles = structure.roles(out)
             sides = {role: tuple(d for d, r in zip(op.param.shape, roles) if r == role) for role in ("in", "out")}
             lookup = any(isinstance(a, Input) and a.one_hot for a in mat.args)

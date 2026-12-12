@@ -1245,6 +1245,9 @@ class Primitive:
             from ..defn.layout import mixture_axis
             if (axis := mixture_axis(defn.out)) is not None:
                 return (Dim(AVERAGED, axis.terms),)
+        if defn is not None and isinstance(defn.out, term.Rec):
+            span = next(l.terms for l in defn.out.labels if l.sort == term.POSITION)
+            return (Dim(SUMMED, span),)
         averaged = self.dependence(op).averaged
         if averaged is not None:
             return (Dim(AVERAGED, averaged),)
