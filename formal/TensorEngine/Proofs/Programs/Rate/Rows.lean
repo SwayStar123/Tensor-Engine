@@ -1,5 +1,5 @@
 /- The law of large numbers for the rows of an iid Gaussian array with the rate n⁻² (`lln_rows_rate`) and its
-   membership in a rate ideal (`lln_rows_I`); the in-probability `lln_rows` (Programs/Master) is the instance
+   membership in a rate ideal (`lln_rows_I`); the in-probability `lln_rows` (Programs/PLRows) is the instance
    I = `ProbRate`. -/
 import Mathlib.MeasureTheory.Function.L2Space
 import TensorEngine.Proofs.GaussPi

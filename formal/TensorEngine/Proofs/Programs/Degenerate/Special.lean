@@ -3,10 +3,11 @@
      `mv (limStage (cls mat tr))` with zero pivots allowed (`zG_cfree`: a zero pivot s gives λ_s L_ss = 0, but then
      every later Cholesky coefficient L_ks of its class is (…)/0 = 0 too, so the term L_ks γ_s vanishes on both
      sides). Programs without transposes are such (`zG_false_free`), so the reuse master theorem holds without
-     `NonDegenerate` (`netsor_master_reuse_free`); so are BP-like programs (`Degenerate/BPLike.lean`). -/
+     a pivot hypothesis (`netsor_master_reuse_free`); so are BP-like programs (`Degenerate/BPLike.lean`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.General.Special
+import TensorEngine.Proofs.Programs.General.X.Reuse
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -146,30 +147,6 @@ theorem zG_false_free {K : ℕ} :
   intro k hk ξ
   rw [zG_cfree mat _ σ φ hφ (fun k _ => cfree_false mat σ φ k) k hk ξ,
     limStage_classmap σ φ _ _ (fun _ _ => cls_false_iff mat)]
-
-lemma gramG_false {K u : ℕ} (hu : u ≤ K) :
-    GenX.gramG mat (fun _ => false) σ (phiMF φ) u (thetaStarG mat (fun _ => false) σ φ K u) = limGram σ φ (limStage mat σ φ u) := by
-  funext a b
-  unfold GenX.gramG limGram
-  simp_rw [zG_false_free mat σ φ hφ u hu]
-  rfl
-
-/-- **Stage 2 is a special case of the general theorem.** Without transposes: stage 2's nondegeneracy implies
-    `NonDegenerateG`, the executed programs coincide, and the general limit is the stage-2 limit (for every test
-    function). -/
-theorem netsorGen_reduces_to_reuse {K : ℕ} (hND : NonDegenerate mat σ φ K) :
-    NonDegenerateG mat (fun _ => false) σ φ K ∧
-    (∀ n, gvarsT mat (fun _ => false) σ φ n K = gvarsR mat σ φ n K) ∧
-    ∀ ψ : (Fin K → ℝ) → ℝ, ∫ ξ, ψ (zG mat (fun _ => false) σ φ K (thetaStarG mat (fun _ => false) σ φ K K) ξ)
-        ∂(stdPi K) = ∫ ξ, ψ (mv (limStage mat σ φ K) ξ) ∂(stdPi K) := by
-  have hφc : ∀ m, Continuous (φ m) := fun m => by
-    obtain ⟨L', p', h'⟩ := hφ m
-    exact h'.continuous
-  refine ⟨fun u j huj hjK hm => ?_, fun n => gvarsT_false mat σ φ n K, fun ψ => ?_⟩
-  · rw [gramG_false mat σ φ hφ (huj.trans hjK).le, cholRec_false,
-      cholRec_congr mat u (fun c d hc hd => (limGram_stage mat σ φ hφc huj.le hc hd).symm) u]
-    exact hND j u huj hjK hm
-  · simp_rw [zG_false_free mat σ φ hφ K le_rfl]
 
 /-- **Master theorem for NETSOR programs with matrix reuse, no nondegeneracy hypothesis.** -/
 theorem netsor_master_reuse_free (k : ℕ) :

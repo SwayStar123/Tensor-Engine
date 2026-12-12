@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.Programs.ClipMom.Seed
-import TensorEngine.Proofs.Programs.General.Special
+import TensorEngine.Proofs.Programs.General.X.Reuse
 import TensorEngine.Proofs.Programs.Measurable.RegressionForm
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.TransposeBounds.Chronology

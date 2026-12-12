@@ -14,7 +14,8 @@ from __future__ import annotations
 from .core import Bounds, Claim, claim_exports
 
 AREA = "RatesGeneral"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.General.X.MlpTDefs",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Limits.Defs",
+                                 "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
                                  "TensorEngine.Proofs.RatesGeneral.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 

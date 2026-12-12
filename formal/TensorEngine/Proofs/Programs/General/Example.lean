@@ -61,7 +61,7 @@ lemma integral_sq_coord {k : ℕ} (c : ℝ) (i : Fin k) : ∫ ξ, (c * ξ i) ^ 2
     ring
   rw [this, integral_const_mul, integral_coord_mul, if_pos rfl, mul_one]
 
-/-- **GIA fails, with the hypotheses of `netsorT_master` satisfied** (a linear witness of class FwdThenBwd):
+/-- GIA fails for a linear program in class FwdThenBwd:
     g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1 (backprop of the loss ½‖g1‖² through W1). The Ż coefficient of the
     transposed use is b*_2 = σ_2, so for σ_2 ≠ 0 the limit is not the gradient-independence prediction. -/
 theorem gia_fails_example (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (h0 : ∀ v, φ 0 v = 1) (h1 : ∀ v, φ 1 v = v 0)

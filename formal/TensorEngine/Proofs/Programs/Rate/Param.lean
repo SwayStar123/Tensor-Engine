@@ -4,6 +4,7 @@
    arrays giving convergence in norm (`cvI_norm_parGM`). Their in-probability versions are the instances
    I = `ProbRate` (`lln_param`, `cholRec_cvp_deg`, `cholRec_cvp`, `inv_pivot_cvp_deg`, at the end). -/
 import TensorEngine.Proofs.Programs.General.X.MDefs
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Transpose.LocPL
 import TensorEngine.Proofs.Programs.Rate.Rows
 

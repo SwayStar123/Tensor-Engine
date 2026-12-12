@@ -6,6 +6,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
 import TensorEngine.Proofs.Programs.General.X.MRowLoc
+import TensorEngine.Proofs.Programs.Rate.Param
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

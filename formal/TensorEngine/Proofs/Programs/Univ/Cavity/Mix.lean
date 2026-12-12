@@ -4,7 +4,7 @@
    W while the row-γ entries are those of W', so `cavA` becomes a linear form of independent sub-Gaussian
    coordinates with coefficients fixed by W (`cavA_mix`): its moments are bounded by the cavity input's mean
    square, hence by powers of the operator-norm bound `Theta` (`cavA_moment_le`). -/
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
+import TensorEngine.Proofs.Programs.General.X.RowWise
 import TensorEngine.Proofs.Programs.Univ.Cavity.Det
 import TensorEngine.Proofs.Programs.Univ.Cavity.Theta
 
