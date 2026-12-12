@@ -74,10 +74,6 @@ class StreamMap(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
 
-    def predict(self, op, xs, ctx):
-        return xs[1]
-
-
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         base = {"in": 8, "d_model": 64, "d_ff": 128, "out": 8}

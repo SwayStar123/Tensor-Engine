@@ -41,6 +41,14 @@ def shift(out):
     return None
 
 
+def interpolation(out):
+    """The same left endpoint enters the residual and the difference."""
+    match out:
+        case Co(fn="add", args=(x, Co(fn="mul", args=(Param() as w, Co(fn="sub", args=(y, old)))))) if old is x:
+            return x, y, w
+    return None
+
+
 def scalar(out):
     if act := activation(out):
         return act.breakpoints

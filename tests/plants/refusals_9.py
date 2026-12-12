@@ -638,7 +638,7 @@ FEATURE_SOFTMAX = {
         lambda: forward_accumulation(_feature_softmax().producer, "denominator", ONE), raises=UndeclaredSums),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.group_softmax": guards(_group_graph, (), [(False,),
                                                                                                        (True, 2)]),
-    "tensor_engine.primitives.feature_softmax:FeatureSoftmax.predict": Plant(
+    "tensor_engine.defn.values:_row": Plant(
         lambda: FeatureSoftmax().predict(_group_graph().loss_inputs[0].producer, None, None),
         lambda: FeatureSoftmax().predict(_feature_softmax().producer, [(1.0, 0.0)],
                                          SimpleNamespace(size=lambda dim: 4)),

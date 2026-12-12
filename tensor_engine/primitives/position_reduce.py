@@ -5,7 +5,7 @@ import math
 from typing import Literal, get_args
 
 from ..assumptions import Stated
-from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+from ..errors import DerivationError, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import rules as exponents, term
@@ -114,9 +114,6 @@ class PositionReduce(Primitive):
             if how == "mean":
                 out = term.co("mul", out, term.Const((), term.CountRatio(attrs["size"])))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: position reduction moments require position covariance statistics")
 
 
 def _reduce(op, x, ctx):

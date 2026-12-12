@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from ..defn import rules as exponents
-from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes
+from ..errors import DerivationError, UnlinkedAxes
 from ..graph import Dim
 from ..index_maps import IndexMap, Map
 from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
@@ -105,9 +105,6 @@ class Unfold(Gather, Primitive):
                 packed = term.Label("packed", term.FEATURE, packed=(channel, tap))
                 out = term.move((term.B, packed, flat), term.Radix((channel, tap), (packed,), ("infer",)), out)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

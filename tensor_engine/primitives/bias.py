@@ -10,7 +10,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence, Primitive, mix, own_first, sign_symmetric_draw, stored_std, weight_gradient,
+from .base import (Dependence, Primitive, own_first, sign_symmetric_draw, stored_std, weight_gradient,
                    weight_std, use_positions)
 from ..param_geometry import slice_bounds
 
@@ -145,12 +145,6 @@ class Bias(AddedParameter):
     def coherence_sign(self, op, own):
         # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
-
-    # ----- structural zeros: x + b ---------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
-        std = _init_std(op, ctx)[1]
-        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
 
 def _init_std(op, ctx) -> tuple[float, float]:

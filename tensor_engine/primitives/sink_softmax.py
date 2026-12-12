@@ -34,7 +34,7 @@ from . import softmax
 from .base import (MASKED, Dependence, Primitive,
                    gradient_formed, visible_counts,
                    weight_gradient, use_positions)
-from .softmax import MASKS, Mask, row_visibility, softmax_pairs, softmax_sums
+from .softmax import MASKS, Mask, softmax_pairs, softmax_sums
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -91,15 +91,9 @@ class SinkSoftmax(Primitive):
         return op.inputs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        # the sink logit at init: zero, or a draw of mean zero (a typical value)
-        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx).with_sink(0.0))
-        return float("nan"), 0.0            # probabilities: not a unit-scale tensor
-
     def init(self, op, shape, scale, ctx):
         import torch
         return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
-
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

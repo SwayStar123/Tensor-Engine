@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (BaseValue, Dependence, OwnGains, Primitive, constant_start, init_value, use_positions,
+from .base import (BaseValue, Dependence, OwnGains, Primitive, constant_start, use_positions,
                    weight_gradient)
 
 
@@ -67,10 +67,6 @@ class Gain(BaseValue, Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.param(op),))
-
-    # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)

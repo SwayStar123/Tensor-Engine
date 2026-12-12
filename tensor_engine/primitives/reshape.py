@@ -392,9 +392,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         out = _reshape(op)
         return term.Defn(out, execute)
 
-    def predict(self, op, xs, ctx):
-        return xs[0]
-
 
 def _feature_axis(x, axis: int) -> int | None:
     """The feature axis of ``x`` at executed axis ``axis`` (its recorded layout, else the canonical (batch, position,

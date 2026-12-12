@@ -2,13 +2,11 @@
 parameter of dims ``dims`` (a suffix of the operands' dims, or one scalar)."""
 from __future__ import annotations
 
-import math
 
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, own_sum, weight_gradient, weight_std,
-                   use_positions)
+from .base import (Dependence, Primitive, own_sum, weight_gradient, use_positions)
 
 
 def _expression(a, b, w):
@@ -40,18 +38,9 @@ class Lerp(Primitive):
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
 
-
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
     def own_gains(self, op):
         return own_sum("its interpolation weights' coefficients are not derived")
-
-    def predict(self, op, xs, ctx):
-        """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
-        (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
-        (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
-        power = (1 + s2) * ra * ra + s2 * rb * rb
-        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power

@@ -71,12 +71,6 @@ class Offset(ConditionalMean, Primitive):
         return own_first()                  # a fixed table added
 
 
-    def predict(self, op, xs, ctx):
-        """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
-        (rms, rho), c = xs[0], _constant(op)
-        power = rms * rms + c * c
-        return math.sqrt(power), (rho * rms * rms + c * c) / power
-
 
 def fixed_table(op, x):
     """An input-layout table: recorded values, or a buffer read at runtime extents."""

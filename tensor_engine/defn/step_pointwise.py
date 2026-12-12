@@ -125,7 +125,7 @@ def draw(op, x, sc, noise, labels):
     if op.inputs[0] in sc.ctx.notes:
         raise FirstStepRefused("first-step coefficients of dropout on attention probabilities: attend reads the "
                                "softmax's weights (`ctx.notes`), not the dropped ones")
-    q = 1.0 - (noise.law.rate(sc.ctx) if callable(noise.law.rate) else noise.law.rate)
+    q = 1.0 - noise.law.probability(sc.ctx)
 
     def masked(stat):
         """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
@@ -439,6 +439,8 @@ def coordinate(d):
     op, xs, sc = d.op, d.xs, d.sc
     if structure.activation(d.out):
         return image(op, xs, sc, d.out)
+    if (ends := structure.interpolation(d.out)) and all(isinstance(x, t.Input) for x in ends[:2]):
+        return affine_mixture(d)
     match d.out:
         case t.Co(fn="add", args=(t.Input(), t.Input())):
             return independent_sum(op, sc, xs)
@@ -450,9 +452,6 @@ def coordinate(d):
             return diagonal(op, xs[0], d.predicted, sc)
         case t.Co(fn="mul", args=(_, t.Fac())):
             return scale(d)
-        case t.Co(fn="add", args=(t.Input() as x, t.Co(fn="mul", args=(
-                t.Param(), t.Co(fn="sub", args=(t.Input(), a)))))) if a is x:
-            return affine_mixture(d)
         case t.Co(fn="add", args=(t.Input(), t.Param() | t.Move(args=(t.Param(),)))):
             return translate(op, xs[0], sc)
         case t.Co(fn="add", args=(t.Input(), t.Const(labels=()) as constant)) if "value" in op.attrs:

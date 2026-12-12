@@ -20,7 +20,7 @@ from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (AT_LEAST, EXACT, Accumulation,
                    BaseValue, Dependence, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
-                   Primitive, backward_sum, centred_write, constant_start, derived_factor, key_axis, mix, stream_depth_sums, undeclared, use_positions, weight_gradient)
+                   Primitive, backward_sum, centred_write, constant_start, derived_factor, key_axis, stream_depth_sums, undeclared, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 
@@ -240,11 +240,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.one, a.mul(a.factor(op), a.blocks(op))),
                         "a normalised residual renormalises its sum" if _normalized(op) else None)
-
-    # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
-        return (1.0, out[1]) if _normalized(op) else out
 
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the

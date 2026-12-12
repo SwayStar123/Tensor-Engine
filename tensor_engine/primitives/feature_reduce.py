@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 from collections import Counter
-import math
 from typing import Literal, get_args
 
 from ..assumptions import TRAINED_GAIN_READING, Stated
-from ..errors import FirstStepRefused, UnlinkedAxes
+from ..errors import UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import rules as exponents, term
@@ -144,15 +143,6 @@ class FeatureReduce(Primitive):
         if scale is not None:
             y = term.co("mul", y, term.Const((), scale))
         return term.Defn(y, execute)
-
-    def predict(self, op, xs, ctx):
-        # a CLT sum of n entries (a coherent one is `unpredicted`)
-        over = op.attrs["over"]
-        if len(self.dependence(op).along) != len(over):
-            raise FirstStepRefused(f"{op.output.name}: feature reduction has no logical slots for its CLT sum")
-        n = ctx.numel(over)
-        return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
-
 
     def conformance_case(self):
         from ..validate import ConformanceCase, Deviation
