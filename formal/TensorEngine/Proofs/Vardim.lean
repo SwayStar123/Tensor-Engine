@@ -1,5 +1,6 @@
 /- Checked CDC-network claims for commensurate, real-ratio and varying profiles. -/
 import TensorEngine.Generated.Vardim
+import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
@@ -353,6 +354,9 @@ theorem vardim_companion_identify_identity_holds : vardim_companion_identify_ide
 theorem vardim_stein_direct_necessity_identity_holds : vardim_stein_direct_necessity_identity := by
   intro C _ _ _ M U r k hr hread
   exact BorelFeedback.VarDim.vardim_stein_direct_necessity U hr hread
+
+theorem vardim_counterexample_6a_identity_holds : vardim_counterexample_6a_identity :=
+  BorelFeedback.VarDim.vardim_counterexample_6A
 
 theorem vardim_counterexample_6b_identity_holds : vardim_counterexample_6b_identity :=
   BorelFeedback.VarDim.vardim_counterexample_6B
