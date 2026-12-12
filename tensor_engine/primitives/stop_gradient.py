@@ -32,8 +32,6 @@ class StopGradient(BaseValue, Primitive):
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # the identity forward
-    affine = True
 
     def base_value(self, op, bases, graph):
         return bases[0]                     # the identity forward
@@ -58,17 +56,8 @@ class StopGradient(BaseValue, Primitive):
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
 
-    def carried(self, op):
-        return op.inputs
-
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input, detached
-
     def channel_law(self, op, inner):
         return inner()
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
 
     def overlap_carry(self, op, i):
         return Carry(Role.SAME)
@@ -94,12 +83,6 @@ class StopGradient(BaseValue, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
 
     def constants(self, op, step):
         return step.constants[0]

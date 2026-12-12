@@ -26,7 +26,7 @@ def test_every_primitive_defines_the_required_rules(kind):
     primitive = primitives.PRIMITIVES[kind]
     assert primitive.kind == kind
     for name in REQUIRED:
-        derived = name in ("run", "predict", "forward_zero", "backward_zero", "changes") and type(primitive).defn is not Primitive.defn
+        derived = name in ("carried", "init_parity", "run", "predict", "forward_zero", "backward_zero", "changes") and type(primitive).defn is not Primitive.defn
         defines = primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not getattr(
             Primitive, name)
         assert derived or defines, f"{kind} does not define {name}"

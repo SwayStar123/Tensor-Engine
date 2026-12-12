@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import claims, provenance
+from .. import claims
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
@@ -20,10 +20,9 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..defn.rules import FN, X, derive
 from ..defn import term
-from .base import (ALL, BOUNDED, CARRIES, POSITIVE, BaseValue,
+from .base import (BOUNDED, CARRIES, POSITIVE, BaseValue,
                    ConditionalMean, Dependence, centred_write,
-                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
-                   subgaussian, NONPOSITIVE, entry_ceiling)
+                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
 FLOORED = "floored"         # a floored activation's input (`Activation.floored`)
@@ -190,7 +189,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     _, assumes, own_stated = _registered()
     sums_operands = False
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    equivariant = True
     unit_constant = True
 
     def conditional_mean(self, op, given):
@@ -275,29 +273,12 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
 
-    def value_preserving_inputs(self, op):
-        return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
     def overlap_carry(self, op, i):
         return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
-
-    def order_preserving(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
 
     def noncancelling(self, op):
         # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
         return ACTIVATIONS[op.attrs["fn"]].strictly_positive or entry_floor(op.output) == POSITIVE
-
-    def invariance(self, op, out, copies):
-        # an activation returning its input unchanged passes every change as it is
-        return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]
-
-    def rescaling(self, op):
-        # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
-        return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
 
     def coherence_sign(self, op, own):
         """A monotone phi keeps each term's sign. A trained matrix reading its output has an own-update term that
@@ -311,9 +292,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
             return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
         return None
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
@@ -323,12 +301,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
         return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
-
-    def odd_slots(self, op):
-        return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
 
     # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
     def lipschitz_layouts(self, op):

@@ -8,7 +8,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..defn import pointwise, term
 from ..defn.rules import X, derive
-from .base import Dependence, OwnGains, Primitive, Sums, rescaled
+from .base import Dependence, OwnGains, Primitive, Sums
 
 
 def _expression(x=X):
@@ -20,7 +20,6 @@ class Zero(Primitive):
     rule_set, assumes, own_stated = derive(kind, _expression())
     sums_operands = False
     unit_constant = False
-    affine = True
     builders = ("zero",)
 
     def defn(self, op):
@@ -36,12 +35,6 @@ class Zero(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 0})        # zeros whatever x
-
-    def carried(self, op):
-        return ()
 
     def dependence(self, op):
         return Dependence()     # an exact zero
@@ -60,9 +53,6 @@ class Zero(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return False
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def lipschitz_layouts(self, op):
         return True                    # entrywise

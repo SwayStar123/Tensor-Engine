@@ -63,12 +63,10 @@ class DepthStack(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    affine = True
     first_step_excluded = (
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
-    keeps_writes = True
 
     builders = ("depth_stack",)
 
@@ -97,15 +95,6 @@ class DepthStack(Gather, Primitive):
     def stream_depth(self, op):
         return op.attrs["depth"]
 
-    def carried(self, op):
-        return op.inputs
-
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input as the stack's one entry (`run`: an unsqueeze)
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
     def dependence(self, op):
         return Dependence()     # the identity
 
@@ -121,9 +110,6 @@ class DepthStack(Gather, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

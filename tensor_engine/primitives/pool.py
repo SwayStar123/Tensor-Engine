@@ -47,7 +47,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..defn import term
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
-                   UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
+                   UnsupportedFirstStepError, backward_coherence, sign_symmetric_draw, stored_std,
                    weight_gradient, weight_std, use_positions, unmasked)
 from .base import forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
@@ -249,9 +249,6 @@ class Pool(BaseValue, Primitive):
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
-
     def linear_inputs(self, op):
         return (0,)  # softmax(logits)-weighted sums of the values
 
@@ -297,9 +294,6 @@ class Pool(BaseValue, Primitive):
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
             return True
         return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 
     def lipschitz(self, op, xs, weight, ctx):
         # per output channel: |sum_j p_j dv_j| <= max_j |dv_j| (p fixed), and a logit change moves it by

@@ -19,7 +19,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
-                   Primitive, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
+                   Primitive, UnsupportedFirstStepError, backward_coherence, own_first, passes)
 from .dependence import Gather
 
 
@@ -29,18 +29,6 @@ class Expand(BaseValue, Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    equivariant = True
-    affine = True
-
-    def permutes(self, op, axis):
-        """Not along a repeat (an output axis repeating another input axis's features): permuting one side alone."""
-        x, out = op.inputs[0].dims, op.output.dims
-        return super().permutes(op, axis) and not any(i is not None and out[j] != x[i] and axis in (out[j].name, x[i].name)
-                       for j, i in enumerate(op.attrs["sources"]))
-
-    def repeats(self, op, i, k):
-        x, out = op.inputs[0].dims, op.output.dims
-        return tuple(j for j, src in enumerate(op.attrs["sources"]) if src == k and out[j] != x[k])
 
     builders = ("expand",)
 
@@ -106,12 +94,6 @@ class Expand(BaseValue, Gather, Primitive):
     def hidden_after(self, op, hidden):
         return KEPT                         # copies feature entries only: each (query, key) keeps its entries
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # copies
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its input's entries copied
 
@@ -127,22 +109,8 @@ class Expand(BaseValue, Gather, Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
-    def copy_flow(self, op, copies, shared):
-        """The new axes the input is copied along, and those copying (or repeating: groups of equal slices) an input
-        axis it is a copy along."""
-        return frozenset(j for j, i in enumerate(op.attrs["sources"])
-                         if i is None or i in copies[0])
-
     def exact_quantities(self, op):
         return ("forward", "delta")     # copies; the gradient sums over them
-
-    def copy_axes(self, op, repeated=False):
-        ins, outs = op.inputs[0].dims, op.output.dims
-        return tuple(j for j, src in enumerate(op.attrs["sources"])
-                     if src is None or (repeated and outs[j] is not ins[src]))
 
     def lipschitz(self, op, xs, weight, ctx):
         # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied

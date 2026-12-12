@@ -5,10 +5,9 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn.rules import W, X, derive
-from .base import (first_order, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
+from .base import (first_order, CARRIES, NARROWED, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
                    Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
+                   param_along, per_entry_support, refuse_unknown_gain, sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
 
@@ -39,13 +38,10 @@ class Gain(BaseValue, Primitive):
     kind = "gain"
     rule_set, assumes, own_stated = derive(kind, _expression())
     claims = rule_set.claims()
-    keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    equivariant = True
-    affine = True
     constant_param = True                   # starts at ones
 
     builders = ("gain",)
@@ -109,9 +105,6 @@ class Gain(BaseValue, Primitive):
         drawn = unknown_value(op) is not None
         return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # x * w
-
     def linear_inputs(self, op):
         return (0,) if op.value_mapped else (0, "param")    # x * f(w): linear in w only for the identity map
 
@@ -124,9 +117,6 @@ class Gain(BaseValue, Primitive):
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
 
@@ -134,9 +124,6 @@ class Gain(BaseValue, Primitive):
         return OwnGains(lambda xs, y, a: (a.param(op),))
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
-
     def forward_zero(self, op, z, pz):
         return z[0] or bool(pz)
 
@@ -145,9 +132,6 @@ class Gain(BaseValue, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w multiplies, independent of x: x's oddness holds
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))

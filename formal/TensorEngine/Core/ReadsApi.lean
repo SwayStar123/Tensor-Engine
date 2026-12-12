@@ -18,6 +18,9 @@
    `reads.term` and `reads.norms`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input maps, key and locality readings, then the
    row count. The second returns normalization sum nodes with their direct feature inputs, if any. -/
+import TensorEngine.Core.Homogeneous
+import TensorEngine.Core.EquivShape
+import TensorEngine.Core.Translation
 import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
@@ -261,8 +264,79 @@ def showReading (r : Reading) : String :=
     showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, (if r.needsTwo then r.keys ++ "2" else r.keys), showBit r.keyConsumed,
     showBit r.through, showVerdict r.absent, showList showVerdict r.local_]
 
+def detail : Parser Equiv.Detail := do
+  match ← token with
+  | "red" => pure ⟨← token, ← nat⟩
+  | t => pure { tag := t }
+
+def sign : Parser Equiv.Sign := do
+  match ← token with
+  | "z" => pure .zero
+  | "1" => pure .even
+  | "-1" => pure .odd
+  | "0" => pure .unknown
+  | s => throw s!"invalid sign {s}"
+
+def actions (p : Equiv.Program) : Parser String := do
+  match ← token with
+  | "shifts" =>
+    let transfer := fun j => [Equiv.Axis.positions, .features, .keys].map fun a =>
+      match Equiv.Shift.infer p j a with
+      | .fixed => "0"
+      | .same => "1"
+      | .translated => if a == .keys && !p.t.labels.any (·.sort == .key) then "_" else "2"
+      | _ => "_"
+    return " ".intercalate ((List.range p.xs.length).flatMap transfer)
+  | "identical" =>
+    let shared ← bit
+    let given ← repeatP nats p.xs.length
+    return showList toString (Equiv.identical p given.toArray shared)
+  | "copies" =>
+    return showList (fun (j,k) => toString j ++ " " ++ (k.map toString).getD "_") (Equiv.copies p)
+  | "shape" =>
+    let z := Equiv.shape p
+    let x := p.t.nodes[p.t.root]!
+    let ordered := (Term.normalizer p.t x).filter fun r => !r.extra && Equiv.direct p.t r.logits == some 0
+    let axes := p.y.filter fun (_,l) => z.order || ordered.any (·.axis == l)
+    let sum := z.gather && (z.value.isNone || p.t.nodes.any fun n => n matches .move ..)
+    return " ".intercalate [showBit (z.degree ≤ 1), showBit sum, showBit (Equiv.history p),
+      showBit (Equiv.diagonal p), showBit (Equiv.scalarFactor p), (z.value.map toString).getD "_",
+      showList toString (Equiv.exchange p), showList Prod.fst axes,
+      showList Prod.fst (p.y.filter fun (_,l) => Equiv.slice p l), showList id (Equiv.blocked p),
+      showList toString (Equiv.carriers p)]
+  | "scale" =>
+    let w := Equiv.Weight.infer p (← bit)
+    let ties := Equiv.Weight.equations p.count w
+    let pinned := ties.filterMap fun f => match f with
+      | [(i,_)] => some i
+      | _ => none
+    let degrees := (List.range p.count).filterMap fun j =>
+      if pinned.contains j then none else some (j, Equiv.coeff w.degree j)
+    let form := showList fun (i,q) => toString i ++ " " ++ showRat q
+    return " ".intercalate [form degrees, showList form (ties.filter fun f => f.length > 1),
+      showList toString w.stated.eraseDups]
+  | "odd" => return " ".intercalate ((Equiv.Sign.oddSlots p).map toString)
+  | "flip" =>
+    let inputs ← repeatP sign p.count
+    match Equiv.Sign.result p inputs.toArray with
+    | .zero | .even => return "1"
+    | .odd => return "-1"
+    | .unknown => return "0"
+  | s => throw s!"invalid action {s}"
+
 def op : Parser String := do
   match ← token with
+  | "reads.inherit" =>
+    let out ← repeatP token (← nat)
+    let rows ← repeatP (do
+      let own ← repeatP token (← nat)
+      let direct ← repeatP token (← nat)
+      let wise ← bit
+      let scalar ← bit
+      let degree ← rat
+      let constraints ← repeatP rat (← nat)
+      pure (Equiv.inheritAction out own direct wise scalar degree constraints (← bit))) (← nat)
+    return showList (showList id) rows
   | "reads.pull" =>
       let ev ← bit
       let F ← nat
@@ -286,7 +360,7 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
-  | tag@"reads.term" | tag@"reads.norms" => do
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.action" => do
       let labels ← repeatP label (← nat)
       let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)
       let nodes ← repeatP node (← nat)
@@ -294,6 +368,10 @@ def op : Parser String := do
       let xs ← repeatP dims (← nat)
       let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
       let y ← dims
+      if tag == "reads.action" then
+        let param ← bit
+        let extra ← repeatP detail nodes.length
+        return ← actions ⟨t, xs, y, param, extra.toArray⟩
       if tag == "reads.norms" then
         return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
       let (rs, rows) := readings t xs y

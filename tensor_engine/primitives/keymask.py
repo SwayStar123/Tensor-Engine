@@ -131,7 +131,6 @@ class Keymask(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # one mask per position pair for every slice of the dims
     first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
 
     def defn(self, op):
@@ -304,18 +303,12 @@ class Keymask(Primitive):
             return False
         return None                     # top-k: the selector decides
 
-    def carried(self, op):
-        return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
-
     def dependence(self, op):
         # `predict` keeps the scores' moments on the selected keys: a top-k selection independent of the scores
         return Dependence(((0, 1),) if op.attrs["mode"] == "topk" else ())
 
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(*xs)
 
     def lipschitz(self, op, xs, weight, ctx):
         if op.attrs["mode"] == "topk":

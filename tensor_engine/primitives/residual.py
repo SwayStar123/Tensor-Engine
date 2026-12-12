@@ -21,11 +21,9 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..defn.rules import W, X, Y, derive
 from ..defn import pointwise, term
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
+from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
-                   Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
-                   stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
+                   Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, floor_read, identical_share, key_axis, mix, per_entry_support, stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 
@@ -147,7 +145,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
-    equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
 
@@ -398,13 +395,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
         return per_entry_support(op, declared)
 
-    def rescaling(self, op):
-        # stream + factor * branch; a normalised one (nGPT) pinned
-        return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
@@ -423,10 +413,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                         "a normalised residual renormalises its sum" if _normalized(op) else None)
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
-    def invariance(self, op, out, copies):
-        shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
-        return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None)
-
     def forward_zero(self, op, z, pz):
         if _normalized(op):
             return z[0] and (z[1] or pz)
@@ -441,14 +427,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if _normalized(op):
             return d[0] or (dp and not (z1[0] and z1[1])) or (not pz0 and d[1])
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        y = provenance.par_merge(xs[0], xs[1])
-        return provenance.par_merge(y, xs[0]) if _normalized(op) else y
-
-    def flip_parity(self, op, xs, w):
-        from ..measurable import odd_in, summed
-        return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
 
     def constants(self, op, step):
         x, branch = step.constants

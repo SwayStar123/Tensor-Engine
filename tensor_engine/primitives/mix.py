@@ -41,7 +41,7 @@ from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, at_least, broadcast_extent, extents
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, conditional_mean, weights_logits)
+                   passes, product_sum, conditional_mean, weights_logits)
 from .base import coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -215,7 +215,6 @@ class Mix(BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     output_factor = True
 
@@ -394,9 +393,6 @@ class Mix(BaseValue, Primitive):
         scaled = not op.attrs.get("targets") and SCALE in found.kinds[op.output.name]
         return tuple(found.relies[op.output.name]) if scaled else ()
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
-
     def carried(self, op):
         return op.inputs[1:]                # the values' other coordinates
 
@@ -421,7 +417,7 @@ class Mix(BaseValue, Primitive):
 
     # ----- parities and coherence --------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
-        out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
+        out = super().init_parity(op, xs, sweep)                  # each term's parity
         axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
         if axes[0]:
             w, v = op.inputs

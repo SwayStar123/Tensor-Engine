@@ -14,7 +14,7 @@ single gradient).
 """
 from __future__ import annotations
 
-from .. import provenance, rules, rulelang
+from .. import rules, rulelang
 from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
@@ -47,7 +47,6 @@ class DepthPush(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    affine = True
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
@@ -107,9 +106,6 @@ class DepthPush(Gather, Primitive):
         tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
         return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross
         # moment; the executed concatenation's RMS (`predict`) needs none, so `GraphModel` skipping it is exact
@@ -127,9 +123,6 @@ class DepthPush(Gather, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

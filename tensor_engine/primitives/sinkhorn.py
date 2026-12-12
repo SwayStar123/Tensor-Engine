@@ -6,7 +6,7 @@ import math
 
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang, rules
+from .. import rulelang, rules
 from ..capture import Law
 from ..assumptions import Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
@@ -275,9 +275,6 @@ class Sinkhorn(Primitive):
             return [grad + scale - decay] if decay.powers else [grad]
         return [term - decay for term in rules._present(SINKHORN_EXECUTED, eps=scale, change=g)]
 
-    def carried(self, op):
-        return ()                           # weights over streams, not the logits' coordinates
-
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
 
@@ -289,9 +286,6 @@ class Sinkhorn(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     first_step_excluded = (

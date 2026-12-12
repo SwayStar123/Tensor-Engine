@@ -6,7 +6,6 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
-from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import mono_max
@@ -14,7 +13,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn.rules import W, X, Y, derive
-from .base import (first_order, CARRIES, Dependence, Primitive, equal, own_sum, rescaled, weight_gradient, weight_std,
+from .base import (first_order, CARRIES, Dependence, Primitive, own_sum, weight_gradient, weight_std,
                    per_entry_support, use_positions)
 
 
@@ -56,7 +55,6 @@ class Lerp(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    affine = True
     sums_operands = True
 
     builders = ("lerp",)
@@ -112,12 +110,6 @@ class Lerp(Primitive):
     def gradient_support(self, op):
         return per_entry_support(op)
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
@@ -134,9 +126,6 @@ class Lerp(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return d[0] or (dp and not (z1[0] and z1[1])) or (not pz0 and d[1])   # da + dw (b1 - a1) + w0 (db - da)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def constants(self, op, step):
         a, b = step.constants

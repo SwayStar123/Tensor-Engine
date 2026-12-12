@@ -660,7 +660,7 @@ def check_odd_slots(site: Site):
 
 def check_affine(site: Site):
     """`Primitive.affine`: f(x + d) - f(x) does not depend on x (the parameter fixed)."""
-    if not of(site.op).affine:
+    if not of(site.op).affine(site.op):
         return None
     g = torch.Generator().manual_seed(7)
     step = tuple(noise_like(x, g) if x.is_floating_point() else 0 for x in site.xs)

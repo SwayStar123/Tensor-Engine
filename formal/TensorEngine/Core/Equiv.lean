@@ -111,7 +111,7 @@ def project (p : Program) (inputs : Array Sign) (state : Sign) (i : Nat) :
     if tag == "sum" || tag == "mean" then linear (c.ref a) else emit (.map args)
   | .move _ _ =>
     let parts ← args.mapM linear
-    let parts ← if tag == "fill" then do pure ((← emit .const) :: parts) else pure parts
+    let parts ← if ["fill", "infinity"].contains tag then do pure ((← emit .const) :: parts) else pure parts
     emit (.lin (parts.map (1, ·)))
   | .co _ "add" [a,b] => emit (.lin [(1, c.ref a), (1, c.ref b)])
   | .co _ "sub" [a,b] => emit (.lin [(1, c.ref a), (-1, c.ref b)])

@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import provenance
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
@@ -30,8 +29,6 @@ class Offset(ConditionalMean, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    equivariant = True
-    affine = True
 
     builders = ("offset",)
 
@@ -115,9 +112,6 @@ class Offset(ConditionalMean, Primitive):
         from ..jets import Jet
         return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its input plus a constant
 
@@ -143,9 +137,6 @@ class Offset(ConditionalMean, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], {})
 
     def constants(self, op, step):
         c = step.constants[0]

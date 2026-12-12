@@ -317,9 +317,6 @@ class DepthRead(Primitive):
     def param_roles(self, op):
         return ("in",) * len(op.param.shape)                # the query is summed against every source's unit key
 
-    def carried(self, op):
-        return op.inputs                    # mixes the sources' coordinates
-
     def dependence(self, op):
         return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
 
@@ -348,9 +345,7 @@ class DepthRead(Primitive):
             reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, (), (), reason,
                                                                  of_output=False))
-        if zero:                                # uniform weights: a fixed linear combination of the sources
-            return functools.reduce(provenance.par_merge, xs)
-        return provenance.par_generic(*xs)
+        return self.flip_parity(op, xs, None if zero else {})
 
     def constants(self, op, step):
         from .dependence import zero_unless

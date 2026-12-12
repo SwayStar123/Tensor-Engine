@@ -3,16 +3,15 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..defn import pointwise, term
 from ..defn.rules import X, Y, derive
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail, union_restrictions,
+from .base import (first_order, AT_LEAST, CARRIES, EXACT, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, heavier,
+                   mix, own_sum, released_zeros_stated, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -27,9 +26,6 @@ class Add(BaseValue, InitRows, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
-    flip_sum = True
-    equivariant = True
-    affine = True
     sums_operands = True
 
     def base_value(self, op, bases, graph):
@@ -55,9 +51,6 @@ class Add(BaseValue, InitRows, Primitive):
         return term.Defn(out, lambda xs, w, ctx: xs[0] + xs[1])
 
     sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
-
-    def exchangeable_inputs(self, op):
-        return (0, 1)           # a + b = b + a
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
@@ -101,12 +94,6 @@ class Add(BaseValue, InitRows, Primitive):
                   or all(entry_ceiling(t) == NONPOSITIVE for t in op.inputs))
         return union if signed or union.pairs is None else replace(union, empty=True)
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
@@ -121,9 +108,6 @@ class Add(BaseValue, InitRows, Primitive):
     def own_gains(self, op):
         return own_sum()
 
-    def invariance(self, op, out, copies):
-        return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
-
     def forward_zero(self, op, z, pz):
         return all(z)
 
@@ -132,9 +116,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def init_rows(self, op, over, rows):
         return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from .. import lineage, provenance, rulelang, rules
+from .. import lineage, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
                            Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
@@ -20,7 +20,7 @@ from ..rulelang import semantics
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention,
                    backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
-                   passes, rescaled, stream_depth_sums)
+                   passes, stream_depth_sums)
 from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -106,7 +106,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
@@ -367,10 +366,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def rescaling(self, op):
-        # mixing x stream + factor * write x branch: bilinear terms, the two scaled alike
-        return rescaled(op, {0: 1, 1: 1, 2: 0, 3: 0}, ({0: 1, 1: 1, 2: -1, 3: -1},))
-
     def carried(self, op):
         return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
 
@@ -404,9 +399,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return ((d[1] and not z1[0]) or (not z0[1] and d[0])            # dM X1 + M0 dX
                 or (d[2] and not z1[3]) or (not z0[2] and d[3]))        # dc b1 + c0 db
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 
     def constants(self, op, step):
         from .dependence import zero_unless

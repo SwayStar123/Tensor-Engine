@@ -28,7 +28,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
+from .. import rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono, mono_max
 from ..defn import term
@@ -52,7 +52,6 @@ class SinkSoftmax(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # normalises over key positions, alike for every slice
 
     def defn(self, op):
         dims = term.features(op.param.out_dims)
@@ -135,17 +134,11 @@ class SinkSoftmax(Primitive):
     def gradient_support(self, op):
         return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
 
-    def carried(self, op):
-        return ()                           # weights over positions, not the scores' coordinates
-
     def dependence(self, op):
         return Dependence()     # as softmax
 
     def logits(self, op):
         return op.inputs[0]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
         # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from .. import provenance, rules
+from .. import rules
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import Law
 from ..exponents import mono_max
@@ -12,7 +12,7 @@ from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
 from ..defn.rules import X, Y, derive
 from .base import (first_order, CARRIES, NARROWED, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian, weaker, NONPOSITIVE)
+                   scaled_tail, subgaussian, weaker, NONPOSITIVE)
 
 
 def _expression(a=X, b=Y):
@@ -27,7 +27,6 @@ class Mul(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
-    equivariant = True
 
     builders = ("mul",)
 
@@ -39,9 +38,6 @@ class Mul(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))
-
-    def exchangeable_inputs(self, op):
-        return (0, 1)           # a b = b a
 
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
@@ -101,17 +97,11 @@ class Mul(Primitive):
                 centered[i][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})
-
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign
 
     def linear_inputs(self, op):
         return (0, 1)
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
@@ -128,9 +118,6 @@ class Mul(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
 
     def lipschitz_layouts(self, op):
         return True                    # entrywise
