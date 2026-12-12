@@ -10,6 +10,12 @@ from . import contractions, movement, term as t
 from .mask import Inverted
 
 
+def causal_taps(kernel: int, n: int) -> float:
+    """Mean number of non-padding taps over a sequence, also for the transposed window."""
+    used = min(n, kernel)
+    return (used * (used + 1) // 2 + (n - used) * used) / n
+
+
 def _draw(x, draw, op, ctx):
     """Independent dropout masks preserve covariance; shared masks also scale it by the inverse keep rate."""
     source = op.inputs[x.index]
@@ -18,8 +24,7 @@ def _draw(x, draw, op, ctx):
             raise FirstStepRefused("prediction of dropout on attention probabilities: dropped softmax weights "
                                    "are not supported by the attention moment rules")
         ctx.notes[op.output] = ctx.notes[source]
-    rate = draw.law.rate
-    return 1 - (rate(ctx) if callable(rate) else rate) if ctx.training else 1.
+    return 1 - draw.law.probability(ctx)
 
 
 def _row(parts, op, read, ctx):
@@ -118,16 +123,18 @@ def _fold(out, op, read, ctx):
     return read(step).moments
 
 
-def _clt(out, reduction, op, read, ctx):
+def _clt(reduction, op, read, ctx):
     """A fixed linear reduction of orthogonal coordinates. The graph excludes coherent reads beforehand."""
-    red, _, mean = reduction
+    red, _, ratio = reduction
     x = op.inputs[red.arg.index]
     layout = x.physical_layout
     if layout is None or any(known_feature_axis(layout, x.dims, i) is None for i in red.axes):
         raise FirstStepRefused(f"{op.output.name}: feature reduction has no logical slots for its CLT sum")
     n = ctx.numel(tuple(l.dim for l in red.over))
     r, p = read(red.arg).moments
-    scale = out.args[1].resolve(ctx) if mean else 1.
+    scale = ratio(ctx) if ratio else 1.
+    if red.how == "mean":
+        scale /= n
     return r * math.sqrt(n) * ctx.factor(op) * scale, p
 
 
@@ -143,8 +150,9 @@ def _window(window, op, xs, ctx):
 
 def _shift(x, b, op, ctx):
     """Independent random table entries correlate queries only where they read the same row."""
+    from ..primitives.bias import _init_std
     from ..primitives.score_bias import shared_row
-    std = 0. if op.param.zero_init else weight_std(op, ctx)
+    _, std = _init_std(op, ctx)
     if not std:
         return x
     rho = shared_row(b.args[0].pred[2][1]) if isinstance(b, t.Ein) else 1.
@@ -218,18 +226,19 @@ def _local(out, op, read, ctx):
         return _shift(read(x).moments, bias, op, ctx)
     if axis := rotated_axis(out):
         return _rotate(out, axis, read(out.args[0].args[0]).moments, ctx)
+    if endpoints := structure.interpolation(out):
+        x, y, _ = endpoints
+        # E[(1-w)^2] = 1 + E[w^2] for the independent, centred interpolation weight.
+        a, p = read(x).moments
+        b, q = read(y).moments
+        variance = weight_std(op, ctx) ** 2
+        left, right = (1 + variance) * a * a, variance * b * b
+        return math.sqrt(left + right), (left * p + right * q) / (left + right)
     match out:
-        case t.Co(fn="add", args=(x, t.Co(fn="mul", args=(t.Param(), t.Co(fn="sub", args=(y, old)))))) if old is x:
-            # E[(1-w)^2] = 1 + E[w^2] for the independent, centred interpolation weight.
-            a, p = read(x).moments
-            b, q = read(y).moments
-            variance = weight_std(op, ctx) ** 2
-            left, right = (1 + variance) * a * a, variance * b * b
-            return math.sqrt(left + right), (left * p + right * q) / (left + right)
-        case t.Co(fn="add", args=(x, t.Const() | t.Buf())):
+        case t.Co(fn="add", args=(x, (t.Const() | t.Buf()) as offset)):
             from ..primitives.offset import _constant
             r, p = read(x).moments
-            c = _constant(op)
+            c = offset.resolve(ctx) if isinstance(offset, t.Const) and not offset.labels else _constant(op)
             power = r * r + c * c
             return math.sqrt(power), (p * r * r + c * c) / power
         case t.Co(fn="add", args=(a, b)):
@@ -264,8 +273,8 @@ def moments(out, op, xs, read, ctx):
         return _row(parts, op, read, ctx)
     if balance := contractions.balancing(out):
         return 1. / ctx.size(balance[0]), 1.
-    if reduction := contractions.scaled_sum(out):
-        return _clt(out, reduction, op, read, ctx)
+    if (reduction := contractions.scaled_reduction(out)) and isinstance(reduction[0].arg, t.Input):
+        return _clt(reduction, op, read, ctx)
     match out:
         case t.Fold():
             return _fold(out, op, read, ctx)
@@ -286,9 +295,7 @@ def moments(out, op, xs, read, ctx):
             r, p = _product(product, read, ctx)
             return r * ctx.factor(op), p
         case t.Ein(args=(t.Move(ix=t.Aff(reverse=True) as frame, args=(x,)), t.Param())):
-            # The first positions read fewer non-padding taps.
-            k, n = ctx.size(frame.kernel), ctx.seq_len
-            taps = sum(min(i + 1, k) for i in range(n)) / n
+            taps = causal_taps(ctx.size(frame.kernel), ctx.seq_len)
             r, p = read(x).moments
             return weight_std(op, ctx) * r * math.sqrt(taps), p
         case t.Co():

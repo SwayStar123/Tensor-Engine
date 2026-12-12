@@ -206,7 +206,7 @@ def row_visibility(op, ctx) -> Visibility:
 
 
 def noted_visibility(t: Tensor, ctx) -> Visibility | None:
-    """The key visibility noted (`Keymask.predict`, `Concat.predict`) where ``t``'s masked logits come from, through
+    """The key visibility noted where ``t``'s masked logits come from, through
     ops that keep them (`Primitive.hidden_after`); None for plain rows, where none was noted, or where the restriction
     is underived."""
     from . import of

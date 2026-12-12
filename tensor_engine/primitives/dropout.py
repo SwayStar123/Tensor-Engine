@@ -39,6 +39,7 @@ def _expression(x, law, per_example):
 
 class Dropout(Primitive):
     kind = "dropout"
+
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
 
@@ -53,10 +54,7 @@ class Dropout(Primitive):
     def defn(self, op):
         x, = pointwise.inputs(op)
         per_example = op.attrs["per"] == "example"
-
-        p = (_probability(op.attrs["p"], 1.) if op.factor == ONE and "base_factor" not in op.attrs
-             else lambda ctx: rate(op, ctx))
-        law = Inverted(p, bool(op.attrs.get("attention_layout")))
+        law = Inverted(op.attrs["p"], bool(op.attrs.get("attention_layout")), op)
         out = _expression(x, law, per_example)
 
         def execute(xs, w, ctx):
@@ -64,11 +62,11 @@ class Dropout(Primitive):
             if not ctx.training:
                 return xs[0]
             x = xs[0]
-            if op.attrs.get("attention_layout") and x.ndim >= 4:
+            if law.attention_layout and x.ndim >= 4:
                 order = (0, *range(3, x.ndim), 1, 2)
                 inverse = tuple(order.index(i) for i in range(x.ndim))
-                return torch_ops.dropout(x.permute(order).contiguous(), rate(op, ctx)).permute(inverse)
-            return torch_ops.dropout(x, rate(op, ctx), per_example=op.attrs["per"] == "example")
+                return torch_ops.dropout(x.permute(order).contiguous(), law.probability(ctx)).permute(inverse)
+            return torch_ops.dropout(x, law.probability(ctx), per_example=per_example)
 
         return term.Defn(out, execute)
 
@@ -194,16 +192,6 @@ def drop_path(x, p: float = 0.5, training: bool = True):
     engine's per-example dropout executes it. Identity unless ``training`` and ``p > 0``."""
     from .. import torch_ops
     return torch_ops.dropout(x, p, per_example=True) if training and p > 0 else x
-
-
-def rate(op, ctx) -> float:
-    """The executed dropout rate: p = r^2 / (1 + r^2) with r = r0 x the op's factor, r0 from the base rate."""
-    return _probability(op.attrs["p"], ctx.factor(op))
-
-
-def _probability(p0, ratio):
-    r = math.sqrt(p0 / (1 - p0)) * ratio
-    return r * r / (1 + r * r)
 
 
 def _masked(model, x, mask, shape: tuple, name: str):
