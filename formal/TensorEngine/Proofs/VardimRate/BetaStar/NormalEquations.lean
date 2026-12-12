@@ -11,7 +11,7 @@ namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
 
-/-- The row correction term in the paper's opposite-orientation basis. -/
+/-- The row correction term in the opposite-orientation basis. -/
 def zdot (θ : P.Params) (t : Fin P.T) (z : Fin P.T → ℝ) : ℝ :=
   ∑ r ∈ P.opposite t, θ.gamma t r * P.rowH θ z r
 
@@ -27,11 +27,15 @@ private theorem rowH_integrable_products (p q : ℕ) (hp : P.Valid p q) (θ : P.
     (∀ r s : Fin P.T, Integrable (fun z => P.rowH θ z r * P.rowH θ z s) (Programs.stdPi P.T)) ∧
     (∀ r s : Fin P.T, Integrable (fun z => z s * P.rowH θ z r) (Programs.stdPi P.T)) := by
   let K := 1 + ∑ t : Fin P.T, (|θ.mu t| + ∑ s : Fin P.T, (|θ.a t s| + |θ.gamma t s|))
-  have hpos : 0 < K := by unfold K; positivity
+  have hpos : 0 < K := by
+    unfold K
+    positivity
   have hK : θ.Bounded K := by
     let f (t : Fin P.T) := |θ.mu t| + ∑ s : Fin P.T, (|θ.a t s| + |θ.gamma t s|)
     have hc (t : Fin P.T) : f t ≤ K :=
-      (single_le_sum (f := f) (fun i _ => by unfold f; positivity) (mem_univ t)).trans
+      (single_le_sum (f := f) (fun i _ => by
+        unfold f
+        positivity) (mem_univ t)).trans
         (le_add_of_nonneg_left zero_le_one)
     have hs (t s : Fin P.T) : |θ.a t s| + |θ.gamma t s| ≤
         ∑ i : Fin P.T, (|θ.a t i| + |θ.gamma t i|) :=
@@ -82,7 +86,7 @@ private theorem rowH_integrable_products (p q : ℕ) (hp : P.Valid p q) (θ : P.
     rw [abs_mul,pow_succ]
     exact (mul_le_mul h (henv r z) (abs_nonneg _) (by positivity)).trans_eq (by ring)
 
-/-- Exact opposite-orientation normal equations (2.16). -/
+/-- Exact opposite-orientation normal equations. -/
 theorem zdot_normal (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (θ : P.Params) (hs : P.Stein ρ θ) (hg : P.ApproxEquations ρ θ 0)
     (t : Fin P.T) (r : Fin P.T) (hr : r ∈ P.opposite t) :
@@ -197,6 +201,8 @@ theorem zdot_normal (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c
       exact congrArg (scale⁻¹ * ·) (sum_congr rfl fun i hi => by rw [hcell i hi])
     _ = _ := by
       rw [mul_sum,mul_sum]
-      exact sum_congr rfl fun i _ => by rw [← hratio]; ring
+      exact sum_congr rfl fun i _ => by
+        rw [← hratio]
+        ring
 
 end TensorEngine.VardimReal.BetaStar.Program

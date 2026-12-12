@@ -28,7 +28,10 @@ theorem fluctuation_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.dep
     have h : 1 ≤ (p+1)^(P.depth/2) := Nat.one_le_pow' _ _
     omega
   have hβ : β ≤ 1/((r:ℝ)-1) := by
-    have h : (r:ℝ)-1 = ((p:ℝ)+1)^(P.depth/2) := by unfold r; push_cast; ring
+    have h : (r:ℝ)-1 = ((p:ℝ)+1)^(P.depth/2) := by
+      unfold r
+      push_cast
+      ring
     rw [h]
     exact (min_le_right _ _).trans (min_le_left _ _)
   have bound (u : J) :
@@ -43,7 +46,9 @@ theorem fluctuation_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.dep
       r hr hβ _ ((P.coordObservable K u.2).mul P H)
   choose m hm hmR using bound
   let M₀ := 1+Real.sqrt R*∑ u : J, m u
-  have hM₀ : 0 < M₀ := by unfold M₀; positivity [sum_nonneg (s := (univ : Finset J)) (fun i _ => (hm i).le)]
+  have hM₀ : 0 < M₀ := by
+    unfold M₀
+    positivity [sum_nonneg (s := (univ : Finset J)) (fun i _ => (hm i).le)]
   refine ⟨M₀,hM₀,?_⟩
   intro M hM δ c₀ _ _ hc₀ hc₁
   let Y (n : C → ℕ) := c₀*(minDim n:ℝ)^β
@@ -60,7 +65,9 @@ theorem fluctuation_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.dep
     have H := P.innovation_projection_tail n p q hp hn.pos u.val.1 u.val.2 u.property
       (Real.sqrt (Y n)) (Real.sqrt_nonneg _)
     refine H.trans_eq ?_
-    rw [Real.sq_sqrt (by unfold Y; positivity)]
+    rw [Real.sq_sqrt (by
+      unfold Y
+      positivity)]
     congr 1
     unfold Y
     ring
@@ -116,6 +123,8 @@ theorem fluctuation_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.dep
   change |(n c:ℝ)/Real.sqrt w*v| ≤ M*Real.sqrt (Y n)
   rw [he,abs_mul,abs_of_nonneg (by positivity)]
   exact (mul_le_mul hsqrt h0 (abs_nonneg _) (Real.sqrt_nonneg _)).trans
-    (by rw [← mul_assoc]; exact mul_le_mul_of_nonneg_right (hboundM _) (Real.sqrt_nonneg _))
+    (by
+      rw [← mul_assoc]
+      exact mul_le_mul_of_nonneg_right (hboundM _) (Real.sqrt_nonneg _))
 
 end TensorEngine.VardimReal.BetaStar.Program

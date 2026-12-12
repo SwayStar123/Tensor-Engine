@@ -27,7 +27,9 @@ theorem input_register_envelopes (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P
   let e := P.incomingDegree p t
   let A := 1+K.radius P.T+2*M
   have hK := K.positive P.T
-  refine ⟨A,by unfold A; positivity,?_⟩
+  refine ⟨A,by
+    unfold A
+    positivity,?_⟩
   intro n x Y hY J
   let c := P.spec.inputClass t
   have hY₀ : 0 ≤ Y := zero_le_one.trans hY
@@ -37,8 +39,12 @@ theorem input_register_envelopes (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P
     have hW : 1 ≤ 1+‖z‖ := le_add_of_nonneg_right (norm_nonneg _)
     refine Fin.addCases (fun j => ?_) (fun j => ?_) j
     · simp only [inputPred,Fin.append_left,momPrefix,dif_pos (j.isLt.trans t.isLt)]
-      exact (J.bound.2 _).trans ((by unfold A; linarith [hM] : K.radius P.T ≤ A).trans
-        (le_mul_of_one_le_right (by unfold A; positivity) (one_le_pow₀ hW)))
+      exact (J.bound.2 _).trans ((by
+        unfold A
+        linarith [hM] : K.radius P.T ≤ A).trans
+        (le_mul_of_one_le_right (by
+          unfold A
+          positivity) (one_le_pow₀ hW)))
     · simp only [inputPred,Fin.append_right]
       by_cases hj : j.val ∈ (P.inputReads t).vec
       · rw [if_pos hj]
@@ -48,8 +54,12 @@ theorem input_register_envelopes (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P
         refine hh.trans ((mul_le_mul_of_nonneg_left
           (P.rowWeight_enlarge _ z) hM.le).trans ?_)
         rw [← mul_assoc]
-        exact mul_le_mul (by unfold A; linarith [hK])
-          (pow_le_pow_right₀ hW hd) (by positivity) (by unfold A; positivity)
+        exact mul_le_mul (by
+          unfold A
+          linarith [hK])
+          (pow_le_pow_right₀ hW hd) (by positivity) (by
+            unfold A
+            positivity)
       · simp only [if_neg hj,abs_zero]
         unfold A
         positivity
@@ -76,7 +86,7 @@ theorem input_register_envelopes (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P
         rw [WithLp.toLp_zero,norm_zero]
         positivity
 
-/-- For the current real query, the finite-width input difference has the paper's H-degree. -/
+/-- For the current real query, the finite-width input difference has the H-degree. -/
 theorem fit_input_l2 (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii R) (M B : ℝ)
     (hB : 0 < B) (t : Fin P.T) (ht : t.val ∈ P.steps) :
     ∃ A > (0 : ℝ), ∀ n (x : P.Sample n) (δ Y : ℝ), 1 ≤ Y →
@@ -89,7 +99,9 @@ theorem fit_input_l2 (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii R) (M
   let e := P.incomingDegree p t
   let C₁ := C₀*(1+|M|)^e
   let A := 1+|L| *(1+C₁+C₁+B)^p*d*B
-  refine ⟨A,by unfold A C₁; positivity,?_⟩
+  refine ⟨A,by
+    unfold A C₁
+    positivity,?_⟩
   intro n x δ Y hY hEnv J
   by_cases ht0 : P.rank t = 0
   · rw [P.first_hError_zero p q hp n x R K B Y t ht J ht0,norm_zero]
@@ -136,7 +148,9 @@ theorem fit_input_l2 (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii R) (M
     have he : ((e:ℝ)/2)*(p:ℝ)=(p:ℝ)*e/2 := by ring
     rw [he]
     ring
-  have hL2 := rowL2_le_sum_of_pointwise r (by unfold W; positivity) hPoint
+  have hL2 := rowL2_le_sum_of_pointwise r (by
+    unfold W
+    positivity) hPoint
   have hiso (u : Fin (n c) → ℝ) : ‖embed n c u‖ = rowL2 u := by
     have he : ‖embed n c u‖^2 = rowL2 u^2 := by
       rw [← real_inner_self_eq_norm_sq (embed n c u),inner_embed,rowL2_sq]
@@ -148,7 +162,9 @@ theorem fit_input_l2 (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii R) (M
   have hSum : (∑ j, rowL2 (fun i => r i j)) ≤ (d:ℝ)*(B*w) := by
     refine (sum_le_sum fun j _ => hr j).trans_eq ?_
     simp only [sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul,d,e,w]
-  refine (mul_le_mul_of_nonneg_left hSum (by unfold W; positivity)).trans ?_
+  refine (mul_le_mul_of_nonneg_left hSum (by
+    unfold W
+    positivity)).trans ?_
   unfold W w
   have he : (p:ℝ)*e/2+(e:ℝ)/2 = ((p:ℝ)+1)*(e:ℝ)/2 := by ring
   have heq : |L| *(1+C₁+C₁+B)^p*Y^((p:ℝ)*e/2)*(↑d*(B*Y^((e:ℝ)/2))) =

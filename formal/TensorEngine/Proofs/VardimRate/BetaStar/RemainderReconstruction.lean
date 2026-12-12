@@ -140,7 +140,9 @@ theorem output_fit_identity (n : C → ℕ) (hn : ∀ c, 0 < n c) (x : P.Sample 
       rw [hCoef r j hr]
       simp only [γ,dif_pos r.isLt]
     let H := embed n c (fun i => P.rowH θ (P.gaussianRow n x c i) t)
-    have hh : h t = H+P.hError n x θ t := by unfold H hError h; abel
+    have hh : h t = H+P.hError n x θ t := by
+      unfold H hError h
+      abel
     have hG : ⟪P.G n x s,H⟫_ℝ/d =
         (n c/d)*P.rowAverage n x c (fun z => z j*P.rowH θ z t) := by
       unfold H

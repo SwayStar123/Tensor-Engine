@@ -68,7 +68,9 @@ theorem remainder_gram_compare (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.R
   let L := Real.sqrt (4*B₀^2*|M|)
   let A := 1+|R| *(2*L+2)
   have hL : 0 ≤ L := Real.sqrt_nonneg _
-  refine ⟨A,by unfold A; positivity,?_⟩
+  refine ⟨A,by
+    unfold A
+    positivity,?_⟩
   intro n hn x B δ Y hδ hδ₁ hgood J t r hr s hs
   let c := P.spec.inputClass t
   let Q (r : Fin P.T) := embed n c (fun i => P.rowH J.θ (P.gaussianRow n x c i) r)
@@ -147,7 +149,9 @@ theorem remainder_gram_compare (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.R
   have hf : f = (n c:ℝ)/n (P.spec.source (P.spec.mat t)) := by
     unfold f ρ Spec.hatScale VardimRate.minimumRatios
     rw [div_div_div_cancel_right₀ ((zero_lt_one.trans_le hn.one_le).ne')]
-  have hf0 : 0 ≤ f := by rw [hf]; positivity
+  have hf0 : 0 ≤ f := by
+    rw [hf]
+    positivity
   have hfR : f ≤ |R| := by
     rw [hf]
     apply (div_le_iff₀ (by exact_mod_cast hn.pos (P.spec.source (P.spec.mat t)))).mpr
@@ -173,6 +177,8 @@ theorem remainder_gram_compare (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.R
   refine (mul_le_mul_of_nonneg_left err hf0).trans ?_
   have hδL : δ*(2*L+δ)+δ ≤ δ*(2*L+2) := by nlinarith [mul_le_mul_of_nonneg_left hδ₁ hδ.le]
   have he := mul_le_mul hfR hδL (by positivity) (abs_nonneg R)
-  exact he.trans (by unfold A; nlinarith only [hδ.le])
+  exact he.trans (by
+    unfold A
+    nlinarith only [hδ.le])
 
 end TensorEngine.VardimReal.BetaStar.Program

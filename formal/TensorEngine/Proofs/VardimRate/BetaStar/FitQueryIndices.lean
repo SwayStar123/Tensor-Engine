@@ -114,7 +114,9 @@ theorem inner_transfer {I : Type} [Fintype I]
       have hh := norm_add_le (y-b) b
       rw [heq] at hh
       exact hh.trans_eq (add_comm _ _)
-    exact (div_le_div_of_nonneg_right hh hd.le).trans (by rw [add_div]; exact add_le_add hb hy)
+    exact (div_le_div_of_nonneg_right hh hd.le).trans (by
+      rw [add_div]
+      exact add_le_add hb hy)
   have herr : ⟪x,y⟫_ℝ-⟪a,b⟫_ℝ = ⟪x-a,y⟫_ℝ + ⟪a,y-b⟫_ℝ := by
     rw [inner_sub_left,inner_sub_right]
     ring

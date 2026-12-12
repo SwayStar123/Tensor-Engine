@@ -249,7 +249,9 @@ theorem innovation_observation_joint_law (p q : ℕ) (hp : P.Valid p q)
     (μ.map o).prod (Programs.stdPi (n c))
   refine hh.trans ?_
   have ho : Measurable o := P.observations_measurable n p q hp t.isLt.le
-  haveI : IsProbabilityMeasure μ := by unfold μ Program.sampleLaw; infer_instance
+  haveI : IsProbabilityMeasure μ := by
+    unfold μ Program.sampleLaw
+    infer_instance
   haveI : IsProbabilityMeasure (μ.map o) :=
     (Measure.isProbabilityMeasure_map_iff ho.aemeasurable).2 inferInstance
   have hMap : ((μ.map o).prod (μW.prod ν)).map H =

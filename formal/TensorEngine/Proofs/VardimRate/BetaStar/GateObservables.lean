@@ -8,7 +8,7 @@ namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
 
-/-- Polish readout composition with finite scalar and vector read registers preserves a controlled envelope. -/
+/-- Joint pseudo-Lipschitz readout composition with finite scalar and vector read registers preserves a controlled envelope. -/
 def jointObservable {k d e r : ℕ} {L K A J : ℝ}
     {g : (Fin (k+k) → ℝ) → ℝ} (hg : Limits.PseudoLipschitz g L d)
     (her : (d+1)*e ≤ r) (hK : 0 ≤ K) (hA : 0 ≤ A) (hJ : 0 ≤ J)
@@ -23,8 +23,12 @@ def jointObservable {k d e r : ℕ} {L K A J : ℝ}
   let a := (|g 0| +|L|)*(1+K+A)^(d+1)
   let b := |L| *(1+2*(K+A))^d*(1+J)
   let n := (d+1)*e
-  have ha : 0 ≤ a := by unfold a; positivity
-  have hb : 0 ≤ b := by unfold b; positivity
+  have ha : 0 ≤ a := by
+    unfold a
+    positivity
+  have hb : 0 ≤ b := by
+    unfold b
+    positivity
   refine ⟨a*(2:ℝ)^n,by positivity,b*(2:ℝ)^n,by positivity,?_,?_,?_⟩
   · intro θ hθ
     exact hg.continuous.measurable.comp (Measurable.of_eval fun i =>
@@ -44,7 +48,9 @@ def jointObservable {k d e r : ℕ} {L K A J : ℝ}
       _ ≤ (|g 0| +|L|)*(1+‖u‖)^(d+1) := hg.growth u
       _ ≤ (|g 0| +|L|)*((1+K+A)*W^e)^(d+1) :=
         mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbound _) (by positivity)
-      _ = a*W^n := by unfold a n; rw [mul_pow,← pow_mul,Nat.mul_comm e, mul_assoc]
+      _ = a*W^n := by
+        unfold a n
+        rw [mul_pow,← pow_mul,Nat.mul_comm e, mul_assoc]
       _ ≤ _ := (mul_le_mul_of_nonneg_left (P.rowWeight_compare n r her z) ha).trans_eq (by ring)
   · intro θ ψ hθ hψ z
     have hΔ : 0 ≤ θ.gap ψ := le_trans (norm_nonneg _) (le_max_left _ _)
@@ -110,7 +116,10 @@ theorem momentObservable (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K)
   let keep := (P.momentReads t).vec
   let v (θ : P.Params) (z : Fin P.T → ℝ) (s : Fin t.val) :=
     if (i s).val ∈ keep then P.rowG θ z (i s) else 0
-  have hr : (p+1)*e ≤ r := by unfold e; rw [mul_comm]; exact Nat.div_mul_le_self _ _
+  have hr : (p+1)*e ≤ r := by
+    unfold e
+    rw [mul_comm]
+    exact Nat.div_mul_le_self _ _
   have hstep (s : Fin t.val) (hs : (i s).val ∈ keep) : (i s).val ∈ P.steps :=
     (hp.moment_vec t t.isLt s hs).1
   have hdeg (s : Fin t.val) (hs : (i s).val ∈ keep) : (p+1)^(P.rank (i s)/2) ≤ e := by
@@ -146,7 +155,10 @@ theorem testObservable (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) :
     Nonempty (P.ObservableControl K r P.rowTest) := by
   let r := (P.outDegree p q+1)*(p+1)^((P.depth-1)/2)
   let e := r/(q+1)
-  have hr : (q+1)*e ≤ r := by unfold e; rw [mul_comm]; exact Nat.div_mul_le_self _ _
+  have hr : (q+1)*e ≤ r := by
+    unfold e
+    rw [mul_comm]
+    exact Nat.div_mul_le_self _ _
   let v (θ : P.Params) (z : Fin P.T → ℝ) (s : Fin P.T) :=
     if s.val ∈ P.testReads.vec then P.rowG θ z s else 0
   have hstep (s : Fin P.T) (hs : s.val ∈ P.testReads.vec) : s.val ∈ P.steps := (hp.test_vec s hs).1

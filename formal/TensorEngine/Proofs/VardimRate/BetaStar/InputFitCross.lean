@@ -37,7 +37,9 @@ theorem fit_input_cross (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (hR : 1 ≤ R) 
   let C₀ := 1+(d:ℝ)*A^p
   let C₁ := Real.sqrt (R*(C₀^2*(2:ℝ)^k*|M|))
   let C₂ := 1+(6:ℝ)^p*|L| *(C₁*d*B+2*(d:ℝ)^2*|M| *B^(p+1))
-  have hC : 0 < C₂ := by unfold C₂; positivity
+  have hC : 0 < C₂ := by
+    unfold C₂
+    positivity
   refine ⟨C₂,hC,?_⟩
   intro n hn x δ Y hY hYb hg J s
   by_cases h0 : P.rank t = 0
@@ -52,7 +54,9 @@ theorem fit_input_cross (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (hR : 1 ≤ R) 
   let u (i : Fin (n c)) := |w i| *(1+∑ j : Fin d, |g i j| ^p)
   let Y₀ := Y^((e:ℝ)/2)
   let β := exponent P.depth p (P.outDegree p q)
-  have hY₀ : 0 ≤ Y₀ := by unfold Y₀; positivity
+  have hY₀ : 0 ≤ Y₀ := by
+    unfold Y₀
+    positivity
   have hYp : 0 ≤ Y := zero_le_one.trans hY
   have hwm (i : Fin (n c)) : |w i| ≤ |M| *Real.sqrt Y := by
     have hh : |w i| ≤ ‖P.gaussianRow n x c i‖ := by
@@ -75,7 +79,9 @@ theorem fit_input_cross (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (hR : 1 ≤ R) 
       unfold C₀
       rw [add_mul,one_mul,mul_assoc]
       linarith only [hsum,one_le_pow₀ (n := p*e) hW]
-    exact (mul_le_mul hw he (by positivity) (by unfold W; positivity)).trans_eq (by
+    exact (mul_le_mul hw he (by positivity) (by
+      unfold W
+      positivity)).trans_eq (by
       change W * (C₀ * W^(p*e)) = C₀ * W^(1+p*e)
       rw [pow_add,pow_one]
       ring)
@@ -85,11 +91,15 @@ theorem fit_input_cross (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (hR : 1 ≤ R) 
     exact Nat.pow_le_pow_right (Nat.succ_pos p) (by omega)
   have hek : k ≤ 2*(p+1)^(P.depth/2) := by
     have he1 : 1 ≤ e := Nat.one_le_pow' _ _
-    have h2 : 1+p*e ≤ (p+1)*e := by rw [add_mul,one_mul]; omega
+    have h2 : 1+p*e ≤ (p+1)*e := by
+      rw [add_mul,one_mul]
+      omega
     exact Nat.mul_le_mul_left 2 (h2.trans heK)
   have hBulk (i : Fin (n c)) : u i^2 ≤ C₀^2*(2:ℝ)^k*
       (1+‖P.gaussianRow n x c i‖^(2*(p+1)^(P.depth/2))) := by
-    have hu : 0 ≤ u i := by unfold u; positivity
+    have hu : 0 ≤ u i := by
+      unfold u
+      positivity
     refine (pow_le_pow_left₀ hu (hS i) 2).trans ?_
     rw [mul_pow,← pow_mul,Nat.mul_comm (1+p*e) 2]
     exact (mul_le_mul_of_nonneg_left (P.rowWeight_compare k _ hek _) (sq_nonneg C₀)).trans_eq (by ring)
@@ -121,11 +131,14 @@ theorem fit_input_cross (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (hR : 1 ≤ R) 
       rfl)
   have hv : (1:ℝ) ≤ minDim n := hn.one_le
   have hPower : Real.sqrt Y*Y₀^(p+1)/Real.sqrt w0 ≤ Y₀ := by
-    have hβ₀ : 0 ≤ β := by unfold β exponent; positivity
+    have hβ₀ : 0 ≤ β := by
+      unfold β exponent
+      positivity
     have hbound : β*(1+(p:ℝ)*e) ≤ 1 := by
       have hh : 1+p*e ≤ (p+1)*e := by
         have he1 : 1 ≤ e := Nat.one_le_pow' _ _
-        rw [add_mul,one_mul]; omega
+        rw [add_mul,one_mul]
+        omega
       have hb : ((1+p*e:ℕ):ℝ) ≤ ((p:ℝ)+1)^(P.depth/2) := by exact_mod_cast hh.trans heK
       have hx : β ≤ 1/((p:ℝ)+1)^(P.depth/2) := (min_le_right _ _).trans (min_le_left _ _)
       have hu := mul_le_mul hx hb (Nat.cast_nonneg _) (by positivity)

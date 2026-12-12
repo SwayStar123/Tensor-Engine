@@ -162,7 +162,9 @@ theorem fit_output_l2 (p q : ℕ) (hp : P.Valid p q) (n : C → ℕ) (hn : ∀ c
     have hh := (abs_sub (base+inn) proj).trans (add_le_add (abs_add_le base inn) le_rfl)
     refine hh.trans ((add_le_add (add_le_add hG hInner) hP).trans ?_)
     have t₁ := mul_le_mul_of_nonneg_left hW' hM
-    have t₂ := mul_le_mul_of_nonneg_left hW' (show 0 ≤ J by unfold J; positivity)
+    have t₂ := mul_le_mul_of_nonneg_left hW' (show 0 ≤ J by
+      unfold J
+      positivity)
     unfold J at t₂
     unfold J
     nlinarith only [t₁,t₂]
@@ -183,11 +185,18 @@ theorem fit_output_l2 (p q : ℕ) (hp : P.Valid p q) (n : C → ℕ) (hn : ∀ c
       (P.T:ℝ)*((M+A+J)*W) := by
     refine (sum_le_sum (g := fun _ => (M+A+J)*W) fun s hs => ?_).trans ?_
     · rw [norm_smul,Real.norm_eq_abs]
-      exact (mul_le_mul (hsmall s hs) (hun s) (norm_nonneg _) (by unfold J; positivity)).trans_eq
+      exact (mul_le_mul (hsmall s hs) (hun s) (norm_nonneg _) (by
+        unfold J
+        positivity)).trans_eq
         (by rw [mul_one])
     · rw [sum_const,nsmul_eq_mul]
-      exact mul_le_mul_of_nonneg_right hC (by unfold J; positivity)
-  exact (add_le_add hB' hS').trans_eq (by unfold J W e; push_cast; ring)
+      exact mul_le_mul_of_nonneg_right hC (by
+        unfold J
+        positivity)
+  exact (add_le_add hB' hS').trans_eq (by
+    unfold J W e
+    push_cast
+    ring)
 
 /-- At a padded stage the chosen zero correction and zero input give no output error. -/
 theorem fit_padding_output_zero (p q : ℕ) (hp : P.Valid p q) (n : C → ℕ)

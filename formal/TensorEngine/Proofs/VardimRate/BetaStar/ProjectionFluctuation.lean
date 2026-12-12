@@ -107,7 +107,9 @@ theorem innovation_projection_tail (n : C → ℕ) (p q : ℕ) (hp : P.Valid p q
       simp
     · exact fun h => (h (mem_univ c)).elim
   let μ := P.sampleLaw n
-  haveI : IsProbabilityMeasure μ := by unfold μ Program.sampleLaw; infer_instance
+  haveI : IsProbabilityMeasure μ := by
+    unfold μ Program.sampleLaw
+    infer_instance
   have h := P.innovation_law n p q hp hn t
   have ho : Measurable obs := P.observations_measurable n p q hp t.isLt.le
   have hmap : μ.map (fun x => (obs x,G x)) = (μ.map obs).prod (Programs.stdPi (n c)) := by
@@ -117,8 +119,10 @@ theorem innovation_projection_tail (n : C → ℕ) (p q : ℕ) (hp : P.Valid p q
       h.1.aemeasurable).mp h.2.2.symm
   haveI : IsProbabilityMeasure (μ.map obs) := (Measure.isProbabilityMeasure_map_iff ho.aemeasurable).2 inferInstance
   rw [show {x | s ≤ |⟪Q.unit (P.inputs n x.1) r,P.G n x t⟫_ℝ|} =
-    (fun x => (obs x,G x)) ⁻¹' {x | s ≤ |Programs.Measurable.unitFun w x|} by ext x; simp only [Set.mem_setOf_eq,
-      Set.mem_preimage,hDot], ← Measure.map_apply (ho.prodMk h.1)
+    (fun x => (obs x,G x)) ⁻¹' {x | s ≤ |Programs.Measurable.unitFun w x|} by
+      ext x
+      simp only [Set.mem_setOf_eq,
+        Set.mem_preimage,hDot], ← Measure.map_apply (ho.prodMk h.1)
       (measurableSet_le measurable_const (Programs.Measurable.measurable_unitFun hw).abs),hmap]
   exact projection_product_tail (μ.map obs) w hw hnorm s hs
 

@@ -37,7 +37,7 @@ theorem prefixHats_law (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : �
   obtain ⟨L,hL⟩ := hp.regularity
   exact P.map_hats_prefix θ hk _ ((P.frozen ρ).stage_posSemidef ρ (hL.freeze_pl _) hρ hk) h
 
-/-- A matching prefix makes the next row covariances exactly the shipped stage update. -/
+/-- A matching prefix makes the next row covariances exactly the stage update. -/
 theorem covariance_agreement_step (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (θ : P.Params) {k : ℕ} (hk : k < P.T) (hg : P.ApproxEquations ρ θ 0)
     (hcov : P.CovAgree ρ θ k hk.le)
@@ -81,8 +81,12 @@ theorem covariance_agreement_step (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ
         rw [hatAt,dif_pos (l.isLt.trans_le hk.le)]
         exact congrArg (P.hats θ z) (Fin.ext rfl)
       exact st.integral_eq_expect
-        (by rw [he]; exact (P.prefixHats_measurable θ hk.le).aemeasurable)
-        (by rw [he]; exact hmap)
+        (by
+          rw [he]
+          exact (P.prefixHats_measurable θ hk.le).aemeasurable)
+        (by
+          rw [he]
+          exact hmap)
         (F := fun h => st.input S k i h*st.input S k j h)
         (fun _ _ hh => by rw [st.input_congr S i hh,st.input_congr S j hh])
         ((hCont i).mul (hCont j)).aestronglyMeasurable

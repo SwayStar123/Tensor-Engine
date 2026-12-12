@@ -22,7 +22,9 @@ theorem weighted_power_budget (ν Y β : ℝ) (e p : ℕ) (hν : 1 ≤ ν) (hY :
     convert hh using 2
     all_goals ring
   rw [Real.sqrt_eq_rpow Y,← Real.rpow_mul_natCast hy.le,← Real.rpow_add hy]
-  have he : (1/2:ℝ)+((e:ℝ)/2)*(↑(p+1):ℝ) = (e:ℝ)/2+(1+(p:ℝ)*e)/2 := by push_cast; ring
+  have he : (1/2:ℝ)+((e:ℝ)/2)*(↑(p+1):ℝ) = (e:ℝ)/2+(1+(p:ℝ)*e)/2 := by
+    push_cast
+    ring
   rw [he,Real.rpow_add hy,mul_div_assoc]
   exact mul_le_of_le_one_right (Real.rpow_nonneg hy.le _) ((div_le_one (Real.sqrt_pos.2 hv)).2 hh)
 

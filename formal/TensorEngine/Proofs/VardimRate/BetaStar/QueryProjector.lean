@@ -55,7 +55,9 @@ theorem orientedProjector_mulVec (h : ℕ → Vec I) (m : M) (b : Bool) (t : ℕ
     smul_eq_mul,PiLp.inner_apply,RCLike.inner_apply,conj_trivial]
   rw [sum_comm]
   refine sum_congr rfl fun s _ => ?_
-  exact sum_congr rfl fun j _ => by simp only [Matrix.of_apply]; ring
+  exact sum_congr rfl fun j _ => by
+    simp only [Matrix.of_apply]
+    ring
 
 private theorem unit_inner_own_project (h : ℕ → Vec I) (m : M) (b : Bool) (t : ℕ)
     (s : ℕ) (hs : s ∈ Q.orientedHistory m b t) (v : Vec I) :

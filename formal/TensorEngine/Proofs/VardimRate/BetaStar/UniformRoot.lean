@@ -50,8 +50,12 @@ theorem uniformRoot_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hR : 1 �
   let d := 2*P.T^2+P.T
   let Z := 2*K*L+2
   have hI : 0 ≤ I := integral_nonneg (fun _ => by positivity)
-  have hL : 0 < L := by unfold L M; positivity [H.lip_nonneg]
-  have hZ : 0 < Z := by unfold Z; positivity
+  have hL : 0 < L := by
+    unfold L M
+    positivity [H.lip_nonneg]
+  have hZ : 0 < Z := by
+    unfold Z
+    positivity
   have hr₀ : (1:ℝ) < r := by exact_mod_cast (show 1 < r by omega)
   have hβ' : β ≤ min 1 (2/(r:ℝ)) := by
     refine hβ.trans (le_min ?_ ?_)
@@ -100,13 +104,17 @@ theorem uniformRoot_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hR : 1 �
       (Real.rpow_le_rpow (by positivity) (hn.lower c) (by positivity))
   have hNn : max 16 (max N N₀) ≤ m := hnN.trans (by exact_mod_cast hn.lower c)
   let eps : ℝ := 1/(L*m)
-  have heps : 0 < eps := by unfold eps; positivity
+  have heps : 0 < eps := by
+    unfold eps
+    positivity
   obtain ⟨S,hS,hSb,hcov⟩ := P.params_grid K eps hK heps
   have hcard : (S.card:ℝ) ≤ (Z*m)^d := by
     have hc : ((⌈2*K/eps⌉₊+1:ℕ):ℝ) ≤ Z*m := by
       rw [Nat.cast_add,Nat.cast_one]
       have h := (Nat.ceil_lt_add_one (show 0 ≤ 2*K/eps by positivity)).le
-      have hh : 2*K/eps = 2*K*L*m := by unfold eps; field_simp
+      have hh : 2*K/eps = 2*K*L*m := by
+        unfold eps
+        field_simp
       rw [hh] at h ⊢
       unfold Z
       nlinarith only [h,hm1]
@@ -141,14 +149,18 @@ theorem uniformRoot_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hR : 1 �
     have hmean : |P.rowMean c (F θ)-P.rowMean c (F ψ)| ≤ H.lip*I*θ.gap ψ :=
       P.observable_mean_lip (H.masked P c) θ ψ hθ hψ
     exact ((abs_sub _ _).trans (add_le_add hs hmean)).trans
-      (by unfold L; nlinarith only [hgap])
+      (by
+        unfold L
+        nlinarith only [hgap])
   have hbudget : Real.sqrt m*L*eps+L₀*Real.sqrt Y ≤ (L₀+1)*Real.sqrt Y := by
     have hle : Real.sqrt m ≤ m := by
       have := Real.sqrt_le_sqrt (show (m:ℝ) ≤ (m:ℝ)^2 by nlinarith)
       rwa [Real.sqrt_sq hm.le] at this
     have h : Real.sqrt m*L*eps ≤ 1 := by
       calc
-        _ = Real.sqrt m / m := by unfold eps; field_simp [hL.ne', hm.ne']
+        _ = Real.sqrt m / m := by
+          unfold eps
+          field_simp [hL.ne', hm.ne']
         _ ≤ _ := (div_le_one hm).2 hle
     have hy := Real.sqrt_le_sqrt hY₁
     rw [Real.sqrt_one] at hy
@@ -188,9 +200,13 @@ theorem uniformRoot_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hR : 1 �
           (pow_le_pow_left₀ (norm_nonneg _) (P.norm_mask_le c (z i)) _) _) hm.le
       rw [Set.mem_setOf_eq,sum_sub_distrib,sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul,
         sub_div,mul_div_cancel_left₀ _ hm.ne']
-      exact (show 1 ≤ U z-I by unfold M at hz; linarith only [hz,hx]).trans (le_abs_self _)
+      exact (show 1 ≤ U z-I by
+        unfold M at hz
+        linarith only [hz,hx]).trans (le_abs_self _)
     refine (measure_mono hsub).trans ((havg m (by omega) W (by fun_prop)
-      (fun z => by unfold W; rw [abs_of_nonneg (by positivity),one_mul])).trans ?_)
+      (fun z => by
+        unfold W
+        rw [abs_of_nonneg (by positivity),one_mul])).trans ?_)
     apply ENNReal.ofReal_le_ofReal
     apply mul_le_mul_of_nonneg_left _ hA.le
     apply Real.exp_le_exp.mpr
@@ -203,7 +219,9 @@ theorem uniformRoot_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hR : 1 �
   have hcardrate : (S.card:ℝ)*(C₀*Real.exp (-Y/2)) ≤ Z^d*C₀*Real.exp (-(a*(ν:ℝ)^β)) := by
     calc
       _ ≤ (Z*m)^d*(C₀*Real.exp (-Y/2)) := mul_le_mul_of_nonneg_right hcard (by positivity)
-      _ = (Z^d*C₀)*((m:ℝ)^d*Real.exp (-Y/2)) := by rw [mul_pow]; ring
+      _ = (Z^d*C₀)*((m:ℝ)^d*Real.exp (-Y/2)) := by
+        rw [mul_pow]
+        ring
       _ ≤ (Z^d*C₀)*Real.exp (-Y/4) := mul_le_mul_of_nonneg_left hePow (by positivity)
       _ ≤ _ := by
         apply mul_le_mul_of_nonneg_left _ (by positivity)

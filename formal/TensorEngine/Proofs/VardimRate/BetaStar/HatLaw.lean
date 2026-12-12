@@ -101,7 +101,9 @@ theorem hat_matrix_covariance (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (�
     rw [← sum_subset (subset_univ _) hzero]
     calc
       _ = _ := sum_congr rfl fun i hi => by rw [ht r hkr i hi,ht s hks i hi]
-      _ = _ := by rw [hh,ha]; simp only [rowMean,hm _ r hrcl,hm _ s hscl]
+      _ = _ := by
+        rw [hh,ha]
+        simp only [rowMean,hm _ r hrcl,hm _ s hscl]
   · rw [if_neg hrs,Matrix.mul_apply]
     refine sum_eq_zero fun i _ => ?_
     by_cases hi : i ∈ insert r (P.same r)

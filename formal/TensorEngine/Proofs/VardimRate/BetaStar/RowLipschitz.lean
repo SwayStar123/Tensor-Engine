@@ -87,7 +87,9 @@ theorem rowH_parameter_step (p q : ℕ) (hp : P.Valid p q) (t : Fin P.T)
     P.spec.σ t * P.spec.φ t (fun b => v (Fin.castAdd t.val b)) (fun c => v (Fin.natAdd t.val c))
   have hF : Limits.PseudoLipschitz F L p := hL.input_pl t t.isLt
   let B := |L| *(1+2*(K+A))^p*(1+J)
-  have hB : 0 ≤ B := by unfold B; positivity
+  have hB : 0 ≤ B := by
+    unfold B
+    positivity
   refine ⟨B+1, by positivity, ?_⟩
   intro θ θ' hθ hθ' z hz
   let W := 1+‖z‖
@@ -179,7 +181,9 @@ theorem row_parameter_lip (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) 
           rw [show (P.rank t-1)/2+1 = (P.rank t+1)/2 by omega]
       obtain ⟨B,hB,hH⟩ := P.rowH_parameter_step p q hp t K (2*A) J m hK.le (by positivity) hJ
       let C₀ : ℝ := 1 + B + (P.T:ℝ)*(1+2*A+K*J)
-      refine ⟨C₀, by unfold C₀; positivity, ?_⟩
+      refine ⟨C₀, by
+        unfold C₀
+        positivity, ?_⟩
       intro θ θ' hθ hθ' z ht
       let W := 1+‖z‖
       let δ := θ.gap θ'

@@ -126,6 +126,8 @@ theorem tagged_sandwich_restrict (W : WIdx P.spec n → ℝ) (k : ℕ) (Z : P.Ta
   congr 1
   calc
     _ = (M*(1-V))*P.diagonalBlock n Z m*((1-U)*N) := by noncomm_ring
-    _ = _ := by rw [hL,hR]; noncomm_ring
+    _ = _ := by
+      rw [hL,hR]
+      noncomm_ring
 
 end TensorEngine.VardimReal.BetaStar.Program

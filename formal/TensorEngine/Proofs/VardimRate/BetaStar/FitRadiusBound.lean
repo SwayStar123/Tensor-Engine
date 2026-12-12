@@ -97,7 +97,9 @@ theorem fit_input_radius (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (hR : 1 ≤ R)
       have hβD : exponent P.depth p (P.outDegree p q) ≤ 1/((p:ℝ)+1)^(P.depth/2) :=
         (min_le_right _ _).trans (min_le_left _ _)
       have hrd : (p+1)^((P.rank t+1)/2) ≤ d :=
-        Nat.pow_le_pow_right (Nat.succ_pos p) (by have := P.rank_lt_depth p q hp ht; omega)
+        Nat.pow_le_pow_right (Nat.succ_pos p) (by
+          have := P.rank_lt_depth p q hp ht
+          omega)
       have hrd' : ((p+1:ℕ)^((P.rank t+1)/2):ℝ) ≤ ((p:ℝ)+1)^(P.depth/2) := by exact_mod_cast hrd
       have hb := mul_le_mul hβD hrd' (by positivity) (by positivity)
       rw [one_div_mul_cancel (by positivity : ((p:ℝ)+1)^(P.depth/2) ≠ 0)] at hb

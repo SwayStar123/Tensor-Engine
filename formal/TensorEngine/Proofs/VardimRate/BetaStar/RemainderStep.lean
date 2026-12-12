@@ -73,8 +73,12 @@ theorem fit_step (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
   let C := (P.T:ℝ)*(K₀*B+M+Dg+(2*(P.T:ℝ)+1)*K₀*M)
   let B' := 1+B+Dh+C
   have hK₀ : 0 < K₀ := K.positive P.T
-  have hC : 0 ≤ C := by unfold C; positivity
-  refine ⟨B',by unfold B'; positivity,min γm γh,lt_min hγm hγh,?_⟩
+  have hC : 0 ≤ C := by
+    unfold C
+    positivity
+  refine ⟨B',by
+    unfold B'
+    positivity,min γm γh,lt_min hγm hγh,?_⟩
   intro n hn x δ Y hδ hδ₁ hY hYU hg J
   let θ := J.θ
   let a (r : Fin P.T) := (P.queries n).entry (P.inputs n x.1) t r
@@ -128,7 +132,10 @@ theorem fit_step (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
     by_cases ht : t.val ∈ P.steps
     · have hh : ∃ γ : Fin P.T → ℝ, ∀ r ∈ P.opposite t,
           (∑ i ∈ P.opposite t, (if r ≤ i then θ.a i r else 0)*γ i) = v r :=
-        ⟨g,fun r hr => by unfold v; rw [hMask r hr]; exact (hg' r hr).symm⟩
+        ⟨g,fun r hr => by
+          unfold v
+          rw [hMask r hr]
+          exact (hg' r hr).symm⟩
       obtain ⟨g,hzero,heq,hmin⟩ := P.gamma_near_minimum θ t v hh
       exact ⟨g,hzero,heq,hmin,fun h => (h ht).elim⟩
     · have hnonempty : (ΓSet (0 : Fin P.T → ℝ)).Nonempty := by
@@ -233,17 +240,23 @@ theorem fit_step (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
     rcases lt_or_eq_of_le (Nat.le_of_lt_succ hr) with hl|he
     · rw [hPrevH r hl.le]
       exact (J.h_error r hl hsteps).trans (mul_le_mul_of_nonneg_right
-        (by unfold B'; linarith) (by positivity))
+        (by
+          unfold B'
+          linarith) (by positivity))
     · have e : r = t := Fin.ext he
       subst r
       rw [hPrevH t le_rfl]
       exact (hErr n x δ Y hY hg.1 J).trans (mul_le_mul_of_nonneg_right
-        (by unfold B'; linarith) (by positivity))
+        (by
+          unfold B'
+          linarith) (by positivity))
   have hGrowG (r : Fin P.T) (hr : r.val < s+1) :
       ‖P.gError n x θ' r‖ ≤ B'*Y^(((p+1:ℕ)^(P.rank r/2):ℝ)/2) := by
     rcases lt_or_eq_of_le (Nat.le_of_lt_succ hr) with hl|he
     · rw [hPrevG r hl]
-      exact (J.g_error r hl).trans (mul_le_mul_of_nonneg_right (by unfold B'; linarith) (by positivity))
+      exact (J.g_error r hl).trans (mul_le_mul_of_nonneg_right (by
+        unfold B'
+        linarith) (by positivity))
     · have e : r = t := Fin.ext he
       subst r
       refine (P.fit_output_l2 p q hp n hn.pos x θ' K₀ M δ Y B Dg hK₀.le hM.le hB.le hDg.le hY
@@ -256,7 +269,9 @@ theorem fit_step (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
           positivity
       · rw [hPrevH t le_rfl]
         exact hCross n hn x δ Y hY hY' hg.1 J j
-      · exact mul_le_mul_of_nonneg_right (by unfold B'; linarith) (by positivity)
+      · exact mul_le_mul_of_nonneg_right (by
+          unfold B'
+          linarith) (by positivity)
   refine ⟨⟨θ', ?_, hBd, ?_, ?_, ?_, ?_, hGrowG, hGrowH, ?_, ?_⟩⟩
   · intro r hr
     rcases lt_or_eq_of_le hr with h|h

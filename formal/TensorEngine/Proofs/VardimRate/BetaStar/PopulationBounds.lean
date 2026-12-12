@@ -25,7 +25,9 @@ theorem row_population_bounds (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 <
   let M (t : Fin P.T) (u : Fin (t.val+t.val) → ℝ) :=
     P.spec.ψ t (fun i => u (Fin.castAdd t.val i)) (fun j => u (Fin.natAdd t.val j))
   let B := 1+∑ t : Fin P.T, |M t 0|
-  have hB : 0 < B := by unfold B; positivity
+  have hB : 0 < B := by
+    unfold B
+    positivity
   have hb (t : Fin P.T) : |M t 0| ≤ B :=
     (single_le_sum (f := fun j : Fin P.T => |M j 0|) (fun _ _ => abs_nonneg _) (mem_univ t)).trans
       (le_add_of_nonneg_left zero_le_one)
@@ -34,8 +36,12 @@ theorem row_population_bounds (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 <
   let I := ∫ z : Fin P.T → ℝ, (1+‖z‖)^d ∂Programs.stdPi P.T
   let C₀ := (a+(2*A)^2)*I
   have hI : 0 ≤ I := integral_nonneg fun _ => by positivity
-  have ha : 0 ≤ a := by unfold a; positivity
-  refine ⟨C₀,by unfold C₀; positivity,?_⟩
+  have ha : 0 ≤ a := by
+    unfold a
+    positivity
+  refine ⟨C₀,by
+    unfold C₀
+    positivity,?_⟩
   intro θ hθ t
   have hw (z : Fin P.T → ℝ) : 1 ≤ 1+‖z‖ := le_add_of_nonneg_right (norm_nonneg _)
   have henv (z : Fin P.T → ℝ) {a : ℕ} (ha : a ≤ e) : 1+‖z‖^a ≤ 2*(1+‖z‖)^e := by
@@ -84,7 +90,9 @@ theorem row_population_bounds (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 <
       _ ≤ (B+|L|)*((1+K+2*A)*(1+‖z‖)^e)^(p+1) :=
         mul_le_mul (add_le_add (hb t) le_rfl) (pow_le_pow_left₀ (by positivity) hnu _)
           (by positivity) (by positivity)
-      _ = _ := by unfold a; rw [mul_pow,← pow_mul,mul_assoc]
+      _ = _ := by
+        unfold a
+        rw [mul_pow,← pow_mul,mul_assoc]
   have hm_mask (z : Fin P.T → ℝ) :
       ‖P.rowMoment θ (P.mask (P.spec.momentClass t) z) t‖ ≤ (a+(2*A)^2)*(1+‖z‖)^d := by
     simp only [Real.norm_eq_abs]
@@ -92,7 +100,9 @@ theorem row_population_bounds (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 <
     refine mul_le_mul (le_add_of_nonneg_right (sq_nonneg _)) ?_ (by positivity) (by positivity)
     exact (pow_le_pow_left₀ (by positivity)
       (add_le_add le_rfl (P.norm_mask_le _ _)) _).trans
-      (pow_le_pow_right₀ (hw z) (by dsimp [d]; omega))
+      (pow_le_pow_right₀ (hw z) (by
+        dsimp [d]
+        omega))
   have hh_mask (z : Fin P.T → ℝ) :
       ‖P.rowH θ (P.mask (P.spec.inputClass t) z) t ^ 2‖ ≤ (a+(2*A)^2)*(1+‖z‖)^d := by
     rw [Real.norm_eq_abs,abs_of_nonneg (sq_nonneg _),← sq_abs]
@@ -101,7 +111,9 @@ theorem row_population_bounds (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 <
     refine mul_le_mul (le_add_of_nonneg_left ha) ?_ (by positivity) (by positivity)
     exact (pow_le_pow_left₀ (by positivity)
       (add_le_add le_rfl (P.norm_mask_le _ _)) _).trans
-      (pow_le_pow_right₀ (hw z) (by dsimp [d]; omega))
+      (pow_le_pow_right₀ (hw z) (by
+        dsimp [d]
+        omega))
   let dom := (Programs.integrable_one_add_norm_pow_stdPi P.T d).const_mul (a+(2*A)^2)
   constructor
   · have hh := norm_integral_le_of_norm_le dom (Filter.Eventually.of_forall hm_mask)

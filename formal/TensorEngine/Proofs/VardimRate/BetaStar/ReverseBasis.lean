@@ -41,7 +41,9 @@ theorem reverse_basis_expand (h : ℕ → Vec I) (t : ℕ) (γ : ℕ → ℝ) (h
     _ = _ := by
       refine sum_congr rfl fun s _ => ?_
       rw [mul_sum,sum_smul]
-      exact sum_congr rfl fun r _ => by congr 1; ring
+      exact sum_congr rfl fun r _ => by
+        congr 1
+        ring
 
 /-- The inverse-free identity after replacing its leading inner product by a Stein fit and a remainder. -/
 theorem inverse_free_stein (A : M → Matrix I I ℝ) (h ξ : ℕ → Vec I) (t : ℕ)
@@ -85,6 +87,8 @@ theorem inverse_free_stein (A : M → Matrix I I ℝ) (h ξ : ℕ → Vec I) (t 
       rw [hs s hst,← sub_smul,← add_smul]
       congr 1
       ring
-    _ = _ := by rw [sum_add_distrib]; abel
+    _ = _ := by
+      rw [sum_add_distrib]
+      abel
 
 end TensorEngine.VardimReal.BetaStar.Queries
