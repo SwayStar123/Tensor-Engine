@@ -88,4 +88,21 @@ lemma gaussian_cost (hH : H.Valid) {Y : (Fin k → ℝ) → ℝ} (hm : Measurabl
   have he := Real.one_le_exp_iff.2 (mul_nonneg (by positivity : 0 ≤ a/L/8) (H.nonneg (hn z)))
   nlinarith [mul_le_mul_of_nonneg_left he (sq_nonneg (Y z))]
 
+/-- Only the controlled instance needs a clipping envelope. -/
+lemma LinearTest.cutoff (hH : H.Valid) (hG : LinearTest H k f) {K : ℝ} (hK : 0 < K) :
+    ∃ Z : (Fin k → ℝ) → ℝ, Measurable Z ∧ (∀ z, 0 ≤ Z z) ∧ Integrable Z (stdPi k) ∧
+      (∃ C > (0:ℝ), ∃ c > (0:ℝ), ∀ t ≥ 0,
+        stdPi k {z | t < Z z} ≤ ENNReal.ofReal (C * Real.exp (-(c * H.eval t)))) ∧
+      ∀ e u, (∀ j : Fin k, |u j| ≤ K * (1 + ‖e‖)) → |f u| ≤ Z e := by
+  obtain ⟨Y,hy,hn,⟨L,hL,hc⟩,hb⟩ := hG.2 K hK
+  let Z := fun e : Fin k → ℝ => Y (1+‖e‖)
+  have hz : Measurable Z := hy.comp (by fun_prop : Measurable (fun e : Fin k → ℝ => 1+‖e‖))
+  have hr (e : Fin k → ℝ) : 1 ≤ 1+‖e‖ := le_add_of_nonneg_right (norm_nonneg _)
+  have hn' (e) : 0 ≤ Z e := hn _ (hr e)
+  obtain ⟨hi, ht⟩ := gaussian_cost hH hz hn' hL (fun e => hc _ (hr e))
+  refine ⟨Z,hz,hn',hi,ht,fun e u hu => hb _ (hr e) u ?_⟩
+  exact (pi_norm_le_iff_of_nonneg (by positivity : 0 ≤ K*(1+‖e‖))).2 fun j => by
+    rw [Real.norm_eq_abs]
+    exact hu j
+
 end TensorEngine.VardimReal.BorelTails

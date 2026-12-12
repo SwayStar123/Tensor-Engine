@@ -37,7 +37,7 @@ theorem joint_prefix (A : Design mat tr σ φ θ)
     (hφ : ∀ j, Measurable (φ j)) (hg : ∀ a, PolyBounded (φ a)) :
     ∀ k ≤ D, BorelTailInvariant A (.power β) (powerBox d) (powerBox x)
       (fun j => ∃ Z, JointTests A β d B j Z) k := by
-  obtain ⟨hbase,hstep⟩ := plan.budget A hφ hg hβ hbudget
+  obtain ⟨hbase,hstep⟩ := plan.budget A hβ hbudget
   have hT := polyClass (σ := σ) (θ := θ) (mat := mat) (tr := tr) hφ hg
   refine borel_tail_prefix_all A (.power β) (WeightedTest d B) (powerBox d) (powerBox x)
     hβ hφ hT D hbase hstep _ ⟨_,joint_zero A β d B⟩ ?_ ?_
@@ -46,7 +46,7 @@ theorem joint_prefix (A : Design mat tr σ φ θ)
   rintro j hj ⟨Z,h⟩ hI hpast hgood
   have hq : 0 ≤ qStar mat tr σ φ (limLaw mat tr σ φ θ j) := integral_nonneg fun _ => sq_nonneg _
   rcases hq.eq_or_lt with hz | hp
-  · exact h.zero_step hβ.1.le hB plan hj hφ hgood (hstep j hj) hz.symm
+  · exact h.zero_step hβ.1.le hB plan hj hφ hgood hT hz.symm
   exact h.positive hβ hB hbudget plan hj hφ hT hI (hstep j hj) (hpast hp) hp
 
 end TensorEngine.Programs.Measurable

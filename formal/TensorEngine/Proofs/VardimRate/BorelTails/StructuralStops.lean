@@ -24,7 +24,8 @@ lemma Typical.init {P : ∀ z, (Fin (A.N z) → Fin k → ℝ) → Prop} (hp : T
 
 /-- At zero innovation, both the input and the executed column satisfy the population relation. -/
 lemma exact_zero_stop (hφ : ∀ a, Measurable (φ a))
-    (hB : StageBudget A H G R X k) (hq : qStar mat tr σ φ (limLaw mat tr σ φ θ k) = 0)
+    (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
+      (limLaw mat tr σ φ θ k)) (hq : qStar mat tr σ φ (limLaw mat tr σ φ θ k) = 0)
     {Ω : ∀ z, Set (Fin (A.N z) → Fin k → ℝ)} (hm : ∀ z, MeasurableSet (Ω z))
     (hc : Cheap A H (fun z => Limits.weightLaw (A.N z) k (Ω z)ᶜ))
     (hac : ∀ z, RestrictedAC (Limits.weightLaw (A.N z) k) (limLaw mat tr σ φ θ k) (Ω z)
@@ -42,8 +43,8 @@ lemma exact_zero_stop (hφ : ∀ a, Measurable (φ a))
     ∑ j ∈ S, c j • GenX.colOf (F e) j}
   have hb : μ (V ∩ B) = 0 := relations_hold_on_event (restrictedAC_initCol (hac z))
     (ρ := fun _ : Unit => resStar mat tr σ φ ν) (fun _ => measurable_resStar hφ)
-    (fun _ => resStar_ae_zero hB.residual hq)
-  have hd : μ (V ∩ D) = 0 := resGen_zero_col_null hφ (A.rowWeighted z) (hac z) hB.residual hq
+    (fun _ => resStar_ae_zero hint hq)
+  have hd : μ (V ∩ D) = 0 := resGen_zero_col_null hφ (A.rowWeighted z) (hac z) hint hq
   rw [← weightLaw_initCol_compl (hm z)]
   refine le_trans (measure_mono (t := Vᶜ ∪ ((V ∩ B) ∪ (V ∩ D))) ?_)
     ((measure_union_le _ _).trans ((add_le_add le_rfl (measure_union_le _ _)).trans_eq ?_))
