@@ -10,9 +10,15 @@ def contracts(t: term.Term) -> bool:
 
 
 def fold_sum(fold: term.Fold) -> bool:
-    """A stream contributes its repeated writes; appending a stack entry only concatenates storage."""
-    return not (isinstance(fold.step, term.Move) and isinstance(fold.step.ix, term.Cat)
-                and fold.stream in fold.step.args)
+    """Starting a singleton stack and appending entries move data without summing writes."""
+    step = fold.step
+    if isinstance(step, term.Move):
+        ix = step.ix
+        if isinstance(ix, term.Bc) and step is fold.stream and ix.axis.sort == term.ENTRIES and ix.extent == 1:
+            return False
+        if isinstance(ix, term.Cat) and fold.stream in step.args:
+            return False
+    return True
 
 
 def tap_counts(defn: term.Defn):
