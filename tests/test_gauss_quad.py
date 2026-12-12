@@ -4,6 +4,7 @@ quadrature, the several-slot request answers as one request per slot, the parity
 Mehler's series encloses the correlation map."""
 from __future__ import annotations
 
+import json
 import math
 from fractions import Fraction
 from unittest import mock
@@ -13,7 +14,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import constants, gauss_quad, mehler_tail, torch_ops
+from tensor_engine import constants, core, gauss_quad, mehler_tail, quad_table, torch_ops
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound
 
@@ -48,6 +49,35 @@ MP = {"rat": lambda q: mpmath.mpf(q.numerator) / q.denominator, "pi": mpmath.pi,
 def _program(fn):
     b = Program()
     return b, ACTIVATIONS[fn].program(b, b.var())
+
+
+def test_the_quad_table_was_generated_from_the_quad_ops_sources():
+    assert json.loads(quad_table.TABLE.read_text())["core"] == quad_table.sources_digest()
+
+
+def test_a_request_in_the_quad_table_is_read_without_the_core():
+    """The built library's stamp names the table's sources, so a table cell's Hermite requests make no core request."""
+    assert quad_table.entries(), "the built library's stamp does not name the table's sources"
+    _, fn, r, degree, derivative = next(c for c in json.loads(quad_table.TABLE.read_text())["cells"] if c[0] == "hermite")
+    gauss_quad._request.cache_clear()
+    gauss_quad._hermite.cache_clear()
+    with mock.patch.object(core, "request", side_effect=AssertionError("asked the core")):
+        totals, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r), degree, derivative)
+    assert totals[0] is not None and len(coefficients) == degree + 1
+
+
+@pytest.mark.parametrize("stamp, read", [("d", True), ("e", False)])
+def test_the_quad_table_is_read_only_under_a_stamp_naming_its_sources(tmp_path, stamp, read):
+    table, mark = tmp_path / "table.json", tmp_path / "stamp"
+    table.write_text(json.dumps({"core": "d", "cells": [], "replies": {"k": "ok 1 1"}}))
+    mark.write_text(f"{stamp}\n")
+    with mock.patch.multiple(quad_table, TABLE=table, STAMP=mark):
+        assert quad_table.entries.__wrapped__() == ({"k": "ok 1 1"} if read else {})
+
+
+def test_the_core_reproduces_every_reply_of_the_quad_table():
+    table = json.loads(quad_table.TABLE.read_text())
+    assert quad_table.generate(table["cells"]) == table["replies"]
 
 
 @pytest.mark.parametrize("fn", [*PROGRAMS, "leaky_relu@0.2"])

@@ -8,8 +8,8 @@ compiler, gmp and libuv headers). Windows: the release's runtime links into a DL
 clang and static MinGW libraries; the DLL needs only system DLLs (`icu.dll`: Windows 10 1903 or later).
 
 ``python tools/build_core.py --windows <Lean Windows toolchain dir>`` cross-builds the DLL on Linux, running the
-toolchain's clang.exe under Wine: the Windows path, checked off Windows. A native build then checks the generated
-quadrature table against the new library (`check_table`); a cross-built DLL leaves it unstamped (unread)."""
+toolchain's clang.exe under Wine: the Windows path, checked off Windows. Either stamps the library with the digest of
+the `quad` op's sources, under which the generated quadrature table is read (`tensor_engine/quad_table.py`)."""
 from __future__ import annotations
 
 import os
@@ -20,6 +20,9 @@ import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tensor_engine import quad_table  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
@@ -151,14 +154,8 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
             _run(*clang, "-shared", "-fuse-ld=lld", "-o", spell(target), *map(spell, built), *lib, *WINDOWS_LIBS)
         else:
             _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_unix_link(prefix))
+    (out / "quad_table.stamp").write_text(quad_table.sources_digest(FORMAL) + "\n")
     return target
-
-
-def check_table() -> None:
-    """The core checks its generated quadrature table (`tensor_engine/quad_table.py`: recomputed, compared, stamped)."""
-    done = subprocess.run([sys.executable, "-m", "tensor_engine.quad_table", "--check"], cwd=ROOT)
-    if done.returncode:
-        sys.exit(done.returncode)
 
 
 if __name__ == "__main__":
@@ -166,6 +163,5 @@ if __name__ == "__main__":
         print(build(windows=Path(sys.argv[2]).resolve()))
     elif len(sys.argv) == 1:
         print(build())
-        check_table()
     else:
         sys.exit("usage: python tools/build_core.py [--windows <Lean Windows toolchain dir>]")
