@@ -1157,7 +1157,11 @@ class Primitive(TapeLowering):
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
         Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
-        return scalar(op, term_for(self, op)).keeps
+        definition = term_for(self, op)
+        # A draw is fixed for one jet, not across the executions required by the affine-entry law.
+        if any(isinstance(t, term.Draw) for t in term.walk(definition.out)):
+            return None
+        return scalar(op, definition).keeps
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its

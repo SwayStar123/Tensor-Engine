@@ -293,7 +293,7 @@ def Flow.add (x y : Flow) : Flow :=
   match x, y with
   | .source, .source => .union
   | .source, .fixed _ n z | .fixed _ n z, .source =>
-    .shift (if z then .kept else if n then .released else .lost)
+    if z then .shift .kept else if n then .shift .released else .lost
   | _, _ => .lost
 
 def samePairs (a b : Layout) : Bool :=
@@ -349,15 +349,23 @@ structure KeyReply where
   kept : List Nat
   axes : List Nat
 
-def keyReply (p : Program) (shapes : List Layout) (own masked empty : Bool) : KeyReply :=
-  let hasHidden := p.nodes.any fun n => match n.op with
-    | .mask | .co "div" | .unsupported => true
+/-- A quotient by a certified nonzero fixed operand is a scale, not a mask. -/
+def mayHide (ns : List Node) (f : Flow) : Bool :=
+  let scaled := match f with
+    | .times .. => true
     | _ => false
-  let pair := (project p.nodes.toArray shapes.toArray).getD (if hasHidden then .unknown else .plain)
+  ns.any fun n => match n.op with
+    | .mask | .unsupported => true
+    | .co "div" => !scaled
+    | _ => false
+
+def keyReply (p : Program) (shapes : List Layout) (own masked empty : Bool) : KeyReply :=
+  let flow := (flows shapes.toArray p.nodes).back?.getD .lost
+  let pair := (project p.nodes.toArray shapes.toArray).getD (if mayHide p.nodes flow then .unknown else .plain)
   let axes := match pair with
     | .weighted .. => shapes[(p.nodes.getLast?.getD default).args.headD 0]?.getD default
     | _ => shapes.getLast?.getD default
-  ⟨(flows shapes.toArray p.nodes).back?.getD .lost, pair, pair.empty own masked empty, retained shapes, axes.keys.take 1 ++ axes.queries.take 1⟩
+  ⟨flow, pair, pair.empty own masked empty, retained shapes, axes.keys.take 1 ++ axes.queries.take 1⟩
 
 /-- A restriction is either released, passed (possibly with empty rows),
     or retained as unknown. Prefer a lost -infinity over a lost zero. -/
