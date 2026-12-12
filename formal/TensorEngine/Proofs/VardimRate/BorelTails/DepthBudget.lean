@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.WeightedBudget
 import TensorEngine.Proofs.VardimRate.Borel
+import TensorEngine.Proofs.VardimRate.BorelTails.WeightedBudget
 
 open MeasureTheory
 

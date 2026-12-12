@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Programs.Measurable.CondLaw
-import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
+import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

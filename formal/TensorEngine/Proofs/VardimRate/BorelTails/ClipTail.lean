@@ -1,4 +1,5 @@
 import Mathlib.Probability.Independence.InfinitePi
+import TensorEngine.Proofs.VardimRate.BorelTails.Concentration
 import TensorEngine.Proofs.VardimRate.BorelTails.Prefix
 
 open Filter MeasureTheory

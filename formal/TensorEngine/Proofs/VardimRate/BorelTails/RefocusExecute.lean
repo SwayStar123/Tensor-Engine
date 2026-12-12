@@ -1,6 +1,7 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.FreshSquare
 import TensorEngine.Proofs.VardimRate.BorelTails.RefocusLimit
 import TensorEngine.Proofs.VardimRate.BorelTails.SelectedRow
-import TensorEngine.Proofs.VardimRate.Initial
+import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal

@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.LinearTest
 import TensorEngine.Proofs.VardimRate.BorelTails.Prefix
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
 
 open MeasureTheory Finset
 

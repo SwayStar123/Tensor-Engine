@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.TruncatedMGF
 import TensorEngine.Proofs.VardimRate.BorelTails.TrialMoment
 
 open MeasureTheory ProbabilityTheory Finset

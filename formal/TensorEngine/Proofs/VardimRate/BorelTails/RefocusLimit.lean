@@ -1,6 +1,6 @@
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
-import TensorEngine.Proofs.VardimRate.BorelBox
-import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
+import TensorEngine.Proofs.VardimRate.BorelTails.Model
+import TensorEngine.Proofs.VardimRate.StretchedWitness
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Matrix

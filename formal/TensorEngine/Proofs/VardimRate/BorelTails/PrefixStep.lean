@@ -1,5 +1,7 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.BoundedCenter
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSection
 import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost
+import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
 import TensorEngine.Proofs.VardimRate.BorelTails.Structural
 
 open Filter MeasureTheory
@@ -116,7 +118,7 @@ lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k
     hB.cross hint hp hB.max_leverage
   have htS : Typical A H k (fun z e => e ∈ S z) := hs
   have hc := bounded_center hφ hI hB hp hf hb hfb hadm ht
-  have hw := Typical.large A k hH (by positivity : 0 ≤ 4*B*SU.card/η)
+  have hw := Typical.large A k hH (4*B*SU.card/η)
   refine cheap_sections hH (by positivity : 0 < η^2/(4*B^2)) _
     (fun z => measurableSet_devEvent z _ hf _) (((htS.and hc).and hw).mono ?_)
   intro z e h

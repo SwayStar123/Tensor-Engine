@@ -1,6 +1,5 @@
 import Mathlib.Data.List.GetD
 import TensorEngine.Proofs.VardimRate.BorelTails.WeightedBudget
-import TensorEngine.Proofs.VardimRate.Resampling
 
 noncomputable section
 

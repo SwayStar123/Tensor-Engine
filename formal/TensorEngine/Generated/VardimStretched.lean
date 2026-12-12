@@ -4,7 +4,7 @@ import TensorEngine.Proofs.VardimRate.BetaStar.Schedule
 import TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose
 import TensorEngine.Proofs.VardimRate.BorelTails.FullSchedules
 import TensorEngine.Proofs.VardimRate.BorelTails.GraphPlan
-import TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample
+import TensorEngine.Proofs.VardimRate.BorelTails.SharedBlocks
 open MeasureTheory
 open ProbabilityTheory
 open Filter
@@ -115,7 +115,7 @@ def vardim_beta_star_stretched_iff_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_power_lower_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (b : ℝ) (_hb : 2 < b),
+  ∀ {C : Type} [DecidableEq C] (c : C) (b : ℝ) (_hb : 2 < b),
     BorelTails.Polynomial (oneRow c (powerTest b)) 1 b ∧
     ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
       ENNReal.ofReal (k * Real.exp (-(a * (n c : ℝ) ^ (2 / b)))) ≤
@@ -125,7 +125,7 @@ def vardim_borel_power_lower_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_controlled_lower_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (h B a : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+  ∀ {C : Type} [DecidableEq C] (c : C) (h B a : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
       (_hB : 0 < B) (_ha : 1 / (2 * B ^ (2 / h)) < a),
     ControlledAt (oneRow c (expPowerTest h B)) h ∧
     ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →

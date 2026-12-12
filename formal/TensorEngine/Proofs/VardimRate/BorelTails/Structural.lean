@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.RegressionEnvelope
 import TensorEngine.Proofs.VardimRate.BorelTails.StructuralStops
-import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
 
 open Filter MeasureTheory
 open scoped ENNReal

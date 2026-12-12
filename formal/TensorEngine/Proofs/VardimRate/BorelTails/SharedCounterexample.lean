@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.BlockDistinct
 import TensorEngine.Proofs.VardimRate.BorelTails.BlockMarking
+import TensorEngine.Proofs.VardimRate.Shared
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology

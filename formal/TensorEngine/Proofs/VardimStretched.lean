@@ -2,7 +2,9 @@
 import TensorEngine.Generated.VardimStretched
 import TensorEngine.Proofs.VardimRate.BorelTails.DistinctProfiles
 import TensorEngine.Proofs.VardimRate.BorelTails.GraphBudget
+import TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample
 import TensorEngine.Proofs.VardimRate.BorelTails.Square
+import TensorEngine.Proofs.VardimRate.BorelTails.TrialRate
 import TensorEngine.Proofs.VardimRate.LipschitzConcentration
 
 namespace TensorEngine

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.VardimRate.BorelTails.Model
 import TensorEngine.Proofs.VardimRate.Shared
 

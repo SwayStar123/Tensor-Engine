@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.FreshSquare
+import Mathlib.Algebra.Order.Star.Real
+import TensorEngine.Proofs.Programs.Univ.Layered.Split
 import TensorEngine.Proofs.VardimRate.TransposeExponent
 
 open MeasureTheory ProbabilityTheory Finset

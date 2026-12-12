@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.VardimRate.BorelTails.WeightedKernel
-import TensorEngine.Proofs.Programs.Measurable.ParamEvent
 
 open MeasureTheory ProbabilityTheory Filter
 open scoped RealInnerProductSpace Topology

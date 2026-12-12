@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.TruncatedMGF
 import TensorEngine.Proofs.Programs.Univ.Markov
+import TensorEngine.Proofs.VardimRate.BetaStar.Truncation
 
 open Filter MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal

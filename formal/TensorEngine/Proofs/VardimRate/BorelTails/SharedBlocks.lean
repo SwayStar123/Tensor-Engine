@@ -1,7 +1,7 @@
 import Mathlib.MeasureTheory.Integral.Indicator
-import TensorEngine.Proofs.ElementwiseBasic
+import Mathlib.MeasureTheory.Function.Floor
 import TensorEngine.Proofs.VardimRate.BorelWitness
-import TensorEngine.Proofs.VardimRate.Shared
+import TensorEngine.Proofs.VardimRate.Empirical
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology

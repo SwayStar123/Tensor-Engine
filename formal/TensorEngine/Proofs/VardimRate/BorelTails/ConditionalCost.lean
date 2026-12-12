@@ -14,7 +14,7 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {H : TailScale} {k : ℕ}
 
 /-- A fixed size cutoff is cheap even when the design filter does not force the minimum width to grow. -/
-lemma Typical.large (A : Design mat tr σ φ θ) (k : ℕ) (hH : H.Valid) {L : ℝ} (hL : 0 ≤ L) :
+lemma Typical.large (A : Design mat tr σ φ θ) (k : ℕ) (hH : H.Valid) (L : ℝ) :
     Typical A H k fun z _ => L ≤ (A.m z : ℝ) := by
   refine ⟨Real.exp (H.eval L),Real.exp_pos _,1,one_pos,Eventually.of_forall fun z => ?_⟩
   have : IsProbabilityMeasure (Limits.weightLaw (A.N z) k) := by

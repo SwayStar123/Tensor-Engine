@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.SeedTracking
 import TensorEngine.Proofs.VardimRate.BorelTails.MaxLeverage
-import TensorEngine.Proofs.VardimRate.BorelTails.Typical
-import TensorEngine.Proofs.Programs.Measurable.EventSucc
+import TensorEngine.Proofs.VardimRate.BorelTails.SeedTracking
 
 open Filter MeasureTheory Finset
 open scoped ENNReal

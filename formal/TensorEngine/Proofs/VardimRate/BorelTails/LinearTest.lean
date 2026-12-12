@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.RowControl
 import TensorEngine.Proofs.VardimRate.BorelTails.Concentration
-import TensorEngine.Proofs.VardimRate.SubWeibull
+import TensorEngine.Proofs.VardimRate.BorelTails.RowControl
 
 open MeasureTheory
 open scoped ENNReal

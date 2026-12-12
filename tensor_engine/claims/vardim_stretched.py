@@ -10,10 +10,14 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose",
     "TensorEngine.Proofs.VardimRate.BorelTails.FullSchedules",
     "TensorEngine.Proofs.VardimRate.BorelTails.GraphPlan",
-    "TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample",
+    "TensorEngine.Proofs.VardimRate.BorelTails.SharedBlocks",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
-EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")
+EXTRA_THEOREMS = (
+    "Poincare.hasSubgaussianMGF_of_euclLip",
+    "VardimReal.Forward.iid_average_stretched_tail",
+    "VardimReal.BorelTails.conditional_trials_two_scale",
+)
 
 
 GAUSSIAN_LIPSCHITZ_CONCENTRATION = Claim(
@@ -234,7 +238,7 @@ VARDIM_BOREL_POWER_LOWER = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (b : ℝ) (_hb : 2 < b),
+∀ {C : Type} [DecidableEq C] (c : C) (b : ℝ) (_hb : 2 < b),
   BorelTails.Polynomial (oneRow c (powerTest b)) 1 b ∧
   ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
     ENNReal.ofReal (k * Real.exp (-(a * (n c : ℝ) ^ (2 / b)))) ≤
@@ -249,7 +253,7 @@ VARDIM_BOREL_CONTROLLED_LOWER = Claim(
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (h B a : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+∀ {C : Type} [DecidableEq C] (c : C) (h B a : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
     (_hB : 0 < B) (_ha : 1 / (2 * B ^ (2 / h)) < a),
   ControlledAt (oneRow c (expPowerTest h B)) h ∧
   ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →

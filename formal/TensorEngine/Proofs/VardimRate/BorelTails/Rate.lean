@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.ForwardIdentification
 import TensorEngine.Proofs.VardimRate.BorelTails.DepthBudget
 import TensorEngine.Proofs.VardimRate.BorelTails.ForwardBudget
+import TensorEngine.Proofs.VardimRate.BorelTails.ForwardIdentification
+import TensorEngine.Proofs.VardimRate.BorelTails.PrefixStep
 import TensorEngine.Proofs.VardimRate.BorelWitness
 
 open Filter MeasureTheory

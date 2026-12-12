@@ -275,6 +275,7 @@ lemma power_center (b : ℝ) (hb : 2 < b) :
     simpa [Real.norm_eq_abs, Real.coe_toNNReal b hb₀] using hm,
     add_pos_of_nonneg_of_pos (integral_nonneg fun _ => Real.rpow_nonneg (abs_nonneg _) _) one_pos⟩
 
+omit [Fintype C] [Nonempty C] in
 /-- The one-MatMul polynomial counterexample has at least the claimed single-row cost. -/
 theorem vardim_borel_power_lower (c : C) (b : ℝ) (hb : 2 < b) :
     Polynomial (oneRow c (powerTest b)) 1 b ∧
@@ -292,6 +293,7 @@ lemma controlled_threshold_pos (h B : ℝ) :
     0 < (∫ z, expPowerTest h B z ∂gaussianReal 0 1) + 1 := by
   exact add_pos_of_nonneg_of_pos (integral_nonneg fun _ => (Real.exp_pos _).le) one_pos
 
+omit [Fintype C] [Nonempty C] in
 /-- Logarithmic power sharpness already at one MatMul, with exponent cost tending to zero as B grows. -/
 theorem vardim_borel_controlled_lower (c : C) (h B a : ℝ) (hh : 0 < h) (hh₂ : h < 2)
     (hB : 0 < B) (ha : 1 / (2 * B ^ (2 / h)) < a) :

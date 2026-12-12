@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.VardimRate.BorelTails.LinearTest
-import TensorEngine.Proofs.VardimRate.BorelTails.PrefixStep
+import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget
 
 open Filter MeasureTheory Finset
 open scoped ENNReal

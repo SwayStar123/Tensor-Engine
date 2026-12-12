@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.WitnessSpike
+import TensorEngine.Proofs.VardimRate.BetaStar.SquareReadout
 import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
 
 open Filter ProbabilityTheory MeasureTheory TensorEngine.VardimRate

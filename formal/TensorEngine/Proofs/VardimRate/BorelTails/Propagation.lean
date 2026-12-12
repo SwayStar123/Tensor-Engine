@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget
-import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory Finset
 

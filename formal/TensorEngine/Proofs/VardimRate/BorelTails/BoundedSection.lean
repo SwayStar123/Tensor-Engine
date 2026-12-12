@@ -1,4 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.BoundedCenter
+import TensorEngine.Proofs.Programs.Measurable.EventSucc
+import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSmoothing
+import TensorEngine.Proofs.VardimRate.BorelTails.Prefix
 import TensorEngine.Proofs.VardimRate.BorelTails.ProjectedWindow
 
 open Filter MeasureTheory ProbabilityTheory Finset Matrix

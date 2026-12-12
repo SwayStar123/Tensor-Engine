@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.TrialRate
-import TensorEngine.Proofs.VardimRate.BorelTails.WeightedKernel
 import TensorEngine.Proofs.VardimRate.BorelTails.Rate
+import TensorEngine.Proofs.VardimRate.BorelTails.TrialAverage
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

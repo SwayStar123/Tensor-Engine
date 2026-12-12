@@ -1,10 +1,7 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.ScheduleCore
-import TensorEngine.Proofs.VardimRate.BorelTails.Concentration
-import TensorEngine.Proofs.VardimRate.BorelTails.Sharp
-import TensorEngine.Proofs.VardimRate.BorelTails.Rate
-import TensorEngine.Proofs.VardimRate.Shared
-import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import TensorEngine.Proofs.VardimRate.BorelTails.Rate
+import TensorEngine.Proofs.VardimRate.BorelTails.ScheduleCore
+import TensorEngine.Proofs.VardimRate.BorelTails.Sharp
 
 open Filter MeasureTheory
 open scoped ENNReal Topology

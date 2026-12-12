@@ -1,6 +1,7 @@
+import TensorEngine.Proofs.Programs.Measurable.ParamEvent
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSmoothing
-import TensorEngine.Proofs.VardimRate.BorelTails.RegressorMoments
 import TensorEngine.Proofs.VardimRate.BorelTails.ParameterStops
+import TensorEngine.Proofs.VardimRate.BorelTails.RegressorMoments
 import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget
 
 open Filter MeasureTheory Finset
