@@ -167,10 +167,19 @@ partial def size : Parser Size := do
   | t => throw s!"expected an index size, got '{t}'"
 
 def label : Parser Label := do
-  let sort ← match ← token with
-    | "b" => pure Kind.batch | "p" => pure .position | "k" => pure .key | "f" => pure .feature | "e" => pure .entries
+  let tag ← token
+  let sort ← match tag with
+    | "b" => pure Kind.batch | "p" => pure .position | "k" | "pair" => pure .key | "f" => pure .feature | "e" => pure .entries
     | t => throw s!"expected a label sort, got '{t}'"
-  pure ⟨sort, ← nat, ← nat, ← size⟩
+  let base ← nat
+  let scale ← nat
+  let extent ← size
+  if tag == "pair" then
+    let plain ← bit
+    let nonempty ← bit
+    let many ← bit
+    return {sort, base, scale, extent, plain, nonempty, many}
+  pure {sort, base, scale, extent}
 
 def movement : Parser Movement := do
   let a ← nat
@@ -195,10 +204,12 @@ def node : Parser Node := do
   match ← token with
   | "in" => do let i ← nat; .input i <$> nats
   | "leaf" => .leaf <$> nats
+  | "masked" => pure .masked
   | "slot" => .slot <$> nats
   | "ein" => do let ls ← nats; .ein ls <$> nats
   | "co" => do let ls ← nats; let m ← token; .co ls m <$> nats
-  | "red" => do let ls ← nats; let o ← nats; .red ls o <$> nat
+  | "red" => do let ls ← nats; let o ← nats; pure (.red ls o (← nat) false)
+  | "sum" => do let ls ← nats; let o ← nats; pure (.red ls o (← nat) true)
   | "sel" => do let ls ← nats; let l ← nat; .sel ls l <$> nat
   | "move" => do let ls ← nats; .move ls <$> repeatP movement (← nat)
   | "fold" => do let ls ← nats; let a ← nat; .fold ls a <$> nat
@@ -248,7 +259,7 @@ def showReading (r : Reading) : String :=
     r.map.features
   let rel := if r.same then "window 2" else showRel r.map.rel
   " ".intercalate [rel, (r.block.getD "_"), showBit r.kept, features, showBit r.map.passes,
-    showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, r.keys, showBit r.keyConsumed,
+    showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, (if r.needsTwo then r.keys ++ "2" else r.keys), showBit r.keyConsumed,
     showBit r.through, showVerdict r.absent, showList showVerdict r.local_]
 
 def op : Parser String := do
@@ -276,13 +287,17 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
-  | "reads.term" => do
+  | tag@"reads.term" | tag@"reads.norms" => do
       let labels ← repeatP label (← nat)
       let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)
       let nodes ← repeatP node (← nat)
       let root ← nat
       let xs ← repeatP dims (← nat)
-      let (rs, rows) := readings ⟨labels.toArray, nodes.toArray, root, masks⟩ xs (← dims)
+      let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
+      let y ← dims
+      if tag == "reads.norms" then
+        return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
+      let (rs, rows) := readings t xs y
       pure (showList showReading rs ++ " " ++ (rows.map toString).getD "_")
   | t => throw s!"unknown op '{t}'"
 

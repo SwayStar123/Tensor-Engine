@@ -32,6 +32,9 @@ structure Label where
   base : Nat
   scale : Nat
   extent : Size
+  plain : Bool := false
+  nonempty : Bool := false
+  many : Bool := false
   deriving Repr, Inhabited, BEq
 
 inductive Test where
@@ -46,10 +49,11 @@ abbrev Movement := Nat × List Nat × Action
 inductive Node where
   | input (i : Nat) (ls : List Nat)
   | leaf (ls : List Nat)
+  | masked
   | slot (ls : List Nat)
   | ein (ls : List Nat) (args : List Nat)
   | co (ls : List Nat) (fn : String) (args : List Nat)
-  | red (ls : List Nat) (over : List Nat) (arg : Nat)
+  | red (ls : List Nat) (over : List Nat) (arg : Nat) (sum : Bool)
   | sel (ls : List Nat) (along : Nat) (arg : Nat)
   | move (ls : List Nat) (edges : List Movement)
   | fold (ls : List Nat) (step stream : Nat)
@@ -63,7 +67,8 @@ inductive Node where
   deriving Repr, Inhabited
 
 def Node.labels : Node → List Nat
-  | .input _ ls | .leaf ls | .slot ls | .ein ls _ | .co ls _ _ | .red ls _ _ | .sel ls _ _
+  | .masked => []
+  | .input _ ls | .leaf ls | .slot ls | .ein ls _ | .co ls _ _ | .red ls _ _ _ | .sel ls _ _
   | .move ls _ | .fold ls _ _ | .shape ls _ | .pred ls _ | .table ls _ _ | .stop ls _ | .draw ls
   | .recur ls _ _ _ _ _ | .opaque ls _ => ls
 
@@ -112,7 +117,7 @@ structure Hit where
 
 def node (t : Term) (n : Nat) : Node := t.nodes.getD n (.opaque [] [])
 
-def labelOf (t : Term) (l : Nat) : Label := t.labels.getD l ⟨.feature, 0, 0, .unknown⟩
+def labelOf (t : Term) (l : Nat) : Label := t.labels.getD l {sort := .feature, base := 0, scale := 0, extent := .unknown}
 
 def onLabels (ls : List Nat) (f : Nat → Mode) : Ctx := ls.map fun l => (l, f l)
 
@@ -132,7 +137,7 @@ def keepLag (t : Term) (ctx child : Ctx) (lag : Nat) : Nat :=
 
 def Node.operands : Node → List Nat
   | .ein _ args | .co _ _ args | .opaque _ args | .recur _ args .. => args
-  | .red _ _ a | .sel _ _ a | .fold _ a _ | .stop _ a => [a]
+  | .red _ _ a _ | .sel _ _ a | .fold _ a _ | .stop _ a => [a]
   | .move _ es => es.map (·.1)
   | _ => []
 
@@ -182,6 +187,39 @@ def firstZeros (t : Term) : Array Bool :=
     | .co _ "where" [_,a,b] => zs.getD a false && zs.getD b false
     | _ => false)) #[]
 
+/-- A quotient of an exponential by the sum of those same exponentials, possibly with an extra exponential. -/
+structure Normalizer where
+  total : Nat
+  axis : Nat
+  logits : Nat
+  extra : Bool
+  deriving Repr, Inhabited
+
+def normalizer (t : Term) (n : Node) : Option Normalizer := do
+  let .co _ "div" [e, d] := n | none
+  let .co _ "exp" [a] := node t e | none
+  let (total, extra) ← match node t d with
+    | .co _ "add" [s, b] => match node t b with
+      | .co _ "exp" [_] => some (s, true)
+      | _ => none
+    | _ => some (d, false)
+  let .red _ [k] x true := node t total | none
+  guard (x == e && (node t x).labels.contains k)
+  let logits := match node t a with | .co _ "sub" [z,_] => z | _ => a
+  return ⟨total, k, logits, extra⟩
+
+def normalizers (t : Term) : List (Nat × Option Nat) :=
+  t.nodes.toList.filterMap fun n => do
+    let r ← normalizer t n
+    let direct := match node t r.logits with
+      | .input i _ => if (labelOf t r.axis).sort == .feature then some i else none
+      | _ => none
+    return (r.total, direct)
+
+/-- A single exponential divided by itself has zero derivative on its domain. -/
+def singleton (t : Term) (n : Node) : Bool :=
+  (normalizer t n).any fun r => !r.extra && (labelOf t r.axis).extent == .lit 1
+
 /-- Each operand sees a substitution for its coordinates. -/
 structure Arc where
   arg : Nat
@@ -191,7 +229,7 @@ structure Arc where
   zero : Bool := false
 
 def arcs (t : Term) : Node → List Arc
-  | .input .. | .slot _ | .leaf _ | .draw _ | .pred .. | .table .. | .recur .. => []
+  | .input .. | .slot _ | .leaf _ | .masked | .draw _ | .pred .. | .table .. | .recur .. => []
   | .ein ls args => args.map fun a => {arg := a, action := fun l => if ls.contains l then .copy else tableAction t ls args l}
   | .co _ "where" [p, a, b] =>
     let test := match node t p with | .pred _ test => test | _ => Test.other
@@ -202,8 +240,10 @@ def arcs (t : Term) : Node → List Arc
   | .co _ "mul" args =>
     let zs := firstZeros t
     args.map fun a => {arg := a, zero := args.any fun b => a != b && zs.getD b false}
-  | .co _ _ args => args.map fun a => {arg := a}
-  | .red _ over a => [{arg := a, action := fun l => if over.contains l then .bind else .copy}]
+  | n@(.co _ _ args) =>
+    let detached := singleton t n
+    args.map fun a => {arg := a, detached}
+  | .red _ over a _ => [{arg := a, action := fun l => if over.contains l then .bind else .copy}]
   | .sel _ along a => [{arg := a, detached := true, action := fun l => if l == along then .bind else .copy}]
   | .stop _ a | .shape _ a => [{arg := a, detached := true}]
   | .fold _ a _ => [{arg := a}]
@@ -453,7 +493,49 @@ structure Reading where
   block : Option String := none
   kept : Bool := false
   same : Bool := false
+  needsTwo : Bool := false
   deriving Repr, Inhabited
+
+/-- Moving a non-feature axis in a physical permutation changes the table of rows. -/
+def movedRows (t : Term) : Bool :=
+  let slots := fun (ls : List Nat) => ls.zipIdx.filter fun (l, _) => (labelOf t l).sort != .feature
+  t.nodes.any fun nd => match nd with
+    | .move ls [(a, _, .radix ..)] => slots ls != slots (node t a).labels
+    | _ => false
+
+/-- A key normalizer sees the same logits at every column of its denominator. -/
+structure KeyRow where
+  causal : Bool
+  extra : Bool
+  axis : Nat
+  deriving Inhabited
+
+def keyRow (t : Term) (i : Nat) : Option KeyRow := do
+  let r ← normalizer t (node t t.root)
+  guard ((labelOf t r.axis).sort == .key)
+  let (scores, causal) ← match node t r.logits with
+    | .co _ "where" [p, a, b] => do
+      let .pred _ (.le k q) := node t p | none
+      let .masked := node t b | none
+      guard (k == r.axis && some q == lead t (node t a).labels)
+      some (a, true)
+    | .input .. => some (r.logits, false)
+    | _ => none
+  let .input j _ := node t scores | none
+  guard (j == i)
+  return ⟨causal, r.extra, r.axis⟩
+
+/-- A normalizer with no extra logit is constant with a lone visible key. A causal row at zero has just that key. -/
+def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
+  match keyRow t i with
+  | none => r
+  | some row =>
+    let k := labelOf t row.axis
+    let one := !row.extra && k.nonempty && k.extent == .lit 1
+    let needsTwo := !one && !row.extra && !(k.plain && k.many)
+    let lag := if row.causal && !row.extra && !one then 1 else 0
+    let ks := if one then "identity" else if row.causal then "prefix" else "all"
+    {r with keys := ks, needsTwo, map := {r.map with lag, detached := one, unsure := false}}
 
 def through (t : Term) (i : Nat) : Bool :=
   match node t t.root with
@@ -493,9 +575,13 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     let regroup := match es with
       | [.apply _ (.radix ..) _] => true
       | _ => false
-    let rel := if block.isSome then Rel.block else if second.isSome && own then .identity else
+    let order := fun (ls : List Nat) => ls.filter fun l =>
+      (labelOf t l).sort == .batch || (labelOf t l).sort == .position
+    let reordered := order ls != order out && (order ls).all out.contains && (order out).all ls.contains
+    let rel := if reordered && base == .identity then Rel.regroup else
+      if block.isSome then Rel.block else if second.isSome && own then .identity else
       if regroup && direct.isNone then .window true else direct.getD
-      (if removed && ((lead t out).isNone || kept) then .reduce else base)
+      (if removed && ((lead t out).isNone || kept || (lead t out).any ls.contains) then .reduce else base)
     let k := key t ls
     let keyMap := k.bind fun l => overKeys (lookup r.indices l)
     let consumed := k.any fun l => !out.contains l && (ks == "all" ||
@@ -516,15 +602,16 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
       | .apply _ (.affine _ (some tap) [f]) _ => !causalFrame f || (labelOf t tap).scale == 1
       | _ => true
     let localCtx := r.ctx.map fun (l, m) => (l,
+      if (match lookup r.indices l with | [.apply _ (.part ..) (.output _)] => true | _ => false)
+      then .point else
       if m == .window && !fixed then .top else
-      if m == .top && (match rel with | .part _ => true | _ => false) && p == some l then .point
-      else if keyOnly && p == some l || (labelOf t l).sort == .entries ||
+      if keyOnly && p == some l || (labelOf t l).sort == .entries ||
       (m == .top && (labelOf t l).sort == .feature) then Mode.whole else m)
     let same := match es with
       | [.apply _ (.affine w _ [f]) (.output j)] => w == j && causalFrame f && rel == .window true
       | _ => false
     let certainPrefix := match node t t.root with
-      | .red _ [a] n => match node t n with
+      | .red _ [a] n _ => match node t n with
         | .co _ "where" [pr, v, _] => match node t pr, node t v with
           | .pred _ (.le u w), .input j _ => a == u && i == j && out.contains w && (labelOf t w).extent == .axis a
           | _, _ => false
@@ -552,6 +639,11 @@ def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat
     | some r => r.ctx.all fun (l, m) =>
       let sort := (labelOf t l).sort
       sort == .feature || sort == .entries || m == .point
-  (rs, if pointwise && rs.all (fun r => r.map.rel == .identity && r.keys == "identity") then tableRows t else none)
+  let rs := rs.zipIdx.map fun (r,i) => keyReading t i r
+  let constant := (keyRow t 0).isSome && rs.all (·.map.detached)
+  let rows := if constant then some 1 else
+    if pointwise && !movedRows t && rs.all (fun r => r.map.rel == .identity && r.keys == "identity")
+    then tableRows t else none
+  (rs, rows)
 
 end TensorEngine.Core.Term
