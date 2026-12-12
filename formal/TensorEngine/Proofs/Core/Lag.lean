@@ -30,9 +30,8 @@ theorem energy_eq (f : Poly) {u : ℝ} (hu : 0 < u) (n : ℕ) :
   induction n with
   | zero => simp [A, mapped, Real.sq_sqrt hu.le]
   | succ n ih =>
-    rw [A, mapped]
-    rw [← ih]
-    ring_nf
+    rw [A, mapped, mul_pow, ← ih, mul_comm (A f u n) u]
+    ring
 
 private def Models (δ : ℝ) (j : Jet) (x y : ℝ) : Prop :=
   j.val.Mem x ∧ j.val.Mem y ∧ ∃ d, j.slope.Mem d ∧ x - y = δ * d
@@ -246,7 +245,11 @@ theorem check_sound {a c r l h : ℚ} {f : Poly} {n : ℕ} {e : Ends} (ok : chec
         mem_ofRat (by simpa using hq) hh, 1, mem_one, by ring⟩
     have hv := (model 1 zero_le_one le_rfl).2.1
     have hA := pos_sound hj hv
-    have inv := mem_inv hv (Bool.or_eq_true.mpr (Or.inl hj))
+    have hok : j.val.invOk = true := by
+      change j.val.pos = true at hj
+      unfold pos at hj
+      simp only [invOk, hj, Bool.true_or]
+    have inv := Ival.mem_inv hv hok
     have sec (w : ℝ) (hw : 0 ≤ w) (hw' : w ≤ 1) :
         ∃ z, d.Mem z ∧ w * A f (q*w) n / A f q n = w + z * (w - w^2) := by
       obtain ⟨s, hs, he⟩ := (model w hw hw').2.2
