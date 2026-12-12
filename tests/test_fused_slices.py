@@ -5,7 +5,7 @@ value slice, which the derivation reports. One row-coupled step (Muon, Shampoo) 
 them by shares the slices' gradient spectra set (`calculus.RowBlocks`). Measured on the user's module (`slope_null`)."""
 import copy
 import math
-from dataclasses import fields, replace
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 

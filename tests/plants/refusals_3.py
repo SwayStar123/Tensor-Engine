@@ -53,7 +53,7 @@ from tests.test_dual_max_norm import _packed, _tied
 from tests.test_frontend_cases_heads import along_derivation
 from tests.test_imposed_scale import _additive_branch_graph
 from tests.test_scalar_temperature import clip
-from tests.test_tp_primitives import pairwise_scores
+from tests.tp_primitive_cases import pairwise_scores
 from tests.test_tp_reference import _keys_joined_from_a_zero_part
 from tests.tp_checks import norm_on_tape
 from tests.witnessed_rows import witnessed
@@ -434,7 +434,7 @@ TRACES = {
         ("grouped_buffer",), ("grouped_rank4",), ("grouped_batched",), ("grouped_fan_in",), ("grouped_extra",)],
         FrontendError),
     "tensor_engine.primitives.shortconv:ShortConv.trace": guards(_traced, ("conv",), [
-        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError, slow=True),
+        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError),
 }
 
 

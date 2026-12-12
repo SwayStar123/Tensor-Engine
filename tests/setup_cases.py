@@ -1,4 +1,4 @@
-"""Models the setup-path tests share (`test_setup_path`, `test_setup_oracle`, `test_forward_fuzz`): each exercises one
+"""Models the setup-path tests share (`test_setup_path`, `test_setup_oracle`, `test_forward_state`): each exercises one
 thing setup must apply (a free module, a marker, a parent / child tie, a depth-scaled numeric constant)."""
 import torch
 import torch.nn.functional as F

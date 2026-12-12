@@ -130,7 +130,6 @@ def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
                                  rf"Solver\.{name}\.{collection}\b", proofs, re.IGNORECASE)
 
 
-@pytest.mark.slow
 def test_retained_runtime_searches_are_kernel_checked():
     """Runtime searches are retained and rendered with their complete trees, including empty leaves: those of the solves
     the returned rules come from (`_derive_with`), not of the share iteration's earlier derivations."""
@@ -175,7 +174,6 @@ def _assert_search_matches_request(request, certificate):
         assert all(certificate.result[index[variable]] == result[variable] for variable in [*order, *pinned])
 
 
-@pytest.mark.slow
 def test_retained_searches_correspond_to_the_solve_requests(monkeypatch):
     """Capture the request at solve.py's branch-certification boundary and independently translate its LP fields."""
     original = solve._certify_branches
@@ -360,7 +358,6 @@ def test_pruning_renderer_rejects_a_broken_ordered_trace():
 
 
 @requires_lean
-@pytest.mark.slow
 def test_equal_desiderata_render_distinct_positions_and_replay(tmp_path):
     """A value-equal witness is addressed at its other position, and Lean accepts the resulting indexed replay."""
     variable = Var("mu", "x")

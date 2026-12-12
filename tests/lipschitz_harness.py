@@ -34,17 +34,17 @@ def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, rat
     return GraphModel(graph, d, parameterize(d, ADAM) if rules is None else rules, shape).double()
 
 
+def _logits(model, inputs):
+    torch.manual_seed(0)
+    (y,), _ = model(None, inputs=inputs)
+    return y
+
+
 @cache
 def _adam_setup(builder):
     graph = builder()
     d = derive_for(graph, ADAM)
     return graph, d, parameterize(d, ADAM)
-
-
-def _logits(model, inputs):
-    torch.manual_seed(0)
-    (y,), _ = model(None, inputs=inputs)
-    return y
 
 
 def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
