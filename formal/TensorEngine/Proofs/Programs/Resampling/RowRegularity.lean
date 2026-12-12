@@ -253,14 +253,6 @@ theorem locReg_stGA {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → 
       · refine LocReg.congr (fun θ e => ?_) (hS s' q)
         simp only [stG, Fin.snoc_castSucc]
 
-/-- The inputs of the row map are LocReg (a ≤ k), given `ContAt` and `RegAt` for φ_a on stage-k rows. -/
-lemma locReg_inp_zGA {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : ∀ a, Measurable (stacked (φ a)))
-    {k : ℕ} (θ₀ : ParG k) (hC : ContAt mat tr σ φ k θ₀) (a : ℕ)
-    (ha : ∀ h : a ≤ k, RegAt (stacked (φ a)) (ptAtA mat tr σ φ θ₀ a h)) :
-    LocReg (fun θ e => inpM σ φ θ k a (zG mat tr σ φ k θ e)) θ₀ :=
-  locReg_inpA σ hφ (P := id) (fun q s t => locReg_pgM θ₀ q s t)
-    (u := fun θ e j => stG mat tr σ φ k θ e j 0) (fun j => locReg_stGA mat tr σ hφ k θ₀ hC j 0) a ha
-
 /-- **Every coordinate of the row map is LocReg** at θ₀ when the kinks of the inputs of the first k instructions
     have no atom on the stage-k row map at θ₀ (piecewise corollary of `locReg_stGA`). -/
 theorem locReg_stGM {eφ : (a : ℕ) → PExpr (a + a)} (hφ : PWF eφ) :
