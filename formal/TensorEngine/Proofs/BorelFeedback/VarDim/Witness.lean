@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularRepeat
 import TensorEngine.Proofs.BorelFeedback.VarDim.ReorderingWitness
 import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
@@ -11,18 +12,6 @@ noncomputable section
 namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
-
-/-- Reuse C1's scalar block and first gates in a rectangular lift of the exact witness. -/
-def rectWitness : Program (Fin 2) 1 1 where
-  toProgram := {BorelFeedback.c1 with
-    tr := fun k => decide (k = 2)
-    φ := fun k x => if h : 2 ≤ k then
-      (1 + x.2 ⟨0, by
-        change 1 ≤ k
-        omega⟩) * eg x.1 0 else BorelFeedback.c1.φ k x}
-  source _ := 0
-  target _ := 1
-  momentClass _ := 1
 
 /-- Reuse C1b's scalar block, with a dead reuse followed by a fresh rectangular read. -/
 def rectDeadWitness : Program (Fin 2) 2 1 where
@@ -63,13 +52,6 @@ lemma instance_balanced_feedback :
     ConstantHyp rectWitness p 3 ∧ RestrictedHyp rectWitness p 3 ∧
     rectWitness.zeroOsc p (rectWitness.classTest 0 rectTest) ∧ RankFreeHyp rectWitness p 3 0 rectTest ∧
     0 < rectWitness.pivot p 0 ∧ rectWitness.pivot p 1 = 0 ∧ 0 < rectWitness.pivot p 2 := by
-  sorry
-
-/-- The duplicate first input persists exactly, so the rank events have full mass on a genuine box. -/
-lemma instance_box_rank :
-    ConstantZeros rectWitness 3 2 ∧
-    (∀ n, rectWitness.rankEvent (rectWitness.balanced 1) .source n 3 = Set.univ) ∧
-    DominatesLocally rectWitness (allDraws 1) 3 2 ∧ FloorNonvanishing (C := Fin 2) (allDraws 1) 2 := by
   sorry
 
 /-- The forward controlled instance has scalar feedback rather than just a frozen Gaussian column. -/
@@ -148,11 +130,6 @@ lemma instance_momentfree :
   have h1 (u : Row 1) : f 1 u = 1 := by
     rw [hf]
     exact (hgate 1 u).trans (if_neg (by decide))
-  have hp0 : P.pivot unitScales 0 = 1 := by
-    change qStar P.mat P.tr unitScales.σ f (Measure.dirac Fin.elim0) = 1
-    simp only [qStar, resStar, retained, Finset.range_zero, Finset.filter_empty, Finset.sum_empty, sub_zero]
-    simp [inp, unitScales, h0]
-  refine ⟨⟨hm, hb⟩, by rw [hp0]; exact one_pos, ?_⟩
   let ν := (P.pop unitScales 1).law
   have hf_meas (k : ℕ) : Measurable (f k) := by rw [hf]; exact hm k
   have hν : ν = limLaw P.mat P.tr unitScales.σ f unitScales.γ 1 :=
@@ -160,35 +137,8 @@ lemma instance_momentfree :
   letI : IsProbabilityMeasure ν := by
     rw [hν]
     exact isProbabilityMeasure_limLaw hf_meas 1
-  let Γ := popGram unitScales.σ f ν
-  have hΓ₀ : Γ 0 0 = 1 := by simp [Γ, popGram, inp, unitScales, h0]
-  have hΓ₁ : Γ 0 1 = 1 := by simp [Γ, popGram, inp, unitScales, h0, h1]
-  have hpiv : cholRec (cls P.mat P.tr) Γ 0 0 = 1 := by
-    rw [cholRec]
-    simp [hΓ₀]
-  have hs : retained P.mat P.tr unitScales.σ f ν (cls P.mat P.tr 1) = {0} := by
-    have hc : cls P.mat P.tr 0 = cls P.mat P.tr 1 := rfl
-    ext j
-    simp only [retained, Finset.mem_filter, Finset.mem_range, Finset.mem_singleton]
-    constructor
-    · exact fun h => by omega
-    · rintro rfl
-      exact ⟨by decide, hc, by change cholRec (cls P.mat P.tr) Γ 0 0 ≠ 0; simp [hpiv]⟩
-  have hgram : gramMat Γ {0} = 1 := by
-    ext i j
-    have hi := Finset.mem_singleton.1 i.2
-    have hj := Finset.mem_singleton.1 j.2
-    have heq : i = j := Subtype.ext (hi.trans hj.symm)
-    subst j
-    simp [gramMat, hi, hΓ₀]
-  have hc : cStar P.mat P.tr unitScales.σ f ν 0 = 1 := by
-    rw [cStar, hs]
-    change solveMat Γ {0} (fun j => Γ j 1) 0 = 1
-    rw [solveMat, dite_eq_left (mem_singleton_self 0), hgram, inv_one, Matrix.one_mulVec]
-    exact hΓ₁
-  change qStar P.mat P.tr unitScales.σ f ν = 0
-  simp only [qStar, resStar, hs, Finset.sum_singleton, hc, one_mul]
-  simp [inp, unitScales, h0, h1]
+  obtain ⟨hp0,hp1,_,_⟩ := repeat_unit P unitScales rfl rfl rfl h0 h1
+  exact ⟨⟨hm, hb⟩, hp0, hp1⟩
 
 /-- Both Convention-II box hypotheses are satisfied by the rectangular Gaussian feedback witness. -/
 lemma instance_directed_feedback :

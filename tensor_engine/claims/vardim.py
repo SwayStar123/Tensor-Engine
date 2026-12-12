@@ -8,6 +8,7 @@ from .vardim_recursion import real_ratio_limit
 
 AREA = "Vardim"
 LEAN_IMPORTS = (
+    "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore",
     "TensorEngine.Proofs.Blocks.RectangularTranspose",
     "TensorEngine.Proofs.Blocks.CDCIID",
     "TensorEngine.Proofs.Blocks.CDCWitness",
@@ -1965,6 +1966,29 @@ VARDIM_BOREL_WITNESS = Claim(
 """,
 )
 
+VARDIM_COMPANION_IDENTIFY = Claim(
+    name="vardim_companion_identify",
+    used_by="Positive-scale interpretation of Convention I rectangular feedback limits; no rule consumes it",
+    statement=(
+        "At any positive transpose scales, the companion with selected transposes normalized by input width "
+        "gives the original population law after diagonal rescaling at every prefix. All population scalars "
+        "agree, for regular scalar maps and Borel integrands polynomially bounded at the population parameters."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
+    (P : BorelFeedback.VarDim.Program C M L) (σ₀ σ : Fin M → ℝ), (∀ m, 0 < σ m) →
+  (P.scalarRegular (sourceScales P σ) K ∧
+    P.integrands (fun k g => Measurable g ∧
+      Programs.Measurable.PolyBounded (fun u => g (u, (P.pop (sourceScales P σ) k).θ))) K) →
+  ∀ k ≤ K,
+    ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).law.map (diagonal P σ₀ σ) =
+      (P.pop (sourceScales P σ) k).law ∧
+    ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).θ = (P.pop (sourceScales P σ) k).θ
+""",
+)
+
 VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
     name="vardim_transpose_spike_degree",
     used_by="Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it",
@@ -2029,7 +2053,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
-          VARDIM_BOREL_WITNESS, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
+          VARDIM_BOREL_WITNESS, VARDIM_COMPANION_IDENTIFY, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",

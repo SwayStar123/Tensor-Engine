@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionModel
+import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
+import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.DiagonalRegression
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
 
