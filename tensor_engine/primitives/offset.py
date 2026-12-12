@@ -184,7 +184,7 @@ class Offset(ConditionalMean, Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
-        from ..step_constants import Stat, StepRule, folded_mean, mix_uses, raised, summand_gradient
+        from ..step_constants import ENCLOSURE_TOLERANCE, Stat, StepRule, folded_mean, mix_uses, raised, summand_gradient
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
         positions = x.positions
@@ -200,9 +200,12 @@ class Offset(ConditionalMean, Primitive):
             abs_mean = folded_mean(c, x.rms)
         elif entry_floor(op.inputs[0]) if c > 0 else entry_ceiling(op.inputs[0]):    # x on c's side: |x + c| = |x| + |c|
             abs_mean = x.abs + abs(c)
-        else:
-            raise FirstStepRefused(f"{op.output.name}: E|x + c| of an input whose law is carried only by its RMS, E|x| and "
-                                   f"kurtosis ({x.kurt:g}) is not determined")
+        else:   # |x| - |c| <= |x + c| <= |x| + |c| for any law of x
+            low, high = max(0.0, x.abs - abs(c)), x.abs + abs(c)
+            if high - low > ENCLOSURE_TOLERANCE * (high + low):
+                raise FirstStepRefused(f"{op.output.name}: E|x + c| of an input whose law is carried only by its RMS, "
+                                       f"E|x| and kurtosis ({x.kurt:g}) is only enclosed in [{low:.4g}, {high:.4g}]")
+            abs_mean = (low + high) / 2
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
         # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
         parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
