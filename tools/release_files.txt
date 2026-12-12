@@ -727,6 +727,11 @@ formal/TensorEngine/Proofs/AdamNet/ContRows.lean
 formal/TensorEngine/Proofs/AdamNet/Defs.lean
 formal/TensorEngine/Proofs/AdamNet/Exec.lean
 formal/TensorEngine/Proofs/AdamNet/ExecEq.lean
+formal/TensorEngine/Proofs/AdamNet/Fwd.lean
+formal/TensorEngine/Proofs/AdamNet/FwdAgree.lean
+formal/TensorEngine/Proofs/AdamNet/FwdEval.lean
+formal/TensorEngine/Proofs/AdamNet/FwdGrad.lean
+formal/TensorEngine/Proofs/AdamNet/FwdReg.lean
 formal/TensorEngine/Proofs/AdamNet/Ideal.lean
 formal/TensorEngine/Proofs/AdamNet/Limit.lean
 formal/TensorEngine/Proofs/AdamNet/Meas.lean
@@ -3080,11 +3085,14 @@ formal/TensorEngine/Proofs/TrainingNoAtom/SGD.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/Sharp.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/State.lean
 formal/TensorEngine/Proofs/Transformer/Cfg.lean
-formal/TensorEngine/Proofs/Transformer/ExecBwd.lean
 formal/TensorEngine/Proofs/Transformer/ExecEq.lean
 formal/TensorEngine/Proofs/Transformer/ExecFwd.lean
 formal/TensorEngine/Proofs/Transformer/FeatureLearning.lean
 formal/TensorEngine/Proofs/Transformer/FeatureLearningVec.lean
+formal/TensorEngine/Proofs/Transformer/Fwd.lean
+formal/TensorEngine/Proofs/Transformer/FwdBwd.lean
+formal/TensorEngine/Proofs/Transformer/FwdDiff.lean
+formal/TensorEngine/Proofs/Transformer/Gradient.lean
 formal/TensorEngine/Proofs/Transformer/Init.lean
 formal/TensorEngine/Proofs/Transformer/InitBwd.lean
 formal/TensorEngine/Proofs/Transformer/InitGram.lean
@@ -3478,6 +3486,7 @@ tensor_engine/_scalar.py
 tensor_engine/_version.py
 tensor_engine/absorption.py
 tensor_engine/activations.py
+tensor_engine/affine_lineage.py
 tensor_engine/along.py
 tensor_engine/assumptions.py
 tensor_engine/backward_scale.py
@@ -3924,6 +3933,7 @@ tests/plants/kinks.py
 tests/plants/memo.py
 tests/plants/objectives.py
 tests/plants/observed.py
+tests/plants/premise_violations.py
 tests/plants/refusals_0.py
 tests/plants/refusals_1.py
 tests/plants/refusals_10.py
@@ -4560,6 +4570,7 @@ tests/test_stream_reaches_compose.py
 tests/test_stream_sweeps.py
 tests/test_streammix.py
 tests/test_structural.py
+tests/test_structural_premise_violations.py
 tests/test_symbolic_betas.py
 tests/test_tangent.py
 tests/test_test_select.py

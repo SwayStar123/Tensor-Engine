@@ -40,8 +40,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
-    its ~10 re-proofs (stage F); bridges G1-G3 and the four Adam copies routed through AdamNet (stages A-B); every new
-    architecture or optimizer limit is a `Net` instance.
+    its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
+    (Transformer). Open: G1 (transport, on `cl-lc-g1`, held until a caller), G2, X1, the four Adam copies through
+    AdamNet (stage B).
+    Open per-case bridge: replace `tfNet` by `(tfF c).net` in Spec/ExecEq/Limit/Law, then delete FwdBwd and the hand
+    backward (re-adds FwdReg's Reg half from `cl-lc-g3-reg`).
   - Moment, time: research swarms running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
@@ -243,16 +246,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     top-k `Visibility.mask` → hypergeometric weights.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
-    (c) Scalar constants: the smooth activations without a closed kernel (tanh, silu, sigmoid, softplus, ...) still take
-    a 2-D correlation quadrature (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
-    `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
+    (c) Scalar constants: the derivative maps of the smooth activations without a closed kernel (tanh, silu, ...) still
+    take a 2-D correlation quadrature (their value maps read `act_corr_bound`); `gamma_root` 7 % high (exact via the
+    Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
-    formalised; `act_corr_bound` checks `act_corr` but the engine still reads the float map.
+    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h (tanh at
+    r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); a tighter tail near rho = 1
+    (1 - rho^k <= k (1 - rho), derivative Parseval) needs E fn'(x)^2 certified.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
@@ -330,11 +335,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
     own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
     placing locations from them (findings 2026-12-01).
-  - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
-    constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
-    eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
-    `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
-    through an offset and the writes' correlation from lineage, or check them.
   - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the

@@ -1,5 +1,6 @@
 """Planted faults of the certified Gaussian expectations' refusals (`tensor_engine.gauss_quad`) and of the engine's
-activation moments checked against them (`constants.act_moment_range`, `constants.act_moment`)."""
+activation moments and correlations checked against them (`constants.act_moment_range`, `constants.act_moment`,
+`constants._certified_correlation`)."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -9,7 +10,8 @@ import numpy as np
 
 from tensor_engine import constants, gauss_quad
 from tensor_engine.errors import DerivationError
-from tensor_engine.gauss_quad import Program, act_abs_bound, act_corr_bound, act_moment_bound, expectation
+from tensor_engine.gauss_quad import (Program, act_abs_bound, act_corr_bound, act_moment_bound, expectations,
+                                      hermite_coefficients)
 from tests.plants import Plant
 
 
@@ -21,9 +23,37 @@ def _tanh_program(slot: int = 0) -> Program:
     return b
 
 
+def _fresh_request(slot: int):
+    """`_request` of tanh(var) on a coarse grid, computed afresh."""
+    gauss_quad._request.cache_clear()
+    return gauss_quad._request(tuple(_tanh_program(slot).instructions), (1,), 4, 0, 12.0)
+
+
+def _answered(reply: str, run):
+    """``run()`` with the core's reply replaced by ``reply`` (a fresh request: the caches cleared)."""
+    gauss_quad._request.cache_clear()
+    gauss_quad.parities.__wrapped__.cache_clear()
+    try:
+        with mock.patch.object(gauss_quad.core, "request", lambda text: reply):
+            return run()
+    finally:
+        gauss_quad._request.cache_clear()
+        gauss_quad.parities.__wrapped__.cache_clear()
+
+
+def _parities(slot: int):
+    return gauss_quad.parities(tuple(_tanh_program(slot).instructions), (1,))
+
+
+def _certified(low, high):
+    """`constants._certified_correlation` of an enclosure [low, high] in place of tanh's."""
+    with mock.patch.object(gauss_quad, "act_corr_bound", lambda *a: (Fraction(low), Fraction(high))):
+        return constants._certified_correlation("tanh", 1.0, 0.5)
+
+
 def _without_core():
     with mock.patch.object(gauss_quad.core, "available", lambda: False):
-        return expectation(_tanh_program(), 1)
+        return expectations(_tanh_program(), [1])
 
 
 def _wide_range():
@@ -41,12 +71,27 @@ PLANTS = {
                                                       raises=DerivationError, core=True),
     "tensor_engine.constants:act_moment": Plant(_doubled_quadrature, lambda: constants.act_moment("tanh", 2, 1.0),
                                                 raises=DerivationError, core=True),
-    "tensor_engine.gauss_quad:expectation": (
-        Plant(_without_core, lambda: expectation(_tanh_program(), 1), raises=DerivationError, core=True),
-        Plant(lambda: expectation(_tanh_program(5), 1), lambda: expectation(_tanh_program(), 1),
+    "tensor_engine.gauss_quad:_request": (
+        Plant(lambda: _fresh_request(5), lambda: _fresh_request(0), raises=gauss_quad.core.CoreError, core=True),
+        Plant(lambda: _answered("ok 1 1 1 1 1 1", lambda: _fresh_request(0)),
+              lambda: _answered("ok 1 1 1 1", lambda: _fresh_request(0)), raises=gauss_quad.core.CoreError)),
+    "tensor_engine.gauss_quad:parities": (
+        Plant(lambda: _parities(5), lambda: _parities(0), raises=gauss_quad.core.CoreError, core=True),
+        Plant(lambda: _answered("ok odd odd", lambda: _parities(0)), lambda: _answered("ok odd", lambda: _parities(0)),
+              raises=gauss_quad.core.CoreError, core=True),
+        Plant(lambda: _answered("ok oddish", lambda: _parities(0)), lambda: _answered("ok odd", lambda: _parities(0)),
+              raises=gauss_quad.core.CoreError, core=True)),
+    "tensor_engine.constants:_certified_correlation": (
+        Plant(lambda: _certified("-1/10", "1/10"), lambda: _certified(0, 0), raises=DerivationError),
+        Plant(lambda: _certified("9/10", "95/100"), lambda: _certified("1/2", "50001/100000"), raises=DerivationError),
+        Plant(lambda: _certified("99995/100000", "99999/100000"), lambda: _certified("1/2", "50001/100000"),
+              raises=DerivationError)),
+    "tensor_engine.gauss_quad:expectations": (
+        Plant(_without_core, lambda: expectations(_tanh_program(), [1]), raises=DerivationError, core=True),
+        Plant(lambda: expectations(_tanh_program(5), [1]), lambda: expectations(_tanh_program(), [1]),
               raises=DerivationError, core=True),
-        Plant(lambda: expectation(_tanh_program(), 1, 2.0 ** 13), lambda: expectation(_tanh_program(), 1, 2.0 ** 12),
-              raises=DerivationError, core=True)),
+        Plant(lambda: expectations(_tanh_program(), [1], 2.0 ** 13),
+              lambda: expectations(_tanh_program(), [1], 2.0 ** 12), raises=DerivationError, core=True)),
     "tensor_engine.gauss_quad:act_moment_bound": Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40),
                                                        lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
                                                        raises=DerivationError, core=True),
@@ -56,6 +101,9 @@ PLANTS = {
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),
+    "tensor_engine.gauss_quad:hermite_coefficients": Plant(
+        lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 40), 1),
+        lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 20), 1), raises=DerivationError, core=True),
     "tensor_engine.gauss_quad:act_corr_bound": (
         Plant(lambda: act_corr_bound("tanh", 1.0, 1.5), lambda: act_corr_bound("tanh", 1.0, 0.5), raises=ValueError,
               slow=True, core=True),

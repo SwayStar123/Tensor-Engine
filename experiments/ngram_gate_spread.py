@@ -51,8 +51,8 @@ def main():
             torch.manual_seed(1000 * k + width)
             size = {"width": width, "depth": 1, "experts": 4}
             model = QwenFlashNext(**size, gdn_layers=1, ngram=True)
-            traced.init_(model, rules, size)
             traced.apply_multipliers(model, rules, size, factors=d.factors)
+            traced.init_(model, rules, size)
             x, read = torch.randint(0, 256, (4, 64)), torch.randint(0, 256, (4, 64))
             with torch.no_grad():
                 before = gate(model, read)

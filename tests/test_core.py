@@ -12,8 +12,8 @@ import pytest
 import torch
 from scipy.integrate import quad
 
-from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo,
-                           separable, solve, vanish)
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
+                           rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
@@ -148,11 +148,11 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, no use is
-    token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
+    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, a parity unknown, no
+    use is token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
-        "zero_set", "separable", "structure", "update_rank", "half_line_moments",
+        "zero_set", "parities", "separable", "structure", "update_rank", "half_line_moments",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -179,6 +179,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
+    assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(transformer(), "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
