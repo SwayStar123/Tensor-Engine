@@ -7,6 +7,7 @@
    AdamNet (`Net.piv`): the pivot of slot u at stage u; the limit input of a slot at a later stage is the net's input
    on that stage's row (`inpM_stage`); a use of a frozen row expression repeats at every step (`pRow_repeat`). -/
 import TensorEngine.Proofs.AdamNet.Consistent
+import TensorEngine.Proofs.AdamNet.Parity
 import TensorEngine.Proofs.AdamNet.SupportGram
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 
@@ -226,17 +227,21 @@ lemma idealZ_bwd (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {k 
   rw [idealZ_eq]
   simp only [evIdeal, lab_slot, h]
 
-/-- The ideal event of a moment is the stored moment. -/
-lemma idealZ_mom (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {e e' : RE Tag Vec} (h : net.ins b = .mom e e') :
-    net.idealZ Of u m (net.slot b t) = m (net.slot b t) := by
-  rw [idealZ_eq]
-  simp only [evIdeal, lab_slot, h]
+/-- The ideal event of a use at step 0 under the limit outer functions is zero (an empty gradient history). -/
+lemma idealZ_use_zero (hwf : net.WF) (u m : ℕ → ℝ) {b : Tag} {k : Mat} {e : RE Tag Vec}
+    (h : net.ins b = .fwd k e ∨ net.ins b = .bwd k e) : net.idealZ (net.Ostar T) u m (net.slot b 0) = 0 := by
+  have hx : ∀ x : Fin (0 * net.oP k) → ℝ, x = 0 := fun x => funext fun i => absurd i.2 (by simp)
+  rcases h with h | h
+  · rw [idealZ_fwd _ u m 0 h]
+    exact (congrArg (net.Ostar T _ k 0) (hx _)).trans (Ostar_zero hwf (Or.inl ⟨h, rfl⟩) 0)
+  · rw [idealZ_bwd _ u m 0 h]
+    exact (congrArg (net.Ostar T _ k 0) (hx _)).trans (Ostar_zero hwf (Or.inr ⟨h, rfl⟩) 0)
 
 /-- The moment of a moment instruction at the ideal events is the stored moment. -/
 lemma momR_ideal (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {e e' : RE Tag Vec}
     (h : net.ins b = .mom e e') : net.momR (net.idealZ Of u m) t b = m (net.slot b t) := by
   simp only [momR, h]
-  exact idealZ_mom Of u m t h
+  exact idealZ_mom h t u m
 
 end Net
 
