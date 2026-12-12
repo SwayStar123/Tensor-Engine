@@ -221,6 +221,29 @@ private lemma uniformSpan_cast {d d' e e' : ℕ} (ed : d = d') (ee : e = e')
   funext u v t
   exact propext (h u v t)
 
+/-- A common null exception for a neighbourhood transports through the retained reindexing. -/
+lemma square_uniform {A : Set (Row k × Row L)} {b : Coefficients L}
+    (h : ∃ r > (0 : ℝ), ∃ N : Set _, MeasurableSet N ∧ P.reducedLaw k N = 0 ∧
+      ∀ u ∉ N, ∀ t, ‖t-(P.pop k).θ‖ ≤ r → (P.embed ∅ b k t u 0,t) ∈ A) :
+    ∃ r > (0 : ℝ), ∃ N : Set _, MeasurableSet N ∧ (squareInstance P).reducedLaw unitScales k N = 0 ∧
+      ∀ u ∉ N, ∀ t, ‖t-((squareInstance P).pop unitScales k).θ‖ ≤ r →
+        ((squareInstance P).mask () ((squareInstance P).embed unitScales ∅ b k t u 0),t) ∈ A := by
+  let Q := squareInstance P
+  have he := uniformSpan_cast (square_pos_card P k) (square_dead_card P ∅ k)
+    (square_reducedLaw_map P k) (θ := (P.pop k).θ)
+    (F := fun u z t => (P.embed ∅ b k t u z,t) ∈ A)
+    (F' := fun u z t => (Q.mask () (Q.embed unitScales ∅ b k t u z),t) ∈ A)
+    (fun u z t => by simp only [Q,square_mask,square_embed])
+  obtain ⟨r,hr,N,hm,hn,hN⟩ := h
+  have h0 (z : Row (Fintype.card ↑(P.deadAt ∅ k))) : z = 0 := by
+    funext j
+    have hh := ((Fintype.equivFin ↑(P.deadAt ∅ k)).symm j).property
+    simp [BorelFeedback.Program.deadAt] at hh
+  obtain ⟨s,hs,S,hS,hS₀,hg⟩ := he.2 ⟨r,hr,N,hm,hn,
+    fun u hu z t ht => by rw [h0 z]; exact hN _ hu _ ht⟩
+  rw [square_population]
+  exact ⟨s,hs,S,hS,hS₀,fun u hu => hg u hu 0⟩
+
 lemma square_exact (dead : Set ℕ) (b : Coefficients L) :
     (squareInstance P).exact unitScales dead b k ↔ P.exact dead b k := by
   have hc : ClassScales (squareInstance P) unitScales := ⟨1,fun _ => one_ne_zero,rfl⟩

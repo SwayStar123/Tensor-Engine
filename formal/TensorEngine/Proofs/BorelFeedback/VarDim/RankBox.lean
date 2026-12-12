@@ -168,6 +168,114 @@ def TubeGram {R : ℝ} (K : ℕ) : Prop :=
       (gram P .source c Y n W).rank ≠ d-q}
 
 open scoped Matrix.Norms.Elementwise in
+/-- Moving kernels are determined by entrywise tracking, independence at the centres
+    and simultaneous transfer of the lifted null relations. -/
+lemma lifted_kernel_of_rates {α : Type*} [TopologicalSpace α] {G : Set α}
+    {filt : Filter (PosProfile C)} (scl : α → Scales) (R : PosProfile C → α)
+    (hG : IsCompact G) (hR : ∀ᶠ n in filt, R n ∈ G)
+    {d q : ℕ} (Y : Row K × Row L → Row d) (b : Fin q → Row L → Row d)
+    (hY : Measurable Y)
+    (hb : ∀ a ∈ G, ∀ j, ContinuousAt (b j) (P.pop (scl a) K).θ)
+    (h : ∀ a ∈ G, Module.finrank ℝ (matrixKer (popGramOf P c (scl a) Y)) = q ∧
+      LinearIndependent ℝ (fun j => b j (P.pop (scl a) K).θ))
+    (hTail : ∀ i j, let f := fun x => Y x i * Y x j
+      CentersContinuous P G scl c f ∧ P.Tails filt v K c f (scl ∘ R) (allDraws M))
+    (hΘ : CentersContinuous P G scl c (fun _ : Row K × Row L => 0) ∧
+      P.Tails filt v K c (fun _ => 0) (scl ∘ R) (allDraws M))
+    (hRel : ∀ i, Rate filt fun n => matsLaw M (Width n) {W |
+      ∃ j : Fin (Width n), j.val < n.1 c ∧
+        let x := Program.observe P v c (k := K) n W j
+        (∑ l, b i x.2 l * Y x l) ≠ 0}) :
+    Rate filt fun n => matsLaw M (Width n) {W |
+      matrixKer (gram P v c Y n W) ≠
+        Submodule.span ℝ (Set.range (fun j => b j (P.parameters v n K W))) ∨
+      (gram P v c Y n W).rank ≠ d-q} := by
+  classical
+  let θ (a : α) := (P.pop (scl a) K).θ
+  let A (a : α) := popGramOf P c (scl a) Y
+  let Emp (n : PosProfile C) (W : Draw M n) := gram P v c Y n W
+  let F (i j : Fin d) (u : Row K × Row L) := Y u i * Y u j
+  have hLim (a : α) (i j : Fin d) : P.realLimit (scl a) c (F i j) = A a i j := by
+    have hm : Measurable (fun u => F i j (u, θ a)) :=
+      (((measurable_pi_apply i).comp (hY.comp (measurable_id.prodMk measurable_const))).mul
+        ((measurable_pi_apply j).comp (hY.comp (measurable_id.prodMk measurable_const))))
+    exact (integral_map (μ := (P.pop (scl a) K).law) (measurable_mask (P := P) c).aemeasurable
+      hm.aestronglyMeasurable).symm
+  have hAcont : ContinuousOn A G := by
+    apply continuousOn_pi.2
+    intro i
+    apply continuousOn_pi.2
+    intro j
+    exact (hTail i j).1.2.congr (fun x _ => (hLim x i j).symm)
+  obtain ⟨τ,hτ,hRank⟩ := compact_matrix_rank_tolerance hG hAcont (d-q)
+    (fun a ha => by rw [gram_rank_of_kernel_eq (A a) _ rfl,(h a ha).1])
+  obtain ⟨η,hη,hIndep⟩ := compact_basis_parameter_tolerance hG hΘ.1.1 b hb (fun a ha => (h a ha).2)
+  let D := WindowFamily.fixed (C := C) (L := L) filt
+  have hD : WindowRateAlgebra D := fixed_window_rate_algebra
+  let badRel (i : Fin q) (n : PosProfile C) : Set (Draw M n) :=
+    {W | ∃ j : Fin (Width n), j.val < n.1 c ∧
+      let x := Program.observe P v c (k := K) n W j
+      (∑ j, b i x.2 j * Y x j) ≠ 0}
+  have hRelAll := family_rate_biUnion hD (fun n => matsLaw M (Width n))
+    (Finset.univ : Finset (Fin q)) badRel (fun i _ => hRel i)
+  have hSmall : D.rate (fun n => matsLaw M (Width n) {W | τ ≤ ‖Emp n W - A (R n)‖}) := by
+    have hE (i j : Fin d) : D.rate (fun n =>
+        matsLaw M (Width n) {W | τ ≤ |Emp n W i j - A (R n) i j|}) := by
+      apply hD.mono _ ((hTail i j).2 τ hτ)
+      intro n
+      apply measure_mono
+      intro W hW
+      refine ⟨Set.mem_univ _,Or.inl ?_⟩
+      change τ ≤ |P.average v n c (F i j) W - P.realLimit (scl (R n)) c (F i j)|
+      rw [hLim]
+      exact hW
+    exact matrix_rate_of_entries (F := filt) hτ Emp (A ∘ R) hE
+  have hClose : D.rate (fun n => matsLaw M (Width n)
+      {W | η ≤ ‖P.parameters v n K W - θ (R n)‖}) := by
+    apply hD.mono _ (hΘ.2 η hη)
+    intro n
+    apply measure_mono
+    exact fun W hW => ⟨Set.mem_univ _,Or.inr hW⟩
+  intro s
+  obtain ⟨B₁,hB₁,hR₁⟩ := hRelAll s
+  obtain ⟨B₂,hB₂,hR₂⟩ := hSmall s
+  obtain ⟨B₃,hB₃,hR₃⟩ := hClose s
+  refine ⟨B₁+B₂+B₃, ENNReal.add_ne_top.2 ⟨ENNReal.add_ne_top.2 ⟨hB₁,hB₂⟩,hB₃⟩,?_⟩
+  filter_upwards [hR₁,hR₂,hR₃,hR] with n h₁ h₂ h₃ hn
+  rw [ENNReal.add_div,ENNReal.add_div]
+  refine (measure_mono ?_).trans ((measure_union_le _ _).trans
+    (add_le_add ((measure_union_le _ _).trans (add_le_add h₁ h₂)) h₃))
+  intro W hW
+  by_contra H
+  have hnorm : ‖Emp n W - A (R n)‖ < τ := lt_of_not_ge fun hno => H (Or.inl (Or.inr hno))
+  have hscalar : ‖P.parameters v n K W - θ (R n)‖ < η := lt_of_not_ge fun hno => H (Or.inr hno)
+  have hr : R n ∈ G := hn
+  have hRank := hRank (R n) hr (Emp n W) hnorm
+  let span := Submodule.span ℝ (Set.range (fun i => b i (P.parameters v n K W)))
+  have hSpan : Module.finrank ℝ span = q := by
+    simpa only [span,Fintype.card_fin] using finrank_span_eq_card (hIndep (R n) hr _ hscalar)
+  have hIncl : span ≤ matrixKer (Emp n W) := by
+    apply Submodule.span_le.2
+    rintro _ ⟨i,rfl⟩
+    apply (active_gram_kernel (n.2 c) (le_outerWidth n.1 c)
+      (fun j => Y (Program.observe P v c (k := K) n W j)) _).2
+    intro j
+    by_contra hfalse
+    have hre : W ∈ badRel i n := ⟨_,j.isLt,hfalse⟩
+    exact H (Or.inl (Or.inl (Set.mem_iUnion₂.2 ⟨i,Finset.mem_univ _,hre⟩)))
+  have hQ : q ≤ d := by
+    simpa only [hSpan,Module.finrank_fintype_fun_eq_card,Fintype.card_fin] using span.finrank_le
+  have hDim : Module.finrank ℝ (matrixKer (Emp n W)) ≤ Module.finrank ℝ span := by
+    rw [gram_rank_of_kernel_eq (Emp n W) _ rfl] at hRank
+    have hD : Module.finrank ℝ (matrixKer (Emp n W)) ≤ d := by
+      simpa only [Module.finrank_fintype_fun_eq_card,Fintype.card_fin] using (matrixKer (Emp n W)).finrank_le
+    omega
+  have hKer := (Submodule.eq_of_le_of_finrank_le hIncl hDim).symm
+  have hR := gram_rank_of_kernel_eq (Emp n W) span hKer
+  rw [hSpan] at hR
+  exact hW.elim (fun hn => hn hKer) (fun hn => hn hR)
+
+open scoped Matrix.Norms.Elementwise in
 /-- Tube relation transfer and spectral continuity yield the moving lifted kernel. -/
 lemma feedback_tube_gram {R₀ : ℝ} (hR : 1 ≤ R₀)
     (hC : ∀ r ∈ ratioBox R₀, ConstantHyp P (P.balanced r) K)
@@ -175,9 +283,6 @@ lemma feedback_tube_gram {R₀ : ℝ} (hR : 1 ≤ R₀)
   classical
   intro d q Y b hY hb h δ hδ hLift
   let θ (a : C → ℝ) := (P.pop (P.balanced a) K).θ
-  let A (a : C → ℝ) := popGramOf P c (P.balanced a) Y
-  let Emp (n : PosProfile C) (W : Draw M n) := gram P .source c Y n W
-  let R (n : PosProfile C) := minimumRatios n.1
   let G := ratioBox (C := C) R₀
   let B := widthBox (C := C) R₀
   let z : Row K → ℝ := fun _ => 0
@@ -198,94 +303,20 @@ lemma feedback_tube_gram {R₀ : ℝ} (hR : 1 ≤ R₀)
       exact (vardim_feedback_local.{0} (fun x => zero_lt_one.trans_le (ha.1 x).1)
         (constant_to_exact (f := F i j) (c := c) (hC a ha) hf)).1)
     exact ⟨hc,ht⟩
-  have hLim (a : C → ℝ) (i j : Fin d) : P.realLimit (P.balanced a) c (F i j) = A a i j := by
-    have hm : Measurable (fun u => F i j (u, θ a)) :=
-      (((measurable_pi_apply i).comp (hY.comp (measurable_id.prodMk measurable_const))).mul
-        ((measurable_pi_apply j).comp (hY.comp (measurable_id.prodMk measurable_const))))
-    exact (integral_map (μ := (P.pop (P.balanced a) K).law) (measurable_mask (P := P) c).aemeasurable
-      hm.aestronglyMeasurable).symm
-  have hAcont : ContinuousOn A G := by
-    apply continuousOn_pi.2
-    intro i
-    apply continuousOn_pi.2
-    intro j
-    exact (hTail i j).1.2.congr (fun x _ => (hLim x i j).symm)
-  obtain ⟨τ,hτ,hRank⟩ := compact_matrix_rank_tolerance hGeom.1 hAcont (d-q)
-    (fun a ha => by rw [gram_rank_of_kernel_eq (A a) _ rfl,(h a ha).2.1])
   have hΘ := feedback_box_bounded_tests P c hC z measurable_const ⟨0,fun _ => by simp [z]⟩
-  obtain ⟨η,hη,hIndep⟩ := compact_basis_parameter_tolerance hGeom.1 hΘ.1.1 b hb.2 (fun a ha => (h a ha).2.2)
-  let D := WindowFamily.fixed (C := C) (L := L) (Filter.principal B)
-  have hD : WindowRateAlgebra D := fixed_window_rate_algebra
-  let badRel (i : Fin q) (n : PosProfile C) : Set (Draw M n) :=
-    {W | ∃ j : Fin (Width n), j.val < n.1 c ∧
-      let x := Program.observe P .source c (k := K) n W j
-      (∑ j, b i x.2 j * Y x j) ≠ 0}
-  have hRel (i : Fin q) : D.rate (fun n => matsLaw M (Width n) (badRel i n)) := by
-    have hu := hl d (fun _ => 0) Y (b i) measurable_const hY (hb.1 i) δ hδ (by
-      obtain ⟨N,hNm,hN,hEq⟩ := hLift
-      exact ⟨N,hNm,hN,fun u hu t ht => (hEq u hu t ht i).symm⟩)
-    apply hD.mono _ hu
-    intro n
-    apply measure_mono
-    rintro W ⟨j,hj,hn⟩
-    exact ⟨j,hj,Ne.symm hn⟩
-  have hRelAll := family_rate_biUnion hD (fun n => matsLaw M (Width n))
-    (Finset.univ : Finset (Fin q)) badRel (fun i _ => hRel i)
-  have hSmall : D.rate (fun n => matsLaw M (Width n) {W | τ ≤ ‖Emp n W - A (R n)‖}) := by
-    have hE (i j : Fin d) : D.rate (fun n =>
-        matsLaw M (Width n) {W | τ ≤ |Emp n W i j - A (R n) i j|}) := by
-      apply hD.mono _ ((hTail i j).2 τ hτ)
-      intro n
-      apply measure_mono
-      intro W hW
-      refine ⟨Set.mem_univ _,Or.inl ?_⟩
-      rw [hLim]
-      exact hW
-    exact matrix_rate_of_entries (F := Filter.principal B) hτ Emp (A ∘ R) hE
-  have hClose : D.rate (fun n => matsLaw M (Width n)
-      {W | η ≤ ‖P.parameters .source n K W - θ (R n)‖}) := by
-    apply hD.mono _ (hΘ.2 η hη)
-    intro n
-    apply measure_mono
-    exact fun W hW => ⟨Set.mem_univ _,Or.inr hW⟩
-  intro s
-  obtain ⟨B₁,hB₁,hR₁⟩ := hRelAll s
-  obtain ⟨B₂,hB₂,hR₂⟩ := hSmall s
-  obtain ⟨B₃,hB₃,hR₃⟩ := hClose s
-  refine ⟨B₁+B₂+B₃, ENNReal.add_ne_top.2 ⟨ENNReal.add_ne_top.2 ⟨hB₁,hB₂⟩,hB₃⟩,?_⟩
-  filter_upwards [hR₁,hR₂,hR₃,(Filter.mem_principal.2 (Set.Subset.rfl : B ⊆ B))] with n h₁ h₂ h₃ hn
-  rw [ENNReal.add_div,ENNReal.add_div]
-  refine (measure_mono ?_).trans ((measure_union_le _ _).trans
-    (add_le_add ((measure_union_le _ _).trans (add_le_add h₁ h₂)) h₃))
-  intro W hW
-  by_contra H
-  have hnorm : ‖Emp n W - A (R n)‖ < τ := lt_of_not_ge fun hno => H (Or.inl (Or.inr hno))
-  have hscalar : ‖P.parameters .source n K W - θ (R n)‖ < η := lt_of_not_ge fun hno => H (Or.inr hno)
-  have hr : R n ∈ G := hGeom.2.1 n hn
-  have hRank := hRank (R n) hr (Emp n W) hnorm
-  let span := Submodule.span ℝ (Set.range (fun i => b i (P.parameters .source n K W)))
-  have hSpan : Module.finrank ℝ span = q := by
-    simpa only [span,Fintype.card_fin] using finrank_span_eq_card (hIndep (R n) hr _ hscalar)
-  have hIncl : span ≤ matrixKer (Emp n W) := by
-    apply Submodule.span_le.2
-    rintro _ ⟨i,rfl⟩
-    apply (active_gram_kernel (n.2 c) (le_outerWidth n.1 c)
-      (fun j => Y (Program.observe P .source c (k := K) n W j)) _).2
-    intro j
-    by_contra hfalse
-    have hre : W ∈ badRel i n := ⟨_,j.isLt,hfalse⟩
-    exact H (Or.inl (Or.inl (Set.mem_iUnion₂.2 ⟨i,Finset.mem_univ _,hre⟩)))
-  have hQ : q ≤ d := by
-    simpa only [hSpan,Module.finrank_fintype_fun_eq_card,Fintype.card_fin] using span.finrank_le
-  have hDim : Module.finrank ℝ (matrixKer (Emp n W)) ≤ Module.finrank ℝ span := by
-    rw [gram_rank_of_kernel_eq (Emp n W) _ rfl] at hRank
-    have hD : Module.finrank ℝ (matrixKer (Emp n W)) ≤ d := by
-      simpa only [Module.finrank_fintype_fun_eq_card,Fintype.card_fin] using (matrixKer (Emp n W)).finrank_le
-    omega
-  have hKer := (Submodule.eq_of_le_of_finrank_le hIncl hDim).symm
-  have hR := gram_rank_of_kernel_eq (Emp n W) span hKer
-  rw [hSpan] at hR
-  exact hW.elim (fun hn => hn hKer) (fun hn => hn hR)
+  refine lifted_kernel_of_rates P .source c P.balanced (fun n => minimumRatios n.1)
+    hGeom.1 (Filter.eventually_principal.2 hGeom.2.1) Y b hY hb.2
+    (fun a ha => (h a ha).2) hTail hΘ ?_
+  intro i
+  have hu := hl d (fun _ => 0) Y (b i) measurable_const hY (hb.1 i) δ hδ (by
+    obtain ⟨N,hNm,hN,hEq⟩ := hLift
+    exact ⟨N,hNm,hN,fun u hu t ht => (hEq u hu t ht i).symm⟩)
+  apply (fixed_window_rate_algebra (L := L) (F := Filter.principal B)).mono _ hu
+  intro n
+  apply measure_mono
+  rintro W ⟨j,hj,hn⟩
+  exact ⟨j,hj,Ne.symm hn⟩
+
 
 /-- P446 3.3: constant-branch rigidity, parameter-free zero/relation/Gram stability, and scalar-tube transfer. -/
 theorem vardim_feedback_rank_box {R : ℝ} (hR : 1 ≤ R)
