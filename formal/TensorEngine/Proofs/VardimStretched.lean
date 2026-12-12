@@ -72,6 +72,9 @@ theorem vardim_borel_distinct_profiles_box_identity_holds : vardim_borel_distinc
 theorem vardim_borel_distinct_ratio_as_identity_holds : vardim_borel_distinct_ratio_as_identity :=
   VardimReal.BorelTails.vardim_borel_distinct_ratio_as
 
+theorem vardim_borel_two_scale_identity_holds : vardim_borel_two_scale_identity :=
+  VardimReal.BorelTails.vardim_borel_two_scale
+
 theorem vardim_borel_stretched_balanced_identity_holds : vardim_borel_stretched_balanced_identity :=
   VardimReal.BorelTails.vardim_borel_stretched_balanced
 

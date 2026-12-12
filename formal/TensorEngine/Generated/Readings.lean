@@ -1088,6 +1088,7 @@ def upperClaims : List (String × Nat) := [
   ("vardim_borel_square_rate", 0),
   ("vardim_borel_stretched_balanced", 0),
   ("vardim_borel_stretched_forward", 0),
+  ("vardim_borel_two_scale", 0),
   ("weighted_sum_coherent", 1)
 ]
 

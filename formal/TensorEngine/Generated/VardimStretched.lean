@@ -220,7 +220,6 @@ def vardim_borel_distinct_profiles_box_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C)
       (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
-
       (R : ℝ) (_hR : 1 ≤ R)
       {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
       (X : (C → ℕ) → Ω → ℝ)
@@ -236,12 +235,22 @@ def vardim_borel_distinct_ratio_as_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C)
       (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
-
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r)
       {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : (C → ℕ) → Ω → ℝ)
       (_hX : ∀ n, Measurable (X n))
       (_hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
+
+/-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. On each balanced box one pair K,c > 0 bounds the probability of absolute deviation ≥ t from the population centre at n/m by K exp(-c min(m t², (m t)^β)) for all minimum widths m > 0 and 0 < t ≤ 1. No joint optimality is asserted.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_two_scale_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+      (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R : ℝ) (_hR : 1 ≤ R),
+    ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ box R, ∀ t : ℝ, 0 < t → t ≤ 1 →
+      BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) t ≤
+        ENNReal.ofReal (K * Real.exp (-(c * twoScale (BorelTails.exponent P.D q b) (minDim n) t)))
 
 /-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. For each ε > 0 and R ≥ 1 the probability of absolute deviation ≥ ε from the population centre at n/ν is at most K exp(-a ν^β), K,a > 0, uniformly for minimum width ν > 0 and max n ≤ Rν.
     Used by: No rule consumes this claim. -/

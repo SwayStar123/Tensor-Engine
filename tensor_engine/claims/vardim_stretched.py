@@ -260,8 +260,7 @@ _DISTINCT = """
 open VardimReal VardimReal.BorelTails in
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
     (P : BorelTails.Observable C)
-    (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
-"""
+    (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)"""
 
 
 VARDIM_BOREL_POWER_LOWER = Claim(
@@ -496,6 +495,28 @@ VARDIM_BOREL_DISTINCT_RATIO_AS = Claim(
 """,
 )
 
+VARDIM_BOREL_TWO_SCALE = Claim(
+    name="vardim_borel_two_scale",
+    bounds=Bounds.UPPER,
+    used_by="No rule consumes this claim",
+    statement=(
+        _BOREL_CLASS + _BOX_EXP +
+        "On each balanced box one pair K,c > 0 bounds the probability of absolute deviation ≥ t from the "
+        "population centre at n/m by K exp(-c min(m t², (m t)^β)) for all minimum widths m > 0 and "
+        "0 < t ≤ 1. No joint optimality is asserted."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R : ℝ) (_hR : 1 ≤ R),
+  ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ box R, ∀ t : ℝ, 0 < t → t ≤ 1 →
+    BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) t ≤
+      ENNReal.ofReal (K * Real.exp (-(c * twoScale (BorelTails.exponent P.D q b) (minDim n) t)))
+""",
+)
+
 VARDIM_BOREL_STRETCHED_BALANCED = Claim(
     name="vardim_borel_stretched_balanced",
     used_by="No rule consumes this claim",
@@ -695,6 +716,7 @@ CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDI
           VARDIM_BOREL_ACTUAL_TAIL_IFF,
           VARDIM_BOREL_DISTINCT_PROFILES_BOX,
           VARDIM_BOREL_DISTINCT_RATIO_AS,
+          VARDIM_BOREL_TWO_SCALE,
           VARDIM_BOREL_STRETCHED_BALANCED,
           VARDIM_BOREL_STRETCHED_FORWARD,
           VARDIM_BOREL_CONTROLLED_LOG_RATE,
