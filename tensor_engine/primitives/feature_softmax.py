@@ -353,9 +353,10 @@ def member_moments(n: int, logit_rms: float) -> MemberMoments:
         return expect(poly, n, 0, logit_rms)[0]
     p = KEY
     w = softmax_backward_energies(p)
+    second = exact((p ** 2).sum())  # checks the score range before constructing the root grid
     root, error = mean_root_energy(n, logit_rms)
     midpoint = enclosed_midpoint(f"E Sum sqrt(w) of {n} logits at RMS {logit_rms:g}", root - error, root + error)
-    return MemberMoments(exact((p ** 2).sum()), exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
+    return MemberMoments(second, exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
                          midpoint, exact((w ** 2).sum()))
 
 
@@ -429,7 +430,8 @@ def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = Fals
     """Normalise the overlap with its error. Near 1 the gate needs *relative* accuracy on the gap.
     Price's identity (differentiate the Gaussian density, integrate by parts) gives the first two
     derivatives w.r.t. covariance as overlaps of DF and D²F, bounded by their unit energies.
-    For centred categorical Y, J=E YYᵀ, ||DJ||²=E <Y,Y'>³ <= 2||J||² (independent Y').
+    Log-sum-exp generates categorical cumulants. For centred Y, J=E YYᵀ, ||DJ||²=E <Y,Y'>³
+    <= 2||J||² (independent Y', ||Y||² <= 2).
     D²J is the fourth cumulant: ||E Y^⊗4|| <= 2||J|| by the same argument, plus three products
     of J of norm ||J||² <= ||J||. Thus 25||J||² bounds its squared norm."""
     # For two logits reversing their signs swaps the weights but leaves J unchanged.
