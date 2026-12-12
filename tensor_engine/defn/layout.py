@@ -4,7 +4,7 @@ from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, term
 
 
-def placement(op, defn):
+def result_placement(op, defn):
     """The axes known even when their extents are not, for the next operation to bind."""
     if defn is None or term.UNPLACED in defn.out.labels:
         return None

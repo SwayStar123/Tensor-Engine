@@ -332,7 +332,7 @@ class Concat(Gather, Primitive):
         lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
                           for k in range(1, n)))
         if op.attrs["along"] == "positions":
-            layout = movement.placement(op.inputs[0])
+            layout = term.placement(op.inputs[0])
             j = _joined_axis(op, rank)
             if layout is not None:
                 labels = (movement.axes(layout[:n], pairwise) + features if layout[n:] == op.output.dims
@@ -472,5 +472,5 @@ def _joined_axis(op, rank: int) -> int:
 def _rank(t) -> int:
     """``t``'s executed rank: its recorded layout's, else `GraphModel`'s (batch, positions, *dims), a pairwise
     tensor's keys after its queries."""
-    layout = movement.placement(t)
+    layout = term.placement(t)
     return len(layout) if layout is not None else (3 if pairwise_contractions(t) else 2) + len(t.dims)

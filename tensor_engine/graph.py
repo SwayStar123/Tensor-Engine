@@ -673,8 +673,8 @@ class Graph:
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
         if op.output.layout is None or any(x.placement is not None for x in inputs):
-            from .defn.layout import placement
-            op.output.placement = placement(op, of(op).defn(op))
+            from .defn.layout import result_placement
+            op.output.placement = result_placement(op, of(op).defn(op))
         self.ops.append(op)
         read_by(op)
         return op.output

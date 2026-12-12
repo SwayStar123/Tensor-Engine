@@ -11,7 +11,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..defn import movement, term
+from ..defn import term
 from .. import lineage, rulelang
 from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
@@ -164,7 +164,7 @@ class Expand(BaseValue, Gather, Primitive):
             return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
 
         features = term.features(op.inputs[0].dims)
-        lead = movement.leading(op.inputs[0])
+        lead = term.leading(op.inputs[0])
         out = term.Input(lead + features, 0)
         for j, (src, dim) in enumerate(zip(op.attrs["sources"], op.output.dims)):
             if src is not None and features[src].dim == dim:
