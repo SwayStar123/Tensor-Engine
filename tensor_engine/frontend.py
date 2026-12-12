@@ -8288,6 +8288,11 @@ class _Builder:
                   (x.tensor.physical_layout is None or len(x.tensor.physical_layout) != len(roles))):
                 x.tensor.placement = tuple(a.dim if a.role == "feat" else "batch" if a.role == "batch"
                                            else ("position", x.tensor.name, k) for k, a in enumerate(x.axes))
+                # A position count needs its runtime lineage, never the size seen on a probe.
+                if x.tensor.physical_layout is None and roles[:1] == ["batch"] and all(
+                        a.role != "pos" or a.keys is False and a.runtime_position is not None for a in x.axes):
+                    x.tensor.layout = tuple(a.runtime_position if a.role == "pos" else entry
+                                            for a, entry in zip(x.axes, x.tensor.placement))
 
     @staticmethod
     def executed_axes(n, x: Value) -> list[int]:
