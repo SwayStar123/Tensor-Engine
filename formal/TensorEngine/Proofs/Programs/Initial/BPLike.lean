@@ -241,13 +241,7 @@ lemma integrable_mv_mul {k : ℕ} (L : Fin k → Fin k → ℝ) (a b : Fin k) :
   have hint : ∀ s t : Fin k, Integrable (fun ξ : Fin k → ℝ => ξ s * ξ t) (stdPi k) := fun s t => by
     rw [← stdG_fin]
     exact (memLp_coord s).integrable_mul (memLp_coord t)
-  have e : (fun ξ => mv L ξ a * mv L ξ b) = fun ξ => ∑ s, ∑ t, (L a s * L b t) * (ξ s * ξ t) := by
-    funext ξ
-    simp only [mv]
-    rw [sum_mul_sum]
-    exact sum_congr rfl fun s _ => sum_congr rfl fun t _ => by ring
-  rw [e]
-  exact integrable_finsetSum _ fun s _ => integrable_finsetSum _ fun t _ => (hint s t).const_mul _
+  exact Gram.integrable_bilinear (L a) (L b) (fun s ξ => ξ s) (fun t ξ => ξ t) hint
 
 lemma integral_sum_mul {k : ℕ} {ι : Type*} [Fintype ι] (a : ι → ℝ) (X : ι → (Fin k → ℝ) → ℝ)
     (Y : (Fin k → ℝ) → ℝ) (h : ∀ l, Integrable (fun ξ => X l ξ * Y ξ) (stdPi k)) :
@@ -284,7 +278,7 @@ theorem cov_inputs (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k)
       = ∑ l, A i l * ξ (Fin.castAdd K l) := fun ξ i => by
     rw [zBP_castAdd, add_sub_cancel_left]
     exact sum_congr rfl fun l _ => by rw [mv_enc_init mat tr σ φ hφ hE]
-  have h := Gram.expand_bilinear (A i) (A j) (fun l (ξ : Fin (d + K) → ℝ) => ξ (Fin.castAdd K l))
+  have h := Gram.expand_bilinear (μ := stdPi (d + K)) (A i) (A j) (fun l ξ => ξ (Fin.castAdd K l))
     (fun m ξ => ξ (Fin.castAdd K m)) fun l m => by
       rw [← stdG_fin]
       exact (memLp_coord _).integrable_mul (memLp_coord _)

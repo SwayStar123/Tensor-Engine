@@ -2,17 +2,8 @@
 
    Shared file: edited by the integrator only. An area that needs a new general lemma proves it in its
    own Proofs file (and it may be moved here later). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
-import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
-import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Tactic.NormNum
-
-open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
 

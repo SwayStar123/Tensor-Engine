@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.UniformInTime.Gaussian
 import TensorEngine.Proofs.UniformInTime.Law
