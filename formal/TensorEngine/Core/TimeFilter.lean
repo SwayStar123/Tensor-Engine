@@ -163,10 +163,15 @@ def polyLead (c : Clocks) (p : Poly) : Except Refusal (Option Lead) :=
   | [] => .ok none
   | ps => some <$> Lead.sum ps
 
+/-- Even a term known to vanish must be defined. -/
+def denominator (c : Clocks) (f : Gaps) : Except Refusal Lead := do
+  let some den ← c.polyLead f.den | throw .pole
+  if den.sign.exact then return den else throw .pole
+
 /-- f's leading part (`none`: zero). -/
 def lead (c : Clocks) (f : Gaps) : Except Refusal (Option Lead) := do
-  let some den ← c.polyLead f.den | throw .pole
-  let some num ← c.polyLead f.num | if den.sign.exact then return none else throw .pole
+  let den ← c.denominator f
+  let some num ← c.polyLead f.num | return none
   some <$> num.div den
 
 end Clocks
@@ -186,10 +191,12 @@ deriving Repr, Inhabited
 
 namespace Filter
 
-/-- Tail `j`'s leading parts (`none`: its coefficient is zero): refused where r is not in (0, 1) as the run grows. -/
+/-- Tails start at positive lags: a zero ratio kills every weight, regardless of the coefficient's order. -/
 def tail (c : Clocks) (j : Nat) (t : Gaps × Gaps) : Except Refusal (Option Tail) := do
   let some gap ← c.lead t.2.complement | throw (.ratio j)
-  let some ratio ← c.lead t.2 | throw (.ratio j)
+  let some ratio ← c.lead t.2 | do
+    let _ ← c.denominator t.1
+    return none
   if !(gap.sign == .pos && gap.order.le .zero && ratio == ⟨.zero, .pos⟩) then throw (.ratio j)
   return (← c.lead t.1).map (⟨·, gap.order, t⟩)
 
@@ -257,6 +264,7 @@ structure Report where
 
 def report (c : Clocks) (f : Filter) : Except Refusal Report := do
   c.check
+  if f.heads.isEmpty then throw .empty
   let heads ← f.heads.filterMapM c.lead
   let tails ← f.tails.zipIdx.filterMapM fun (t, j) => tail c j t
   let total := total f.heads c tails

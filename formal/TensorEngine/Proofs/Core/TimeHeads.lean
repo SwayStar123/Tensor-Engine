@@ -3,20 +3,16 @@ import TensorEngine.Proofs.Core.TimePoly
 
 namespace TensorEngine.Core.Time
 
-theorem Clocks.den_ne {k : Clocks} {c : ℝ × ℝ} (hc : k.Base c) {f : Gaps} {x : Option Lead}
-    (h : k.lead f = .ok x) : Late fun B K => f.den.eval (k.gaps c B K) ≠ 0 := by
-  have hh : ∃ d, k.polyLead f.den = .ok (some d) ∧ d.sign.exact := by
-    cases x with
-    | none => exact (lead_none h).1
-    | some l =>
-      obtain ⟨d,n,hd,_,e⟩ := lead_some h
-      unfold Lead.div at e
-      split at e
-      · exact ⟨d, hd, by assumption⟩
-      · contradiction
-  obtain ⟨d, hd, he⟩ := hh
+theorem Clocks.denominator_ne {k : Clocks} {c : ℝ × ℝ} (hc : k.Base c) {f : Gaps} {d : Lead}
+    (h : k.denominator f = .ok d) : Late fun B K => f.den.eval (k.gaps c B K) ≠ 0 := by
+  obtain ⟨hd, he⟩ := denominator_spec h
   obtain ⟨a, ha, hb⟩ := (polyLead_reads hc hd).lower he
   exact hb.mono fun B hB K hK e => abs_pos.mp ((mul_pos ha (d.order.val_pos hB hK)).trans_le e)
+
+theorem Clocks.den_ne {k : Clocks} {c : ℝ × ℝ} (hc : k.Base c) {f : Gaps} {x : Option Lead}
+    (h : k.lead f = .ok x) : Late fun B K => f.den.eval (k.gaps c B K) ≠ 0 := by
+  obtain ⟨_, hd, _⟩ := bind_ok.mp h
+  exact denominator_ne hc hd
 
 namespace Gaps
 

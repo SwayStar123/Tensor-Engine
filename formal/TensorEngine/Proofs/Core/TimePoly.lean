@@ -248,28 +248,33 @@ namespace Clocks
 
 variable {k : Clocks} {c : ℝ × ℝ} {f : Gaps} {l : Lead}
 
+theorem denominator_spec (h : k.denominator f = .ok l) :
+    k.polyLead f.den = .ok (some l) ∧ l.sign.exact := by
+  unfold denominator at h
+  obtain ⟨_ | d, hd, he⟩ := bind_ok.mp h
+  · contradiction
+  dsimp only at he
+  split at he
+  · cases he
+    exact ⟨hd, by assumption⟩
+  · contradiction
+
 theorem lead_some (h : k.lead f = .ok (some l)) :
     ∃ d n, k.polyLead f.den = .ok (some d) ∧ k.polyLead f.num = .ok (some n) ∧ n.div d = .ok l := by
   unfold lead at h
-  obtain ⟨_ | d, hd, h⟩ := bind_ok.mp h
-  · contradiction
+  obtain ⟨d, hd, h⟩ := bind_ok.mp h
   obtain ⟨_ | n, hn, h⟩ := bind_ok.mp h
-  · dsimp only at h
-    split at h <;> cases h
-  refine ⟨d, n, hd, hn, ?_⟩
+  · cases h
+  refine ⟨d, n, (denominator_spec hd).1, hn, ?_⟩
   cases hx : n.div d <;> simp [hx, Functor.map, Except.map] at h ⊢
   exact h
 
 theorem lead_none (h : k.lead f = .ok none) :
     (∃ d, k.polyLead f.den = .ok (some d) ∧ d.sign.exact) ∧ k.polyLead f.num = .ok none := by
   unfold lead at h
-  obtain ⟨_ | d, hd, h⟩ := bind_ok.mp h
-  · contradiction
+  obtain ⟨d, hd, h⟩ := bind_ok.mp h
   obtain ⟨_ | n, hn, h⟩ := bind_ok.mp h
-  · dsimp only at h
-    split at h
-    · exact ⟨⟨d, hd, by assumption⟩, hn⟩
-    · contradiction
+  · exact ⟨⟨d, denominator_spec hd⟩, hn⟩
   cases hx : n.div d <;> simp [hx, Functor.map, Except.map] at h
 
 theorem lead_reads (hc : k.Base c) (h : k.lead f = .ok (some l)) :
