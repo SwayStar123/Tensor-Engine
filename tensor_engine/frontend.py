@@ -8284,8 +8284,8 @@ class _Builder:
             # A permutation needs only where the features sit: each position axis is its own identity, never a length
             if roles == ["batch"] + ["feat"] * len(x.tensor.dims) and x.tensor.dims == self.feat_dims(x.axes):
                 x.tensor.placement = ("batch", *x.tensor.dims)
-            elif (x.tensor.physical_layout is None and x.physical_axes == roles
-                  and x.tensor.dims == self.feat_dims(x.axes) and x.tensor.placement is None):
+            elif (x.physical_axes == roles and x.tensor.dims == self.feat_dims(x.axes) and
+                  (x.tensor.physical_layout is None or len(x.tensor.physical_layout) != len(roles))):
                 x.tensor.placement = tuple(a.dim if a.role == "feat" else "batch" if a.role == "batch"
                                            else ("position", x.tensor.name, k) for k, a in enumerate(x.axes))
 
