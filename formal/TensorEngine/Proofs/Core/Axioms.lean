@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsMask
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
@@ -102,6 +103,12 @@ namespace TensorEngine.Core.Coherence
 #print axioms initCoherent_decided
 
 end TensorEngine.Core.Coherence
+
+namespace TensorEngine.Rules
+
+#print axioms pruneKept_drops
+
+end TensorEngine.Rules
 
 namespace TensorEngine.Core.Gradient
 

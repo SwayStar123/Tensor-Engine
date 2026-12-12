@@ -1,0 +1,45 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.Envelope
+import TensorEngine.Proofs.VardimRate.BetaStar.UniformAverage
+import TensorEngine.Proofs.VardimRate.BetaStar.Fluctuation
+
+open MeasureTheory ProbabilityTheory Finset
+open scoped ENNReal InnerProductSpace
+
+noncomputable section
+
+namespace TensorEngine.VardimReal.BetaStar.Program
+
+variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
+
+/-- Choose the parameter radius before the tolerance and fluctuation scale. -/
+theorem good_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
+    (R K : ℝ) (hR : 1 ≤ R) (hK : 0 < K) :
+    ∃ M > (0 : ℝ), ∀ δ c₀ : ℝ, 0 < δ → δ ≤ 1 → 0 < c₀ → c₀ ≤ 1 →
+    ∃ B > (0 : ℝ), ∃ a > (0 : ℝ), ∃ N : ℕ, ∀ n,
+      Balanced n R (minDim n) → N ≤ minDim n →
+      let scale := (minDim n : ℝ) ^ exponent P.depth p (P.outDegree p q)
+      (P.sampleLaw n) {x | ¬P.Good n x p q K M δ (c₀ * scale)} ≤
+        ENNReal.ofReal (B * Real.exp (-(a * scale))) := by
+  obtain ⟨E, hE, he⟩ := P.envelope_probability p q hp hD R K hR hK
+  obtain ⟨A, hA, ha⟩ := P.uniformAverage_probability p q hp hD R K hR hK
+  obtain ⟨F, hF, hf⟩ := P.fluctuation_probability p q hp hD R K hR hK
+  let M := max E (max A F)
+  refine ⟨M, hE.trans_le (le_max_left _ _), ?_⟩
+  intro δ c₀ hδ hδ1 hc hc1
+  have h := P.eventRate_union (P.eventRate_union
+    (he M (le_max_left _ _) δ c₀ hδ hδ1 hc hc1)
+    (ha M ((le_max_left A F).trans (le_max_right _ _)) δ c₀ hδ hδ1 hc hc1))
+    (hf M ((le_max_right A F).trans (le_max_right _ _)) δ c₀ hδ hδ1 hc hc1)
+  obtain ⟨B, hB, a, ha', N, hN⟩ := h
+  refine ⟨B, hB, a, ha', N, fun n hn hmin => ?_⟩
+  apply le_trans (measure_mono ?_) (hN n hn hmin)
+  intro x hx
+  classical
+  by_contra hc
+  apply hx
+  refine ⟨?_, ?_, ?_⟩
+  · exact Classical.byContradiction (fun he' => hc (Or.inl (Or.inl he')))
+  · exact Classical.byContradiction (fun ha' => hc (Or.inl (Or.inr ha')))
+  · exact Classical.byContradiction (fun hf' => hc (Or.inr hf'))
+
+end TensorEngine.VardimReal.BetaStar.Program

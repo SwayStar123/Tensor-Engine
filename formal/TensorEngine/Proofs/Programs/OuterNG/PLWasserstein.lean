@@ -2,8 +2,8 @@
    Õ(n^-1/2) in every Lᵖ [TP4b:4421]: the scalars of PL Def 2.6.1 programs, and the vector half against iid ket rows
    in TP4b's tensor distance. Tails O(n^-s) for every s (`nexort_scalar_rate`, `nexort_vector_rate` in the tail ideal
    `TailIdeal.poly s`) and polynomially growing moments (`polyMoments_rows`) give the Lᵖ rate (`lpRate_of_tail`). -/
+import TensorEngine.Proofs.Programs.OuterNG.OTilde
 import TensorEngine.Proofs.Programs.OuterNG.RowGrowth
-import TensorEngine.Proofs.Programs.OuterNG.Wasserstein
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -22,7 +22,14 @@ def scaledFlat {n k : ℕ} (A : Rows n k) : Fin (n * k) → ℝ := fun j =>
 def tensorWasserstein {n k : ℕ} (q : ℝ) (μ ν : Measure (Rows n k)) : ℝ≥0∞ :=
   wasserstein q (μ.map scaledFlat) (ν.map scaledFlat)
 
-private theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
+/-- `traceDistance` of two measurable row maps is measurable. -/
+lemma measurable_traceDistance_comp {Ω : Type*} [MeasurableSpace Ω] {n k : ℕ} {f g : Ω → Rows n k}
+    (hf : Measurable f) (hg : Measurable g) : Measurable fun ω => traceDistance (f ω) (g ω) := by
+  -- elaborated before unifying with the goal: `?g ∘ ?f =?= fun ω => …` would unfold `traceDistance`
+  have h := measurable_traceDistance.comp (hf.prodMk hg)
+  exact h
+
+theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
     rowDistance (scaledFlat A) (scaledFlat B) = ENNReal.ofReal (traceDistance A B) := by
   rw [rowDistance, edist_dist, EuclideanSpace.dist_eq]
   congr 2
@@ -81,6 +88,29 @@ private theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A 
   refine Real.sqrt_le_sqrt ((Finset.sum_le_sum fun c _ => hms c).trans_eq ?_)
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
+/-- The tensor distance vanishes on the diagonal. -/
+theorem traceDistance_self {n k : ℕ} (A : Rows n k) : traceDistance A A = 0 := by
+  simp only [traceDistance, sub_self, Stab.ms, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
+    Finset.sum_const_zero, zero_div, Real.sqrt_zero]
+
+/-- The tensor distance is symmetric. -/
+theorem traceDistance_symm {n k : ℕ} (A B : Rows n k) : traceDistance A B = traceDistance B A := by
+  unfold traceDistance Stab.ms
+  congr 1
+  refine Finset.sum_congr rfl fun j _ => ?_
+  congr 1
+  refine Finset.sum_congr rfl fun α _ => ?_
+  ring
+
+/-- The tensor distance satisfies the triangle inequality (it is a scaled Euclidean distance). -/
+theorem traceDistance_triangle {n k : ℕ} (A B C : Rows n k) :
+    traceDistance A C ≤ traceDistance A B + traceDistance B C := by
+  have hAB : 0 ≤ traceDistance A B := Real.sqrt_nonneg _
+  have hBC : 0 ≤ traceDistance B C := Real.sqrt_nonneg _
+  rw [← ENNReal.ofReal_le_ofReal_iff (add_nonneg hAB hBC), ENNReal.ofReal_add hAB hBC,
+    ← rowDistance_scaledFlat A C, ← rowDistance_scaledFlat A B, ← rowDistance_scaledFlat B C]
+  exact edist_triangle _ _ _
+
 /-- Selecting m columns, repeats allowed, stretches the tensor distance by at most √m. -/
 theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n k) :
     traceDistance (fun i j => A i (σ j)) (fun i j => B i (σ j)) ≤ Real.sqrt m * traceDistance A B := by
@@ -91,6 +121,39 @@ theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n
   refine Real.sqrt_le_sqrt ((Finset.sum_le_sum fun j _ =>
     Finset.single_le_sum (fun c _ => h0 c) (Finset.mem_univ (σ j))).trans_eq ?_)
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+
+/-- Rows on one space at tensor distance Õ(n^-1/2) in every Lᵖ: any columns of their laws are Õ(n^-1/2) apart in the
+    tensor W_q, q ≥ 1. -/
+theorem OTilde.tensorWasserstein {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {ν : ∀ n, Measure (Ω n)}
+    {k m : ℕ} {A B : ∀ n, Ω n → Rows n k} (hA : ∀ n, AEMeasurable (A n) (ν n))
+    (hB : ∀ n, AEMeasurable (B n) (ν n)) (h : OTilde ν (-(1 / 2)) fun n ω => traceDistance (A n ω) (B n ω))
+    (σ : Fin m → Fin k) {q : ℝ} (hq : 1 ≤ q) {ε : ℝ} (hε : 0 < ε) :
+    Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
+      ((ν n).map fun ω α j => A n ω α (σ j)) ((ν n).map fun ω α j => B n ω α (σ j))) atTop (𝓝 0) := by
+  have hlim := ENNReal.Tendsto.const_mul (h.tendsto hq hε) (Or.inr (ENNReal.ofReal_ne_top (r := Real.sqrt m)))
+  rw [mul_zero] at hlim
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim (fun _ => zero_le) fun n => ?_
+  refine (mul_le_mul_right ?_ _).trans_eq (mul_left_comm _ _ _)
+  let sel (R : Rows n k) : Rows n m := fun α j => R α (σ j)
+  have hsel : Measurable sel := measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun j =>
+    (measurable_pi_apply (σ j)).comp (measurable_pi_apply α)
+  have hπ : AEMeasurable (fun ω => (sel (A n ω), sel (B n ω))) (ν n) :=
+    (hsel.comp_aemeasurable (hA n)).prodMk (hsel.comp_aemeasurable (hB n))
+  have h₁ : ((ν n).map fun ω => (sel (A n ω), sel (B n ω))).map Prod.fst = (ν n).map fun ω => sel (A n ω) := by
+    rw [AEMeasurable.map_map_of_aemeasurable measurable_fst.aemeasurable hπ]
+    rfl
+  have h₂ : ((ν n).map fun ω => (sel (A n ω), sel (B n ω))).map Prod.snd = (ν n).map fun ω => sel (B n ω) := by
+    rw [AEMeasurable.map_map_of_aemeasurable measurable_snd.aemeasurable hπ]
+    rfl
+  refine (tensorWasserstein_le (by linarith) h₁ h₂).trans ?_
+  rw [eLpNorm_map_measure measurable_traceDistance.aestronglyMeasurable hπ]
+  calc
+    _ ≤ eLpNorm (Real.sqrt m • fun ω => traceDistance (A n ω) (B n ω)) (ENNReal.ofReal q) (ν n) :=
+      eLpNorm_mono_real (measurable_traceDistance.comp_aemeasurable hπ).aestronglyMeasurable fun ω => by
+        rw [Pi.smul_apply, smul_eq_mul, Function.comp_apply,
+          Real.norm_of_nonneg (show 0 ≤ traceDistance _ _ from Real.sqrt_nonneg _)]
+        exact traceDistance_cols_le σ (A n ω) (B n ω)
+    _ = _ := by rw [eLpNorm_const_smul, Real.enorm_of_nonneg (Real.sqrt_nonneg _)]
 
 variable {M V d r : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
     {X : ∀ n, S → PrimitiveDraw M V n} {θ : ℕ → S → Fin r → ℝ} {c₀ : Fin r → ℝ}
@@ -348,8 +411,8 @@ theorem Nexort.map_col_ket {a b : ℕ} {N : Nexort M V d a b} (hN : N.PL) {c : F
     Õ(n^-1/2) of n iid copies of the joint law of any Def 2.6.5 kets, in W_q for the distance √⟨‖x_α − y_α‖²⟩_α.
     (+) every finite real q ≥ 1, not only W₂; Avg feedback, any coupling of scalars and draw. (=) Õ is n^(-1/2+ε)
     for every ε > 0; the kets are any solution of the clauses at c̊, on any probability space. (−) the initial Õ is
-    read in Lᵖ (as for the scalars); Setup 2.6.4 only for staged programs
-    (`nexort_vector_wasserstein_nongaussian`). -/
+    read in Lᵖ (as for the scalars). For Setup 2.6.4 and polynomially smooth programs, see
+    `nexort_vector_wasserstein_nongaussian_general`. -/
 theorem nexort_vector_wasserstein {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ} (N : Nexort M V d a b)
     (hN : N.PL) (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
     (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) {v : Fin b → ℝ} (hv : (N.hist hN).KetLimit c₀ v)
