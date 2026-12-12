@@ -40,6 +40,7 @@ from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import DegenerateInit, zero_at_init
+from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.provenance import grows, memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
@@ -283,7 +284,7 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
                 resolved[graph] = [_default_assumptions(graph, defaults),
                                    *(resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS[1:])]
         assumptions = list(resolved[graph])
-        if op.kind in ("linear", "mix"):
+        if op.kind in ("linear", "mix") and not is_lookup_input(op.inputs[0]):   # a lookup selects: no sum to read
             over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
             every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
             assumptions.append(resolve_assumptions(graph, every))
