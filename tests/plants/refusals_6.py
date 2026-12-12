@@ -43,7 +43,6 @@ from tensor_engine import step_constants as sc_module
 from tensor_engine.along import Along
 from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
                                           gradient_matrix, mix_uses, spectral_divergence, step_constants)
-from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
@@ -292,8 +291,6 @@ SMALL = {
           "v")]),
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
     "tensor_engine.copies:centered": guards(_centered, (ONE,), [(None,)], DerivationError),
-    "tensor_engine.step_correlation:decay_correlation_factor": guards(
-        lambda a: decay_correlation_factor(ADAM.transform, (0.9, 0.99), a, 2, 2), (0.0,), [(1.0,)]),
 }
 
 
