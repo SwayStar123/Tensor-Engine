@@ -167,7 +167,7 @@ def _moments(after: int = 1, partial: float = 1.0, written: float = 2.0):
     """`query_moments` at the predicted RMS of the partial and the written sum given (growing: ``written`` above it)."""
     g, names = _read_stack(after)
     rms = {names["embed"]: [1.0], names["partial"]: [partial], names["written"]: [written]}
-    model = SimpleNamespace(graph=g, predicted_rms=lambda seq: rms, ctx=SimpleNamespace(numel=lambda dims: 4))
+    model = SimpleNamespace(graph=g, predicted_rms=lambda seq: rms, ctx=SimpleNamespace(numel=lambda dims: 16))
     return query_moments(model, names["start"], 8)
 
 
