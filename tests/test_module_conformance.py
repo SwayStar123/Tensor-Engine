@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
 from functools import partial
+from threading import Lock
 from types import MethodType, SimpleNamespace
 
 import pytest
@@ -583,64 +584,109 @@ def test_a_carried_seed_runs_as_its_fresh_trace(build, use_export):
         case.carrier.traced.hold_modes(model.eval())     # as a measured seed leaves it
 
 
-class CountingMLP(BiaslessMLP):
-    """A forward recording each call in its state: a trace's side effect beyond its stored constants."""
+class GainedMLP(BiaslessMLP):
+    """A forward reading a Python gain (FX bakes it into the trace as a literal) and a normalisation between the
+    layers (a called module: its settings and running statistics are read when the graph runs)."""
 
     def __init__(self, width):
         super().__init__(width)
-        self.calls = []
+        self.norm, self.gain = nn.BatchNorm1d(width), 1.0
 
     def forward(self, x):
-        self.calls.append(len(self.calls))
-        return super().forward(x)
+        return self.down(torch.relu(self.norm(self.up(x)))) * self.gain
 
 
-@pytest.mark.parametrize("planted", ["attribute", "dropout", "side effect"])
-def test_a_carrier_is_not_reused_for_another_state_or_a_trace_that_draws_or_writes(planted):
-    """Planted: a fresh build whose state differs (an attribute its forward could read) is traced itself, and a
-    forward whose tracing draws random numbers (dropout in the training graph) or changes its state holds no carrier;
-    clean: a seed of the carrier's state is carried."""
-    case = _carrier({"dropout": TrainingDropout, "side effect": CountingMLP}.get(planted, BiaslessMLP))
+def _gain(model, inputs):
+    model.gain = 2.0
+    return inputs
+
+
+def _statistics(model, inputs):
+    model.norm.running_var.fill_(2.0)
+    return inputs
+
+
+EDITS = {"literal": _gain, "buffer": _statistics,
+         "module setting": lambda model, inputs: setattr(model.norm, "eps", 1e-3) or inputs,
+         "none": lambda model, inputs: inputs}
+
+
+@pytest.mark.parametrize("edit", [*EDITS, "carrier"])
+def test_a_seed_is_carried_only_where_its_traces_and_what_they_read_are_the_carriers(edit):
+    """Planted: seed 1 edited after seed 0 set the carrier up (a literal its trace bakes in, a buffer or a setting of a
+    module its graph calls), or the carrier's module setting changed since its trace, traces and runs its own graphs;
+    clean: an unedited seed is carried. Either way each seed runs as its fresh trace to the bit."""
+    case = _carrier(GainedMLP)
     _carried(case, 0)
-    assert (case.carrier.held is None) == (planted != "attribute")
-    gained = lambda model, inputs: setattr(model, "gain", 2.0) or inputs  # noqa: E731
-    fresh, model = _carried(case, 1, gained if planted == "attribute" else lambda model, inputs: inputs)[:2]
-    assert model is fresh
-    if planted == "attribute":      # the changed build carries the next changed seed; an unchanged one is traced again
-        assert [fresh is not model for fresh, model, *_ in (_carried(case, 2, gained), _carried(case, 3),
+    if edit == "carrier":
+        case.carrier.held.model.norm.eps = 1e-3
+    fresh, model, graph, inputs = _carried(case, 1, EDITS.get(edit, EDITS["none"]))
+    assert (model is fresh) == (edit != "none")
+    assert _as_fresh(case, 1, graph, inputs, EDITS.get(edit, EDITS["none"]))
+    if edit == "literal":       # the edited build carries the next edited seed; an unedited one traces its own
+        assert [fresh is not model for fresh, model, *_ in (_carried(case, 2, _gain), _carried(case, 3),
                                                             _carried(case, 4))] == [True, False, True]
 
 
-class ParameterConstant(nn.Module):
-    """A forward reaching a parameter's entries other than by attribute: FX stores the value it computes as a constant."""
+def test_a_carrier_whose_rewrites_draw_is_not_held_and_draws_as_two_fresh_traces():
+    """Planted: rewriting the training graph runs its dropout, drawing random numbers (no carrier is held); each seed
+    leaves the generators as its two fresh canonical traces do."""
+    case = _carrier(TrainingDropout)
+    for seed in (0, 1):
+        fresh, inputs = _fresh(case, seed)
+        alone = deepcopy(fresh)
+        before = torch.get_rng_state()
+        model = case.carrier.graphs(fresh, inputs, f"seed {seed}")[0]
+        after = torch.get_rng_state()
+        torch.set_rng_state(before)
+        for mode in (False, True):
+            case.carrier.traced.hold_modes(alone.train(mode))
+            canonical_graph(alone, inputs)
+        assert model is fresh and case.carrier.held is None and torch.equal(after, torch.get_rng_state())
 
-    def __init__(self, width=16):
+
+class ParameterLiteral(nn.Module):
+    """A forward reaching its weight's entries as a Python number: FX bakes each build's own into its trace."""
+
+    def __init__(self, read):
         super().__init__()
-        self.lin = nn.Linear(width, width, bias=False)
+        self.lin, self.read = nn.Linear(16, 16, bias=False), read
 
     def forward(self, x):
-        return self.lin(x) + list(self.parameters())[0].abs().sum()
+        return self.read(self.lin(x), list(self.parameters())[0])
 
 
-def test_a_trace_storing_a_parameter_computed_constant_is_not_carried():
-    """Planted: the trace stores seed 0's value, which a later seed's fresh trace computes anew (`_parameter_free`);
-    clean: the same forward through its attribute (`ParameterRead`) is carried, as its fresh trace to the bit."""
+LITERALS = {"float": lambda h, w: h * float(w.abs().sum()), "item": lambda h, w: h * w.abs().sum().item(),
+            "argmax slice": lambda h, w: h[..., :int(w.abs().argmax()) % 16 + 1]}
+
+
+class Stateful(nn.Module):
+    """Attributes `_deep_copy` refuses (a non-leaf tensor, a lock), the first read by the forward."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin, self.t, self.lock = nn.Linear(16, 16, bias=False), torch.ones(16, requires_grad=True) * 2, Lock()
+
+    def forward(self, x):
+        return self.lin(x) * self.t.detach().sum()
+
+
+@pytest.mark.parametrize("name", [*LITERALS, "stateful"])
+def test_a_trace_baking_in_a_parameter_value_is_not_carried(name):
+    """Planted: a forward whose trace holds a value its weight computes (`LITERALS`) traces each seed's own; clean: a
+    build holding uncopyable state is carried. Each seed runs as its fresh trace."""
     from tensor_engine import validate
-    held = SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: model)
-    for cls in (ParameterConstant, ParameterRead):
-        carrier = validate._Carrier(held, _node_layout(canonical_graph(cls(), (torch.randn(3, 16),))[0], {})[1])
-        for seed in (0, 1):
-            torch.manual_seed(seed)
-            fresh, inputs = cls(), (torch.randn(3, 16),)
-            model, graph, _ = carrier.graphs(fresh, inputs, f"seed {seed}")
-            torch.manual_seed(seed)
-            assert torch.equal(graph(*inputs), canonical_graph(cls(), inputs)[0](*inputs))
-        assert (model is fresh) == (cls is ParameterConstant)
-
-
-class ParameterRead(ParameterConstant):
-    def forward(self, x):
-        return self.lin(x) + self.lin.weight.abs().sum()
+    build = (lambda: ParameterLiteral(LITERALS[name])) if name in LITERALS else Stateful
+    layout = _node_layout(canonical_graph(build(), (torch.randn(3, 16),))[0], {})[1]
+    carrier = validate._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
+                                layout)
+    for seed in (0, 1):
+        torch.manual_seed(seed)
+        fresh, inputs = build(), (torch.randn(3, 16),)
+        model, graph, _ = carrier.graphs(fresh, inputs, f"seed {seed}")
+        torch.manual_seed(seed)
+        assert torch.equal(graph(*inputs), canonical_graph(build().eval(), inputs)[0](*inputs))
+    assert (model is fresh) == (name in LITERALS)
 
 
 class CastMLP(BiaslessMLP):
@@ -698,6 +744,55 @@ def test_a_rewrite_deciding_on_an_input_or_parameter_value_is_noted():
     for name in ("lin", "sum_1", "size", "table"):
         decided_on(nodes[name], record)
     assert gm.meta[VARYING_READS] == {"lin", "sum_1"}
+
+
+class _ValueRead(nn.Module):
+    """A top-k whose axis or count, or an arange whose length, its input's entries compute (``site``)."""
+
+    def __init__(self, site):
+        super().__init__()
+        self.w, self.site = nn.Parameter(torch.ones(4, 4)), site
+
+    def forward(self, x):
+        n = x.sum().mul(0).long().item()        # zero, from the input's entries
+        if self.site == "slot arange":
+            return torch.where(x > 0, x, torch.arange(n + 4))
+        h = F.linear(x, self.w)
+        return torch.topk(h, 1, dim=n + 1) if self.site == "selection axis" else torch.topk(h, n + 1)
+
+
+def _selection_axis(gm, record, node):
+    from tensor_engine.topk_dispatch import off_members
+    off_members(node, record)
+
+
+def _top_k_count(gm, record, node):
+    from tensor_engine.topk_dispatch import _Region
+    _Region.number(SimpleNamespace(record=record), node, 1, "k")
+
+
+def _slot_arange(gm, record, node):
+    from tensor_engine.topk_dispatch import SLOT, Slots, _Region
+    region = SimpleNamespace(record=record, values={}, slots=4, index=lambda node, index: Slots(SLOT),
+                             reject=lambda node, reason: FrontendError(reason))
+    with pytest.raises(FrontendError, match="fresh one"):
+        _Region.scatter(region, node)
+
+
+@pytest.mark.parametrize("site, read, noted", [("selection axis", _selection_axis, "add"),
+                                               ("top-k count", _top_k_count, "add"),
+                                               ("slot arange", _slot_arange, "arange")],
+                         ids=["selection axis", "top-k count", "slot arange"])
+def test_a_top_k_dispatch_reading_a_value_its_input_computes_notes_it(site, read, noted):
+    """`topk_dispatch` reads each value it decides on through `fx_ops.decided_on`: one the input computes is noted,
+    so no carrier holds the graph rewritten on it."""
+    from tensor_engine.frontend import _record
+    from tensor_engine.fx_ops import VARYING_READS
+    gm = torch.fx.symbolic_trace(_ValueRead(site))
+    record = _record(gm, (torch.ones(2, 4) if site != "slot arange" else torch.ones(4),))
+    (node,) = [n for n in gm.graph.nodes if n.target in (torch.topk, torch.where)]
+    read(gm, record, node)
+    assert gm.meta[VARYING_READS] == {noted}
 
 
 class UnitBiased(nn.Module):

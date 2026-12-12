@@ -2486,9 +2486,11 @@ def _data_dependent_branch(error: Exception) -> str | None:
 
 
 def _global_generators() -> list[tuple[Callable, Callable]]:
-    """The (get, set) state functions of the global generators a forward may draw from: torch's CPU generator, Python's
-    ``random`` and numpy's if imported."""
+    """The (get, set) state functions of the global generators a forward may draw from: torch's CPU and CUDA generators,
+    Python's ``random`` and numpy's if imported."""
     generators = [(torch.get_rng_state, torch.set_rng_state), (random.getstate, random.setstate)]
+    if torch.cuda.is_available():
+        generators.append((torch.cuda.get_rng_state_all, torch.cuda.set_rng_state_all))
     if "numpy" in sys.modules:
         generators.append((sys.modules["numpy"].random.get_state, sys.modules["numpy"].random.set_state))
     return generators
@@ -2496,7 +2498,13 @@ def _global_generators() -> list[tuple[Callable, Callable]]:
 
 def _fingerprint(states: list) -> bytes:
     """Bytes equal for equal generator states (a tensor's pickle depends on its storage)."""
-    return pickle.dumps([state.tolist() if isinstance(state, torch.Tensor) else state for state in states])
+    return pickle.dumps([[s.tolist() for s in state] if isinstance(state, list) else
+                         state.tolist() if isinstance(state, torch.Tensor) else state for state in states])
+
+
+def generator_fingerprint() -> bytes:
+    """The global generators' states (`_global_generators`), equal for equal states."""
+    return _fingerprint([get() for get, _ in _global_generators()])
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
@@ -2657,13 +2665,10 @@ def _setup_writes(model: nn.Module) -> list[tuple[str, str, float]]:
             if getattr(model.get_submodule(path), name) == value]
 
 
-def _state_digest(model: nn.Module, contents: list | None = None, skip: frozenset = frozenset()) -> bytes:
-    """Bytes equal for equal buffers (but ``skip``) and parameter dtypes, shapes, layouts, grad flags and sharing
-    (values aside)."""
+def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
+    """Bytes equal for equal buffers and parameter dtypes, shapes, layouts, grad flags and sharing (values aside)."""
     digest = hashlib.sha256()
     for name, buffer in model.named_buffers(remove_duplicate=False):
-        if name in skip:
-            continue
         digest.update(repr((name, buffer.dtype, tuple(buffer.shape), _entries(buffer, contents))).encode())
     parameters = {original_parameter_name(name): (parameter.dtype, tuple(parameter.shape), parameter.requires_grad,
                                                   str(parameter.device), tuple(parameter.stride()),
@@ -2696,15 +2701,14 @@ def _refuse_hooks(model: nn.Module) -> None:
         raise FrontendError("global module hooks run code the trace does not see; register them after setup")
 
 
-def _forward_state(model: nn.Module, skip: frozenset = frozenset()) -> bytes | None:
+def _forward_state(model: nn.Module) -> bytes | None:
     """A digest of ``model``'s forward-relevant state: each module's class (user classes' methods by code, constants and
     closure, and class attributes; library code by name, `_library`), attributes, the globals its methods read, and
     every tensor's entries and layout (device, stride, offset; parameters' entries aside), without setup's own
     multipliers (`_isolated`). None when a tensor is on the meta device: its entries cannot be verified. A state this
-    cannot encode stably reads as changed; one it cannot read at all (`_hidden_bytes`) is refused. ``skip``: the
-    model's own attributes and buffers left out."""
+    cannot encode stably reads as changed; one it cannot read at all (`_hidden_bytes`) is refused."""
     contents = []
-    structure = _state(model, contents, skip=skip)
+    structure = _state(model, contents)
     if None in contents or any(p.device.type == "meta" for p in model.parameters()):
         return None
     return hashlib.sha256(structure + repr(contents).encode()).digest()
@@ -2723,8 +2727,56 @@ def _setup_state(model: nn.Module) -> tuple:
     return _state_of(found)
 
 
-def _state(model: nn.Module, contents: list | None, memo: dict | None = None,
-           skip: frozenset = frozenset()) -> bytes:
+def trace_form(gm: fx.GraphModule) -> list:
+    """``gm``'s nodes as two traces compare: each one's op, name, target and arguments (nodes by name, tensors and
+    arrays by `_state_of`; other values by equality: a fresh build's bound method or plain object equals no other)."""
+    def leaf(value):
+        if isinstance(value, fx.Node):
+            return "node", value.name
+        return _state_of(value) if isinstance(value, (torch.Tensor, np.ndarray)) else value
+    return [(n.op, n.name, n.target, fx.node.map_aggregate(n.args, leaf), fx.node.map_aggregate(n.kwargs, leaf))
+            for n in gm.graph.nodes]
+
+
+def graph_reads(root: nn.Module, targets) -> tuple | None:
+    """What graphs whose nodes have ``targets`` ((op, target) pairs) read of ``root`` beyond their nodes (`trace_form`):
+    each fetched value (a parameter by type, layout and grad flag, its entries aside) and each called module's state
+    (`_forward_state`, `_setup_state`). None where one is missing or unreadable."""
+    found = []
+    for op, target in sorted((op, target) for op, target in targets if op in ("get_attr", "call_module")):
+        value = functools.reduce(lambda owner, atom: getattr(owner, atom, _UNSET_SLOT), target.split("."), root)
+        if value is _UNSET_SLOT:
+            return None
+        if op == "call_module":
+            try:
+                state = _forward_state(value), _setup_state(value)
+            except FrontendError:       # a state hidden from its attributes
+                return None
+            if state[0] is None:
+                return None
+            found.append((target, state))
+        elif isinstance(value, nn.Parameter):
+            found.append((target, type(value), value.dtype, tuple(value.shape), value.stride(), value.storage_offset(),
+                          str(value.device), value.requires_grad))
+        else:
+            found.append((target, _state_of(value), getattr(value, "requires_grad", None)))
+    return tuple(found)
+
+
+def input_signature(inputs: tuple) -> tuple | None:
+    """What a trace and its rewrites may read of ``inputs`` but their entries: their structure, and each tensor's type,
+    dtype, shape, strides, offset, device, grad, conjugate and negative bits, and which storage it shares with which.
+    None for a non-tensor input or a tensor that is not a dense, unquantized one."""
+    leaves, spec = torch.utils._pytree.tree_flatten(list(inputs))
+    if not all(isinstance(x, torch.Tensor) and x.layout == torch.strided and not x.is_quantized for x in leaves):
+        return None
+    shared: dict = {}
+    return str(spec), tuple((type(x), x.dtype, tuple(x.shape), x.stride(), x.storage_offset(), str(x.device),
+                             x.requires_grad, x.is_conj(), x.is_neg(),
+                             shared.setdefault(frozenset(storages(x)), len(shared))) for x in leaves)
+
+
+def _state(model: nn.Module, contents: list | None, memo: dict | None = None) -> bytes:
     digest, memo = hashlib.sha256(), {} if memo is None else memo
     for path, module in model.named_modules(remove_duplicate=False):    # encoded below: met again, only their index
         if "parametrizations" not in path.split("."):
@@ -2735,7 +2787,7 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None,
         if "parametrizations" in path.split("."):
             continue
         state = {key: written.get((path, key), value) for key, value in vars(module).items()   # setup's writes: traced
-                 if key not in _MODULE_REGISTRIES and not is_setup(value) and (path or key not in skip)}
+                 if key not in _MODULE_REGISTRIES and not is_setup(value)}
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
             state[hooks] = [hook for hook in state[hooks].values() if not is_setup(hook)]
         foreign = {name: [encode(step) for step in chain if not is_setup(step)]
@@ -2746,7 +2798,7 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None,
         methods = [(qualified(cls), _class_members(cls))       # each class's own: `super()` reads it
                    for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]]
         digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
-    digest.update(_state_digest(model, contents, skip))
+    digest.update(_state_digest(model, contents))
     return digest.digest()
 
 
@@ -2969,12 +3021,12 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     tracer.record_stack_traces = stack_traces
     symbolic_error = None
     if not use_export:
-        generators = _global_generators()        # not a user torch.Generator or CUDA's
+        generators = _global_generators()        # not a user torch.Generator
         states = [get() for get, _ in generators]
         try:
             with _state_restored(m):     # the graph module copies what the graph reads before ``m`` is restored
                 gm = fx.GraphModule(m, _unregistered(tracer.trace(m)))
-            if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
+            if generator_fingerprint() == _fingerprint(states):
                 return narrows_as_slices(stacks_as_cat(gm))
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
         except FX_TRACE_ERRORS as error:

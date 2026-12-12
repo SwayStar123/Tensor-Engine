@@ -26,8 +26,6 @@ from .errors import FrontendError
 
 
 NUMBER = "<number>"     # the slot of a literal number in an operation's form
-# a constant the tracer stores on the traced module (FX's tensor constants, `frontend.EXPORT_CONSTANT`)
-GENERATED_CONSTANT = re.compile(r"(_tensor_constant|_tensor_engine_export_constant_)\d+")
 REMEDY = ("the coefficients are for the traced function: build the target with the forward the traced builds ran (e.g. "
           "a gain or size policy fixed across proxy and target), or trace and tune a proxy in the target's regime")
 
@@ -195,7 +193,7 @@ def entries(gm: fx.GraphModule, block_of: Callable, rename: Callable[[str], str]
         target = node.target if isinstance(node.target, str) else _get_qualified_name(node.target)
         if node.op in ("call_module", "get_attr"):
             target = rename(target)
-        generated = GENERATED_CONSTANT.fullmatch(target)
+        generated = re.fullmatch(r"(_tensor_constant|_tensor_engine_export_constant_)\d+", target)
         if node.op == "get_attr" and generated:
             target = f"{generated[1]}#{constants.setdefault(target, len(constants))}"
         shape = form((node.args, node.kwargs, _configuration(gm, node)))
