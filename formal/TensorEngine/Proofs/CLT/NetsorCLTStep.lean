@@ -4,7 +4,6 @@
 import TensorEngine.Proofs.CLT.CondLyapunov
 import TensorEngine.Proofs.CLT.NetsorCLTFresh
 import TensorEngine.Proofs.CLT.NetsorCLTRemainder
-import TensorEngine.Proofs.Programs.Rate.Envelope
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
