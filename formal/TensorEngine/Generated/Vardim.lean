@@ -1172,7 +1172,7 @@ def vardim_counterexample_76_identity : Prop :=
           matsLaw 2 (Width n) {W | ε ≤
             |P.average .input n 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => Real.tanh (x.1 2)) W - 1|}) atTop (𝓝 0))
 
-/-- Spike degrees of the conditioned row maps (P445 (2.2)): MatMul t refocuses h^{r-1} for r ∈ refocus t and h^t reads g^r for r ∈ reads t, so degrees grow by p + 1 at most once per two MatMuls. β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is maths only (P445, refereed).
+/-- Spike degrees of the conditioned row maps (P445 (2.2)): MatMul t refocuses h^{r-1} for r ∈ refocus t and h^t reads g^r for r ∈ reads t, so degrees grow by p + 1 at most once per two MatMuls. β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is proved by `vardim_beta_star_rate` and `vardim_beta_star_sharp`.
     Used by: Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it. -/
 def vardim_transpose_spike_degree_identity : Prop :=
   ∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
@@ -1181,7 +1181,7 @@ def vardim_transpose_spike_degree_identity : Prop :=
     (∀ t, 1 ≤ t → dh t ≤ (p + 1) * (reads t).sup dg) →
     ∀ t, 1 ≤ t → dg t ≤ (p + 1) ^ ((t - 1) / 2) ∧ dh t ≤ (p + 1) ^ ((t + 1) / 2)
 
-/-- Refocusing pieces of P445 (3.1): the row-1 identity for A Aᵀ h, the half-mass reflection bound for a sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. Their composition and β* are maths only.
+/-- Refocusing pieces of P445 (3.1): the row-1 identity for A Aᵀ h, the half-mass reflection bound for a sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. See `vardim_beta_star_rate` and `vardim_beta_star_sharp` for the sharp exponent β*.
     Used by: Refocusing step of the sharp transpose witnesses (P444 Thm 1.7, P445 (3.1), G9); no rule consumes it. -/
 def vardim_transpose_refocus_identity : Prop :=
   (∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
