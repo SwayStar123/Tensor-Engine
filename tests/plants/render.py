@@ -76,7 +76,8 @@ def _clocked(rule_change: dict | None = None, **change):
     """Groups of W_h1 whose rule carries the moving-beta horizon bound decided at betas (0.9, 0.85) and eps 1e-8 (its
     clocks 1 - beta = batch / tokens)."""
     graph, rule = _ranged(HORIZON)
-    rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),), **(rule_change or {}))
+    bound = {"decided": (horizon_bound_record((0.9, 0.85), 1e-8),)}
+    rule = replace(rule, **(bound | (rule_change or {})))
     call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
             "optimizer": HORIZON, "graph": graph} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
