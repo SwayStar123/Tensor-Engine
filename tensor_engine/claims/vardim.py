@@ -9,7 +9,7 @@ from .vardim_recursion import real_ratio_limit
 AREA = "Vardim"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission",
-    "TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments",
+    "TensorEngine.Proofs.BorelFeedback.VarDim.DecoderExecution",
     "TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore",
     "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore",
     "TensorEngine.Proofs.Blocks.CDCIID",
@@ -2044,6 +2044,35 @@ open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
 """,
 )
 
+VARDIM_COUNTEREXAMPLE_76 = Claim(
+    name="vardim_counterexample_76",
+    used_by="Failure of vector-only reuse analysis with scalar feedback; no rule consumes it",
+    statement=(
+        "An exact rectangular feedback program with no vector-read refocusing derivation has positive "
+        "population pivots and zero predicted final mean at zero edge weights. On the square-versus-linear "
+        "schedule its mean diverges in probability and its average tanh converges in probability to one."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+    ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),
+      U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
+      U.skeleton.source = P.source ∧ U.skeleton.target = P.target ∧
+      U.reads 0 = ∅ ∧ U.reads 1 = ∅ ∧ U.reads 2 = {0} ∧
+      (∀ k < 3, ∀ r, U.Opp r k → IsEmpty (Derivation U k r)) ∧
+      (∀ k < 3, ∀ (u v : BorelFeedback.Row k) (t : BorelFeedback.Row 4),
+        (∀ j : Fin k, j.val ∈ U.reads k → u j = v j) → P.gate k u t = P.gate k v t) ∧
+      ExactHyp P (P.edgeScales 0) 3 1 (fun x => x.1 2) ∧
+      (∀ k < 3, 0 < P.pivot (P.edgeScales 0) k) ∧
+      P.realLimit (P.edgeScales 0) 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => x.1 2) = 0 ∧
+      (∀ B : ℝ, Tendsto (fun j => let n := profile76 j
+        matsLaw 2 (Width n) {W | P.average .input n 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => x.1 2) W ≤ B}) atTop (𝓝 0)) ∧
+      (∀ ε > (0 : ℝ), Tendsto (fun j => let n := profile76 j
+        matsLaw 2 (Width n) {W | ε ≤
+          |P.average .input n 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => Real.tanh (x.1 2)) W - 1|}) atTop (𝓝 0))
+""",
+)
+
 VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
     name="vardim_transpose_spike_degree",
     used_by="Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it",
@@ -2109,7 +2138,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
           VARDIM_BOREL_WITNESS, VARDIM_COMPANION_IDENTIFY, VARDIM_STEIN_DIRECT_NECESSITY,
-          VARDIM_COUNTEREXAMPLE_6B, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
+          VARDIM_COUNTEREXAMPLE_6B, VARDIM_COUNTEREXAMPLE_76, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",

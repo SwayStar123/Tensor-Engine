@@ -23,6 +23,12 @@ variable (U : Usage C M)
 def Usage.Opp (j k : ℕ) : Prop :=
   j < k ∧ cls U.skeleton.mat U.skeleton.tr j = oppClass U.skeleton.mat U.skeleton.tr k
 
+/-- The support recursion is represented by its finite derivation trees. -/
+inductive Derivation (U : Usage C M) : ℕ → ℕ → Type
+  | leaf {k r} : r ∈ U.reads k → Derivation U k r
+  | node {k r s t} : s ∈ U.reads k → U.Opp t s →
+      Derivation U s t → Derivation U t r → Derivation U k r
+
 /-- Read a predecessor in the chain, or use 1 at its head and 0 at inactive instructions. -/
 def chainGate (chain : List ℕ) (k : ℕ) (u : Row k) : ℝ :=
   match chain with

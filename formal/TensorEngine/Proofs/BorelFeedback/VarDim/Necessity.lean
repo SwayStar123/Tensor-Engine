@@ -12,12 +12,6 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
 
 variable (U : Usage C M)
 
-/-- The support recursion is represented by its finite derivation trees. -/
-inductive Derivation (U : Usage C M) : ℕ → ℕ → Type
-  | leaf {k r} : r ∈ U.reads k → Derivation U k r
-  | node {k r s t} : s ∈ U.reads k → U.Opp t s →
-      Derivation U s t → Derivation U t r → Derivation U k r
-
 /-- A rooted refocusing tree closes an opposite use reached by a derivation. -/
 structure Refocusing (k r : ℕ) where
   root : U.Opp r k
