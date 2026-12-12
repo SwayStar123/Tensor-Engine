@@ -172,7 +172,7 @@ def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
     return .weights i sink
   if let some (i, c) := maskedInput prog n then
     let [key] := out.keys | none
-    let [query] := out.queries | none
+    let query :: _ := out.queries | none
     let guardShape ← shape[c]?
     let g := (selected prog shape c key).getD (guardOf key query guardShape.pred)
     return .mask i g
