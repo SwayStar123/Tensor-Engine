@@ -270,7 +270,9 @@ lemma hybrid_window_center_coefficient (hB : P.jointBorel K) (h : ExactCore P p 
     apply Finset.sum_congr rfl
     intro a ha
     have hA := (mem_retained_iff.1 ha).1.le
-    have hsc : p.σ a = p.σ k := by rw [congrFun hScale a,congrFun hScale k,(mem_retained_iff.1 ha).2.1]
+    have hsc : p.σ a = p.σ k := by
+      have hs (j : ℕ) (hj : j ≤ k) : p.σ j = σ (cls P.mat P.tr j) := congrFun hScale ⟨j,Nat.lt_succ_of_le hj⟩
+      rw [hs a (mem_retained_iff.1 ha).1.le,hs k le_rfl,(mem_retained_iff.1 ha).2.1]
     rw [frozen_window_inputAt p hA,dite_eq_left hA,hsc]
     ring
   exact exact_coefficients_of_ae μ J subset_rfl (hL k le_rfl) (fun j => b k t j) hRel

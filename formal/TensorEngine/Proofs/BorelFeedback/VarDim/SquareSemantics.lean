@@ -11,7 +11,7 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {M L K k : ℕ} (P : BorelFeedback.Program M L)
 
-/-- Interpret the old scalar/G syntax on one width class. -/
+/-- Interpret the square scalar/G syntax on one width class. -/
 def squareInstance : Program Unit M L where
   toProgram := P
   source := fun _ => ()
@@ -234,7 +234,7 @@ lemma square_uniform {A : Set (Row k × Row L)} {b : Coefficients L}
 
 lemma square_exact (dead : Set ℕ) (b : Coefficients L) :
     (squareInstance P).exact unitScales dead b k ↔ P.exact dead b k := by
-  have hc : ClassScales (squareInstance P) unitScales := ⟨1,fun _ => one_ne_zero,rfl⟩
+  have hc : PrefixScales (squareInstance P) unitScales (k+1) := ⟨1,fun _ => one_ne_zero,rfl⟩
   simp only [Program.exact, hc, true_and, square_population]
   apply uniformSpan_cast (square_pos_card P k) (square_dead_card P dead k) (square_reducedLaw_map P k)
     (θ := (P.pop k).θ)
@@ -311,7 +311,7 @@ lemma square_constant (h : Standing P K) :
     simpa only [square_pivot, square_population, square_gate, square_mat, square_tr, square_keep, square_coef,
       square_inputAt' ] using hX k hk (by rwa [square_pivot])
   · intro hh
-    refine ⟨square_classScales P, square_scalarRegular P h, hi.2 hh.integrands, fun k hk hz => ?_⟩
+    refine ⟨(square_classScales P).prefix K, square_scalarRegular P h, hi.2 hh.integrands, fun k hk hz => ?_⟩
     simpa only [square_population, square_gate, square_mat, square_tr, square_keep, square_coef,
       square_inputAt' ] using hh.exact k hk (by rwa [square_pivot] at hz)
 

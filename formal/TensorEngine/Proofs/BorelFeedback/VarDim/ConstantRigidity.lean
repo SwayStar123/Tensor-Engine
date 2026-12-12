@@ -40,9 +40,9 @@ lemma constant_zero_near_center (h : ConstantHyp P p K)
     intro j hj
     have hj' := (mem_retained_iff.1 hj).1.le
     have hcls := (mem_retained_iff.1 hj).2.1
-    rw [frozen_window_inputAt p' hj',dite_eq_left hj',hσ]
-    dsimp only
-    rw [hcls]
+    rw [frozen_window_inputAt p' hj',dite_eq_left hj']
+    have hs (i : ℕ) (hi : i < K) : p'.σ i = a (cls P.mat P.tr i) := congrFun hσ ⟨i,hi⟩
+    rw [hs k hk, hs j (hj'.trans_lt hk), hcls]
     ring
   have hLm := population_inp_memLp (constant_jointBorel h') (fun j hj => constant_frozen_growth h' hj) hk
   have hC : ∀ j ∈ J, P.coef p k j = P.coef p' k j :=
@@ -197,10 +197,18 @@ lemma constant_positive_near_center (h : ConstantHyp P p K)
   obtain ⟨σ,hσ,hσp⟩ := h.1
   obtain ⟨τ,hτ,hτp⟩ := H.1
   have hEq : ∀ᵐ u ∂μ, inp p.σ (φ θ') k k u = ∑ j ∈ J, P.coef p' k j * inp p.σ (φ θ') k j u := by
-    rw [hσp]
+    have scales {q : Scales} {s : Fin (2*M) → ℝ}
+        (he : (fun j : Fin K => q.σ j) = fun j : Fin K => s (cls P.mat P.tr j)) :
+        inp q.σ (φ θ') k = inp (fun j => s (cls P.mat P.tr j)) (φ θ') k := by
+      funext j u
+      unfold inp
+      split_ifs with hj
+      · rw [show q.σ j = s (cls P.mat P.tr j) from congrFun he ⟨j,hj.trans_lt hk⟩]
+      · rfl
+    rw [scales hσp]
     apply inp_relation_change_measure le_rfl J
       (fun j hj => ⟨(mem_retained_iff.1 hj).1.le,(mem_retained_iff.1 hj).2.1⟩) (hτ _) hNull.1
-    simpa only [hτp] using hAE'
+    simpa only [scales hτp] using hAE'
   have hDet : IsUnit (gramMat (Γ θ') J).det := isUnit_iff_ne_zero.2 hd'
   have hc := exact_coefficients_of_ae_of_unit μ J hDet hLp' (P.coef p' k) hEq
   have hResid : ∀ᵐ u ∂μ,

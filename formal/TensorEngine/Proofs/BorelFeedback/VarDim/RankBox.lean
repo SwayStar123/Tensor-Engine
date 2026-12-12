@@ -15,41 +15,6 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (v : Convention) (c : C)
 
-/-- Moment-free population laws and retained bases reduce to Lemma 2.2. -/
-lemma moment_free_rigid (P₀ : Program C M 0) {α : Type*} (G : Set α) (p : α → Scales)
-    (hm : ∀ k, Measurable (fun u => P₀.gate k u 0)) (hg : ∀ k, PolyBounded (fun u => P₀.gate k u 0))
-    (hs : ∀ a ∈ G, ∃ σc : Fin (2*M) → ℝ, (∀ w, σc w ≠ 0) ∧
-      (p a).σ = fun k => σc (cls P₀.mat P₀.tr k)) :
-    Rigid P₀ G p K := by
-  intro a ha b hb
-  obtain ⟨σ,hσ,hsa⟩ := hs a ha
-  obtain ⟨τ,hτ,hsb⟩ := hs b hb
-  let φ := fun k (u : Row k) => P₀.gate k u 0
-  have hφ (r : α) : P₀.freeze (p r) = φ := by
-    funext j u
-    unfold Program.freeze φ
-    rw [Subsingleton.elim (P₀.pop (p r) j).θ 0]
-  have ha' k : (P₀.pop (p a) k).law = limLaw P₀.mat P₀.tr
-      (fun j => σ (cls P₀.mat P₀.tr j)) φ (p a).γ k := by
-    rw [← hsa]
-    exact pop_law_of_frozen P₀ (p a) φ (fun j _ => congrFun (hφ a).symm j)
-  have hb' k : (P₀.pop (p b) k).law = limLaw P₀.mat P₀.tr
-      (fun j => τ (cls P₀.mat P₀.tr j)) φ (p b).γ k := by
-    rw [← hsb]
-    exact pop_law_of_frozen P₀ (p b) φ (fun j _ => congrFun (hφ b).symm j)
-  have hnull k := vardim_null_ratio_invariance
-    (mat := P₀.mat) (tr := P₀.tr) (φ := φ) (γ := (p a).γ) (δ := (p b).γ) hm hg hσ hτ k
-  constructor
-  · intro k _
-    have h : SameNull (P₀.pop (p a) k).law (P₀.pop (p b) k).law := by
-      rw [ha',hb']
-      exact (hnull k).1
-    refine ⟨h, fun c => ?_⟩
-    exact same_null_map h (measurable_mask (P := P₀) c)
-  · intro k _
-    simp only [Program.keep, Program.pivot, Program.coef, hsa, hsb, hφ, ha', hb']
-    exact ⟨(hnull k).2.1, (hnull k).2.2.1, (hnull k).2.2.2.1⟩
-
 /-- The constant-coefficient rigidity induction: clopen zero-pivot strata and identical graph maps. -/
 lemma feedback_box_rigidity {R : ℝ}
     (h : ∀ r ∈ ratioBox R, ConstantHyp P (P.balanced r) K) :

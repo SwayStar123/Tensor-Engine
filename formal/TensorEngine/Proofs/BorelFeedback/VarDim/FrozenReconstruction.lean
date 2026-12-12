@@ -228,7 +228,7 @@ lemma constant_exact_at_frozen {c : C} {f : Row K × Row L → ℝ} (h : Constan
     obtain ⟨r,hr,N,hmN,hN,hExact⟩ := hx j hj hz
     let G := P.frozenEmbed p j
     have hm : Measurable G := measurable_frozenEmbed
-    refine ⟨r,hr,G ⁻¹' N,hmN.preimage hm,?_,hσ,?_⟩
+    refine ⟨r,hr,G ⁻¹' N,hmN.preimage hm,?_,hσ.mono hj,?_⟩
     · rw [← Measure.map_apply hm hmN, scaled_reduced_frozen_pushforward hB hg hj.le, hN]
     · intro u hu v t ht
       have hempty : P.deadAt p (∅ : Set ℕ) j = ∅ := by simp [Program.deadAt]

@@ -69,11 +69,26 @@ def Program.jointBorel (K : ℕ) : Prop :=
 def ClassScales : Prop :=
   ∃ σc : Fin (2*M) → ℝ, (∀ w, σc w ≠ 0) ∧ p.σ = fun k => σc (cls P.mat P.tr k)
 
+/-- Scales agree within each orientation on the executed prefix, with no tail constraint. -/
+def PrefixScales (K : ℕ) : Prop :=
+  ∃ σc : Fin (2*M) → ℝ, (∀ w, σc w ≠ 0) ∧
+    (fun j : Fin K => p.σ j) = fun j : Fin K => σc (cls P.mat P.tr j)
+
+lemma ClassScales.prefix {P : Program C M L} {p : Scales} (h : ClassScales P p) (K : ℕ) :
+    PrefixScales P p K := by
+  obtain ⟨σ,hn,he⟩ := h
+  exact ⟨σ,hn,by rw [he]⟩
+
+lemma PrefixScales.mono {P : Program C M L} {p : Scales} {k : ℕ}
+    (h : PrefixScales P p K) (hk : k ≤ K) : PrefixScales P p k := by
+  obtain ⟨σ,hn,he⟩ := h
+  exact ⟨σ,hn,funext fun j => congrFun he (j.castLE hk)⟩
+
 /-- One common exceptional set for the exact span identity, uniformly in free dead coordinates,
     with class-constant scales. -/
 def Program.exact (dead : Set ℕ) (b : Coefficients L) (k : ℕ) : Prop :=
   ∃ r > (0 : ℝ), ∃ N : Set _, MeasurableSet N ∧ P.reducedLaw p k N = 0 ∧
-    ClassScales P p ∧ ∀ u ∉ N, ∀ v t, ‖t - (P.pop p k).θ‖ ≤ r →
+    PrefixScales P p (k+1) ∧ ∀ u ∉ N, ∀ v t, ‖t - (P.pop p k).θ‖ ≤ r →
       let w := P.embed p dead b k t u v
       P.gate k w t = ∑ a ∈ P.keep p k (cls P.mat P.tr k),
         b k t a * (if h : a ≤ k then P.gate a (GenX.restrRow h w) t else 0)
@@ -92,14 +107,23 @@ def Program.osc (dead : Set ℕ) (b : Coefficients L) {k : ℕ} (f : Row k × Ro
 def Program.zeroOsc {k : ℕ} (f : Row k × Row L → ℝ) : Prop :=
   P.osc p Set.univ (fun j _ => P.coef p j) f
 
-/-- H-cont of degree at most d, in both the row and scalar arguments. -/
-def HCont {k l : ℕ} (d : ℕ) (μ : Measure (Row k)) (θ : Row l) (f : Row k × Row l → ℝ) : Prop :=
+/-- Local growth and joint oscillation with the same specified row weight. -/
+def WeightedHCont {k l : ℕ} (g : Row k → ℝ) (μ : Measure (Row k)) (θ : Row l)
+    (f : Row k × Row l → ℝ) : Prop :=
   Measurable f ∧ ∃ r₀ > (0 : ℝ), ∃ A : ℝ, ∃ D,
-    Envelope μ r₀ D ∧ (∀ r, 0 < r → r ≤ r₀ → ∀ u, D r u ≤ A * (1 + ‖u‖) ^ d) ∧
-    (∀ u t, ‖t - θ‖ ≤ r₀ → |f (u,t)| ≤ A * (1 + ‖u‖) ^ d) ∧
+    Envelope μ r₀ D ∧ (∀ r, 0 < r → r ≤ r₀ → ∀ u, D r u ≤ A * g u) ∧
+    (∀ u t, ‖t - θ‖ ≤ r₀ → |f (u,t)| ≤ A * g u) ∧
     ∃ N : Set (Row k), MeasurableSet N ∧ μ N = 0 ∧
       ∀ r, 0 < r → r ≤ r₀ → ∀ u ∉ N, ∀ v t, ‖v-u‖ ≤ r → ‖t-θ‖ ≤ r →
         |f (v,t) - f (u,θ)| ≤ D r u
+
+/-- Joint oscillation of degree at most d. -/
+abbrev HCont {k l : ℕ} (d : ℕ) (μ : Measure (Row k)) (θ : Row l) (f : Row k × Row l → ℝ) : Prop :=
+  WeightedHCont (fun u => (1 + ‖u‖) ^ d) μ θ f
+
+/-- Real-degree joint oscillation, without rounding the exponent in either bound. -/
+abbrev RealHCont {k l : ℕ} (q : ℝ) (μ : Measure (Row k)) (θ : Row l) (f : Row k × Row l → ℝ) : Prop :=
+  WeightedHCont (fun u => (1 + ‖u‖) ^ q) μ θ f
 
 /-- The exact and dead branches share causality and exactness, with non-reuse only on the dead branch. -/
 structure ExactCore (K : ℕ) (dead : Set ℕ) (b : Coefficients L) : Prop where
@@ -115,7 +139,7 @@ def ExactHyp (K : ℕ) (c : C) (f : Row K × Row L → ℝ) : Prop :=
   ∃ b, ExactCore P p K ∅ b ∧ P.integrands (fun _ => P.compHyp p b) K ∧
     P.compHyp p b (P.classTest c f)
 
-/-- The repaired hybrid hypotheses, with radius restriction encoded by common local neighborhoods. -/
+/-- The hybrid hypotheses, with radius restriction encoded by common local neighborhoods. -/
 def HybridHyp (K : ℕ) (c : C) (f : Row K × Row L → ℝ) : Prop :=
   ∃ dead b, ExactCore P p K dead b ∧ P.integrands (fun _ => P.osc p dead b) K ∧
     P.osc p dead b (P.classTest c f)
@@ -136,7 +160,7 @@ def RankFreeHyp (K : ℕ) (c : C) (f : Row K × Row L → ℝ) : Prop :=
 
 /-- Constant coefficients and full-row H1 at all required program instructions. -/
 def ConstantHyp (K : ℕ) : Prop :=
-  ClassScales P p ∧ P.scalarRegular p K ∧ P.integrands (fun k => H1 (P.pop p k).law (P.pop p k).θ) K ∧
+  PrefixScales P p K ∧ P.scalarRegular p K ∧ P.integrands (fun k => H1 (P.pop p k).law (P.pop p k).θ) K ∧
     ∀ k < K, P.pivot p k = 0 → ∃ r > (0 : ℝ), ∃ N : Set (Row k), MeasurableSet N ∧
       (P.pop p k).law N = 0 ∧ ∀ u ∉ N, ∀ t, ‖t - (P.pop p k).θ‖ ≤ r →
         P.gate k u t = ∑ a ∈ P.keep p k (cls P.mat P.tr k),
