@@ -87,34 +87,6 @@ lemma lattice_as_of_tails {v : Convention} {B : Set (PosProfile C)} {p : PosProf
   rw [hprof] at hE
   exact max_lt_iff.1 hE
 
-/-- Active-window tails in the controlled policy. -/
-lemma controlled_window_tails {v : Convention} (h : CtrlHyp P c f unitScales)
-    (hone : OneOrientation P K) (hfan : ∀ k < K, P.normalizer v k = P.inputClass k) :
-    P.Tails ⊤ v K c f (fun _ => unitScales) (allDraws M) := by
-  sorry
-
-/-- Controlled forward mode: the population and fluctuation arguments are separate. -/
-lemma controlled_window_rate {v : Convention} (h : CtrlHyp P c f unitScales)
-    (hone : OneOrientation P K) (hfan : ∀ k < K, P.normalizer v k = P.inputClass k) :
-    (∀ k ≤ K, IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
-      ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧
-    P.Tails ⊤ v K c f (fun _ => unitScales) (allDraws M) := by
-  refine ⟨forward_pop_euclidean_centered P unitScales K ?_, controlled_window_tails P c f h hone hfan⟩
-  intro k hk j hj h
-  obtain ⟨hm,ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 h
-  exact ht (hone j (hj.trans hk) k hk hm)
-
-/-- P446 4.1: unbalanced Convention I is forward-only, with ratio-free centred Gaussian population. -/
-theorem vardim_controlled_forward (h : CtrlHyp P c f unitScales) (hf : ∀ k < K, P.tr k = false) :
-    (∀ k ≤ K, IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
-      ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧
-    P.Tails ⊤ .source K c f (fun _ => unitScales) (allDraws M) ∧
-    LatticeAS.{u} P c f .source Set.univ (fun _ => unitScales) := by
-  have ⟨hg,ht⟩ := controlled_window_rate P c f (v := .source) h
-    (fun a ha b hb _ => (hf a ha).trans (hf b hb).symm)
-    (fun j hj => by simp [Program.normalizer, Program.inputClass, hf j hj])
-  exact ⟨hg, ht, lattice_as_of_tails.{u} P c f (by simpa only [Filter.principal_univ] using ht)⟩
-
 /-- Near a fixed normalized ratio, each width is at most a fixed multiple
     of the minimum, so both RMS quotients are bounded. -/
 lemma balanced_RMSProfileBounds {r : C → ℝ} :

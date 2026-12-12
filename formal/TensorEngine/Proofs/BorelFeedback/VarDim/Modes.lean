@@ -19,18 +19,6 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (v : Convention) (c : C) (f : Row K × Row L → ℝ)
 
-/-- P446 3.2(4b): all upgrades along one ratio schedule, without box hypotheses. -/
-lemma ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
-    (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop) :
-    (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
-    (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
-    (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
-    ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
-      (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
-      ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
-    DistinctRows (K := K) P .source n (P.balanced ρ) := by
-  sorry
-
 /-- The all-one reference in a nonempty box supplies effective Borel measurability. -/
 lemma hybrid_joint_borel {p : Scales} (h : HybridHyp P p K c f) : P.jointBorel K := by
   obtain ⟨dead,b,he,hi,_⟩ := h
@@ -90,26 +78,6 @@ lemma ratio_setwise_rows {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ConstantH
   have H := hj i hi
   rw [he,hμ] at H
   exact H.trans_lt (half_lt_self hε)
-
-/-- P446 3.2(4b): bounded and polynomial modes need only the single positive limiting ratio. -/
-theorem vardim_feedback_ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
-    (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop) :
-    ClassExchangeable P .source K ∧
-    (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
-    (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
-    (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
-    ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
-      (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
-      ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
-    DistinctRows (K := K) P .source n (P.balanced ρ) ∧
-    (ConstantHyp P (P.balanced ρ) K →
-      ∀ N : Set (Row K), MeasurableSet N → ∀ ε > (0 : ℝ), ∀ᶠ j in atTop,
-      ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
-        |(matsLaw M (Width (n j)) {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}).toReal -
-          (P.classLaw (P.balanced ρ) K c N).toReal| < ε) := by
-  obtain ⟨hb, he, hm, ha, hd⟩ := ratio_modes P c f hρ h n w hn hw
-  exact ⟨class_exchangeable P .source K (hybrid_joint_borel P c f (comp_to_hybrid h)),
-    hb, he, hm, ha, hd, fun hc => ratio_setwise_rows P c hρ hc n w hn hw⟩
 
 /-- P449 6.2: partitions may vary with ratio; bounded and globally polynomial modes on the box. -/
 theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f) :
