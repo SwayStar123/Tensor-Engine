@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine import topk_dispatch
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
@@ -859,6 +859,23 @@ def test_stacked_dispatches_each_trace_as_their_route(ks, residual):
     routes = [op for op in traced.graph.ops if op.kind == "route"]
     assert [op.attrs["top_dim"].base_size for op in routes] == list(ks)
     assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params)
+
+
+def test_slice_locality_along_a_dim():
+    """A feature slice keeps the coordinates of a dim it leaves whole (True), not of one it regroups away or moves
+    (False); of a dim it selects from, locality is not determined (None)."""
+    g = Graph()
+    group, inner = g.dim("group", base_size=4), g.dim("inner", base_size=6)
+    half, flat = g.dim("half", base_size=3), g.dim("flat", base_size=12)
+    x = g.input("x", (group, inner), encoding="dense")
+    kept = g.slice(x, (group, half), "kept", select={1: (0, 0.5)}).producer
+    merged = g.slice(x, (flat,), "merged", select={1: (0, 0.5)}).producer
+    moved = g.slice(x, (half, group), "moved", select={1: (0, 0.5)}).producer
+    sliced = g.slice(x, (group, half), "sliced", select={0: (0, 0.5)}).producer
+    assert of(kept).local_along(kept, group, 0) is True
+    assert of(merged).local_along(merged, group, 0) is False
+    assert of(moved).local_along(moved, group, 0) is False           # kept, but a different extent follows it
+    assert of(sliced).local_along(sliced, group, 0) is None
 
 
 class _SharedRows(_Stack):
