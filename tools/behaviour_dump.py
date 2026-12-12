@@ -422,6 +422,8 @@ def model_section(frozen) -> list[str]:
     from tensor_engine.contract import update_contract
     from tensor_engine.param_geometry import param_geometry
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine import Assumptions
+    from tensor_engine.solve import resolve_assumptions
     from tensor_engine.torch_optim import EngineOptimizer
     out = []
     cases = _model_cases()
@@ -435,6 +437,7 @@ def model_section(frozen) -> list[str]:
                 entry = frozen[key]
                 out.append(f"--- {key}")
                 d, rules = entry
+                d.assumptions = resolve_assumptions(graph, Assumptions())     # the defaults it was frozen under
                 geometry = param_geometry(graph)     # frozen rules record no contract: the optimizer they were derived for
                 rules = {n: replace(r, contract=update_contract(opt, graph.params[n], geometry[n]))
                          for n, r in rules.items()}
@@ -569,11 +572,8 @@ def optimizer_section() -> list[str]:
 # ----- step correlation ------------------------------------------------------------------------------------
 
 def correlation_section() -> list[str]:
-    import numpy as np
-
-    from tensor_engine import newton_schulz
+    """Library momentum filters and their lag autocorrelations (no experiment maps)."""
     out = []
-    rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
     for direction, transform in _transforms().items():
         f = transform.momentum_filter((0.9, 0.99))
         rho = f.autocorrelation()
@@ -581,10 +581,6 @@ def correlation_section() -> list[str]:
         lags = [*rho.taps[1:], *(x for tail in rho.tails for x in tail)]        # rho_0 = 1
         out.append(f"filter {direction}: {' '.join(_fl(x) for x in (*f.taps, *tails))} "
                    f"lag={' '.join(_fl(x) for x in lags)}")
-        for shape in ((16, 16), (8, 32)):
-            out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
-    for shape in ((16, 16), (8, 32), (64, 16)):
-        out.append(f"linear fraction {shape}: {_fl(newton_schulz.orthogonal_linear_fraction(*shape))}")
     return out
 
 

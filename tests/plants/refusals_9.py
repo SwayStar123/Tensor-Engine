@@ -42,6 +42,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
+from tensor_engine.solve import _excluded_cone, _growth_limits, check_ray_domain, excluded_axis, require_ray_domain
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine.tp.nulltest import particle_t
@@ -559,6 +560,21 @@ def _run_scan(dtype, entries: int):
     return of(op).run(op, [x.to(dtype) for x in xs], None, SimpleNamespace(dtype=dtype))
 
 
+def _router_ray(excluded: bool):
+    from tensor_engine.provenance import along_ray
+    d = derive_for(joint_router(), ADAM)
+    ray = audit.EMPIRICAL_RAY if excluded else {"width": Fraction(1)}
+    return along_ray(d, ray)
+
+
+def _router_build(width: int, experts: int, projected: bool = False):
+    g = joint_router(-1)
+    if projected:
+        g = g.along({"width": Fraction(2), "experts": Fraction(1)})
+    limits = _growth_limits(g)
+    return require_ray_domain(limits, {"width": width, "experts": experts}, excluded_axis(g, limits))
+
+
 FEATURE_SOFTMAX = {
     "tensor_engine.primitives.delta_rule:DeltaRule.run": Plant(lambda: _run_scan(torch.float16, 128),
                                                                lambda: _run_scan(torch.float32, 128),
@@ -585,6 +601,18 @@ FEATURE_SOFTMAX = {
               raises=DerivationError),
         Plant(lambda: grouped_logits(True), lambda: grouped_logits(False), raises=DerivationError),
         Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
+    "tensor_engine.provenance:along_ray": Plant(lambda: _router_ray(True), lambda: _router_ray(False),
+                                                raises=DerivationError),
+    "tensor_engine.solve:require_ray_domain": (
+        Plant(lambda: _router_build(4, 2), lambda: _router_build(2, 2), raises=DerivationError),
+        Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError)),
+    "tensor_engine.solve:_excluded_cone": Plant(
+        lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "experts")),
+        lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "depth")), fired=bool),
+    "tensor_engine.solve:check_ray_domain": Plant(
+        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(2), "experts": Fraction(1)}),
+        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(1), "experts": Fraction(1)}),
+        fired=bool),
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
     # 2 members at ratio 1.25 round to 2: a slope would read the rounding as sharpness

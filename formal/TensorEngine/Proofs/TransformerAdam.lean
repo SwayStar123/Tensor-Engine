@@ -15,14 +15,14 @@ theorem transformer_own_executed_identity_holds : transformer_own_executed_ident
   exact Programs.Transformer.transformer_own_executed c t Ws
 
 theorem transformer_adam_gradient_identity_holds : transformer_adam_gradient_identity := by
-  intro c hε hact hloss n hn W w dW dw hp
-  exact Programs.Transformer.transformer_adam_gradient hε hact hloss hn W w dW dw hp
+  intro c K hε hlip hact hloss n hn W w dW dw
+  exact Programs.Transformer.transformer_adam_gradient hε hlip hact hloss hn W dW w dw
 
 theorem transformer_adam_spec_identity_holds : transformer_adam_spec_identity := by
   intro c
-  exact ⟨Programs.Transformer.tfNet_wf, fun hc => Programs.Transformer.tfNet_reg hc,
-    fun n k => Programs.Transformer.mlr_gauge n k, fun n k => Programs.Transformer.meps_gauge n k,
-    fun n v => Programs.Transformer.vlr_gauge n v, fun n v => Programs.Transformer.veps_gauge n v⟩
+  exact ⟨Programs.Transformer.tfF_netWf, fun hc => Programs.Transformer.tfF_netReg hc,
+    fun n k => Programs.Transformer.tfF_mlr_gauge n k, fun n k => Programs.Transformer.tfF_meps_gauge n k,
+    fun n v => Programs.Transformer.tfF_vlr_gauge n v, fun n v => Programs.Transformer.tfF_veps_gauge n v⟩
 
 theorem transformer_adam_limit_program_identity_holds : transformer_adam_limit_program_identity := by
   intro c hc T

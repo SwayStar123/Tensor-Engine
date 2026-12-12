@@ -148,10 +148,6 @@ PROBES = {
     "tensor_engine.probes:_metric_diagonal": guards(_metric, ({"metric": "identity"},), (
         ({"metric": "muon"},), ({"metric": "fisher"},), ({"transform": Orthogonal()},), ({}, torch.optim.RMSprop)),
         (UnsupportedMeasurementError, ValueError, UnsupportedMeasurementError, UnsupportedMeasurementError)),
-    "tensor_engine.probes:_inverse_coherence": guards(probes._inverse_coherence, (torch.tensor(0.5),),
-                                                      {(torch.tensor(-1.0),): ValueError}),
-    "tensor_engine.probes:_linear_coherence_terms": guards(probes._linear_coherence_terms, _use(), (
-        _use(rows=3)[:1] + _use()[1:], _use(rows=0), (*_use(), _ones(3, 3)))),
     "tensor_engine.probes:_participation_ratio": guards(probes._participation_ratio, (_ones(3),),
                                                         {(torch.zeros(3),): UnsupportedMeasurementError}),
     "tensor_engine.probes:_decay": guards(probes._decay, (torch.tensor([3.0, 2.0, 1.0]),),
@@ -170,14 +166,6 @@ PROBES = {
         probes.tested_use_noncancellation, (_ones(2, 3), _ones(3), 2.0),
         {(_ones(3), _ones(3), 2.0): ValueError, (_ones(2, 3), _ones(3), NAN): UnsupportedMeasurementError,
          (_ones(2, 3), _ones(3), 0.5): ValueError, (torch.zeros(2, 3), _ones(3), 2.0): UnsupportedMeasurementError}),
-    "tensor_engine.probes:linear_lookup_use": guards(
-        probes.linear_lookup_use, (torch.tensor([0, 1]), _ones(2, 3), 2),
-        ((_ones(2), _ones(2, 3), 2), (torch.tensor([0, 1, 1]), _ones(2, 3), 2))),
-    "tensor_engine.probes:linear_effective_positions": guards(
-        probes.linear_effective_positions, ([[_use()]],),
-        {((),): ValueError, (((),),): ValueError, (((_use(rows=3)[:1] + _use()[1:],),),): ValueError,
-         (((_use(), _use(fan_in=5)),),): ValueError, (((_use(),), (_use(), _use())),): ValueError,
-         (((_use(fill=torch.zeros),),),): UnsupportedMeasurementError}),
     "tensor_engine.probes:optimizer_response_fraction": (
         *guards(_response, (RESPONSE,), {
             ((),): ValueError, (RESPONSE, Identity(), ((), ())): ValueError,

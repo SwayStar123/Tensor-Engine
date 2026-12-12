@@ -2,7 +2,6 @@
 the engine computes from, its bridge (`tools/formalization_map.py`); rule and executor are Lean-credited."""
 BRIDGES = {
     'act_abs_forward': 'rule',
-    'act_abs_mean': 'undeclared',
     'act_backward': 'one-sided',
     'act_bounded_forward': 'one-sided',
     'act_exp_backward': 'conditional',

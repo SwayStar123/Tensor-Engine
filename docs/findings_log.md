@@ -3,6 +3,45 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — First strict certifications: 9 of 355 (mlp's six mu, lookup_mlp's three)
+
+The core now decides the propagation share off contractions and in lower-bound rows (`Proofs/Core/Share.lean`),
+parameter-side init coherence (`Core/Coherence.lean`) and update attainment (`Core/Gradient.lean`). Strict first
+blockers (`cert_whatif` models): floor bound 205, frozen 58, pinned 43, decided premise 18, unstated premise 16,
+update attained 3, symbolic branch 2, union piece 1. mlp's sigmas wait on premise scoping (unbuilt change
+independence, attained gate change: lead 6cad247e's E1/E2).
+## 2026-12-11 — Unit scaling divided the delta rule's gates off their facts; rope and contract carry rho; attend misses two dependences
+
+K3's KDA head-norm input read 1e24 to 1e34 (predicted 0.93) under the unit gauge at T = 64, every seed and width; μP
+(Adam, Muon, Dual) through `GraphModel` and the traced module reads 0.08 to 0.10 against 0.082, so no release
+coefficient is at stake. Cause: `act` has a unit constant, so the unit gauge divided sigmoid's β (RMS 0.54) and the
+bounded decay (RMS 0.27, range (0, 1]) to RMS 1: the decay reached ~3.7 and the scan grew geometrically, while the
+delta rule's facts (β in [0, 1], the decay's contraction certificate) read the unscaled values and `predict`'s
+second-moment recursion (i.i.d. gates) stayed below 1. Now a rule records the producers it reads a value fact through
+(`base.upstream_fact`, `read_through`); `Primitive.fact_producers` collects them from the op's forward sums and issues
+and unit scaling leaves them unscaled. Probed (`soundness.check_fact_producers`: blanking an unrecorded producer's facts
+must leave the rules; planted on the delta rule). After: 0.141 / 0.154 / 0.150 against 0.140 (3 seeds). Unit constants change for the delta rule's
+gates under the unit gauge only.
+
+Rope and contract predicted rho 0 (findings 2026-12-11 below). A copy two positions share keeps each plane's energy
+and turns by the angle difference, so rope carries rho times the mean cosine over position pairs and planes (ratio
+0.656 / 0.629 / 0.652 against 0.656 at T = 32, head_dim 16); two query rows read one key, so contract carries the
+queries' rho (ratio 0.996 / 0.914 / 0.910 against 1). `tests/test_attend_init_moments.py` (10 seeds, vocab 4).
+Attend's output rho is still under-predicted (0.43 against 0.31): attend's rule.
+
+Two open (no fix yet; their failing tests wait on a follow-up branch, todo 'Attend's init moment: two dependences'):
+- Keys and values of one normed rank-16 latent (K3's MLA): attend's pre-scale RMS runs ~20% above (ms 0.18 against
+  0.13 at widths x1 to x8, three seeds; 1.15 to 1.21 under the unit gauge). Σp² · ms(v) matches 0.12 and values of
+  another sequence meet the prediction, so the excess is a value's direction tilting its own score: ms(o) / ms(v) =
+  S2 + σ²(1 − S2 − 6 S3 + 6 Q) / r for a Gaussian rank-r source (Stein; Monte Carlo 0.169 to 0.176 from measured
+  weights). Provenance records shared operands only over a growing count (a growing sequence refuses), so at K3's
+  fixed sequence attend predicts as if independent.
+- Attending ids' own values: predicted RMS 3.2 / 2.4 / 1.3 / 0.7% above at vocab 4 / 8 / 32 / 256 (T = 8, 200 seeds; 5.1% at
+  vocab 4, T = 32).
+  Repeated ids tie keys, so a row's scores are correlated (rho 1 / vocab) and E Σp² falls below the row law's
+  i.i.d. value (0.414 against 0.453 at vocab 4; a tied-key Monte Carlo gives 0.418). The row law reads only the
+  scores' RMS.
+
 ## 2026-12-10 — `EPS_DAMPED_ONSET` is an allowlist: a regression's vanishing seed damps an eps sized at its reading
 
 x (dense, width n) -> R (readout, init n^-1) -> scalar gate alpha -> MSE at target 0, Adam, beta1 = 0, 64 seeds, widths

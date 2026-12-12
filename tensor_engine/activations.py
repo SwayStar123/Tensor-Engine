@@ -28,10 +28,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``flat``: the pieces between breakpoints (or +-inf) on which phi is constant (`Act.flat_at`, `Act.forward_value`).
 * ``homogeneity_claim``: the claim whose statement is phi(c y) = c phi(y) for c >= 0 for the executed function (the
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
-* ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
-  E[phi(z)^2] for z ~ N(0, 1) (a family's: its ``evaluator`` at the member's ``value``), so its unit-scaling constant
-  is exact (`constants.act_rms`). ``abs_mean_claim``: the claim ``abs_ratio`` with E|phi(z)| = abs_ratio E|z| at every
-  variance (`constants.act_abs`).
+* ``term``: the executed function as a half-line term (`Core/MomentApi.lean`'s prefix syntax: relu, abs, leaky relu
+  at the member's slope), whose Gaussian moments the verified core decides exactly (`core.half_line_moments`): the
+  unit-scaling constant of a homogeneous activation is exact (`constants.act_rms`).
 * ``derivative``: phi' on numpy arrays (the backward constants). ``gaussian``: its closed-form Gaussian expectations
   (`closed_forms`: the pieces of a piecewise polynomial, or exp's, sin's or exact GELU's forms); without it, or for
   what it leaves open, `constants` integrates numerically, checked inside ``program``'s certified enclosure.
@@ -375,8 +374,7 @@ class Activation:
     zero_at_zero: bool = True
     derivative_at_zero: float = 1.0
     taylor: tuple[F, ...] | None = None     # exact Taylor coefficients at 0, degree 0 up (`jets`); None: not stated
-    second_moment_claim: str | None = None
-    abs_mean_claim: str | None = None
+    term: str | None = None
     derivative: Callable | None = None       # phi' on numpy arrays
     gaussian: Any = None                     # closed-form Gaussian expectations (`closed_forms`), None: quadrature
     value: float | None = None               # a family member's parameter value
@@ -461,14 +459,14 @@ GELU_LIPSCHITZ = 0.5 * (1 + math.erf(1)) + math.exp(-1) / math.sqrt(math.pi)
 @lru_cache(maxsize=64)          # one object per slope a model uses (a handful)
 def _leaky_relu(slope: float) -> Activation:
     """F.leaky_relu at ``negative_slope`` s in (0, 1): x for x > 0, s x else. Positively homogeneous, monotone,
-    1-Lipschitz, |phi| <= |x|, E phi(Z)^2 = (1 + s^2) v / 2 (claims.ACT_LEAKY_RELU_FORWARD, every s in [0, 1]); torch's
+    1-Lipschitz, |phi| <= |x|, E phi(Z)^2 = (1 + s^2) v / 2 (decided by the core); torch's
     phi'(0) = s. No ``homogeneity_claim``: the Lean rule model's `Rules.actOp` has one function per name, not a
     family."""
     pieces = _leaky_pieces(slope)
     return Activation("homogeneous", _with_option("torch.nn.functional.leaky_relu", "negative_slope", slope),
                       lambda x: _leaky_relu_numpy(x, slope), modules=("torch.nn.LeakyReLU",),
                       functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_monotone=True,
-                      forward_claim="ACT_LEAKY_RELU_FORWARD", second_moment_claim="ACT_LEAKY_RELU_FORWARD",
+                      forward_claim="ACT_LEAKY_RELU_FORWARD", term=f"leaky {F(slope).numerator} {F(slope).denominator}",
                       derivative=pieces.derivative(), gaussian=pieces, value=slope,
                       derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
                       magnitude=(0.0, 1.0, None),
@@ -530,7 +528,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_RELU_FORWARD", derivative_at_zero=0.0,
-                       second_moment_claim="ACT_RELU_FORWARD", derivative=RELU.derivative(), gaussian=RELU,
+                       term="relu", derivative=RELU.derivative(), gaussian=RELU,
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
                        gaussian_mean_nonzero=True,
                        lipschitz=1.0, magnitude=(0.0, 1.0, None), program=lambda b, x: _leaky_relu_program(b, x, 0)),
@@ -563,7 +561,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, abs_mean_claim="ACT_ABS_MEAN",
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
                        derivative=_gelu_derivative, gaussian=Gelu,
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
@@ -579,7 +577,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                             lipschitz=1.12900, magnitude=(0.0, 1.0, None), program=_gelu_tanh_program),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, abs_mean_claim="ACT_ABS_MEAN",
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
                        derivative=_silu_derivative,
                        taylor=(F(0), F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0)),
                        readout_bracket=ReadoutBracketFacts(
@@ -601,7 +599,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       methods=("abs", "absolute"),
                       one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD",
                       derivative_at_zero=0.0,
-                      second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
+                      term="abs", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       derivative=ABS.derivative(), gaussian=ABS,
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None), program=_abs_program),
     # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded

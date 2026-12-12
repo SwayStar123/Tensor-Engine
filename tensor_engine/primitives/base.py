@@ -119,9 +119,9 @@ class Tail(NamedTuple):
 
 class PairCounts(NamedTuple):
     """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow; ``given``: each
-    stated by the caller (a traced mask's), not derived."""
+    stated by the caller (a traced mask's), not derived. None for an unresolved query scale."""
     keys: Mono
-    queries: Mono
+    queries: Mono | None
     given: tuple[bool, bool] = (False, False)
 
 
@@ -360,6 +360,29 @@ class ForwardSum:
     what: str
     length: Mono
     bounded: bool
+    fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
+
+
+def unbounded_forward_sums(x: Tensor):
+    """The unbounded sums upstream of ``x``, with None for an op that has not declared its sums."""
+    from ..graph import Graph
+    from . import of
+    for op in Graph.upstream_ops((x,)):
+        try:
+            sums = of(op).forward_sums(op)
+        except UndeclaredSums:
+            yield op, None
+        else:
+            for s in sums:
+                if not s.bounded:
+                    yield op, s
+
+
+def sum_growth_limits(x: Tensor, count: Mono):
+    """The count's growing directions shared with each upstream sum (including undeclared sums)."""
+    if not count.le(ONE):
+        for op, source in unbounded_forward_sums(x):
+            yield op, source, count if source is None else mono_min((count, source.length))
 
 
 class Sums(Enum):
@@ -434,6 +457,40 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     member's, a silent op's, an attribute not yet read)."""
     known = {"uses", "use_batch", "parameter_detached", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
+
+
+def kept_inputs(op: Op) -> tuple[int, ...]:
+    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
+    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    from . import of
+    primitive = of(op)
+    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+
+
+_FACT_READS: contextvars.ContextVar = contextvars.ContextVar("fact_reads", default=None)
+
+
+def read_through(ops) -> None:
+    """Record the producers a rule read a value fact through (`Primitive.fact_producers`)."""
+    reads = _FACT_READS.get()
+    if reads is not None:
+        reads.update(ops)
+
+
+def upstream_fact(tensor, fact):
+    """Follow held values (`kept_inputs`) to the first producer whose ``fact(primitive, op)`` is not None, recording
+    the producers up to it (`read_through`)."""
+    from . import of
+    producer = tensor.producer
+    if producer is None:
+        return None
+    found = fact(of(producer), producer)
+    if found is None:
+        found = next((found for index in kept_inputs(producer)
+                      if (found := upstream_fact(producer.inputs[index], fact)) is not None), None)
+    if found is not None:
+        read_through((producer,))
+    return found
 
 
 def first_order(self, op: Op, i: int | None) -> int:
@@ -708,6 +765,18 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
         Top: no input's values are read through the op."""
         return ()
+
+    def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
+        """The producers whose executed values the op's forward sums and issues read through value facts, as those
+        rules record them (`read_through`): unit scaling leaves them unscaled. Probed:
+        `soundness.check_fact_producers` refutes a fact read the rules do not record."""
+        token = _FACT_READS.set(set())
+        try:
+            self.forward_sums(op)
+            self.issues(op, assumptions)
+            return frozenset(_FACT_READS.get())
+        finally:
+            _FACT_READS.reset(token)
 
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
@@ -1074,8 +1143,8 @@ class Primitive:
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
-        lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. Under ``Sums.NONE``, none
-        unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own."""
+        lengths (`forward_accumulation`) and its count's ray domain (`solve._growth_limits`).
+        ``Sums.NONE`` has none unless the op adds over a stream's blocks; undeclared sums raise."""
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)
         if self.sums is Sums.NONE:
@@ -1113,11 +1182,13 @@ class Primitive:
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
-        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT` or `NARROWED`);
-        none: the op reads them itself."""
+        """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
         passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
+
+    def pair_pullback_inputs(self, op: Op) -> tuple[int, ...]:
+        """The pair inputs to which the output's restriction can be pulled back unchanged."""
+        return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
@@ -2708,6 +2779,11 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
+def _largest_pair_counts(counts: list[PairCounts]) -> PairCounts:
+    queries = [p.queries for p in counts]
+    return PairCounts(mono_max([p.keys for p in counts]), None if None in queries else mono_max(queries))
+
+
 def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool) -> KeyRestriction:
     """The restriction of weights summed or joined along keys (``along_keys``, else joined along queries) from
     restricted ``parts`` held at ``hidden``: as many keys (and queries) as the largest part, to leading order (an
@@ -2715,17 +2791,15 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: boo
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
         return unknown
-    union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
-    if not is_mono(union.keys) or not is_mono(union.queries):
+    union = _largest_pair_counts([r.pairs for r in parts])
+    if not is_mono(union.keys) or union.queries is not None and not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
     return KeyRestriction(union, hidden, empty=(all if along_keys else any)(r.empty for r in parts))
 
 
-def _reached(t, gradient: bool = True):
-    """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pairs the key masks on the
-    way show (`Primitive.pair_restriction`; None: every pair; several: the fewest), back through the inputs ops pass
-    pairs from (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
+def _reached(t):
+    """Pull a read of ``t`` back to its contractions, tightening pair restrictions and stopping at cut edges."""
     from . import of
     seen, stack = set(), [(t, None)]
     while stack:
@@ -2738,8 +2812,10 @@ def _reached(t, gradient: bool = True):
         if primitive.contracts_pairs:
             yield op, shown
             continue
-        passed = primitive.pair_inputs(op)
-        stopped = backward_cuts(op)[0] if gradient and passed else [False] * len(op.inputs)
+        passed = primitive.pair_pullback_inputs(op)
+        if not passed:
+            continue
+        stopped = backward_cuts(op)[0]
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
             shown = _tighter(shown, restricted.pairs, op)
@@ -2758,9 +2834,31 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
+_PRESERVED_QUERIES = object()
+
+
+def _pair_sources(t):
+    """Contractions supplying pairs to ``t``, with any downstream broadcast query scale (None: unresolved)."""
+    from . import of
+    seen, stack = set(), [(t, _PRESERVED_QUERIES)]
+    while stack:
+        x, queries = stack.pop()
+        op = x.producer
+        if op is None or (op, queries) in seen:
+            continue
+        seen.add((op, queries))
+        prim = of(op)
+        if prim.contracts_pairs:
+            yield op, own_counts(op).queries if queries is _PRESERVED_QUERIES else queries
+            continue
+        if queries is _PRESERVED_QUERIES:
+            queries = op.attrs.get("pair_query_scale", _PRESERVED_QUERIES)
+        stack.extend((op.inputs[i], queries) for i in prim.pair_inputs(op))
+
+
 def pairwise_contractions(t) -> tuple:
     """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
-    return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+    return tuple(dict.fromkeys(op for op, _ in _pair_sources(t)))
 
 
 def key_axis(t) -> bool | None:
@@ -2813,9 +2911,9 @@ def laid_out_pairwise(t) -> bool:
 
 
 def contracted_pairs(t) -> PairCounts | None:
-    """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
-    own = [own_counts(op) for op in pairwise_contractions(t)]
-    return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
+    """Unrestricted scores' largest source counts, with the output query scale where broadcast."""
+    counts = [PairCounts(own_counts(op).keys, queries) for op, queries in _pair_sources(t)]
+    return _largest_pair_counts(counts) if counts else None
 
 
 def unmasked(t: Tensor) -> bool:
@@ -2841,12 +2939,11 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
 
 def read_by(op) -> None:
     """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
-    passes their pairs on (`Primitive.pair_inputs`)."""
+    passes their restrictions on (`Primitive.pair_pullback_inputs`)."""
     from . import of
-    if of(op).pair_inputs(op):
-        return
-    for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
-        if not stopped:
+    passed = of(op).pair_pullback_inputs(op)
+    for i, (x, stopped) in enumerate(zip(op.inputs, backward_cuts(op)[0])):
+        if not stopped and i not in passed:
             read_pairs(x)
 
 
@@ -2870,6 +2967,9 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
         return own
     capped = []
     for count, bound, given in zip(shown[:2], own[:2], shown.given):
+        if count is None:
+            capped.append(bound)       # no justified narrowing of this count
+            continue
         least = mono_min([count, bound])
         if not is_mono(least) and not given:
             raise DerivationError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
@@ -2882,9 +2982,10 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     """The pairs both an outer restriction (``shown``) and a mask's ``counts`` show: the fewest."""
     if shown is None:
         return counts
-    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
+    query_counts = shown.queries, counts.queries
+    tighter = PairCounts(mono_min([shown.keys, counts.keys]), None if None in query_counts else mono_min(query_counts),
                          (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
-    if not is_mono(tighter.keys) or not is_mono(tighter.queries):
+    if not is_mono(tighter.keys) or tighter.queries is not None and not is_mono(tighter.queries):
         raise DerivationError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
                               "by direction")
     return tighter
