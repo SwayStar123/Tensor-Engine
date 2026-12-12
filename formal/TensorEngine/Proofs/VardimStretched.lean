@@ -49,4 +49,13 @@ theorem vardim_borel_depth_sharp_identity_holds : vardim_borel_depth_sharp_ident
 theorem vardim_borel_box_sharp_identity_holds : vardim_borel_box_sharp_identity :=
   VardimReal.BorelTails.vardim_borel_box_sharp
 
+theorem vardim_controlled_transpose_diverges_identity_holds : vardim_controlled_transpose_diverges_identity :=
+  VardimReal.BorelTails.vardim_controlled_transpose_diverges
+
+theorem vardim_controlled_transpose_finite_lower_identity_holds : vardim_controlled_transpose_finite_lower_identity :=
+  VardimReal.BorelTails.vardim_controlled_transpose_finite_lower
+
+theorem vardim_controlled_transpose_finite_as_failure_identity_holds : vardim_controlled_transpose_finite_as_failure_identity :=
+  VardimReal.BorelTails.vardim_controlled_transpose_finite_as_failure
+
 end TensorEngine

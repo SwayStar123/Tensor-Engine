@@ -10,6 +10,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimRate.BorelTails.SingleRow",
     "TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample",
     "TensorEngine.Proofs.VardimRate.BorelTails.Sharp",
+    "TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")
@@ -317,6 +318,53 @@ open VardimReal VardimReal.BorelTails in
 """,
 )
 
+VARDIM_CONTROLLED_TRANSPOSE_DIVERGES = Claim(
+    name="vardim_controlled_transpose_diverges",
+    used_by="No rule consumes this claim",
+    statement="Two concrete controlled programs with transposes have infinite readout moment and averages diverging in probability.",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ (k : ℕ) (h : ℝ)
+    (_hcase : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
+  ControlledAt (refocus k (expPowerTest h 1)) h ∧ ¬ (refocusSpec k).Forward 3 ∧
+  RefocusLimitLaw k ∧
+  (∫⁻ x, ENNReal.ofReal (expPowerTest h 1 x) ∂refocusRowLaw k) = ∞ ∧
+  ∀ L : ℝ, Tendsto (fun n : ℕ => law (refocusSpec k) (fun _ => n)
+    {W | L ≤ BorelTails.average (refocus k (expPowerTest h 1)) (fun _ => n) W}) atTop (𝓝 1)
+""",
+)
+
+VARDIM_CONTROLLED_TRANSPOSE_FINITE_LOWER = Claim(
+    name="vardim_controlled_transpose_finite_lower",
+    used_by="No rule consumes this claim",
+    statement="A controlled program with transposes and an integrable limit readout has a polynomial lower deviation tail.",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+  ControlledAt finiteCenterWitness 1 ∧ ¬ finiteCenterWitness.spec.Forward finiteCenterWitness.D ∧
+  RefocusLimitLaw 2 ∧ Integrable (expPowerTest 1 (2/5)) (refocusRowLaw 2) ∧
+  ∃ c > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
+    ENNReal.ofReal (c * (n : ℝ)^(-(7/18 : ℝ)) / Real.sqrt (Real.log (2+n))) ≤
+      BorelTails.tail finiteCenterWitness (fun _ => n) (BorelTails.center finiteCenterWitness (fun _ => 1)) 1
+""",
+)
+
+VARDIM_CONTROLLED_TRANSPOSE_FINITE_AS_FAILURE = Claim(
+    name="vardim_controlled_transpose_finite_as_failure",
+    used_by="No rule consumes this claim",
+    statement="With a fresh draw at each successive square width, a controlled program with transposes fails to converge almost surely even at finite expectation.",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+  ControlledAt finiteCenterWitness 1 ∧ ¬ finiteCenterWitness.spec.Forward finiteCenterWitness.D ∧
+  RefocusLimitLaw 2 ∧
+  ∀ᵐ W ∂Measure.infinitePi (fun n : ℕ => law (refocusSpec 2) (fun _ => n + 1)),
+    ¬ Tendsto (fun n : ℕ => BorelTails.average finiteCenterWitness (fun _ => n+1) (W n))
+      atTop (𝓝 (BorelTails.center finiteCenterWitness (fun _ => 1)))
+""",
+)
+
 CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDIM_FORWARD_STRETCHED_IFF,
           VARDIM_LIPSCHITZ_BALANCED_RATE, VARDIM_LIPSCHITZ_STRETCHED_IFF,
           VARDIM_BETA_STAR_RATE, VARDIM_BETA_STAR_SHARP, VARDIM_BETA_STAR_THREE, VARDIM_BETA_STAR_STRETCHED_IFF,
@@ -325,6 +373,9 @@ CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDI
           VARDIM_BOREL_NO_UNIFORM_EXPONENT,
           VARDIM_BOREL_G6,
           VARDIM_BOREL_DEPTH_SHARP,
-          VARDIM_BOREL_BOX_SHARP)
+          VARDIM_BOREL_BOX_SHARP,
+          VARDIM_CONTROLLED_TRANSPOSE_DIVERGES,
+          VARDIM_CONTROLLED_TRANSPOSE_FINITE_LOWER,
+          VARDIM_CONTROLLED_TRANSPOSE_FINITE_AS_FAILURE)
 
 __all__ = claim_exports(globals())

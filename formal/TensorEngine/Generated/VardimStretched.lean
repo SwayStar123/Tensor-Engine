@@ -4,6 +4,7 @@ import TensorEngine.Proofs.VardimRate.BetaStar.Schedule
 import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
 import TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample
 import TensorEngine.Proofs.VardimRate.BorelTails.Sharp
+import TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose
 open MeasureTheory
 open ProbabilityTheory
 open Filter
@@ -170,5 +171,37 @@ def vardim_borel_box_sharp_identity : Prop :=
       ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n ∈ box R, N ≤ minDim n →
         ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
           BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) ε
+
+/-- Two concrete controlled programs with transposes have infinite readout moment and averages diverging in probability.
+    Used by: No rule consumes this claim. -/
+def vardim_controlled_transpose_diverges_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ (k : ℕ) (h : ℝ)
+      (_hcase : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
+    ControlledAt (refocus k (expPowerTest h 1)) h ∧ ¬ (refocusSpec k).Forward 3 ∧
+    RefocusLimitLaw k ∧
+    (∫⁻ x, ENNReal.ofReal (expPowerTest h 1 x) ∂refocusRowLaw k) = ∞ ∧
+    ∀ L : ℝ, Tendsto (fun n : ℕ => law (refocusSpec k) (fun _ => n)
+      {W | L ≤ BorelTails.average (refocus k (expPowerTest h 1)) (fun _ => n) W}) atTop (𝓝 1)
+
+/-- A controlled program with transposes and an integrable limit readout has a polynomial lower deviation tail.
+    Used by: No rule consumes this claim. -/
+def vardim_controlled_transpose_finite_lower_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+    ControlledAt finiteCenterWitness 1 ∧ ¬ finiteCenterWitness.spec.Forward finiteCenterWitness.D ∧
+    RefocusLimitLaw 2 ∧ Integrable (expPowerTest 1 (2/5)) (refocusRowLaw 2) ∧
+    ∃ c > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
+      ENNReal.ofReal (c * (n : ℝ)^(-(7/18 : ℝ)) / Real.sqrt (Real.log (2+n))) ≤
+        BorelTails.tail finiteCenterWitness (fun _ => n) (BorelTails.center finiteCenterWitness (fun _ => 1)) 1
+
+/-- With a fresh draw at each successive square width, a controlled program with transposes fails to converge almost surely even at finite expectation.
+    Used by: No rule consumes this claim. -/
+def vardim_controlled_transpose_finite_as_failure_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+    ControlledAt finiteCenterWitness 1 ∧ ¬ finiteCenterWitness.spec.Forward finiteCenterWitness.D ∧
+    RefocusLimitLaw 2 ∧
+    ∀ᵐ W ∂Measure.infinitePi (fun n : ℕ => law (refocusSpec 2) (fun _ => n + 1)),
+      ¬ Tendsto (fun n : ℕ => BorelTails.average finiteCenterWitness (fun _ => n+1) (W n))
+        atTop (𝓝 (BorelTails.center finiteCenterWitness (fun _ => 1)))
 
 end TensorEngine
