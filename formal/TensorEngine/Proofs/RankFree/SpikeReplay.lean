@@ -8,9 +8,6 @@ namespace TensorEngine.Programs.RankFree
 
 open Finset
 
-private lemma ip_one_right {n : ℕ} (x : Row n) : ip x (fun _ => 1) = avg x := by
-  simp [ip, avg]
-
 lemma replay_dir_zero {c n : ℕ} (cls : ℕ → Fin c) (x : ℕ → Row n)
     (hn : n ≠ 0) (h : x 0 = fun _ => 1) :
     gsNrm cls x 0 = 1 ∧ gsDir cls x 0 = fun _ => 1 := by
@@ -202,7 +199,7 @@ private lemma centered_lone_le {n : ℕ} (hn : 0 < n) (w : Row n)
       <;> ring
 
 /-- No conditioning is needed for the projection error when the direction has small L1. -/
-private lemma ip_centered_le {n : ℕ} (hn : 0 < n) (w ξ : Row n)
+lemma ip_centered_le {n : ℕ} (hn : 0 < n) (w ξ : Row n)
     (hw : ∀ i, 0 ≤ w i) {π T : ℝ} (hπ : 0 < π) (hT : 0 ≤ T) (hξ : ∀ i, |ξ i| ≤ T) :
     |ip (fun i => (w i - avg w) / π) ξ| ≤ T * (2 * avg w / π) := by
   let q : Row n := fun i => (w i - avg w) / π

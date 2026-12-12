@@ -62,15 +62,6 @@ lemma masked_pow_avg_bdd (mode : Mode) (S : Set ℕ) {k : ℕ} (h : P.momBdd mod
       rw [avg_mul_const, avg_add]
       exact mul_le_mul_of_nonneg_left (add_le_add avg_one_le_one le_rfl) (by positivity)
 
-/-- A coordinate mask is a contraction for the sup norm. -/
-lemma mask_norm_le {k : ℕ} (S : Set ℕ) (u : Row k) : ‖mask S u‖ ≤ ‖u‖ := by
-  apply (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2
-  intro j
-  unfold mask
-  split_ifs
-  · exact norm_le_pi_norm _ _
-  · simp
-
 /-- The square of a two-term sum is bounded by twice the sum of squares. -/
 lemma quad_triangle {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) :
     (x + y) ^ 2 ≤ 2 * (x ^ 2 + y ^ 2) := by

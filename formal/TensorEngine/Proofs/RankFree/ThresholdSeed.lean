@@ -67,30 +67,6 @@ private lemma threshold_avg_const {n : ℕ} (hn : n ≠ 0) (c : ℝ) :
   have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast hn
   simp [avg, nsmul_eq_mul, hn']
 
-private lemma threshold_proj_le {n : ℕ} (hn : n ≠ 0) (w ξ : Row n) (hw : ∀ i, 0 ≤ w i)
-    {π T : ℝ} (hπ : 0 < π) (hT : 0 ≤ T) (hξ : ∀ i, |ξ i| ≤ T) :
-    |ip (fun i => (w i - avg w) / π) ξ| ≤ T * (2 * avg w / π) := by
-  let m := avg w
-  have hm : 0 ≤ m := avg_nonneg hw
-  change |avg (fun i => ((w i - m) / π) * ξ i)| ≤ _
-  refine (threshold_avg_abs _).trans ?_
-  calc
-    _ ≤ avg (fun i => (T / π) * (w i + m)) := by
-      apply avg_le_avg
-      intro i
-      rw [abs_mul, abs_div, abs_of_pos hπ]
-      have ha : |w i - m| ≤ w i + m := by
-        simpa only [abs_of_nonneg (hw i), abs_of_nonneg hm] using abs_sub (w i) m
-      calc
-        _ ≤ ((w i + m) / π) * T :=
-          mul_le_mul (div_le_div_of_nonneg_right ha hπ.le) (hξ i) (abs_nonneg _)
-            (div_nonneg (add_nonneg (hw i) hm) hπ.le)
-        _ = _ := by ring
-    _ = _ := by
-      rw [avg_mul_const, avg_add, threshold_avg_const hn]
-      change (T / π) * (m + m) = T * (2 * m / π)
-      ring
-
 private lemma threshold_plateau_output {n : ℕ} (hn : n ≠ 0) (w ξ : Row n)
     (hw : ∀ i, 0 ≤ w i) {π T c β b d l : ℝ}
     (hπ : 0 < π) (hT : 0 ≤ T) (hξ : ∀ i, |ξ i| ≤ T) (hβ : 0 ≤ β)
@@ -101,7 +77,7 @@ private lemma threshold_plateau_output {n : ℕ} (hn : n ≠ 0) (w ξ : Row n)
       |b + (c - β * ip q ξ) * q i + β * (ξ i - avg ξ)| := by
   dsimp only
   let q : Row n := fun i => (w i - avg w) / π
-  have hproj := threshold_proj_le hn w ξ hw hπ hT hξ
+  have hproj := ip_centered_le (Nat.pos_of_ne_zero hn) w ξ hw hπ hT hξ
   have hd : d ≤ c - β * ip q ξ := by
     have hle := mul_le_mul_of_nonneg_left ((le_abs_self _).trans hproj) hβ
     linarith only [hgap, hle]

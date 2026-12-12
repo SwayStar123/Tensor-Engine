@@ -30,6 +30,9 @@ variable {M K L : ℕ} (P : Program M K L)
 /-- Empirical averaging along the width axis. -/
 def avg {n : ℕ} (x : Fin n → ℝ) : ℝ := (∑ i, x i) / n
 
+lemma ip_one_right {n : ℕ} (x : Row n) : ip x (fun _ => 1) = avg x := by
+  simp [ip, avg]
+
 /-- Truncate a row or pad it with zeros. -/
 def read {k : ℕ} (u : Row k) (a : ℕ) : Row a := fun j => eg u j
 

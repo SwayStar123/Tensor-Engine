@@ -86,9 +86,6 @@ lemma resGen_all_fresh {M n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (
     funext i
     exact Fin.snoc_init_self (E i)
 
-private lemma mean_ip_one {n : ℕ} (x : Row n) : ip x (fun _ => 1) = avg x := by
-  simp [ip, avg]
-
 /-- The last class repeats once. The residual is exactly the centered input. -/
 lemma last_repeat_residual {m n k : ℕ} (c : ℕ → Fin m) (x : ℕ → Row n) (hn : n ≠ 0)
     (hc : c k = c (k+1)) (hf : ∀ j < k, c j ≠ c k)
@@ -99,7 +96,7 @@ lemma last_repeat_residual {m n k : ℕ} (c : ℕ → Fin m) (x : ℕ → Row n)
   dsimp only
   have hd := (fresh_const_residual c x hn hf hx).2.2
   have hc' : gsCoef c x (k+1) k = avg (x (k+1)) := by
-    rw [gsCoef_of_lt c x (Nat.lt_succ_self k) hc, hd, mean_ip_one]
+    rw [gsCoef_of_lt c x (Nat.lt_succ_self k) hc, hd, ip_one_right]
   refine ⟨hc', ?_⟩
   unfold gsRes
   rw [sum_range_succ, sum_eq_zero (fun j hj => by

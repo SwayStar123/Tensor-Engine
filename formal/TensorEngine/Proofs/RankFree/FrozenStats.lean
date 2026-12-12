@@ -10,12 +10,13 @@ namespace TensorEngine.Programs.RankFree
 
 variable {M K L : ℕ} (P : Program M K L)
 
-private lemma norm_mask_le {k : ℕ} (S : Set ℕ) (u : Row k) :
-    ‖mask S u‖ ≤ ‖u‖ := by
-  refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun j => ?_
+/-- A coordinate mask is a contraction for the sup norm. -/
+lemma mask_norm_le {k : ℕ} (S : Set ℕ) (u : Row k) : ‖mask S u‖ ≤ ‖u‖ := by
+  apply (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2
+  intro j
   unfold mask
   split_ifs
-  · exact norm_le_pi_norm u j
+  · exact norm_le_pi_norm _ _
   · simp
 
 lemma star_eq_of_lt {k l : ℕ} (hl : l < count L P.stage k) :
@@ -48,9 +49,9 @@ lemma frozen_poly (S : Set ℕ) (h : P.Mixed S) (k : ℕ) :
     refine ⟨hm.comp (measurable_id.prodMk measurable_const), 3 * A, max p₁ (p₂ + 1), fun u => ?_⟩
     let T := 1 + ‖u‖
     have hT : 1 ≤ T := le_add_of_nonneg_right (norm_nonneg u)
-    have hS : 1 + ‖mask S u‖ ≤ T := add_le_add_right (norm_mask_le S u) _
+    have hS : 1 + ‖mask S u‖ ≤ T := add_le_add_right (mask_norm_le S u) _
     have hc (b : ℝ) (hb₀ : 0 ≤ b) (hb₁ : b ≤ 1) : (1 + ‖mask Sᶜ u‖) ^ b ≤ T := by
-      refine (Real.rpow_le_rpow (by positivity) (add_le_add_right (norm_mask_le Sᶜ u) _) hb₀).trans ?_
+      refine (Real.rpow_le_rpow (by positivity) (add_le_add_right (mask_norm_le Sᶜ u) _) hb₀).trans ?_
       simpa only [Real.rpow_one] using Real.rpow_le_rpow_of_exponent_le hT hb₁
     have hp₁ : (1 + ‖mask S u‖) ^ p₁ ≤ T ^ p₁ := pow_le_pow_left₀ (by positivity) hS _
     have hp₂ : (1 + ‖mask S u‖) ^ p₂ ≤ T ^ p₂ := pow_le_pow_left₀ (by positivity) hS _
