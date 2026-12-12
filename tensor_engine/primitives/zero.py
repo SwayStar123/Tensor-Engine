@@ -1,7 +1,6 @@
 """zero: an exact zero tensor with the shape and layout of an activation."""
 from __future__ import annotations
 
-from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
@@ -67,10 +66,6 @@ class Zero(Primitive):
 
     def predict(self, op, xs, ctx):
         return 0.0, 0.0
-
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0)
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Scalar

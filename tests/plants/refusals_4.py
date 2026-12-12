@@ -470,7 +470,7 @@ ATTENTION = {
     "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
                                                            lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),
                                                            raises=DerivationError),
-    "tensor_engine.primitives.keymask:Keymask.first_step": Plant(
+    "tensor_engine.defn.step:mask": Plant(
         lambda: Keymask().first_step(_masked("topk")[1].producer, [], None, None),
         lambda: Keymask().first_step(_masked()[1].producer, [], None, None), raises=FirstStepRefused),
     "tensor_engine.primitives.keymask:Keymask.keymask": tuple(

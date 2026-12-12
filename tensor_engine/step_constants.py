@@ -237,6 +237,18 @@ class Stat:
             uses.source = key_source
             object.__setattr__(self, "key_uses", uses)
 
+    def law(self, dims=(), count=None):
+        """View the known row and position marginal as an init Law. No row is inferred from RMS."""
+        from .defn import laws, term
+        table = None if self.uses is None else lambda: self.uses.within
+        rows = {}
+        if count is not None:
+            if self.row == GAUSSIAN_ROWS:
+                rows[dims] = laws.Iso(count, False)
+            elif isinstance(self.row, frozenset) and self.row <= set(dims):
+                rows[dims] = laws.Iso(count, True)
+        return laws.Law(self.rms, {term.POSITION: laws.Gram(self.rho, table)}, rows)
+
     @property
     def abs(self) -> float:
         """E|x|: given, else that of a Gaussian of this RMS."""
@@ -303,7 +315,7 @@ def scaled(stat: Stat, factor: float) -> Stat:
     correlations do not."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
+    return replace(stat, rms=stat.law().scaled(factor).rms, abs_mean=abs(factor) * stat.abs, **atoms)
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -1743,7 +1755,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     from .primitives import of
     from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
-    y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
+    y = of(op).predict(op, [x.law().moments for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     if op.param is not None and op.output.name in sc.coherent:
         raise UnsupportedFirstStepError(op.kind, op, "its parameter's broadcast copies are read coherent at init "

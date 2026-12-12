@@ -1703,13 +1703,11 @@ class Primitive:
     def first_step(self, op: Op, xs: list, y: Moments, sc):
         """The op's `step_constants.StepRule` for the first optimizer step: its output's mean absolute value where it is not
         a Gaussian's, how a gradient's mean square passes back to each input, and the law of its parameter's summed
-        gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
-        `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
-        exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
-        states why in ``first_step_excluded`` (a refusal); one with neither has a missing rule."""
-        if self.first_step_excluded is None:
-            raise NotImplementedError(f"{self.kind}: no first-step rule and no stated exclusion")
-        raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+        gradient. Directions and their adjoints are read from the term; missing laws refuse."""
+        if self.first_step_excluded is not None:
+            raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+        from ..defn.step import rule
+        return rule(self.defn(op), op, xs, y, sc)
 
     def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
