@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import provenance, rules
+from .. import copies, provenance
 from ..activations import ACTIVATIONS
-from ..exponents import ONE, mono_max
+from ..exponents import ONE
 from ..primitives import base
 from . import diff
 from .term import (FEATURE, Co, Const, Ein, Fold, Input, Move, Param, Rec, Red, Stop, walk)
@@ -193,30 +193,24 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
     act, radial = activation(out), projection(out)
     if not (act or radial or isinstance(out, Ein) and all(isinstance(t, Input) for t in out.args)):
         return [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
-    centered = [{} for _ in xs]
-    for i, adj in diff.adjoint(defn).items():
-        if i is None:
-            continue
-        for axis in sym.axes[i]:
-            terms = []
-            part = sym.centered.get(axis)
-            if part is not None:
-                terms.append(rules.backward(op, xs, part, p, factor, a)[i])
-            for j in _inputs(adj):
-                dev = sym.devs[j].get(axis)
-                if dev is None:
-                    continue
-                relative = dev - xs[j]
-                if act:
-                    terms.append(g + relative * (Fraction(1, 2) if act.breakpoints else 1))
-                else:
-                    share = ONE
-                    if radial and base.floor_bound(op):
-                        from ..primitives.norm import ROOT
-                        from ..rulelang import semantics
-                        share = semantics.quantity(ROOT, op, xs) * 2
-                    terms.append(grads[i] + relative + share)
-            if sym.param_relative.get(axis) is not None and any(isinstance(t, Param) for t in walk(adj)):
-                terms.append(grads[i] + sym.param_relative[axis])
-            centered[i][axis] = mono_max(terms) if terms else None
-    return centered
+    adjoints = diff.adjoint(defn)
+
+    def variation(i, axis):
+        adj = adjoints[i]
+        for j in _inputs(adj):
+            dev = sym.devs[j].get(axis)
+            if dev is None:
+                continue
+            relative = dev - xs[j]
+            if act:
+                yield g + relative * (Fraction(1, 2) if act.breakpoints else 1)
+            else:
+                share = ONE
+                if radial and base.floor_bound(op):
+                    from ..primitives.norm import ROOT
+                    from ..rulelang import semantics
+                    share = semantics.quantity(ROOT, op, xs) * 2
+                yield grads[i] + relative + share
+        if sym.param_relative.get(axis) is not None and any(isinstance(t, Param) for t in walk(adj)):
+            yield grads[i] + sym.param_relative[axis]
+    return copies.jacobian(op, xs, grads, p, factor, a, sym, variation)
