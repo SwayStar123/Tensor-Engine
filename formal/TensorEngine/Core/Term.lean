@@ -17,7 +17,7 @@ namespace TensorEngine.Core.Term
 open TensorEngine.Core.Reads
 
 inductive Kind where
-  | batch | position | key | feature
+  | batch | position | key | feature | entries
   deriving Repr, Inhabited, BEq
 
 /-- What a key label shows: every key, or a window of them (`unsure`: a row may show none). -/
@@ -40,13 +40,15 @@ inductive Node where
   | co (ls : List Nat) (mul : Bool) (args : List Nat)
   | red (ls : List Nat) (over : List Nat) (arg : Nat)
   | sel (ls : List Nat) (along : Nat) (arg : Nat)
-  | window (ls : List Nat) (covers : Bool) (arg : Nat)
+  | aff (ls : List Nat) (axis window : Nat) (frame : List (Int × Int × Nat × Nat × Nat)) (arg : Nat)
+  | stop (ls : List Nat) (arg : Nat)
+  | draw (ls : List Nat)
   | recur (ls : List Nat) (args : List Nat) (state : Nat) (at_ : List Nat) (next out : Nat)
   | opaque (ls : List Nat) (args : List Nat)
   deriving Repr, Inhabited
 
 def Node.labels : Node → List Nat
-  | .input _ ls | .leaf ls | .slot ls | .ein ls _ | .co ls _ _ | .red ls _ _ | .sel ls _ _ | .window ls _ _
+  | .input _ ls | .leaf ls | .slot ls | .ein ls _ | .co ls _ _ | .red ls _ _ | .sel ls _ _ | .aff ls _ _ _ _ | .stop ls _ | .draw ls
   | .recur ls _ _ _ _ _ | .opaque ls _ => ls
 
 structure Term where
@@ -112,10 +114,10 @@ def unannihilated (t : Term) (state : Nat) : Nat → Nat → Bool → List Nat
     | .slot _ => if factor then [] else [n]
     | .co _ true args =>
         args.flatMap fun a => unannihilated t state fuel a (args.contains state && a != state)
-    | .input .. | .leaf _ => []
+    | .input .. | .leaf _ | .draw _ => []
     | .ein _ args | .co _ _ args | .opaque _ args | .recur _ args .. =>
         args.flatMap fun a => unannihilated t state fuel a false
-    | .red _ _ a | .sel _ _ a | .window _ _ a => unannihilated t state fuel a false
+    | .red _ _ a | .sel _ _ a | .aff _ _ _ _ a | .stop _ a => unannihilated t state fuel a false
 
 /-- A lag survives a step that reads each position label at its own reading (else every position may be read). -/
 def keepLag (t : Term) (ctx child : Ctx) (lag : Nat) : Nat :=
@@ -123,7 +125,7 @@ def keepLag (t : Term) (ctx child : Ctx) (lag : Nat) : Nat :=
 
 def Node.operands : Node → List Nat
   | .ein _ args | .co _ _ args | .opaque _ args | .recur _ args .. => args
-  | .red _ _ a | .sel _ _ a | .window _ _ a => [a]
+  | .red _ _ a | .sel _ _ a | .aff _ _ _ _ a | .stop _ a => [a]
   | _ => []
 
 /-- Whether node `target` is below `n` (`fuel` bounds the depth: past it, not). -/
@@ -137,7 +139,7 @@ def visit (t : Term) : Nat → Nat → Ctx → Bool → Nat → List Hit
   | fuel + 1, n, ctx, sel, lag =>
     match node t n with
     | .input .. | .slot _ => [{node := n, ctx := onLabels (node t n).labels ctx.get, sel, lag}]
-    | .leaf _ => []
+    | .leaf _ | .draw _ => []
     | .ein ls args => args.flatMap fun a =>
         let c := onLabels (node t a).labels fun l => if ls.contains l then ctx.get l else .whole
         visit t fuel a c sel (keepLag t ctx c lag)
@@ -148,9 +150,12 @@ def visit (t : Term) : Nat → Nat → Ctx → Bool → Nat → List Hit
     | .sel _ along a =>
         let c := onLabels (node t a).labels fun l => if l == along then .whole else ctx.get l
         visit t fuel a c true (keepLag t ctx c lag)
-    | .window _ covers a =>
+    | .stop _ a => visit t fuel a ctx true lag
+    | .aff _ axis w frame a =>
+        let covers := !frame.isEmpty && frame.all fun (lo, hi, s, d, k) =>
+          0 ≤ lo && 0 ≤ hi && s == 1 && d == 1 && 0 < k
         visit t fuel a (onLabels (node t a).labels fun l =>
-          if (labelOf t l).sort == .position then (ctx.get l).then (if covers then .window else .top) else ctx.get l)
+          if l == axis then (ctx.get w).then (if covers then .window else .top) else ctx.get l)
           sel 0
     | .opaque _ args => args.flatMap fun a => visit t fuel a (onLabels (node t a).labels fun _ => .top) sel 0
     | .recur ls args state at_ next out =>
@@ -288,6 +293,7 @@ def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat
     | none => false
     | some r => r.ctx.all fun (l, m) => (labelOf t l).sort == .feature || m == .point
   let tables := t.nodes.toList.any fun n => match n with
+    | .draw _ => true
     | .leaf ls => ls.any fun l => (labelOf t l).sort == .position || (labelOf t l).sort == .key
     | _ => false
   (rs, if pointwise && !tables then some 1 else none)
