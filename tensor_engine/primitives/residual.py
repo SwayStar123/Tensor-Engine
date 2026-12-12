@@ -17,7 +17,7 @@ from ..crossover import BaseCount
 from ..checks import Record
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
-from ..graph import Graph, Op, Tensor
+from ..graph import SUMMED as SUMMED_COUNT, Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
@@ -457,10 +457,14 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def carried(self, op):
         return op.inputs
 
+    def count_dims(self, op):
+        return (Dim(SUMMED_COUNT, op.attrs["depth"]),)
+
     def forward_sums(self, op):
         # one write per block; a normalised stream's renormalisation (unbounded) over its features
-        depth = (ForwardSum("depth", op.attrs["depth"], False),)
-        return depth + ((ForwardSum("mean square", op.output.size, False),) if _normalized(op) else ())
+        depth = (ForwardSum("depth", op.attrs["depth"], False, None),)
+        axes = tuple(("in", 0, k) for k in range(len(op.output.dims)))
+        return depth + ((ForwardSum("mean square", op.output.size, False, axes),) if _normalized(op) else ())
 
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis

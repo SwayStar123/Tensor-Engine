@@ -183,7 +183,8 @@ class Contract(Primitive):
         return (0, 1) if alike else ()
 
     def forward_sums(self, op):
-        return (ForwardSum("contraction", semantics.quantity(OVER, op), False),)
+        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
+        return (ForwardSum("contraction", semantics.quantity(OVER, op), False, axes),)
 
     def sum_rule(self, op, d):
         """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
