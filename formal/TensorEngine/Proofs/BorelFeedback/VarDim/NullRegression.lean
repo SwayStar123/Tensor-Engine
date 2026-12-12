@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowNormalEquations
 import TensorEngine.Proofs.BorelFeedback.VarDim.Model
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 
@@ -68,29 +69,9 @@ lemma zero_pivot_change_measure {a : ℕ} (ha : a < k)
 lemma exact_coefficients_of_ae_of_unit {s : ℕ → ℝ} (ν : Measure (Row k)) (J : Finset ℕ)
     (hd : IsUnit (gramMat (popGram s φ ν) J).det) (hL : ∀ j, MemLp (inp s φ k j) 2 ν)
     (b : ℕ → ℝ) (h : ∀ᵐ u ∂ν, inp s φ k k u = ∑ j ∈ J, b j * inp s φ k j u) :
-    ∀ j ∈ J, b j = solveMat (popGram s φ ν) J (fun i => popGram s φ ν i k) j := by
-  let Γ := popGram s φ ν
-  let G := gramMat Γ J
-  have hm : G *ᵥ (fun j : J => b j) = fun i : J => Γ i k := by
-    funext i
-    change (∑ j : J, Γ i j * b j) = Γ i k
-    rw [Finset.sum_coe_sort J (fun j => Γ i j * b j)]
-    let f (j : ℕ) (u : Row k) := b j * (inp s φ k i u * inp s φ k j u)
-    have hfi (j : ℕ) (_ : j ∈ J) : Integrable (f j) ν :=
-      ((hL i).integrable_mul (hL j)).const_mul _
-    have hf (j : ℕ) : Γ i j * b j = ∫ u, f j u ∂ν := by
-      rw [integral_const_mul]
-      exact mul_comm _ _
-    simp_rw [hf]
-    rw [← integral_finsetSum _ hfi]
-    refine integral_congr_ae (g := fun u => inp s φ k i u * inp s φ k k u) ?_
-    filter_upwards [h] with u hu
-    rw [hu, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun _ _ => by dsimp [f]; ring
-  have hx := congrArg (fun x => G⁻¹ *ᵥ x) hm
-  rw [Matrix.mulVec_mulVec, Matrix.nonsing_inv_mul _ (show IsUnit G.det from hd), Matrix.one_mulVec] at hx
-  intro j hj
-  simpa only [solveMat, dite_eq_left hj] using congrFun hx ⟨j,hj⟩
+    ∀ j ∈ J, b j = solveMat (popGram s φ ν) J (fun i => popGram s φ ν i k) j :=
+  exact_normal_solution ν (inp s φ k) J k (popGram s φ ν) (fun _ _ => rfl) hd
+    (fun i _ j _ => (hL i).integrable_mul (hL j)) b h
 
 /-- Coefficients of an exact relation on a retained basis are its normal-equation coefficients. -/
 lemma exact_coefficients_of_ae {s : ℕ → ℝ} (ν : Measure (Row k)) (J : Finset ℕ)
