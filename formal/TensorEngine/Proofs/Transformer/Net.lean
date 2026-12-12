@@ -9,11 +9,11 @@
      z_p = rmsnormGain εN γF x_Lp,  f_p = linear (1/n) R z_p ∈ ℝ^O,  loss Σ_p ℓ_p(f_p) of the forward network.
    The head sum is the merged-head W_o (`Heads.merge_linear`). head_dim = d_model = d_ff = n is a fixed-ratio instance
    of the engine graph (W_o fan-in heads·head_dim ∝ width), so the same exponents apply. Training is the run of the
-   AdamNet network `tfNet c` (`Spec.lean`) from the init θ (`netState`): embedding columns, gains and readout rows are
+   AdamNet network generated from the forward IR, `(tfF c).net` (`Fwd.lean`) from the init θ (`netState`): embedding columns, gains and readout rows are
    its vector parameters, and `netW` reads the weights from its state. The backward fields (`Fld.dx` …) are the IR's
    backward rows (adjoints) at that state; they are not claimed to be loss derivatives. `Gradient.lean` proves that
    the parameter gradients built from them are the loss gradient of this forward network, under its hypotheses. -/
-import TensorEngine.Proofs.Transformer.Spec
+import TensorEngine.Proofs.Transformer.Fwd
 
 open Finset
 
@@ -135,17 +135,17 @@ def Weights.vec (V : Weights c n) : Vec c.L c.d c.O → Fin n → ℝ
 def Weights.ofIR (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) : Weights c n :=
   ⟨fun i a => w (.emb a) i, W, fun l => w (.gA l), fun l => w (.gM l), w .gF, fun o => w (.rd o)⟩
 
-/-- The training run: the IR's (`tfNet c`) Adam run from the init θ. -/
+/-- The training run: the generated network's Adam run from the init θ. -/
 def netState (θ : Ent c n → ℝ) : ℕ → State (Mat c.L c.H) (Vec c.L c.d c.O) n :=
-  (tfNet c).run (initW θ).W (initW θ).vec
+  (tfF c).net.run (initW θ).W (initW θ).vec
 
 /-- The weights after t steps from the init θ. -/
 def netW (θ : Ent c n → ℝ) (t : ℕ) : Weights c n := .ofIR (netState θ t).W (netState θ t).w
 
 /-! ### Width-n fields -/
 
-/-- The width-n fields: streams, block intermediates, final norm output, gains, readout rows and the IR's backward
-    rows (adjoints) at x, y, A, v, q, k, a, b, hid and z. -/
+/-- The width-n fields: streams, block intermediates, final norm output, gains, readout rows and the generated
+    backward rows (adjoints `ad a`) of the forward rows. -/
 inductive Fld (L H S O : ℕ) : Type
   | x (l : Fin (L + 1)) (p : Fin S)
   | a (l : Fin L) (p : Fin S)
@@ -161,19 +161,11 @@ inductive Fld (L H S O : ℕ) : Type
   | gainM (l : Fin L)
   | gainF
   | readout (o : Fin O)
-  | dx (l : Fin (L + 1)) (p : Fin S)
-  | dy (l : Fin L) (p : Fin S)
-  | dA (l : Fin L) (h : Fin H) (p : Fin S)
-  | dv (l : Fin L) (h : Fin H) (p : Fin S)
-  | dq (l : Fin L) (h : Fin H) (p : Fin S)
-  | dk (l : Fin L) (h : Fin H) (p : Fin S)
-  | da (l : Fin L) (p : Fin S)
-  | db (l : Fin L) (p : Fin S)
-  | dh (l : Fin L) (p : Fin S)
-  | dz (p : Fin S)
+  | adj (a : FTag L H S O)
 
-/-- The IR's row of instruction a at the weights W. -/
-def Weights.row (W : Weights c n) (a : Tag c.L c.H c.S c.O) : Fin n → ℝ := (tfNet c).reW W.W W.vec (.row a)
+/-- The generated adjoint row of forward instruction a at the weights W. -/
+def Weights.adj (W : Weights c n) (a : FTag c.L c.H c.S c.O) : Fin n → ℝ :=
+  (tfF c).net.reW W.W W.vec (.row (.inl (.ad a)))
 
 /-- A field of the network with weights W. -/
 def Weights.fld (W : Weights c n) : Fld c.L c.H c.S c.O → Fin n → ℝ
@@ -191,15 +183,6 @@ def Weights.fld (W : Weights c n) : Fld c.L c.H c.S c.O → Fin n → ℝ
   | .gainM l => W.gM l
   | .gainF => W.gF
   | .readout o => W.R o
-  | .dx l p => W.row (.dx l p)
-  | .dy l p => W.row (.dy l p)
-  | .dA l h p => W.row (.dA l h p)
-  | .dv l h p => W.row (.dv l h p)
-  | .dq l h p => W.row (.dq l h p)
-  | .dk l h p => W.row (.dk l h p)
-  | .da l p => W.row (.da l p)
-  | .db l p => W.row (.db l p)
-  | .dh l p => W.row (.dh l p)
-  | .dz p => W.row (.dz p)
+  | .adj a => W.adj a
 
 end TensorEngine.Programs.Transformer
