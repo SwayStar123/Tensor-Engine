@@ -63,24 +63,33 @@ def ce_axis(t) -> int | None:
     return None
 
 
-def _plain_keys(t) -> Mono | None:
-    """A plain score grid, through unary pointwise maps or feature projections. No caps on a growing grid."""
+def _score_classes(boundary) -> Mono | None:
+    """Growing keys require an uncapped pointwise score grid. Fixed grids retain the nondegeneracy premise;
+    use only a single fixed restriction declared on the grid, never infer a composed support count."""
     from .graph import exact_count
     from .primitives import of
-    from .primitives.base import key_position_count, own_counts
-    pointwise = True
+    from .primitives.base import key_position_count, loss_key_count, own_counts
+    t, pointwise, restriction = boundary, True, None
     while (op := t.producer) is not None:
         prim = of(op)
         if prim.contracts_pairs:
             keys, cap = own_counts(op).keys, key_position_count(op)
-            if keys == ONE:   # fixed scores retain the existing nondegeneracy premise
+            if keys == ONE:
                 return ONE if exact_count(cap) != 1 else None
-            return keys if pointwise and cap is None else None
-        if len(op.inputs) != 1 or not prim.key_inputs(op) or prim.pair_restriction(op) is not None:
-            break
-        m = prim.index_map(op)
-        pointwise &= (m.rows == 1 and m.inputs[0].kind == m.inputs[0].keys == "identity"
-                      and (prim.elementwise and op.param is None or prim.applies_matrix(op)))
+            if not pointwise or cap is not None or (restriction is not None and restriction is not boundary):
+                return None
+            return keys if restriction is None else ONE
+        if prim.pair_restriction(op) is not None:
+            cap, counts = loss_key_count(t)
+            if restriction is not None or counts != (ONE,) or exact_count(cap) == 1:
+                return None
+            restriction = t
+        elif len(op.inputs) == 1 and prim.key_inputs(op):
+            m = prim.index_map(op)
+            pointwise &= (m.rows == 1 and m.inputs[0].kind == m.inputs[0].keys == "identity"
+                          and (prim.elementwise and op.param is None or prim.applies_matrix(op)))
+        else:
+            return None
         t = op.inputs[0]
     return None
 
@@ -88,19 +97,10 @@ def _plain_keys(t) -> Mono | None:
 def _ce_count(t) -> Mono | None:
     """Class count for the RMS law; no extrapolation of restricted key support."""
     from .errors import DerivationError
-    from .graph import exact_count
-    from .primitives import of
-    from .primitives.base import key_axis, loss_key_count
+    from .primitives.base import key_axis
     axis = ce_axis(t)
-    if axis == 2:
-        if (keys := _plain_keys(t)) is not None:
-            return keys
-        # The existing fixed-count reading, not a licence to scale a restriction or infer a composed cap.
-        cap, counts = loss_key_count(t)
-        op = t.producer
-        if (counts == (ONE,) and exact_count(cap) != 1 and of(op).pair_restriction(op) is not None
-                and _plain_keys(op.inputs[0]) is not None):
-            return ONE
+    if axis == 2 and (keys := _score_classes(t)) is not None:
+        return keys
     if key_axis(t) is True:
         raise DerivationError(f"{t.name}: non-singleton visible class count not established for pairwise "
                               "cross-entropy; growing keys require an uncapped pointwise score grid")
