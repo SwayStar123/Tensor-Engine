@@ -157,6 +157,7 @@ executed filter at symbolic betas. Each head and tail coefficient is an exact ra
 `time.filter` groups polynomial terms by order B^b K^s in the parameter's units (K = D/B), dropping zero
 groups at given base betas and otherwise certifying signs on the open unit square by Bernstein coefficients.
 It sums the heads and each tail over the run (effective length min(K, 1/(1 − r))), and pairs tails for Σf².
+The current `report_total` guarantee is eventual, not the all-k factor-two sandwich in the historical log.
 It refuses crossing orders and possible cancellations. Even on fixed clocks the sum must be nonzero to read v.
 A nonlinear readout of a filter faster than the run, in every class (hybrid too), derives only under the certificate
 (degree 0, declared monotone, a unit ball's LMO, nonnegative weights at leading order, or on a fixed filter a stated
