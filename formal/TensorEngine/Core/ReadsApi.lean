@@ -19,9 +19,7 @@
    output dim lists (`defn/reads.py`). The first returns per-input maps, key and locality readings, then the
    row count. The second returns normalization sum nodes with their direct feature inputs, if any.
    The last takes an input and a feature slot and returns its structural coverage bit. -/
-import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Protocol
-import TensorEngine.Core.Term
 import TensorEngine.Core.Member
 
 namespace TensorEngine.Core.ReadsApi
