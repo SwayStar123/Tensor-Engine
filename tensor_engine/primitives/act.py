@@ -36,7 +36,7 @@ NON_GAUSSIAN_ACT = Stated(
     "A non-Gaussian input passes moments, not a Gaussian activation law. Integrate a carried activation up to "
     "scale; otherwise read homogeneous maps with sign independent of magnitude "
     "and other maps with a Gaussian matching mean and energy outside a known zero atom (unknown mean read zero). "
-    "Without a carried law the output atom is unknown. Marginal quadrature is checked excluding roundoff; "
+    "Without a carried law only inherited atoms are tracked. Marginal quadrature is checked excluding roundoff; "
     "use correlations and backward factors retain the Gaussian closure.")
 
 
@@ -595,27 +595,36 @@ class Act(BaseValue, ConditionalMean, Primitive):
             uses = replace(uses, within=uses.within * weights, across=uses.across_matrix * weights,
                            spread_within=None if uses.spread_within is None else uses.spread_within * weights ** 2,
                            spread_across=uses.spread_across_matrix * weights ** 2)
-        # Only a carried law supplies atoms. A Gaussian zero-piece probability is not a transition
-        # probability for an already transformed entry.
         return StepRule(backward, **moments, uses=uses, structured=True,
-                        along=_forward_along(x.along, correlation, h, mean), row_atom=None)
+                        along=_forward_along(x.along, correlation, h, mean))
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r."""
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
 
+def _mapped_atom(fn, atom):
+    """A constant event stays constant. Only a known zero pins its image and hence its floor."""
+    if atom is None:
+        return None
+    if not atom.zero:
+        return replace(atom, floor=0.0)
+    f = ACTIVATIONS[fn]
+    return replace(atom, floor=float(f.numpy(np.zeros(()))) ** 2, zero=f.zero_at_zero)
+
+
 def _mapped_moments(fn, x):
-    """The composable marginal owns all entry facts; a moment-only result has no known atom."""
+    """Only a carried marginal supplies new entry atoms; no Gaussian piece mass on a moment-only input."""
     from ..constants import ActivationLaw
 
     law = ActivationLaw(fn, x.rms) if x.gaussian_entry and x.rms else (
         x.activation.through(fn) if x.activation else None)
+    row_atom = _mapped_atom(fn, x.row_atom)
     if law is not None:
         mean, facts = law.facts
-        return mean, dict(activation=law, **facts)
+        return mean, dict(activation=law, row_atom=row_atom, **facts)
     mean, facts = _pooled_moments(fn, x)
-    return mean, dict(atom=None, **facts)
+    return mean, dict(atom=_mapped_atom(fn, x.atom), row_atom=row_atom, **facts)
 
 
 def _pooled_moments(fn, x):
