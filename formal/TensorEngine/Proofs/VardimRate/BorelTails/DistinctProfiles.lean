@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.ScheduleCore
-import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
-import TensorEngine.Proofs.VardimRate.BorelTails.TailScale
+import TensorEngine.Proofs.VardimRate.BorelTails.FullSchedules
 
 open Filter MeasureTheory
 open scoped ENNReal Topology
@@ -13,29 +11,16 @@ open Forward VardimRate
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
-omit [DecidableEq C] in
-/-- A box shell has polynomially many profiles, so its stretched and log-stretched costs are summable. -/
-lemma box_cost_sum (R : ℝ) (H : TailScale) (hH : H.Valid) (a : ℝ) (ha : 0 < a) :
-    Summable fun n : box (C := C) R => Real.exp (-(a * H.eval (minDim n.val))) := by
-  classical
-  by_cases hR : 1 ≤ R
-  case neg =>
-    have : IsEmpty (box (C := C) R) := ⟨fun n => hR (show Balanced n.val R (minDim n.val) from n.property).R_one_le⟩
-    let : Fintype (box (C := C) R) := Fintype.ofIsEmpty
-    exact (hasSum_fintype _).summable
-  let s := Fintype.card C + 1
-  have hs : 0 < (s : ℝ) := Nat.cast_pos.2 (Nat.succ_pos _)
+/-- Either stretched scale dominates every inverse power above unit width. -/
+lemma scale_inverse_power (H : TailScale) (hH : H.Valid) (a : ℝ) (ha : 0 < a)
+    (s : ℕ) (hs : 0 < (s : ℝ)) :
+    ∃ K ≥ (0 : ℝ), ∀ x ≥ (1 : ℝ), Real.exp (-(a * H.eval x)) ≤ K / x^s := by
   have hlog := H.eventually_log hH s a hs ha
   obtain ⟨N, hN⟩ := eventually_atTop.1 hlog
-  have hsum := ENNReal.summable_toReal (balanced_profile_sum (C := C) R hR s (Nat.lt_succ_self _))
   let K := (max 1 N)^s
   have hK : 1 ≤ K := one_le_pow₀ (le_max_left _ _)
-  refine Summable.of_nonneg_of_le (fun _ => (Real.exp_pos _).le) ?_ (hsum.mul_left K)
-  intro n
-  have hn : Balanced n.val R (minDim n.val) := n.property
-  let x := (minDim n.val : ℝ)
-  have hx : 0 < x := zero_lt_one.trans_le hn.one_le
-  simp only [ENNReal.toReal_pow, ENNReal.toReal_inv, ENNReal.toReal_natCast, inv_pow, ← div_eq_mul_inv]
+  refine ⟨K, zero_le_one.trans hK, fun x hx₁ => ?_⟩
+  have hx := zero_lt_one.trans_le hx₁
   apply (le_div_iff₀ (pow_pos hx s)).2
   by_cases h : N ≤ x
   · refine le_trans ?_ hK
@@ -50,31 +35,8 @@ lemma box_cost_sum (R : ℝ) (H : TailScale) (hH : H.Valid) (a : ℝ) (ha : 0 < 
       (Real.exp_le_one_iff.2 (neg_nonpos.2 (mul_nonneg ha.le hp)))).trans
         (pow_le_pow_left₀ hx.le ((le_of_not_ge h).trans (le_max_right _ _)) s)
 
-omit [DecidableEq C] in
-/-- Convert a finite probability sum over a box into eventual uniform tracking on its minimum-width filter. -/
-lemma box_bc (R : ℝ) (z : (C → ℕ) → ℝ) {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
-    (X : (C → ℕ) → Ω → ℝ) (_hX : ∀ n ∈ box R, Measurable (X n))
-    (hs : ∀ ε > (0 : ℝ), (∑' n : box (C := C) R, μ {ω | ε ≤ |X n.val ω - z n.val|}) ≠ ∞) :
-    ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - z n)
-      (profileAtTop C ⊓ 𝓟 (box R)) (𝓝 0) := by
-  have hfin (k : ℕ) : ∀ᵐ ω ∂μ, {n : box (C := C) R |
-      1 / ((k : ℝ) + 1) ≤ |X n.val ω - z n.val|}.Finite :=
-    ae_finite_setOfPred_mem (s := fun n : box (C := C) R =>
-      {ω | 1 / ((k : ℝ) + 1) ≤ |X n.val ω - z n.val|}) (hs _ (by positivity))
-  filter_upwards [ae_all_iff.2 hfin] with ω hω
-  apply Metric.tendsto_nhds.2
-  intro ε hε
-  obtain ⟨k, hk⟩ := exists_nat_one_div_lt hε
-  obtain ⟨N, hN⟩ := ((hω k).image (fun n => minDim n.val)).bddAbove
-  rw [eventually_inf_principal]
-  filter_upwards [(tendsto_comap : Tendsto minDim (profileAtTop C) atTop).eventually_gt_atTop N]
-    with n hn hnR
-  rw [Real.dist_eq, sub_zero]
-  by_contra! hbad
-  exact hn.not_ge (hN ⟨⟨n, hnR⟩, hk.le.trans hbad, rfl⟩)
-
 /-- Once-per-profile BC on the box, without any independence assumptions. -/
-theorem vardim_borel_distinct_profiles_box (P : Observable C) (R : ℝ)
+lemma distinct_profiles_of_upper (P : Observable C) (R : ℝ)
     (H : TailScale) (hH : H.Valid) (z : (C → ℕ) → ℝ)
     (hU : ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
     {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
@@ -84,9 +46,18 @@ theorem vardim_borel_distinct_profiles_box (P : Observable C) (R : ℝ)
     (hm : ∀ n ∈ box R, Measurable (average P n)) :
     ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - z n)
       (profileAtTop C ⊓ 𝓟 (box R)) (𝓝 0) := by
-  have hs : ∀ ε > (0 : ℝ), (∑' n : box (C := C) R, μ {ω | ε ≤ |X n.val ω - z n.val|}) ≠ ∞ := by
+  by_cases hR : 1 ≤ R
+  case neg =>
+    have he : box (C := C) R = ∅ := Set.eq_empty_of_forall_notMem fun n hn =>
+      hR (show Balanced n R (minDim n) from hn).R_one_le
+    simp [he]
+  let s := Fintype.card C + 1
+  have hs := balanced_profile_sum (C := C) R hR s (Nat.lt_succ_self _)
+  have hu := ae_uniform_of_profile_tails hs μ (fun n ω => |X n.val ω - z n.val|) (by
     intro ε hε
     obtain ⟨K, hK, a, ha, ht⟩ := hU ε hε
+    obtain ⟨A, hA, hpow⟩ := scale_inverse_power H hH a ha s (Nat.cast_pos.2 (Nat.succ_pos _))
+    refine ⟨ENNReal.ofReal (K*A), ENNReal.ofReal_ne_top, fun n => ?_⟩
     have hle (n : box (C := C) R) :
         μ {ω | ε ≤ |X n.val ω - z n.val|} ≤
           ENNReal.ofReal (K * Real.exp (-(a * H.eval (minDim n.val)))) := by
@@ -100,12 +71,22 @@ theorem vardim_borel_distinct_profiles_box (P : Observable C) (R : ℝ)
           congrArg (fun ν : Measure ℝ => ν {y | ε ≤ |y - z n.val|}) (hlaw n.val n.property)
         _ = tail P n.val (z n.val) ε := Measure.map_apply (hm n.val n.property) hB
         _ ≤ _ := ht n.val n.property
-    exact ne_top_of_le_ne_top ((box_cost_sum (C := C) R H hH a ha).mul_left K).tsum_ofReal_ne_top
-      (ENNReal.tsum_le_tsum hle)
-  exact box_bc R z μ X hX hs
+    refine (hle n).trans ((ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_left
+      (hpow _ n.property.one_le) hK.le)).trans_eq ?_)
+    rw [← mul_div_assoc, div_eq_mul_inv, ENNReal.ofReal_mul (mul_nonneg hK.le hA),
+      ENNReal.ofReal_inv_of_pos (pow_pos (zero_lt_one.trans_le n.property.one_le) _),
+      ENNReal.ofReal_pow (Nat.cast_nonneg _), ENNReal.ofReal_natCast, ENNReal.inv_pow])
+  filter_upwards [hu] with ω hω
+  apply Metric.tendsto_nhds.2
+  intro ε hε
+  obtain ⟨N,hN⟩ := hω ε hε
+  rw [eventually_inf_principal]
+  filter_upwards [(tendsto_comap : Tendsto minDim (profileAtTop C) atTop).eventually_ge_atTop N]
+    with n hn hnR
+  simpa only [Real.dist_eq, sub_zero] using hN ⟨n,hnR⟩ hn
 
 /-- No occurrence summability condition is needed when each repeated profile reuses its one draw. -/
-theorem vardim_borel_distinct_ratio_as (P : Observable C)
+lemma distinct_ratio_of_upper (P : Observable C)
     {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : RatioSchedule n w r)
     (H : TailScale) (hH : H.Valid) (z : (C → ℕ) → ℝ)
     (hU : ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
@@ -115,10 +96,60 @@ theorem vardim_borel_distinct_ratio_as (P : Observable C)
     (hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (average P n)) :
     ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (center P r)) := by
   obtain ⟨R, hR, hnR⟩ := ratio_eventually_box hn
-  filter_upwards [vardim_borel_distinct_profiles_box P R H hH z (hU R hR) μ X
+  filter_upwards [distinct_profiles_of_upper P R H hH z (hU R hR) μ X
     (fun s _ => hX s) (fun s _ => hlaw s) (fun s _ => hm s)] with ω hω
   have ht := (hω.comp hnR).add hz
   simpa only [zero_add, Function.comp_apply, sub_add_cancel] using ht
+
+/-- Both classes give moving-centre estimates on every balanced box. -/
+private lemma distinct_estimates (P : Observable C)
+    (hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P) :
+    (∀ n, Measurable (average P n)) ∧
+    ContinuousOn (center P) {r | ∀ c, 0 < r c} ∧
+    ∃ H : TailScale, H.Valid ∧ ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ),
+      Upper P (box R) (fun n => center P (minimumRatios n)) H.eval ε := by
+  rcases hP with ⟨q,b,hq,hb,hp,hd⟩ | ⟨h,hh,hh₂,hp,hf⟩
+  · exact ⟨observable_average_measurable P hp.1 hp.2.2.1,
+      continuousOn_realLimit P.spec hp.1
+        (fun k hk => (hp.2.1 k hk).polyBounded (zero_le_one.trans hq)) P.cls hp.2.2.1
+        (hp.2.2.2.polyBounded hb), _, polynomial_exponent_valid P.D hq hb,
+      fun R hR ε hε => vardim_borel_stretched_balanced P q b hq hb hp hd R ε hR hε⟩
+  · refine ⟨observable_average_measurable P hp.1 hp.2.2.1, ?_, .logarithmic (2/h),
+      (lt_div_iff₀ hh).2 (by simpa using hh₂), fun R _ ε hε => ?_⟩
+    · exact (continuousOn_const (c := center P (fun _ => 1))).congr
+        fun r hr => realLimit_eq_one _ hf hr P.cls P.test
+    obtain ⟨K,hK,a,ha,hu⟩ := vardim_borel_controlled_log_rate P h hh hh₂ hp hf ε hε
+    refine ⟨K,hK,a,ha,fun n hn => ?_⟩
+    have hn' : Balanced n R (minDim n) := hn
+    have hr : ∀ i, 0 < minimumRatios n i := fun i =>
+      zero_lt_one.trans_le ((minimumRatios_normal hn'.pos).1 i)
+    change tail P n (center P (minimumRatios n)) ε ≤ _
+    rw [center, realLimit_eq_one _ hf hr]
+    exact hu n hn'.pos
+
+/-- One draw per profile tracks the population centre uniformly on each box. -/
+theorem vardim_borel_distinct_profiles_box (P : Observable C)
+    (hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
+    (R : ℝ) (hR : 1 ≤ R) {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
+    (X : (C → ℕ) → Ω → ℝ)
+    (hX : ∀ n ∈ box R, Measurable (X n))
+    (hlaw : ∀ n ∈ box R, μ.map (X n) = (law P.spec n).map (average P n)) :
+    ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - center P (minimumRatios n))
+      (profileAtTop C ⊓ 𝓟 (box R)) (𝓝 0) := by
+  obtain ⟨hm, _, H, hH, hu⟩ := distinct_estimates P hP
+  exact distinct_profiles_of_upper P R H hH _ (hu R hR) μ X hX hlaw (fun n _ => hm n)
+
+/-- Repeating profiles costs nothing when the field reuses the draw. -/
+theorem vardim_borel_distinct_ratio_as (P : Observable C)
+    (hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : RatioSchedule n w r)
+    {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : (C → ℕ) → Ω → ℝ)
+    (hX : ∀ n, Measurable (X n))
+    (hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (average P n)) :
+    ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (center P r)) := by
+  obtain ⟨hm, hc, H, hH, hu⟩ := distinct_estimates P hP
+  refine distinct_ratio_of_upper P hn H hH _ hu ?_ μ X hm hX hlaw
+  exact schedule_center P hc hn
 
 /-- A nonconstant Gaussian mean admits the once-per-profile coupling and all its box-rate hypotheses. -/
 lemma distinct_gaussian_instance :

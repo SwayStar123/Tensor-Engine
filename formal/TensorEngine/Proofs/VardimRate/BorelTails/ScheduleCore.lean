@@ -44,7 +44,7 @@ def ProductAS (P : Observable C) (n : ℕ → C → ℕ) (r : C → ℝ) : Prop 
   ∀ᵐ W ∂Measure.infinitePi (fun m => law P.spec (n m)),
     Tendsto (fun m => average P (n m) (W m) - center P r) atTop (𝓝 0)
 
-/-- Every occurrence-wise coupling, using the existing moving-centre coupling predicate with a constant centre. -/
+/-- Every occurrence-wise coupling, using the moving-centre coupling predicate with a constant centre. -/
 abbrev AllAS (P : Observable C) (n : ℕ → C → ℕ) (r : C → ℝ) : Prop :=
   ProgramsAS.EveryCouplingAS (fun m => law P.spec (n m)) (fun m => average P (n m)) (fun _ => center P r)
 

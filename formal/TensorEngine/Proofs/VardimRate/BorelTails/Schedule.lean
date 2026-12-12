@@ -136,12 +136,10 @@ theorem class_coupling_iffs (K : Observable C → Prop) (n : ℕ → C → ℕ) 
       fun h P hp => (vardim_borel_actual_tail_iff P n r (hm P hp)).2.2 (h P hp)⟩ hc⟩
 
 /-- Move the population centre to the limiting width ratios. -/
-lemma polynomial_schedule_center (P : Observable C) (q b : ℝ) (hq : 0 ≤ q) (hb : 0 ≤ b)
-    (hp : Polynomial P q b) {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ}
+lemma schedule_center (P : Observable C) (hc : ContinuousOn (center P) {r | ∀ c, 0 < r c})
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ}
     (hn : RatioSchedule n w r) :
     Tendsto (fun m => center P (minimumRatios (n m))) atTop (𝓝 (center P r)) := by
-  have hc := continuousOn_realLimit P.spec hp.1
-    (fun k hk => (hp.2.1 k hk).polyBounded hq) P.cls hp.2.2.1 (hp.2.2.2.polyBounded hb)
   have hr : Tendsto (fun m c => (n m c : ℝ) / w m) atTop (𝓝 r) := tendsto_pi_nhds.2 hn.ratio
   obtain ⟨R, a, ha, hev⟩ := eventually_balanced_minDim hn.pos hn.ratio
   have hpos : ∀ᶠ m in atTop, (fun c => (n m c : ℝ) / w m) ∈ {r | ∀ c, 0 < r c} :=
@@ -205,7 +203,9 @@ lemma depth_complete_suff (f : Bool) (D q b : ℕ) (hq : 1 ≤ q) {n : ℕ → C
   have hq' : (1 : ℝ) ≤ q := by exact_mod_cast hq
   have hb : (0 : ℝ) ≤ b := Nat.cast_nonneg _
   cases f
-  · refine complete_of_upper P hn _ hH hs (fun m => center P (minimumRatios m)) (polynomial_schedule_center P q b (by linarith) hb hP hn)
+  · refine complete_of_upper P hn _ hH hs (fun m => center P (minimumRatios m)) (schedule_center P
+      (continuousOn_realLimit P.spec hP.1 (fun k hk => (hP.2.1 k hk).polyBounded (zero_le_one.trans hq'))
+        P.cls hP.2.2.1 (hP.2.2.2.polyBounded hb)) hn)
       (box R) hbox fun ε hε => ?_
     obtain ⟨K, hK, a, ha, hU⟩ := vardim_borel_stretched_balanced P q b hq' hb hP hd R ε hR hε
     refine ⟨K, hK, a, ha, fun m hm => (hU m hm).trans (ENNReal.ofReal_le_ofReal ?_)⟩
