@@ -168,6 +168,12 @@ def _verdict(traced, model) -> str | None:
     return None
 
 
+def _forget(traced, model):
+    """The next check of ``model`` runs afresh: neither its own nor a passed state's verdict is reused."""
+    traced.checked.pop(model, None)
+    traced.passed.clear()
+
+
 def _mutated(name, monkeypatch):
     traced, rules = _stack()
     model = Stack(*SCALE.values())
@@ -181,7 +187,7 @@ def _mutated(name, monkeypatch):
 def test_the_cached_check_refuses_whatever_the_fresh_one_refuses(name, monkeypatch):
     traced, model = _mutated(name, monkeypatch)
     warm = _verdict(traced, model)
-    traced.checked.pop(model, None)
+    _forget(traced, model)
     assert warm == _verdict(traced, model)
 
 
@@ -190,7 +196,7 @@ def test_the_fresh_check_refuses_the_mutations_that_change_the_forward(name, mon
     """Not vacuous: the fresh check refuses every mutation that changes what the forward computes (a transposed
     buffer keeps its values; the base's gain is shadowed by the subclass's, which the forward reads)."""
     traced, model = _mutated(name, monkeypatch)
-    traced.checked.pop(model, None)
+    _forget(traced, model)
     assert _verdict(traced, model) is not None
 
 
@@ -199,12 +205,31 @@ def test_fold_dedup_does_not_change_the_fresh_verdict(name, monkeypatch):
     """`_check_folds` skips a fold whose blocks repeat an earlier fold's literals and state; with every fold distinct
     (each block's state digest a fresh token) the verdict is the same."""
     traced, model = _mutated(name, monkeypatch)
-    traced.checked.pop(model, None)
+    _forget(traced, model)
     deduped = _verdict(traced, model)
-    traced.checked.pop(model, None)
+    _forget(traced, model)
     state = frontend._forward_state
     monkeypatch.setattr(frontend, "_forward_state", lambda module: object() if module is not model else state(module))
     assert _verdict(traced, model) == deduped
+
+
+def test_a_passed_state_serves_another_model_and_a_changed_state_is_checked_afresh(monkeypatch):
+    """`Traced.passed`: a second build of the passed state (other parameter values) skips the trace and fold check; one
+    whose buffer differs (planted: a forward the fresh check refuses) is checked afresh and refused."""
+    traced, _ = _stack()
+    first = Stack(*SCALE.values())
+    traced.check_forward(first, SCALE)
+    calls = []
+    checked_blocks = frontend.Traced._checked_blocks
+    monkeypatch.setattr(frontend.Traced, "_checked_blocks", lambda self, *args: calls.append(args) or
+                        checked_blocks(self, *args))
+    torch.manual_seed(1)
+    redrawn = Stack(*SCALE.values())
+    assert _verdict(traced, redrawn) is None and calls == []
+    assert traced.checked[redrawn] == traced.checked[first]
+    planted = Stack(*SCALE.values())
+    planted.mix.fill_(2.0)
+    assert _verdict(traced, planted) is not None and len(calls) == 1
 
 
 @pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)

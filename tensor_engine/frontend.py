@@ -768,6 +768,8 @@ class Traced:
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
+    # (scale, `_forward_state`) -> the executed blocks of the targets passed there (the check reads no parameter value)
+    passed: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     # engine name -> (the base build's value before any forward, each axis' extent: fixed, a graph dim's name, or None
     # growing as no dim) of each module buffer the graph loads from outside every stack
     buffers: dict[str, tuple[torch.Tensor, tuple[int | str | None, ...]]] = field(default_factory=dict)
@@ -958,7 +960,8 @@ class Traced:
         operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
         builder consumes continuing the probes' power laws on the target folded to one block per stack
         (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
-        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        the scale changes, not when only a global its forward reads does, nor for another model of a passed state and
+        scale (`passed`; hooks and parameter sharing checked on each). ``scale`` names every traced axis."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
@@ -970,6 +973,21 @@ class Traced:
         if state is None:
             raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
                                 "entries cannot be verified: set it up where it holds its tensors")
+
+        def refuse(problem: str):
+            raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
+
+        if key not in self.passed:
+            self.passed[key] = self._checked_blocks(model, scale, refuse)
+        try:       # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target
+            _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": model},
+                                     self.forward.probes.outside)
+        except FrontendError as error:
+            refuse(str(error))
+        self.checked[model] = (key, self.passed[key])
+
+    def _checked_blocks(self, model: nn.Module, scale: Mapping[str, float], refuse: Callable) -> dict:
+        """`check_forward`'s trace of ``model`` and its folds' check: each stack's executed blocks, or ``refuse``."""
         isolated = _isolated(model)
         with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():   # grad mode as the probes traced
             inputs = self.forward.example(isolated)
@@ -978,10 +996,6 @@ class Traced:
             return node_block(node, self.stack_outside)
 
         target = entries(gm, block_of, self._unstacked_name)
-
-        def refuse(problem: str):
-            raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
-
         index = {node: k for k, node in enumerate(gm.graph.nodes)}
         carried = stream_inputs(gm.graph.nodes, block_of, self.forward.probes.traced_carried)
         streams = {block: index[node] for block, node in carried.items()}
@@ -993,12 +1007,9 @@ class Traced:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
                 self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype), target, fold,
                                   scale)
-            # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target itself
-            _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": model},
-                                     self.forward.probes.outside)
         except FrontendError as error:
             refuse(str(error))
-        self.checked[model] = (key, fold.blocks)
+        return fold.blocks
 
     def _check_folds(self, isolated: nn.Module, gm: fx.GraphModule, inputs: tuple, target: list, fold: Fold,
                      scale: Mapping[str, float]) -> None:
@@ -2690,6 +2701,19 @@ def _forward_state(model: nn.Module) -> bytes | None:
     if None in contents or any(p.device.type == "meta" for p in model.parameters()):
         return None
     return hashlib.sha256(structure + repr(contents).encode()).digest()
+
+
+def _setup_state(model: nn.Module) -> tuple:
+    """What `_forward_state` leaves out: setup's own objects (`setup_runtime.is_setup`) with their attributes."""
+    found = []
+    for path, module in model.named_modules(remove_duplicate=False):
+        steps = [step for chain in (module.parametrizations.values() if parametrize.is_parametrized(module) else ())
+                 for step in chain]
+        hooks = [*module._forward_hooks.values(), *module._forward_pre_hooks.values()]
+        found.extend((path, qualified(type(value)), {key: item for key, item in vars(value).items()
+                                                     if key not in _MODULE_REGISTRIES})
+                     for value in (*steps, *hooks, vars(module).get(APPLIED)) if is_setup(value))
+    return _state_of(found)
 
 
 def _state(model: nn.Module, contents: list | None, memo: dict | None = None) -> bytes:

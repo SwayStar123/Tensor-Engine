@@ -497,6 +497,95 @@ def test_the_steps_execute_the_forward_traced_in_training_mode(monkeypatch):
     assert True in modes and False in modes
 
 
+def _carrier(cls):
+    from tensor_engine import validate
+    traced = trace(cls, EXAMPLE, (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    base = cls(16)
+    carrier = validate._Carrier(traced, _node_layout(canonical_graph(base, EXAMPLE(base))[0], traced.stack_outside)[1])
+    carrier.setup = (d, parameterize(d, ADAM))
+    return carrier
+
+
+def _fresh(cls, seed, carrier) -> tuple:
+    """Seed ``seed``'s build of ``cls`` at width 32 and its inputs, set up as `_module_measured` sets it up."""
+    from tensor_engine import validate
+    torch.manual_seed(seed)
+    return validate._initialised(cls(32), EXAMPLE, carrier.traced, *carrier.setup, {"width": 32}, "cpu", "gaussian")
+
+
+def _carried(cls, seed, carrier, edit=lambda model: None) -> tuple:
+    """(the fresh build, the build measured, its eval graph, the inputs) of seed ``seed`` through ``carrier``."""
+    fresh, inputs = _fresh(cls, seed, carrier)
+    edit(fresh)
+    return (fresh, *carrier.graphs(fresh, inputs, f"seed {seed}")[:2], inputs)
+
+
+def _run(graph, traced, inputs) -> list:
+    """Every node's value and gradient and every parameter's gradient under a fixed cotangent on the output."""
+    recorder = _ModuleRecorder(graph, traced)
+    recorder.run(*inputs)
+    (out,) = [recorder.values[node] for node in recorder.returned]
+    (out * torch.linspace(-1, 1, out.numel()).reshape(out.shape)).sum().backward()
+    return [*((name, x.detach(), x.grad) for name, x in recorder.values.items()),
+            *((name, p.grad) for name, p in graph.named_parameters())]
+
+
+def test_a_carried_seed_runs_as_its_fresh_trace():
+    """`validate._Carrier`: a later seed runs on the first seed's build and graphs with its own parameters loaded (the
+    first seed's gradients cleared), every node value and gradient and every parameter gradient equal to the bit to
+    its fresh build's own trace's."""
+    carrier = _carrier(BiaslessMLP)
+    for seed in (0, 1):
+        fresh, model, graph, inputs = _carried(BiaslessMLP, seed, carrier)
+        assert (model is fresh) == (seed == 0)
+        alone, own_inputs = _fresh(BiaslessMLP, seed, carrier)
+        found = _run(graph, carrier.traced, inputs)
+        expected = _run(canonical_graph(alone.eval(), own_inputs)[0], carrier.traced, own_inputs)
+        assert [entry[0] for entry in found] == [entry[0] for entry in expected]
+        assert all((x is None and y is None) or torch.equal(x, y)
+                   for a, b in zip(found, expected) for x, y in zip(a[1:], b[1:]))
+
+
+@pytest.mark.parametrize("planted", ["attribute", "dropout"])
+def test_a_carrier_is_not_reused_for_another_state_or_a_trace_that_draws(planted):
+    """Planted: a fresh build whose state differs (an attribute its forward could read) is traced itself, and a
+    forward whose tracing draws random numbers (dropout in the training graph) holds no carrier; clean: a seed of the
+    carrier's state is carried."""
+    cls = TrainingDropout if planted == "dropout" else BiaslessMLP
+    carrier = _carrier(cls)
+    _carried(cls, 0, carrier)
+    assert (carrier.held is None) == (planted == "dropout")
+    edit = (lambda model: setattr(model, "gain", 2.0)) if planted == "attribute" else lambda model: None
+    fresh, model = _carried(cls, 1, carrier, edit)[:2]
+    assert model is fresh
+    if planted == "attribute":      # the changed build carries on
+        fresh, model = _carried(cls, 2, carrier, edit)[:2]
+        assert model is not fresh
+
+
+class _Decided(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(4, 4)
+        self.register_buffer("table", torch.ones(4))
+
+    def forward(self, x):
+        return self.lin(x) + x.sum() + x.size(0) + self.table.sum()
+
+
+def test_a_rewrite_deciding_on_an_input_or_parameter_value_is_noted():
+    """`fx_ops.decided_on` notes a value an input or a module's parameters compute (planted: what a carried graph may
+    not rest on), not a shape read or a stored buffer's (clean: a carrier's state holds them)."""
+    from tensor_engine.fx_ops import VARYING_READS, decided_on
+    gm = torch.fx.symbolic_trace(_Decided())
+    nodes = {node.name: node for node in gm.graph.nodes}
+    record = dict.fromkeys(nodes)
+    for name in ("lin", "sum_1", "size", "_tensor_constant0"):      # the buffer's sum, a stored constant
+        decided_on(nodes[name], record)
+    assert gm.meta[VARYING_READS] == {"lin", "sum_1"}
+
+
 class UnitBiased(nn.Module):
     """Biased linear layers over tokens: under the unit gauge each weight's multiplier is a parametrization."""
 

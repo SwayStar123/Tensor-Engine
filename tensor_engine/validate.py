@@ -34,10 +34,12 @@ import math
 import multiprocessing
 import numbers
 import os
+import random
 import signal
 import struct
 import time
 import warnings
+import weakref
 from bisect import bisect_left
 from collections import Counter
 from copy import deepcopy
@@ -104,9 +106,11 @@ from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_para
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
-from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, node_block,
-                       original_parameter_name, stack_member, stack_stream, stream_inputs, trace)
+from .frontend import (_MULTIPLIERS, _canonical, _forward_state, _setup_state, _symbolic_trace, canonical_graph,
+                       child_path, node_block, original_parameter_name, stack_member, stack_stream, stream_inputs,
+                       trace)
 from .fused_reference import module_call, module_parameters, reference
+from .fx_ops import VARYING_READS
 
 
 @dataclass(frozen=True)
@@ -2969,6 +2973,9 @@ def engine_slope(m, axis, ratios) -> float:
                             [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
 
 
+_LAYOUTS = weakref.WeakKeyDictionary()     # graph module -> (Traced, its `_node_positions`, its `_stacks_of`)
+
+
 class _ModuleRecorder(torch.fx.Interpreter):
     """Execute the user's canonical FX graph (`frontend.canonical_graph`), retaining every node's floating value
     (``values``) and other tensor (``ids``). Nodes at ``reference_positions`` execute their reference path (forward and
@@ -2978,7 +2985,6 @@ class _ModuleRecorder(torch.fx.Interpreter):
 
     def __init__(self, graph, traced, reference_positions=frozenset(), keep_values=False):
         super().__init__(graph, garbage_collect_values=not keep_values)
-        stacks = traced.stack_outside
         self.reference_positions = reference_positions
         self.values = {}
         self.recorded = set()       # ids of the node values in ``values`` (which keeps them alive)
@@ -2986,8 +2992,11 @@ class _ModuleRecorder(torch.fx.Interpreter):
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
         self.unread = {}            # an executed graph reads every node
-        self.positions = _node_positions(self.module, stacks)
-        self.blocks, self.stream_inputs = _stacks_of(self.module, traced)
+        held = _LAYOUTS.get(self.module)
+        if held is None or held[0] is not traced:       # the graph's alone: one per graph a pass runs
+            held = _LAYOUTS[self.module] = (traced, _node_positions(self.module, traced.stack_outside),
+                                            *_stacks_of(self.module, traced))
+        _, self.positions, self.blocks, self.stream_inputs = held
 
     def rows(self, roles_at) -> tuple[int, int]:
         """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
@@ -3302,6 +3311,63 @@ def _past_crossovers(d: Derivation, rules: Mapping) -> tuple[Derivation, dict]:
             {name: replace(rule, past_crossover=()) for name, rule in rules.items()})
 
 
+class _Carrier:
+    """A measured size's traced build, run in place of a later seed's fresh build with that build's parameters and
+    buffers loaded, its canonical graphs re-used. The run is the fresh build's own where the fresh build's state
+    (`frontend._forward_state` and its setup objects) is the carrier's before its trace, the carrier's trace drew no
+    random number and decided no rewrite on a value an input or parameter computes (`fx_ops.decided_on`), and the
+    loaded carrier's state is the one its trace left: a trace is then the same function of that state (as
+    `Traced.check_forward` takes it to be)."""
+
+    def __init__(self, traced, base_structure: Mapping):
+        self.traced, self.base_structure, self.held = traced, base_structure, None
+
+    def graphs(self, model, inputs: tuple, what: str) -> tuple:
+        """(the build to measure, its canonical eval graph, its training graph) for ``model`` set up and initialised,
+        each graph's nodes checked to be the traced build's (`_corresponds`)."""
+        traced, state = self.traced, _built_state(model)
+        if self.held is not None and state == self.held[0] and self._loaded(model):
+            return self.held[2:]
+        drawn = _generators()
+        traced.hold_modes(model.eval())
+        graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]    # its record runs: unheld
+        traced.hold_modes(model.train())    # a forward reading ``self.training`` traces per mode
+        train_graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
+        traced.hold_modes(model.eval())
+        for built, mode in ((graph, "eval"), (train_graph, "training")):
+            _corresponds(_node_layout(built, traced.stack_outside)[1], self.base_structure, f"{what}, {mode} mode")
+        reusable = (state[0] is not None and _same_generators(drawn, _generators())
+                    and not any(VARYING_READS in built.meta for built in (graph, train_graph)))
+        self.held = (state, _built_state(model), model, graph, train_graph) if reusable else None
+        return model, graph, train_graph
+
+    def _loaded(self, model) -> bool:
+        """Load ``model``'s parameters and buffers into the carrier, its gradients cleared: whether its state is then
+        the one its tracing left."""
+        carrier = self.held[2]
+        with torch.no_grad():
+            for named in ("named_parameters", "named_buffers"):
+                fresh = dict(getattr(model, named)(remove_duplicate=False))
+                for name, tensor in getattr(carrier, named)(remove_duplicate=False):
+                    tensor.copy_(fresh[name])
+                    tensor.grad = None
+        return _built_state(carrier) == self.held[1]
+
+
+def _built_state(model) -> tuple:
+    return _forward_state(model), _setup_state(model)
+
+
+def _generators() -> tuple:
+    """The global generators a traced forward may draw from: torch's (`_rng_state`), Python's and numpy's."""
+    return _rng_state(), random.getstate(), np.random.get_state()
+
+
+def _same_generators(a: tuple, b: tuple) -> Passed:
+    return _same_rng_state(a[0], b[0]) and a[1] == b[1] and all(
+        np.array_equal(x, y) if isinstance(x, np.ndarray) else x == y for x, y in zip(a[2], b[2]))
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str, ratios,
                     *, seeds: int, first_seed: int = 0, **options) -> tuple:
     """`_module_measured`, its null blocks checked to be cancellations in float64 (`_cancellations`) once its pass has
@@ -3385,19 +3451,13 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
             values.update({name: size for name, size in stack_sizes.items() if name != axis})
             values[axis] = round(values[axis])
             acc: dict[tuple[str, str], list[float]] = {}
+            carrier = _Carrier(traced, base_structure)
             for seed in range(first_seed, first_seed + seeds):
                 torch.manual_seed(seed)
                 scale = {**fixed_scale, **values}
                 model, inputs = _initialised(build_at(values).to(device), example, traced, run, rules, scale, device,
                                              init_law, seq_len)
-                traced.hold_modes(model.eval())
-                graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]    # its record runs: unheld
-                traced.hold_modes(model.train())    # a forward reading ``self.training`` traces per mode
-                train_graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
-                traced.hold_modes(model.eval())
-                for built, mode in ((graph, "eval"), (train_graph, "training")):     # each graph read, each seed
-                    _corresponds(_node_layout(built, traced.stack_outside)[1], base_structure,
-                                 f"{axis} at ratio {ratio}, seed {seed}, {mode} mode")
+                model, graph, train_graph = carrier.graphs(model, inputs, f"{axis} at ratio {ratio}, seed {seed}")
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     drawn = _rng_state()        # the after pass replays the first pass's random draws (dropout)

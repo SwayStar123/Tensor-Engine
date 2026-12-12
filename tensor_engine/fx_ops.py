@@ -51,6 +51,29 @@ def size_read(node) -> bool:
     return key in SHAPE_READS or key == "getattr" and node.args[1] in METADATA_ATTRIBUTES
 
 
+VARYING_READS = "tensor_engine_varying_reads"     # a graph's ``meta`` key: the nodes `decided_on` noted
+
+
+def decided_on(node: fx.Node, record):
+    """``node``'s recorded value, read to decide a rewrite: its name noted in its graph module's
+    ``meta[VARYING_READS]`` where an input or a parameter (a module's too) computes it beyond a shape read: the graph
+    rewritten on it holds for these values alone (`validate._Carrier`)."""
+    gm, seen, stack = node.graph.owning_module, set(), [node]
+    parameters = dict(gm.named_parameters(remove_duplicate=False))
+    while stack:
+        n = stack.pop()
+        if n in seen:
+            continue
+        seen.add(n)
+        if n.op == "placeholder" or n.op == "get_attr" and n.target in parameters \
+                or n.op == "call_module" and next(gm.get_submodule(n.target).parameters(), None) is not None:
+            gm.meta.setdefault(VARYING_READS, set()).add(node.name)
+            break
+        if not size_read(n):
+            stack.extend(n.all_input_nodes)
+    return record[node.name]
+
+
 ALLOCATIONS = {"zeros", "ones", "empty", "full", "new_zeros", "new_ones", "new_empty", "new_full"}
 RESHAPES = {"reshape", "view"}
 SHAPE_KEEPING = IDENTITY_METHODS | {"zeros_like", "ones_like", "empty_like", "full_like", "bool"}
