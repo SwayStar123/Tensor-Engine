@@ -33,7 +33,7 @@ def test_term_runs_as_its_kernel(make, base, inputs):
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
         y = interpret(defn, op, xs, w, ctx)
         # Hidden scores are -inf and must match exactly, not set the tolerance for the visible entries.
-        scale = out.masked_fill(out.isneginf(), 0).abs().max().item()
+        scale = out.masked_fill(out.isneginf(), 0).abs().max().item() if out.numel() else 0.0
         torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(scale, 1.0),
                                    msg=lambda m, op=op: f"{op.kind} {op.output.name}: {m}")
         checked += 1

@@ -38,6 +38,17 @@ def pair_rows(keys, sink=False):
     return g
 
 
+def empty_pool():
+    g = Graph()
+    d = g.dim("feature")
+    x = g.input("x", d, encoding=DENSE)
+    pooled = g.pool(x, x, g.dim("block", base_size=4), "pooled", bias=False)
+    scores = g.contract(x, pooled, d, "scores")
+    probs = g.sink_softmax(scores, "p")
+    g.loss(g.attend(probs, pooled, "y"), MSE)
+    return g
+
+
 def single_key():
     g = Graph()
     d = g.dim("d")
@@ -151,6 +162,7 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                                           ("channel", False, False))},
             "softmax_one": (single_key, {}, drawn(1)),
             "softmax_all": (lambda: pair_rows(4), {}, drawn(4)),
+            "sink_empty": (empty_pool, {}, drawn(3)),
             "sink_window": (lambda: pair_rows(5, sink=True), {}, drawn(5)),
             "group_rows": (lambda: grouped_rows(1), {}, drawn(6)),
             "group_columns": (lambda: grouped_rows(0), {}, lambda model: draw_inputs(model, 6, 2)),
