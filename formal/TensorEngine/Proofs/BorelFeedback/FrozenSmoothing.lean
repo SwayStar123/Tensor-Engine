@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.Gaussian
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
+import TensorEngine.Proofs.BorelFeedback.ReducedPositive
 
 open MeasureTheory
 

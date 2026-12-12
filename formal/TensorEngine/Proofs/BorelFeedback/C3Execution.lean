@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.C3Decoder
+import TensorEngine.Proofs.BorelFeedback.C3Finite
 import TensorEngine.Proofs.BorelFeedback.C3Program
 
 open Filter MeasureTheory ProbabilityTheory

@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.PopulationRetained
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
-import TensorEngine.Proofs.BorelFeedback.RetainedUniqueness
 import TensorEngine.Proofs.Programs.Measurable.ACZero
 
 open Finset MeasureTheory ProbabilityTheory

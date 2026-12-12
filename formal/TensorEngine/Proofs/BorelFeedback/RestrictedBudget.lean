@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.Stage
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
+import TensorEngine.Proofs.BorelFeedback.Stage
 import TensorEngine.Proofs.Programs.Measurable.Design
 
 open MeasureTheory

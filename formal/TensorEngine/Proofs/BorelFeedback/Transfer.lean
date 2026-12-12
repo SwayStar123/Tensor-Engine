@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Program
-import TensorEngine.Proofs.Programs.Measurable.ZeroInnovation
 import TensorEngine.Proofs.Programs.Measurable.Design
+import TensorEngine.Proofs.Programs.Measurable.ZeroInnovation
 
 open Filter MeasureTheory
 open scoped Topology ENNReal

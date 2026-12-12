@@ -1,4 +1,7 @@
+import TensorEngine.Proofs.BorelFeedback.FrozenSmoothing
+import TensorEngine.Proofs.BorelFeedback.MeanComparison
 import TensorEngine.Proofs.BorelFeedback.PositiveMomentCutoff
+import TensorEngine.Proofs.BorelFeedback.ScaleComparison
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal

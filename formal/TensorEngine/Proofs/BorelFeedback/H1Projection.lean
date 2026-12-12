@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Envelope
+import TensorEngine.Proofs.Programs.Measurable.Moments
 
 open Filter MeasureTheory
 open scoped Topology
@@ -35,7 +36,6 @@ lemma Envelope.projection {A : Row d → Row e} (hA : Measurable A) (hnA : ∀ u
     filter_upwards [hpos,hle] with ρ hρ hr
     have hm := (hDb ρ hρ hr).1
     rw [← hmap,integral_map hA.aemeasurable hm.aestronglyMeasurable]
-
 
 /-- Projecting both rows and causally available parameters preserves an H1 envelope. -/
 lemma h1_projection {A : Row d → Row e} (hA : Measurable A) (hnA : ∀ u, ‖A u‖ ≤ ‖u‖)

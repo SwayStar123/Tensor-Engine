@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.FiniteSpanBorel
-import TensorEngine.Proofs.BorelFeedback.ProgramMeasurability
 import TensorEngine.Proofs.BorelFeedback.Pivots
+import TensorEngine.Proofs.BorelFeedback.ProgramMeasurability
 
 open Finset MeasureTheory
 

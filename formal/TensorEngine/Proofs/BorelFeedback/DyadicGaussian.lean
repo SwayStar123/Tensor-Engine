@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.DyadicCode
+import TensorEngine.Proofs.BorelFeedback.Envelope
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical

@@ -9,7 +9,6 @@ import TensorEngine.Generated.ProgramsMeasurable
 import TensorEngine.Proofs.BorelFeedback.Modes
 import TensorEngine.Proofs.BorelFeedback.Rank
 import TensorEngine.Proofs.BorelFeedback.Selector
-import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.Programs.Measurable.GramStability
 import TensorEngine.Proofs.TPCor.BorelMaster
 import TensorEngine.Proofs.TPCor.BorelZInit

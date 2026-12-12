@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.ExactCoefficientContinuity
 import TensorEngine.Proofs.BorelFeedback.Cutoff
-import TensorEngine.Proofs.BorelFeedback.Stage
+import TensorEngine.Proofs.BorelFeedback.ExactCoefficientContinuity
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal Matrix

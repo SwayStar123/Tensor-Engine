@@ -19,6 +19,7 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
+                                 "TensorEngine.Proofs.ProgramsModes.Measurable",
                                  "TensorEngine.Proofs.BorelFeedback.BaireSelector",
                                  "TensorEngine.Proofs.BorelFeedback.CodeDecode",
                                  "TensorEngine.Proofs.BorelFeedback.Cutoff",

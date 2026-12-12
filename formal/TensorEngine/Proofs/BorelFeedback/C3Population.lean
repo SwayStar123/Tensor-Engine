@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.FirstRepeat
 import TensorEngine.Proofs.BorelFeedback.DyadicGaussian
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 

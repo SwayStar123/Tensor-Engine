@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.PositiveBias
+import TensorEngine.Proofs.BorelFeedback.PrefixEventTransport
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal

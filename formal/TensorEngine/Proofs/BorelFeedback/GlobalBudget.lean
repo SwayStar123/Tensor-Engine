@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.ModeModel
+import TensorEngine.Proofs.Programs.Measurable.Design
 
 open Finset
 open TensorEngine.Programs

@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.PositiveMagnitude
+import TensorEngine.Proofs.BorelFeedback.ReducedPositive
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal

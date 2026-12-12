@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.Measurable.Moments
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
 
 open Filter MeasureTheory
 open scoped Topology ENNReal
@@ -6,8 +7,6 @@ open scoped Topology ENNReal
 noncomputable section
 
 namespace TensorEngine.BorelFeedback
-
-open TensorEngine.Programs.Measurable (PolyMoments)
 
 /-- A row of length k with the maximum norm. -/
 abbrev Row (k : ℕ) := Fin k → ℝ

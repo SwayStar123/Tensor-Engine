@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.Population
+import TensorEngine.Proofs.BorelFeedback.Pivots
 import TensorEngine.Proofs.Programs.Measurable.ZeroInnovation
 
 open Finset Filter MeasureTheory ProbabilityTheory

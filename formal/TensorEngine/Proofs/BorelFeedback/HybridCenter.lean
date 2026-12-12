@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
 import TensorEngine.Proofs.BorelFeedback.PositiveReindexMaps
+import TensorEngine.Proofs.BorelFeedback.RetainedUniqueness
 
 open Finset MeasureTheory
 

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
-import TensorEngine.Proofs.BorelFeedback.ReducedPositive
 
 open Finset MeasureTheory
 open scoped Matrix

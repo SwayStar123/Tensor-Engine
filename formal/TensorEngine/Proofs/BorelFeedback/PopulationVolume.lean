@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
-import TensorEngine.Proofs.BorelFeedback.ReducedProjection
+import TensorEngine.Proofs.BorelFeedback.ReducedAppendLaw
 import TensorEngine.Proofs.BorelFeedback.ReducedPositive
+import TensorEngine.Proofs.BorelFeedback.ReducedProjection
 
 open Finset MeasureTheory ProbabilityTheory
 

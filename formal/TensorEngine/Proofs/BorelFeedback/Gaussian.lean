@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.Programs.Measurable.Smoothing
 import TensorEngine.Proofs.BorelFeedback.Envelope
+import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
 open MeasureTheory ProbabilityTheory
 

@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.PositiveStep
-import TensorEngine.Proofs.BorelFeedback.ZeroReconstruction
 import TensorEngine.Proofs.BorelFeedback.ScalarInstructionStep
+import TensorEngine.Proofs.BorelFeedback.ZeroReconstruction
 
 open Finset MeasureTheory
 open scoped ENNReal

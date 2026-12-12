@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Program
-import TensorEngine.Proofs.Programs.ClipMom.Seed
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal

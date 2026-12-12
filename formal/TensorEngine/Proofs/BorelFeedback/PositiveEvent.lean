@@ -1,11 +1,10 @@
-import TensorEngine.Proofs.BorelFeedback.Seeds
+import TensorEngine.Proofs.BorelFeedback.PopulationRetained
 import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 import TensorEngine.Proofs.BorelFeedback.RankEventMeasurability
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality
-import TensorEngine.Proofs.BorelFeedback.PopulationRetained
-import TensorEngine.Proofs.Programs.Measurable.CondFluct
-import TensorEngine.Proofs.Programs.Measurable.SeedGood
+import TensorEngine.Proofs.BorelFeedback.Seeds
 import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.Measurable.SeedGood
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -19,7 +18,7 @@ open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC retained)
 
 variable {M L K k : ℕ} {P : Program M L} {q : StagePolicy L}
 
-open TensorEngine.Programs.Measurable (GoodPrefix projU condF condK popGram gramMat gramOn qF invNormF
+open TensorEngine.Programs.Measurable (GoodPrefix projU popGram gramMat gramOn qF invNormF
   exists_seed_tol gsNrm_sq_eq_qF solveMat solveMat_of_not_mem)
 
 /-- A Borel structural prefix event with the right retained bases and small leverage. -/

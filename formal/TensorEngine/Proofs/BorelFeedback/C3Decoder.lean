@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.Selector
+import TensorEngine.Proofs.BorelFeedback.BaireSelector
+import TensorEngine.Proofs.BorelFeedback.CodeDecode
 
 open Finset Filter MeasureTheory
 open scoped Topology Classical

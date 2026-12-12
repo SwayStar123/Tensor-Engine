@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.PositiveEvent
 import TensorEngine.Proofs.BorelFeedback.PopulationVolume
+import TensorEngine.Proofs.BorelFeedback.PositiveEvent
 import TensorEngine.Proofs.BorelFeedback.PrefixEventTransport
-import TensorEngine.Proofs.BorelFeedback.PositiveReindexMaps
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal NNReal

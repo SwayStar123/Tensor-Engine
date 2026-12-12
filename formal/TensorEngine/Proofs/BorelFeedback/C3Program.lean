@@ -1,10 +1,9 @@
+import Mathlib.Data.Rat.Denumerable
+import TensorEngine.Proofs.BorelFeedback.BaireSelector
+import TensorEngine.Proofs.BorelFeedback.C3Population
+import TensorEngine.Proofs.BorelFeedback.FirstColumn
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
-import Mathlib.Data.Rat.Denumerable
-import TensorEngine.Proofs.BorelFeedback.FirstColumn
-import TensorEngine.Proofs.BorelFeedback.C3Decoder
-import TensorEngine.Proofs.BorelFeedback.C3Finite
-import TensorEngine.Proofs.BorelFeedback.C3Population
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical

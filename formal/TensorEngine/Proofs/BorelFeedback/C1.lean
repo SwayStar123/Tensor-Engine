@@ -1,4 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.G4
+import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.BorelFeedback.FirstColumn
+import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical

@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Population
-import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
+import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 
 open Finset MeasureTheory
 

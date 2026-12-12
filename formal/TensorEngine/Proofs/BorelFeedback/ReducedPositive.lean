@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Pivots
-import TensorEngine.Proofs.BorelFeedback.ReducedAppendLaw
 
 open Finset MeasureTheory
 

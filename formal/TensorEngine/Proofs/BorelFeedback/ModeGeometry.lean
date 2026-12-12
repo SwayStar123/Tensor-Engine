@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.ModeModel
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.BorelFeedback.ModeModel
+import TensorEngine.Proofs.ProgramsModes.Measurable
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal

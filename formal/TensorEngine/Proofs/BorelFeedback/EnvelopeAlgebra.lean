@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.DepthRay.Flip
+import TensorEngine.Proofs.Programs.Measurable.Moments
 
 open Filter MeasureTheory
 open scoped Topology ENNReal
@@ -369,7 +370,6 @@ lemma oscillation_product (hm : PolyMoments ν) {A : Row d →L[ℝ] Row e}
     exact product_difference
       (hF.osc s hs (hsr.trans hrF) u (fun hn => hu (Or.inl hn)) v t hv ht)
       (hG.osc s hs (hsr.trans hrG) u (fun hn => hu (Or.inr hn)) v t hv ht) hWF hWG
-
 
 lemma oscillation_algebra (hm : PolyMoments ν) (A : Row d →L[ℝ] Row e) :
     ObservableAlgebra (H2b ν A θ) :=

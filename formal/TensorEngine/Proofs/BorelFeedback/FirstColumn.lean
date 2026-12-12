@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.FirstRepeat
 import TensorEngine.Proofs.BorelFeedback.GaussianColumn
+import TensorEngine.Proofs.Programs.ClipMom.Seed
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical

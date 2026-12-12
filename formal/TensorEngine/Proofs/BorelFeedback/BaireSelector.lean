@@ -1,4 +1,5 @@
 import Mathlib.Analysis.SpecialFunctions.Log.Base
+import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 import TensorEngine.Proofs.BorelFeedback.Envelope
 
 open Filter MeasureTheory ProbabilityTheory
