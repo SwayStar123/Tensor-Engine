@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
 import TensorEngine.Proofs.VardimRate.BetaStar.GaussianAverage
 import TensorEngine.Proofs.VardimRate.BetaStar.GaussianRows
 
@@ -19,10 +20,14 @@ theorem envelope_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
         (c₀ * (minDim n : ℝ) ^ β)}) := by
   let D := P.depth
   let β := exponent D p (P.outDegree p q)
-  let r₁ := 2 * (p+1)^(D/2)
-  let r₂ := (P.outDegree p q+1)*(p+1)^((D-1)/2)
-  have hr₁ : 0 < r₁ := by unfold r₁; positivity
-  have hr₂ : 0 < r₂ := by unfold r₂; positivity
+  let r₁ := P.gramDegree p
+  let r₂ := P.outputDegree p q
+  have hr₁ : 0 < r₁ := by
+    unfold r₁ gramDegree
+    positivity
+  have hr₂ : 0 < r₂ := by
+    unfold r₂ outputDegree
+    positivity
   have hβ : 0 < β := lt_min zero_lt_one (lt_min (by positivity) (by positivity))
   let F (r : ℕ) (z : Fin P.T → ℝ) := 1+‖z‖^r
   let m₁ := ∫ z, F r₁ z ∂Programs.stdPi P.T
@@ -37,7 +42,9 @@ theorem envelope_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
   obtain ⟨K₁,hK₁,b₁,hb₁,N₁,hA₁⟩ := gaussian_average P.T r₁ hr₁ 1 1 zero_lt_one le_rfl
   obtain ⟨K₂,hK₂,b₂,hb₂,N₂,hA₂⟩ := gaussian_average P.T r₂ hr₂ 1 1 zero_lt_one le_rfl
   let M₀ := 2 + |m₀| + |m₁| + |m₂|
-  have hM₀ : 0 < M₀ := by unfold M₀; positivity
+  have hM₀ : 0 < M₀ := by
+    unfold M₀
+    positivity
   refine ⟨M₀,hM₀,?_⟩
   intro M hM δ c₀ _ _ hc₀ hc₁
   have hM1 : 1 ≤ M := by
@@ -92,7 +99,9 @@ theorem envelope_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
       rw [mul_pow, Real.sq_sqrt (zero_le_one.trans hY)] at hsq
       have hpos : Y ≤ ‖z i‖^2-m₀ := by
         have h := mul_le_mul_of_nonneg_right hM_sq (zero_le_one.trans hY)
-        nlinarith [mul_nonneg (show 0 ≤ m₀ by unfold m₀; exact integral_nonneg fun _ => by positivity)
+        nlinarith [mul_nonneg (show 0 ≤ m₀ by
+          unfold m₀
+          exact integral_nonneg fun _ => by positivity)
           (sub_nonneg.mpr hY)]
       exact hpos.trans (le_abs_self _)
     · rw [(measurePreserving_eval (fun _ : Fin (n c) => Programs.stdPi P.T) i).measure_preimage
@@ -122,16 +131,7 @@ theorem envelope_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
         have h := mul_le_mul (mul_le_mul_of_nonneg_left habs' (by positivity : 0 ≤ R*K₀))
           hW (Real.exp_pos _).le (by positivity : 0 ≤ R*K₀*1)
         simpa only [mul_one] using h
-  have hβ₁ : β ≤ min (1:ℝ) (2/(r₁:ℝ)) := by
-    refine le_min (min_le_left _ _) ?_
-    have he : (r₁ : ℝ) = 2*((p:ℝ)+1)^(D/2) := by simp [r₁]
-    rw [he, div_mul_eq_div_div, div_self (by norm_num : (2:ℝ) ≠ 0)]
-    exact (min_le_right _ _).trans (min_le_left _ _)
-  have hβ₂ : β ≤ min (1:ℝ) (2/(r₂:ℝ)) := by
-    refine le_min (min_le_left _ _) ?_
-    have he : (r₂:ℝ) = ((P.outDegree p q:ℝ)+1)*((p:ℝ)+1)^((D-1)/2) := by simp [r₂]
-    rw [he]
-    exact (min_le_right _ _).trans (min_le_right _ _)
+  obtain ⟨hβ₁,hβ₂,_⟩ := P.envelope_exponents p q
   have hAvg (r N₀ : ℕ) (K b : ℝ) (hKn : 0 ≤ K) (hb : 0 < b)
       (hba : a ≤ b) (hβr : β ≤ min (1:ℝ) (2/(r:ℝ))) (hN₀ : N₀ ≤ ν)
       (hMavg : (∫ z, F r z ∂Programs.stdPi P.T)+1 ≤ M)
@@ -143,7 +143,9 @@ theorem envelope_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
       (c : C) :
       P.sampleLaw n {x | M < P.rowAverage n x c (F r)} ≤ ENNReal.ofReal (K*w) := by
     let S : Set (Fin (n c) → Fin P.T → ℝ) := {z | M < (∑ i, F r (z i))/n c}
-    have hf : Measurable (F r) := by unfold F; fun_prop
+    have hf : Measurable (F r) := by
+      unfold F
+      fun_prop
     have hS : MeasurableSet S := measurableSet_lt measurable_const (by fun_prop)
     change P.sampleLaw n ((fun x => P.gaussianRow n x c) ⁻¹' S) ≤ _
     rw [P.gaussian_row_event n p q hp hn.pos c S hS]
@@ -162,7 +164,9 @@ theorem envelope_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
       exact (by linarith only [hMavg, hz.trans_le hmono] : (1:ℝ) ≤
         (∑ i, F r (z i))/n c - ∫ x, F r x ∂μ).trans (le_abs_self _)
     refine (measure_mono hs).trans ((hAV _ (hN₀.trans (Nat.cast_le.mp (hn.lower c)))
-      (F r) hf (by intro z; simp [F, abs_of_nonneg (by positivity : 0 ≤ 1+‖z‖^r)])).trans ?_)
+      (F r) hf (by
+        intro z
+        simp [F, abs_of_nonneg (by positivity : 0 ≤ 1+‖z‖^r)])).trans ?_)
     apply ENNReal.ofReal_le_ofReal
     apply mul_le_mul_of_nonneg_left _ hKn
     apply Real.exp_le_exp.mpr
@@ -194,12 +198,16 @@ theorem envelope_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
       have h₁ : P.sampleLaw n (E₁ c) ≤ ENNReal.ofReal (K₁*w) :=
         hAvg r₁ N₁ K₁ b₁ hK₁.le hb₁ ((min_le_right _ _).trans (min_le_left _ _)) hβ₁
           (((le_max_left N₁ N₂).trans (le_max_left _ _)).trans hN)
-          (by unfold M₀ at hM; linarith [abs_nonneg m₀, le_abs_self m₁, abs_nonneg m₂])
+          (by
+            unfold M₀ at hM
+            linarith [abs_nonneg m₀, le_abs_self m₁, abs_nonneg m₂])
           hA₁ c
       have h₂ : P.sampleLaw n (E₂ c) ≤ ENNReal.ofReal (K₂*w) :=
         hAvg r₂ N₂ K₂ b₂ hK₂.le hb₂ ((min_le_right _ _).trans (min_le_right _ _)) hβ₂
           (((le_max_right N₁ N₂).trans (le_max_left _ _)).trans hN)
-          (by unfold M₀ at hM; linarith [abs_nonneg m₀, abs_nonneg m₁, le_abs_self m₂])
+          (by
+            unfold M₀ at hM
+            linarith [abs_nonneg m₀, abs_nonneg m₁, le_abs_self m₂])
           hA₂ c
       have hu := (measure_union_le (μ := P.sampleLaw n) (EM c) (E₁ c)).trans
         (add_le_add (hMax' c) h₁)

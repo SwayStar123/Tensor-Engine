@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.FitPrefix
-import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
+import TensorEngine.Proofs.VardimRate.BetaStar.ObservableControl
 import TensorEngine.Proofs.VardimRate.BetaStar.PLTransferUniform
 import TensorEngine.Proofs.VardimRate.BetaStar.RemainderWeighted
 import TensorEngine.Proofs.VardimRate.BetaStar.StepPower
@@ -13,6 +13,44 @@ namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
 
+/-- The larger empirical envelope controls any bounded candidate, even before fitting. -/
+theorem rowG_lpAvg (p q r : ℕ) (hp : P.Valid p q) (K M : ℝ) (hK : 0 < K) :
+    ∃ L > (0 : ℝ), ∀ {n : C → ℕ} {x : P.Sample n} {δ Y : ℝ},
+      P.EnvelopeGood n x p q K M δ Y →
+      ∀ θ : P.Params, θ.Bounded K → ∀ c, ∀ t : Fin P.T, t.val ∈ P.steps →
+      r*(p+1)^(P.rank t/2) ≤ P.envelopeDegree p q →
+      lpAvg r (fun i => P.rowG θ (P.gaussianRow n x c i) t) ≤ L := by
+  obtain ⟨A,hA,hAenv⟩ := P.row_growth p q hp K hK
+  let k := P.envelopeDegree p q
+  let B := (2*A)^r * (2:ℝ)^k
+  have hB : 0 < B := by
+    unfold B
+    positivity
+  refine ⟨(B*(1+|M|))^(1/(r:ℝ)), Real.rpow_pos_of_pos (by positivity) _, ?_⟩
+  intro n x δ Y hg θ hθ c t ht he
+  let e := (p+1)^(P.rank t/2)
+  have hE (z : Fin P.T → ℝ) : |P.rowG θ z t| ^ r ≤ B*(1+‖z‖^k) := by
+    have h : |P.rowG θ z t| ≤ (2*A)*(1+‖z‖)^e :=
+      (hAenv θ hθ z t ht).1.trans ((mul_le_mul_of_nonneg_left
+        (P.rowWeight_enlarge e z) hA.le).trans_eq (by ring))
+    refine (pow_le_pow_left₀ (abs_nonneg _) h r).trans ?_
+    rw [mul_pow, ← pow_mul, Nat.mul_comm e r]
+    have hpow := pow_le_pow_right₀ (le_add_of_nonneg_right (norm_nonneg z)) he
+    exact (mul_le_mul_of_nonneg_left (hpow.trans (P.rowWeight_compare k k le_rfl z))
+      (by positivity : 0 ≤ (2*A)^r)).trans_eq (mul_assoc _ _ _).symm
+  have hM : P.rowAverage n x c (fun z => 1+‖z‖^k) ≤ M := by
+    rcases le_total (P.gramDegree p) (P.outputDegree p q) with h|h
+    · simpa only [k, envelopeDegree, max_eq_right h] using hg.output_envelope c
+    · simpa only [k, envelopeDegree, max_eq_left h] using hg.gram_envelope c
+  unfold lpAvg
+  refine Real.rpow_le_rpow (by positivity) ?_ (by positivity)
+  calc
+    _ ≤ (∑ i : Fin (n c), B*(1+‖P.gaussianRow n x c i‖^k))/(n c : ℝ) :=
+      div_le_div_of_nonneg_right (sum_le_sum fun i _ => hE _) (Nat.cast_nonneg _)
+    _ ≤ _ := by
+      rw [← mul_sum, mul_div_assoc]
+      exact mul_le_mul_of_nonneg_left (hM.trans (by linarith [le_abs_self M])) hB.le
+
 /-- A kept register can be copied from the execution without leaving the next scalar ball. -/
 theorem fit_moment_radius (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii R) (M B : ℝ)
     (hB : 0 < B) (t : Fin P.T) :
@@ -24,19 +62,18 @@ theorem fit_moment_radius (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii 
       P.keptMoment t → |outMoment P.spec n x.1 t| ≤
         2+|P.rowMean (P.spec.momentClass t) (fun z => P.rowMoment J.θ z t)| := by
   obtain ⟨L,hL⟩ := hp.regularity
-  obtain ⟨A,hA,hRows⟩ := P.row_growth p q hp (K.radius P.T) (K.positive P.T)
+  obtain ⟨A,_,hRows⟩ := P.rowG_lpAvg p q (p+1) hp (K.radius P.T) M (K.positive P.T)
   let β := exponent P.depth p (P.outDegree p q)
   let d := t.val+t.val
-  let a := 2*(p+1)^(P.depth/2)
-  let b := (P.outDegree p q+1)*(p+1)^((P.depth-1)/2)
-  let m := max a b
   let r := p+1
-  let M₀ := max (K.radius P.T) (((2*A)^r*(1+|M|))^(1/(r:ℝ)))
+  let M₀ := max (K.radius P.T) A
   let C₀ := (6:ℝ)^p*L*d*(1+d*M₀^p+d)
   let η := (1+C₀)⁻¹
   let γ := min 1 ((η/B)^2)
   have hM₀ : 0 ≤ M₀ := (K.positive P.T).le.trans (le_max_left _ _)
-  have hC₀ : 0 ≤ C₀ := by unfold C₀; positivity [hL.L_nonneg]
+  have hC₀ : 0 ≤ C₀ := by
+    unfold C₀
+    positivity [hL.L_nonneg]
   have hη : 0 < η := inv_pos.mpr (by positivity)
   have hη₁ : η ≤ 1 := inv_le_one_of_one_le₀ (by linarith only [hC₀])
   have hγ : 0 < γ := lt_min zero_lt_one (by positivity)
@@ -44,23 +81,7 @@ theorem fit_moment_radius (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii 
     have h := Real.sqrt_le_sqrt (min_le_right (1:ℝ) ((η/B)^2))
     rw [Real.sqrt_sq (div_nonneg hη.le hB.le)] at h
     exact (mul_le_mul_of_nonneg_left h hB.le).trans_eq (by field_simp)
-  have hβ₀ : 0 ≤ β := by unfold β exponent; positivity
   have hβA : β ≤ 1/((p:ℝ)+1)^(P.depth/2) := (min_le_right _ _).trans (min_le_left _ _)
-  have hβM : (m:ℝ)*β ≤ 2 := by
-    rcases le_total a b with h|h
-    · have he : (b:ℝ) = ((P.outDegree p q:ℝ)+1)*((p:ℝ)+1)^((P.depth-1)/2) := by unfold b; push_cast; rfl
-      have hv := mul_le_mul_of_nonneg_left
-        ((min_le_right (1:ℝ) _).trans (min_le_right (1/((p:ℝ)+1)^(P.depth/2))
-          (2/(((P.outDegree p q:ℝ)+1)*((p:ℝ)+1)^((P.depth-1)/2))))) (Nat.cast_nonneg b)
-      change ((max a b:ℕ):ℝ)*β ≤ 2
-      rw [max_eq_right h]
-      exact hv.trans_eq (by rw [he]; field_simp)
-    · change ((max a b:ℕ):ℝ)*β ≤ 2
-      rw [max_eq_left h]
-      refine (mul_le_mul_of_nonneg_left hβA (Nat.cast_nonneg a)).trans_eq ?_
-      unfold a
-      push_cast
-      field_simp
   refine ⟨γ,hγ,min_le_left _ _,?_⟩
   intro n hn x δ Y hδ hY hYb hg J hkeep
   let c := P.spec.momentClass t
@@ -75,11 +96,9 @@ theorem fit_moment_radius (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii 
   have hconst (x : ℝ) : lpAvg r (fun _ : Fin (n c) => x) = |x| := by
     unfold lpAvg
     rw [sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul,mul_div_cancel_left₀ _ hn₀.ne',one_div,
-      Real.pow_rpow_inv_natCast (abs_nonneg _) (by unfold r; omega)]
-  have henv : (∑ i : Fin (n c), (1+‖P.gaussianRow n x c i‖^m))/n c ≤ M := by
-    rcases le_total a b with h|h
-    · simpa only [m,max_eq_right h,rowAverage,b] using hg.1.output_envelope c
-    · simpa only [m,max_eq_left h,rowAverage,a] using hg.1.gram_envelope c
+      Real.pow_rpow_inv_natCast (abs_nonneg _) (by
+        unfold r
+        omega)]
   have hgp (j : Fin d) : lpAvg r (fun i => g i j) ≤ M₀ := by
     refine Fin.addCases (fun j => ?_) (fun j => ?_) j
     · rw [show (fun i : Fin (n c) => g i (Fin.castAdd t.val j)) =
@@ -90,40 +109,9 @@ theorem fit_moment_radius (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii 
       by_cases hj : j.val ∈ (P.momentReads t).vec
       · simp only [if_pos hj]
         let s : Fin P.T := Fin.castLE t.isLt.le j
-        let k := (p+1)^(P.rank s/2)
         have hs : s.val ∈ P.steps := (hp.moment_vec t t.isLt j hj).1
-        have hk : r*k ≤ m := P.kept_moment_degree_le p q hp t.isLt hkeep hj
-        have hbound (z : Fin P.T → ℝ) : |P.rowG J.θ z s| ^r ≤ (2*A)^r*(2+‖z‖^m) := by
-          have hh := (hRows J.θ J.bound z s hs).1
-          by_cases hz : ‖z‖≤1
-          · have hn := pow_le_one₀ (norm_nonneg z) hz (n := k)
-            have hle : |P.rowG J.θ z s| ≤ 2*A := by
-              have hh' : A*(1+‖z‖^k) ≤ 2*A := by
-                have hmul := mul_le_mul_of_nonneg_left hn hA.le
-                linarith only [hmul]
-              exact hh.trans hh'
-            exact (pow_le_pow_left₀ (abs_nonneg _) hle r).trans
-              (le_mul_of_one_le_right (by positivity) (by nlinarith [pow_nonneg (norm_nonneg z) m]))
-          · have h₁ : 1 ≤ ‖z‖^k := one_le_pow₀ (le_of_not_ge hz)
-            have hh' : |P.rowG J.θ z s| ≤ (2*A)*‖z‖^k := by
-              refine hh.trans ?_
-              have hn := mul_le_mul_of_nonneg_left h₁ hA.le
-              linarith only [hn]
-            refine (pow_le_pow_left₀ (abs_nonneg _) hh' _).trans ?_
-            rw [mul_pow,← pow_mul,Nat.mul_comm k r]
-            exact mul_le_mul_of_nonneg_left ((pow_le_pow_right₀ (le_of_not_ge hz) hk).trans
-              (le_add_of_nonneg_left (by norm_num))) (by positivity)
-        have hConst : ((2*A)^r*(1+|M|))^(1/(r:ℝ)) ≤ M₀ := le_max_right _ _
-        refine (Real.rpow_le_rpow (by positivity) ?_ (by positivity : 0 ≤ 1/(r:ℝ))).trans hConst
-        calc
-          _ ≤ (∑ i : Fin (n c), (2*A)^r*(2+‖P.gaussianRow n x c i‖^m))/n c :=
-            div_le_div_of_nonneg_right (sum_le_sum fun i _ => hbound _) hn₀.le
-          _ ≤ _ := by
-            rw [← mul_sum,mul_div_assoc]
-            apply mul_le_mul_of_nonneg_left _ (by positivity)
-            simp only [show (2:ℝ) = 1+1 by norm_num,add_assoc,sum_add_distrib,sum_const,card_univ,
-              Fintype.card_fin,nsmul_eq_mul,mul_one,add_div,div_self hn₀.ne'] at *
-            linarith [le_abs_self M]
+        have hk := P.kept_moment_degree_le p q hp t.isLt hkeep hj
+        exact (hRows hg.1 J.θ J.bound c s hs hk).trans (le_max_right _ _)
       · simpa only [if_neg hj,hconst,abs_zero] using hM₀
   have hep (j : Fin d) : lpAvg r (fun i => e i j) ≤ η := by
     refine Fin.addCases (fun j => ?_) (fun j => ?_) j
@@ -141,13 +129,17 @@ theorem fit_moment_radius (p q : ℕ) (hp : P.Valid p q) (R : ℝ) (K : P.Radii 
         by_cases hr : 2 ≤ r
         · have hr₁ : (0:ℝ) < r := by exact_mod_cast (show 0 < r by omega)
           have hβ' : β*((k:ℝ)/2) ≤ 1/(r:ℝ) := by
-            have hm' : (r:ℝ)*(k:ℝ) ≤ (m:ℝ) := by exact_mod_cast hm
+            have hpow : (r:ℝ)*(k:ℝ)*β ≤ 2 := by
+              rw [← Nat.cast_mul]
+              exact P.degree_mul_exponent_le p q hm
             apply (le_div_iff₀ hr₁).2
-            nlinarith only [mul_le_mul_of_nonneg_right hm' hβ₀,hβM]
+            nlinarith only [hpow]
           refine (lpAvg_le_euclidean _ r hr).trans ((mul_le_mul_of_nonneg_left hnorm (by positivity)).trans ?_)
           exact normalized_error_budget (minDim n) (n c) Y β γ B η k r hn.one_le
             (hn.lower c) hY hYb hγ (min_le_left _ _) hB.le (Nat.one_le_pow' _ _) hr₁ hβ' hcap
-        · have hrr : r=1 := by unfold r at hr ⊢; omega
+        · have hrr : r=1 := by
+            unfold r at hr ⊢
+            omega
           have hs := (hp.moment_vec t t.isLt j hj).1
           have hrd := P.rank_lt_depth p q hp hs
           change P.rank s < P.depth at hrd

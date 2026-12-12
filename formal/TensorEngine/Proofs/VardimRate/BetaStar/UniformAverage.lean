@@ -26,7 +26,9 @@ theorem uniformObservable_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hK
   let M := I+1
   have hI : 0 ≤ I := integral_nonneg fun _ => by positivity
   let L := 1+H.lip*(M+I)
-  have hL : 0 < L := by unfold L M; positivity [H.lip_nonneg]
+  have hL : 0 < L := by
+    unfold L M
+    positivity [H.lip_nonneg]
   let ε := δ/(2*L)
   have hε : 0 < ε := div_pos hδ (by positivity)
   obtain ⟨S,_,hS,hcover⟩ := P.params_grid K ε hK hε
@@ -37,7 +39,9 @@ theorem uniformObservable_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hK
   let a := min b b'
   let B := A'+(S.card:ℝ)*A
   have ha : 0 < a := lt_min hb hb'
-  have hB : 0 < B := by unfold B; positivity
+  have hB : 0 < B := by
+    unfold B
+    positivity
   refine ⟨B,hB,a,ha,max N N',?_⟩
   intro n hn hN
   let ν := minDim n
@@ -54,7 +58,9 @@ theorem uniformObservable_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hK
   let Z (x : P.Sample n) := P.gaussianRow n x c
   let E := Z ⁻¹' {z | M < U z}
   have hbudget : L*ε+δ/2 ≤ δ := by
-    have he : L*ε = δ/2 := by unfold ε; field_simp
+    have he : L*ε = δ/2 := by
+      unfold ε
+      field_simp
     rw [he]
     linarith
   have hLip (x : P.Sample n) (hx : x ∉ E) (θ ψ : P.Params) (hθ : θ.Bounded K) (hψ : ψ.Bounded K) :
@@ -78,7 +84,9 @@ theorem uniformObservable_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hK
     have htriangle (x y : ℝ) : |x-y| ≤ |x| +|y| := by
       simpa only [sub_eq_add_neg,abs_neg] using abs_add_le x (-y)
     exact ((htriangle _ _).trans (add_le_add hsample hmean)).trans
-      (by unfold L; nlinarith only [hgap])
+      (by
+        unfold L
+        nlinarith only [hgap])
   let α : ℝ := min 1 (2/(r:ℝ))
   let ef := Real.exp (-(a*(ν:ℝ)^β))
   have hpow : (ν:ℝ)^β ≤ (m:ℝ)^α :=
@@ -100,9 +108,13 @@ theorem uniformObservable_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hK
           (pow_le_pow_left₀ (norm_nonneg _) (P.norm_mask_le c (z i)) _) _) hm.le
       rw [Set.mem_setOf_eq,sum_sub_distrib,sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul,
         sub_div,mul_div_cancel_left₀ _ hm.ne']
-      exact (show 1 ≤ U z-I by unfold M at hz; linarith only [hz,hx]).trans (le_abs_self _)
+      exact (show 1 ≤ U z-I by
+        unfold M at hz
+        linarith only [hz,hx]).trans (le_abs_self _)
     refine (measure_mono hsub).trans ((henv m ((le_max_right _ _).trans hnm) W (by fun_prop)
-      (fun z => by unfold W; rw [abs_of_nonneg (by positivity),one_mul])).trans ?_)
+      (fun z => by
+        unfold W
+        rw [abs_of_nonneg (by positivity),one_mul])).trans ?_)
     exact ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_left (rexp b' (min_le_right _ _) hb'.le) hA'.le)
   have htail (θ : P.Params) (ht : θ ∈ S) :
       P₀ {x | δ/2 ≤ |D (Z x) θ|} ≤ ENNReal.ofReal (A*ef) := by
@@ -139,28 +151,17 @@ theorem uniformAverage_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.
         (c₀ * (minDim n : ℝ) ^ β)}) := by
   let D := P.depth
   let β := exponent D p (P.outDegree p q)
-  let r₁ := 2*(p+1)^(D/2)
-  let r₂ := (P.outDegree p q+1)*(p+1)^((D-1)/2)
+  let r₁ := P.gramDegree p
+  let r₂ := P.outputDegree p q
   let r := max r₁ r₂
-  have h₁ : 0 < r₁ := by unfold r₁; positivity
-  have h₂ : 0 < r₂ := by unfold r₂; positivity
+  have h₁ : 0 < r₁ := by
+    unfold r₁ gramDegree
+    positivity
+  have h₂ : 0 < r₂ := by
+    unfold r₂ outputDegree
+    positivity
   have hmax : 0 < r := h₁.trans_le (le_max_left _ _)
-  have hβ₁ : β ≤ min 1 (2/(r₁:ℝ)) := by
-    have he : 2/(r₁:ℝ) = 1/((p:ℝ)+1)^(D/2) := by
-      push_cast [r₁]
-      field_simp
-    rw [he]
-    exact le_min (min_le_left _ _) ((min_le_right _ _).trans (min_le_left _ _))
-  have hβ₂ : β ≤ min 1 (2/(r₂:ℝ)) := by
-    have he : 2/(r₂:ℝ) = 2/(((P.outDegree p q:ℕ):ℝ)+1)/((p:ℝ)+1)^((D-1)/2) := by
-      push_cast [r₂]
-      rw [div_div]
-    rw [he,div_div]
-    exact le_min (min_le_left _ _) ((min_le_right _ _).trans (min_le_right _ _))
-  have hβ : β ≤ min 1 (2/(r:ℝ)) := by
-    rcases le_total r₁ r₂ with h|h
-    · simpa only [r,max_eq_right h] using hβ₂
-    · simpa only [r,max_eq_left h] using hβ₁
+  obtain ⟨hβ₁,hβ₂,hβ⟩ := P.envelope_exponents p q
   refine ⟨1,zero_lt_one,?_⟩
   intro M hM δ c₀ hδ hδ₁ _
   intro _
@@ -179,7 +180,7 @@ theorem uniformAverage_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.
     obtain ⟨Ha⟩ := P.hObservable p q hp K hK u.1
     obtain ⟨Hb⟩ := P.hObservable p q hp K hK u.2
     have hC : P.ObservableControl K r₁ (G u) := by
-      simpa only [r₁,two_mul,G] using Ha.mul P Hb
+      simpa only [r₁,gramDegree,two_mul,G] using Ha.mul P Hb
     exact P.uniformObservable_rate p q hp hK.le _ r₁ h₁ hβ₁ _ hC δ hδ hδ₁
   have hF (u : J) : P.EventRate R β (F u) := by
     obtain ⟨hC⟩ := P.momentObservable p q hp K hK (u : Fin P.T) u.property
