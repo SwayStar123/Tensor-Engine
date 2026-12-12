@@ -14,6 +14,19 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
 variable {q : StagePolicy L}
 
+/-- The same terminal transfer allows nearby deterministic stage-zero seeds. -/
+lemma active_master_uniform {J : Finset (Fin L)} {B : Set (Row L)} {x₀ : Row L}
+    (hB : IsCompact B) (hx₀ : x₀ ∈ B) (hseed : InitialSeedSlots P J x₀)
+    (h : Valid P p q K) (hl : ActiveLimits P v p F K)
+    (c : C) {f : Row K × Row L → ℝ} (hf : Admitted P p q (P.classTest c f)) :
+    UniformWindowTails P v p F q J B x₀ K c f := by
+  have hs := active_prefix_induction_uniform hB hx₀ hseed h hl K le_rfl
+  have hD := seeded_window_rate_algebra (F := F) J B x₀
+  have hr := family_window_transfer hD h le_rfl hs c hf
+  have hm : Measurable (P.classTest c f) := by
+    cases q <;> exact hf.1
+  exact family_matrix_terminal_rate hD (valid_jointBorel h) c hm hr hs.2.2
+
 /-- Terminal assembly from the shared prefix induction. -/
 lemma active_master (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (c : C) {f : Row K × Row L → ℝ} (hf : Admitted P p q (P.classTest c f)) :
