@@ -24,7 +24,7 @@ def stageZeroScalar (P : Program C M L) (J : Finset (Fin L)) (x : Row L) : Row L
 lemma empirical_stageZero (n : PosProfile C) (J : Finset (Fin L)) (x : Row L)
     (G : Fin (Width n) → Row 0) :
     P.scalarsWith n (fun j => if j ∈ J then some (x j) else none) G = stageZeroScalar P J x := by
-  unfold Program.scalarsWith stageZeroScalar
+  unfold Program.scalarsWith BorelFeedback.Program.sampleFold stageZeroScalar
   congr 1
   funext t j
   by_cases ht : P.time j = 0
@@ -44,7 +44,7 @@ lemma empirical_stageZero (n : PosProfile C) (J : Finset (Fin L)) (x : Row L)
 
 lemma stageZero_at_reference {J : Finset (Fin L)} {x₀ : Row L} (h : InitialSeedSlots P J x₀) :
     stageZeroScalar P J x₀ = (P.pop p 0).θ := by
-  simp only [stageZeroScalar, Program.pop, Program.popWith, Program.momentBlock]
+  simp only [stageZeroScalar, Program.pop, Program.popWith, BorelFeedback.Program.evolve, Program.momentBlock, BorelFeedback.Program.lawFold]
   congr 1
   funext t j
   by_cases hj : P.time j = 0

@@ -92,7 +92,7 @@ def ConditionalAS (n : ℕ → PosProfile C) (p : ℕ → Scales) : Prop :=
         (μ[(fun w => P.average v (n j) c f (W j w)) | A j]) ω - P.realLimit (p j) c f) atTop (𝓝 0)
 
 /-- Bounded tests are globally bounded in both arguments. -/
-def TestBounded : Prop := ∃ B : ℝ, ∀ u, |f u| ≤ B
+abbrev TestBounded : Prop := BoundedTest f
 
 /-- Box modes at the moving centre; powers are of the minimum width. -/
 def BalancedModes (R : ℝ) : Prop :=

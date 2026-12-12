@@ -47,9 +47,7 @@ def Program.resampled (n : PosProfile C) {k : ℕ} (E : Fin (Width n) → Row k)
 
 /-- The restriction used in the resampling space. -/
 def rankRows (n : PosProfile C) {k : ℕ} (G : Fin (Width n) → Row k) : Prop :=
-  ∀ j < k, P.pivot p j = 0 → ∃ b : ℕ → ℝ,
-    GenX.xin (P.paddedWith v n (fun _ => none)) G j =
-      ∑ a ∈ P.keep p j (cls P.mat P.tr j), b a • GenX.xin (P.paddedWith v n (fun _ => none)) G a
+  P.rowRankWith p v n (fun _ => none) G
 
 /-- The resampled prefix event to which all tails are restricted. -/
 def restrict (q : StagePolicy L) (n : PosProfile C) (k : ℕ) : Set (Fin (Width n) → Row k) :=
@@ -121,9 +119,7 @@ def familyRun (z : D.Index) (k : ℕ) :=
   GenX.gvarsT P.mat P.tr (P.paddedWith v (D.profile z) (D.seed z)) (Width (D.profile z)) k
 
 def familyRankRows (z : D.Index) {k : ℕ} (G : Fin (Width (D.profile z)) → Row k) : Prop :=
-  ∀ j < k, P.pivot p j = 0 → ∃ b : ℕ → ℝ,
-    GenX.xin (P.paddedWith v (D.profile z) (D.seed z)) G j =
-      ∑ a ∈ P.keep p j (cls P.mat P.tr j), b a • GenX.xin (P.paddedWith v (D.profile z) (D.seed z)) G a
+  P.rowRankWith p v (D.profile z) (D.seed z) G
 
 def familyRestrict (q : StagePolicy L) (z : D.Index) (k : ℕ) : Set (Fin (Width (D.profile z)) → Row k) :=
   match q with

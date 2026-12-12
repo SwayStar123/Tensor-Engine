@@ -60,11 +60,11 @@ lemma rank_event_constant {a b : C → ℝ} (hz : ConstantZeros P K R) (ha : a �
   constructor
   · intro he j hj hzb
     have H := he j hj ((hz a ha b hb j hj).2 hzb)
-    rw [hkeep j hj] at H
+    simp only [hkeep j hj] at H
     exact H
   · intro he j hj hza
     have H := he j hj ((hz a ha b hb j hj).1 hza)
-    rw [← hkeep j hj] at H
+    simp only [← hkeep j hj] at H
     exact H
 
 /-- Union bounds for the fixed-rank event yield the unconditional corollaries with the right complement hypothesis. -/

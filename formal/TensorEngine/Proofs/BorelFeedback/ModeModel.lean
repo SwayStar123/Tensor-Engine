@@ -24,9 +24,6 @@ def GlobalProgram (P : Program M L) (K : ℕ) : Prop :=
     | .moment _ => True
     | .map Φ => ∃ C : ℝ, ∃ p : ℕ, ∀ t, |Φ t| ≤ C * (1 + ‖t‖) ^ p
 
-/-- Bounded tests, equivalently global polynomial growth of degree zero. -/
-def BoundedTest {α : Type*} (F : α → ℝ) : Prop := ∃ B : ℝ, ∀ x, |F x| ≤ B
-
 /-- The row array augmented by the shared output scalar vector. -/
 def Program.augmented (P : Program M L) (n k : ℕ) (W : Idx M n → ℝ) (i : Fin n) : Row k × Row L :=
   (P.run n k W i, P.evalScalars (P.run n k W))

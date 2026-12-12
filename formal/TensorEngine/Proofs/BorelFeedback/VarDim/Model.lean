@@ -86,26 +86,11 @@ def Program.gate (k : ℕ) (u : Row k) (t : Row L) : ℝ :=
 /-- The population scalar block using the specified class marginals. -/
 def Program.momentBlock {k : ℕ} (μ : Measure (Row k)) (initial : Row L) (seed : Fin L →
     Option ℝ := fun _ => none) : Row L :=
-  Fin.foldl L (fun t j =>
-    if h : P.time j = k then
-      Function.update t j (match seed j with
-        | some a => a
-        | none => match P.scalar j with
-          | .map Φ => Φ (prior j t)
-          | .moment ψ => ∫ u, ψ (GenX.restrRow h.le (P.mask (P.momentClass j) u), prior j t) ∂μ)
-    else t) initial
+  P.toProgram.lawFold (fun j => P.mask (P.momentClass j)) seed μ initial
 
 /-- The population stage, with deterministic initial scalar overrides. -/
-def Program.popWith (p : Scales) (seed : Fin L → Option ℝ) : (k : ℕ) → Population L k
-  | 0 =>
-    let μ : Measure (Row 0) := Measure.dirac Fin.elim0
-    ⟨μ, P.momentBlock μ 0 seed, fun _ _ => 0⟩
-  | k + 1 =>
-    let old := popWith p seed k
-    let φ : (j : ℕ) → Row j → ℝ := fun j =>
-      if h : j = k then fun u => P.gate k (cast (congrArg Row h) u) old.θ else old.frozen j
-    let μ := (old.law.prod (gaussianReal 0 1)).map (stepRow P.mat P.tr p.σ φ p.γ old.law)
-    ⟨μ, P.momentBlock μ old.θ seed, φ⟩
+def Program.popWith (p : Scales) (seed : Fin L → Option ℝ) :=
+  P.toProgram.evolve p.σ p.γ P.gate (fun μ t => P.momentBlock μ t seed)
 
 /-- The ordinary population stage (without varying initial scalars). -/
 abbrev Program.pop (p : Scales) := P.popWith p (fun _ => none)
@@ -120,8 +105,8 @@ lemma frozen_at_prefix (p : Scales) {a k : ℕ} (ha : a < k) :
   | zero => exact (Nat.not_lt_zero _ ha).elim
   | succ k ih =>
     rcases Nat.lt_succ_iff_lt_or_eq.1 ha with h | rfl
-    · simpa only [Program.pop, Program.popWith, dite_eq_right (Nat.ne_of_lt h)] using ih h
-    · simp only [Program.pop, Program.popWith]
+    · simpa only [Program.pop, Program.popWith, BorelFeedback.Program.evolve, dite_eq_right (Nat.ne_of_lt h)] using ih h
+    · simp only [Program.pop, Program.popWith, BorelFeedback.Program.evolve]
       rfl
 
 /-- The regression kernel depends on its active prefix (including the new input), at any scales. -/
@@ -200,15 +185,7 @@ abbrev Draw (M : ℕ) (n : PosProfile C) := Idx M (Width n) → ℝ
 /-- Evaluate interleaved scalars with each moment averaged over its own active window. -/
 def Program.scalarsWith (n : PosProfile C) (seed : Fin L → Option ℝ)
     {k N : ℕ} (G : Fin N → Row k) : Row L :=
-  Fin.foldl L (fun t j =>
-    if h : P.time j ≤ k then
-      Function.update t j (match seed j with
-        | some a => a
-        | none => match P.scalar j with
-          | .map Φ => Φ (prior j t)
-          | .moment ψ => winAvg (n.1 (P.momentClass j))
-              (fun i => ψ (GenX.restrRow h (P.mask (P.momentClass j) (G i)), prior j t)))
-    else t) 0
+  P.toProgram.sampleFold (fun j => n.1 (P.momentClass j)) (fun j => P.mask (P.momentClass j)) seed G
 
 /-- Ordinary finite-width scalars. -/
 abbrev Program.scalars (n : PosProfile C) {k : ℕ} (G : Fin (Width n) → Row k) :=
@@ -236,12 +213,14 @@ def Program.average (v : Convention) (n : PosProfile C) {k : ℕ} (c : C)
 def Program.parameters (v : Convention) (n : PosProfile C) (k : ℕ) (W : Draw M n) : Row L :=
   P.scalars n (P.run v n k W)
 
+/-- The prefix-rank condition for a possibly seeded sample. -/
+def Program.rowRankWith (p : Scales) (v : Convention) (n : PosProfile C) (seed : Fin L → Option ℝ)
+    {k : ℕ} (G : Fin (Width n) → Row k) : Prop :=
+  rowRank (P.paddedWith v n seed) (P.pivot p) (fun j => P.keep p j (cls P.mat P.tr j)) G
+
 /-- The finite-width prefix-rank event for a population reference. -/
 def Program.rankEvent (p : Scales) (v : Convention) (n : PosProfile C) (k : ℕ) : Set (Draw M n) :=
-  {W | ∀ j < k, P.pivot p j = 0 →
-    ∃ b : ℕ → ℝ, GenX.xin (P.paddedWith v n (fun _ => none)) (P.run v n k W) j =
-      ∑ a ∈ P.keep p j (cls P.mat P.tr j),
-        b a • GenX.xin (P.paddedWith v n (fun _ => none)) (P.run v n k W) a}
+  P.run v n k ⁻¹' {G | P.rowRankWith p v n (fun _ => none) G}
 
 /-- The bad-event tails at every inverse minimum-width power, along the indicated filter. -/
 def Rate (F : Filter (PosProfile C)) (b : PosProfile C → ℝ≥0∞) : Prop :=

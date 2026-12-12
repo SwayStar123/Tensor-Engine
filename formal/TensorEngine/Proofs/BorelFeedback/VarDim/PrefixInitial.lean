@@ -40,7 +40,7 @@ lemma family_empty_support {D : WindowFamily C L} (hD : WindowRateAlgebra D) (q 
     ∃ S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q 0,
       ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S := by
   have hr (z : D.Index) : familyRestrict (P := P) (p := p) (v := v) D q z 0 = Set.univ := by
-    cases q <;> simp [familyRestrict, familyRankRows]
+    cases q <;> simp [familyRestrict, familyRankRows, Program.rowRankWith, rowRank]
   have hAC (z : D.Index) (c : C) :
       RestrictedAC (Limits.weightLaw (Width (D.profile z)) 0) (classPosLaw P p 0 c) Set.univ
         (fun i : {i : Fin (Width (D.profile z)) // i.val < (D.profile z).1 c} => fun E =>

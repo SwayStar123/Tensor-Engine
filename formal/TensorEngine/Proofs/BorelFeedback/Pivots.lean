@@ -173,7 +173,7 @@ def Program.inSpan (P : Program M L) {n k : ℕ} (G : Fin n → Row k) (j : ℕ)
 
 /-- Prefix rank event on rows (each zero input belongs to the span of earlier retained inputs). -/
 def Program.rankEvent (P : Program M L) {n k : ℕ} : Set (Fin n → Row k) :=
-  {G | ∀ j < k, P.pivot j = 0 → P.inSpan G j}
+  {G | rowRank P.X P.pivot P.same G}
 
 /-- Matrix-law bad-event rate for a statistic of the executed G-prefix. -/
 def Program.badRate (P : Program M L) (k : ℕ) (B : ∀ n, Set (Fin n → Row k)) : Prop :=

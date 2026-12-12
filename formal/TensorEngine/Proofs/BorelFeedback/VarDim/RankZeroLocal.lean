@@ -102,7 +102,8 @@ lemma rank_event_incompatible_subset
   have hx : x k = ∑ j ∈ J, a j • x j := by
     change GenX.xin X (P.run v n k W) k = _
     rw [window_run_inputs_prefix n W hk.le k le_rfl]
-    rw [ha,← hkeep]
+    rw [ha]
+    simp only [← hkeep]
     exact Finset.sum_congr rfl fun j hj => by
       exact congrArg (a j • ·) (window_run_inputs_prefix (P := P) (v := v) n W hk.le j
         (mem_retained_iff.1 hj).1.le).symm

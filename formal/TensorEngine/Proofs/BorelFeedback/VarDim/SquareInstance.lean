@@ -20,14 +20,12 @@ lemma square_active_width (n : PosProfile Unit) : n.1 () = Width n := by
 
 lemma square_scalars (n : PosProfile Unit) (G : Fin (Width n) → Row k) :
     (squareInstance P).scalars n G = P.evalScalars G := by
-  simp only [Program.scalarsWith, BorelFeedback.Program.evalScalars, square_time, square_scalar,
-    square_momentClass, square_mask, square_active_width, avg]
-  congr 1
-  funext t j
-  by_cases hj : P.time j ≤ k
-  · simp only [dite_eq_left hj]
-    cases P.scalar j <;> rfl
-  · simp only [dite_eq_right hj]
+  have hm : (fun j => (squareInstance P).mask ((squareInstance P).momentClass j) (k := k)) =
+      (fun _ : Fin L => id) := funext fun _ => funext (square_mask P)
+  unfold Program.scalars Program.scalarsWith
+  rw [hm]
+  simp only [square_momentClass,square_active_width]
+  rfl
 
 lemma square_xin (n : PosProfile Unit) (G : Fin (Width n) → Row k) :
     GenX.xin ((squareInstance P).paddedWith .source n (fun _ => none)) G = GenX.xin P.X G := by
@@ -59,7 +57,8 @@ lemma square_run (n : {n : ℕ // 0 < n}) (k : ℕ) (W : Idx M n.val → ℝ) :
 
 private lemma square_e_rankRows (n : PosProfile Unit) (G : Fin (Width n) → Row k) :
     rankRows (squareInstance P) .source unitScales n G ↔ G ∈ P.rankEvent := by
-  simp only [rankRows, BorelFeedback.Program.rankEvent, Set.mem_ofPred_eq, square_pivot, square_xin,
+  simp only [rankRows, Program.rowRankWith, rowRank, BorelFeedback.Program.rankEvent, Set.mem_ofPred_eq,
+    square_pivot, square_xin,
     square_keep, BorelFeedback.Program.inSpan, square_mat, square_tr]
 
 lemma square_rankEvent_same (n : PosProfile Unit) (W : Idx M (Width n) → ℝ) :
