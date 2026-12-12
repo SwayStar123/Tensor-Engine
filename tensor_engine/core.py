@@ -15,6 +15,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import operator
 import os
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -140,8 +141,24 @@ def _unname(token: str) -> str:
     return out.decode()
 
 
+def _integer(n: int) -> str:
+    """Hex for large operands, independent of Python's decimal digit limit."""
+    if n.bit_length() <= 2048:
+        return str(n)
+    return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
+
+
+def _parts(q: Fraction) -> tuple[int, int]:
+    """Normalize before formatting or hashing: Fraction can store non-native integers."""
+    return operator.index(q.numerator), operator.index(q.denominator)
+
+
+def _fraction(q: Fraction) -> str:
+    return " ".join(map(_integer, _parts(q)))
+
+
 def _mono(m: Mono) -> str:
-    return " ".join([str(len(m._powers)), *(f"{_name(a)} {p.numerator} {p.denominator}" for a, p in m._powers)])
+    return " ".join([str(len(m._powers)), *(f"{_name(a)} {_fraction(p)}" for a, p in m._powers)])
 
 
 def encode(groups) -> str:
@@ -150,7 +167,7 @@ def encode(groups) -> str:
 
 
 def read_mono(tokens) -> Mono:
-    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens)), int(next(tokens)))
+    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens), 0), int(next(tokens), 0))
                            for _ in range(int(next(tokens)))})
 
 
@@ -199,25 +216,18 @@ def clear_cache() -> None:
     _sign_reply.cache_clear()
 
 
-def _sign_integer(n: int) -> str:
-    """Hex for large operands, independent of Python's decimal digit limit."""
-    if n.bit_length() <= 2048:
-        return str(n)
-    return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
-
-
 @lru_cache(maxsize=1 << 12)
-def _sign_reply(terms: tuple[tuple[Fraction, Fraction], ...]) -> int:
-    numbers = (_sign_integer(n) for term in terms for q in term for n in (q.numerator, q.denominator))
-    return int(ask(f"sign-log {len(terms)} {' '.join(numbers)}"))
+def _sign_reply(numbers: tuple[int, ...]) -> int:
+    return int(ask(f"sign-log {len(numbers) // 4} {' '.join(map(_integer, numbers))}"))
 
 
 def sign_of_product(terms: Iterable[tuple[Fraction, Fraction]]) -> int:
-    """Sign of prod r^q - 1 for positive r (`Core/SignLog.lean`, `signLog_sound`); ValueError if undecided."""
+    """Sign of prod r^q - 1 for positive r (`signLog_sound`); DerivationError without the core.
+    ValueError if undecided, past 256 terms or with a cleared exponent of more than 4097 bits."""
     if not available():
-        raise DerivationError(f"product comparisons are decided {NOT_BUILT}")
+        raise DerivationError(f"cannot compare products: {UNAVAILABLE.name}")
     try:
-        return _sign_reply(tuple(terms))
+        return _sign_reply(tuple(n for r, q in terms for x in (r, q) for n in _parts(x)))
     except CoreError as error:
         raise ValueError(str(error)) from error
 
@@ -259,13 +269,10 @@ def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
 
 
-def _no_unit_shift(x: Scale, e: Mono):
-    raise DerivationError(f"cannot change data units: {UNAVAILABLE.name}")
-
-
-@verified(_no_unit_shift)
 def unit_shift(x: Scale, e: Mono) -> Scale:
     """Read batch and tokens in units of ``e`` (`Proofs/Core/TimeUnits.lean`: `sval_unitShift`)."""
+    if not available():
+        raise DerivationError(f"cannot change data units: {UNAVAILABLE.name}")
     return _answer("unit-shift", e, representation(x))
 
 
@@ -368,10 +375,6 @@ def _scale(x: Scale) -> str:
 
 def _optional(value, write: Callable) -> str:
     return "_" if value is None else write(value)
-
-
-def _fraction(q: Fraction) -> str:
-    return f"{q.numerator} {q.denominator}"
 
 
 def _step(d: TimeStep) -> str:

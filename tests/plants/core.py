@@ -12,6 +12,7 @@ import pytest
 
 from tensor_engine import core, index_maps, separable
 from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tests.conftest import check_core_built
 from tests.plants import Plant
@@ -57,6 +58,12 @@ def _sign(reply: str | None):
         return core.sign_of_product([])
 
 
+def _shift(built: bool):
+    lib = object() if built else None
+    with mock.patch.object(core, "_LIB", lib), mock.patch.object(core, "ask", return_value="1 1 0"):
+        return core.unit_shift(Mono(), Mono.of(experts=-1))
+
+
 def _rounded(reply: str):
     """`time_round` on a stand-in core replying ``reply`` to a round that reads nothing."""
     with mock.patch.object(core, "_LIB", object()), mock.patch.object(core, "request", return_value=reply):
@@ -83,6 +90,7 @@ PLANTS = {
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
+    "tensor_engine.core:unit_shift": Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),
     "tensor_engine.core:sign_of_product": (
         Plant(lambda: _sign(None), lambda: _sign("ok 0"), raises=DerivationError),
         Plant(lambda: _sign("error undecided"), lambda: _sign("ok 0"), raises=ValueError)),

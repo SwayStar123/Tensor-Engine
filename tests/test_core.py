@@ -15,13 +15,13 @@ from scipy.integrate import quad
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
                            rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import SHAMPOO, SOAP, Chain
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.sde import Exposure
+from tensor_engine.sde import Exposure, TrainingScale, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
@@ -83,6 +83,8 @@ def test_axis_names_round_trip():
 
 
 def test_malformed_requests_are_refused():
+    for text in ("sign-log 200000", "unit-shift 200000", "unit-shift 0 200000", "unit-shift 0 1 200000"):
+        assert core.request(text) == "error count exceeds 256"
     assert core.request("le 1 0 1 0").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
@@ -147,13 +149,18 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.le(x, y)
         core.witness(y, x)
         core.scale_max(x, y)
-    # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
-    a = (1 << 5633) + 1
+    # Near the operand limit, compare (a^3 + k)^(2/3) with a^2.
+    a = (1 << 1364) + 1
+    power = Fraction(np.int64(2), np.int64(3))
     for k in (0, -1):
         left, right = (a ** 3 + k) ** 2, a ** 6
-        assert core.sign_of_product([(Fraction(a ** 3 + k), Fraction(2, 3)),
+        assert core.sign_of_product([(Fraction(a ** 3 + k), power),
                                      (Fraction(a ** 2), Fraction(-1))]) == (left > right) - (left < right)
-    core.unit_shift(Mono.of(batch=1), scales[1])
+    b, d, u, v = (Fraction(1, 2 ** k - 1) for k in (4095, 4094, 4093, 4091))
+    original = Mono.of(batch=b, tokens=d, experts=u)
+    shifted = core.unit_shift(original, Mono.of(experts=-v))
+    assert shifted.get("experts").denominator.bit_length() > 16000
+    assert core.unit_shift(shifted, Mono.of(experts=v)) == original
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
@@ -170,7 +177,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "unit_shift",
+        "half_line_moments",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -180,6 +187,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert Exposure().seen(batch) is batch
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         Exposure(Mono.of(experts=-1)).seen(batch)
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):

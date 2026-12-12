@@ -17,13 +17,13 @@ MATCHED, OTHER = Fraction(-1, 2), Fraction(-1, 5)
 B, D = te.Mono.of(batch=1), te.Mono.of(tokens=1)
 RANGES = (("batch", 16, 64), ("tokens", 4096, 16384))
 NOISE = {       # noise dominant at both ends on the iso-horizon family: point, centred, ranged, an expert's exposure
-    "point": (lambda g: te.TrainingScale.noise_dominated(duration_exponent=g), Exposure()),
+    "point": (lambda g: te.TrainingScale.noise_dominated(duration_exponent=g), Exposure(), D),
     "centred": (lambda g: replace(te.TrainingScale.noise_dominated(duration_exponent=g),
-                                  stationary_response="centred"), Exposure()),
+                                  stationary_response="centred"), Exposure(), D),
     "ranged": (lambda g: te.TrainingScale(te.Mono.of(tokens="-1/2"), axis_ranges=RANGES, mean_noise_ratio=0.01,
-                                          duration_exponent=g), Exposure()),
+                                          duration_exponent=g), Exposure(), D),
     "expert": (lambda g: te.TrainingScale.noise_dominated("experts", duration_exponent=g),
-               Exposure(te.Mono.of(experts=-1), Fraction(1, 4))),
+               Exposure(te.Mono.of(experts=-1), Fraction(1, 4)), te.Mono.of(tokens=1, experts=-1)),
 }
 TRANSFORMS = {"heavy_ball": Identity(), "sgd_fixed": Identity(memory_class="fixed"),
               "adam_slow": Elementwise(memory_class="slow"), "adam_hybrid": Elementwise(memory_class="hybrid"),
@@ -70,9 +70,9 @@ def test_the_matched_horizon_is_each_transforms_own_duration_power():
 def test_gamma_moves_exactly_the_factors_that_read_it(scale):
     """lr, the step RMS and the step diffusion move by D^(gamma' - gamma) at the parameter's own tokens, decay and
     gradient-coupled L2 by its inverse; steps, gain, eps, per-step decay and the betas do not move."""
-    make, exposure = NOISE[scale]
+    make, exposure, tokens = NOISE[scale]
     base, moved = (_schedules(make(g), exposure) for g in (MATCHED, OTHER))
-    shift = exposure.seen(D) * (OTHER - MATCHED)
+    shift = tokens * (OTHER - MATCHED)
     moving = set()
     for label, r in base.items():
         m = moved[label]
@@ -90,7 +90,7 @@ def test_gamma_moves_exactly_the_factors_that_read_it(scale):
 def test_unasserted_leaves_the_duration_factors_undetermined(scale):
     """Without gamma_D the factors that read it are undetermined, naming the derived batch power and the interval
     D^[-1, 0]; the batch-only factors stay determined."""
-    make, exposure = NOISE[scale]
+    make, exposure, tokens = NOISE[scale]
     asserted, unasserted = (_schedules(make(g), exposure) for g in (MATCHED, None))
     undetermined = set()
     for label, r in asserted.items():
@@ -101,7 +101,6 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
             continue
         reason = u.lr
         assert isinstance(reason, Undetermined) and "in [-1, 0]" in reason.reason
-        tokens = exposure.seen(D)
         own = "D" if tokens == D else f"({tokens})"
         assert f"~ {r.lr + r.gain - tokens * MATCHED} {own}^gamma_D" in reason.reason     # the derived batch power
         matched = matched_horizon(reason)

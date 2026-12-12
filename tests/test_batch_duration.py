@@ -38,7 +38,7 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale,
                                eps_premise, matched_horizon, parameter_exposures, parameter_moments, parameter_schedules,
-                               schedule)
+                               schedule, seen_scale)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -264,6 +264,30 @@ def test_memory_clocks_and_hybrid_all_regimes():
 
 def _clock_data(base, memory, clocks):
     return transform_rule_data(base, memory_class=memory, memory_clocks=clocks)
+
+
+def test_expert_exposure_reaches_moments_steps_clocks_and_decay():
+    expert = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    scale = TrainingScale(Mono.of(tokens=-1), Mono.of(batch=1, tokens="-1/2"), Mono.of(batch=1))
+    seen = seen_scale(scale, expert, summed=False)
+    assert seen.mean_gradient == Mono.of(tokens=-1, experts=1)
+    assert seen.token_noise == Mono.of(batch=1, tokens="-1/2", experts="-1/2")
+    assert seen.displacement == Mono.of(batch=1, experts=-1)
+
+    h = Mono.of(batch=1, tokens=-1)
+    clocks = MemoryClocks(Mono.of(tokens=-1), h)
+    data = _clock_data(Elementwise(), MemoryClass.SLOW, clocks)
+    declared = replace(ROUTED, stationary_mean_response=Mono(), integrated_covariance=-h, duration_exponent=None)
+    for exposure, lr, decay, first in (
+        (Exposure(), Mono.of(batch=2, tokens="-3/2"), Mono.of(batch=-1, tokens="1/2"), Mono.of(tokens=-1)),
+        (expert, Mono.of(batch=2, tokens="-3/2", experts="-1/2"), Mono.of(batch=-1, tokens="1/2", experts="1/2"),
+         Mono.of(tokens=-1, experts=1)),
+    ):
+        heavy = schedule(Identity(), ROUTED, exposure=exposure)
+        assert (heavy.lr, heavy.weight_decay, heavy.weight_decay_decoupled) == (lr, decay, h)
+        assert heavy.steps == Mono.of(batch=-1, tokens=1)
+        custom = schedule(data, declared, exposure=exposure)
+        assert (custom.one_minus_beta1, custom.one_minus_beta2) == (first, h)
 
 
 def test_declared_clocks_pass_through_and_lr_matches_declared_response():
