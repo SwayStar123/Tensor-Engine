@@ -21,7 +21,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
 from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
-from tensor_engine.claims.positivity import READINGS
+from tensor_engine.claims.positivity import ATTAINS, READINGS
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.kernel_regularity import two_sided_hidden
@@ -228,7 +228,8 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     bare = {s.name for s in derive_for(equal_depth(tied=tied), ADAM).stated}
     for swap in (False, True):
         graph = equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w)
-        found, brought = rules(graph, ADAM, texts=False), {s.name for s in derive_for(graph, ADAM).stated} - bare
+        stated = {s.name: s for s in derive_for(graph, ADAM).stated}
+        found, brought = rules(graph, ADAM, texts=False), set(stated) - bare
         assert found[1:3] == expected[1:3] and bool(brought) == ("relu" in on_u + on_w)
         assert found[0].keys() == expected[0].keys()
         for name, rule in found[0].items():
@@ -238,7 +239,8 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
             if premise == RANK_STABLE_LIMIT.name:
                 assert carriers == two_sided_hidden(graph, param_geometry(graph))
                 continue
-            kinds = {key[0] for key, reading in READINGS.items() if reading.name == premise}
+            kinds = {key[0] for key, readings in READINGS.items() if stated[premise] in readings} | {
+                key[0] for key in ATTAINS if key[2] in stated[premise].consequence}     # its entries' op kinds
             read = upstream_params([op.inputs[0] for op in graph.ops if op.kind in kinds])
             assert_carriers(carriers, read, ("carried relu", "u" if "relu" in on_u else "w"))
 
