@@ -7,12 +7,12 @@ import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
                            Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
-from tensor_engine.calculus import (Chain, Grafted, Kronecker, MemoryClass, MemoryClocks, transform_rule_data,
+from tensor_engine.calculus import (H, Chain, Grafted, Kronecker, MemoryClass, MemoryClocks, transform_rule_data,
                                     with_settings)
 from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
-from tensor_engine.sde import H, schedule
+from tensor_engine.sde import schedule
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied

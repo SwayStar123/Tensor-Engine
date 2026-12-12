@@ -34,31 +34,32 @@ lemma mom_smul (q : ℕ) (c : ℝ) (v : Fin n → ℝ) : mom q (c • v) = |c| ^
 
 lemma mom_neg (q : ℕ) (v : Fin n → ℝ) : mom q (-v) = mom q v := by simp [mom]
 
-/-- Power mean: the 2r-th moment of a sum of m vectors is at most m^(2r) times the sum of their moments. -/
-lemma mom_sum_le {ι : Type*} (S : Finset ι) (v : ι → Fin n → ℝ) {r : ℕ} (hr : 1 ≤ r) :
-    mom (2 * r) (∑ j ∈ S, v j) ≤ (S.card : ℝ) ^ (2 * r) * ∑ j ∈ S, mom (2 * r) (v j) := by
-  have key : ∀ i, |(∑ j ∈ S, v j) i| ^ (2 * r) ≤ (S.card : ℝ) ^ (2 * r) * ∑ j ∈ S, |v j i| ^ (2 * r) := by
-    intro i
+/-- Sharp power mean for the empirical even moment of a finite sum. -/
+lemma mom_sum_le_sharp {ι : Type*} (S : Finset ι) (v : ι → Fin n → ℝ) {r : ℕ} (hr : 1 ≤ r) :
+    mom (2 * r) (∑ j ∈ S, v j) ≤ (S.card : ℝ) ^ (2 * r - 1) * ∑ j ∈ S, mom (2 * r) (v j) := by
+  have key (i : Fin n) : |(∑ j ∈ S, v j) i| ^ (2 * r) ≤
+      (S.card : ℝ) ^ (2 * r - 1) * ∑ j ∈ S, |v j i| ^ (2 * r) := by
     rw [Finset.sum_apply]
-    rcases S.eq_empty_or_nonempty with rfl | hS
-    · simp [show 2 * r ≠ 0 by omega]
-    have h1 : |∑ j ∈ S, v j i| ≤ ∑ j ∈ S, |v j i| := Finset.abs_sum_le_sum_abs _ _
-    have h2 := pow_le_pow_left₀ (abs_nonneg _) h1 (2 * r)
-    have h3 := pow_sum_le_card_mul_sum_pow (s := S) (f := fun j => |v j i|) (fun j _ => abs_nonneg _) (2 * r - 1)
-    rw [show 2 * r - 1 + 1 = 2 * r by omega] at h3
-    have hc : (1 : ℝ) ≤ S.card := by exact_mod_cast hS.card_pos
-    have h4 : (S.card : ℝ) ^ (2 * r - 1) ≤ (S.card : ℝ) ^ (2 * r) := pow_le_pow_right₀ hc (by omega)
-    calc |∑ j ∈ S, v j i| ^ (2 * r) ≤ (∑ j ∈ S, |v j i|) ^ (2 * r) := h2
-      _ ≤ (S.card : ℝ) ^ (2 * r - 1) * ∑ j ∈ S, |v j i| ^ (2 * r) := h3
-      _ ≤ (S.card : ℝ) ^ (2 * r) * ∑ j ∈ S, |v j i| ^ (2 * r) :=
-          mul_le_mul_of_nonneg_right h4 (sum_nonneg fun _ _ => by positivity)
+    have h := pow_sum_le_card_mul_sum_pow (s := S) (f := fun j => |v j i|)
+      (fun j _ => abs_nonneg _) (2 * r - 1)
+    rw [show 2 * r - 1 + 1 = 2 * r by omega] at h
+    exact (pow_le_pow_left₀ (abs_nonneg _) (Finset.abs_sum_le_sum_abs _ _) _).trans h
   unfold mom
   calc (∑ i, |(∑ j ∈ S, v j) i| ^ (2 * r)) / n
-      ≤ (∑ i, (S.card : ℝ) ^ (2 * r) * ∑ j ∈ S, |v j i| ^ (2 * r)) / n := by
+      ≤ (∑ i, (S.card : ℝ) ^ (2 * r - 1) * ∑ j ∈ S, |v j i| ^ (2 * r)) / n := by
         gcongr with i
         exact key i
-    _ = (S.card : ℝ) ^ (2 * r) * ∑ j ∈ S, (∑ i, |v j i| ^ (2 * r)) / n := by
+    _ = (S.card : ℝ) ^ (2 * r - 1) * ∑ j ∈ S, (∑ i, |v j i| ^ (2 * r)) / n := by
         rw [← mul_sum, mul_div_assoc, Finset.sum_comm, sum_div]
+
+/-- Power mean with a convenient nonnegative cardinality factor. -/
+lemma mom_sum_le {ι : Type*} (S : Finset ι) (v : ι → Fin n → ℝ) {r : ℕ} (hr : 1 ≤ r) :
+    mom (2 * r) (∑ j ∈ S, v j) ≤ (S.card : ℝ) ^ (2 * r) * ∑ j ∈ S, mom (2 * r) (v j) := by
+  rcases S.eq_empty_or_nonempty with rfl | hS
+  · simp [mom_zero_of_ne (by omega : 2 * r ≠ 0)]
+  have hc : (1 : ℝ) ≤ S.card := by exact_mod_cast hS.card_pos
+  exact (mom_sum_le_sharp S v hr).trans (mul_le_mul_of_nonneg_right
+    (pow_le_pow_right₀ hc (by omega)) (sum_nonneg fun j _ => mom_nonneg _ _))
 
 /-- Power mean for a vector plus a sum of vectors. -/
 lemma mom_add_sum_le {ι : Type*} (a : Fin n → ℝ) (S : Finset ι) (v : ι → Fin n → ℝ) {r : ℕ} (hr : 1 ≤ r) :
@@ -74,6 +75,16 @@ lemma mom_sub_sum_le {ι : Type*} (a : Fin n → ℝ) (S : Finset ι) (v : ι �
     mom (2 * r) (a - ∑ j ∈ S, v j)
       ≤ ((S.card : ℝ) + 1) ^ (2 * r) * (mom (2 * r) a + ∑ j ∈ S, mom (2 * r) (v j)) := by
   have h := mom_add_sum_le a S (fun j => -v j) hr
+  simpa [sub_eq_add_neg, Finset.sum_neg_distrib, mom_neg] using h
+
+/-- The sharp power mean for one vector minus a finite sum. -/
+lemma mom_sub_sum_le_sharp {ι : Type*} (a : Fin n → ℝ) (S : Finset ι) (v : ι → Fin n → ℝ)
+    {r : ℕ} (hr : 1 ≤ r) :
+    mom (2 * r) (a - ∑ j ∈ S, v j) ≤
+      ((S.card : ℝ) + 1) ^ (2 * r - 1) * (mom (2 * r) a + ∑ j ∈ S, mom (2 * r) (v j)) := by
+  classical
+  have h := mom_sum_le_sharp S.insertNone (fun o : Option ι => o.elim a (fun j => -v j)) hr
+  rw [Finset.sum_insertNone, Finset.sum_insertNone, Finset.card_insertNone] at h
   simpa [sub_eq_add_neg, Finset.sum_neg_distrib, mom_neg] using h
 
 end Mom

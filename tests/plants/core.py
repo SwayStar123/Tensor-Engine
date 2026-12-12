@@ -3,6 +3,7 @@ they run where the core is not built; of the suite's session check that it is bu
 (`separable.separable`)."""
 from __future__ import annotations
 
+import inspect
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +12,13 @@ from unittest import mock
 import pytest
 
 from tensor_engine import core, index_maps, separable
+from tensor_engine.defn import reads
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import Mono
+from tensor_engine.graph import DENSE, Graph
+from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, transformer
+from tensor_engine.primitives import of
 from tests.conftest import check_core_built
 from tests.plants import Plant
 
@@ -48,6 +55,38 @@ def _asked(reply: str):
         return core.ask("le 1 0 1 0")
 
 
+def _term_reads(features: str):
+    """`defn.reads.reads` of an act op on a stand-in reply whose map relates ``features`` features."""
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
+    with mock.patch.object(reads, "ask", return_value=f"1 identity {features} 1 0 0 0 identity 0 1 1 1 1"):
+        return reads.reads(op, of(op).defn(op))
+
+
+def _sign(reply: str | None):
+    """Compare an empty product on a stand-in library, or with none built."""
+    core.clear_cache()
+    lib = object() if reply else None
+    with mock.patch.object(core, "_LIB", lib), mock.patch.object(core, "request", return_value=reply):
+        return core.sign_of_product([])
+
+
+def _time(built: bool):
+    with mock.patch.object(core, "_LIB", object() if built else None), mock.patch.object(core, "ask", return_value=""):
+        return core._time_reply("time.schedule")
+
+
+def _filter(reply):
+    with mock.patch.object(core, "ask", return_value=reply):
+        return inspect.unwrap(core._filter_report)((Mono(), Mono()), None, Filter((1,)))
+
+
+def _shift(built: bool, x=Mono()):
+    lib = object() if built else None
+    with mock.patch.object(core, "_LIB", lib), mock.patch.object(core, "ask", return_value="1 1 0"):
+        return core.unit_shift(x, Mono.of(experts=-1))
+
+
 def _rounded(reply: str):
     """`time_round` on a stand-in core replying ``reply`` to a round that reads nothing."""
     with mock.patch.object(core, "_LIB", object()), mock.patch.object(core, "request", return_value=reply):
@@ -74,6 +113,17 @@ PLANTS = {
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
+    "tensor_engine.core:unit_shift": (
+        Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),
+        Plant(lambda: _shift(True, Mono.of(batch=1).min(Mono.of(tokens=1))), lambda: _shift(True), raises=TypeError)),
+    "tensor_engine.core:sign_of_product": (
+        Plant(lambda: _sign(None), lambda: _sign("ok 0"), raises=DerivationError),
+        Plant(lambda: _sign("error undecided"), lambda: _sign("ok 0"), raises=ValueError)),
+    "tensor_engine.core:_time_reply": Plant(lambda: _time(False), lambda: _time(True), raises=DerivationError),
+    "tensor_engine.core:filter_reply.<locals>.result": Plant(
+        lambda: _filter("invalid"), lambda: _filter("pole"), raises=core.CoreError),
+    "tensor_engine.core:_filter_report": Plant(
+        lambda: _filter("pole trailing"), lambda: _filter("pole"), raises=core.CoreError),
     "tensor_engine.core:time_round": (
         Plant(lambda: _rounded("error overstep 1 w 0 1 1 1 width 1 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
               raises=core.TimeOverstep),
@@ -87,6 +137,8 @@ PLANTS = {
                                          raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
+    "tensor_engine.defn.reads:reads": Plant(lambda: _term_reads("1"), lambda: _term_reads("0"),
+                                            raises=core.CoreError),
     # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
     # `own` flags passes the first
     "tensor_engine.separable:separable": (

@@ -320,7 +320,7 @@ A fixed offset (ALiBi) or scalar scale between the scores and the softmax passes
 The TP limit's series window is per coordinate, so a coordinate zero at the top order keeps its leading terms; no verdict changed ([log](findings_log.md#2026-11-10--the-series-window-is-per-coordinate-a-coordinate-zero-at-the-top-order-keeps-its-own-leading-terms)).
 The TP limit reads dims per index space (`spaces.split`), not per name: spaces come from each primitive's positional axis links (`Primitive.axis_links`) ([log](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)).
 A sharp feature softmax's change factor under its logits' own step agrees along the width and on the (width, experts) ray with a conditional model whose cotangent premise a cross-entropy readout breaks (an empirical comparison, no gate); the whole step's gap is unexplained ([log](findings_log.md#2026-12-01--a-sharp-softmaxs-own-step-change-factor-agrees-with-a-conditional-model-along-the-width)).
-Onset's upper reading is the interval recurrence: each rule read at the corners of its falling inputs' [init order, upper order] box (the two-bracket reading under-read by n^1/2, Model C) ([log](findings_log.md#2026-12-09--the-two-bracket-upper-reading-was-unsound-now-the-interval-recurrence)). A box read states its premises (init attainment, no cancellation, corner peak); a box no stream solve gets through is dropped under `NORMALISER_ATTAINED`; a falling step's cap is an upper reading; no release coefficient changed ([log](findings_log.md#2026-12-10--the-interval-reads-premise-splits-corners-reach-forward-changes-and-earliest-layers)). A one-source depth read's query takes no step and is held at init ([log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)).
+Onset's upper reading is the interval recurrence: each rule read at the corners of its falling inputs' [init order, upper order] box (the two-bracket reading under-read by n^1/2, Model C) ([log](findings_log.md#2026-12-09--the-two-bracket-upper-reading-was-unsound-now-the-interval-recurrence)). A box read states its premises (init attainment, no cancellation, corner peak); a box no stream solve gets through is dropped under `NORMALISER_ATTAINED`; a falling step's cap is an upper reading; no release coefficient changed ([log](findings_log.md#2026-12-10--the-interval-reads-premise-splits-corners-reach-forward-changes-and-earliest-layers)). A one-source depth read's query takes no step and is held at init ([log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)). In the staircase class the box's peak reaches no coefficient; the box stays for the run's upper readers, which need it (Model C under Adam, n^1/2), and its lower edge's premises stay on eps ([log](findings_log.md#2026-12-12--in-the-staircase-class-the-boxs-peak-is-read-by-the-runs-upper-readers-not-by-its-coefficients)).
 F11's hyper-connection deficit is an init copy deviation (r^-1/2) the transient orders read as trained, open ([log](findings_log.md#2026-11-06--hyper-connections-under-muon-f11-an-init-copy-deviation-the-transient-orders-read-as-trained)).
 The engine reads a feature reduction's coherence for all summed dims at once: a copied centred sum is LLN (n^0, truth n^-1/2) ([log](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)).
 Normalised top-1 routing (k fixed at 1) gives the router an exactly zero gradient for any expert count: it is now held at its init like a frozen parameter (as is any parameter no gradient reaches, e.g. gpt's key biases); a reference k = 1 is an issue, refused where k is fixed on some axis; the zoo's `topk_moe` had this dead router and now uses unnormalised gates ([log](findings_log.md#2026-11-06--normalised-top-1-routing-gives-the-router-no-gradient-the-zoos-top-k-moe-had-a-dead-router)).
@@ -479,7 +479,11 @@ before they are relied on.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
     regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including
-    its exact reference constant in numeric certificates. A metric-weighted B_noise for Adam is an unproved extension.
+    its exact reference constant in numeric certificates. With fixed displacement and token noise an expert on its
+    matched family gets the dense schedule in the static gradient's units. Coherent sums along the exposure leave
+    gradient-dependent coefficients undetermined. Open evidence: late sqrt(v) in the MoE toy falls faster than
+    N^-1/2 (findings_log 2026-11-30).
+    A metric-weighted B_noise for Adam is an unproved extension.
   - **Weight decay:** the default reading holds one horizon c = lr·wd·steps for every group; along batch /
     duration it agrees with the equilibrium radius, and a sphere's radius replaces decay. Where one copy's step is a
     share X^-ρ < 1 of what it stores (`Rule.step_share`: α < 1 block matrices and pre-norm gains) the horizon, the box
@@ -732,6 +736,9 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [An asserted duration exponent speaks of the gain the step transmits](findings_log.md#2026-12-12--an-asserted-duration-exponent-speaks-of-the-gain-the-step-transmits)
+- [The fixed-grid attention test's moved eps reading matches execution](findings_log.md#2026-12-12--the-fixed-grid-attention-tests-moved-eps-reading-matches-execution)
+- [Channels-first index maps fixed at the root: positions are the layout's grid, row-major](findings_log.md#2026-12-12--channels-first-index-maps-fixed-at-the-root-positions-are-the-layouts-grid-row-major)
 - [Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores](findings_log.md#2026-12-12--floor-bound-and-norms-saturate-are-the-cores-the-next-blocker-is-init-coherence-at-attention-scores)
 - [Channels-first index maps read the channel axis as positions; probed over the grid, pool, crop and roll are refuted](findings_log.md#2026-12-11--channels-first-index-maps-read-the-channel-axis-as-positions-probed-over-the-grid-pool-crop-and-roll-are-refuted)
 - [First strict certifications: 9 of 355 (mlp's six mu, lookup_mlp's three)](findings_log.md#2026-12-11--first-strict-certifications-9-of-355-mlps-six-mu-lookup_mlps-three)
@@ -757,6 +764,8 @@ before they are relied on.
 - [Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if](findings_log.md#2026-12-09--op-lines-bind-the-operands-past-the-inputs-norms-saturated-change-now-blocks-every-attention-what-if)
 - [The core decides lookup input; init coherence absent from `ic` is still a decision](findings_log.md#2026-12-09--the-core-decides-lookup-input-init-coherence-absent-from-ic-is-still-a-decision)
 - [Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355](findings_log.md#2026-12-09--duals-over-the-rows-the-strict-check-accepts-check-18-lps-the-recipe-gate-keeps-0-of-355)
+- [A batch sum's global B was read at an expert's exposed batch](findings_log.md#2026-12-02--a-batch-sums-global-b-was-read-at-an-experts-exposed-batch)
+- [DeepSeek-V4.1's router eps slopes sit below the experts' -1/2 (open)](findings_log.md#2026-12-02--deepseek-v41s-router-eps-slopes-sit-below-the-experts--12-open)
 - [A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too](findings_log.md#2026-12-09--a-sharp-softmaxs-own-step-change-factor-agrees-with-its-conditional-model-on-the-mixed-ray-too)
 - [The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp](findings_log.md#2026-12-09--the-checker-rebuilds-the-recipes-rows-what-ifs-drop-to-mlp-and-lookup_mlp)
 - [Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-355-coefficients-the-row-set-is-unchecked)
@@ -784,6 +793,7 @@ before they are relied on.
 - [A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser](findings_log.md#2026-12-01--a-depth-reads-p_eff-lies-between-1-and-uses-x-sources---1-behind-its-normaliser)
 - [A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared](findings_log.md#2026-12-01--a-depth-reads-pseudo-query-has-no-derived-p_eff-its-sign-meeting-stays-undeclared)
 - [A width target applies where its own build shows each divisor on its branch](findings_log.md#2026-12-01--a-width-target-applies-where-its-own-build-shows-each-divisor-on-its-branch)
+- [A routed parameter's schedule double-counted its exposure in gradient units](findings_log.md#2026-11-30--a-routed-parameters-schedule-double-counted-its-exposure-in-gradient-units)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)
@@ -1204,7 +1214,7 @@ before they are relied on.
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional) (refined by findings_log 2026-10-29 init transport and trained transport)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
-- [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock)
+- [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock) (refined by findings_log 2026-11-30)
 - [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)
 - [Growing position reductions require parameter-gradient count lineage](findings_log.md#2026-10-22--growing-position-reductions-require-parameter-gradient-count-lineage)
 - [Growing position sums and means have distinct CLT and LLN scales](findings_log.md#2026-10-22--growing-position-sums-and-means-have-distinct-clt-and-lln-scales)

@@ -420,6 +420,12 @@ def Cond.has (p : Expr → Bool) : Cond → Bool
   | _ => false
 end
 
+/-- The indices `prune` keeps of `ts`, by the same `pruneBelow` (`pruneKept_terms`). -/
+def pruneKept (ts : List Exp) : List Nat :=
+  let idx := (List.range ts.length).zip ts
+  idx.filterMap fun (i, t) =>
+    if idx.any (fun (j, u) => j != i && pruneBelow t u && (decide (j < i) || !pruneBelow u t)) then none else some i
+
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
     `orElse`'s empty first operand's). -/
 abbrev SpecM := StateT (List String × List String) RuleM
@@ -484,7 +490,13 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
   | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
   | .times b r => return .times (← b.specialize env own tainted) r
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
-  | .prune b => return .prune (← b.specialize env own tainted)
+  | .prune b => do
+    let b ← b.specialize env own tainted
+    if !b.tainted tainted then return .prune b
+    -- over unknowns: the terms `prune` keeps, selected (`pruneKept`), each evaluating `b` once more
+    if b.has fun | .emit .. | .require .. | .regime .. => true | _ => false then throw "a prune over effects"
+    let ts ← eval env b
+    return (pruneKept ts).foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w
   | .emit ch b => return .emit ch (← b.specialize env own tainted)
