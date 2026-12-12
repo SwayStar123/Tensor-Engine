@@ -14,15 +14,15 @@ variable {M : ℕ} (p : Spec M)
 
 
 /-- All-coordinate tightness implies the selected-prefix tightness at every earlier stage. -/
-lemma masked_univ_of_momBdd (hB : MomBdd (p.rows p.K)) {a : ℕ} (ha : a ≤ p.K) :
+lemma masked_univ_of_prefix_momBdd {a b : ℕ} (hB : MomBdd (p.rows b)) (ha : a ≤ b) :
     MaskedMomBdd (matsLaw M) Set.univ (p.rows a) := by
   intro j _ q
   refine Tight.mono (Eventually.of_forall fun n W => ?_) (hB q)
   refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
-  have hprefix : p.rows p.K n W i (Fin.castLE ha j) = p.rows a n W i j :=
+  have hprefix : p.rows b n W i (Fin.castLE ha j) = p.rows a n W i j :=
     congrFun (congrFun (gvarsT_restrictD p.mat p.tr (xM p.σ p.φ p.ψ) ha W) i) j
   rw [← hprefix]
-  have hn := norm_le_pi_norm (p.rows p.K n W i) (Fin.castLE ha j)
+  have hn := norm_le_pi_norm (p.rows b n W i) (Fin.castLE ha j)
   rw [Real.norm_eq_abs] at hn
   exact pow_le_pow_left₀ (abs_nonneg _) hn q
 
@@ -44,31 +44,33 @@ lemma all_admissible {A : Type*} [NormedAddCommGroup A] [MeasurableSpace A] {k q
   exact (le_add_of_nonneg_right zero_le_one).trans (le_add_of_nonneg_right hn)
 
 /-- Known widthwise tightness bypasses the opposite-pivot step in the mixed induction. -/
-lemma known_tight_stage (hA : ClassALoc p)
-    (hB : ∀ a ≤ p.K, MaskedMomBdd (matsLaw M) Set.univ (p.rows a)) :
-    ∀ a ≤ p.K, MixedStage p Set.univ a := by
+lemma known_tight_stage_prefix (hA : ClassALoc p) {b : ℕ} (hb : b ≤ p.K)
+    (hB : ∀ a ≤ b, MaskedMomBdd (matsLaw M) Set.univ (p.rows a)) :
+    MixedStage p Set.univ b := by
   let e := p.noExternal
   let W := productCoupling M
   let Θ := zeroExternal M
   have hE := extLocal_of_readoutOnly p (0 : Fin 0 → ℝ) hA
   have hΘ := zeroExternal_rate p
-  have hs : ∀ a ≤ p.K, DrivenStage e W Θ Set.univ a := by
+  have hs : ∀ a ≤ b, DrivenStage e W Θ Set.univ a := by
     intro a ha
     induction a with
     | zero => exact driven_stage_zero e W Θ hE hΘ Set.univ
     | succ a ih =>
       have h := ih (Nat.le_of_succ_le ha)
-      have hinput := driven_input_close e W Θ hE hΘ ha h
-        (admissible_prod_ignore (all_admissible (Or.inr rfl) (hA.input a ha)))
-      have hc := driven_grow_close e W Θ ha h (propagate_driven_input e W Θ ha hinput)
+      have hK : a + 1 ≤ p.K := ha.trans hb
+      have hinput := driven_input_close e W Θ hE hΘ hK h
+        (admissible_prod_ignore (all_admissible (Or.inr rfl) (hA.input a hK)))
+      have hc := driven_grow_close e W Θ hK h (propagate_driven_input e W Θ hK hinput)
       have ht := noExternal_masked p hA (hB (a+1) ha)
-      exact ⟨driven_grow_moments e W Θ hE hΘ ha h hc ht
-        (admissible_prod_ignore (all_admissible (Or.inl rfl) (hA.moment (a+1) ha))), hc, ht⟩
-  exact fun a ha => mixedStage_of_noExternal p hA ha (hs a ha)
+      exact ⟨driven_grow_moments e W Θ hE hΘ hK h hc ht
+        (admissible_prod_ignore (all_admissible (Or.inl rfl) (hA.moment (a+1) hK))), hc, ht⟩
+  exact mixedStage_of_noExternal p hA hb (hs b le_rfl)
 
 lemma local_of_momBdd (hA : ClassALoc p) (hB : MomBdd (p.rows p.K)) :
     LocalConclusion p ProbRate ∧ ∀ a ≤ p.K, RowsClose (matsLaw M) (p.rows a) (p.frozenRows a) := by
-  have hs := known_tight_stage p hA (fun _ h => masked_univ_of_momBdd p hB h)
+  have hs (a : ℕ) (ha : a ≤ p.K) : MixedStage p Set.univ a :=
+    known_tight_stage_prefix p hA ha (fun b hb => masked_univ_of_prefix_momBdd p hB (hb.trans ha))
   exact ⟨⟨(hs p.K le_rfl).1, fun f hf => mixed_readout p hA Set.univ (hs p.K le_rfl) f
     (all_admissible (Or.inl rfl) hf)⟩, fun a ha => (hs a ha).2.1⟩
 

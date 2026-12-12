@@ -8,7 +8,7 @@ namespace TensorEngine.Programs.GenX.ParamControlled
 
 open NonSmooth Finset
 
-/-- P447b Lemma 1.2(2), polynomial Borel composition. -/
+/-- Polynomial bounds and measurability are preserved by composition. -/
 lemma pb_comp_pb {k d : ℕ} {f : Fin d → (Fin k → ℝ) → ℝ} {g : (Fin d → ℝ) → ℝ}
     (hf : ∀ i, PB (f i)) (hg : PB g) : PB (fun ξ => g (fun i => f i ξ)) := by
   choose hm C q hC hb using hf

@@ -1671,6 +1671,8 @@ formal/TensorEngine/Proofs/NormStreamJoint/Floor.lean
 formal/TensorEngine/Proofs/Outer.lean
 formal/TensorEngine/Proofs/ParamControlled/Anticipative.lean
 formal/TensorEngine/Proofs/ParamControlled/Bridge.lean
+formal/TensorEngine/Proofs/ParamControlled/BridgeAdjoint.lean
+formal/TensorEngine/Proofs/ParamControlled/BridgeCovariance.lean
 formal/TensorEngine/Proofs/ParamControlled/Clamp.lean
 formal/TensorEngine/Proofs/ParamControlled/ClampExec.lean
 formal/TensorEngine/Proofs/ParamControlled/CovariateMeas.lean
@@ -1685,10 +1687,12 @@ formal/TensorEngine/Proofs/ParamControlled/DrivenTightAux.lean
 formal/TensorEngine/Proofs/ParamControlled/ExtStageRegularity.lean
 formal/TensorEngine/Proofs/ParamControlled/External.lean
 formal/TensorEngine/Proofs/ParamControlled/ExternalDefs.lean
+formal/TensorEngine/Proofs/ParamControlled/ExternalOsc.lean
 formal/TensorEngine/Proofs/ParamControlled/FrozenExecution.lean
 formal/TensorEngine/Proofs/ParamControlled/Global.lean
 formal/TensorEngine/Proofs/ParamControlled/LLNRate.lean
 formal/TensorEngine/Proofs/ParamControlled/Mixed.lean
+formal/TensorEngine/Proofs/ParamControlled/MixedGood.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedMaster.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedSpecialization.lean
 formal/TensorEngine/Proofs/ParamControlled/Modes.lean

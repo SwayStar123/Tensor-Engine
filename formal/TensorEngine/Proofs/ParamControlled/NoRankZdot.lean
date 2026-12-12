@@ -14,43 +14,6 @@ open Rate NoRank
 variable {M : ℕ} (p : Spec M)
 
 
-/-- All-coordinate tightness implies the selected-prefix tightness at every earlier stage. -/
-private lemma masked_univ_of_prefix_momBdd {a b : ℕ} (hB : MomBdd (p.rows b)) (ha : a ≤ b) :
-    MaskedMomBdd (matsLaw M) Set.univ (p.rows a) := by
-  intro j _ q
-  refine Tight.mono (Eventually.of_forall fun n W => ?_) (hB q)
-  refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
-  have hprefix : p.rows b n W i (Fin.castLE ha j) = p.rows a n W i j :=
-    congrFun (congrFun (gvarsT_restrictD p.mat p.tr (xM p.σ p.φ p.ψ) ha W) i) j
-  rw [← hprefix]
-  have hn := norm_le_pi_norm (p.rows b n W i) (Fin.castLE ha j)
-  rw [Real.norm_eq_abs] at hn
-  exact pow_le_pow_left₀ (abs_nonneg _) hn q
-
-/-- Known widthwise tightness bypasses the opposite-pivot step in the mixed induction. -/
-private lemma known_tight_stage_prefix (hA : ClassALoc p) {b : ℕ} (hb : b ≤ p.K)
-    (hB : ∀ a ≤ b, MaskedMomBdd (matsLaw M) Set.univ (p.rows a)) :
-    MixedStage p Set.univ b := by
-  let e := p.noExternal
-  let W := productCoupling M
-  let Θ := zeroExternal M
-  have hE := extLocal_of_readoutOnly p (0 : Fin 0 → ℝ) hA
-  have hΘ := zeroExternal_rate p
-  have hs : ∀ a ≤ b, DrivenStage e W Θ Set.univ a := by
-    intro a ha
-    induction a with
-    | zero => exact driven_stage_zero e W Θ hE hΘ Set.univ
-    | succ a ih =>
-      have h := ih (Nat.le_of_succ_le ha)
-      have hK : a + 1 ≤ p.K := ha.trans hb
-      have hinput := driven_input_close e W Θ hE hΘ hK h
-        (admissible_prod_ignore (all_admissible (Or.inr rfl) (hA.input a hK)))
-      have hc := driven_grow_close e W Θ hK h (propagate_driven_input e W Θ hK hinput)
-      have ht := noExternal_masked p hA (hB (a+1) ha)
-      exact ⟨driven_grow_moments e W Θ hE hΘ hK h hc ht
-        (admissible_prod_ignore (all_admissible (Or.inl rfl) (hA.moment (a+1) hK))), hc, ht⟩
-  exact mixedStage_of_noExternal p hA hb (hs b le_rfl)
-
 /-- Tightness of input quadratic means from tightness of preceding output moments. -/
 lemma zdot_input_tight (hA : ClassALoc p) {a : ℕ} (ha : a < p.K)
     (hB : MomBdd (p.rows a)) :

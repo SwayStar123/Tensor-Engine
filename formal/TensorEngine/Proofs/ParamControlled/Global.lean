@@ -208,7 +208,7 @@ lemma readout_cvI_of_theta (hI : RateIdeal I 2) (hA : p.Global)
   simp only [G, Fin.append_left, Fin.append_right]
   exact congrArg (f _) (congrFun hrow i).symm
 
-/-- P447b Thm 2.2a, packaged as GlobalStage plus convergence of the resampled parameters. -/
+/-- Global stage readouts and convergence of the resampled parameters in a rate ideal. -/
 theorem global_stage_rate (hI : RateIdeal I 2) :
     GlobalStage I ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots I k →
       ∀ k' ≤ k, ∀ s t q, CvI I (fun n => Limits.weightLaw n k')
@@ -220,7 +220,7 @@ theorem global_stage_rate (hI : RateIdeal I 2) :
   rintro rfl
   exact readout_cvI_of_theta hI hA hθ
 
-/-- P447b Thm 1.4, the probability instance (including the m_K-reading tests). -/
+/-- Global stage convergence in probability, including tests reading the terminal moment. -/
 theorem global_stage_prob :
     GlobalStage ProbRate ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots ProbRate k →
       ∀ k' ≤ k, ∀ s t q, CvI ProbRate (fun n => Limits.weightLaw n k')

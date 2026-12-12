@@ -65,7 +65,7 @@ lemma driven_test_readout (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.cent
   rw [zero_add] at hsum
   exact hsum.congr fun n ω => sub_add_cancel _ _
 
-/-- P447b R3, F7(a)–(b): anticipative Θ only for a Θ-free executed prefix; rank only in condition (ii). -/
+/-- Anticipative parameters preserve the mixed readout under a parameter-free selected prefix and opposite-class pivot control. -/
 theorem driven_mixed_master (he : ExtLocal e)
     (hΘ : ParamCvI ProbRate P Θ e.center) (S : Set ℕ) (hS : DrivenOpp e W Θ S)
     (hf : PrefixFree e S)
@@ -77,7 +77,7 @@ theorem driven_mixed_master (he : ExtLocal e)
   let h := driven_stage e W Θ he hΘ S hS hf hi hm e.K le_rfl
   ⟨h, driven_test_readout e W Θ he hΘ S h⟩
 
-/-- P447b standalone empty-S R3 (also Prop 1.9(3)); no independence or rank assumption. -/
+/-- Linear-growth inputs and quadratic-growth readouts without rank or independence assumptions. -/
 theorem linQuad_master (he : ExtLocal e)
     (hΘ : ParamCvI ProbRate P Θ e.center)
     (hi : ∀ a < e.K, DegreeAtMost 1 (e.φ a) ((fun b => e.limit.mstar b), e.center))
@@ -87,9 +87,9 @@ theorem linQuad_master (he : ExtLocal e)
       CvI ProbRate (fun _ => P) (fun n ω => e.average f (Θ n ω) n (W.weights n ω)) (e.expect f) := by
   have h := driven_mixed_master e W Θ he hΘ ∅
     (fun _ _ hc => False.elim hc) (fun _ _ hc => False.elim hc)
-    (fun a ha => empty_admissible (he.inputs a ha) (hi a ha) (Or.inr rfl) rfl)
-    (fun b hb => empty_admissible (he.moments b hb) (hm b hb) (Or.inl rfl) rfl)
-  exact ⟨h.1, fun f hf hd => h.2 f (empty_admissible hf hd (Or.inl rfl) rfl)⟩
+    (fun a ha => degree_admissible ∅ (Or.inr rfl) rfl (he.inputs a ha) (hi a ha))
+    (fun b hb => degree_admissible ∅ (Or.inl rfl) rfl (he.moments b hb) (hm b hb))
+  exact ⟨h.1, fun f hf hd => h.2 f (degree_admissible ∅ (Or.inl rfl) rfl hf hd)⟩
 
 #print axioms linQuad_master
 #print axioms driven_mixed_master

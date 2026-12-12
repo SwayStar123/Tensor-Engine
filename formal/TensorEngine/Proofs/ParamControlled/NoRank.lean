@@ -12,12 +12,11 @@ open Rate NoRank
 
 variable {M : ℕ} (p : Spec M)
 
-/-- P447b R1: equivalence including the frozen L² comparison, with Ż-moment sufficiency. -/
+/-- Tight moments characterize convergence and frozen-row approximation; tight Ż moments suffice. -/
 theorem momBdd_characterization (hA : ClassALoc p) :
     ((LocalConclusion p ProbRate ∧ ∀ a ≤ p.K, RowsClose (matsLaw M) (p.rows a) (p.frozenRows a)) ↔
       MomBdd (p.rows p.K)) ∧ (ZdotMom p.mat p.tr (xM p.σ p.φ p.ψ) p.K → MomBdd (p.rows p.K)) :=
   ⟨⟨fun h => momBdd_of_local_tests p h.1, local_of_momBdd p hA⟩, momBdd_of_zdot_A p hA⟩
-
 
 /-- If all coordinates are selected, their tight moments imply tight sup-norm moments. -/
 lemma momBdd_of_masked_univ (h : MaskedMomBdd (matsLaw M) Set.univ (p.rows p.K)) :
@@ -44,13 +43,15 @@ lemma opp_full_momBdd (hA : ClassALoc p) (hO : RankStableOpp p.mat p.tr p.σ p.�
       (fun a ha => all_admissible (Or.inr rfl) (hA.input a ha))
       (fun b hb => all_admissible (Or.inl rfl) (hA.moment b hb)) p.K le_rfl).2.2
 
-/-- P447b R2: only opposite-orientation reuse requires rank stability. -/
+/-- Only opposite-orientation reuse requires rank stability. -/
 theorem opposite_master (hA : ClassALoc p) (hO : RankStableOpp p.mat p.tr p.σ p.φ p.ψ p.K) :
-    MomBdd (p.rows p.K) ∧ LocalConclusion p ProbRate :=
-  let h := opp_full_momBdd p hA hO
-  ⟨h, ((momBdd_characterization p hA).1.mpr h).1⟩
+    MomBdd (p.rows p.K) ∧ LocalConclusion p ProbRate := by
+  have h := mixed_stage p hA Set.univ (opp_condition_univ p hA hO)
+    (fun a ha => all_admissible (Or.inr rfl) (hA.input a ha))
+    (fun b hb => all_admissible (Or.inl rfl) (hA.moment b hb)) p.K le_rfl
+  exact ⟨momBdd_of_masked_univ p h.2.2, h.1,
+    fun f hf => mixed_readout p hA Set.univ h f (all_admissible (Or.inl rfl) hf)⟩
 
-#print axioms mixed_master
 #print axioms momBdd_characterization
 #print axioms opposite_master
 

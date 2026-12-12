@@ -101,47 +101,6 @@ lemma independentExample_rank_rate (I : (ℕ → ENNReal) → Prop) (hI : RateId
     Set.eq_empty_iff_forall_notMem.mpr fun ω => externalExample_no_rank_failure (independentExample n ω) n (ω n)
   rw [hz, measure_empty]
 
-lemma degree_admissible {A : Type*} [NormedAddCommGroup A] [MeasurableSpace A]
-    {a q d : ℕ} {f : A → (Fin a → ℝ) → ℝ} {c : A} {z : (Fin a → ℝ) → Fin a → ℝ}
-    (S : Set ℕ) (hq : q = 1 ∨ q = 2) (hd : q*d = 2)
-    (hR : LocalRegAt f c z) (hD : DegreeAtMost d f c) : Admissible S q f c z := by
-  obtain ⟨δ, hδ, C, hC, hb⟩ := hD
-  have hexp : (d : ℝ) = 2 / (q : ℝ) := by
-    have hq0 : (q : ℝ) ≠ 0 := by rcases hq with rfl | rfl <;> norm_num
-    apply (eq_div_iff hq0).2
-    rw [mul_comm, ← Nat.cast_mul, hd]
-    norm_num
-  refine ⟨hR, δ, hδ, C, 0, d, 0, hC, le_rfl, ?_, ?_⟩
-  · rcases hq with rfl | rfl <;> norm_num
-  intro m u hm
-  classical
-  have hpos (T : Set ℕ) : 0 ≤ maskedNorm T u := norm_nonneg _
-  have hcoord (T : Set ℕ) (i : Fin a) (hi : (i : ℕ) ∈ T) : ‖u i‖ ≤ maskedNorm T u := by
-    let v (j : Fin a) : ℝ := if (j : ℕ) ∈ T then u j else 0
-    have hv : v i = u i := ite_eq_left hi
-    calc
-      ‖u i‖ = ‖v i‖ := congrArg norm hv.symm
-      _ ≤ maskedNorm T u := norm_le_pi_norm v i
-  have hs : ‖u‖ ≤ max (maskedNorm S u) (maskedNorm Sᶜ u) := by
-    refine (pi_norm_le_iff_of_nonneg ((hpos S).trans (le_max_left _ _))).2 fun i => ?_
-    by_cases hi : (i : ℕ) ∈ S
-    · exact (hcoord S i hi).trans (le_max_left _ _)
-    · exact (hcoord Sᶜ i hi).trans (le_max_right _ _)
-  have hp : (1 + ‖u‖)^d ≤ (1 + maskedNorm S u)^d + (1 + maskedNorm Sᶜ u)^d := by
-    rcases le_total (maskedNorm S u) (maskedNorm Sᶜ u) with h | h
-    · rw [max_eq_right h] at hs
-      exact (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl hs) d).trans
-        (le_add_of_nonneg_left (pow_nonneg (add_nonneg zero_le_one (hpos S)) d))
-    · rw [max_eq_left h] at hs
-      exact (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl hs) d).trans
-        (le_add_of_nonneg_right (pow_nonneg (add_nonneg zero_le_one (hpos Sᶜ)) d))
-  have hz : Real.rpow (1 + maskedNorm Sᶜ u) 0 = 1 := Real.rpow_zero _
-  have ht : Real.rpow (1 + maskedNorm Sᶜ u) (2 / (q : ℝ)) = (1 + maskedNorm Sᶜ u)^d := by
-    rw [← hexp]
-    exact Real.rpow_natCast _ _
-  exact (hb m u hm).trans (mul_le_mul_of_nonneg_left
-    (by rw [hz, ht, pow_zero, one_mul]; linarith) hC)
-
 /-- A joint mixed-growth witness with an anticipative parameter and a parameter-free prefix. -/
 lemma external_hypotheses :
     ExtLocal externalExample ∧
