@@ -161,7 +161,7 @@ class PositionReduce(Primitive):
                         kept = (*out.labels[:i], axis, *out.labels[i:])
                         out = term.move(kept, term.Bc(axis, 1), out)
             if how == "mean":
-                out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios)))
+                out = term.co("mul", out, term.Const((), term.CountRatio(attrs["size"])))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
 
     def predict(self, op, xs, ctx):

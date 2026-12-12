@@ -330,6 +330,8 @@ def _coordinate(t, visit):
             return Reading(t, (visit(x),), program.shift(t, w), shift(), w)
         case "add", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), offset())
+        case "mul", (term.Const() as c, x):
+            return Reading(t, (visit(x),), program.constant(t, c, t.fn), summary(fixed, 1))
         case "mul" | "div", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), summary(fixed, 1))
         case "add" | "mul" as fn, (a, b) if a.labels == b.labels:

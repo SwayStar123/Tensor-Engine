@@ -14,7 +14,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
-from .correspondence import agrees, labelled, placed
+from .correspondence import agrees, coefficient, labelled, placed
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -93,7 +93,7 @@ class Reading:
             from ..primitives import of
             op = y.producer
             definition = of(op).defn(op)
-            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op),
+            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op, factor),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
@@ -262,8 +262,9 @@ def constant(t, c, op, scaled=False):
                 "a fixed scalar or a registered table contract")
         if op == "add":
             return g.offset(x, name, value=c.value)
-        require(c.value != 0, t, "a nonzero constant multiplier")
-        return g.scale(x, factor if scaled else ONE, name, base_factor=c.value if op == "mul" else 1 / c.value)
+        k = coefficient(op, c)
+        require(k is not None, t, "a nonzero finite constant multiplier")
+        return g.scale(x, factor if scaled else ONE, name, base_factor=k)
     return build
 
 

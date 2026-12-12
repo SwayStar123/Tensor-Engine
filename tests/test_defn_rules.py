@@ -250,3 +250,39 @@ def test_a_selection_contracts_the_executed_member_axis(monkeypatch):
     monkeypatch.setattr(primitive, "defn", lambda op: selection(j, i))
     with pytest.raises(DerivationError):
         primitive._rules(op)
+
+
+@pytest.mark.parametrize("operation,c,base", [("mul", -1., -1.), ("div", 4., .25)])
+def test_a_fixed_factor_is_checked_before_it_can_replace_a_literal(monkeypatch, operation, c, base):
+    graph, inputs, a = _repeated()
+    out = t.Defn(t.co(operation, a, t.Const((), c)))
+    y = graph.define(out, inputs, "scaled")
+    assert y.producer.factor == Mono() and y.producer.attrs["base_factor"] == base
+    scale = graph.scale
+
+    def different(x, factor, name, base_factor):
+        return scale(x, factor, name, base_factor=2 * base_factor)
+
+    monkeypatch.setattr(graph, "scale", different)
+    with pytest.raises(DerivationError, match="labelled axes"):
+        graph.define(out, inputs, "doubled")
+
+
+def test_a_mean_keeps_its_count_divisor(monkeypatch):
+    graph = Graph()
+    d = graph.dim("n", width=1, base_size=3)
+    x = graph.input("x", d, encoding="dense")
+    i = t.feature(d)
+    out = t.Defn(t.red("mean", (i,), t.Input((t.B, t.P, i), 0)))
+    y = graph.define(out, [x], "mean")
+    assert y.producer.factor == -d.size
+    reduce = graph.feature_reduce
+
+    def unscaled(*args, **kwargs):
+        y = reduce(*args, **kwargs)
+        y.producer.attrs["factor"] = Mono()
+        return y
+
+    monkeypatch.setattr(graph, "feature_reduce", unscaled)
+    with pytest.raises(DerivationError, match="labelled axes"):
+        graph.define(out, [x], "wrong")
