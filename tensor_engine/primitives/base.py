@@ -1127,7 +1127,8 @@ class Primitive:
         return None
 
     def half_slopes(self, op: Op):
-        """For a scalar map linear on each half-line, its negative and positive slopes, else None."""
+        """For a scalar map linear on each half-line, its negative and positive slopes.
+        Top: no homogeneous branches known; the map ends the lineage."""
         return None
 
     def kinked(self, op: Op) -> bool:

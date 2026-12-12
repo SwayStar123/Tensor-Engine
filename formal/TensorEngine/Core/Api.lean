@@ -12,6 +12,7 @@
    report; `cert-whatif <family>|...` reports what it would be with those blocker families accepted (`Cert.accepts`;
    `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
+import TensorEngine.Core.LineageApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
@@ -44,6 +45,7 @@ def proved : List (String × List String) :=
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
+   ("lineage", ["TensorEngine.Core.Lineage.refute_sound"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
@@ -59,6 +61,7 @@ def call (request : String) : String :=
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens
     | some "moment" => MomentApi.run.run' tokens
+    | some "lineage" => LineageApi.run.run' tokens
     | some "proved" => if tokens.length == 1
       then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
       else .error "trailing input"

@@ -337,6 +337,18 @@ def _fraction(q: Fraction) -> str:
     return f"{q.numerator} {q.denominator}"
 
 
+@verified(lambda write, size, term: None)
+def lineage(write: bool, size: Mono, term: str) -> tuple[str, str | None] | None:
+    """Refuted init premise and its witness ray; no refutation without the core."""
+    from .exponents import ray_label
+    answer = ask(f"lineage {int(write)} {_mono(size)} {term}")
+    if answer == "none":
+        return None
+    kind, rates = answer.split(" ", 1)
+    ray = _ray(rates)
+    return kind, ray_label(dict(ray)) if ray else None
+
+
 def _step(d: TimeStep) -> str:
     return " ".join([_fraction(d.degree), _optional(d.damped, _fraction), str(int(d.matched)), _scale(d.mu),
                      _scale(d.sized), _optional(d.eps, _scale)])
@@ -430,7 +442,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "lineage ")):     # its reply as logged (`index_maps`, descriptors)
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

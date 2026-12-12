@@ -1,150 +1,86 @@
-"""Exact init affine lineage. These witnesses can only add refusals, never admit a coefficient."""
+"""Translate declared init maps to the verified core's lineage language."""
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from dataclasses import dataclass, replace
-from fractions import Fraction
-from typing import TYPE_CHECKING
 
-from . import coordinates, provenance
-from .exponents import ONE, mono_max, nonnegative_ray, ray_label, witness
+from . import coordinates, core, measurable, provenance
+from .exponents import ONE
 from .jets import Jet
 
-if TYPE_CHECKING:
-    from .exponents import Mono
-    from .graph import Tensor
+
+def _affine(op, primitive):
+    if any(isinstance(v, float) and not math.isfinite(v) for v in op.attrs.values()):
+        return None
+    zeros = [Jet.constant(0) for _ in op.inputs]
+    origin = primitive.jet(op, zeros)
+    slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
+    if origin is None or any(slot is None for slot in slots):
+        return None
+    return origin.value[0], [slot.value[1] for slot in slots]
 
 
-@dataclass(frozen=True)
-class Term:
-    source: Tensor | None              # None: scalar constant
-    power: Mono = ONE
-    coordinates: tuple = ()
-    error: tuple = ()
+def _mul(c, power, term):
+    return f"* {core._fraction(c)} {core._mono(power)} {term}"
 
 
-def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
-    """Scalar affine terms at init; coordinate maps stay attached to nonconstant terms."""
-    return _Lineage(zero, stop).read(t)
+UNIT = "s 0 0 1 1 0 0"
 
 
-class _Lineage:
-    def __init__(self, zero, stop):
-        self.zero, self.stop = zero, stop
-        self.memo = {}
+def lineage(x, d, *, stream=None, size=ONE):
+    """Pull coordinate maps to the leaves: pointwise functions commute with reindexing."""
+    from .entrywise_cones import scalar_cone_op
+    from .primitives import of
+    rows = measurable.rows(d)
+    ids, maps = {stream: 1}, {}
+    budget = 512  # bound tree expansion on shared DAGs; an opaque leaf retains its RMS bound
 
-    def read(self, t):
-        if t not in self.memo:
-            self.memo[t] = self.expand(t)
-        return self.memo[t]
+    def source(t, path):
+        original = held = coordinates.source(t.name, t.dims)
+        for op in path:
+            held = of(op).held_coordinates(op, held)
+            if held is None:
+                break
+        coord = 0 if held == original else maps.setdefault((held, path if held is None else ()), len(maps) + 1)
+        key = ids.setdefault(t, len(ids) + 1)
+        parity = rows.facts.parity[t.name]
+        orth = bool(parity.odd) if stream is None else provenance.odd_product(parity, rows.facts.parity[stream.name])
+        return f"s {key} {coord} {core._scale(d.forward[t.name])} {int(orth)}"
 
-    def expand(self, t):
-        from .entrywise_cones import scalar_cone_op
-        from .primitives import of
+    def read(t, path=()):
+        nonlocal budget
+        budget -= 1
         op = t.producer
-        leaf = {Term(t, coordinates=coordinates.source(t.name, t.dims)): Fraction(1)}
-        if self.zero(t):
-            return {}
-        if t is self.stop or op is None:
-            return leaf
+        if rows.zeros[t.name]:
+            return None
+        if t is stream or op is None or budget < 0:
+            return source(t, path)
         p = of(op)
         if p.stream_role is not None:
-            return leaf
+            return source(t, path)
         if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
-            return self.read(op.inputs[0])
+            return read(op.inputs[0], path)
         if multiplier := p.scalar_multiplier(op):
-            coef, power = multiplier
-            if not coef:
-                return {}
-            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
-        if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
-            affine = self.affine(op, p)
-            return leaf if affine is None else affine
-        if scalar_cone_op(op) and not op.has_factor and (slopes := p.half_slopes(op)):
-            parts = self.read(op.inputs[0])
-            constants = [a for a in parts if a.source is None]
-            if len(constants) != 1:
-                return leaf
-            c, = constants
-            value = parts[c] * slopes[parts[c] > 0]
-            # f(c+r)-f(c) is bounded by Lip(f)|r|, not necessarily affine or centred.
-            out = {c: value} if value else {}
-            for a in parts:
-                if a != c:
-                    out[replace(a, error=(t, a))] = Fraction(1)
-            return out
+            c, power = multiplier
+            term = read(op.inputs[0], path)
+            return _mul(c, power, term) if c and term else None
+        if scalar_cone_op(op) and not op.has_factor:
+            if p.affine and p.scalar_function(op) == () and (affine := _affine(op, p)):
+                offset, slots = affine
+                result = _mul(offset, ONE, UNIT) if offset else None
+                for c, arg in zip(slots, op.inputs):
+                    if c and (term := read(arg, path)):
+                        part = _mul(c, ONE, term)
+                        result = part if result is None else f"+ {result} {part}"
+                return result
+            if stream is None and (slopes := p.half_slopes(op)):
+                term = read(op.inputs[0], path)
+                return f"b {core._fraction(slopes[0])} {core._fraction(slopes[1])} {term}" if term else None
         if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
-            x = op.inputs[0]
-            if p.held_coordinates(op, coordinates.source(x.name, x.dims)) is None:
-                return leaf
-            out = defaultdict(Fraction)
-            for term, coef in self.read(x).items():
-                mapped = () if term.source is None else p.held_coordinates(op, term.coordinates)
-                if mapped is None:
-                    return leaf
-                out[replace(term, coordinates=mapped)] += coef
-            return {term: coef for term, coef in out.items() if coef}
-        return leaf
+            arg = op.inputs[0]
+            if p.held_coordinates(op, coordinates.source(arg.name, arg.dims)) is not None:
+                return read(arg, (op, *path))
+        return source(t, path)
 
-    def affine(self, op, primitive):
-        if any(isinstance(value, float) and not math.isfinite(value) for value in op.attrs.values()):
-            return None                    # the exact real jet cannot represent a nonfinite scalar
-        zeros = [Jet.constant(0) for _ in op.inputs]
-        origin = primitive.jet(op, zeros)
-        slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
-        if origin is None or any(slot is None for slot in slots):
-            return None
-        out = defaultdict(Fraction, {Term(None): origin.value[0]})
-        for x, slot in zip(op.inputs, slots):
-            if slot.value[1]:
-                for source, coef in self.read(x).items():
-                    out[source] += slot.value[1] * coef
-        return {source: coef for source, coef in out.items() if coef}
-
-
-def upper_bound(parts, forward):
-    """Triangle-inequality RMS upper bound on the represented terms."""
-    return mono_max(term.power + (ONE if term.source is None else forward[term.source.name]) for term in parts)
-
-
-def smaller_ray(parts, forward, lower) -> str | None:
-    """An exact ray where the remainder's upper envelope vanishes relative to an attained term."""
-    upper = upper_bound(parts, forward)
-    ray = None if upper is None else witness(ONE, upper - lower)
-    return None if ray is None else ray_label(ray)
-
-
-def polynomial_dominance(coefficients, lower, upper, *, centred):
-    """{} if a nonvanishing copy dominates globally, else one exact witness or None if unproved.
-
-    On a ray, collect powers again after projection: distinct monomials can coincide and cancel there.
-    Centred remainder terms may tie the copy; otherwise they must be strictly smaller.
-    """
-    assert coefficients
-    leading = mono_max(coefficients) + lower
-    same_sign = all(c > 0 for c in coefficients.values()) or all(c < 0 for c in coefficients.values())
-    if same_sign and (upper is None or centred and any(upper.le(power + lower) for power in coefficients)):
-        return {}
-    axes = sorted(leading.axes | (upper.axes if upper is not None else set())
-                  | set().union(*(m.axes for m in coefficients)))
-    rays = [{axis: Fraction(1)} for axis in axes] + [dict.fromkeys(axes, Fraction(1))]
-    for power in coefficients:
-        competitors = [m + lower for m in coefficients if m != power]
-        if upper is not None:
-            competitors.append(upper)
-        if competitors and (ray := witness(power + lower, mono_max(competitors))):
-            rays.append(ray)
-        elif centred and upper is not None and (ray := nonnegative_ray(power + lower - upper, axes)):
-            rays.append(ray)
-    for ray in rays:
-        if not ray:
-            continue
-        lead = defaultdict(Fraction)
-        for power, coefficient in coefficients.items():
-            lead[power.at(ray)] += coefficient
-        order = max((k for k, c in lead.items() if c), default=None)
-        if order is not None and (upper is None or order + lower.at(ray) > upper.at(ray)
-                                  or centred and order + lower.at(ray) == upper.at(ray)):
-            return ray
-    return None
+    with provenance.scoped(rows.init):
+        term = read(x)
+    return core.lineage(stream is not None, size, term) if term else None

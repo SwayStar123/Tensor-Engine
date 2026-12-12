@@ -3,11 +3,10 @@ import pytest
 
 from dataclasses import replace
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.affine_lineage import polynomial_dominance
+from tensor_engine import ADAM, CoreUnavailableWarning, Graph, core, derive_for, parameterize
 from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, LAYER_NORM_UNCORRELATED, Decision
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import ONE, Mono, mono_max
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Reduction
 from tensor_engine.measurable import rows
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -30,7 +29,7 @@ def test_refuted_premise_refuses_rules(written, eps, residue, premise):
     d = derive_for(model(written=written, eps=eps, residue=residue), ADAM)
     assert premise not in d.stated
     failed = [p for p in d.decided if p.outcome is Decision.FAILED and p.reason.startswith("y:")]
-    assert [(p.name, p.ray) for p in failed] == [(premise.name, None if written else "width=1")]
+    assert [(p.name, p.ray) for p in failed] == [(premise.name, "width=1" if residue else None)]
     assert not any(p.name == LAYER_NORM_UNCORRELATED.name and p.outcome is Decision.FAILED for p in d.decided)
     op = d.graph.tensors["y"].producer
     with pytest.raises(UndeclaredSums, match=premise.name):
@@ -61,11 +60,17 @@ def test_shifted_row(shift, activation, premise):
         of(y.producer).accumulations(y.producer, d)
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"written": True, "shrink": ONE, "wrapper": "opaque"},
-])
-def test_equal_scale_remainder_without_a_cross_moment_proof_is_open(kwargs):
-    d = derive_for(model(**kwargs), ADAM)
+def test_missing_core_leaves_shift_stated(monkeypatch):
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning):
+        d = derive_for(model(shrink=ONE), ADAM)
+    assert core.UNAVAILABLE in d.stated
+    assert LAYER_NORM_UNCORRELATED in d.stated
+    assert not d.refuted_premises
+
+
+def test_equal_scale_remainder_without_a_cross_moment_proof_is_open():
+    d = derive_for(model(written=True, shrink=ONE, wrapper="opaque"), ADAM)
     assert not d.refuted_premises
     assert not any(rule.refused for rule in parameterize(d, ADAM).values())
 
@@ -206,19 +211,6 @@ def test_refutation_does_not_remove_another_norms_open_premise():
     assert BOUNDED_CENTRED_SHARE in rules["W_clean"].assumes
     assert BOUNDED_CENTRED_SHARE not in rules["W_in"].assumes
     assert not rules["W_clean"].refused
-
-
-def test_incomparable_copy_powers_do_not_refute_on_their_componentwise_join():
-    width, depth = Mono.of(width=1), Mono.of(depth=1)
-    ray = polynomial_dominance({width: -1, depth: -1}, ONE, width + depth, centred=True)
-    assert ray is None or ray and max(width.at(ray), depth.at(ray)) >= (width + depth).at(ray)
-
-
-def test_centred_remainder_can_tie_only_on_a_nonunit_joint_ray():
-    skew = Mono.of(width=2, heads=-1)
-    upper = mono_max((skew, -skew))
-    ray = polynomial_dominance({ONE: -1}, ONE, upper, centred=True)
-    assert ray and ray["heads"] == 2 * ray["width"]
 
 
 @pytest.mark.parametrize("base_depth", [None, 1, 2], ids=["undeclared", "one-block", "two-blocks"])

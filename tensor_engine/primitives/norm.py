@@ -18,7 +18,7 @@ from ..capture import Law
 from ..checks import Record
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import ONE, Mono, mono_max, ray_label
+from ..exponents import ONE, Mono, mono_max
 from ..graph import SUMMED, Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
@@ -154,20 +154,11 @@ def _copied_at_executed_depth(op, graph, recurrence, axes) -> bool:
 
 
 def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
-    """Centring removes a leading uniform term and contracts the remainder's upper RMS."""
+    """Non-affine exact copies in the executed depth recurrence."""
     if op.attrs["norm_kind"] != "layer":
         return None
     x = op.inputs[0]
     rows = measurable.rows(d)
-    with provenance.scoped(rows.init):
-        terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
-    for term in (t for t in terms if t.source is None):
-        rest = terms.keys() - {term}
-        why = f"{x.name}: centring removes its nonzero constant at init"
-        if not rest:
-            return why, None
-        if ray := affine_lineage.smaller_ray(rest, d.forward, term.power):
-            return why + " and leaves only a smaller RMS", ray
     axes = _copy_statistic_axes(x, op.attrs["over"])
     if axes and rows.exact(x):
         from ..onset import copies_at_init
@@ -179,24 +170,17 @@ def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Re
 
 
 def _layer_failure(op, d):
+    if op.attrs["norm_kind"] != "layer":
+        return None
+    x, over = op.inputs[0], op.attrs["over"]
+    size = over.size if _copy_statistic_axes(x, over) else ONE
+    if failure := affine_lineage.lineage(x, d, size=size):
+        kind, ray = failure
+        if kind == "mean":
+            return LAYER_NORM_UNCORRELATED, (f"{x.name}: a leading shift of centred entries at init", ray)
+        return BOUNDED_CENTRED_SHARE, (f"{x.name}: centring removes its leading constant at init", ray)
     if reason := _centred_share_failure(op, d):
         return BOUNDED_CENTRED_SHARE, reason
-    if op.attrs["norm_kind"] != "layer" or couples_slots(op):
-        return None
-    x = op.inputs[0]
-    size = op.attrs["over"].size
-    rows = measurable.rows(d)
-    with provenance.scoped(rows.init):
-        terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
-    constants = [t for t in terms if t.source is None]
-    rest = terms.keys() - set(constants)
-    if len(constants) == 1 and rest and _copy_statistic_axes(x, op.attrs["over"]) and all(
-            not t.error and rows.facts.parity[t.source.name].odd for t in rest):
-        upper = affine_lineage.upper_bound(rest, d.forward)
-        for axis, power in size.powers:
-            ray = {axis: Fraction(1)}
-            if power > 0 and constants[0].power.at(ray) == upper.at(ray):
-                return LAYER_NORM_UNCORRELATED, (f"{x.name}: a leading shift of centred entries at init", ray_label(ray))
     return None
 
 
