@@ -16,7 +16,7 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
 from tensor_engine import calculus
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.assumptions import Monotonicity, Stated
+from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, ROUTED_SELECTION, Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
@@ -36,13 +36,15 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
-                               _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
-                               eps_premise, parameter_schedules, schedule)
+                               _memory_error, _squared_weight_ratio, _trained_scale,
+                               eps_premise, matched_horizon, parameter_exposures, parameter_moments, parameter_schedules,
+                               schedule, seen_scale)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
 from tests import references as ref
+from tests.summed_objective import objective_factor, routed_graph
 
 
 MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
@@ -66,6 +68,55 @@ def test_schedule_uses_parameter_exposure_scaling():
     result = schedule(Elementwise(), scale, exposure=exposure)
     assert result.exposure == exposure
     assert result.eps == Mono.of(batch="-1/2", experts="1/2")
+
+
+ROUTED = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=str)
+def test_an_exposed_parameter_under_a_summed_objective_derives_at_the_gradient_scale_it_adds(optimizer):
+    """A sum is B times the mean for every parameter alike (`objective_factor`), so the exposed parameter's gradient
+    law shifts by exactly that, whatever its exposure, and an lr or decay that tracks the gradient moves by it."""
+    graphs = {batch: routed_graph(batch) for batch in ("mean", "sum")}
+    (exposure,) = {parameter_exposures(g, ["W"])["W"] for g in graphs.values()}
+    assert exposure.scale != Mono()
+    rules, laws = {}, {}
+    for batch, graph in graphs.items():
+        rules[batch] = parameter_schedules(derive_for(graph, optimizer), optimizer, ROUTED)["W"]
+        laws[batch] = parameter_moments(graph, ROUTED, exposure, require_first=False)[1]
+    shift = objective_factor(graphs["sum"]) - objective_factor(graphs["mean"])
+    assert shift == Mono.of(batch=1)
+    assert laws["sum"] - laws["mean"] == shift
+    summed, mean = rules["sum"], rules["mean"]
+    assert is_mono(summed.lr) and is_mono(summed.weight_decay)
+    if optimizer is ADAM:       # scale-invariant step; eps sits beside the gradient
+        assert (summed.lr, summed.weight_decay, summed.eps) == (mean.lr, mean.weight_decay, mean.eps + shift)
+    else:                       # linear step: lr against the gradient, decay with it
+        assert (summed.lr, summed.weight_decay) == (mean.lr - shift, mean.weight_decay + shift)
+
+
+def test_the_exposure_shifts_a_stated_noise_with_batch_or_token_powers_like_the_mean_gradient():
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    noise = Mono.of(batch=1, tokens=Fraction(-1, 2))
+    seen = seen_scale(TrainingScale(Mono.of(tokens=-1), noise, Mono.of(batch=1)), exposure, summed=False)
+    assert seen.token_noise == noise + exposure.scale * Fraction(1, 2)
+    assert seen.mean_gradient == Mono.of(tokens=-1) - exposure.scale
+    assert seen.displacement == Mono.of(batch=1) + exposure.scale
+
+
+@pytest.mark.parametrize("route", [True, False])
+def test_exposed_schedules_state_the_selection_premises_and_unexposed_ones_do_not(route):
+    stated = parameter_schedules(derive_for(routed_graph("mean", route), ADAM), ADAM, ROUTED)["W"].assumes
+    d = derive_for(routed_graph("mean", route), ADAM)
+    assert (LIMITING_MEMBER_TAIL in stated) is route
+    assert (ROUTED_SELECTION in d.param_stated["W"]) is route      # the routed use states it already
+
+
+def test_a_matched_horizon_is_carried_as_data_not_read_from_the_reason_text():
+    unasserted = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None)).lr
+    assert matched_horizon(unasserted) == MATCHED
+    assert matched_horizon(replace(unasserted, reason="reworded")) == MATCHED
+    assert matched_horizon(Undetermined("no horizon")) is None
 
 
 def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
@@ -988,14 +1039,6 @@ def test_damping_grade_uses_declared_filter_moment_scales(damping):
 def test_forgetting_condition_all_memory_classes():
     result = schedule(Identity(), TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)), regime_change=True))
     assert FORGETTING_CONDITION in result.assumes
-
-
-def test_tau_w_closed_form_matches_sum():
-    transform = Identity()
-    got = momentum_filter_tau(transform, (0.9, 0.99))
-    weights = [1.0] + [0.9 ** k for k in range(1, 10000)]
-    brute = sum(abs(x) ** 3 for x in weights) / sum(x * x for x in weights) ** 1.5
-    assert got == pytest.approx(brute)
 
 
 def test_parameterize_passes_transform_data():

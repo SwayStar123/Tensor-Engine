@@ -23,8 +23,9 @@ import experiments.coord_check_axes as c
 import experiments.hdit_diffusion as hd
 import experiments.hf_transfer as hf
 import tensor_engine
-from tensor_engine import ADAM, DerivationError, Graph, Undetermined, derive, parameterize, validate
+from tensor_engine import ADAM, MUON, DerivationError, Graph, Undetermined, derive, derive_for, parameterize, validate
 from tests import bands
+from tests.softmax_change_audit import EMPIRICAL_RAY, joint_router
 
 NO_CODE = {"commit": "0" * 40, "dirty": False}
 
@@ -795,6 +796,16 @@ def test_no_multiplier_is_applied_under_the_default_gauge_and_the_records_say_so
         assert all(rule.multiplier.value(ratios) == 1 for rule in rules.values())
     records = c.load_records(out)
     assert records and all(r["multipliers"] == {"parametrized": [], "free_factors": 0} for r in records)
+
+
+def test_prediction_leaves_every_row_undetermined_on_an_excluded_ray():
+    d = derive_for(joint_router(), MUON)
+    tensors = {"router": "p", "embedding": "embed"}
+    record = c.predict(d, tensors, validate.expected_quantities(d.graph), EMPIRICAL_RAY)
+    for quantity in ("delta", "init_rms"):
+        assert set(record.undetermined[quantity]) == set(tensors)
+        assert record.exponent[quantity] == dict.fromkeys(tensors)
+        assert not record.zero[quantity]
 
 
 @pytest.mark.slow
