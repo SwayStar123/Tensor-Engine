@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.PrefixStep
+import TensorEngine.Proofs.VardimRate.BorelTails.ForwardBudget
 import TensorEngine.Proofs.VardimRate.BorelWitness
 
 open Filter MeasureTheory
@@ -198,7 +198,58 @@ lemma polynomial_forward_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (h
     let H := TailScale.power (forwardExponent P.D q b)
     H.Valid ∧ ∃ (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ),
       SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
-  sorry
+  let β := forwardExponent P.D q b
+  let d := if P.D ≤ 1 then 1 else q
+  have hd : 0 < d := by
+    unfold d
+    split
+    · exact one_pos
+    · exact zero_lt_one.trans_le hq
+  have hβ : (TailScale.power β).Valid := forward_exponent_valid P.D hq hb
+  have hb' : b*β ≤ 2 := by
+    rcases hb.eq_or_lt with he|hp
+    · rw [← he, zero_mul]
+      norm_num
+    · rw [mul_comm, ← le_div_iff₀ hp]
+      unfold β forwardExponent
+      rw [ite_eq_right hp.ne']
+      exact min_le_right _ _
+  have hd' : 2*d*β ≤ 2 := by
+    have hu : β ≤ 1/d := by
+      unfold d
+      split
+      · rw [div_one]
+        exact hβ.2
+      · rename_i h
+        unfold β forwardExponent
+        rw [ite_eq_right h]
+        exact (min_le_left _ _).trans (min_le_right _ _)
+    linarith [(le_div_iff₀ hd).1 hu]
+  have hg (k : ℕ) (hk : k < P.D) : Growth d
+      (fun u : Fin k → ℝ => P.spec.σ k * P.spec.φ k 0 u) := by
+    by_cases h : P.D ≤ 1
+    · have he : k = 0 := by omega
+      subst k
+      let F := fun u : Fin 0 → ℝ => P.spec.σ 0 * P.spec.φ 0 0 u
+      refine ⟨|F 0|+1,by positivity,fun u => ?_⟩
+      rw [show u = 0 from Subsingleton.elim _ _, norm_zero, add_zero, Real.one_rpow, mul_one]
+      exact le_add_of_nonneg_right zero_le_one
+    · rw [show d = q from ite_eq_right h]
+      exact hP.2.1 k hk
+  have hcomp : ∀ {i j} {f : (Fin j → ℝ) → ℝ}, Growth d f →
+      ∀ r : (Fin i → ℝ) → Fin j → ℝ, (∀ u, ‖r u‖ ≤ ‖u‖) → Growth d (fun u => f (r u)) :=
+    fun h => h.comp hd.le
+  have hr := rowGate_mem P.spec (Tc := fun _ => Growth d)
+    (fun _ => ⟨1,one_pos,fun _ => by
+      rw [abs_zero]
+      positivity⟩) hcomp hg
+  have hi {k j} (hj : j ≤ k) := unit_inp_mem (T := fun _ => Growth d) hcomp hr hj
+  obtain ⟨R,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf) hβ
+    (fun _ _ _ => rfl) (measurable_rowGate P.spec hP.1)
+    (fun i => ((hr i).control hd.le one_pos).controlled one_pos one_lt_two) P.D
+    (fun _ _ _ hj _ hl => ((hi hj).mul (hi hl)).linearTest (by positivity) hβ.1 hd')
+  exact ⟨hβ, LinearTest (.power β), R, X, hs, hbgt,
+    (hP.2.2.2.comp hb _ (norm_classTest_arg_le P.spec P.cls)).linearTest hb hβ.1 hb'⟩
 
 /-- Controlled forward seed budget: finite products preserve the control power on linear row envelopes. -/
 lemma controlled_forward_budget (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
@@ -207,7 +258,20 @@ lemma controlled_forward_budget (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂
     let H := TailScale.logarithmic (2 / h)
     H.Valid ∧ ∃ (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ),
       SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
-  sorry
+  have hH : (TailScale.logarithmic (2/h)).Valid := (one_lt_div hh).2 hh₂
+  have hcomp : ∀ {i j} {f : (Fin j → ℝ) → ℝ}, Control h f →
+      ∀ r : (Fin i → ℝ) → Fin j → ℝ, (∀ u, ‖r u‖ ≤ ‖u‖) → Control h (fun u => f (r u)) :=
+    fun hF => hF.comp hh
+  have hr := rowGate_mem P.spec (Tc := fun _ => Control h)
+    (fun _ => ⟨1,one_pos,1,one_pos,fun _ => by
+      rw [abs_zero]
+      positivity⟩) hcomp hP.2.1
+  have hi {k j} (hj : j ≤ k) := unit_inp_mem (T := fun _ => Control h) hcomp hr hj
+  obtain ⟨R,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf) hH
+    (fun _ _ _ => rfl) (measurable_rowGate P.spec hP.1) (fun i => (hr i).controlled hh hh₂)
+    P.D (fun _ _ _ hj _ hl => ((hi hj).mul (hi hl)).linearTest hh hh₂)
+  exact ⟨hH, LinearTest (.logarithmic (2/h)), R, X, hs, hbgt,
+    (hP.2.2.2.comp hh _ (norm_classTest_arg_le P.spec P.cls)).linearTest hh hh₂⟩
 
 /-- Turn the forward design's resampled invariant into the native all-profile tail. -/
 lemma forward_transfer (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : P.spec.Forward P.D)
