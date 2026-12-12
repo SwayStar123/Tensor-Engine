@@ -119,9 +119,9 @@ class Tail(NamedTuple):
 
 class PairCounts(NamedTuple):
     """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow; ``given``: each
-    stated by the caller (a traced mask's), not derived."""
+    stated by the caller (a traced mask's), not derived. None for an unresolved query scale."""
     keys: Mono
-    queries: Mono
+    queries: Mono | None
     given: tuple[bool, bool] = (False, False)
 
 
@@ -362,13 +362,27 @@ class Accumulation:
 
 
 @dataclass(frozen=True)
+class PhysicalSumAxis:
+    """A reduced physical axis with a known dim but no uniquely identified logical slot."""
+    input: int
+    axis: int
+    dim: Dim
+
+
+@dataclass(frozen=True)
 class ForwardSum:
     """A sum over ``length`` terms that an op's forward adds per output entry (a stream update's: its writes over the
     blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
-    never an entry's range (`feature_softmax.joint_growth` exempts it)."""
+    never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` anchors its feature coordinates by
+    slots of `Primitive.axis_links` or `PhysicalSumAxis` when only the physical axis is known; None means count-only.
+    Executed count reductions use `Primitive.count_dims`; length-only change accumulations (Stream / StreamMap)
+    declare no init reduction.
+    ``count_alias`` names the count when it is also the single anchored coordinate."""
     what: str
     length: Mono
     bounded: bool
+    axes: tuple[tuple | PhysicalSumAxis, ...] | None
+    count_alias: str | None = None
     fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
 
 
@@ -1032,6 +1046,10 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
+    def reduction_links(self, op: Op) -> tuple[tuple, ...]:
+        """Coordinate links for `ForwardSum.axes`, even where no complete retained-axis map is known."""
+        return self.axis_links(op)
+
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
@@ -1144,11 +1162,14 @@ class Primitive:
         raise NotImplementedError(f"{self.kind}: dependence")
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
-        """The counts ``op`` sums or averages over, as dims of `graph.COUNT` names (size: the count), read through
-        `Assumptions.init_coherent` beside its summed dims: by default its averaged count (`Dependence.averaged`,
-        `graph.AVERAGED`); a `graph.SUMMED` count is one of its summed coordinates (`rules.summed_dims`)."""
+        """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
+        (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
+
+    def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
+        """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
+        return self.count_dims(op)
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
@@ -1191,11 +1212,13 @@ class Primitive:
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
-        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT` or `NARROWED`);
-        none: the op reads them itself."""
+        """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
         passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
+
+    def pair_pullback_inputs(self, op: Op) -> tuple[int, ...]:
+        """The pair inputs to which the output's restriction can be pulled back unchanged."""
+        return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
@@ -2787,6 +2810,11 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
+def _largest_pair_counts(counts: list[PairCounts]) -> PairCounts:
+    queries = [p.queries for p in counts]
+    return PairCounts(mono_max([p.keys for p in counts]), None if None in queries else mono_max(queries))
+
+
 def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool) -> KeyRestriction:
     """The restriction of weights summed or joined along keys (``along_keys``, else joined along queries) from
     restricted ``parts`` held at ``hidden``: as many keys (and queries) as the largest part, to leading order (an
@@ -2794,17 +2822,15 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: boo
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
         return unknown
-    union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
-    if not is_mono(union.keys) or not is_mono(union.queries):
+    union = _largest_pair_counts([r.pairs for r in parts])
+    if not is_mono(union.keys) or union.queries is not None and not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
     return KeyRestriction(union, hidden, empty=(all if along_keys else any)(r.empty for r in parts))
 
 
-def _reached(t, gradient: bool = True):
-    """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pairs the key masks on the
-    way show (`Primitive.pair_restriction`; None: every pair; several: the fewest), back through the inputs ops pass
-    pairs from (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
+def _reached(t):
+    """Pull a read of ``t`` back to its contractions, tightening pair restrictions and stopping at cut edges."""
     from . import of
     seen, stack = set(), [(t, None)]
     while stack:
@@ -2817,8 +2843,10 @@ def _reached(t, gradient: bool = True):
         if primitive.contracts_pairs:
             yield op, shown
             continue
-        passed = primitive.pair_inputs(op)
-        stopped = backward_cuts(op)[0] if gradient and passed else [False] * len(op.inputs)
+        passed = primitive.pair_pullback_inputs(op)
+        if not passed:
+            continue
+        stopped = backward_cuts(op)[0]
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
             shown = _tighter(shown, restricted.pairs, op)
@@ -2837,9 +2865,31 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
+_PRESERVED_QUERIES = object()
+
+
+def _pair_sources(t):
+    """Contractions supplying pairs to ``t``, with any downstream broadcast query scale (None: unresolved)."""
+    from . import of
+    seen, stack = set(), [(t, _PRESERVED_QUERIES)]
+    while stack:
+        x, queries = stack.pop()
+        op = x.producer
+        if op is None or (op, queries) in seen:
+            continue
+        seen.add((op, queries))
+        prim = of(op)
+        if prim.contracts_pairs:
+            yield op, own_counts(op).queries if queries is _PRESERVED_QUERIES else queries
+            continue
+        if queries is _PRESERVED_QUERIES:
+            queries = op.attrs.get("pair_query_scale", _PRESERVED_QUERIES)
+        stack.extend((op.inputs[i], queries) for i in prim.pair_inputs(op))
+
+
 def pairwise_contractions(t) -> tuple:
     """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
-    return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+    return tuple(dict.fromkeys(op for op, _ in _pair_sources(t)))
 
 
 def key_axis(t) -> bool | None:
@@ -2892,9 +2942,9 @@ def laid_out_pairwise(t) -> bool:
 
 
 def contracted_pairs(t) -> PairCounts | None:
-    """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
-    own = [own_counts(op) for op in pairwise_contractions(t)]
-    return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
+    """Unrestricted scores' largest source counts, with the output query scale where broadcast."""
+    counts = [PairCounts(own_counts(op).keys, queries) for op, queries in _pair_sources(t)]
+    return _largest_pair_counts(counts) if counts else None
 
 
 def unmasked(t: Tensor) -> bool:
@@ -2920,12 +2970,11 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
 
 def read_by(op) -> None:
     """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
-    passes their pairs on (`Primitive.pair_inputs`)."""
+    passes their restrictions on (`Primitive.pair_pullback_inputs`)."""
     from . import of
-    if of(op).pair_inputs(op):
-        return
-    for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
-        if not stopped:
+    passed = of(op).pair_pullback_inputs(op)
+    for i, (x, stopped) in enumerate(zip(op.inputs, backward_cuts(op)[0])):
+        if not stopped and i not in passed:
             read_pairs(x)
 
 
@@ -2949,6 +2998,9 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
         return own
     capped = []
     for count, bound, given in zip(shown[:2], own[:2], shown.given):
+        if count is None:
+            capped.append(bound)       # no justified narrowing of this count
+            continue
         least = mono_min([count, bound])
         if not is_mono(least) and not given:
             raise DerivationError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
@@ -2961,9 +3013,10 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     """The pairs both an outer restriction (``shown``) and a mask's ``counts`` show: the fewest."""
     if shown is None:
         return counts
-    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
+    query_counts = shown.queries, counts.queries
+    tighter = PairCounts(mono_min([shown.keys, counts.keys]), None if None in query_counts else mono_min(query_counts),
                          (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
-    if not is_mono(tighter.keys) or not is_mono(tighter.queries):
+    if not is_mono(tighter.keys) or tighter.queries is not None and not is_mono(tighter.queries):
         raise DerivationError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
                               "by direction")
     return tighter
@@ -3044,14 +3097,27 @@ def param_axes(op: Op, side: str) -> list:
     return [("param", side, k) for k in range(len(getattr(op.param, side)))]
 
 
+def feature_sum_axis(input_index: int, layout: tuple, dims: tuple, axis: int, dim: Dim) -> tuple | PhysicalSumAxis:
+    """Keep the physical reduction's dim even where its logical slot cannot be identified."""
+    slot = known_feature_axis(layout, dims, axis)
+    return PhysicalSumAxis(input_index, axis % len(layout), dim) if slot is None else ("in", input_index, slot)
+
+
 def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
     in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
     feature axis it is is not recorded)."""
+    if (axis := known_feature_axis(layout, dims, physical)) is not None:
+        return axis
+    raise DerivationError(f"physical axis {physical % len(layout)} of {layout}: no feature axis of {dims} determined")
+
+
+def known_feature_axis(layout, dims: tuple, physical: int) -> int | None:
+    """`feature_axis`'s positional evidence, or None when an axis cannot be identified."""
     physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if physical in features and list(dims).count(layout[physical]) == 1:
         return dims.index(layout[physical])
     if physical in features and [layout[i] for i in features] == list(dims):
         return features.index(physical)
-    raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} determined")
+    return None

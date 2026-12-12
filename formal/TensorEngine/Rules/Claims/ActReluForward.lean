@@ -8,6 +8,6 @@ open TensorEngine.Rules
 
 /-- `act_relu_forward` -/
 def ACT_RELU_FORWARD : Claim :=
-  { name := "act_relu_forward", terms := [[("x", (1 : Rat))]], constants := [("second_moment", (1 / 2 : Rat))] }
+  { name := "act_relu_forward", terms := [[("x", (1 : Rat))]], constants := [] }
 
 end TensorEngine.Rules.Claims

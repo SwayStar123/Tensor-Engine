@@ -439,7 +439,7 @@ theorem fwdHyp_act_abs_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn
     (hX : MsInt Ω n X) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.absAct (X N ω i)) := by
   have hsq : ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2 := fun z => by
-    have h := act_abs_forward_identity_holds.1
+    have h := act_abs_forward_identity_holds
     rcases le_or_gt 0 z with hz | hz
     · have e := h z 1 hz
       rw [mul_one, show Ops.absAct (1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
