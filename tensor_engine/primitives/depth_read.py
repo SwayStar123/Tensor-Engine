@@ -53,7 +53,7 @@ from . import linear
 from ..defn import term
 from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
-from .base import ForwardSum, forward_accumulation
+from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from .stream import stream_updates
 
@@ -196,14 +196,6 @@ class DepthRead(Primitive):
     claims = rule_set.claims()
 
     builders = ("depth_read",)
-
-    def forward_sums(self, op):
-        # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
-        # softmax's normaliser (convex weights) and the mixture
-        n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
-        axes = tuple(("param", "out_dims", k) for k in range(len(op.param.out_dims)))
-        return (ForwardSum("key mean square", features, False, axes), ForwardSum("logits", features, False, axes),
-                ForwardSum("denominator", n, True, None), ForwardSum("mixture", n, False, None))
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
