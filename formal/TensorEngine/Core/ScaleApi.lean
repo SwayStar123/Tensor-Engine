@@ -2,10 +2,19 @@
    decides and computes; scales are encoded by `Core/ScaleCodec.lean`). `le f g` answers `true` / `false`; `witness f g`
    answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a scale. -/
 import TensorEngine.Core.ScaleCodec
+import TensorEngine.Core.TimeUnits
 
 namespace TensorEngine.Core.ScaleApi
 
 open TensorEngine.Rules TensorEngine.Core.Protocol TensorEngine.Core.ScaleCodec
+
+/-- `unit-shift <exposure mono> <scale>` answers a scale. -/
+def shift : Parser String := do
+  let E ← mono
+  let s ← scale
+  if !s.wf then throw "a malformed scale"
+  if !(← get).isEmpty then throw "trailing input"
+  pure (showScale (Time.unitShift E s))
 
 def run : Parser String := do
   let op ← token
