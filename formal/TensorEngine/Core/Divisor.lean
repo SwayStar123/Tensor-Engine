@@ -144,7 +144,7 @@ def zeroInit (c : Cert) (g : GOp) : Bool :=
 /-- Every claim behind the forward scale, plus its own attainment premise where needed. -/
 def forwardRests (c : Cert) (g : GOp) (rp : Replayed) : List (String × String) :=
   if !rp.attained || zeroInit c g then restsOn c rp.op ("divisor" :: rp.claims)
-  else rp.direct.map (g.out, ·) ++ restsOn c rp.op rp.claims
+  else rp.premises.map (g.out, ·) ++ restsOn c rp.op rp.claims
 
 /-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise. -/
 def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Checked (List (Row × Row)) := do

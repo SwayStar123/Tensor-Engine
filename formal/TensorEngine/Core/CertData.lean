@@ -253,7 +253,7 @@ structure Replayed where
   claims : List String
   frag : Bool
   attained : Bool
-  direct : List String                   -- stated premises of direct forward routes
+  premises : List String                 -- premises of the selected attainment witnesses
   regimes : Bool
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/

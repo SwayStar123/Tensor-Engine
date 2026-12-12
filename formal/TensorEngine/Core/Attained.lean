@@ -154,10 +154,15 @@ def directRoutes (g : GOp) (lets : List (String × List String)) : Expr → List
   | .cat a b | .ite _ a b => directRoutes g lets a ++ directRoutes g lets b
   | .seq _ b | .need b _ | .prune b | .maxOf b | .term b _ _ => directRoutes g lets b
   | .letE n a b => directRoutes g ((n, directRoutes g lets a) :: lets) b
-  | .ref n => (lets.lookup n).getD []
+  | .ref n => (lets.lookup n).getD ["?"]
   | .sum a b => (directRoutes g lets a).flatMap fun x => (directRoutes g lets b).map fun y =>
     if x == "1" then y else if y == "1" then x else x ++ "+" ++ y
-  | _ => []
+  | .none => []
+  | e =>
+    let gain := e.has fun
+      | .sumGains .. | .effectiveCount .. | .updateGains .. | .propagationGain .. => true
+      | _ => false
+    if gain || !e.claims.isEmpty then [] else ["?"]
 
 def readingAttained (c : Cert) (r : Generated.Reading) : Bool :=
   r.attained && (r.premise.isEmpty || c.stated.contains r.premise && (c.decided.lookup r.premise).isNone)
@@ -177,29 +182,41 @@ def directPremises (c : Cert) (g : GOp) (taken : List Expr) : Option (List Strin
 /-- `claim`'s reading by op `g` in `direction` (at result slot `slot`) is attained under every variant the op may take,
     on stated premises: each term has rows, each attained or of the same role (the same value) as an attained row, so
     the claim's max reaches it. -/
-def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat := Option.none) : Bool :=
-  !Generated.unattainedClaims.contains claim && match Generated.upperClaims.lookup claim with
-  | Option.none => true
-  | some n => !(variants g).isEmpty && (variants g).all fun v =>
-      let rows := readingRows g direction claim v slot
-      let reached := rows.filter (readingAttained c)
-      (List.range n).all fun t =>
-        let own := rows.filter (·.term == t)
-        !own.isEmpty && own.all fun r => reached.any (·.role == r.role)
+def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat := Option.none) :
+    Option (List String) := do
+  guard (!Generated.unattainedClaims.contains claim)
+  let some n := Generated.upperClaims.lookup claim | return []
+  let vs := variants g
+  guard (!vs.isEmpty)
+  let used ← vs.flatMapM fun v => do
+    let rows := readingRows g direction claim v slot
+    let reached := rows.filter (readingAttained c)
+    (List.range n).flatMapM fun t => do
+      let own := rows.filter (·.term == t)
+      guard (!own.isEmpty)
+      own.mapM fun r => reached.find? (·.role == r.role)
+  pure ((used.map (·.premise)).filter (!·.isEmpty))
+
+/-- The selected witnesses' premises, or none if a result reading lacks a witness. -/
+def witnesses (c : Cert) (g : GOp) (direction : String) (taken : List Expr) (used : List String) :
+    Option (List String) := do
+  let direct ← if direction == "forward" then directPremises c g taken else some []
+  let claims ← used.eraseDups.flatMapM (fun claim => attainedAt c g direction claim)
+  pure (direct ++ claims).eraseDups
 
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every branch (`usedExpr` of `e`). -/
 def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Option Nat) (env : Env) (e : Expr) :
     Bool :=
-  let attained := fun (cs : List String) => cs.all fun claim => attainedAt c g direction claim slot
-  match (((e.specialize env own []).run ([], [])).run' {} : Except String _) with
-  | .ok (taken, chosen, condClaims) =>
+  let attained := fun (cs : List String) => cs.all fun claim => (attainedAt c g direction claim slot).isSome
+  match ((e.specialize env own []).run ([], [])).run.run' {} with
+  | .ok (.ok (taken, chosen, condClaims)) =>
     taken.linear [] && (((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty) &&
       if (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·) then
         (usedExpr env [] taken).all.any fun cs => attained (condClaims ++ cs)
       else (usedExpr env [] e).all.any attained
-  | .error _ => false
+  | _ => false
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable. An edge is attained where the op sends a gradient

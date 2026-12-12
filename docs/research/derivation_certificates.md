@@ -55,7 +55,8 @@ lowers them (a weaker disjunction, met by `x*` or refused).
 ## Rows
 
 **Replay** binds calls to ops and checks the unknown slots, channels, symbolic branches and decided reads. It
-collects claims; it does not discharge their premises. For a saturation at the result, through `cat`, `let` bodies
+collects claims, including those read through gain helpers. Only comparisons of unknowns trigger the symbolic
+branch refusal, not model errors while choosing a branch. For a saturation at the result, through `cat`, `let` bodies
 and taken `ite` branches, `projectMin` runs both operands in model order. `pairedTerms` fuses the left and right
 projections, preserving effects. Ordinary terms give equal operands. A norm thus contributes `min(g + dx - x, g)`
 even in a lower replay.
@@ -69,9 +70,10 @@ row (`belowOther`). Rejections carry their family separately from the text; name
 each output's greatest forward term, recursively reading inputs at their scales. Missing or over-stated readings and
 unstated or decided claim premises fail where needed. Direct returns without a claim need an attained `passthrough`
 row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain its input's
-scale. A call not shown attained, an exactly zero output or a parameter
-without a `sigma` variable needs `attained divisors at <output>`. Premises behind divisor reads are reported for every
-certified coefficient in the solve. For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
+scale. An unrecognized claim-free term, a call not shown attained, an exactly zero output or a parameter without
+a `sigma` variable needs `attained divisors at <output>`. Divisor premises, including the selected attainment
+witnesses' premises, are reported for every certified coefficient in the solve.
+For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
 arms of its minimum must meet the bound and both rows enter the rebuild. Unresolved divisor inputs are refused.
 
 | `why` | checked |
