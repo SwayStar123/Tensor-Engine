@@ -133,8 +133,8 @@ class Bias(AddedParameter):
             stored = term.feature(op.param.out_dims[0], "/stored")
             w = term.Param((stored,), (("out_dims", 0),))
             target = term.feature(op.attrs["bias_dims"][0], attr=("bias_dims", 0))
-            suffix = term.features(op.inputs[0].dims)[-1]
-            labels = tuple(target if lab == suffix else lab for lab in x.labels)
+            axis, = pointwise.parameter_labels(op.inputs[0], op.attrs["bias_dims"], op.attrs.get("channel_axis"))
+            labels = tuple(target if lab == axis else lab for lab in x.labels)
             x = term.Input(labels, 0)
             lo, hi = part
             crop = term.Aff(stored, target, lo=("round", stored, -lo), hi=("round", stored, hi - 1))
@@ -154,10 +154,13 @@ class Bias(AddedParameter):
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
              param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,
-             param_dims: tuple[Dim, ...] | None = None, uses: Mono = ONE) -> Tensor:
+             param_dims: tuple[Dim, ...] | None = None, uses: Mono = ONE, *,
+             channel_axis: int | None = None) -> Tensor:
         """Add a learned vector, optionally backed by a slice of shared storage. ``uses``: its hard uses per entry of
-        ``x`` outside the broadcast feature dims (a trace's batch x positions; `Graph._parameter_uses` adds those)."""
+        ``x`` outside the broadcast feature dims (a trace's batch x positions; `Graph._parameter_uses` adds those).
+        ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
         expected = graph._suffix(x, dims)
+        pointwise.parameter_labels(x, expected, channel_axis)
         stored = expected if param_dims is None else param_dims
         if (param_dims is None) != (param_slice is None):
             raise ValueError(f"bias {name}: param_dims and param_slice must be specified together")
@@ -168,6 +171,8 @@ class Bias(AddedParameter):
                 raise ValueError(f"bias {name}: invalid parameter slice {param_slice} for {stored} -> {expected}")
         p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
         attrs = {"bias_dims": expected} if param_slice is not None else {}
+        if channel_axis is not None:
+            attrs["channel_axis"] = channel_axis
         return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
                          uses=graph._parameter_uses(x, expected, name=name) + uses, **attrs)
 

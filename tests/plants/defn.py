@@ -25,6 +25,14 @@ def _spread(rank):
     return _spread(torch.ones((1,) * rank), (term.B, term.P))
 
 
+def _broadcast(channel):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", d, g.seq)
+    return g.gain(x, "gain", (d,), channel_axis=channel)
+
+
 def _norm_axes(case):
     g = Graph()
     d = g.dim("d")
@@ -134,6 +142,7 @@ PLANTS = {"tensor_engine.defn.term:walk": guards(_cycle, (False,), [(True,)], ra
           "tensor_engine.defn.run:_affine": guards(
               _movement, (term.Aff(term.P, term.P),), [(term.Aff(term.P, term.P, mode="invalid"),)]),
           "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,)]),
+          "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
           "tensor_engine.defn.term:laid_out": guards(_duplicate_axis, (False,), [(True,)]),
           "tensor_engine.primitives.norm:_reduction_layout": guards(_norm_axes, ("clean",), [("unplaced",)],
