@@ -201,20 +201,4 @@ lemma rankfree_increment_transfer (hD : WindowRateAlgebra D₀)
       ((measure_union_le (μ := S.P z) _ _).trans
         (add_le_add (measure_union_le (μ := S.P z) _ _) le_rfl)) le_rfl)) le_rfl))
 
-/-- Quadratic H-cont tests use the common displacement transfer. -/
-lemma rankfree_quadratic_transfer (hD : WindowRateAlgebra D₀)
-    (hFrozen : ∀ g : Row d → ℝ, Measurable g → PolyBounded g → ∀ δ > (0 : ℝ),
-      D₀.rate fun z => S.P z (R z ∩ {w | δ ≤
-        |avg (fun i => g (S.row z i w)) - ∫ u, g u ∂ν|}))
-    (hNull : ∀ N : Set (Row d), MeasurableSet N → ν N = 0 →
-      D₀.rate fun z => S.P z (R z ∩ ⋃ i : Fin (S.size z), (S.row z i) ⁻¹' N))
-    (hscalar : ∀ δ > (0 : ℝ), D₀.rate fun z => S.P z (R z ∩ {w | δ < ‖S.param z w-θ‖}))
-    (V : ∀ z, Fin (S.size z) → S.Ω z → Row d)
-    (hV : ∀ ε > (0 : ℝ), D₀.rate fun z => S.P z (R z ∩ {w |
-      ε ≤ avg (fun i => ‖V z i w-S.row z i w‖^2)}))
-    {F : Row d × Row l → ℝ} (hF : QuadraticHCont ν θ F) {ε : ℝ} (hε : 0 < ε) :
-    D₀.rate fun z => S.P z (R z ∩ {w | ε ≤ avg fun i =>
-      |F (V z i w,S.param z w)-F (S.row z i w,θ)|}) :=
-  rankfree_increment_transfer hD hFrozen hNull hscalar V hV (quadratic_abs_increment hF) hε
-
 end TensorEngine.BorelFeedback.VarDim

@@ -209,16 +209,6 @@ def FamilyInvariant (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolic
 
 /-- The original fixed-program interfaces are the constant-family instance. -/
 abbrev WindowSupport (F : Filter (PosProfile C)) := WindowSupportFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
-abbrev RestrictedReconstruction (F : Filter (PosProfile C)) {k : ℕ} (S : WindowSupport P v p F .restricted k) :=
-  RestrictedReconstructionFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p) S
-abbrev HybridReconstruction (F : Filter (PosProfile C)) {k : ℕ} {dead : Set ℕ} {b : Coefficients L}
-    (S : WindowSupport P v p F (.hybrid dead b) k) :=
-  HybridReconstructionFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p) S
-abbrev Reconstruction (F : Filter (PosProfile C)) :=
-  ReconstructionFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
-abbrev ReducedRatesFor (F : Filter (PosProfile C)) := FamilyReducedRates (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
-abbrev ReducedRates (F : Filter (PosProfile C)) := ReducedRatesFor P v p F (fun _ => PolyBounded)
-abbrev ScalarRates (F : Filter (PosProfile C)) := FamilyScalarRates (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
 abbrev InvariantFor (F : Filter (PosProfile C)) := FamilyInvariant (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
 abbrev Invariant (F : Filter (PosProfile C)) := InvariantFor P v p F (fun _ => PolyBounded)
 

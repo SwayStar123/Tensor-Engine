@@ -136,11 +136,6 @@ lemma separateClass_preserving {Y : C → Type*} [∀ c, MeasurableSpace (Y c)]
       (MeasurePreserving.symm (MeasurableEquiv.piCongrLeft Y e)
         (measurePreserving_piCongrLeft μ e)))
 
-/-- Every class takes a subvector in the sup norm. -/
-lemma classPack_norm_le (J : Finset (Fin k)) (u : Row (Fintype.card ↑J)) :
-    ‖classPack P J u‖ ≤ ‖u‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun c => selectedPrefix_norm_le _ _ _
-
 /-- Merging blocks is contractive in the product of the class sup norms. -/
 lemma classUnpack_norm_le (J : Finset (Fin k))
     (u : ∀ c : C, Row (Fintype.card ↑(J.filter fun (a : Fin k) => P.outputClass a.val = c))) :

@@ -21,25 +21,6 @@ abbrev oppBasis (k : ℕ) := P.keep p k (oppClass P.mat P.tr k)
 
 variable {P v p F} {q : StagePolicy L} {D : WindowFamily C L}
 
-/-- The structural Gaussian event needs spans of actual inputs, not frozen row weighting. -/
-lemma goodPrefix_of_input_spans {n k : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool}
-    {X : GenX.InMap} {E : Fin n → Row k} {SX SU : Finset ℕ}
-    (hSX : ∀ j ∈ SX, j < k ∧ cls mat tr j = cls mat tr k)
-    : let x := GenX.xin X (GenX.resGen mat tr X k E)
-    (∀ j < k, cls mat tr j = cls mat tr k →
-      ∃ a : ℕ → ℝ, x j = ∑ i ∈ SX, a i • x i) →
-    (∀ j < k, cls mat tr j = oppClass mat tr k → j ∉ SU →
-      ∃ a : ℕ → ℝ, x j = ∑ i ∈ SU with i < j, a i • x i) →
-    IsUnit (gramOn x SX).det → IsUnit (gramOn x SU).det →
-    0 < qF SX k (fun a b => ip (x a) (x b)) →
-    (∀ i, projU x SU i i ≤ 1/2) → GoodPrefix mat tr X SX SU E := by
-  intro x hspanX hspanU hC hD hq hlev
-  have hs := gsNrm_sq_eq_qF (cls mat tr) x hSX hspanX hC
-  refine ⟨hspanX, hspanU, hC, hD, ?_, fun i => (hlev i).trans_lt (by norm_num)⟩
-  intro hz
-  rw [hz, zero_pow two_ne_zero] at hs
-  exact hq.ne' hs.symm
-
 /-- The Gaussian one-coordinate test kernel, lifted from the class's retained coordinates. -/
 def windowConditionalTest {k : ℕ} (c : C) (g : Row (Fintype.card ↑(classPos P p (k+1) c)) → ℝ)
     (n : D.Index) (E : Fin (Width (D.profile n)) → Row k) (i : Fin (Width (D.profile n))) (z : ℝ) : ℝ :=

@@ -93,64 +93,6 @@ lemma mask_idempotent (P : Program C M L) (c : C) (u : Row k) :
   funext i
   by_cases h : P.outputClass i = c <;> simp [Program.mask,h]
 
-/-- The polynomial input bound at a reconstructed row reads only the live and dead
-    slots of the tested class. Other paddings play no part in the norm. -/
-lemma masked_window_growth {c : C} {f : Row k × Row L → ℝ}
-    (h : P.osc p dead b (P.classTest c f)) :
-    ∃ r > (0 : ℝ), ∃ A : ℝ, 0 ≤ A ∧ ∃ d : ℕ, ∀ u t,
-      u = P.embed p dead b k t (pick (P.pos p k) u) (pick (P.deadAt p dead k) u) →
-      ‖t-(P.pop p k).θ‖ ≤ r →
-      |f (P.mask c u,t)| ≤ A*(1+‖pick (P.pos p k) (P.mask c u)‖ +
-        ‖pick (P.deadAt p dead k) (P.mask c u)‖)^d := by
-  obtain ⟨r,A,d,N,D,hO⟩ := h.2
-  have hA : 0 ≤ A := by
-    have hr := hO.growth 0 0 (P.pop p k).θ (by simpa using hO.envelope.positive.le)
-    exact (abs_nonneg _).trans (by simpa using hr)
-  refine ⟨r,hO.envelope.positive,A,hA,d,fun u t hu ht => ?_⟩
-  let g := P.mask c u
-  have he := class_block_reconstruction (P := P) (p := p) dead b t u g c (mask_idempotent P c u).symm
-  have hm : P.mask c u = P.mask c (P.embed p dead b k t (pick (P.pos p k) g) (pick (P.deadAt p dead k) g)) :=
-    (congrArg (P.mask c) hu).trans he
-  calc
-    |f (P.mask c u,t)| = |f (P.mask c (P.embed p dead b k t (pick (P.pos p k) g) (pick (P.deadAt p dead k) g)),t)| :=
-      congrArg (fun w => |f (w,t)|) hm
-    _ ≤ _ := hO.growth (pick (P.pos p k) g) (pick (P.deadAt p dead k) g) t ht
-
-/-- The surrogate restricted to one class agrees with the full surrogate in that
-    class and vanishes in the other output classes. -/
-lemma masked_surrogate_coordinate (c : C) (u : Row k)
-    (i : ↑(P.deadAt p dead k)) :
-    P.surrogate p dead k (pick (P.pos p k) (P.mask c u)) (Fintype.equivFin ↑(P.deadAt p dead k) i) =
-      if P.outputClass i.val = c then
-        P.surrogate p dead k (pick (P.pos p k) u) (Fintype.equivFin ↑(P.deadAt p dead k) i)
-      else 0 := by
-  have hD := surrogate_blockDiagonal (P := P) (p := p) (k := k) dead
-  by_cases hc : P.outputClass i.val = c
-  · rw [if_pos hc]
-    apply hD c _ _ _ i hc
-    intro j hj
-    simp [pick,Program.mask,hj]
-  · rw [if_neg hc]
-    have he := hD (P.outputClass i.val) (pick (P.pos p k) (P.mask c u)) 0 (by
-      intro j hj
-      have hj' : P.outputClass j.val ≠ c := hj.trans_ne hc
-      simp [pick,Program.mask,hj']) i rfl
-    rw [map_zero,Pi.zero_apply] at he
-    exact he
-
-/-- Reading the masked dead residual retains precisely the corresponding class error. -/
-lemma masked_dead_error_coordinate (c : C) (u : Row k)
-    (i : ↑(P.deadAt p dead k)) :
-    (pick (P.deadAt p dead k) (P.mask c u) -
-      P.surrogate p dead k (pick (P.pos p k) (P.mask c u))) (Fintype.equivFin ↑(P.deadAt p dead k) i) =
-    if P.outputClass i.val = c then
-      u i.val - picked (P.deadAt p dead k) (P.surrogate p dead k (pick (P.pos p k) u)) i.val
-    else 0 := by
-  rw [Pi.sub_apply,masked_surrogate_coordinate]
-  by_cases h : P.outputClass i.val = c
-  · simp [h,pick,Program.mask,picked,i.val.isLt,i.property]
-  · simp [h,pick,Program.mask]
-
 /-- The sup-norm power is bounded by the sum of coordinate powers, including empty blocks. -/
 lemma supNorm_pow_le_coordinate_sum {m e : ℕ} (he : 0 < e) (x : Row m) :
     ‖x‖^e ≤ ∑ i, |x i|^e := by
@@ -168,26 +110,5 @@ lemma supNorm_pow_le_coordinate_sum {m e : ℕ} (he : 0 < e) (x : Row m) :
     simpa only [Real.norm_eq_abs] using h'
   have hPow := pow_le_pow_left₀ (norm_nonneg x) hX e
   rwa [← Real.rpow_mul_natCast hT, inv_mul_cancel₀ e0,Real.rpow_one] at hPow
-
-/-- The masked singular-block norm is controlled by the class-only residual moment
-    appearing in the shared hybrid invariant. -/
-lemma masked_dead_power_le (c : C) (u : Row k) {s : ℕ} (hs : 0 < s) :
-    ‖pick (P.deadAt p dead k) (P.mask c u) -
-      P.surrogate p dead k (pick (P.pos p k) (P.mask c u))‖^(2*s) ≤
-    ∑ j ∈ P.deadAt p dead k, if P.outputClass j = c then
-      |u j - picked (P.deadAt p dead k) (P.surrogate p dead k (pick (P.pos p k) u)) j|^(2*s) else 0 := by
-  let g := pick (P.deadAt p dead k) (P.mask c u) -
-    P.surrogate p dead k (pick (P.pos p k) (P.mask c u))
-  refine (supNorm_pow_le_coordinate_sum (by omega) g).trans_eq ?_
-  rw [← Finset.sum_coe_sort (P.deadAt p dead k)]
-  apply Fintype.sum_equiv (Fintype.equivFin ↑(P.deadAt p dead k)).symm
-  intro i
-  let a := (Fintype.equivFin ↑(P.deadAt p dead k)).symm i
-  have he : Fintype.equivFin ↑(P.deadAt p dead k) a = i := Equiv.apply_symm_apply _ _
-  rw [← he]
-  change |g (Fintype.equivFin ↑(P.deadAt p dead k) a)|^(2*s) = _
-  dsimp only [g]
-  rw [masked_dead_error_coordinate c u a,Equiv.symm_apply_apply]
-  split_ifs <;> simp [show (2*s) ≠ 0 by omega]
 
 end TensorEngine.BorelFeedback.VarDim

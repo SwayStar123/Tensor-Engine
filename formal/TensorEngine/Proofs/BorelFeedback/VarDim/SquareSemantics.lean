@@ -102,12 +102,6 @@ lemma square_keep (k : ℕ) :
   rw [square_population]
   rfl
 
-lemma square_inputAt (a : ℕ) (u : Row k) (t : Row L) :
-    (if h : a ≤ k then (squareInstance P).gate a (GenX.restrRow h u) t else 0) =
-      P.inputAt a u t := by
-  unfold BorelFeedback.Program.inputAt
-  split_ifs <;> simp only [square_gate]
-
 lemma square_inputAt' (a : ℕ) (u : Row k) (t : Row L) :
     (if h : a ≤ k then P.input a (GenX.restrRow h u) t else 0) = P.inputAt a u t := rfl
 

@@ -31,28 +31,6 @@ lemma resRate_mono {A B : ∀ n : PosProfile C, Set (Fin (Width n) → Row k)}
   obtain ⟨D,hD,ht⟩ := hB s
   exact ⟨D,hD,ht.mono fun n hn => (measure_mono (h n)).trans hn⟩
 
-/-- A finite union of bad events has the same all-order rate. -/
-lemma resRate_union {A B : ∀ n : PosProfile C, Set (Fin (Width n) → Row k)}
-    (hA : resRate F A) (hB : resRate F B) : resRate F (fun n => A n ∪ B n) := by
-  intro s
-  obtain ⟨D,hD,ht⟩ := hA s
-  obtain ⟨D',hD',ht'⟩ := hB s
-  refine ⟨D+D',ENNReal.add_ne_top.2 ⟨hD,hD'⟩,?_⟩
-  filter_upwards [ht,ht'] with n hn hn'
-  exact (measure_union_le _ _).trans ((add_le_add hn hn').trans_eq ENNReal.add_div.symm)
-
-lemma resRate_biUnion {ι : Type*} (J : Finset ι)
-    (A : ι → ∀ n : PosProfile C, Set (Fin (Width n) → Row k))
-    (h : ∀ j ∈ J, resRate F (A j)) : resRate F (fun n => ⋃ j ∈ J, A j n) := by
-  classical
-  induction J using Finset.induction_on with
-  | empty =>
-    intro s
-    exact ⟨0, by simp, Filter.Eventually.of_forall fun n => by simp⟩
-  | @insert a J ha ih =>
-    simpa only [Finset.set_biUnion_insert] using resRate_union (h a (Finset.mem_insert_self a J))
-      (ih fun j hj => h j (Finset.mem_insert_of_mem hj))
-
 /-- Profiles whose minimum width lies below a fixed cutoff cost only a finite rate constant. -/
 lemma resRate_small_min (m : ℕ) :
     resRate F (fun n => {E : Fin (Width n) → Row k | minDim n.1 < m}) := by
@@ -90,13 +68,6 @@ lemma measurable_window_resampled (hB : P.jointBorel K) (hk : k ≤ K) (n : PosP
   rw [← clip_resampling P.mat P.tr (P.paddedWith v n (fun _ => none)) K (Width n) k hk]
   exact GenX.measurable_resGen P.mat P.tr _ (measurable_clip_padded (v := v) hB n) k
 
-lemma measurableSet_window_restrict (hB : P.jointBorel K) (hk : k ≤ K) (n : PosProfile C) :
-    MeasurableSet (restrict P v p q n k) := by
-  cases q with
-  | hybrid _ _ => exact MeasurableSet.univ
-  | restricted =>
-    exact (measurable_window_resampled hB hk n) (measurableSet_window_rankRows hB hk n)
-
 /-- Intersect finitely many active Gram, cross and moment tolerances before the rank update. -/
 lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D)
     (h : P.jointBorel K) (hk : k ≤ K) (hs : FamilySeedRates P v p D q k)
@@ -132,17 +103,5 @@ lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D
     exact not_not.1 (fun hn => hE.2 ⟨hE.1,hn⟩)
   · intro z E hE j hj
     exact lt_of_not_ge fun hn => hE.2 (Set.mem_iUnion₂.2 ⟨j,hj,hE.1,hn⟩)
-
-/-- Intersect finitely many active Gram, cross and moment tolerances before the rank update. -/
-lemma exists_window_seed_cutoff (h : Valid P p q K) (hk : k ≤ K) (hs : SeedRates P v p F q k)
-    {ι : Type*} (J : Finset ι) (S : ι → C × (Row k × Row L → ℝ))
-    (hS : ∀ j ∈ J, Measurable (S j).2 ∧ S j ∈ SeedTests P p k) (δ : ℝ) (hδ : 0 < δ) :
-    ∃ T : ∀ n : PosProfile C, Set (Fin (Width n) → Row k),
-      (∀ n, MeasurableSet (T n) ∧ T n ⊆ restrict P v p q n k) ∧
-      resRate F (fun n => restrict P v p q n k \ T n) ∧
-      ∀ n E, E ∈ T n → ∀ j ∈ J, |winAvg (n.1 (S j).1)
-        (fun i => (S j).2 (P.resampled v n E i, P.scalars n (P.resampled v n E))) -
-          ∫ u, (S j).2 (u, (P.pop p k).θ) ∂(P.pop p k).law| < δ :=
-  exists_family_seed_cutoff fixed_window_rate_algebra (valid_jointBorel h) hk hs J S hS δ hδ
 
 end TensorEngine.BorelFeedback.VarDim

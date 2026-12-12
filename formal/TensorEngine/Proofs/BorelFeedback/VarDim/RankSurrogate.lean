@@ -86,10 +86,6 @@ lemma lift_continuous (hk : k ≤ K) (hc : T.PriorCoefficients a k) :
 def recover (k : ℕ) (b : I) (u : T.Reduced a k) :=
   P.embed (T.scale a) Set.univ (fun j _ => P.coef (T.scale a) j) k 0 u (T.lift a k b u)
 
-lemma embed_eq (b : I) (u : T.Reduced a k) (t : Row L) :
-    P.embed (T.scale a) Set.univ (fun j _ => P.coef (T.scale a) j) k t u (T.lift a k b u) =
-      T.recover a k b u := rfl
-
 lemma recover_ae (hk : k ≤ K) (b : I) :
     T.recover a k b ∘ pick (P.pos (T.scale a) k) =ᵐ[(P.pop (T.scale b) k).law] id := by
   have hf := scaled_population_frozen_ae (p := T.scale b) (valid_jointBorel (T.valid b))

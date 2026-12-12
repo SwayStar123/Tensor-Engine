@@ -225,13 +225,4 @@ lemma family_scalar_block {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hDâ
     | hybrid dead b => exact fun t u z => embed_scalarBefore h.1.causal hk j hj t Î¸ u z
   exact family_window_transfer_local hD h hk S hr ht c hAdmit Q (by cases q <;> exact hQ)
 
-/-- The fixed-program scalar block specializes the shared family calculation. -/
-lemma active_scalar_block (h : Valid P p q K) (hk : k < K)
-    (hs : Invariant P v p F q k) (S : WindowSupport P v p F q (k+1))
-    (hr : Reconstruction P v p F q S) (ht : ReducedRates P v p F q (k+1)) :
-    ScalarRates P v p F q (k+1) :=
-  family_scalar_block fixed_window_rate_algebra (by
-    intro z j hz
-    simp [WindowFamily.fixed] at hz) h hk hs S hr ht
-
 end TensorEngine.BorelFeedback.VarDim

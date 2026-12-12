@@ -42,31 +42,6 @@ lemma family_restrict_init (D : WindowFamily C L) (z : D.Index) {E : Fin (Width 
     rw [he j hj.le, hb]
     exact Finset.sum_congr rfl fun a ha => by rw [he a ((mem_retained_iff.1 ha).1.trans hj).le]
 
-/-- The innovation projection does not change the old resampled rows. -/
-lemma window_resampled_init (n : PosProfile C) (E : Fin (Width n) → Row (k+1)) :
-    initCol (P.resampled v n E) = P.resampled v n (initCol E) :=
-  funext (resGen_init (mat := P.mat) (tr := P.tr) (X := P.paddedWith v n (fun _ => none)) E)
-
-/-- Rank constraints at earlier instructions depend only on the projected prefix. -/
-lemma restrict_init (n : PosProfile C) {E : Fin (Width n) → Row (k+1)}
-    (hE : E ∈ restrict P v p q n (k+1)) : initCol E ∈ restrict P v p q n k := by
-  cases q with
-  | hybrid _ _ => exact Set.mem_univ _
-  | restricted =>
-    change rankRows P v p n (P.resampled v n E) at hE
-    change rankRows P v p n (P.resampled v n (initCol E))
-    rw [← window_resampled_init]
-    intro j hj hz
-    obtain ⟨b,hb⟩ := hE j (hj.trans (Nat.lt_succ_self k)) hz
-    let X : GenX.InMap := P.paddedWith v n (fun _ => none)
-    have he (a : ℕ) (ha : a ≤ k) :
-        GenX.xin X (initCol (P.resampled v n E)) a = GenX.xin X (P.resampled v n E) a := by
-      rw [GenX.xin, GenX.xin, dif_pos ha, dif_pos (ha.trans (Nat.le_succ k))]
-      rfl
-    refine ⟨b,?_⟩
-    rw [he j hj.le, hb]
-    exact Finset.sum_congr rfl fun a ha => by rw [he a ((mem_retained_iff.1 ha).1.trans hj).le]
-
 /-- Prefix projection transports family rates, even for non-Borel exceptional sets. -/
 lemma family_resRate_init {D : WindowFamily C L} (hD : WindowRateAlgebra D)
     {A : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k)} (h : familyResRate D A) :
@@ -76,17 +51,6 @@ lemma family_resRate_init {D : WindowFamily C L} (hD : WindowRateAlgebra D)
   have hM := Measure.le_map_apply (μ := Limits.weightLaw (Width (D.profile z)) (k+1))
     (measurable_initCol (Width (D.profile z)) k).aemeasurable (A z)
   rwa [weightLaw_map_initCol] at hM
-
-/-- Outer probability bounds may always be pulled back to the longer innovation prefix. -/
-lemma window_resRate_init {A : ∀ n : PosProfile C, Set (Fin (Width n) → Row k)}
-    (h : resRate F A) : resRate F (fun n => initCol ⁻¹' A n) := by
-  intro s
-  obtain ⟨B,hB,h⟩ := h s
-  refine ⟨B,hB,h.mono fun n hn => ?_⟩
-  have hM := Measure.le_map_apply (μ := Limits.weightLaw (Width n) (k+1))
-    (measurable_initCol (Width n) k).aemeasurable (A n)
-  rw [weightLaw_map_initCol] at hM
-  exact hM.trans hn
 
 /-- Finite-horizon Borel gates suffice to make the frozen reference a probability law. -/
 lemma population_probability (hB : P.jointBorel K) (hk : k ≤ K) :
@@ -206,16 +170,5 @@ lemma family_reducedRates_no_new_class {D : WindowFamily C L} (hD : WindowRateAl
     rw [← family_resampled_init]
     exact pick_init_carry c h _
   simpa only [Set.mem_setOf_eq, Function.comp_apply, hu, ← he] using hE.2
-
-/-- A class with no new retained coordinate inherits all its polynomial reduced rates. -/
-lemma reducedRates_no_new_class (hB : P.jointBorel K) (hk : k < K)
-    (hs : ReducedRates P v p F q k) (c : C)
-    (h : ¬ (0 < P.pivot p k ∧ P.outputClass k = c))
-    (g : Row (Fintype.card ↑(classPos P p (k+1) c)) → ℝ)
-    (hm : Measurable g) (hg : PolyBounded g) (ε : ℝ) (hε : 0 < ε) :
-    resRate F (fun n => restrict P v p q n (k+1) ∩
-      {E | ε ≤ |winAvg (n.1 c) (fun i => g (pick (classPos P p (k+1) c) (P.resampled v n E i))) -
-        ∫ u, g u ∂classPosLaw P p (k+1) c|}) :=
-  family_reducedRates_no_new_class fixed_window_rate_algebra (fun A hf hA => hf.comp A hA) hB hk hs c h g hm hg ε hε
 
 end TensorEngine.BorelFeedback.VarDim

@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveWindow
+import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveEventGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
 import TensorEngine.Proofs.Programs.Degenerate.Exact
 
@@ -41,9 +41,10 @@ lemma active_positive_zero_tail {q : StagePolicy L} (h : Valid P p q K) (hl : Ac
       (restrictDraw P v p q k n ∩ {W |
         gsNrm (cls P.mat P.tr) (GenX.xin (P.paddedWith v n (fun _ => none)) (P.run v n k W)) k = 0})) := by
   have hs := active_prefix_induction h hl k hk.le
-  have hb := active_seed_rates h hk hs
+  have hb := family_seed_rates fixed_window_rate_algebra h hk hs
   obtain ⟨S,hS⟩ := hs.1
-  obtain ⟨T,hT⟩ := positive_window_event h hl hk hp S hS hb
+  obtain ⟨T,hT⟩ := family_positive_window_event_of_seeds fixed_window_rate_algebra
+    fixed_lifts_profile_rates h.facts hl hk hp S hS hb
   have hB := valid_jointBorel h
   let R (n : PosProfile C) : Set (Fin (Width n) → Row k) :=
     match q with

@@ -47,7 +47,4 @@ def FamilySeedRates (P : Program C M L) (v : Convention) (p : Scales)
         t.2 (G i, P.scalarsWith (D.profile z) (D.seed z) G)) -
         ∫ u, t.2 (u, (P.pop p k).θ) ∂(P.pop p k).law|})
 
-abbrev SeedRates (P : Program C M L) (v : Convention) (p : Scales)
-    (F : Filter (PosProfile C)) := FamilySeedRates P v p (WindowFamily.fixed (L := L) F)
-
 end TensorEngine.BorelFeedback.VarDim

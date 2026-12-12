@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
-import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveWindow
+import TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowKernel
+import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassAppend
 import TensorEngine.Proofs.BorelFeedback.VarDim.RetainedProjection
 
@@ -304,12 +305,5 @@ lemma family_positive_window_support (hD : WindowRateAlgebra D) (h : WindowFacts
     (T : FamilyPositiveWindow D P v p q k) (hT : ∀ n, T.event n ⊆ S.good n) :
     ∃ S' : WindowSupportFor (D := D) P v p q (k+1), ReconstructionFor (D := D) P v p q S' :=
   ⟨family_positive_extended_support hD h hk hp T hT,family_positive_window_reconstruction hD h hk hp hS T hT⟩
-
-/-- The fixed event is the constant family specialization. -/
-lemma positive_window_support (h : Valid P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
-    {S : WindowSupport P v p F q k} (hS : Reconstruction P v p F q S)
-    (T : PositiveWindow P v p F q k) (hT : ∀ n, T.event n ⊆ S.good n) :
-    ∃ S' : WindowSupport P v p F q (k+1), Reconstruction P v p F q S' :=
-  family_positive_window_support fixed_window_rate_algebra h.facts hk hp hS T hT
 
 end TensorEngine.BorelFeedback.VarDim

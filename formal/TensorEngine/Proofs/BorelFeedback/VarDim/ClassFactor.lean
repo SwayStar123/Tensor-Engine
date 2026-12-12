@@ -269,25 +269,6 @@ lemma class_block_reconstruction (dead : Set ℕ) (b : Coefficients L) (t : Row 
     simpa only [pick, Equiv.symm_apply_apply, Program.mask, ha, ite_true] using congrFun h a.val
   exact embed_same_class dead b t c _ _ _ _ (he _) (he _)
 
-/-- A full-row exception localizes uniformly whenever the assertion reads only one block. -/
-lemma product_uniform_localization {α β ι : Type*} [MeasurableSpace α] [MeasurableSpace β]
-    {μ : Measure α} {ν : Measure β} [IsProbabilityMeasure ν] [SigmaFinite μ]
-    {N : Set (α × β)} (hN : MeasurableSet N) (hz : (μ.prod ν) N = 0)
-    {R : α → ι → Prop} (hR : ∀ x y, (x,y) ∉ N → ∀ j, R x j) :
-    ∃ N' : Set α, MeasurableSet N' ∧ μ N' = 0 ∧ ∀ x ∉ N', ∀ j, R x j := by
-  let E := {u : α | ν (Prod.mk u ⁻¹' N) ≠ 0}
-  have hE : MeasurableSet E := ((measurable_measure_prodMk_left hN) (MeasurableSet.singleton _)).compl
-  have hmE : μ E = 0 := by
-    rw [Measure.prod_apply hN] at hz
-    exact ae_iff.1 ((lintegral_eq_zero_iff (measurable_measure_prodMk_left hN)).1 hz)
-  refine ⟨E,hE,hmE,fun u hu => ?_⟩
-  have hv : ν (Prod.mk u ⁻¹' N) = 0 := not_not.1 hu
-  have hae : ∀ᵐ v ∂ν, (u,v) ∉ N := ae_iff.2 (by
-    have hz : ν {v | (u,v) ∈ N} = 0 := hv
-    simpa only [not_not] using hz)
-  obtain ⟨v,hv⟩ := hae.exists
-  exact hR u v hv
-
 /-- Fubini localization of a common null set and Borel envelopes to a class marginal. -/
 lemma class_localize_envelope {ι : Type*} [Fintype ι]
     {ν : Measure (Row (Fintype.card ι))} {d : ℕ} {μ : Measure (Row d)}
@@ -316,7 +297,7 @@ lemma class_localize_envelope {ι : Type*} [Fintype ι]
   · intro r hr hrr
     exact (integral_prod (D r) (hg r hr hrr)).symm
 
-/-- P449 6.0: class factorization, class-diagonal reconstruction, and localization by sections. -/
+/-- Class factorization, class-diagonal reconstruction, and localization by sections. -/
 theorem vardim_class_factor (h : Valid P p q K) (hk : k ≤ K) :
     ((P.pop p k).law.map (splitPositive P p k) = Measure.pi (fun c => classPosLaw P p k c)) ∧
     (∀ dead b t (x y : Row k) c, P.mask c x = P.mask c y →

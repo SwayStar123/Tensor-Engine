@@ -286,7 +286,7 @@ lemma projU_same_block_scale {n : ℕ} (x y : ℕ → Fin n → ℝ) (J : Finset
   have hc : (a*((a*a)⁻¹))*a = 1 := by field_simp [ha]
   rw [hc,one_smul]
 
-/-- The P76 leverage cutoff uses the actual active rows, independently of padding and
+/-- The leverage cutoff uses the actual active rows, independently of padding and
     the common normalization factor applied to that orientation. -/
 lemma leverage_from_scaled_window {N r : ℕ} (hr : 0 < r) (hN : r ≤ N)
     (x : ℕ → Fin N → ℝ) (y : ℕ → Fin r → ℝ) (J : Finset ℕ) {a H M₀ : ℝ}
@@ -324,28 +324,6 @@ lemma leverage_from_scaled_window {N r : ℕ} (hr : 0 < r) (hN : r ≤ N)
     exact (div_le_iff₀ (Real.sqrt_pos.2 (Nat.cast_pos.2 hr))).2
       (by simpa only [mul_comm η] using (div_le_iff₀ hη).1 h₁)
   · exact hη.le
-
-/-- The common opposite-column multiplier acts on the cross seeds, not on the Gram inverse. -/
-lemma scaled_dReg_eq_dF {n : ℕ} (x Y : ℕ → Fin n → ℝ) (J U : Finset ℕ) (k : ℕ) (a : ℝ) :
-    (fun j => a*dReg x Y J U k j) =
-      dF J U k (fun i j => ip (x i) (x j)) (fun i j => a*ip (Y i) (x j)) := by
-  let Γ (i j : ℕ) := ip (x i) (x j)
-  let r (i : ℕ) := ip (Y i) (x k - ∑ j ∈ Finset.range k, cReg x J k j • x j)
-  have he (i : ℕ) : a*r i = a*ip (Y i) (x k) -
-      ∑ j ∈ Finset.range k, cReg x J k j * (a*ip (Y i) (x j)) := by
-    unfold r
-    have hsub (u v w : Fin n → ℝ) : ip u (v - w) = ip u v - ip u w :=
-      (ip_sub_right u v w).symm
-    rw [hsub,ip_sum_right,mul_sub,Finset.mul_sum]
-    congr 1
-    exact Finset.sum_congr rfl fun j _ => by rw [ip_smul_right]; ring
-  funext j
-  change a*solveMat Γ U r j = _
-  rw [← solveMat_mul]
-  unfold dF
-  congr 1
-  funext i
-  exact he i
 
 section WindowGeometry
 

@@ -102,22 +102,6 @@ lemma h1_lifted_full_gate (h : ConstantHyp P p K) (hk : k ≤ K) {a : ℕ} (ha :
     rw [he]
     exact h1_const _ _ 0
 
-/-- Gram moments under a single reference law depend continuously on the nearby gate parameters. -/
-lemma constant_gram_continuousAt (h : ConstantHyp P p K) (hk : k < K) (S : Finset ℕ)
-    (hS : ∀ a ∈ S, a < K) :
-    ContinuousAt (fun t : Row L =>
-      Matrix.of (fun (i j : ↑S) => ∫ u, gateAt P i.val (u,t) * gateAt P j.val (u,t) ∂(P.pop p k).law))
-      (P.pop p k).θ := by
-  have hμ := polynomial_population (constant_jointBorel h)
-    (fun j hj => constant_frozen_growth h hj) hk.le
-  apply continuousAt_pi.2
-  intro i
-  apply continuousAt_pi.2
-  intro j
-  exact continuousAt_integral_h1 hμ (h1_product hμ
-    (h1_lifted_full_gate h hk.le (hS i.val i.property))
-    (h1_lifted_full_gate h hk.le (hS j.val j.property)))
-
 /-- Positivity persists on a fixed-law neighborhood of the parameter, even though other
     references may use a different equivalent prefix measure. -/
 lemma constant_positive_near_center (h : ConstantHyp P p K)

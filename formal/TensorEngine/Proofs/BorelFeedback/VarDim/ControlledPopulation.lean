@@ -67,9 +67,6 @@ lemma moments (hk : k ≤ K) : CtrlMoments (P.pop unitScales k).law := by
 lemma reduced (hk : k ≤ K) : CtrlMoments (P.reducedLaw unitScales k) :=
   (h.moments hk).map (measurable_pick _) (norm_pick_le_reduced _)
 
-lemma classMoments (hk : k ≤ K) (c : C) : CtrlMoments (classPosLaw P unitScales k c) :=
-  (h.moments hk).map (measurable_pick _) (norm_pick_le_reduced _)
-
 /-- The controlled frozen gates have the L² data needed by the common Gram update. -/
 private lemma population_data (hk : k ≤ K) :
     (∀ i < k, MemLp (P.freeze unitScales i) 2 (P.pop unitScales i).law) ∧

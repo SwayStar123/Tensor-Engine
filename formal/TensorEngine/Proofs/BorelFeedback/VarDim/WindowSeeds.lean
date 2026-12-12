@@ -24,8 +24,4 @@ lemma family_seed_rates {D : WindowFamily C L} (hD : WindowRateAlgebra D)
     congrFun (seed_class_mask t ht) (u,θ)
   simpa only [FamilyTerminalRows,Program.realLimit,he] using ht' ε hε
 
-lemma active_seed_rates (h : Valid P p q K) (hk : k < K)
-    (hs : Invariant P v p F q k) : SeedRates P v p F q k :=
-  family_seed_rates fixed_window_rate_algebra h hk hs
-
 end TensorEngine.BorelFeedback.VarDim

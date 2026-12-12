@@ -130,46 +130,6 @@ lemma window_inp_memLp_from_evidence (hB : P.jointBorel K) (hk : k ≤ K)
   apply (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2
   simpa only [Program.freeze,sq_abs] using osc_frozen_moments_of_evidence (hPop a ha) (hGate a ha) 2
 
-/-- Clipping a frozen gate off its population support does not change a population update. -/
-lemma scaled_stepLaw_congr_ae (μ : Measure (Row k)) (mat : ℕ → Fin M) (tr : ℕ → Bool)
-    (σ γ : ℕ → ℝ) {f g : (a : ℕ) → Row a → ℝ}
-    (h : ∀ a, inp σ f k a =ᵐ[μ] inp σ g k a) :
-    (μ.prod (gaussianReal 0 1)).map (stepRow mat tr σ f γ μ) =
-      (μ.prod (gaussianReal 0 1)).map (stepRow mat tr σ g γ μ) := by
-  have hΓ : popGram σ f μ = popGram σ g μ := by
-    funext a b
-    unfold popGram
-    apply integral_congr_ae
-    filter_upwards [h a,h b] with u ha hb
-    exact congrArg₂ (· * ·) ha hb
-  have hkeep (w : Fin (2*M)) : retained mat tr σ f μ w = retained mat tr σ g μ w := by
-    unfold retained
-    rw [hΓ]
-  have hc : cStar mat tr σ f μ = cStar mat tr σ g μ := by
-    simp only [cStar,hΓ,hkeep]
-  have hi : ∀ᵐ u ∂μ, ∀ a, inp σ f k a u = inp σ g k a u := ae_all_iff.2 h
-  have hR : resStar mat tr σ f μ =ᵐ[μ] resStar mat tr σ g μ := by
-    filter_upwards [hi] with u hu
-    simp only [resStar,hu,hc,hkeep]
-  have hq : qStar mat tr σ f μ = qStar mat tr σ g μ := by
-    unfold qStar
-    exact integral_congr_ae (hR.mono fun u hu => congrArg (· ^ (2 : ℕ)) hu)
-  have hd : dStar mat tr σ f γ μ = dStar mat tr σ g γ μ := by
-    unfold dStar
-    rw [hΓ,hkeep]
-    congr 1
-    funext a
-    rw [integral_congr_ae (hR.mono fun u hu => congrArg (eg u a * ·) hu)]
-  have hm : meanStar mat tr σ f γ μ =ᵐ[μ] meanStar mat tr σ g γ μ := by
-    filter_upwards [hi] with u hu
-    simp only [meanStar,hkeep,hc,hd,hu]
-  have hM : MeasurePreserving (Prod.fst : Row k × ℝ → Row k) (μ.prod (gaussianReal 0 1)) μ :=
-    measurePreserving_fst
-  apply Measure.map_congr
-  filter_upwards [hM.quasiMeasurePreserving.ae hm] with x hx
-  simp only [stepRow,Function.comp_apply] at hx ⊢
-  rw [hx,hq]
-
 /-- The Gaussian moment calculus only needs growth on the current population support. -/
 lemma population_moments_step_ae (hB : P.jointBorel K) (hk : k < K)
     (hμ : PolyMoments (P.pop p k).law) {A : ℝ} (hA : 0 ≤ A) {d : ℕ}

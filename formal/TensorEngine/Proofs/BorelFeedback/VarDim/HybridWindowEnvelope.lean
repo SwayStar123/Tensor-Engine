@@ -148,23 +148,4 @@ lemma hybrid_window_transfer_local (hD₀ : WindowRateAlgebra D₀)
     _ ≤ _ := (measure_union_le (μ := S.P z) _ _).trans (add_le_add ((measure_union_le (μ := S.P z) _ _).trans
       (add_le_add ((measure_union_le (μ := S.P z) _ _).trans (add_le_add (measure_union_le (μ := S.P z) _ _) le_rfl)) le_rfl)) le_rfl)
 
-/-- Global transfer adds only the probability of missing the scalar cutoff. -/
-lemma hybrid_window_transfer (hD₀ : WindowRateAlgebra D₀)
-    (h : FamilyTransferReady (D₀ := D₀) PolyBounded S ν θ R good)
-    (hscalar : ∀ δ > 0, D₀.rate fun z => S.P z (R z ∩ {w | δ < ‖S.param z w - θ‖}))
-    {A : Row d →L[ℝ] Row e} {V : ∀ z, Fin (S.size z) → S.Ω z → Row e}
-    (hV : DeadWindowRates (D₀ := D₀) (S := S) (R := R) A V)
-    {F : (Row d × Row e) × Row l → ℝ} (hF : H2b ν A θ F) {ε : ℝ} (hε : 0 < ε) :
-    D₀.rate fun z => S.P z (R z ∩ {w | ε ≤
-      |avg (fun i => F ((S.row z i w,V z i w),S.param z w)) -
-        ∫ u, F ((u,A u),θ) ∂ν|}) := by
-  obtain ⟨r,hr,h⟩ := hybrid_window_transfer_local hD₀ h hV hF hε
-  apply hD₀.mono _ (hD₀.add h (hscalar r hr))
-  intro z
-  refine (measure_mono ?_).trans (measure_union_le (μ := S.P z) _ _)
-  rintro w ⟨hw,he⟩
-  by_cases hh : ‖S.param z w - θ‖ ≤ r
-  · exact Or.inl ⟨hw,hh,he⟩
-  · exact Or.inr ⟨hw,lt_of_not_ge hh⟩
-
 end TensorEngine.BorelFeedback.VarDim
