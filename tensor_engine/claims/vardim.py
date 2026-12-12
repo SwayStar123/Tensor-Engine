@@ -2131,7 +2131,7 @@ VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
     statement=(
         "Spike degrees of the conditioned row maps (P445 (2.2)): MatMul t refocuses h^{r-1} for r ∈ refocus t and "
         "h^t reads g^r for r ∈ reads t, so degrees grow by p + 1 at most once per two MatMuls. β* = min(1, "
-        "(p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is maths only (P445, refereed)."),
+        "(p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is proved by `vardim_beta_star_rate` and `vardim_beta_star_sharp`."),
     terms=(),
     lean_identity="""
 ∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
@@ -2147,8 +2147,8 @@ VARDIM_TRANSPOSE_REFOCUS = Claim(
     used_by="Refocusing step of the sharp transpose witnesses (P444 Thm 1.7, P445 (3.1), G9); no rule consumes it",
     statement=(
         "Refocusing pieces of P445 (3.1): the row-1 identity for A Aᵀ h, the half-mass reflection bound for a "
-        "sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. Their composition and β* are "
-        "maths only."),
+        "sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. See `vardim_beta_star_rate` and "
+        "`vardim_beta_star_sharp` for the sharp exponent β*."),
     terms=(),
     lean_identity="""
 (∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
