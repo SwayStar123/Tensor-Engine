@@ -47,13 +47,13 @@ lemma featureEnergy_reduced_norm (u : Row k × Row L) :
 private lemma active_feature_output {a : ℕ} (h : a ∈ featureJ P p k) :
     P.outputClass a = P.outputClass k := by
   obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 (mem_retained_iff.1 h).2.1
-  simp [Program.outputClass,hm,ht]
+  simp [outputClass_eq,hm,ht]
 
 lemma window_opposite_inputClass {a : ℕ} (h : a ∈ featureU P p k) :
     P.inputClass a = P.outputClass k := by
   obtain ⟨hm,ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 (mem_retained_iff.1 h).2.1
   cases ha : P.tr a <;> cases hk : P.tr k <;>
-    simp_all [Program.inputClass,Program.outputClass]
+    simp_all [inputClass_eq,outputClass_eq]
 
 /-- The energy is measurable and admitted, including arbitrary integer powers. -/
 lemma active_feature_admitted (h : Valid P p q K) (hk : k < K) (m : ℕ) :
@@ -100,7 +100,7 @@ lemma active_feature_admitted (h : Valid P p q K) (hk : k < K) (m : ℕ) :
     have he : ∀ u : Row k, eg (P.mask (P.outputClass k) u) a = u j := by
       intro u
       simp [eg,ha₁,j,Program.mask,active_feature_output ha]
-    simpa only [he] using hPow _ (hPos j (by simp [j,Program.pos,hp])) 2
+    simpa only [he] using hPow _ (hPos j (by simp [j,Program.pos, positiveSlots,hp])) 2
   have hU : A (fun x => ∑ j ∈ featureU P p k,
       (windowSeedGate P p j (P.mask (P.outputClass k) x.1,x.2))^2) := by
     apply hSum (featureU P p k) (fun j x => (windowSeedGate P p j (P.mask (P.outputClass k) x.1,x.2))^2)
@@ -219,7 +219,7 @@ lemma active_condMean_sub_bound (hl : ActiveLimits P v p F K) (hk : k < K)
       ((mem_retained_iff.1 hb).1.trans hk) hcl
     obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 hcl
     have hn : P.normalizer v a = P.normalizer v hU.choose := by
-      cases v <;> simp [Program.normalizer,Program.inputClass,hm,ht]
+      cases v <;> simp [Program.normalizer,inputClass_eq,hm,ht]
     dsimp only [w]
     rw [dite_eq_left hU]
     simp only [oppPad,hn,hσ]

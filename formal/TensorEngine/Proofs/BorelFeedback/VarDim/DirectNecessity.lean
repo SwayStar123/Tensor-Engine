@@ -42,7 +42,7 @@ private lemma direct_rectangle {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.rea
     (show cls P.mat P.tr r = oppClass P.mat P.tr k from hr.2)
   have hri : P.inputClass r = P.outputClass k := by
     cases h₁ : P.tr r <;> cases h₂ : P.tr k <;>
-      simp_all [Program.inputClass, Program.outputClass]
+      simp_all [inputClass_eq, outputClass_eq]
   have hro : P.outputClass r = P.inputClass k := (U.causal k r hread).2
   have hd : d ≤ N := le_outerWidth n.1 _
   have hm : m ≤ N := le_outerWidth n.1 _
@@ -337,7 +337,5 @@ theorem vardim_stein_direct_necessity {r k : ℕ} (hr : U.Opp r k) (hread : r �
       CosOscillates U (r := r) (k := k) n) :=
   ⟨chain_admissible U _ _ (List.isChain_pair.2 hread) (by simp [hr.1.ne]), direct_stein_mean U hr hread, fun n h hm =>
     ⟨direct_stein_divergence U hr hread n h hm, direct_stein_cos U hr hread n h hm⟩⟩
-
-#print axioms vardim_stein_direct_necessity
 
 end TensorEngine.BorelFeedback.VarDim

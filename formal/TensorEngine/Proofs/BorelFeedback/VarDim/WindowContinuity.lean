@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.RankFree.Continuity
 import TensorEngine.Proofs.BorelFeedback.VarDim.PopulationWindowEvidence
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowEnvelope
 
@@ -13,6 +14,37 @@ set_option maxHeartbeats 800000
 open Programs Programs.Measurable
 
 variable {k L d : ℕ} {μ : Measure (Row k)} {θ : Row L} {f : Row k × Row L → ℝ}
+
+/-- With polynomial moments, the two growth radii and the exceptional-set conventions coincide. -/
+lemma hcont_iff_rankFree (hμ : PolyMoments μ) :
+    HCont d μ θ f ↔ Programs.RankFree.HCont d f μ θ := by
+  constructor
+  · rintro ⟨hm,r,hr,A,D,hD,hb,hg,N,hN,h₀,ho⟩
+    have hA : 0 ≤ A := by simpa using (abs_nonneg _).trans (hg 0 θ (by simpa using hr.le))
+    obtain ⟨_,_,hd⟩ := hD.bound
+    refine ⟨hm,⟨r,hr,A,hA,hg⟩,r,hr,A,hA,D,?_,hD.vanishes,?_⟩
+    · exact fun s hs => ⟨(hd s hs.1 hs.2).1,
+        fun u => ⟨((hd s hs.1 hs.2).2 u).1, hb s hs.1 hs.2 u⟩⟩
+    · have h' : ∀ᵐ u ∂μ, u ∉ N := ae_iff.2 (by simpa using h₀)
+      exact h'.mono fun u hu s hs => ho s hs.1 hs.2 u hu
+  · rintro ⟨hm,⟨r,hr,A,_,hg⟩,s,hs,B,_,D,hd,ht,ho⟩
+    obtain ⟨N,hsub,hN,h₀⟩ := exists_measurable_superset_of_null (ae_iff.mp ho)
+    have hD : Envelope μ (min r s) D := by
+      refine ⟨lt_min hr hs,⟨B,d,fun t ht ht' => hd t ⟨ht,le_trans ht' (min_le_right _ _)⟩⟩,?_,ht⟩
+      intro t ht ht'
+      obtain ⟨hmeas,hb⟩ := hd t ⟨ht,le_trans ht' (min_le_right _ _)⟩
+      apply ((hμ d).const_mul B).mono' hmeas.aestronglyMeasurable
+      exact ae_of_all _ fun u => (Real.norm_of_nonneg (hb u).1).trans_le (hb u).2
+    refine ⟨hm,min r s,lt_min hr hs,max A B,D,hD,?_,?_,N,hN,h₀,?_⟩
+    · exact fun t ht ht' u => ((hd t ⟨ht,le_trans ht' (min_le_right _ _)⟩).2 u).2.trans
+        (mul_le_mul_of_nonneg_right (le_max_right _ _) (by positivity))
+    · exact fun u t h => (hg u t (le_trans h (min_le_left _ _))).trans
+        (mul_le_mul_of_nonneg_right (le_max_left _ _) (by positivity))
+    · intro t ht ht' u hu v a hv ha
+      by_contra hn
+      exact hu (hsub (show ¬ ∀ z ∈ Set.Ioc 0 s, ∀ w b, ‖w-u‖ ≤ z → ‖b-θ‖ ≤ z →
+        |f (w,b)-f (u,θ)| ≤ D z u from fun h =>
+          hn (h t ⟨ht,le_trans ht' (min_le_right _ _)⟩ v a hv ha)))
 
 lemma HCont.h1 (h : HCont d μ θ f) : H1 μ θ f := by
   obtain ⟨hm,r,hr,A,D,hD,_,hg,N,hN,h₀,ho⟩ := h
@@ -75,13 +107,13 @@ lemma HCont.osc {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
     P.embed p dead (fun j _ => P.coef p j) k (P.pop p k).θ u v
   have hE (u v) (i : Fin k) : E u v i = if i ∈ S then picked S u i else picked T v i := by
     by_cases hi : i ∈ S
-    · simp only [E,Program.embed,show i ∈ P.pos p k from hi,hi,ite_true]
+    · simp only [E,Program.embed, rebuildRow,show i ∈ P.pos p k from hi,hi,ite_true]
       rfl
     have hp : P.pivot p i = 0 := le_antisymm
       (le_of_not_gt fun h => hi (Finset.mem_filter.2 ⟨Finset.mem_univ _,h⟩))
       (integral_nonneg fun _ => sq_nonneg _)
     have ht : i ∈ T := Finset.mem_filter.2 ⟨Finset.mem_univ _,hp,hz _ i.isLt hp⟩
-    simp only [E,Program.embed,show i ∉ P.pos p k from hi,hi,ite_false,
+    simp only [E,Program.embed, rebuildRow,show i ∉ P.pos p k from hi,hi,ite_false,
       show i ∈ P.deadAt p dead k from ht,ite_true]
     rfl
   have he (u) : E u (A u) = B u :=

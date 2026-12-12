@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.ModeModel
+import TensorEngine.Proofs.BorelFeedback.VarDim.EmpiricalPolyBudget
 import TensorEngine.Proofs.BorelFeedback.VarDim.ExactWindowContinuity
 import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
 import TensorEngine.Proofs.BorelFeedback.VarDim.SquareInstance
@@ -19,8 +20,13 @@ variable {M L K : ℕ} (P : BorelFeedback.Program M L)
 lemma square_balanced : (squareInstance P).balanced 1 = unitScales := by
   simp [Program.balanced, unitScales, Pi.one_def]
 
-lemma square_global {f : Row K × Row L → ℝ} (h : BorelFeedback.GlobalPoly f) :
-    GlobalPoly f := by
+/-- Packing changes the sum norm by at most two and hence preserves polynomial growth. -/
+lemma square_global {f : Row K × Row L → ℝ} : GlobalPoly f ↔ BorelFeedback.GlobalPoly f := by
+  constructor
+  · intro h
+    obtain ⟨A,_,d,hd⟩ := globalPoly_growth h
+    exact ⟨A,d,hd⟩
+  intro h
   obtain ⟨A,d,hd⟩ := h
   have hA : 0 ≤ A := by simpa using (abs_nonneg (f (0,0))).trans (hd 0 0)
   refine ⟨A * 2^d,d,fun x => ?_⟩
@@ -37,11 +43,11 @@ lemma square_global {f : Row K × Row L → ℝ} (h : BorelFeedback.GlobalPoly f
     _ = _ := by rw [mul_pow, mul_assoc]
 
 lemma square_global_program (h : GlobalProgram P K) : (squareInstance P).globalPoly K := by
-  refine ⟨(square_integrands P _).2 ⟨fun i hi => square_global (h.1.1 i hi),?_⟩,?_⟩
+  refine ⟨(square_integrands P _).2 ⟨fun i hi => square_global.mpr (h.1.1 i hi),?_⟩,?_⟩
   · intro j
     have hh := h.1.2 j
     cases he : P.scalar j <;> rw [he] at hh
-    · exact square_global hh
+    · exact square_global.mpr hh
     · trivial
   · intro j
     have hh := h.2 j
@@ -62,7 +68,7 @@ lemma square_exact_hyp {b : Coefficients L} (h : BorelFeedback.HybridHyp P K ∅
       intro u
       funext i
       have hi := ((Fintype.equivFin ↑(Q.deadAt unitScales ∅ k)).symm i).property
-      simp [Program.deadAt] at hi
+      simp [Program.deadAt, zeroSlots] at hi
     refine ⟨hg.1,?_⟩
     have h₁ := h1_surrogate hg.2
     simpa only [hz] using h₁

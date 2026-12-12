@@ -25,7 +25,7 @@ lemma padded_same_gram (n : PosProfile C) (seed : Fin L → Option ℝ)
           P.gate a (GenX.restrRow ha (G i)) (P.scalarsWith n seed G) *
           P.gate b (GenX.restrRow hb (G i)) (P.scalarsWith n seed G)) := by
   obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 hab
-  have hIn : P.inputClass a = P.inputClass b := by simp [Program.inputClass,hm,ht]
+  have hIn : P.inputClass a = P.inputClass b := by simp [inputClass_eq,hm,ht]
   have hNorm : P.normalizer v a = P.normalizer v b := by
     cases v <;> simp [Program.normalizer, hm, hIn]
   let N : ℝ := Width n

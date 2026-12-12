@@ -32,12 +32,12 @@ lemma pos_eq (b : I) (hk : k ≤ K) : P.pos (T.scale a) k = P.pos (T.scale b) k 
   ext i
   have hn (r : I) : 0 < P.pivot (T.scale r) i ↔ P.pivot (T.scale r) i ≠ 0 :=
     ⟨fun h => h.ne',fun h => lt_of_le_of_ne (integral_nonneg fun _ => sq_nonneg _) h.symm⟩
-  simp only [Program.pos,Finset.mem_filter,hn,ne_eq,T.zeros a b i (i.isLt.trans_le hk)]
+  simp only [Program.pos, positiveSlots,Finset.mem_filter,hn,ne_eq,T.zeros a b i (i.isLt.trans_le hk)]
 
 lemma dead_eq (b : I) (hk : k ≤ K) :
     P.deadAt (T.scale a) Set.univ k = P.deadAt (T.scale b) Set.univ k := by
   ext i
-  simp only [Program.deadAt,Finset.mem_filter,T.zeros a b i (i.isLt.trans_le hk)]
+  simp only [Program.deadAt, zeroSlots,Finset.mem_filter,T.zeros a b i (i.isLt.trans_le hk)]
 
 abbrev Reduced (k : ℕ) := Row (Fintype.card ↑(P.pos (T.scale a) k))
 

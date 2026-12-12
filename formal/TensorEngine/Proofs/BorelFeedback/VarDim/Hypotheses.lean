@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Pivots
 import TensorEngine.Proofs.BorelFeedback.VarDim.Model
+import TensorEngine.Proofs.VardimRate.BetaStar.Anchor
 import TensorEngine.Proofs.VardimRate.BorelLocal
 
 open Set Finset MeasureTheory Filter
@@ -17,30 +18,21 @@ variable {C : Type} [DecidableEq C] {M L K : ℕ} (P : Program C M L) (p : Scale
 def unitScales : Scales := ⟨1, 1⟩
 
 /-- Positive output coordinates of a population prefix. -/
-def Program.pos (k : ℕ) : Finset (Fin k) := Finset.univ.filter (fun j => 0 < P.pivot p j)
+def Program.pos := positiveSlots (P.pivot p)
 
 /-- The selected singular coordinates, including all zero coordinates when dead = univ. -/
-def Program.deadAt (dead : Set ℕ) (k : ℕ) : Finset (Fin k) :=
-  Finset.univ.filter (fun j => P.pivot p j = 0 ∧ j.val ∈ dead)
+def Program.deadAt := zeroSlots (P.pivot p)
 
 /-- The innovation marginal of the population row law. -/
 def Program.reducedLaw (k : ℕ) := (P.pop p k).law.map (pick (P.pos p k))
 
 /-- Reconstruction from positive and dead coordinates and exact-step coefficients. -/
-def Program.embed (dead : Set ℕ) (b : Coefficients L) (k : ℕ) (t : Row L)
-    (u : Row (Fintype.card ↑(P.pos p k))) (v : Row (Fintype.card ↑(P.deadAt p dead k))) : Row k :=
-  fun j =>
-    if j ∈ P.pos p k then picked (P.pos p k) u j
-    else if j ∈ P.deadAt p dead k then picked (P.deadAt p dead k) v j
-    else ∑ a ∈ P.keep p j (cls P.mat P.tr j), b j t a * picked (P.pos p k) u a
+def Program.embed (dead : Set ℕ) (b : Coefficients L) (k : ℕ) (t : Row L) :=
+  rebuildRow (P.pos p k) (P.deadAt p dead k) (fun i => P.keep p i (cls P.mat P.tr i)) (fun i => b i t)
 
 /-- The population linear reconstruction restricted to the selected zero coordinates. -/
-def Program.surrogate (dead : Set ℕ) (k : ℕ) :
-    Row (Fintype.card ↑(P.pos p k)) →L[ℝ] Row (Fintype.card ↑(P.deadAt p dead k)) :=
-  LinearMap.toContinuousLinearMap (Matrix.toLin' (Matrix.of fun i j =>
-    let m := ((Fintype.equivFin ↑(P.deadAt p dead k)).symm i).val.val
-    let a := ((Fintype.equivFin ↑(P.pos p k)).symm j).val.val
-    if a ∈ P.keep p m (cls P.mat P.tr m) then P.coef p m a else 0))
+def Program.surrogate (dead : Set ℕ) (k : ℕ) :=
+  regressionMap (P.pos p k) (P.deadAt p dead k) (fun i => P.keep p i (cls P.mat P.tr i)) (P.coef p)
 
 /-- The masked test lifted back to the joint padded row. -/
 def Program.classTest {k : ℕ} (c : C) (f : Row k × Row L → ℝ) : Row k × Row L → ℝ :=
@@ -184,7 +176,7 @@ def widthBox (R : ℝ) : Set (PosProfile C) := {n | ∀ c, (n.1 c : ℝ) ≤ R *
 
 /-- The compact normalized ratio box. -/
 def ratioBox (R : ℝ) : Set (C → ℝ) :=
-  {ρ | (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) ∧ ∃ c, ρ c = 1}
+  {ρ | VardimReal.BetaStar.Program.RatioBox R ρ}
 
 /-- Fixed-centre tails in a neighborhood of one normalized ratio. -/
 abbrev LocalTails (ρ : C → ℝ) (c : C) (f : Row K × Row L → ℝ) (R : ∀ n : PosProfile C, Set (Draw M n)) :=

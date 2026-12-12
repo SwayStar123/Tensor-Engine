@@ -23,7 +23,7 @@ lemma reducedLaw_restrictPositiveRow (h : Standing P K) {a : ℕ}
 
 private lemma deadAt_empty_row_eq_zero (P : Program M L) (j : ℕ)
     (v : Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) j))) : v = 0 := by
-  have hcard : Fintype.card ↑(P.deadAt (∅ : Set ℕ) j) = 0 := by simp [Program.deadAt]
+  have hcard : Fintype.card ↑(P.deadAt (∅ : Set ℕ) j) = 0 := by simp [Program.deadAt, zeroSlots]
   letI : Subsingleton (Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) j))) := by
     rw [hcard]
     infer_instance

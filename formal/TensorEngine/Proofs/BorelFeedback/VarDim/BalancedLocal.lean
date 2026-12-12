@@ -44,7 +44,7 @@ lemma balanced_active_limits (hρ : ∀ b, 0 < ρ b) :
     obtain ⟨hm, hh⟩ := (cls_eq_opp_iff P.mat P.tr).1 hj
     have hin : P.inputClass j = P.outputClass k := by
       cases h1 : P.tr j <;> cases h2 : P.tr k <;>
-        simp_all [Program.inputClass, Program.outputClass]
+        simp_all [inputClass_eq, outputClass_eq]
     have ht := tendsto_ratio_div hr (P.inputClass k) (P.source (P.mat k))
       (mul_ne_zero (hσ k).ne' (hσ j).ne')
     have hγ : r (P.inputClass k) / (r (P.source (P.mat k)) * ((P.balanced r).σ k * (P.balanced r).σ j)) =
@@ -81,7 +81,7 @@ lemma h2b_ignore_free {d e l : ℕ} {μ : Measure (Row d)} {t₀ : Row l}
 lemma compHyp_to_osc {p : Scales} {b : Coefficients L} {k : ℕ}
     {g : Row k × Row L → ℝ} (hg : P.compHyp p b g) : P.osc p ∅ b g := by
   have hcard : Fintype.card ↑(P.deadAt p (∅ : Set ℕ) k) = 0 := by
-    have he : P.deadAt p (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt]
+    have he : P.deadAt p (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt, zeroSlots]
     simp [he]
   letI : Subsingleton (Row (Fintype.card ↑(P.deadAt p (∅ : Set ℕ) k))) := by
     rw [hcard]
@@ -109,7 +109,7 @@ lemma comp_to_hybrid {p : Scales} (h : ExactHyp P p K c f) : HybridHyp P p K c f
     rw [hj] at h
     exact compHyp_to_osc h
 
-/-- Local VarDim repaired hybrid feedback and the ratio-schedule modes. -/
+/-- Local variable-width hybrid feedback and the ratio-schedule modes. -/
 theorem vardim_hybrid_local (hρ : ∀ b, 0 < ρ b) (h : HybridHyp P (P.balanced ρ) K c f) :
     LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M) := by
   obtain ⟨dead, b, he, hi, hf⟩ := h

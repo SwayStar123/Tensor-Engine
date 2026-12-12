@@ -66,7 +66,7 @@ private lemma opp_inputs {s t : ℕ} (ho : U.Opp t s) :
     ∀ i j, walkIndex U n t i j = walkIndex U n s j i := by
   obtain ⟨hm,ht⟩ := (cls_eq_opp_iff U.skeleton.mat U.skeleton.tr).1 ho.2
   cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr s <;>
-    simp_all [Program.inputClass,Program.outputClass,walkIndex]
+    simp_all [inputClass_eq,outputClass_eq,walkIndex]
 
 /-- Retain the diagonal Wick contraction; every other path contributes nonnegatively. -/
 private lemma covers_pair {x : WalkRow M n} {d : ℕ} (hx : ∀ i, PosPoly d (x i)) {s t : ℕ}
@@ -186,7 +186,5 @@ lemma refocusing_wick {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C) :
     (fun j _ => hi j)) (by positivity : 0 ≤ (d:ℝ)⁻¹))
   rw [Finset.sum_const,Finset.card_univ,Fintype.card_fin,nsmul_eq_mul]
   exact le_of_eq (inv_mul_cancel_left₀ (Nat.cast_pos.2 (n.2 _)).ne' _).symm
-
-#print axioms refocusing_wick
 
 end TensorEngine.BorelFeedback.VarDim

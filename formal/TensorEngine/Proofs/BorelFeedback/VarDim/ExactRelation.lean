@@ -46,7 +46,7 @@ private lemma local_identity_section (h : Valid P p (.hybrid ∅ b) K) (hk : k �
   have hd : pick (P.deadAt p ∅ k) u = 0 := by
     funext i
     have hi := ((Fintype.equivFin ↑(P.deadAt p ∅ k)).symm i).property
-    simp [Program.deadAt] at hi
+    simp [Program.deadAt, zeroSlots] at hi
   rw [hd] at he
   have heq : P.mask c (P.embed p ∅ b k t y 0) = P.mask c u := by
     rw [← classEmbed_pack,hy,classEmbed_pack,← he]

@@ -27,7 +27,7 @@ lemma empty_dead_eq (P : Program C M L) (p : Scales) (k : ℕ)
     (u : Row (Fintype.card ↑(P.deadAt p ∅ k))) : u = 0 := by
   funext i
   have hi := ((Fintype.equivFin ↑(P.deadAt p ∅ k)).symm i).property
-  simp [Program.deadAt] at hi
+  simp [Program.deadAt, zeroSlots] at hi
 
 namespace CtrlData
 

@@ -83,7 +83,7 @@ private lemma masked_step_uses_one_block (f : (a : ℕ) → Row a → ℝ)
         intro a ha
         obtain ⟨ha, hcls, _⟩ := mem_retained_iff.1 ha
         obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 hcls
-        have hout : P.outputClass a = P.outputClass k := by simp [Program.outputClass, hm, ht]
+        have hout : P.outputClass a = P.outputClass k := by simp [outputClass_eq, hm, ht]
         simp [eg, ha, Program.mask, hout]
       · apply Finset.sum_congr rfl
         intro a ha
@@ -91,7 +91,7 @@ private lemma masked_step_uses_one_block (f : (a : ℕ) → Row a → ℝ)
         obtain ⟨hm,ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 hcls
         have hin : P.inputClass a = P.outputClass k := by
           cases h₁ : P.tr a <;> cases h₂ : P.tr k <;>
-            simp_all [Program.inputClass, Program.outputClass]
+            simp_all [inputClass_eq, outputClass_eq]
         change dStar P.mat P.tr p.σ f p.γ μ a * inp p.σ f k a x =
           dStar P.mat P.tr p.σ f p.γ μ a * inp p.σ f k a (P.mask (P.outputClass k) x)
         simp only [inp, dif_pos ha.le, hf a ha, Program.freeze]
@@ -231,7 +231,7 @@ lemma class_factor_population (h : P.jointBorel K) (hk : k ≤ K) :
 lemma outputClass_eq_of_same {a b : ℕ} (h : cls P.mat P.tr a = cls P.mat P.tr b) :
     P.outputClass a = P.outputClass b := by
   obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 h
-  simp [Program.outputClass, hm, ht]
+  simp [outputClass_eq, hm, ht]
 
 /-- Changing only other classes' positive and dead coordinates does not change the reconstructed class. -/
 lemma embed_same_class (dead : Set ℕ) (b : Coefficients L) (t : Row L) (c : C)
@@ -252,7 +252,7 @@ lemma embed_same_class (dead : Set ℕ) (b : Coefficients L) (t : Row L) (c : C)
   funext i
   by_cases hi : P.outputClass i = c
   · simp only [Program.mask, hi, ite_true]
-    unfold Program.embed
+    unfold Program.embed rebuildRow
     split_ifs
     · exact hread _ _ _ hu _ hi
     · exact hread _ _ _ hv _ hi

@@ -35,7 +35,7 @@ lemma directed_active_limits {E : Set (Edge C)} (hE : P.steinEdges K ⊆ E) (g :
     have hin : P.inputClass j = P.outputClass k := by
       obtain ⟨hm, ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 h
       cases hj' : P.tr j <;> cases hk' : P.tr k <;>
-        simp_all [Program.inputClass, Program.outputClass]
+        simp_all [inputClass_eq, outputClass_eq]
     have he : P.edge k ∈ E := hE ⟨k, hk, ⟨j, hj, h⟩, rfl⟩
     have ht := (tendsto_pi_nhds.1 (tendsto_comap :
       Tendsto (edgeRatios E) (comap (edgeRatios E) (𝓝 g)) (𝓝 g))) (P.edge k)
@@ -67,7 +67,7 @@ lemma directed_local {E : Set (Edge C)} (hE : P.steinEdges K ⊆ E) (g : Edge C 
   · intro h hf
     exact active_master (q := .restricted) h hl c hf
 
-/-- T7(2a) population continuity and moving-centre tails. -/
+/-- Directed population continuity and moving-centre tails. -/
 def DirectedBoxRate (E : Set (Edge C)) (R : ℝ) : Prop :=
   CentersContinuous P (gammaBox E R) P.edgeScales c f ∧
     P.Tails (Filter.principal (directedBox E R)) .input K c f

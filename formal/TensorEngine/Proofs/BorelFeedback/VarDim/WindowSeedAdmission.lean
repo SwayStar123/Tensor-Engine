@@ -25,12 +25,12 @@ lemma seed_class_mask (t : C × (Row k × Row L → ℝ)) (ht : t ∈ SeedTests 
     rcases Finset.mem_insert.1 ha with rfl | h
     · rfl
     · obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 (mem_retained_iff.1 h).2.1
-      simp [Program.inputClass,hm,ht]
+      simp [inputClass_eq,hm,ht]
   have hU (a : ℕ) (ha : a ∈ U) :
       P.inputClass a = P.outputClass k ∧ P.outputClass a = P.inputClass k := by
     obtain ⟨hm,ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 (mem_retained_iff.1 ha).2.1
     cases h₁ : P.tr a <;> cases h₂ : P.tr k <;>
-      simp_all [Program.inputClass,Program.outputClass]
+      simp_all [inputClass_eq,outputClass_eq]
   have hx (a : ℕ) (c : C) (hc : P.inputClass a = c) (u : Row k × Row L) :
       x a (P.mask c u.1,u.2) = x a u := by
     unfold x
@@ -88,7 +88,7 @@ lemma positive_eg_osc {dead : Set ℕ} {b : Coefficients L} {j : Fin k}
       eg (P.embed p dead b k x.2 x.1.1 x.1.2) j = g x := by
     intro x
     change eg (P.embed p dead b k x.2 x.1.1 x.1.2) j = _
-    simp [eg,j.isLt,Program.embed,hj,picked,g,a]
+    simp [eg,j.isLt,Program.embed, rebuildRow,hj,picked,g,a]
   rw [show (fun x => eg (P.embed p dead b k x.2 x.1.1 x.1.2) j) = g from funext hG]
   refine ⟨1,1,1,∅,fun _ _ => 0,⟨?_,zeroEnvelope _ one_pos,MeasurableSet.empty,measure_empty,?_,?_⟩⟩
   · exact (measurable_pi_apply a).comp (measurable_fst.comp measurable_fst)
@@ -128,7 +128,7 @@ lemma active_seed_admitted (h : Valid P p q K) (hk : k < K) :
     have hp₁ := (mem_keep_iff_positive_of_memLp (valid_jointBorel h)
       (fun j hj => valid_population_inp_memLp h hj) hk).1 ha
     let i : Fin k := ⟨a,hp₁.1⟩
-    have hi : i ∈ P.pos p k := by simp [Program.pos,i,hp₁.2.2]
+    have hi : i ∈ P.pos p k := by simp [Program.pos, positiveSlots,i,hp₁.2.2]
     change Admitted P p q (fun t : Row k × Row L => eg t.1 i)
     cases q with
     | restricted => exact positive_eg_osc hi

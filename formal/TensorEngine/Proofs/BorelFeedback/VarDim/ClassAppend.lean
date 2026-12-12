@@ -14,15 +14,15 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 variable {P : Program C M L} {p : Scales} {c : C}
 
 private def classCastSucc (i : ↑(classPos P p k c)) : ↑(classPos P p (k+1) c) :=
-  ⟨i.val.castSucc, by simpa [classPos,Program.pos] using i.property⟩
+  ⟨i.val.castSucc, by simpa [classPos,Program.pos, positiveSlots] using i.property⟩
 
 private def classLast (hp : 0 < P.pivot p k) (hc : P.outputClass k = c) :
     ↑(classPos P p (k+1) c) :=
-  ⟨Fin.last k,by simp [classPos,Program.pos,hp,hc]⟩
+  ⟨Fin.last k,by simp [classPos,Program.pos, positiveSlots,hp,hc]⟩
 
 private def classEarlier (i : ↑(classPos P p (k+1) c)) (hi : i.val.val < k) :
     ↑(classPos P p k c) :=
-  ⟨⟨i.val.val,hi⟩, by simpa [classPos,Program.pos] using i.property⟩
+  ⟨⟨i.val.val,hi⟩, by simpa [classPos,Program.pos, positiveSlots] using i.property⟩
 
 private def classSuccIndex (hp : 0 < P.pivot p k) (hc : P.outputClass k = c) :
     Fin (Fintype.card ↑(classPos P p k c)+1) ≃ ↑(classPos P p (k+1) c) where

@@ -66,7 +66,7 @@ lemma decoder76_usage (D : Decoder76) :
     · subst k
       have h0 := h (0 : Fin 2) (by simp [U])
       simpa [P, Program.gate, TensorEngine.BorelFeedback.Program.input, program76, eg,
-        Program.mask, Program.outputClass, Program.inputClass, h0]
+        Program.mask, outputClass_eq, inputClass_eq, h0]
     · simp [P, Program.gate, TensorEngine.BorelFeedback.Program.input, program76, hk]
 
 /-- With zero cross-weight a fresh unit input appends an independent standard normal. -/
@@ -352,7 +352,5 @@ theorem vardim_counterexample_76 :
   obtain ⟨hr, hb⟩ := decoder76_drift D hD
   exact ⟨program76 D, U, hm, ht, hs, hd, hg₀, hg₁, hg₂, hopp, hread, hpop, hpos, hz,
     htanh, hbound, hzt, hr, hb⟩
-
-#print axioms vardim_counterexample_76
 
 end TensorEngine.BorelFeedback.VarDim

@@ -212,17 +212,17 @@ lemma hybrid_window_embed_at_center (hc : P.toProgram.Causal b K) (hk : k ≤ K)
     P.embed p dead b k (P.pop p k).θ u (P.surrogate p dead k u) = P.frozenEmbed p k u := by
   funext i
   by_cases hp : i ∈ P.pos p k
-  · simp only [Program.embed,Program.frozenEmbed,hp,ite_true]
+  · simp only [Program.embed, rebuildRow,Program.frozenEmbed,hp,ite_true]
   · have hz : P.pivot p i = 0 := le_antisymm
       (le_of_not_gt fun hh => hp (Finset.mem_filter.2 ⟨Finset.mem_univ _,hh⟩))
       (integral_nonneg fun _ => sq_nonneg _)
-    have he : i ∉ P.deadAt p (∅ : Set ℕ) k := by simp [Program.deadAt]
+    have he : i ∉ P.deadAt p (∅ : Set ℕ) k := by simp [Program.deadAt, zeroSlots]
     by_cases hd : i.val ∈ dead
-    · have hi : i ∈ P.deadAt p dead k := by simp [Program.deadAt,hz,hd]
-      simp only [Program.frozenEmbed,Program.embed,hp,hi,he,ite_false,ite_true]
+    · have hi : i ∈ P.deadAt p dead k := by simp [Program.deadAt, zeroSlots,hz,hd]
+      simp only [Program.frozenEmbed,Program.embed, rebuildRow,hp,hi,he,ite_false,ite_true]
       exact surrogate_picked_coordinate dead u i hi
-    · have hi : i ∉ P.deadAt p dead k := by simp [Program.deadAt,hd]
-      simp only [Program.frozenEmbed,Program.embed,hp,hi,he,ite_false]
+    · have hi : i ∉ P.deadAt p dead k := by simp [Program.deadAt, zeroSlots,hd]
+      simp only [Program.frozenEmbed,Program.embed, rebuildRow,hp,hi,he,ite_false]
       have hclip : b i (P.pop p k).θ = b i (P.pop p i.val).θ := hc i (i.isLt.trans_le hk) _ _
         (fun j hj => windowPopulation_slot_preserved p i.isLt.le j hj)
       exact Finset.sum_congr rfl fun a ha => by rw [hclip,h i i.isLt hz hd a ha]
@@ -283,10 +283,10 @@ lemma frozenEmbed_dead_projection (u : Row (Fintype.card ↑(P.pos p k))) (dead 
   funext i
   let a := (Fintype.equivFin ↑(P.deadAt p dead k)).symm i
   have hz : P.pivot p a.val = 0 := (Finset.mem_filter.1 a.property).2.1
-  have hp : a.val ∉ P.pos p k := by simp [Program.pos,hz]
-  have he : a.val ∉ P.deadAt p (∅ : Set ℕ) k := by simp [Program.deadAt]
+  have hp : a.val ∉ P.pos p k := by simp [Program.pos, positiveSlots,hz]
+  have he : a.val ∉ P.deadAt p (∅ : Set ℕ) k := by simp [Program.deadAt, zeroSlots]
   change P.frozenEmbed p k u a.val = _
-  simp only [Program.frozenEmbed,Program.embed,hp,he,ite_false]
+  simp only [Program.frozenEmbed,Program.embed, rebuildRow,hp,he,ite_false]
   have hEq := surrogate_picked_coordinate (P := P) (p := p) dead u a.val a.property
   rw [show picked (P.deadAt p dead k) (P.surrogate p dead k u) a.val =
       P.surrogate p dead k u i by simp [picked,a.val.isLt,a.property,a]] at hEq

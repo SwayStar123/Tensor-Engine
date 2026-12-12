@@ -43,7 +43,7 @@ lemma embed_scalarBefore {dead : Set ℕ} {b : Coefficients L} (hb : P.toProgram
       rw [hj] at H'
       exact (not_le_of_gt a.isLt) H'
     simp [scalarBefore,hi'])
-  simp only [Program.embed,he]
+  simp only [Program.embed, rebuildRow,he]
 
 /-- A growth-independent specification for the new moments at one stage. -/
 def MomentTransfers (P : Program C M L) (v : Convention) (p : Scales) (q : StagePolicy L)

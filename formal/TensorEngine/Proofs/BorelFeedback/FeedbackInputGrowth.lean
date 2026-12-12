@@ -34,6 +34,6 @@ lemma embed_clipScalars {dead : Set ℕ} {c : Coefficients L} (h : P.Causal c K)
   funext i
   have hc : c i.val (clipScalars P k t) = c i.val t :=
     h i.val (i.isLt.trans_le ha) _ _ (fun j hj => by simp [clipScalars,hj.trans i.isLt.le])
-  simp only [Program.embed,hc]
+  simp only [Program.embed, rebuildRow,hc]
 
 end TensorEngine.BorelFeedback

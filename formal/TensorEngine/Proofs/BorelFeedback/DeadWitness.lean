@@ -88,8 +88,9 @@ private lemma dead_full_osc {k : ℕ} (hk : k ≤ 3) {F : Row k × Row 1 → ℝ
     (h : deadWitness.osc F) : deadWitness.deadOsc {1} (fun k _ => deadWitness.coef k) F := by
   have hD : deadWitness.deadAt {1} k = deadWitness.deadAt Set.univ k := by
     ext j
-    simp only [Program.deadAt, Finset.mem_filter, Set.mem_univ, and_true, Set.mem_singleton_iff]
-    exact ⟨And.left, fun hj => ⟨hj, dead_strict_pivots (j.isLt.trans_le hk) ((Finset.mem_filter.1 hj).2)⟩⟩
+    simp only [Program.deadAt, zeroSlots, Finset.mem_filter, Finset.mem_univ, true_and,
+      Set.mem_univ, and_true, Set.mem_singleton_iff]
+    exact ⟨And.left, fun hj => ⟨hj, dead_strict_pivots (j.isLt.trans_le hk) hj⟩⟩
   let D := deadWitness.pos k
   let T := deadWitness.deadAt {1} k
   let merger (S : Finset (Fin k)) (u : Row (Fintype.card ↑D)) (v : Row (Fintype.card ↑S)) : Row k :=
@@ -109,18 +110,18 @@ private lemma dead_full_osc {k : ℕ} (hk : k ≤ 3) {F : Row k × Row 1 → ℝ
       deadWitness.embed {1} (fun a _ => deadWitness.coef a) k t u v = merger T u v := by
     funext j
     by_cases hj : j ∈ D
-    · simp [Program.embed, merger, D] at hj ⊢
+    · simp [Program.embed, rebuildRow, merger, D] at hj ⊢
       simp [hj]
-    · have hp : ¬ 0 < deadWitness.pivot j.val := fun h => hj (by simp [D,Program.pos,h])
+    · have hp : ¬ 0 < deadWitness.pivot j.val := fun h => hj (by simp [D,Program.pos, positiveSlots,h])
       have hz : deadWitness.pivot j.val = 0 :=
         le_antisymm (le_of_not_gt hp) (integral_nonneg fun _ => sq_nonneg _)
       have hd : j ∈ T := by
         change j ∈ deadWitness.deadAt {1} k
         rw [hD]
-        simp [Program.deadAt, Program.zeros, hz]
+        simp [Program.deadAt, zeroSlots, hz]
       change j ∉ deadWitness.pos k at hj
       change j ∈ deadWitness.deadAt {1} k at hd
-      simp [Program.embed, merger, D, T, hj, hd]
+      simp [Program.embed, rebuildRow, merger, D, T, hj, hd]
   unfold Program.deadOsc
   simp_rw [he]
   exact hh

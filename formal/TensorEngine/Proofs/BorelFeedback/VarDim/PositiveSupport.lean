@@ -155,7 +155,7 @@ lemma family_positive_hybrid_exact_reconstruction {dead : Set ℕ} {b : Coeffici
   have hEmbed (u : Row (Fintype.card ↑(P.pos p k))) (z : Row (Fintype.card ↑(P.deadAt p dead k))) :
       P.embed p dead b k t₀ u z = P.embed p dead b k t u z := by
     funext j
-    simp only [Program.embed,hb j.val j.isLt]
+    simp only [Program.embed, rebuildRow,hb j.val j.isLt]
   obtain ⟨hRow,hSpan⟩ := hS.1 n (initCol E) hOld
   refine ⟨?_,?_⟩
   · intro i
@@ -211,14 +211,14 @@ lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D)
       by_contra! h
       have he : i.val.val = k := le_antisymm (Nat.le_of_lt_succ i.val.isLt) h
       have hiD : i.val ∈ D₁ := i.property
-      simp only [D₁, Program.deadAt, Finset.mem_filter] at hiD
+      simp only [D₁, Program.deadAt, zeroSlots, Finset.mem_filter] at hiD
       have hz : P.pivot p i.val = 0 := hiD.2.1
       exact hp.ne' (he ▸ hz)⟩,
-      by simpa [D₀,D₁,Program.deadAt] using i.property⟩
+      by simpa [D₀,D₁,Program.deadAt, zeroSlots] using i.property⟩
     let A₀ := A n (fun (i : Fin (Width (D.profile n))) => GenX.restrRow (Nat.sub_le k 1) (E i))
     have hR' (j : ↑J₀) (hj : P.outputClass j.val = c) :
         R u (Fintype.equivFin ↑J₀ j) = R u' (Fintype.equivFin ↑J₀ j) := by
-      let j' : ↑J₁ := ⟨j.val.castSucc,by simpa [J₀,J₁,Program.pos] using j.property⟩
+      let j' : ↑J₁ := ⟨j.val.castSucc,by simpa [J₀,J₁,Program.pos, positiveSlots] using j.property⟩
       rw [show R u (Fintype.equivFin ↑J₀ j) = u (Fintype.equivFin ↑J₁ j') from
           selectedPrefix_at_mem J₀ J₁ j j' rfl u,
         show R u' (Fintype.equivFin ↑J₀ j) = u' (Fintype.equivFin ↑J₁ j') from
@@ -241,11 +241,11 @@ lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D)
     have hPickL : L₀ (pick D₁ w) = pick D₀ w₀ := by
       rw [← hRes]
       exact selectedPrefix_pick (Nat.le_succ k) D₀ D₁
-        (fun j hj => by simpa [D₀,D₁,Program.deadAt] using hj) w
+        (fun j hj => by simpa [D₀,D₁,Program.deadAt, zeroSlots] using hj) w
     have hPickR : R (pick J₁ w) = pick J₀ w₀ := by
       rw [← hRes]
       exact selectedPrefix_pick (Nat.le_succ k) J₀ J₁
-        (fun j hj => by simpa [J₀,J₁,Program.pos] using hj) w
+        (fun j hj => by simpa [J₀,J₁,Program.pos, positiveSlots] using hj) w
     have hDead : pick D₁ w = A₁ n (fun j => GenX.restrRow (Nat.sub_le (k+1) 1) (E j)) (pick J₁ w) := by
       change pick D₁ w = L₁ (A₀ (R (pick J₁ w)))
       exact (hLD _).symm.trans (by rw [hPickL,hPickR,hD₀])
