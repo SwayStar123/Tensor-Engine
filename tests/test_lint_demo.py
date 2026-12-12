@@ -3,6 +3,7 @@ claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint f
 `FrontendError` the frontend rejects it with, and a pinned part of some reasons. A case listed in `FOCUS` pins only
 the kinds it demonstrates."""
 import os
+from fractions import Fraction
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
@@ -10,7 +11,7 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, derive_for, lint, solve
+from tensor_engine import ADAM, Undetermined, derive_for, lint, solve
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
@@ -91,8 +92,7 @@ ROUTER = MOE_LAYER + "mlp.gate.weight"
 # of their trained Theta(1) scale: the first steps re-rank the selection (`base.margin_reads`, a diagnostic)
 MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its trained scale; the read is n^(-1/2), "
                                   "vanishing on the ray width=1")
-# with experts growing too, the coupled joint-ray derivation fails its evaluation (the stream sweep stops unconverged),
-# so the per-axis product n^-1 is held below its joint stable bound (`assumptions.CROSSED_FAN_INITS`)
+# The sigmoid router admits joint growth; its held init is below its checked joint bound.
 HELD_ROUTER = ("not_maximal", (ROUTER,), "held at n^-1, the product of its per-axis rules")
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
@@ -114,7 +114,7 @@ STARVED = "falls as experts^-1, and these rules do not follow it: `training=` le
 
 def raw_experts(*one_sided):
     return [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
-            ("starved", EXPERTS, STARVED), *one_sided, HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
+            ("starved", EXPERTS, STARVED), *one_sided, *MOE_GAUGES, *QK_NORM_GAUGES,
             *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
 # (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
@@ -124,7 +124,7 @@ ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 
 
 def normalized_experts(*one_sided):
-    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
+    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *ROUTED_GAUGES, *QK_NORM_GAUGES,
             *undetermined(DENSE, (*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
@@ -203,6 +203,8 @@ EXPECTED = {
     "sd3_cropped_table": SD3,
     "sd3_sincos_table": SD3,
 }
+SOFTMAX_EXPERTS = {"hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts",
+                   "hf_olmoe_experts", "hf_olmoe_normalized_experts"}
 FOCUS = {"hf_llama_target": {"finite_width"}, "timm_convnext_target": {"finite_width"}, "hf_gpt2": {"redundant"}}
 PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 
@@ -242,6 +244,15 @@ def test_lint_demo(name):
     if name == "hf_llama":
         model, derivation = _llama_case()
         found = lint(model, derivation=derivation)
+    elif name in SOFTMAX_EXPERTS:
+        # A domain refusal is not a finding that the router's init is below a joint optimum.
+        model = traced(name)
+        derivation = derive_for(model.graph, ADAM)
+        axes = ("width", "experts")
+        refusal = derivation.ray_refusal(dict.fromkeys(axes, Fraction(1)))
+        assert isinstance(refusal, Undetermined) and "outside the rule domain" in refusal.reason
+        assert all(derivation.ray_refusal({axis: Fraction(1)}) is None for axis in axes)
+        found = lint(model, derivation=derivation, **CASES[name].lint)
     else:
         found = lint(traced(name), **CASES[name].lint)
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
