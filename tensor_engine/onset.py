@@ -1367,9 +1367,10 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             except BoxDiverges as error:
                 if low is None or not error.tensors & low.keys():      # not a kept box's divergence
                     raise
+                refused = NORMALISER_ATTAINED.refused_by(error, tuple(sorted(error.tensors)))
                 for t in error.tensors:
                     low.pop(t, None)
-                    dropped[t] = NORMALISER_ATTAINED.refused_by(error, t)
+                    dropped[t] = refused
         for t, boxed in (fell or {}).items():
             rests = _falls_reads(derivation, t, boxed, init.get(t), out.delta[-1].get(t) if out.delta else None,
                                  dropped)

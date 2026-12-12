@@ -347,13 +347,13 @@ class Stated:
             return f"decided by your input: {self.irreducible.owner.__name__}({fields_})"
         return "no validate check"
 
-    def refused_by(self, error: Exception, site: str | None = None) -> Stated:
+    def refused_by(self, error: Exception, sites: tuple[str, ...] = ()) -> Stated:
         """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
-        scale cap, is no derived result); ``site``: where it was refused (None: derivation-wide)."""
+        scale cap, is no derived result); ``sites``: where it was refused (none: derivation-wide)."""
         why = f"read so because an evaluation was refused: {type(error).__name__}: {error}"
-        if site is None:
+        if not sites:
             return replace(self, reasons=self.reasons + (why,))
-        return replace(self, at=self.at + (site,), reasons=self.reasons + (f"{site}: {why}",))
+        return replace(self, at=self.at + sites, reasons=self.reasons + (f"{', '.join(sites)}: {why}",))
 
 
 def format_stated(stated) -> str:
