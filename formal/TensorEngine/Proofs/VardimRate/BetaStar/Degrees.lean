@@ -1,4 +1,3 @@
--- owner: S-G9
 import Mathlib.Algebra.Order.Ring.Unbundled.Rat
 import Mathlib.Order.Lattice.Nat
 

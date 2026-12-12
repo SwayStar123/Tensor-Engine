@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
 import TensorEngine.Proofs.VardimRate.BetaStar.GaussianRoot
 import TensorEngine.Proofs.VardimRate.BetaStar.Rows

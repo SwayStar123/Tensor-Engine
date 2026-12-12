@@ -1,4 +1,3 @@
--- owner: S-G9
 import Mathlib.Probability.Independence.Basic
 
 open MeasureTheory ProbabilityTheory Finset Set

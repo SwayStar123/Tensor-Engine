@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.GaussianMatrixRows
 import TensorEngine.Proofs.VardimRate.BetaStar.SpikeExecution
 

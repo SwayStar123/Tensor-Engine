@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimPL.PLCovariance
 import TensorEngine.Proofs.Programs.Master
 
