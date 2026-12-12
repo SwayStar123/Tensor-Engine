@@ -20,8 +20,26 @@ def Reads (f : ℝ → ℝ → ℝ) (l : Lead) : Prop :=
   | .nonneg => ∃ b, Late fun B K => 0 ≤ f B K ∧ f B K ≤ b * l.order.val B K
   | .unknown => ∃ b, Late fun B K => |f B K| ≤ b * l.order.val B K
 
+theorem Late.and {P Q : ℝ → ℝ → Prop} (hp : Late P) (hq : Late Q) : Late fun B K => P B K ∧ Q B K := by
+  obtain ⟨p, hp, h⟩ := hp
+  obtain ⟨q, _, k⟩ := hq
+  exact ⟨max p q, hp.trans (le_max_left ..), fun B hB K hK =>
+    ⟨h B hB K ((le_max_left ..).trans hK), k B hB K ((le_max_right ..).trans hK)⟩⟩
+
+theorem Late.mono {P Q : ℝ → ℝ → Prop} (h : Late P) (f : ∀ B ≥ 1, ∀ K ≥ 1, P B K → Q B K) : Late Q := by
+  obtain ⟨p, hp, h⟩ := h
+  exact ⟨p, hp, fun B hB K hK => f B hB K (hp.trans hK) (h B hB K hK)⟩
+
+theorem Order.val_pos (x : Order) {B K : ℝ} (hB : 1 ≤ B) (hK : 1 ≤ K) : 0 < x.val B K := by
+  unfold val
+  positivity
+
 theorem Order.le_val {x y : Order} (h : x.le y = true) {B K : ℝ} (hB : 1 ≤ B) (hK : 1 ≤ K) :
-    x.val B K ≤ y.val B K := sorry
+    x.val B K ≤ y.val B K := by
+  simp only [le, Bool.and_eq_true, decide_eq_true_eq] at h
+  unfold val
+  exact mul_le_mul (Real.rpow_le_rpow_of_exponent_le hB (by exact_mod_cast h.1))
+    (Real.rpow_le_rpow_of_exponent_le hK (by exact_mod_cast h.2)) (by positivity) (by positivity)
 
 theorem Order.below_val {x y : Order} (h : x.below y = true) {ε : ℝ} (hε : 0 < ε) :
     Late fun B K => x.val B K ≤ ε * y.val B K := sorry
