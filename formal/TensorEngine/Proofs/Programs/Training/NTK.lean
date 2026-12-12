@@ -17,27 +17,6 @@ namespace TensorEngine.Programs.Training
 
 variable {d : ℕ}
 
-lemma memLp_out_row {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (ξ : Fin d → ℝ) :
-    MemLp (fun r : Fin (d + 1) → ℝ => vrow r * φ (hrow ξ r)) 2 (stdPi (d + 1)) := by
-  have hL := lip_nonneg hφ
-  refine memLp_of_sq_bound (measurable_vrow.mul ((continuous_of_lip hφ).measurable.comp
-    (measurable_hrow ξ))).aestronglyMeasurable (|φ 0| + Lφ * inA ξ) fun r => ?_
-  have h1 := abs_vrow_le r
-  have h2 : |φ (hrow ξ r)| ≤ |φ 0| + Lφ * (inA ξ * ‖r‖) :=
-    (abs_le_of_lip hφ (hrow ξ r)).trans (by gcongr; exact abs_hrow_le ξ r)
-  have hs : ‖r‖ ≤ 1 + ‖r‖ := le_one_add_norm r
-  have hs1 : 1 ≤ 1 + ‖r‖ := by linarith [norm_nonneg r]
-  have hA := inA_nonneg ξ
-  have h3 : |φ (hrow ξ r)| ≤ |φ 0| + Lφ * (inA ξ * (1 + ‖r‖)) := h2.trans (by gcongr)
-  rw [abs_mul]
-  calc |vrow r| * |φ (hrow ξ r)| ≤ (1 + ‖r‖) * (|φ 0| + Lφ * (inA ξ * (1 + ‖r‖))) :=
-        mul_le_mul (h1.trans hs) h3 (abs_nonneg _) (by positivity)
-    _ = (1 + ‖r‖) * |φ 0| + Lφ * inA ξ * (1 + ‖r‖) ^ 2 := by ring
-    _ ≤ (1 + ‖r‖) ^ 2 * |φ 0| + Lφ * inA ξ * (1 + ‖r‖) ^ 2 := by
-        gcongr
-        nlinarith
-    _ = (|φ 0| + Lφ * inA ξ) * (1 + ‖r‖) ^ 2 := by ring
-
 /-- **Tightness of the NTK output at init**: P(|f| ≥ K) ≤ Var(Z^v φ(Z^h)) / K² at every width. -/
 theorem ntk_out_tight {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (ξ : Fin d → ℝ)
     {n : ℕ} (hn : 0 < n) {K : ℝ} (hK : 0 < K) :
@@ -46,7 +25,7 @@ theorem ntk_out_tight {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ 
   set g : (Fin (d + 1) → ℝ) → ℝ := fun r => vrow r * φ (hrow ξ r)
   have hg := memLp_out_row hφ ξ
   have hg0 : ∫ r, g r ∂(stdPi (d + 1)) = 0 :=
-    integral_vrow_mul (fun u => φ (hinit ξ u)) (hg.integrable one_le_two)
+    integral_out_row hφ ξ
   obtain ⟨hL2, hmean, hvar⟩ := pi_avg_gen (stdPi (d + 1)) hg hn
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
   have hsq : Real.sqrt n * Real.sqrt n = n := Real.mul_self_sqrt hn'.le
@@ -84,7 +63,7 @@ theorem featureChange_ntk_limit_cont {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ}
       0 := by
   set μ2 := ∫ r, (vrow r * φ' (hrow ξ r)) ^ 2 ∂(stdPi (d + 1))
   set V := Var[fun r => vrow r * φ (hrow ξ r); stdPi (d + 1)]
-  have hav := lln_memLp (memLp_featSq hφ'm hM ξ)
+  have hav := CvP.pi_mean _ (memLp_featSq hφ'm hM ξ)
   intro ε hε
   refine ENNReal.tendsto_nhds_zero.2 fun δ hδ => ?_
   by_cases htop : δ = ⊤
