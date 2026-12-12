@@ -8,7 +8,7 @@ from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.graph import Graph
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives.lerp import _root_mean
+from tensor_engine.defn.step_pointwise import _root_mean
 from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments, folded_mean, gaussian_moment
 
 C2PI = math.sqrt(2 / math.pi)

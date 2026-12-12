@@ -227,20 +227,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
         return xs[0][0] * ctx.factor(op), xs[0][1]
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        if "table_value" in op.attrs:
-            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        from dataclasses import replace
-
-        from ..step_constants import StepRule, scaled
-        f = sc.ctx.factor(op)
-        along = xs[0].along
-        if f < 0 and along is not None and along.mean:
-            along = replace(along, mean=-along.mean)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
-                        structured=True, along=along)
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):

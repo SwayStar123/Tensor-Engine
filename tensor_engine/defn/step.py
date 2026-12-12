@@ -93,4 +93,9 @@ def rule(definition, op, xs, y, sc):
             return StepRule(lambda g: (_zero(g),), abs_mean=0., kurt=0.)
         case t.Co(fn="where", args=(condition, t.Input(), t.Const())):
             return mask(op, condition)
+    from . import step_pointwise
+    if isinstance(out, t.Fold):
+        return step_pointwise.residual(d)
+    if result := step_pointwise.coordinate(d):
+        return result
     raise NotImplementedError(f"{op.kind}: no first-step rule and no stated exclusion")

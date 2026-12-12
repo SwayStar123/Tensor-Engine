@@ -755,7 +755,11 @@ SCALE = PRIMITIVES["scale"]
 
 
 def _scale_op(table: bool):
-    return SimpleNamespace(attrs={"table_value": [0.0, 1.0]} if table else {}, output=SimpleNamespace(name="s"))
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d"), encoding="dense"), ONE, "s").producer
+    if table:
+        op.attrs["table_value"] = [0.0, 1.0]
+    return op
 
 
 def _scale_limit(table: bool):
@@ -770,7 +774,7 @@ def _scale_limit(table: bool):
 
 STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
 SCALE_PLANTS = {
-    "tensor_engine.primitives.scale:Scale.first_step": guards(
+    "tensor_engine.defn.step_pointwise:scale": guards(
         lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
             ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, (False,), [(True,)], LimitRefusal),

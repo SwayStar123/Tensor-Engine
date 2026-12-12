@@ -598,7 +598,7 @@ DROPOUT = {
     "tensor_engine.primitives.dropout:Dropout.dropped": guards(
         lambda rates, training: Dropout.dropped(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
         ((0.1,), (False,)), [((0.1, 0.1), (True, False)), ((1.5,), (True,))], FrontendError),
-    "tensor_engine.primitives.dropout:Dropout.first_step": guards(_dropout_first_step, (), [("example",),
+    "tensor_engine.defn.step_pointwise:draw": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
     "tensor_engine.primitives.dropout:Dropout.predict": guards(_dropout_predict, (False,), [(True,)],
