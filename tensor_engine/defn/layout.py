@@ -159,7 +159,9 @@ def _move(op, defn):
     sources = [t for t in nodes if isinstance(t, term.Input)]
     if len(sources) != 1 or any(isinstance(t, (term.Ein, term.Rec, term.Param)) for t in nodes):
         return None
-    layout = op.attrs.get("input_shape") or op.inputs[0].physical_layout
+    layout = op.attrs.get("input_shape")
+    if layout is None:
+        layout = op.inputs[0].physical_layout
     axes = _source(sources[0].labels, layout)
     if axes is None:
         return None

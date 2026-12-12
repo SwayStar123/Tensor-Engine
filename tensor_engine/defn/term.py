@@ -304,11 +304,11 @@ def move(labels, ix: Ix, *args: Term) -> Move:
 
 
 def coord(label: Label) -> Pred:
-    return Pred((label,), ("coord", label))
+    return pred(("coord", label))
 
 
 def size(label: Label) -> Pred:
-    return Pred((), ("size", label))
+    return pred(("size", label))
 
 
 def pred(expr: tuple) -> Pred:

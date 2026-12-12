@@ -4,6 +4,7 @@ core (`Core/Term.lean`, `reads.term`); and which axes index one coordinate space
 one label names). Without the core every read is the top: `index_maps.unknown`, no locality, no key consumed."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -126,7 +127,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
             return f"stop {own} {ids[id(t.arg)]}"
         if isinstance(t, term.Fold):
             return f"fold {own} {ids[id(t.step)]} {ids[id(t.stream)]}"
-        if isinstance(t, term.Const) and not t.labels and isinstance(t.value, float) and t.value == float("-inf"):
+        if (isinstance(t, term.Const) and not t.labels and isinstance(t.value, float)
+                and math.isinf(t.value) and t.value < 0):
             return "masked"
         if isinstance(t, term.Const) and t.like is not None:
             return f"shape {own} {ids[id(t.like)]}"
@@ -193,7 +195,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
                 many = (extent.base_size or 0) >= 2 and ONE.le(extent.size)
             else:
                 many = extent not in (None, "infer") and not isinstance(extent, term.Label) and at_least(extent, 2)
-            facts = (attrs["plain_rows"], attrs.get("nonempty_rows", False), many)
+            facts = (attrs["plain_rows"], attrs["nonempty_rows"], many)
             return f"pair {base} {scale} {size(extent)} " + " ".join(str(int(v)) for v in facts)
         return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
