@@ -1,0 +1,187 @@
+/- The tags of the generated network by kind: only forward tags carry matrix uses of the forward instructions, only
+   transposed-use tags carry backward uses, and the forward tags come first in the numbering. The adjoint row of a
+   row that no row or moment reads reads only forward tags, transposed uses and moment adjoints, and no moment term
+   targets an unread moment. -/
+import TensorEngine.Proofs.AdamNet.FwdEval
+import TensorEngine.Proofs.AdamNet.Support
+import TensorEngine.Proofs.AdamNet.Close
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.AdamNet
+
+variable {Tag Mat Vec G : Type}
+
+namespace FE
+
+variable [DecidableEq Tag] [DecidableEq Vec] {f : Tag → G}
+
+omit [DecidableEq Tag] [DecidableEq Vec] in
+lemma toRE_readsV {v : Vec} : ∀ e : FE Tag Vec, e.NoVpar v → (e.toRE f).ReadsV (· ≠ v)
+  | row _, _ => trivial
+  | vpar _, h => h
+  | cst _, _ => trivial
+  | sum es, h => fun i => toRE_readsV (es i) (h i)
+  | scl _ _ _ e, h => toRE_readsV e h
+  | lip _ _ e, h => toRE_readsV e h
+  | vmul _ e, h => ⟨h.1, toRE_readsV e h.2⟩
+
+omit [DecidableEq Vec] in
+/-- A push to the row a reads no vector parameter but v if the cotangent does and the expression does not read v, or
+    the expression does not read a. -/
+lemma vjpRow_readsV {v : Vec} (a : Tag) :
+    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reads (· ≠ a) ∨ (e.NoVpar v ∧ ē.ReadsV (· ≠ v)) →
+      (e.vjpRow f a ē).ReadsV (· ≠ v)
+  | row b, ē, h => by
+    unfold vjpRow
+    split_ifs with hb
+    · exact (h.resolve_left fun h => h hb).2
+    · trivial
+  | vpar _, _, _ => trivial
+  | cst _, _, _ => trivial
+  | sum es, ē, h => fun i => vjpRow_readsV a (es i) ē (h.imp (· i) fun h => ⟨h.1 i, h.2⟩)
+  | scl σ _ ms e, ē, h => vjpRow_readsV a e _ (h.imp (·.2) id)
+  | lip _ g' e, ē, h => vjpRow_readsV a e _ (h.imp id fun h => ⟨h.1, toRE_readsV e h.1, h.2⟩)
+  | vmul v' e, ē, h => vjpRow_readsV a e _ (h.imp id fun h => ⟨h.1.2, h.1.1, h.2⟩)
+
+end FE
+
+namespace FNet
+
+variable [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] {F : FNet Tag Mat Vec}
+
+/-- The matrix uses of the generated network are the forward instructions' uses. -/
+lemma ins_fwd_eq {b : F.GTag} {k : Mat} {e : RE F.GTag Vec} (h : F.net.ins b = .fwd k e) :
+    ∃ a e₀, b = F.fw a ∧ F.ins a = .fwd k e₀ ∧ e = e₀.toRE F.fw := by
+  rcases b with (a | a | a) | ⟨a, j⟩ <;> simp only [net, gins] at h
+  · rcases ha : F.ins a with ⟨k', e₀⟩ | e₀ | ⟨e₀, e₀'⟩ <;> simp only [ha, Ins.fwd.injEq, reduceCtorEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨a, e₀, rfl, ha, rfl⟩
+  · rcases ha : F.ins a with _ | _ | _ <;> simp [ha] at h
+  · rcases ha : F.ins a with _ | _ | _ <;> simp [ha] at h
+  · cases h
+
+/-- The backward uses of the generated network are the transposed uses of the forward uses. -/
+lemma ins_bwd_eq {b : F.GTag} {k : Mat} {e : RE F.GTag Vec} (h : F.net.ins b = .bwd k e) :
+    ∃ a e₀, b = .inl (.tu a) ∧ F.ins a = .fwd k e₀ ∧ e = .row (.inl (.ad a)) := by
+  rcases b with (a | a | a) | ⟨a, j⟩ <;> simp only [net, gins] at h
+  · rcases ha : F.ins a with _ | _ | _ <;> simp [ha] at h
+  · rcases ha : F.ins a with _ | _ | _ <;> simp [ha] at h
+  · rcases ha : F.ins a with ⟨k', e₀⟩ | e₀ | ⟨e₀, e₀'⟩ <;> simp only [ha, Ins.bwd.injEq, reduceCtorEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨a, e₀, rfl, ha, rfl⟩
+  · cases h
+
+/-- Forward tags come before every other tag. -/
+lemma idx_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.idx (F.fw a) < F.net.N.idx b := by
+  refine F.net.N.mono _ _ ?_
+  have : F.N.rk a < F.R := Nat.lt_succ_of_le (le_sup (f := F.N.rk) (mem_univ a))
+  rcases b with (a' | a' | a') | ⟨a', j⟩
+  · exact absurd rfl (hb a')
+  all_goals simp only [net, AttnNet.Numbering.ofKey, grk, fw]; omega
+
+/-- The rows of the generated network by kind. -/
+lemma ins_row_eq {b : F.GTag} {e : RE F.GTag Vec} (h : F.net.ins b = .row e) :
+    (∃ a e₀, b = F.fw a ∧ F.ins a = .row e₀ ∧ e = e₀.toRE F.fw) ∨
+      (∃ a, b = .inl (.ad a) ∧ (∀ e e', F.ins a ≠ .mom e e') ∧ e = F.adRow a) ∨ ∃ a, b = .inl (.tu a) ∧ e = .cst 0 := by
+  rcases b with (a | a | a) | ⟨a, j⟩ <;> simp only [net, gins] at h
+  · rcases ha : F.ins a with _ | e₀ | _ <;> simp only [ha, Ins.row.injEq, reduceCtorEq] at h
+    obtain rfl := h
+    exact Or.inl ⟨a, e₀, rfl, ha, rfl⟩
+  · rcases ha : F.ins a with _ | e₀ | _ <;> simp only [ha, Ins.row.injEq, reduceCtorEq] at h
+    all_goals obtain rfl := h
+    all_goals exact Or.inr (Or.inl ⟨a, rfl, by simp [ha], rfl⟩)
+  · rcases ha : F.ins a with _ | e₀ | _ <;> simp only [ha, Ins.row.injEq, reduceCtorEq] at h
+    all_goals obtain rfl := h
+    all_goals exact Or.inr (Or.inr ⟨a, rfl, rfl⟩)
+  · cases h
+
+
+omit [DecidableEq Vec] [DecidableEq Mat] in
+/-- The adjoint row of a reads P and no vector parameter but v if every push to it does: the pushed expression does
+    not read a, or it does not read v and its cotangent reads P and not v. -/
+lemma adRow_closed {P : F.GTag → Prop} {v : Vec} (hf : ∀ a, P (F.fw a)) (a : Tag)
+    (h : ∀ c, ∀ p ∈ F.cots c, p.1.Reads (· ≠ a) ∨
+      (p.1.NoVpar v ∧ (p.2.map (Sum.inl : BTag Tag → F.GTag)).Reads P ∧
+        (p.2.map (Sum.inl : BTag Tag → F.GTag)).ReadsV (· ≠ v))) :
+    (F.adRow a).Reads P ∧ (F.adRow a).ReadsV (· ≠ v) := by
+  refine ⟨fun c i => ?_, fun c i => ?_⟩ <;> have := h _ _ (List.get_mem _ i)
+  · exact this.elim (FE.vjpRow_reads_of_not _ _ _) fun h => FE.vjpRow_reads hf a _ _ h.2.1
+  · exact FE.vjpRow_readsV a _ _ (this.imp id fun h => ⟨h.1, h.2.2⟩)
+
+/-! ### The limit values of the adjoints -/
+
+section Limit
+
+variable [Fintype Vec] [Fintype Mat]
+
+/-- **The step-0 limit rows of a family P that reads no v do not move with v's free init**: the forward uses are the
+    uses that come before the transposed uses. -/
+theorem reR0_indep_fw (hz : F.net.ZeroLr) (v : Vec) {P : F.GTag → Prop} (hP : F.net.RowClosed P (· ≠ v))
+    (hf : ∀ a, P (F.fw a)) (hN : ∀ a k e, F.ins a = .fwd k e → e.NoVpar v) {T : ℕ} {Of : F.net.OuterFns}
+    {e : RE F.GTag Vec} (he : e.Reads P) (heV : e.ReadsV (· ≠ v)) {ξ ξ' : Fin (F.net.K T) → ℝ}
+    (hξ : ∀ j : Fin (F.net.K T), (j : ℕ) ≠ F.net.vslot v → ξ j = ξ' j) :
+    F.net.reR (F.net.uStar T Of ξ) (F.net.zStar T Of ξ) 0 e =
+      F.net.reR (F.net.uStar T Of ξ') (F.net.zStar T Of ξ') 0 e := by
+  have hfwd : ∀ {b k e}, F.net.ins b = .fwd k e → ∃ a, b = F.fw a ∧ ∃ k e, F.ins a = .fwd k e := fun h => by
+    obtain ⟨a, e₀, rfl, h, -⟩ := ins_fwd_eq h
+    exact ⟨a, rfl, _, _, h⟩
+  refine Net.reR0_indep hz v (Dt := fun b => ∃ a, b = F.fw a ∧ ∃ k e, F.ins a = .fwd k e) hP ?_ ?_ ?_ he heV hξ
+  · rintro b k e ⟨a, rfl, -⟩ (h | h)
+    · obtain ⟨a', e₀, h1, h2, rfl⟩ := ins_fwd_eq h
+      obtain rfl : a = a' := BTag.fw.inj (Sum.inl.inj h1)
+      exact ⟨hf _, FE.toRE_reads_all _ hf _, FE.toRE_readsV _ (hN _ _ _ h2)⟩
+    · obtain ⟨a', -, h1, -⟩ := ins_bwd_eq h
+      simp [fw] at h1
+  · rintro b b' k e e' ⟨a, rfl, -⟩ (h | h) -
+    · exact hfwd h.2
+    · obtain ⟨a', -, h1, -⟩ := ins_bwd_eq h.1
+      simp [fw] at h1
+  · rintro b b' k e e' - (h | h) hlt
+    · obtain ⟨a, rfl, -⟩ := hfwd h.1
+      obtain ⟨a', -, rfl, -⟩ := ins_bwd_eq h.2
+      exact absurd hlt (not_lt_of_gt (idx_fw_lt a (by simp)))
+    · exact hfwd h.2
+
+omit [Fintype Mat] in
+lemma reR_adRow (u z : ℕ → ℝ) (t : ℕ) (a : Tag) :
+    F.net.reR u z t (F.adRow a) =
+      ∑ c, ((F.cots c).map fun p => F.net.reR u z t (p.1.vjpRow F.fw a (p.2.map Sum.inl))).sum := by
+  unfold adRow
+  rw [Net.reR_sum]
+  refine Eq.trans ?_ ((Fintype.equivFin Tag).symm.sum_comp (fun c =>
+    ((F.cots c).map fun p => F.net.reR u z t (p.1.vjpRow F.fw a (p.2.map Sum.inl))).sum))
+  refine Finset.sum_congr rfl fun c _ => ?_
+  rw [Net.reR_sum]
+  exact Fin.sum_univ_fun_getElem (F.cots _) (fun p => F.net.reR u z t (p.1.vjpRow F.fw a (p.2.map Sum.inl)))
+
+omit [Fintype Mat] in
+/-- The limit adjoint of a moment no moment term targets is its loss partial. -/
+lemma reR_adMom (u z : ℕ → ℝ) (t : ℕ) {b : Tag} (hb : ∀ c j, (F.term c j).b ≠ b) :
+    F.net.reR u z t (F.adMom b) =
+      ∑ q, if F.loss q = b then F.dℓ q (fun r => F.net.momR z t (F.fw (F.loss r))) else 0 := by
+  simp [adMom, Net.reR_sum, Fin.sum_univ_two, Net.reR_scl, Net.reR_cst, hb]
+
+/-- **The limit moment of the adjoint of a loss moment no moment term targets is its loss partial.** -/
+lemma mStar_ad (hreg : F.net.Reg) (hwf : F.WF) (T : ℕ) {b : Tag} {e e' : FE Tag Vec} (h : F.ins b = .mom e e')
+    (hb : ∀ c j, (F.term c j).b ≠ b) (hl : ∀ q, ∃ e e', F.ins (F.loss q) = .mom e e') :
+    F.net.mStar T (F.net.Ostar T) (F.net.slot (.inl (.ad b)) 0) =
+      ∑ q, if F.loss q = b then F.dℓ q (fun r => F.net.mStar T (F.net.Ostar T) (F.net.slot (F.fw (F.loss r)) 0))
+        else 0 := by
+  have hm : ∀ ξ r, F.net.momR (F.net.zStar T (F.net.Ostar T) ξ) 0 (F.fw (F.loss r)) =
+      F.net.mStar T (F.net.Ostar T) (F.net.slot (F.fw (F.loss r)) 0) := fun ξ r => by
+    obtain ⟨e, e', h⟩ := hl r
+    unfold Net.momR
+    rw [ins_fw_mom h]
+    exact Net.zStar_mom (ins_fw_mom h) 0 ξ
+  rw [Net.mStar_int F.net hreg (net_wf hwf) T (Net.outerPL_star T hreg) (Net.slot_lt_K (Nat.zero_le T) _)]
+  simp_rw [Net.psiR_mom (ins_ad_mom h), Net.reR_cst, one_mul, reR_adMom _ _ _ hb, hm]
+  simp
+
+end Limit
+
+end FNet
+
+end TensorEngine.Programs.AdamNet
