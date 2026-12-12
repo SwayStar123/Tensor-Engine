@@ -31,7 +31,7 @@ lemma JointTests.tracking {Z : Predictor k} (h : JointTests A β d B k Z)
     (zero_le_one.trans (le_max_left _ _)) (Real.one_le_rpow hr hB))
 
 /-- Uniform weighted charts, specialized from the common stopped induction. -/
-theorem joint_prefix (A : Design mat tr σ φ θ) (hw : Wide A)
+theorem joint_prefix (A : Design mat tr σ φ θ)
     (hβ : (TailScale.power β).Valid) (hB : 0 ≤ B) (hbudget : B*β ≤ 2)
     (plan : DegreePlan mat tr φ D d x B)
     (hφ : ∀ j, Measurable (φ j)) (hg : ∀ a, PolyBounded (φ a)) :
@@ -47,6 +47,6 @@ theorem joint_prefix (A : Design mat tr σ φ θ) (hw : Wide A)
   have hq : 0 ≤ qStar mat tr σ φ (limLaw mat tr σ φ θ j) := integral_nonneg fun _ => sq_nonneg _
   rcases hq.eq_or_lt with hz | hp
   · exact h.zero_step hβ.1.le hB plan hj hφ hgood (hstep j hj) hz.symm
-  exact h.positive hw hβ hB hbudget plan hj hφ hT hI (hstep j hj) (hpast hp) hp
+  exact h.positive hβ hB hbudget plan hj hφ hT hI (hstep j hj) (hpast hp) hp
 
 end TensorEngine.Programs.Measurable

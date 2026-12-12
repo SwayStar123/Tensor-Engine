@@ -1,3 +1,5 @@
+import Mathlib.Probability.Independence.InfinitePi
+import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 import TensorEngine.Proofs.VardimRate.BorelTails.TrialSection
 
 open MeasureTheory ProbabilityTheory Finset
@@ -39,6 +41,48 @@ lemma integrate_cost (μ : Measure Ω) [IsProbabilityMeasure μ]
   rw [integral_add (hsum.div_const _) (hprod.div_const _), integral_div, integral_div,
     integral_finsetSum _ (fun i _ => he i), hp, hg']
   simp [heq]
+
+/-- Restricting iid rows to an active window preserves their product law. -/
+lemma trial_window (μ : Measure Ω) [IsProbabilityMeasure μ] {r n : ℕ} (hr : r ≤ n) :
+    MeasurePreserving (fun w : Fin n → Ω => fun i => w (Fin.castLE hr i))
+      (Measure.pi fun _ : Fin n => μ) (Measure.pi fun _ : Fin r => μ) := by
+  refine ⟨measurable_pi_iff.2 (fun _ => measurable_pi_apply _),?_⟩
+  simpa only [Measure.infinitePi_eq_pi,Fin.castLEEmb_apply] using
+    Measure.map_infinitePi_infinitePi_of_inj (P := fun _ : Fin n => μ) (Fin.castLEEmb hr).injective
+
+/-- Zero weights off the window contribute no moment and a unit tilt factor. -/
+lemma window_cost (μ : Measure Ω) [IsProbabilityMeasure μ] (V : Ω → ℝ) (hv : Integrable V μ)
+    (M c β t : ℝ) {r n : ℕ} (hr : r ≤ n) :
+    let P := Measure.pi fun _ : Fin n => μ
+    let C := fun w : Fin n → Ω => trialCost M c β t (fun i => if i.val < r then V (w i) else 0)
+    Integrable C P ∧ (∫ w, C w ∂P) =
+      r * (∫ z, V z ∂μ) / (M^2 * Real.exp (c*M^β)) +
+        (1 + t^2 * (∫ z, V z ∂μ))^r / Real.exp (t*M) := by
+  intro P C
+  let G := fun v : Fin r → Ω => trialCost M c β t (fun i => V (v i))
+  have he : C = fun w => G (fun i => w (Fin.castLE hr i)) := by
+    funext w
+    have hp : (∏ i : Fin n, (1 + t^2*(if i.val < r then V (w i) else 0))) =
+        ∏ i : Fin r, (1+t^2*V (w (Fin.castLE hr i))) := by
+      rw [← prod_filter_of_ne (p := fun i : Fin n => i.val < r)
+        (fun i _ h => by
+          by_contra hn
+          simp [hn] at h),
+        Programs.Measurable.filter_val_lt hr,prod_map]
+      exact prod_congr rfl fun i _ => by simp [Fin.castLEEmb_apply]
+    simp only [C,G,trialCost,← sum_filter,Programs.Measurable.filter_val_lt hr,sum_map,hp]
+    rfl
+  obtain ⟨hi,h⟩ := integrate_cost μ V hv M c β t r
+  have hw := trial_window μ hr
+  rw [he]
+  refine ⟨hw.integrable_comp_of_integrable hi,?_⟩
+  exact (integral_map hw.measurable.aemeasurable
+    (f := G) (by
+      rw [hw.map_eq]
+      exact hi.aestronglyMeasurable)).symm.trans
+      (by
+        rw [hw.map_eq]
+        exact h)
 
 /-- The two-scale cost at raw width x and absolute tolerance t. -/
 def twoScale (β x t : ℝ) : ℝ := min (x * t^2) ((x * t)^β)
