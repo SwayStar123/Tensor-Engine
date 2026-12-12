@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.ModeModel
+import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.ProgramsModes.Measurable
 
 open Finset Filter MeasureTheory
@@ -176,7 +177,7 @@ lemma packed_test_class (h : HybridHyp P K ∅ c) (bounded : Bool) :
   rintro f ⟨C, p, hf⟩ ⟨B, hB⟩
   refine ⟨hf.continuous.measurable, ?_, packed_pseudoLipschitz_comp h hf⟩
   cases bounded
-  · exact ⟨B, 0, fun x => by simpa using hB x⟩
+  · exact Programs.Measurable.PolyBounded.of_pseudoLipschitz hf
   · exact ⟨B, hB⟩
 
 lemma packed_average_eq_stat (hp : IsProbabilityMeasure (P.pop K).law) (f : Row (K+L) → ℝ)
@@ -185,29 +186,6 @@ lemma packed_average_eq_stat (hp : IsProbabilityMeasure (P.pop K).law) (f : Row 
       P.stat (fun x => f (Fin.append x.1 x.2)) (P.run n K W) := by
   simp [RowModel.average, Program.stat, Programs.Measurable.winAvg, Program.modeModel, Program.augmented,
     div_eq_inv_mul, Fin.isLt]
-
-lemma packed_bounded_envelope (hp : IsProbabilityMeasure (P.pop K).law) :
-    ∀ f ∈ ModeTests P c K true, ∃ p B, (P.modeModel K hp).PolyRowMoments p ∧
-      ∀ x, |f x| ≤ B * (1 + ‖x‖)^p := by
-  intro f hf
-  obtain ⟨B, hB⟩ := hf.2.1
-  let D := P.modeModel K hp
-  change ∃ p B, D.PolyRowMoments p ∧ ∀ x, |f x| ≤ B * (1 + ‖x‖)^p
-  refine ⟨0, B, ⟨?_, ?_⟩, fun x => by simpa using hB x⟩
-  · intro n i
-    haveI := D.law_prob n
-    simp only [pow_zero]
-    exact integrable_const 1
-  · intro q
-    refine ⟨1, ?_⟩
-    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
-    haveI := D.law_prob n
-    have hc : D.average (fun _ => 1) n = fun _ => (1 : ℝ) := by
-      funext W
-      simp [D, RowModel.average, Nat.cast_ne_zero.mpr hn.ne']
-    simp only [pow_zero, hc, one_pow]
-    refine ⟨integrable_const (1 : ℝ), ?_⟩
-    simp only [integral_const, probReal_univ, smul_eq_mul, one_mul, le_rfl]
 
 lemma constant_modes_restrict (h : ConstantHyp P K) (hp : IsProbabilityMeasure (P.pop K).law)
     (b : Bool) (hm : (P.modeModel K hp).Modes.{u} (ModeTests P (fun j _ => P.coef j) K b)) :
