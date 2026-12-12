@@ -38,12 +38,12 @@ from .. import provenance, rules, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import DENSE, Dim, Graph, Op, Tensor
+from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from ..index_maps import IndexMap, Map
+from ..index_maps import FREE, IndexMap, Map, extents, mask_lag
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
                    key_position_count, own_first, visible_counts, visible_keys, same_axes)
 from ..errors import DerivationError
@@ -129,9 +129,8 @@ class Keymask(Primitive):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
     def index_map(self, op):
-        # masks keys of each query by a position table, a row it may empty read unsure (`shows_every_row`); a selector
-        # sends no gradient (`backward_zero`)
-        scores = Map(unsure=not shows_every_row(op))
+        lag = _score_lag(op)
+        scores = Map(unsure=True) if lag is None else Map(lag=lag, passes=True)
         return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
 
     def axis_links(self, op):
@@ -259,7 +258,7 @@ class Keymask(Primitive):
             raise DerivationError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
-                         block=block, **({"given": given} if any(given) else {}))
+                         block=block, score_axes=_score_axes(graph, scores), **({"given": given} if any(given) else {}))
 
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
     # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the
@@ -292,6 +291,9 @@ class Keymask(Primitive):
 
     def visible_key_extent(self, op):
         count, block = op.attrs["count"], op.attrs["block"]
+        axes = op.attrs["score_axes"]
+        if axes is not None and exact_count(axes[1]) in (0, 1):
+            return 1       # at most one class, even before masking
         return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
 
     def pair_inputs(self, op):
@@ -537,18 +539,67 @@ def shows_every_row(op) -> bool:
             and _own_pairs(op.inputs[0]))
 
 
-def _own_pairs(t) -> bool:
-    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
-    both positions (anything not derived: possibly not)."""
+def _pair_sources(t) -> tuple[Op, ...]:
+    """The contractions behind unchanged (query, key) axes. No inference through a join or a shift."""
     from . import of
-    op = t.producer
-    if op is None:
-        return False
-    if of(op).contracts_pairs:
-        return key_position_count(op) is None
-    maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
-    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
-                                for i in passed)
+    sources, seen, pending = [], set(), [t]
+    while pending:
+        x = pending.pop()
+        if x in seen:
+            continue
+        seen.add(x)
+        if (op := x.producer) is None:
+            return ()
+        if of(op).contracts_pairs:
+            sources.append(op)
+            continue
+        maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
+        if not passed or any(maps[i].kind != "identity" or maps[i].keys != "identity" for i in passed):
+            return ()
+        pending.extend(op.inputs[i] for i in passed)
+    return tuple(sources)
+
+
+def _own_pairs(t) -> bool:
+    sources = _pair_sources(t)
+    return bool(sources) and all(key_position_count(op) is None for op in sources)
+
+
+def _score_axes(graph, scores):
+    """Physical query and key extents of unrestricted pairs, not the visible-count growth exponents."""
+    if visible_keys(scores) is not None or not (sources := _pair_sources(scores)):
+        return None
+    spans = extents(graph, building=True)
+    keys = {exact if (exact := exact_count(key_position_count(op))) is not None else spans[op.inputs[1]].axis
+            for op in sources}
+    if len(keys) != 1 or keys.intersection((None, FREE)):
+        return None
+    return spans[scores].axis, keys.pop()
+
+
+def _score_lag(op: Op) -> int | None:
+    """A positive selection among finite slots keeps the selector's row support, not its gradient."""
+    if shows_every_row(op):
+        return 0
+    axes = op.attrs["score_axes"]
+    if axes is None:
+        return None
+    mask, count = op, 1
+    if op.attrs["mode"] == "topk":
+        mask, count = op.inputs[1].producer, op.attrs["count"]
+        if mask is None or mask.kind != Keymask.kind or axes[0] in (None, FREE):
+            return None
+        group = op.attrs["block"]
+        keys = axes[1] if group is None else ("floordiv", axes[1], group)
+        if mask.attrs["score_axes"] != (axes[0], keys):
+            return None
+        axes = mask.attrs["score_axes"]
+        if shows_every_row(mask) and axes[0] == axes[1]:
+            return mask_lag(*axes, count, None)
+    if mask.attrs["mode"] != "blocks":
+        return None
+    ratio = mask.attrs["block"].extent
+    return mask_lag(*axes, count, ratio) if type(ratio) is int else None
 
 
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,

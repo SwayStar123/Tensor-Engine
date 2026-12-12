@@ -487,9 +487,8 @@ def test_a_repeated_dim_is_read_whole_not_by_one_axis():
     assert transfer([_input(take, FREE, x.dims)], FREE, y.dims, out, 1) == ([ALL], ())
 
 
-def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
-    """A blocks keymask hides every key from its first block's queries: it keeps the scores' positions (its softmax's
-    and attention's are the queries', on the sequence) while no read through it is certain."""
+def test_a_blocks_mask_of_unknown_ratio_keeps_the_scores_positions_and_places_no_read():
+    """Without a fixed block size no query is certain to see a key."""
     from tensor_engine import Graph
     from tensor_engine.index_maps import TOP, extents, pulled
     g = Graph()
@@ -505,6 +504,44 @@ def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
     for t in (masked, probs, out):
         assert spans[t] == spans[scores] and spans[t].sequence
     assert pulled(g, masked.producer, ALL) == [TOP]
+
+
+def _pooled_selection():
+    g = Graph()
+    d, block = g.dim("d"), g.dim("block", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    keys = g.pool(x, x, block, "pooled", bias=False)
+    index = g.keymask(g.contract(x, keys, d, "index"), "selector", "blocks", block=block)
+    far = g.keymask(g.contract(x, keys, d, "scores"), "far", "topk", selector=index, count=3)
+    g.loss(index, CROSS_ENTROPY)
+    g.loss(far)
+    return g, index.producer, far.producer
+
+
+def test_a_selection_reads_scores_only_after_the_first_complete_block():
+    g, mask, selection = _pooled_selection()
+    _, edges = solve.position_reads(g)
+    for op in (mask, selection):
+        assert edges[id(op), 0] == replace(ALL, missing=frozenset({0, 1}))
+        assert pulled(g, op, exactly(frozenset({1})))[0].unread
+        assert edges[id(op.inputs[0].producer), 1] == SOME    # the last complete block may never be visible
+    assert edges[id(selection), 1].unread
+    assert certified_from(g) == 3
+
+
+def test_selected_rows_match_the_executed_score_pullback():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    g, mask, selection = _pooled_selection()
+    ctx = SimpleNamespace(size=lambda dim: dim.extent)
+    index, scores = (torch.randn(1, 8, 4, requires_grad=True) for _ in range(2))
+    selector = of(mask).run(mask, (index,), None, ctx)
+    selected = of(selection).run(selection, (scores, selector), None, ctx)
+    grad, cut = torch.autograd.grad(selected, (scores, index), torch.ones_like(selected), allow_unused=True)
+    assert cut is None
+    assert torch.equal(grad != 0, selected.isfinite())
+    rows = (grad != 0).any(2)[0].nonzero().flatten().tolist()
+    assert _concrete(pulled(g, selection, ALL)[0], 8)[0] == set(rows)
 
 
 class PickJoined(nn.Module):

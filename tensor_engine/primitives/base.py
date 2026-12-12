@@ -2983,6 +2983,8 @@ def read_pairs(t) -> None:
     """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
     (the largest counts; through key masks their pairs, capped by the contraction's own, else all of them)."""
     for op, shown in _reached(t):
+        if shown is not None:
+            op.attrs["restricted_keys"] = True       # counts alone don't identify the keys a read reaches
         shown = _capped(shown, own_counts(op), op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))
