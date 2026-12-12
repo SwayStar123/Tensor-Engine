@@ -1,19 +1,18 @@
 """Tensor Engine's supported library interface.
 
-Only names in :data:`__all__` are public: ``__version__``, the names ``_EXPORTS`` lists and the ``_MODULES``.
+Only names in :data:`__all__` are public: ``Graph``, ``term``, ``__version__``, the names ``_EXPORTS`` lists and the ``_MODULES``.
 Other modules (tensor_engine.solve and so on) are importable by path for the repository's
 tests, tools and experiments, but are private by convention.  Public names load on first
 access (PEP 562): importing :mod:`tensor_engine` loads only `graph` and what it imports (the primitives it installs).
 """
 from importlib import import_module
 
-from . import graph  # noqa: F401  (first: it anchors the import cycle through the primitives it installs)
+from .graph import Graph  # first: anchors the import cycle through the primitives it installs
 from ._version import __version__
 
 # submodule -> the public names it defines
 _EXPORTS = {
     "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "GradientScale", "Propagation", "Structure"),
-    "graph": ("Graph",),
     "objectives": ("CROSS_ENTROPY", "MSE", "Objective"),
     "init_law": ("InitLaw",),
     "buffers": ("AlibiSlopes", "RotaryFrequencies"),
@@ -34,6 +33,7 @@ _EXPORTS = {
     "solve": ("Derivation", "DerivationError", "derive", "derive_for"),
     "step_damping": ("damping",),
     "frontend": ("trace", "Traced"),
+    "defn.binding": ("register_definition",),
     "errors": ("CoreUnavailableWarning", "FrontendError"),
     "torch_optim": ("EngineOptimizer",),
     "linting": ("lint",),
@@ -44,8 +44,8 @@ _MODULES = ("codegen", "validate", "verification", "lipschitz", "lipschitz_growt
             "finite_width", "formats")  # public whole modules
 # public name -> (module, attribute); attribute None means the module itself
 _LAZY = {name: (module, name) for module, names in _EXPORTS.items() for name in names} | {
-    module: (module, None) for module in _MODULES}
-__all__ = ["__version__", *_LAZY]
+    module: (module, None) for module in _MODULES} | {"term": ("defn.term", None)}
+__all__ = ["__version__", "Graph", *_LAZY]
 
 
 def __getattr__(name):

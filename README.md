@@ -144,6 +144,14 @@ for _ in range(100):
     optimizer.step()
 ```
 
+For a pure Python function or a stateless module class, register a labelled definition before tracing.
+For example, with `from tensor_engine import register_definition, term as t`, use
+`remove = register_definition(MyGate, lambda x: t.Defn(t.co("sigmoid", x)))` for a sigmoid gate.
+The factory takes the forward arguments without `self`, with tensors replaced by labelled inputs.
+Keep the registration in place through model checks; `remove()` ends it. The compiler expands the
+term into ordinary graph ops and refuses unsupported rules or layouts. The graph check compares that
+expansion with the actual forward and gradients.
+
 `widths=(4, 8)` are the two builds the trace reads each dimension's width exponent from, plus a third at 8²/4 = 16 that
 checks every exponent read; the smaller is the trace's base build. `reference={"width": 8}` is the build the base
 constants were tuned at, which can be any build. The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers

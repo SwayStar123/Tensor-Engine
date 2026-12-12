@@ -184,6 +184,11 @@ def gelu_tanh(x):
     return F.gelu(x, approximate="tanh")
 
 
+def _gelu_formula(x):
+    import torch
+    return 0.5 * x * (1.0 + torch.erf(x / math.sqrt(2.0)))
+
+
 def _gelu_tanh_formula(x):
     """GELU's tanh approximation as models write it by hand (e.g. GPT-2's ``gelu_new``)."""
     import torch
@@ -557,7 +562,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       formulas=(_gelu_formula,), forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
                        derivative=_gelu_derivative, gaussian=Gelu,
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",

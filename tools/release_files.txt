@@ -4180,6 +4180,7 @@ tensor_engine/decay_reading.py
 tensor_engine/defn/__init__.py
 tensor_engine/defn/accumulate.py
 tensor_engine/defn/bases.py
+tensor_engine/defn/binding.py
 tensor_engine/defn/contractions.py
 tensor_engine/defn/correspondence.py
 tensor_engine/defn/counts.py
