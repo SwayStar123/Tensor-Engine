@@ -1167,8 +1167,9 @@ ASSUMPTION_DISPOSITIONS = {
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "small gaussian sinkhorn logits": ("conditional modelling assumption, the moments certified (P474, refereed; "
-        "`sinkhorn_moments` arb enclosures) — i.i.d. Gaussian logits at their predicted RMS, Gaussian cotangents "
-        "independent of them; the read uses the enclosure's midpoint"),
+        "`sinkhorn_moments` arb enclosures) for n = 4, iters >= 20, eps <= 1e-6, sigma <= 0.05 — i.i.d. Gaussian "
+        "logits at their predicted RMS with use correlation c, the output's gradient independent of them (Gaussian of "
+        "zero mean where its law is read); the read uses the enclosure's midpoint"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
         "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "

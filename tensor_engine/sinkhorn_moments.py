@@ -547,14 +547,15 @@ class Forward:
 
 def forward(iters: int, eps: float, sigma: float) -> Forward:
     """B's moments at logit RMS ``sigma``, each its accepted enclosure's midpoint: E[B (x) B] relative to its centred
-    part b^2 Var(v) (what the covariance along the entries reads), E B relative to that part over 2 E B (its effect on
-    it), E B^4 relative to itself."""
+    part b^2 Var(v) (what the covariance along the entries reads), E B within that part over 2 E B (its first-order effect
+    on it), E B^4 relative to itself."""
     with _arb():
         e = _entries(iters, eps, sigma)
         b = _coefficients(iters, eps, 0).b
         centred = max(float((b * b * (e.square - e.mean ** 2)).lower()), 0.0)
-        # E B moves the covariance read (E[B (x) B] - (E B)^2) by ~2 E B dB: bound dB by that part's tolerance
-        mean = float(accepted("E B", *_bounds_of([b * (1 + e.mean)]), centred / (2 * float(b.upper())))[0])
+        # E B moves the covariance read (E[B (x) B] - (E B)^2) by 2 E B dB to first order
+        mean_b = b * (1 + e.mean)
+        mean = float(accepted("E B", *_bounds_of([mean_b]), centred / (2 * float(mean_b.upper())))[0])
         second = accepted("E[B (x) B]", *_bounds_of([[b * b * (1 + 2 * e.mean + x) for x in row] for row in e.pairs]),
                           centred)
         fourth = _scalar("E B^4", b ** 4 * e.fourth)
@@ -571,7 +572,7 @@ def _correlation_map(what: str, whole: arb, chaos0: arb, explained: arb, rest: a
     (el, eh), (rl, rh), (wl, wh) = ((max(float(x.lower()), 0.0), float(x.upper())) for x in (explained, rest, whole))
     if not wl > 0:
         raise FirstStepRefused(f"sinkhorn {what}: E F^2 is not enclosed away from 0 (in [{wl:.9g}, {wh:.9g}])")
-    centred = max(float((whole - chaos0).lower()), 0.0) / wh if wh > 0 else 0.0
+    centred = max(float((whole - chaos0).lower()), 0.0) / wh
 
     def correlation(c):
         c = np.asarray(c, dtype=float)
@@ -621,7 +622,7 @@ def _form(c: _Coefficients, bound: _Bounds | None, cot: _Cotangent, sigma: float
     """E[G^T S G] (16 x 16 arb)."""
     values = [c.phi[k] * cot.vec for k in range(c.order + 1)]
     spread = arb(0)
-    if bound is not None:
+    if bound is not None and cot.norm != 0:      # R is linear in S: exactly 0 at S = 0
         spread = _plusminus(cot.norm * sum(bound.u_power(1, cot.linear / cot.norm, None), arb(0)))
     return [[_at([v[a * CELLS + b, 0] for v in values], sigma) + spread for b in range(CELLS)] for a in range(CELLS)]
 
