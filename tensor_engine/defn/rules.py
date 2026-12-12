@@ -10,6 +10,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import rulelang as r
+from ..activations import ACTIVATIONS
+from ..errors import DerivationError
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import term
@@ -25,6 +27,7 @@ class Reading:
     pull: Callable
     assumes: tuple = ()
     parameter: r.Expr | None = None
+    stated: Callable | None = None
 
 
 def _backward(paths) -> tuple:
@@ -90,6 +93,68 @@ def _interpolate(a, b):
                    (PRODUCT_CHANGE_MOMENTS,), broadcast(MaxOf(Cat(a.value, b.value))))
 
 
+FN = r.Str("fn")
+SUBGAUSSIAN_INPUT = r.Flag("subgaussian_input")     # `subgaussian_read`
+NONPOSITIVE_INPUT = r.Flag("nonpositive_input")     # `nonpositive_read`
+
+
+def _by_fn(table: tuple, read, body, which: int) -> r.Case:
+    """One case per claim the activations name (``read(activation)``), each listing the activations that name it; an
+    on-range one's reads its sub-Gaussian claim ``which`` (`Activation.subgaussian_claims`) on a sub-Gaussian input and
+    its nonpositive one (`Activation.nonpositive`) on a nonpositive input instead, where its range claims do not hold
+    (`subgaussian_read`, `nonpositive_read`)."""
+    groups: dict = {}
+    for fn, activation in table:
+        sg, np_ = activation.subgaussian_claims, activation.nonpositive
+        groups.setdefault((read(activation), None if sg is None else sg[which],
+                           None if np_ is None else np_[2][which]), []).append(fn)
+
+    def cases(name, sg, np_):
+        out = body(name) if sg is None else r.If(SUBGAUSSIAN_INPUT, body(sg), body(name))
+        return out if np_ is None else r.If(NONPOSITIVE_INPUT, body(np_), out)
+    return r.Case(FN, tuple((tuple(fns), cases(*key)) for key, fns in groups.items()))
+
+
+def _activation_stated(self, op, assumptions=None):
+    from ..primitives.act import _lipschitz_claim, _range_premises, _ranged, _unranged
+    from ..primitives.base import Primitive
+    fn = op.attrs["fn"]
+    regime = _lipschitz_claim(fn).regime
+    own = Primitive.own_stated(self, op, assumptions) + (() if regime is None else (regime,))
+    if not _ranged(fn):
+        return own
+    premises = _range_premises(op.output.name, fn, op.inputs[0])
+    if premises is None:
+        raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
+    return own + premises
+
+
+def _activation(x):
+    """The registered function's growth profile, change bound and derivative under its input regime."""
+    table = tuple(sorted(ACTIVATIONS.items()))
+    limited = r.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input"))
+    regime = r.If(limited, r.Regime(x.value.index, "input"), r.NOTHING)
+    bound = r.If(limited, r.If(r.Absent(x.change), r.NOTHING, r.Require(x.change, r.BOUNDED_CHANGE)), r.NOTHING)
+    value = _by_fn(table, lambda a: a.forward_claim, lambda c: x.value if c is None else claim(c, x=x.value), 0)
+    change = _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ", lambda c: present(c, dx=x.change), 1)
+
+    def pull(g):
+        return x.pull(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=g), 2))
+    return Reading(r.Do(regime, value), r.Do(bound, change), pull, stated=_activation_stated)
+
+
+def _fixed_stated(self, op, assumptions=None):
+    from ..primitives.base import loaded_table_stated
+    from ..primitives.scale import _known_scale
+    return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+
+
+def _fixed(a):
+    return Reading(claim("GAIN_FORWARD", sigma=r.K, x=a.value),
+                   present("GAIN_FORWARD", sigma=r.K, x=a.change),
+                   lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=r.K)), stated=_fixed_stated)
+
+
 def _point(t):
     """Pure coordinatewise expressions compose without channel routing."""
     match t:
@@ -102,6 +167,15 @@ def _point(t):
 
 def read(t: term.Term) -> Reading:
     match t:
+        case term.Co(fn="add", args=(term.Input() as a, term.Const() | term.Buf())):
+            return _binary("add", _point(a), Reading(ONE_, r.NOTHING, lambda g: ()))
+        case term.Co(fn="mul", args=(term.Input() as a, term.Fac())):
+            return _fixed(_point(a))
+        case term.Co(fn="mul", args=(term.Co(fn="mul" | "div", args=(term.Input() as a, table)), term.Fac())) if (
+                all(isinstance(node, (term.Const, term.Buf, term.Co)) for node in term.walk(table))):
+            return _fixed(_point(a))
+        case term.Co(fn=fn, args=(term.Input(index=0) as a,)) if fn is FN:
+            return _activation(_point(a))
         case term.Co(fn="add", args=(term.Input() as a, term.Co(fn="mul", args=(
                 term.Param() as w, term.Co(fn="sub", args=(term.Input() as b, start)))))) if (
                 start is a and a.labels == b.labels and set(w.labels) <= set(a.labels)):
@@ -112,5 +186,7 @@ def read(t: term.Term) -> Reading:
 
 
 def derive(name: str, t: term.Term):
+    from ..primitives.base import Primitive
     result = read(t)
-    return r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter), result.assumes
+    rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter)
+    return rules, result.assumes, result.stated or Primitive.own_stated

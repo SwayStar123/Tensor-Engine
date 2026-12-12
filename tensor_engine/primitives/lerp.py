@@ -51,7 +51,7 @@ def _expression(a=X, b=Y, w=W):
 
 class Lerp(Primitive):
     kind = "lerp"
-    rule_set, assumes = derive(kind, _expression())
+    rule_set, assumes, own_stated = derive(kind, _expression())
     claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order

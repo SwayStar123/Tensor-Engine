@@ -791,7 +791,7 @@ SMALL = {
     "tensor_engine.primitives.act:input_regime": Plant(
         lambda: input_regime("tanh", _exp("tanh").producer.inputs[0]),
         lambda: input_regime("tanh", _exp("tanh", stacked=True).producer.inputs[0])),
-    "tensor_engine.primitives.act:Act.own_stated": Plant(lambda: _exp(rewired=True),
+    "tensor_engine.defn.rules:_activation_stated": Plant(lambda: _exp(rewired=True),
                                                          lambda: Act().own_stated(_exp().producer),
                                                          raises=DerivationError),
     "tensor_engine.claims.lipschitz:_growth": guards(_growth, ("exp", (-1,)), [("exp", (0,))]),

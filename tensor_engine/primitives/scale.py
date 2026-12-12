@@ -4,18 +4,17 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import rulelang
 from ..errors import FirstStepRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
-from ..rulelang import DX, G, K, X, claim, present
+from ..defn.rules import X, derive
 from ..index_maps import position_map
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
-                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike, loaded_table_stated,
+                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -51,9 +50,16 @@ def _multiplier_sign(op) -> int | None:
     return None if "buffer" in op.attrs or None in signs else signs[0] * signs[1]
 
 
+def _expression(x=X, table=None, divide=False):
+    if table is not None:
+        x = term.co("div" if divide else "mul", x, table)
+    return term.co("mul", x, term.Fac())
+
+
 class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression())
+    claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -68,13 +74,13 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
+        table = None
         if "buffer" in op.attrs or "table_value" in op.attrs:
             table = fixed_table(op, x)
             if "buffer_rsqrt_shift" in op.attrs:
                 shift = term.Const((), op.attrs["buffer_rsqrt_shift"])
                 table = term.co("rsqrt", term.co("add", table, shift))
-            x = term.co("div" if op.attrs.get("table_divide") else "mul", x, table)
-        out = term.co("mul", x, term.Fac())
+        out = _expression(x, table, op.attrs.get("table_divide"))
 
         def execute(xs, w, ctx):
             if "buffer" in op.attrs or "table_value" in op.attrs:
@@ -103,9 +109,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def own_stated(self, op, assumptions=None):
-        return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
-
     def decided(self, op, assumptions=None):
         if not _known_scale(op):
             return ()
@@ -113,13 +116,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
 
     entry_tail = loaded_table_tail
-
-    # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
-    # linear: the change is scaled alike
-    rule_set = rulelang.RuleSet(
-        "scale", forward=claim("GAIN_FORWARD", sigma=K, x=X), delta=present("GAIN_FORWARD", sigma=K, x=DX),
-        backward=(claim("GAIN_BACKWARD", g=G, sigma=K),))
-    claims = rule_set.claims()
 
     def keeps_entries(self, op):
         return True

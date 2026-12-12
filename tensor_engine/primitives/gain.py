@@ -37,7 +37,7 @@ def _expression(a=X, w=W):
 
 class Gain(BaseValue, Primitive):
     kind = "gain"
-    rule_set, assumes = derive(kind, _expression())
+    rule_set, assumes, own_stated = derive(kind, _expression())
     claims = rule_set.claims()
     keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False

@@ -21,7 +21,7 @@ def _expression(a=X, b=Y):
 
 class Mul(Primitive):
     kind = "mul"
-    rule_set, assumes = derive(kind, _expression())
+    rule_set, assumes, own_stated = derive(kind, _expression())
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
