@@ -50,6 +50,19 @@ Along = Literal["features", "positions"]
 ALONG = get_args(Along)
 
 
+def _exact_lead(x, n):
+    """Equal extent expressions identify the same length; equal scaling exponents do not."""
+    def recorded(value):
+        if isinstance(value, tuple):
+            return value[0] == "input" or all(map(recorded, value[1:]))
+        return value == "batch" or isinstance(value, (int, Dim))
+
+    layout = x.physical_layout
+    if layout is None or len(layout) != n + len(x.dims) or layout[n:] != x.dims:
+        return None
+    return layout[:n] if all(map(recorded, layout[:n])) else None
+
+
 def _lead_source(t):
     """Trace a trailing-feature map to the tensor supplying its leading axes."""
     from . import of
@@ -73,6 +86,9 @@ def _lead_source(t):
 
 def _broadcast(inputs, lead, args):
     """Unrelated operands can have singleton leading axes, each copied to the common length."""
+    extents = {_exact_lead(x, len(lead)) for x in inputs}
+    if None not in extents and len(extents) == 1:
+        return args
     if len(inputs) < 2 or len({_lead_source(x) for x in inputs}) == 1:
         return args
     parts = [tuple(term.Label(f"{lab.name}:part{i}", lab.sort) for lab in lead) for i in range(len(inputs))]

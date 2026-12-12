@@ -54,3 +54,22 @@ def test_concat_broadcast_derivatives_bind_the_second_operand():
     grad, = torch.autograd.grad(p.run(op, xs, None, ctx), xs[1], seed)
     pullback = interpret(term.Defn(diff.adjoint(d)[1]), op, xs, None, ctx, seed=seed)
     assert torch.equal(pullback, grad)
+
+
+@pytest.mark.parametrize("left,right,kept", [(5, 5, True), (("input", "ids", 1), ("input", "ids", 1), True),
+                                             (5, 1, False), (("input", "x", 1), ("input", "y", 1), False)])
+def test_feature_join_reads_the_common_recorded_positions(left, right, kept):
+    """Equal physical lengths need no broadcast, independent of which branches produced them."""
+    g = Graph()
+    h, d = g.dim("h", base_size=2), g.dim("d", base_size=3)
+
+    def branch(name, length):
+        x = g.input(name, (h, d), encoding=DENSE)
+        x.layout = ("batch", length, h, d)
+        return g.act(x, "relu", name + "_relu")
+
+    op = g.concat([branch("x", left), branch("y", right)], (h, g.dim("joined", base_size=6)), "ycat").producer
+    p = of(op)
+    for i, read in enumerate(p.index_map(op).inputs):
+        assert (read.kind == "identity") is kept
+        assert (p.local_along(op, h, i) is True) is kept
