@@ -521,6 +521,25 @@ NETSOR_PC_LOCAL_MASTER_RATE = Claim(
 """,
 )
 
+NETSOR_PC_CLAMP_PRESERVATION = Claim(
+    name="netsor_pc_clamp_preservation",
+    used_by="Replacing locally controlled feedback by globally controlled feedback at the same rank rate",
+    statement=("In every polynomial rate ideal, one positive clamp radius preserves rank stability, all "
+               "starred parameters and limit rows. The executed rows and moments agree outside a single "
+               "escape event whose probabilities belong to the ideal."),
+    terms=(),
+    lean_identity=r"""
+∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop} {s : ℕ}
+    (_hI : RateIdeal I s) (_h : ClassALoc p) (_hR : p.rank I),
+  ∃ δ > 0, CommonRadius p δ ∧ (p.clamped δ).Global ∧ (p.clamped δ).rank I ∧
+    (∀ k ≤ p.K, (p.clamped δ).star k = p.star k ∧ (p.clamped δ).row k = p.row k) ∧
+    I (fun n => matsLaw M n (escape p (p.clamped δ) p.K p.K δ n)) ∧
+    ∀ n W, W ∉ escape p (p.clamped δ) p.K p.K δ n →
+      (p.clamped δ).rows p.K n W = p.rows p.K n W ∧
+      ∀ b ≤ p.K, (p.clamped δ).moment p.K b n W = p.moment p.K b n W
+""",
+)
+
 NETSOR_PC_FROZEN_STAR_BRIDGE = Claim(
     name="netsor_pc_frozen_star_bridge",
     used_by="Identifies the finite Gaussian row before taking its law",
@@ -866,6 +885,7 @@ CLAIMS: tuple[Claim, ...] = (NONSMOOTH_NO_ATOM, NETSOR_PIECEWISE_MASTER_THEOREM,
     NETSOR_PC_GLOBAL_STAGE_RATE,
     NETSOR_PC_LOCAL_MASTER_PROB,
     NETSOR_PC_LOCAL_MASTER_RATE,
+    NETSOR_PC_CLAMP_PRESERVATION,
     NETSOR_PC_FROZEN_STAR_BRIDGE,
     NETSOR_PC_ZG_EQ_ZROW_AE,
     NETSOR_PC_LIMLAW_FROZEN_EQ_MAP_ZG,

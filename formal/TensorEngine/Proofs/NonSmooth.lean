@@ -89,6 +89,9 @@ theorem netsor_pc_local_master_prob_identity_holds : netsor_pc_local_master_prob
 theorem netsor_pc_local_master_rate_identity_holds : netsor_pc_local_master_rate_identity :=
   fun {_} p {_ _} hI => Programs.GenX.ParamControlled.local_master_rate p hI
 
+theorem netsor_pc_clamp_preservation_identity_holds : netsor_pc_clamp_preservation_identity :=
+  fun {_} p {_ _} hI => Programs.GenX.ParamControlled.clamp_preservation p hI
+
 theorem netsor_pc_frozen_star_bridge_identity_holds : netsor_pc_frozen_star_bridge_identity :=
   @Programs.GenX.ParamControlled.frozen_star_bridge
 

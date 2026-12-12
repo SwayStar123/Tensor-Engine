@@ -63,6 +63,15 @@ lemma commonFiniteRadius {P : ℕ → ℝ → Prop} {K : ℕ}
     · exact hmono a (min_le_left _ _) (h a (Nat.le_of_lt_succ hlt))
     · exact hmono _ (min_le_right _ _) hlast
 
+/-- A prefix inside the moment box is unchanged by clamping. -/
+private lemma clampBox_prefix {δ : ℝ} (hδ : 0 < δ) {m center : ℕ → ℝ} {a u : ℕ}
+    (hgood : ∀ b < u, |m b - center b| < δ) (ha : a ≤ u) :
+    clampBox (fun b : Fin a => center b) δ (fun b : Fin a => m b) = fun b : Fin a => m b := by
+  apply clampBox_eq
+  exact (pi_norm_le_iff_of_nonneg hδ.le).2 fun b => by
+    rw [Real.norm_eq_abs]
+    exact (hgood b (b.isLt.trans_le ha)).le
+
 /-- Executed rows and all their readout moments agree before escape. -/
 lemma exec_rows_clampAt (center : ℕ → ℝ) {δ : ℝ} (hδ : 0 < δ) {u n : ℕ}
     {W : Idx M n → ℝ} (hgood : ∀ b < u, |(p.clampedAt center δ).moment u b n W - center b| < δ) :
@@ -71,12 +80,8 @@ lemma exec_rows_clampAt (center : ℕ → ℝ) {δ : ℝ} (hδ : 0 < δ) {u n : 
   have h := RatesGen.exec_agree_at p.mat p.tr p.σ (K := u)
     (φ := (p.clampedAt center δ).φ) (ψ := (p.clampedAt center δ).ψ) (φ' := p.φ) (ψ' := p.ψ) W
   have hr := h fun k hk x => by
-    have hnorm : ‖(fun b : Fin k => (p.clampedAt center δ).moment u b n W) - (fun b : Fin k => center b)‖ ≤ δ :=
-      (pi_norm_le_iff_of_nonneg hδ.le).2 fun b => by
-        rw [Real.norm_eq_abs]
-        exact (hgood b (b.isLt.trans_le hk)).le
-    exact ⟨congrArg (fun m => p.φ k m x) (clampBox_eq hnorm),
-      congrArg (fun m => p.ψ k m x) (clampBox_eq hnorm)⟩
+    have hfix := clampBox_prefix hδ hgood hk
+    exact ⟨congrArg (fun m => p.φ k m x) hfix, congrArg (fun m => p.ψ k m x) hfix⟩
   exact ⟨hr.1.symm, fun b hb => (hr.2 b hb).symm⟩
 
 lemma exec_xin_clampAt (center : ℕ → ℝ) {δ : ℝ} (hδ : 0 < δ) {u n : ℕ}
@@ -88,20 +93,29 @@ lemma exec_xin_clampAt (center : ℕ → ℝ) {δ : ℝ} (hδ : 0 < δ) {u n : �
   funext i
   rw [xin_xM _ _ _ _ ha, xin_xM _ _ _ _ ha]
   let m (b : Fin a) := (p.clampedAt center δ).moment u b n W
-  have hnorm : ‖m - (fun b : Fin a => center b)‖ ≤ δ :=
-    (pi_norm_le_iff_of_nonneg hδ.le).2 fun b => by
-      rw [Real.norm_eq_abs]
-      exact (hgood b (b.isLt.trans_le ha)).le
   change p.σ a * p.φ a (clampBox (fun b => center b) δ m)
     (fun j => (p.clampedAt center δ).rows u n W i (Fin.castLE ha j)) =
       p.σ a * p.φ a (fun b => p.moment u b n W) (fun j => p.rows u n W i (Fin.castLE ha j))
-  rw [clampBox_eq hnorm, hr]
+  rw [clampBox_prefix hδ hgood ha, hr]
   exact congrArg (fun x => p.σ a * p.φ a x _) (funext fun b => hm b (b.isLt.le.trans ha))
 
-private lemma good_of_not_escape {δ : ℝ} {u n : ℕ} {W : Idx M n → ℝ}
-    (hW : W ∉ escape p (p.clamped δ) u u δ n) :
-    ∀ b < u, |(p.clamped δ).moment u b n W - p.mstar b| < δ :=
+private lemma good_of_not_escape {q : Spec M} {δ : ℝ} {u n : ℕ} {W : Idx M n → ℝ}
+    (hW : W ∉ escape p q u u δ n) :
+    ∀ b < u, |q.moment u b n W - p.mstar b| < δ :=
   fun b hb => lt_of_not_ge fun hx => hW ⟨b, hb, hx⟩
+
+/-- The clamped execution cannot leave the box before the original execution. -/
+lemma escape_clamped_subset {δ : ℝ} (hδ : 0 < δ) (u n : ℕ) :
+    escape p (p.clamped δ) u u δ n ⊆ escape p p u u δ n := by
+  rintro W ⟨b, hb, hbad⟩
+  by_contra hW
+  have he := RatesGen.exec_agree_at p.mat p.tr p.σ (K := u) (φ := p.φ) (ψ := p.ψ)
+    (φ' := (p.clamped δ).φ) (ψ' := (p.clamped δ).ψ) W
+  have hm := he fun k hk x => by
+    have hfix := (clampBox_prefix hδ (good_of_not_escape p hW) hk).symm
+    exact ⟨congrArg (fun m => p.φ k m x) hfix, congrArg (fun m => p.ψ k m x) hfix⟩
+  have heq : (p.clamped δ).moment u b n W = p.moment u b n W := hm.2 b hb.le
+  exact hW ⟨b, hb, heq ▸ hbad⟩
 
 lemma exec_rows_clamp {δ : ℝ} (hδ : 0 < δ) {u n : ℕ}
     {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n) :

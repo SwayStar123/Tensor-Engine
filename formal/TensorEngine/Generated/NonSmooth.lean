@@ -262,6 +262,18 @@ def netsor_pc_local_master_rate_identity : Prop :=
   {s : ℕ} (_hI : RateIdeal I s) (_h : ClassALoc p) (_hR : p.rank I),
     LocalConclusion p I
 
+/-- In every polynomial rate ideal, one positive clamp radius preserves rank stability, all starred parameters and limit rows. The executed rows and moments agree outside a single escape event whose probabilities belong to the ideal.
+    Used by: Replacing locally controlled feedback by globally controlled feedback at the same rank rate. -/
+def netsor_pc_clamp_preservation_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop} {s : ℕ}
+      (_hI : RateIdeal I s) (_h : ClassALoc p) (_hR : p.rank I),
+    ∃ δ > 0, CommonRadius p δ ∧ (p.clamped δ).Global ∧ (p.clamped δ).rank I ∧
+      (∀ k ≤ p.K, (p.clamped δ).star k = p.star k ∧ (p.clamped δ).row k = p.row k) ∧
+      I (fun n => matsLaw M n (escape p (p.clamped δ) p.K p.K δ n)) ∧
+      ∀ n W, W ∉ escape p (p.clamped δ) p.K p.K δ n →
+        (p.clamped δ).rows p.K n W = p.rows p.K n W ∧
+        ∀ b ≤ p.K, (p.clamped δ).moment p.K b n W = p.moment p.K b n W
+
 /-- Freezing moments preserves the first four starred parameter slots and the pointwise limit row.
     Used by: Identifies the finite Gaussian row before taking its law. -/
 def netsor_pc_frozen_star_bridge_identity : Prop :=

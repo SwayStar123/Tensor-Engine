@@ -38,6 +38,41 @@ theorem local_master_prob (h : ClassALoc p) (hR : RankStableG p.mat p.tr p.σ p.
     LocalConclusion p ProbRate :=
   local_master_rate p rateIdeal_probRate h hR
 
+/-- All prefix pivots agree on the same terminal non-escape event. -/
+lemma pivot_clamp_of_not_escape {δ : ℝ} (hδ : 0 < δ) {n a : ℕ} (ha : a ≤ p.K)
+    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) p.K p.K δ n) :
+    (p.clamped δ).pivot n a W = p.pivot n a W := by
+  let q := p.clamped δ
+  obtain ⟨hr, hm⟩ := exec_rows_clamp p hδ hW
+  change empPivot p.mat p.tr p.σ q.φ q.ψ n a W = empPivot p.mat p.tr p.σ p.φ p.ψ n a W
+  rw [← empPivot_stage p.mat p.tr p.σ q.φ q.ψ ha W, ← empPivot_stage p.mat p.tr p.σ p.φ p.ψ ha W]
+  exact cholRec_congr _ a (fun b c hb hc => congrArg₂ ip
+    (exec_xin_clamp p hδ hW hr hm (hb.trans ha))
+    (exec_xin_clamp p hδ hW hr hm (hc.trans ha))) a
+
+/-- Local regularity and rank stability give a global clamp with the same limit and rank rate. -/
+theorem clamp_preservation (hI : RateIdeal I order) (h : ClassALoc p) (hR : p.rank I) :
+    ∃ δ > 0, CommonRadius p δ ∧ (p.clamped δ).Global ∧ (p.clamped δ).rank I ∧
+      (∀ k ≤ p.K, (p.clamped δ).star k = p.star k ∧ (p.clamped δ).row k = p.row k) ∧
+      I (fun n => matsLaw M n (escape p (p.clamped δ) p.K p.K δ n)) ∧
+      ∀ n W, W ∉ escape p (p.clamped δ) p.K p.K δ n →
+        (p.clamped δ).rows p.K n W = p.rows p.K n W ∧
+        ∀ b ≤ p.K, (p.clamped δ).moment p.K b n W = p.moment p.K b n W := by
+  have hL := local_master_rate p hI h hR
+  obtain ⟨δ, hδ, hr⟩ := exists_commonRadius p h
+  have hE := hI.mono (fun n => measure_mono (μ := matsLaw M n) (escape_clamped_subset p hδ p.K n))
+    (escapeI_of_moments p hI hδ fun b hb => hL.1 b hb.le)
+  refine ⟨δ, hδ, hr, classA_clamp p h hδ hr, ?_, (thetaStarG_clamp p hδ).1, hE,
+    fun _ _ hW => exec_rows_clamp p hδ hW⟩
+  intro a j haj hj hm hz
+  have ha : a ≤ p.K := (haj.trans hj).le
+  have hz' : p.pivotStar a = 0 := (pivotStar_clamp p hδ ha).symm.trans hz
+  refine hI.mono (fun n => (measure_mono fun W hbad => ?_).trans (measure_union_le _ _))
+    (hI.add hE (hR a j haj hj hm hz'))
+  by_cases hW : W ∈ escape p (p.clamped δ) p.K p.K δ n
+  · exact Or.inl hW
+  · exact Or.inr fun h0 => hbad ((pivot_clamp_of_not_escape p hδ ha hW).trans h0)
+
 #print axioms local_master_rate
 #print axioms local_master_prob
 

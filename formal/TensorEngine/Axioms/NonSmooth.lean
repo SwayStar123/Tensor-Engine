@@ -22,6 +22,7 @@ namespace TensorEngine
 #print axioms netsor_pc_global_stage_rate_identity_holds
 #print axioms netsor_pc_local_master_prob_identity_holds
 #print axioms netsor_pc_local_master_rate_identity_holds
+#print axioms netsor_pc_clamp_preservation_identity_holds
 #print axioms netsor_pc_frozen_star_bridge_identity_holds
 #print axioms netsor_pc_zg_eq_zrow_ae_identity_holds
 #print axioms netsor_pc_limlaw_frozen_eq_map_zg_identity_holds
