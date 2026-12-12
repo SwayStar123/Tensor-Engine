@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedProducts
 import TensorEngine.Proofs.BorelFeedback.VarDim.Controlled
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
@@ -154,28 +154,8 @@ lemma directed_schedule_modes {E : Set (Edge C)} {R : ℝ} (h : DirectedBoxRate 
     (∀ n : ℕ → PosProfile C, (∀ j, n j ∈ directedBox E R) → Tendsto (fun j => minDim (n j).1) atTop atTop →
       InProbability P .input c f n (fun j => P.edgeScales (edgeRatios E (n j)))) := by
   refine ⟨box_as_of_tails.{u} P .input c f h.2, lattice_as_of_tails.{u} P c f h.2, ?_⟩
-  intro n hn hm ε hε
-  obtain ⟨D,hD,hd⟩ := h.2 ε hε 1
-  have ht := ENNReal.Tendsto.const_div (ENNReal.tendsto_nat_nhds_top.comp hm) (Or.inr hD)
-  apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
-    (show Tendsto (fun j => D / (minDim (n j).1 : ℝ≥0∞)) atTop (𝓝 0) by
-      simpa only [Function.comp_apply, ENNReal.div_top] using ht) (fun _ => bot_le)
-  intro j
-  simpa only [allDraws, Set.univ_inter, Function.comp_apply, pow_one] using Filter.eventually_principal.1 hd (n j) (hn j)
-
-/-- Distinct-row product tests track the independent moving law, uniformly over distinct index selections. -/
-def DirectedProductTracking (E : Set (Edge C)) (R : ℝ) (K : ℕ) : Prop :=
-  ∀ (d : C → ℕ) (g₀ : Row L → ℝ) (g : ∀ b, Fin (d b) → Row K → ℝ),
-    Continuous g₀ → (∃ B : ℝ, ∀ t, |g₀ t| ≤ B) →
-    (∀ b i, Continuous (g b i)) → (∃ B : ℝ, ∀ b i u, |g b i u| ≤ B) →
-    ∀ ε > (0 : ℝ),
-    ∀ᶠ n : PosProfile C in comap (fun n : PosProfile C => minDim n.1) atTop ⊓
-        Filter.principal (directedBox E R),
-      ∀ idx : ∀ b, Fin (d b) → Fin (n.1 b), (∀ b, Function.Injective (idx b)) →
-        let p := P.edgeScales (edgeRatios E n)
-        |(∫ W, let z := jointRows P .input (K := K) n W
-          g₀ z.2 * ∏ b, ∏ i, g b i (z.1 b (idx b i)) ∂matsLaw M (Width n)) -
-          g₀ (P.pop p K).θ * ∏ b, ∏ i, ∫ u, g b i u ∂P.classLaw p K b| < ε
+  intro n hn hm
+  exact inProbability_of_tails P c f h.2 n (tendsto_principal.2 (Eventually.of_forall hn)) hm
 
 /-- Conditional tracking with one draw and one sub-sigma algebra per profile. -/
 def LatticeConditional (E : Set (Edge C)) (R D : ℝ) : Prop :=
