@@ -13,16 +13,16 @@ from .. import provenance, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor
+from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
+from ..graph import Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, at_least
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, emptied_rows, finite_keys,
-                   forward_accumulation,
+                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
+                   finite_keys, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
 from .base import ForwardSum
 from ..softmax_moments import KEY, expect, mobius, set_partitions
@@ -69,6 +69,11 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
     "whether a loss gradient is shared")
 
 
+TWO_VISIBLE_KEYS = Stated(
+    "at least two visible keys",
+    "Each softmax row declared to read logits sees at least two finite keys at the base shape and beyond.")
+
+
 class Softmax(Primitive):
     kind = "softmax"
     sums_operands = False
@@ -87,9 +92,17 @@ class Softmax(Primitive):
         return (0,)                         # each query's row of keys normalised: the probabilities keep them
 
     def index_map(self, op):
-        # over the keys of each query; a causal first query sees one key, its row the constant one-hot
+        extent = _declared_key_extent(op)
+        keys = exact_count(extent)
+        plain = op.attrs["plain_rows"]
+        if keys == 1 and op.attrs["nonempty_rows"]:
+            return IndexMap((Map(detached=True),), rows=1)    # every row is the same constant 1
+        # Along growth rays from the base, a nonshrinking count Dim never falls below its declared base.
+        nonshrinking = isinstance(extent, Dim) and (extent.base_size or 0) >= 2 and ONE.le(extent.size)
+        many = nonshrinking or (keys >= 2 if keys is not None else extent is not None and at_least(extent, 2))
         causal = _mask(op) == "causal"
-        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal)),), None)
+        support = None if plain and many else (2, TWO_VISIBLE_KEYS)
+        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), key_support=support),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -100,15 +113,19 @@ class Softmax(Primitive):
     def softmax(graph: Graph, x: Tensor, name: str, mask: Mask = "causal", keys: Mono | None = None,
                 queries: Mono | None = None, key_count=None) -> Tensor:
         """Softmax over the implicit key positions (``keys`` of them per query, ``queries`` per key; default: a
-        key-restricted input's (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees
+        key-restricted input's (`Primitive.visible_keys`), else its unrestricted pairs or the graph's ``seq``).
+        ``mask``: "causal" (each query sees
         itself and earlier positions; key k is seen by T - k queries, Theta(T)) or "none" (every query sees every key,
         or every key a restricted input leaves visible). ``key_count``: the finite key-count expression when it is
         not the queries'."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         shown = softmax_pairs(graph, x, mask, keys, queries)
+        restriction = None if mask == "causal" else visible_keys(x)
+        plain = restriction is None or restriction.hidden != MASKED
+        nonempty = plain or restriction.pairs is not None and not restriction.empty
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
-                         **count_attrs(key_count))
+                         plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):
@@ -281,6 +298,21 @@ def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
 
 
+def _declared_key_extent(op):
+    """Read the local physical count declaration, without inferring an extent from a growth monomial."""
+    from . import of
+
+    extent = key_position_count(op)
+    scores = op.inputs[0]
+    layout = scores.physical_layout
+    if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
+        extent = layout[2]
+    producer = scores.producer
+    if extent is None and producer is not None and of(producer).contracts_pairs:
+        extent = key_position_count(producer)
+    return extent
+
+
 def plain_rows(scores: Tensor) -> bool:
     """Whether a softmax-like op over ``scores`` has its own mask's rows (causal or none: each row a softmax over a
     prefix of the keys), not rows restricted upstream (masked logits: a key mask or a join of them,
@@ -297,13 +329,15 @@ def softmax_of(t: Tensor):
 
 def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, hidden: str) -> PairCounts:
     """``keys`` / ``queries`` where given, else the pairs ``t`` is restricted to with the others held at ``hidden``
-    (`visible_counts`), else the graph's ``seq``. An underived restriction refuses even given counts, as do zero
-    weights read from masked logits (-inf, not 0, at the hidden pairs)."""
+    (`visible_counts`), else its unrestricted pairs or the graph's ``seq``. An underived restriction refuses even
+    given counts, as do zero weights read from masked logits (-inf, not 0, at the hidden pairs)."""
     restriction = visible_keys(t)
     if hidden == ZERO and restriction is not None and restriction.hidden == MASKED:
         raise DerivationError(f"{t.name}: masked logits read as attention weights hold -inf, not 0, at their hidden pairs, "
                          "so the pairs an attend sums over are not derivable")
-    shown = visible_counts(t, hidden) or PairCounts(graph.seq, graph.seq)
+    shown = visible_counts(t, hidden) or contracted_pairs(t) or PairCounts(graph.seq, graph.seq)
+    if queries is None and shown.queries is None:
+        raise DerivationError(f"{t.name}: the input query scale is unresolved; give queries")
     return PairCounts(shown.keys if keys is None else keys, shown.queries if queries is None else queries)
 
 
@@ -336,11 +370,17 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
-    """The pairs a softmax over ``x`` normalises over (`pairs_of` its masked logits; a causal mask keeps them in
-    exponent). A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
+    """The visible pair counts: an implicit causal mask shows at most one key per query index in the longest row."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
-    return pairs_of(graph, x, keys, queries, MASKED)
+    shown = pairs_of(graph, x, keys, queries, MASKED)
+    if mask == "causal" and keys is None:
+        # The last query sees min(number of queries, number of keys) keys.
+        visible = mono_min([shown.keys, shown.queries])
+        if not is_mono(visible):
+            raise DerivationError(f"softmax of {x.name}: the causal key count grows differently by direction; give keys")
+        return shown._replace(keys=visible)
+    return shown
 
 
 def causal_softmax(scores):
