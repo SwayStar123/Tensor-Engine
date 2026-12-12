@@ -47,9 +47,6 @@ class Scan(Primitive):
     gradient_order = first_order
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
-    def keeps_entries(self, op):
-        return False
-
     builders = ("scan",)
     carries_copies = True                   # every slice of the other axes is scanned alike
 

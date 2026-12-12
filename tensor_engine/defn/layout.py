@@ -39,7 +39,7 @@ def reduced_counts(out):
     return ()
 
 
-def _block_layout(op, out):
+def block_layout(op, out):
     """A window whose stride and kernel coincide yields one position per complete block."""
     x = op.inputs[0]
     layout = x.physical_layout
@@ -57,30 +57,3 @@ def _block_layout(op, out):
                 and ix.stride == ix.kernel and ix.lo == ix.hi == 0 and ix.dilation == 1):
             return ("batch", ("floordiv", layout[1], ix.kernel), *op.output.dims)
     return None
-
-
-def reduced_layout(op, out):
-    """Physical axes retained, reduced away or replaced by a fixed number of rows."""
-    if len(op.inputs) != 1:
-        return _block_layout(op, out)
-    x = op.inputs[0]
-    nodes = term.walk(out)
-    if not any(isinstance(t, (term.Ein, term.Red)) for t in nodes):
-        return None
-    if any(isinstance(t, term.Move) and not isinstance(t.ix, term.Bc) for t in nodes):
-        return None
-    labels = physical_labels(x)
-    if not any(isinstance(t, term.Input) and t.labels == labels for t in nodes):
-        return None
-    sizes = dict(zip(labels, x.physical_layout))
-    layout = []
-    for lab in out.labels:
-        if lab in sizes:
-            layout.append(sizes[lab])
-        elif isinstance(lab.extent, term.Label) and lab.extent in sizes:
-            layout.append(sizes[lab.extent])
-        elif isinstance(lab.extent, int):
-            layout.append(lab.extent)
-        else:
-            return None
-    return tuple(layout)

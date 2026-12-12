@@ -130,9 +130,6 @@ class Pool(BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
 
-    def keeps_entries(self, op):
-        return False
-
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 

@@ -77,6 +77,7 @@ from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..defn import contractions, term
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -549,9 +550,9 @@ class Primitive:
             if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
                 return layouts[0]
         if op.inputs and op.inputs[0].physical_layout is not None:
-            from ..defn.layout import reduced_layout
+            from ..defn.layout import block_layout
             if (defn := self.defn(op)) is not None:
-                return reduced_layout(op, defn.out)
+                return contractions.output_layout(op, defn) if len(op.inputs) == 1 else block_layout(op, defn.out)
         return None
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
@@ -1067,6 +1068,9 @@ class Primitive:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
         Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
+        defn = self.defn(op)
+        if defn is not None and any(map(contractions.contracts, term.walk(defn.out))):
+            return False
         return None
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:

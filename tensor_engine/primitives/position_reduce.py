@@ -53,9 +53,6 @@ class PositionReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
-    def keeps_entries(self, op):
-        return False
-
     sums = Sums.DECLARED
 
     def hidden_after(self, op, hidden):

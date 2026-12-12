@@ -190,9 +190,6 @@ class DepthRead(Primitive):
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
-    def keeps_entries(self, op):
-        return False
-
     rule_set = rulelang.RuleSet(
         "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g
         param_activation=GRADIENT)
