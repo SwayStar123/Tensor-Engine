@@ -1,5 +1,6 @@
 /- The adjunction E[x_a Ż_k] = θ_k E[Ẑ_a x_k] over the opposite class (`adjoint`, by induction through `dotL_rec`) and
    TP3's eq:ExpectationPartialDer: every solution of the normal equations, C⁺b among them, gives Ż_k a.s. (gap G5a). -/
+import Mathlib.Probability.Independence.Integration
 import TensorEngine.Proofs.Programs.Measurable.IdentifyHat
 import TensorEngine.Proofs.VardimReal.CfcPinv
 

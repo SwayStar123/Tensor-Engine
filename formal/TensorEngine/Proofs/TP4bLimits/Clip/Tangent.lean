@@ -2,6 +2,7 @@ import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.MeasureTheory.Integral.Prod
 import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.GrownMap.Core
+import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.TP4bLimits.Clip.Rules
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -563,7 +564,7 @@ private lemma nt_noise_mean {S : Type*} [MeasurableSpace S] {μ : Measure S}
   have hpos : 0 < n := hn
   have hmn : (n : ℝ) ≤ m n := by exact_mod_cast hm n
   refine (h (m n) (hpos.trans_le (hm n))).trans ?_
-  rw [← Rate.ofReal_div_sq C hpos.ne']
+  rw [← Rate.ofReal_div_pow C hpos.ne' 2]
   apply ENNReal.ofReal_le_ofReal
   exact div_le_div_of_nonneg_left hC (by positivity) (pow_le_pow_left₀ (Nat.cast_nonneg n) hmn 2)
 

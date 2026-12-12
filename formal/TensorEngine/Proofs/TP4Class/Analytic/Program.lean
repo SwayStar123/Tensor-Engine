@@ -1418,7 +1418,7 @@ private theorem gaussianPowerTail {e : ℝ} (he : 0 < e) :
   let C : ℝ := ∫ x, f x ∂ProbabilityTheory.gaussianReal 0 1
   have hi : Integrable f (ProbabilityTheory.gaussianReal 0 1) :=
     Limits.integrable_abs_pow_gaussian m 1
-  apply Rate.rateIdeal_summableRate.ofReal_inv_sq (C := C) (fun _ => prob_le_one)
+  apply Rate.rateIdeal_summableRate.ofReal_inv_pow (C := C) (fun _ => prob_le_one)
   intro n hn
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
   have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast (Nat.succ_le_of_lt hn)

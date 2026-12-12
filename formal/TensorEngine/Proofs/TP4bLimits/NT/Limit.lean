@@ -784,7 +784,7 @@ private abbrev FieldRate {k m : ℕ} (I : (ℕ → ENNReal) → Prop)
 set_option maxHeartbeats 3000000 in
 /-- The BP covariance recursion retains the complete-deviation bounds of the register program. -/
 private theorem bp_field_rate {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) {I : (ℕ → ENNReal) → Prop} (hI : Rate.RateIdeal I 2) :
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) {I : (ℕ → ENNReal) → Prop} {s : ℕ} (hI : Rate.RateIdeal I s) :
     let idx := (Fintype.equivFin (FieldIndex H T B)).symm
     FieldRate I (fun _ => fieldRows (T := T) φ ξ ρ)
       (fun z c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2) := by
@@ -974,7 +974,7 @@ private theorem bp_field_rate {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d
         change operand t (Programs.flipB odd w) = _
         simp only [operand,tr,hd,if_neg hj,decide_eq_true (Nat.le_of_not_lt hj),if_pos rfl,if_true,
           upOdd w a _ hr,preEven w a _ (Nat.sub_le H _),neg_mul]
-  have hBP := ProgramsAS.bplike_inputs.{0} mat tr σ operand 0 1 ro N hop Matrix.PosSemidef.one
+  have hBP := ProgramsAS.bplike_inputs.{0} s mat tr σ operand 0 1 ro N hop Matrix.PosSemidef.one
     (fun _ _ => rfl) (fun i j hij => by
       have hne : i ≠ j := fun e => hij (congrArg ro e)
       simp [Matrix.one_apply,hne]) hparity
