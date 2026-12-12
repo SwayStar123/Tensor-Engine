@@ -233,10 +233,11 @@ def selected(t, parts):
     def build(g, name, factor, s, v):
         k = sel.executed_k
         require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
-                and isinstance(k, (int, Dim)) and dims(parts[1]) and dims(parts[1])[0] == sel.along.dim,
+                and isinstance(k, (int, Dim, term.ScaledCount)),
                 t, "a supported selection count and a fixed score scale")
-        return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else ONE, name, normalize=normalize,
-                       top_base_size=k if isinstance(k, int) else None, eps=eps, scale=factor, base_scale=scale)
+        base = k.base_size if isinstance(k, term.ScaledCount) else k if isinstance(k, int) else None
+        return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
+                       top_base_size=base, eps=eps, scale=factor, base_scale=scale)
     return build
 
 
