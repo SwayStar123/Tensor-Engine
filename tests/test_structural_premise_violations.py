@@ -42,8 +42,27 @@ def test_refuted_premise_refuses_rules(written, eps, residue, premise):
             rule_for(rules, name, trainable=True)
 
 
+@pytest.mark.parametrize("shift,activation,premise", [
+    (ONE, None, LAYER_NORM_UNCORRELATED),
+    (Mono.of(width=-1), "relu", BOUNDED_CENTRED_SHARE),
+])
+def test_shifted_row(shift, activation, premise):
+    g = Graph()
+    i, h, k = g.dim("i", base_size=8), g.dim("h", width=1, base_size=64), g.dim("k", base_size=8)
+    x = g.linear(g.input("x", i, encoding="dense"), h, "W_in")
+    x = g.offset(g.scale(x, shift, "scale"), "shift", value=1)
+    if activation:
+        x = g.act(x, activation, name="activation")
+    y = g.norm(x, "y", kind="layer", eps=1e-6)
+    g.loss(g.linear(y, k, "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert ("y", premise.name) in d.refuted_premises
+    with pytest.raises(UndeclaredSums, match=premise.name):
+        of(y.producer).accumulations(y.producer, d)
+
+
 @pytest.mark.parametrize("kwargs", [
-    {"shrink": ONE}, {"written": True, "shrink": ONE, "wrapper": "opaque"},
+    {"written": True, "shrink": ONE, "wrapper": "opaque"},
 ])
 def test_equal_scale_remainder_without_a_cross_moment_proof_is_open(kwargs):
     d = derive_for(model(**kwargs), ADAM)

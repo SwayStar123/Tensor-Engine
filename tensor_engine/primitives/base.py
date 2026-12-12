@@ -1126,6 +1126,10 @@ class Primitive:
         Top: not read as a scalar map."""
         return None
 
+    def half_slopes(self, op: Op):
+        """For a scalar map linear on each half-line, its negative and positive slopes, else None."""
+        return None
+
     def kinked(self, op: Op) -> bool:
         """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
         scalar function with a nonsmooth point; a hard selection declares its own.

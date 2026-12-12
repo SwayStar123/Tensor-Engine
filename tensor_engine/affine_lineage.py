@@ -21,6 +21,7 @@ class Term:
     source: Tensor | None              # None: scalar constant
     power: Mono = ONE
     coordinates: tuple = ()
+    error: tuple = ()
 
 
 def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
@@ -60,6 +61,19 @@ class _Lineage:
         if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
             affine = self.affine(op, p)
             return leaf if affine is None else affine
+        if scalar_cone_op(op) and not op.has_factor and (slopes := p.half_slopes(op)):
+            parts = self.read(op.inputs[0])
+            constants = [a for a in parts if a.source is None]
+            if len(constants) != 1:
+                return leaf
+            c, = constants
+            value = parts[c] * slopes[parts[c] > 0]
+            # f(c+r)-f(c) is bounded by Lip(f)|r|, not necessarily affine or centred.
+            out = {c: value} if value else {}
+            for a in parts:
+                if a != c:
+                    out[replace(a, error=(t, a))] = Fraction(1)
+            return out
         if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
             x = op.inputs[0]
             if p.held_coordinates(op, coordinates.source(x.name, x.dims)) is None:

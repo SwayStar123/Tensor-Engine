@@ -132,7 +132,7 @@ def _copy_term(op, zero):
     x, b = op.inputs
     terms = affine_lineage.terms(b, zero, stop=x)
     coords = coordinates.source(x.name, x.dims)
-    copies = [term for term in terms if term.source is x and term.coordinates == coords]
+    copies = [term for term in terms if not term.error and term.source is x and term.coordinates == coords]
     if not copies:
         return None
     return {copy.power: terms.pop(copy) for copy in copies}, terms
@@ -159,7 +159,7 @@ def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None
     lower = d.attained_forward.get(x.name)
     if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
         return None
-    fresh = all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
+    fresh = all(not t.error and t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
     ray = affine_lineage.polynomial_dominance(coefficients, lower, affine_lineage.upper_bound(rest, d.forward),
                                              centred=fresh)
     if ray is None:

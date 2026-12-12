@@ -18,7 +18,7 @@ from ..capture import Law
 from ..checks import Record
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import SUMMED, Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
@@ -178,6 +178,28 @@ def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Re
     return None
 
 
+def _layer_failure(op, d):
+    if reason := _centred_share_failure(op, d):
+        return BOUNDED_CENTRED_SHARE, reason
+    if op.attrs["norm_kind"] != "layer" or couples_slots(op):
+        return None
+    x = op.inputs[0]
+    size = op.attrs["over"].size
+    rows = measurable.rows(d)
+    with provenance.scoped(rows.init):
+        terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
+    constants = [t for t in terms if t.source is None]
+    rest = terms.keys() - set(constants)
+    if len(constants) == 1 and rest and _copy_statistic_axes(x, op.attrs["over"]) and all(
+            not t.error and rows.facts.parity[t.source.name].odd for t in rest):
+        upper = affine_lineage.upper_bound(rest, d.forward)
+        for axis, power in size.powers:
+            ray = {axis: Fraction(1)}
+            if power > 0 and constants[0].power.at(ray) == upper.at(ray):
+                return LAYER_NORM_UNCORRELATED, (f"{x.name}: a leading shift of centred entries at init", ray_label(ray))
+    return None
+
+
 def _centred_single(op, shape=None) -> bool:
     """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
     reduction = op.attrs["over"]
@@ -319,8 +341,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     def post_solve_premises(self, op, d, readers):
         from ..solve import refute_premise
-        if reason := _centred_share_failure(op, d):
-            return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
+        if failure := _layer_failure(op, d):
+            return refute_premise(op, d, *failure)
         return floor_read(op, d, readers) if self.floored(op) else ()
 
     def row_multiple(self, op, over):
@@ -458,10 +480,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         or of batch entries sharing a mean (`SHARED_BATCH_MEAN`: aligned, an upper bound); backward, the radial projection
         sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence` (its aligned reading bounds any
         sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
-        if reason := _centred_share_failure(op, d):
-            why, ray = reason
+        if failure := _layer_failure(op, d):
+            premise, (why, ray) = failure
             where = f" on ray {ray}" if ray else ""
-            undeclared(self.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
+            undeclared(self.kind, f"{premise.name}{where}: {why}")
         size, layer = semantics.quantity(Var("over_size"), op), op.attrs["norm_kind"] == "layer"
         aligned = rules.aligned_gain(size, Coherence.ALIGNED)
         sums = ((forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
