@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.Transfer
 import TensorEngine.Proofs.BorelFeedback.ProgramMeasurability
 import TensorEngine.Proofs.BorelFeedback.FiniteSpanBorel
 import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
@@ -325,17 +326,19 @@ def FamilyTerminalRows (D : WindowFamily C L) (q : StagePolicy L) (c : C) (f : R
       f (P.mask c (G i), P.scalarsWith (D.profile z) (D.seed z) G)) -
         P.realLimit p c f|})
 
+lemma rate_iff_filterRate (b : PosProfile C → ℝ≥0∞) :
+    Rate F b ↔ FilterRate F (fun n => minDim n.1) b := by
+  have he (n : PosProfile C) : max 1 (minDim n.1) = minDim n.1 :=
+    max_eq_right (minDim_pos n.2)
+  simp only [Rate, FilterRate, Design.Rate, Design.RateAt, rateDesign, he]
+
 lemma fixed_window_rate_algebra : WindowRateAlgebra (WindowFamily.fixed (L := L) F) := by
   constructor
-  · intro a b hab hb s
-    obtain ⟨A,hA,ht⟩ := hb s
-    exact ⟨A,hA,ht.mono fun n hn => (hab n).trans hn⟩
-  · intro a b ha hb s
-    obtain ⟨A,hA,ht⟩ := ha s
-    obtain ⟨B,hB,ht'⟩ := hb s
-    refine ⟨A+B,ENNReal.add_ne_top.2 ⟨hA,hB⟩,?_⟩
-    filter_upwards [ht,ht'] with n h1 h2
-    exact (add_le_add h1 h2).trans_eq ENNReal.add_div.symm
+  · intro a b hab hb
+    exact (rate_iff_filterRate a).2 (Design.Rate.mono hab ((rate_iff_filterRate b).1 hb))
+  · intro a b ha hb
+    exact (rate_iff_filterRate _).2 (Design.Rate.add ((rate_iff_filterRate a).1 ha)
+      ((rate_iff_filterRate b).1 hb))
   · intro s
     exact ⟨0,ENNReal.zero_ne_top,Filter.Eventually.of_forall fun _ => bot_le⟩
 

@@ -18,11 +18,27 @@ structure Program (C : Type) (M L : ℕ) extends BorelFeedback.Program M L where
 
 variable {C : Type} {M L : ℕ} (P : Program C M L)
 
-/-- The active input window of a G-instruction. -/
-def Program.inputClass (k : ℕ) : C := if P.tr k then P.target (P.mat k) else P.source (P.mat k)
+/-- A rectangular engine spec with the same matrix layout as the feedback syntax. -/
+def layoutSpec {C : Type} (Q : Program C M L) : Spec C where
+  M := M
+  source := Q.source
+  target := Q.target
+  mat := Q.mat
+  tr := Q.tr
+  σ := 1
+  φ := fun _ _ _ => 0
+  ψ := fun _ _ _ => 0
+  momentClass := fun _ => Q.source (Q.mat 0)
 
-/-- The active output window of a G-instruction. -/
-def Program.outputClass (k : ℕ) : C := if P.tr k then P.source (P.mat k) else P.target (P.mat k)
+/-- Use the same input and output layout as the rectangular evaluator. -/
+abbrev Program.inputClass := (layoutSpec P).inputClass
+abbrev Program.outputClass := (layoutSpec P).outputClass
+
+lemma inputClass_eq (k : ℕ) :
+    P.inputClass k = if P.tr k then P.target (P.mat k) else P.source (P.mat k) := rfl
+
+lemma outputClass_eq (k : ℕ) :
+    P.outputClass k = if P.tr k then P.source (P.mat k) else P.target (P.mat k) := rfl
 
 /-- Observables at class c read its coordinates through this zero mask. -/
 def Program.mask [DecidableEq C] (c : C) {k : ℕ} (u : Row k) : Row k :=
@@ -50,18 +66,6 @@ structure Scales where
 def Program.balanced (ρ : C → ℝ) : Scales :=
   ⟨fun k => √(ρ (P.inputClass k) / ρ (P.source (P.mat k))),
     fun k => √(ρ (P.inputClass k) / ρ (P.outputClass k))⟩
-
-/-- A rectangular engine spec with the same matrix layout as the feedback syntax. -/
-def layoutSpec {C : Type} [Nonempty C] (Q : Program C M L) : Spec C where
-  M := M
-  source := Q.source
-  target := Q.target
-  mat := Q.mat
-  tr := Q.tr
-  σ := 1
-  φ := fun _ _ _ => 0
-  ψ := fun _ _ _ => 0
-  momentClass := fun _ => Classical.choice ‹Nonempty C›
 
 lemma balanced_eq_local {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] (Q : Program C M L) (ρ : C → ℝ) :
     Q.balanced ρ =

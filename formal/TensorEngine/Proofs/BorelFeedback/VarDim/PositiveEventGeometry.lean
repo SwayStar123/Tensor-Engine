@@ -17,7 +17,7 @@ variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfi
 private lemma inputClass_eq_of_orientation {a b : ℕ} (h : cls P.mat P.tr a = cls P.mat P.tr b) :
     P.inputClass a = P.inputClass b := by
   obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 h
-  simp [Program.inputClass,hm,ht]
+  simp [inputClass_eq,hm,ht]
 
 private lemma normalizer_eq_of_orientation {a b : ℕ} (h : cls P.mat P.tr a = cls P.mat P.tr b) :
     P.normalizer v a = P.normalizer v b := by
@@ -28,7 +28,7 @@ private lemma normalizer_eq_of_orientation {a b : ℕ} (h : cls P.mat P.tr a = c
 private lemma inputClass_eq_of_opposite {a b : ℕ} (h : cls P.mat P.tr a = oppClass P.mat P.tr b) :
     P.inputClass a = P.outputClass b := by
   obtain ⟨hm,ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 h
-  cases ha : P.tr a <;> cases hb : P.tr b <;> simp_all [Program.inputClass,Program.outputClass]
+  cases ha : P.tr a <;> cases hb : P.tr b <;> simp_all [inputClass_eq,outputClass_eq]
 
 /-- The positive-window structural event uses the active fourth moment and the two
     seed Gram blocks before taking the positive rank update. -/

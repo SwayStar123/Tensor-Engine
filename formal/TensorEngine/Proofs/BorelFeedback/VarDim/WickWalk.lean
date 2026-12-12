@@ -66,7 +66,7 @@ private lemma opp_inputs {s t : ℕ} (ho : U.Opp t s) :
     ∀ i j, walkIndex U n t i j = walkIndex U n s j i := by
   obtain ⟨hm,ht⟩ := (cls_eq_opp_iff U.skeleton.mat U.skeleton.tr).1 ho.2
   cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr s <;>
-    simp_all [Program.inputClass,Program.outputClass,walkIndex]
+    simp_all [inputClass_eq,outputClass_eq,walkIndex]
 
 /-- Retain the diagonal Wick contraction; every other path contributes nonnegatively. -/
 private lemma covers_pair {x : WalkRow M n} {d : ℕ} (hx : ∀ i, PosPoly d (x i)) {s t : ℕ}

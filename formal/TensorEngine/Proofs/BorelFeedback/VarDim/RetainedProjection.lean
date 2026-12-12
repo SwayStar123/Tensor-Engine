@@ -52,58 +52,24 @@ lemma reducedLaw_window_prefix (h : P.jointBorel K) (hj : j ≤ k) (hk : k ≤ K
   rw [Measure.map_map (selectedPrefix _ _).continuous.measurable (hP k),
     ← population_window_restrRow h hj hk, Measure.map_map (hP j) (GenX.measurable_restrRow hj)]
   congr 1
-  exact funext (selectedPrefix_pick hj _ _ (fun i hi => by simpa [Program.pos] using hi))
-
-private lemma window_restricted_picked_pos {a : ℕ} (hjk : j ≤ k) (w : Row k) (ha : a < j) :
-    picked (P.pos p j) (pick (P.pos p j) (GenX.restrRow hjk w)) a =
-      picked (P.pos p k) (pick (P.pos p k) w) a := by
-  let i : Fin j := ⟨a,ha⟩
-  let I : Fin k := i.castLE hjk
-  by_cases h : 0 < P.pivot p a
-  · have hi : i ∈ P.pos p j := by simp [Program.pos,i,h]
-    have hI : I ∈ P.pos p k := by simp [Program.pos,I,i,h]
-    exact (picked_pick_of_mem _ _ i hi).trans (picked_pick_of_mem _ _ I hI).symm
-  · have hi : i ∉ P.pos p j := by simp [Program.pos,i,h]
-    have hk : a < k := ha.trans_le hjk
-    have hI : (⟨a,hk⟩ : Fin k) ∉ P.pos p k := by simp [Program.pos,h]
-    simp [picked,ha,hk,i,hi,hI]
+  exact funext (selectedPrefix_pick hj _ _ (fun i hi => by simpa [Program.pos, positiveSlots] using hi))
 
 /-- Restricting a reconstructed row preserves the preceding reconstructed slots verbatim. -/
 lemma window_restrRow_embed_of_eq {dead : Set ℕ} {b : Coefficients L} (hjk : j ≤ k)
     (w : Row k) (t : Row L)
     (hw : w = P.embed p dead b k t (pick (P.pos p k) w) (pick (P.deadAt p dead k) w)) :
     let v := GenX.restrRow hjk w
-    v = P.embed p dead b j t (pick (P.pos p j) v) (pick (P.deadAt p dead j) v) := by
-  let v := GenX.restrRow hjk w
-  funext i
-  let I : Fin k := i.castLE hjk
-  have hOld := congrFun hw I
-  have hPos : I ∈ P.pos p k ↔ i ∈ P.pos p j := by simp [Program.pos,I]
-  have hDead : I ∈ P.deadAt p dead k ↔ i ∈ P.deadAt p dead j := by simp [Program.deadAt,I]
-  by_cases hp : i ∈ P.pos p j
-  · simp only [Program.embed,hp,if_true]
-    exact (picked_pick_of_mem _ v i hp).symm
-  · by_cases hd : i ∈ P.deadAt p dead j
-    · simp only [Program.embed,hp,hd,if_false,if_true]
-      exact (picked_pick_of_mem _ v i hd).symm
-    · have hp' : I ∉ P.pos p k := fun h => hp (hPos.1 h)
-      have hd' : I ∉ P.deadAt p dead k := fun h => hd (hDead.1 h)
-      simp only [Program.embed,hp',hd',if_false] at hOld
-      simp only [Program.embed,hp,hd,if_false]
-      change w I = _
-      rw [hOld]
-      apply Finset.sum_congr rfl
-      intro a ha
-      rw [window_restricted_picked_pos hjk w ((mem_retained_iff.1 ha).1.trans i.isLt)] <;> rfl
+    v = P.embed p dead b j t (pick (P.pos p j) v) (pick (P.deadAt p dead j) v) :=
+  restrict_rebuild (P.pivot p) (fun i => P.keep p i (cls P.mat P.tr i))
+    (fun _ _ ha => (mem_retained_iff.1 ha).1) dead b hjk w t hw
 
-/-- Feeding an embedding its own retained projections recovers the supplied coordinates. -/
 lemma pick_window_embed_pos {dead : Set ℕ} {b : Coefficients L} (t : Row L)
     (u : Row (Fintype.card ↑(P.pos p k))) (v : Row (Fintype.card ↑(P.deadAt p dead k))) :
     pick (P.pos p k) (P.embed p dead b k t u v) = u := by
   funext i
   let j := (Fintype.equivFin ↑(P.pos p k)).symm i
   change P.embed p dead b k t u v j.val = u i
-  simp [Program.embed,j,picked,j.property,j.val.isLt]
+  simp [Program.embed, rebuildRow,j,picked,j.property,j.val.isLt]
 
 lemma pick_window_embed_dead {dead : Set ℕ} {b : Coefficients L} (t : Row L)
     (u : Row (Fintype.card ↑(P.pos p k))) (v : Row (Fintype.card ↑(P.deadAt p dead k))) :
@@ -111,9 +77,9 @@ lemma pick_window_embed_dead {dead : Set ℕ} {b : Coefficients L} (t : Row L)
   funext i
   let j := (Fintype.equivFin ↑(P.deadAt p dead k)).symm i
   have hz := (Finset.mem_filter.1 j.property).2.1
-  have hpos : j.val ∉ P.pos p k := by simp [Program.pos,hz]
+  have hpos : j.val ∉ P.pos p k := by simp [Program.pos, positiveSlots,hz]
   change P.embed p dead b k t u v j.val = v i
-  simp [Program.embed,picked,hpos,j.property,j.val.isLt,j]
+  simp [Program.embed, rebuildRow,picked,hpos,j.property,j.val.isLt,j]
 
 private lemma selectedPrefix_picked (hjk : j ≤ k) (u : Row (Fintype.card ↑(P.pos p k)))
     {a : ℕ} (ha : a < j) :
@@ -121,15 +87,15 @@ private lemma selectedPrefix_picked (hjk : j ≤ k) (u : Row (Fintype.card ↑(P
   let i : Fin j := ⟨a,ha⟩
   have hka : a < k := ha.trans_le hjk
   by_cases hp : 0 < P.pivot p a
-  · have hi : i ∈ P.pos p j := by simp [Program.pos,i,hp]
+  · have hi : i ∈ P.pos p j := by simp [Program.pos, positiveSlots,i,hp]
     have hi' : (⟨a,ha⟩ : Fin j) ∈ P.pos p j := hi
     rw [show picked (P.pos p j) (selectedPrefix (P.pos p j) (P.pos p k) u) a =
         selectedPrefix (P.pos p j) (P.pos p k) u (Fintype.equivFin _ ⟨i,hi⟩) by
       unfold picked
       rw [dite_eq_left ha,dite_eq_left hi']]
     rw [selectedPrefix_apply,Equiv.symm_apply_apply]
-  · have hi : i ∉ P.pos p j := by simp [Program.pos,i,hp]
-    have hk' : (⟨a,hka⟩ : Fin k) ∉ P.pos p k := by simp [Program.pos,hp]
+  · have hi : i ∉ P.pos p j := by simp [Program.pos, positiveSlots,i,hp]
+    have hk' : (⟨a,hka⟩ : Fin k) ∉ P.pos p k := by simp [Program.pos, positiveSlots,hp]
     simp only [picked,ha,hka,dite_true,show (⟨a,ha⟩ : Fin j) = i from rfl,hi,hk',dite_false]
 
 private lemma sum_picked_window (S : Finset (Fin k)) (u : Row (Fintype.card ↑S))
@@ -162,7 +128,7 @@ lemma surrogate_picked_coordinate (dead : Set ℕ) (u : Row (Fintype.card ↑(P.
   let f (a : Fin k) := if a.val ∈ S then P.coef p i a else 0
   have he : P.surrogate p dead k u e =
       ∑ j, f ((Fintype.equivFin ↑J).symm j).val * u j := by
-    unfold Program.surrogate
+    unfold Program.surrogate regressionMap
     change (∑ j, (if ((Fintype.equivFin ↑J).symm j).val.val ∈
       P.keep p ((Fintype.equivFin ↑D).symm e).val.val
         (cls P.mat P.tr ((Fintype.equivFin ↑D).symm e).val.val)
@@ -186,7 +152,7 @@ lemma surrogate_prefix_commutes {dead : Set ℕ} (hjk : j ≤ k) (u : Row (Finty
       P.surrogate p dead j (selectedPrefix (P.pos p j) (P.pos p k) u) := by
   funext i
   let a := (Fintype.equivFin ↑(P.deadAt p dead j)).symm i
-  have ha : a.val.castLE hjk ∈ P.deadAt p dead k := by simpa [Program.deadAt] using a.property
+  have ha : a.val.castLE hjk ∈ P.deadAt p dead k := by simpa [Program.deadAt, zeroSlots] using a.property
   have he : (Fintype.equivFin ↑(P.deadAt p dead j) a) = i := Equiv.apply_symm_apply _ _
   have hs₁ := surrogate_picked_coordinate dead u (a.val.castLE hjk) ha
   have hs₂ := surrogate_picked_coordinate dead (selectedPrefix (P.pos p j) (P.pos p k) u) a.val a.property
@@ -218,23 +184,24 @@ lemma append_embed_of_last {dead : Set ℕ} {b : Coefficients L}
     have hh := congrFun hOld a
     change w A = P.embed p dead b (k+1) t (pick (P.pos p (k+1)) w) (pick (P.deadAt p dead (k+1)) w) A
     by_cases hp' : A ∈ P.pos p (k+1)
-    · simp only [Program.embed,hp',ite_true]
+    · simp only [Program.embed, rebuildRow,hp',ite_true]
       exact (picked_pick_of_mem _ _ _ hp').symm
     · by_cases hd' : A ∈ P.deadAt p dead (k+1)
-      · simp only [Program.embed,hp',ite_false,hd',ite_true]
+      · simp only [Program.embed, rebuildRow,hp',ite_false,hd',ite_true]
         exact (picked_pick_of_mem _ _ _ hd').symm
       · have hn : a ∉ P.pos p k := by
-          simpa only [A,Program.pos,Finset.mem_filter,Finset.mem_univ,true_and,Fin.val_castSucc] using hp'
+          simpa only [A,Program.pos, positiveSlots,Finset.mem_filter,Finset.mem_univ,true_and,
+            Fin.val_castSucc] using hp'
         have hd : a ∉ P.deadAt p dead k := by
-          simpa only [A,Program.deadAt,Finset.mem_filter,Finset.mem_univ,true_and,Fin.val_castSucc] using hd'
-        simp only [Program.embed,hn,hd,ite_false] at hh
-        simp only [Program.embed,hp',hd',ite_false]
+          simpa only [A,Program.deadAt, zeroSlots,Finset.mem_filter,Finset.mem_univ,true_and,Fin.val_castSucc] using hd'
+        simp only [Program.embed, rebuildRow,hn,hd,ite_false] at hh
+        simp only [Program.embed, rebuildRow,hp',hd',ite_false]
         change w A = _
         rw [show w A = Fin.init w a from rfl,hh]
         apply Finset.sum_congr rfl
         intro x hx
         exact congrArg (b a t x * ·)
-          (window_restricted_picked_pos (Nat.le_succ k) w ((mem_retained_iff.1 hx).1.trans a.isLt))
+          (restricted_picked_pos (P.pivot p) (Nat.le_succ k) w ((mem_retained_iff.1 hx).1.trans a.isLt))
 
 /-- A live coordinate already occurs among the retained coordinates in the reconstruction. -/
 lemma append_live_embed {dead : Set ℕ} {b : Coefficients L} (hp : 0 < P.pivot p k)
@@ -243,8 +210,8 @@ lemma append_live_embed {dead : Set ℕ} {b : Coefficients L} (hp : 0 < P.pivot 
       (pick (P.pos p k) (Fin.init w)) (pick (P.deadAt p dead k) (Fin.init w))) :
     w = P.embed p dead b (k+1) t (pick (P.pos p (k+1)) w) (pick (P.deadAt p dead (k+1)) w) := by
   apply append_embed_of_last w t hOld
-  have h : Fin.last k ∈ P.pos p (k+1) := by simp [Program.pos,hp]
-  simp only [Program.embed,h,ite_true]
+  have h : Fin.last k ∈ P.pos p (k+1) := by simp [Program.pos, positiveSlots,hp]
+  simp only [Program.embed, rebuildRow,h,ite_true]
   exact (picked_pick_of_mem _ _ _ h).symm
 
 /-- Earlier dead-coordinate errors are replayed at the same coordinates. -/
@@ -266,8 +233,8 @@ lemma dead_energy_earlier {dead : Set ℕ} (c : C) (q : ℕ)
   have he : selectedPrefix D₀ D₁ s = s₀ := by
     rw [show s = P.surrogate p dead (k+1) u from rfl, surrogate_prefix_commutes (Nat.le_succ k)]
     congr 1
-    exact selectedPrefix_pick (Nat.le_succ k) _ _ (fun j hj => by simpa [Program.pos] using hj) w
-  have hD (a : Fin k) (ha : a ∈ D₀) : a.castSucc ∈ D₁ := by simpa [D₀,D₁,Program.deadAt] using ha
+    exact selectedPrefix_pick (Nat.le_succ k) _ _ (fun j hj => by simpa [Program.pos, positiveSlots] using hj) w
+  have hD (a : Fin k) (ha : a ∈ D₀) : a.castSucc ∈ D₁ := by simpa [D₀,D₁,Program.deadAt, zeroSlots] using ha
   refine Finset.sum_bij (fun a _ => a.castSucc)
     (fun a ha => Finset.mem_erase.2 ⟨Fin.castSucc_ne_last a,hD a ha⟩)
     (fun a _ b _ hab => Fin.castSucc_injective _ hab) ?_ ?_
@@ -277,7 +244,7 @@ lemma dead_energy_earlier {dead : Set ℕ} (c : C) (q : ℕ)
       have he : a.val = k := le_antisymm (Nat.le_of_lt_succ a.isLt) H
       exact (Finset.mem_erase.1 ha).1 (Fin.ext he)
     let b : Fin k := ⟨a.val,hlt⟩
-    exact ⟨b,by simpa [D₀,D₁,Program.deadAt,b] using (Finset.mem_erase.1 ha).2,Fin.ext rfl⟩
+    exact ⟨b,by simpa [D₀,D₁,Program.deadAt, zeroSlots,b] using (Finset.mem_erase.1 ha).2,Fin.ext rfl⟩
   · intro a ha
     have hproj : picked D₀ s₀ a = picked D₁ s a.castSucc := by
       let j : ↑D₀ := ⟨a,ha⟩
@@ -312,7 +279,7 @@ lemma dead_energy_append_live {dead : Set ℕ} (hp : 0 < P.pivot p k) (c : C) (q
     (∑ j ∈ P.deadAt p dead (k+1), if P.outputClass j = c then
       |w j - picked (P.deadAt p dead (k+1))
         (P.surrogate p dead (k+1) (pick (P.pos p (k+1)) w)) j|^(2*q) else 0) :=
-  dead_energy_append_no_dead (by simp [Program.deadAt,hp.ne']) c q w
+  dead_energy_append_no_dead (by simp [Program.deadAt, zeroSlots,hp.ne']) c q w
 
 /-- Removing a newly positive coordinate does not remove any selected dead coordinate. -/
 lemma dead_prefix_leftInverse (dead : Set ℕ) (hp : 0 < P.pivot p k) :
@@ -327,7 +294,7 @@ lemma dead_prefix_leftInverse (dead : Set ℕ) (hp : 0 < P.pivot p k) :
     by_contra! h
     have he : a.val.val = k := le_antisymm (Nat.le_of_lt_succ a.val.isLt) h
     exact hp.ne' (by simpa [he] using (Finset.mem_filter.1 a.property).2.1)
-  have ha : (⟨a.val.val,hk⟩ : Fin k) ∈ D₀ := by simpa [D₀,D₁,Program.deadAt] using a.property
+  have ha : (⟨a.val.val,hk⟩ : Fin k) ∈ D₀ := by simpa [D₀,D₁,Program.deadAt, zeroSlots] using a.property
   let j : ↑D₀ := ⟨⟨a.val.val,hk⟩,ha⟩
   change selectedPrefix D₁ D₀ (selectedPrefix D₀ D₁ u) i = _
   have hEq : (Fintype.equivFin ↑D₁) a = i := Equiv.apply_symm_apply _ _

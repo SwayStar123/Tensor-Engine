@@ -123,13 +123,13 @@ lemma run_permuteDraw (W : Draw M n) (k : ℕ) :
       rw [ih, hh]
       cases ht : P.tr k
       · simp only [ht, Bool.false_eq_true, if_false, Ops.linear, Ops.dot, Ops.sumFin_eq_sum, blk, Function.comp_apply,
-          Program.inputClass, Program.outputClass, Fin.val_last, ht, permuteDrawEquiv]
+          inputClass_eq, outputClass_eq, Fin.val_last, ht, permuteDrawEquiv]
         congr 1
         exact Equiv.sum_comp (padPerm n π (P.source (P.mat k)))
           (fun j : Fin (Width n) => W (P.mat k,(padPerm n π (P.target (P.mat k))) i,j) *
             GenX.xin (P.paddedWith v n (fun _ => none)) G k j)
       · simp only [ht, if_true, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum, blk, Function.comp_apply,
-          Program.inputClass, Program.outputClass, Fin.val_last, ht, permuteDrawEquiv]
+          inputClass_eq, outputClass_eq, Fin.val_last, ht, permuteDrawEquiv]
         congr 1
         exact Equiv.sum_comp (padPerm n π (P.target (P.mat k)))
           (fun j : Fin (Width n) => GenX.xin (P.paddedWith v n (fun _ => none)) G k j *

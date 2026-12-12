@@ -34,7 +34,7 @@ lemma family_restricted_zero_reconstruction (hD : WindowRateAlgebra D) (hLift : 
   let P₀ := P.pos p k
   let P₁ := P.pos p (k+1)
   let R := selectedPrefix P₀ P₁
-  let hDlast : Fin.last k ∈ Z' := by simp [Z',dead,Program.deadAt,hz]
+  let hDlast : Fin.last k ∈ Z' := by simp [Z',dead,Program.deadAt, zeroSlots,hz]
   let A₀ := P.surrogate p dead k
   let A₁ := P.surrogate p dead (k+1)
   have hB := valid_jointBorel h
@@ -89,7 +89,8 @@ lemma family_restricted_zero_reconstruction (hD : WindowRateAlgebra D) (hLift : 
     have hROld : R u = u₀ := by
       unfold u₀
       rw [← show Fin.init (G i) = G₀ i from congrFun hP i]
-      exact selectedPrefix_pick (Nat.le_succ k) P₀ P₁ (fun j hj => by simpa [P₀,P₁,Program.pos] using hj) (G i)
+      exact selectedPrefix_pick (Nat.le_succ k) P₀ P₁
+        (fun j hj => by simpa [P₀,P₁,Program.pos,positiveSlots] using hj) (G i)
     have hDead : pick Z' (G i) = A' z (fun j => GenX.restrRow (Nat.sub_le (k+1) 1) (E j)) u := by
       change pick Z' (G i) = zeroAppendMap P p dead k hDlast V₀ (a z (initCol E)) u
       funext ℓ
@@ -117,7 +118,7 @@ lemma family_restricted_zero_reconstruction (hD : WindowRateAlgebra D) (hLift : 
       · have hlt : j.val.val < k := by
           by_contra! hn
           exact hj (Fin.ext (le_antisymm (Nat.le_of_lt_succ j.val.isLt) hn))
-        let j₀ : ↑Z := ⟨⟨j.val.val,hlt⟩,by simpa [Z,Z',Program.deadAt] using j.property⟩
+        let j₀ : ↑Z := ⟨⟨j.val.val,hlt⟩,by simpa [Z,Z',Program.deadAt, zeroSlots] using j.property⟩
         have hn : Fintype.equivFin ↑Z' j ≠ Fintype.equivFin ↑Z' ⟨Fin.last k,hDlast⟩ := fun h =>
           hj (congrArg Subtype.val ((Fintype.equivFin ↑Z').injective h))
         rw [zeroAppendMap_old hDlast _ _ _ _ hn,selectedPrefix_at_mem _ _ j j₀ rfl,hROld,← hDead₀]
@@ -169,7 +170,7 @@ lemma family_dead_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
   let J := featureJ P p k
   have hJ (a : ℕ) (ha : a ∈ J) : 0 < P.pivot p a :=
     ((mem_keep_iff_positive_of_memLp hB (fun i hi => valid_population_inp_memLp h hi) hk).1 ha).2.2
-  have hDead : Fin.last k ∈ P.deadAt p dead (k+1) := by simp [Program.deadAt,hz,hd]
+  have hDead : Fin.last k ∈ P.deadAt p dead (k+1) := by simp [Program.deadAt, zeroSlots,hz,hd]
   refine ⟨S',?_⟩
   constructor
   · intro z E hE
@@ -198,10 +199,10 @@ lemma family_dead_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
       · rw [show Fin.init (G i) = G₀ i from congrFun hP i]
         refine (hRow i).trans ?_
         funext j
-        simp only [Program.embed]
+        simp only [Program.embed, rebuildRow]
         erw [hCoef j.val j.isLt]
-      · have hPos : Fin.last k ∉ P.pos p (k+1) := by simp [Program.pos,hz]
-        simp only [Program.embed,hPos,hDead,ite_false,ite_true]
+      · have hPos : Fin.last k ∉ P.pos p (k+1) := by simp [Program.pos, positiveSlots,hz]
+        simp only [Program.embed, rebuildRow,hPos,hDead,ite_false,ite_true]
         exact (picked_pick_of_mem _ _ _ hDead).symm
     · intro a ha hza hda
       have ha' : a < k := by

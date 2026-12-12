@@ -116,7 +116,7 @@ lemma constant_local_zero (h : ConstantHyp P p K) (hl : ActiveLimits P v p F K) 
         classFrozenFromPos (P := P) (p := p) c (pick (classPos P p k c) (P.resampled v n E i.val)) := by
     have hG := (hS.1 n E hE).1 i.val
     rw [classFrozenFromPos_comp_pick]
-    have he : P.deadAt p (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt]
+    have he : P.deadAt p (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt, zeroSlots]
     have hd : Fintype.card ↑(P.deadAt p (∅ : Set ℕ) k) = 0 := by simp [he]
     letI : Subsingleton (Row (Fintype.card ↑(P.deadAt p (∅ : Set ℕ) k))) := by
       rw [hd]

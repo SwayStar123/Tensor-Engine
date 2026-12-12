@@ -44,7 +44,8 @@ lemma empirical_stageZero (n : PosProfile C) (J : Finset (Fin L)) (x : Row L)
 
 lemma stageZero_at_reference {J : Finset (Fin L)} {x₀ : Row L} (h : InitialSeedSlots P J x₀) :
     stageZeroScalar P J x₀ = (P.pop p 0).θ := by
-  simp only [stageZeroScalar, Program.pop, Program.popWith, BorelFeedback.Program.evolve, Program.momentBlock, BorelFeedback.Program.lawFold]
+  simp only [stageZeroScalar, Program.pop, Program.popWith, BorelFeedback.Program.evolve,
+    Program.momentBlock, BorelFeedback.Program.lawFold]
   congr 1
   funext t j
   by_cases hj : P.time j = 0

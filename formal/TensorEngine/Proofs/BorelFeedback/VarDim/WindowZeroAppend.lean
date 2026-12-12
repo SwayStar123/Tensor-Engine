@@ -97,7 +97,7 @@ lemma zeroAppendMap_surrogate (hm : Fin.last k ∈ P.deadAt p dead (k+1)) :
         exact Subtype.ext he)
     let j : Fin k := ⟨a.val.val,ha⟩
     have hj : j ∈ P.deadAt p dead k := by
-      simpa [Program.deadAt,j] using a.property
+      simpa [Program.deadAt, zeroSlots,j] using a.property
     rw [zeroAppendMap_old hm _ _ _ _ h]
     have hEq : (Fintype.equivFin ↑(P.deadAt p dead (k+1))) a = i := Equiv.apply_symm_apply _ _
     rw [← hEq,selectedPrefix_at_mem _ _ a ⟨j,hj⟩ rfl]
@@ -173,7 +173,7 @@ lemma zeroAppendMap_blockDiagonal (hm : Fin.last k ∈ P.deadAt p dead (k+1))
     obtain ⟨hm',ht'⟩ := (cls_eq_iff P.mat P.tr).1 (mem_retained_iff.1 hb).2.1
     have hc : P.outputClass b = c := by
       change P.outputClass k = c at hi
-      simpa only [Program.outputClass,hm',ht'] using hi
+      simpa only [outputClass_eq,hm',ht'] using hi
     by_cases hb' : (⟨b,hlt⟩ : Fin (k+1)) ∈ J'
     · change (⟨b,hlt⟩ : Fin (k+1)) ∈ P.pos p (k+1) at hb'
       simp only [picked,dite_eq_left hlt,dite_eq_left hb']
@@ -187,11 +187,11 @@ lemma zeroAppendMap_blockDiagonal (hm : Fin.last k ∈ P.deadAt p dead (k+1))
       by_contra! hh
       exact hEq (Fin.ext (le_antisymm (Nat.le_of_lt_succ i.val.isLt) hh))
     let j : ↑(P.deadAt p dead k) := ⟨⟨i.val.val,hj⟩,by
-      simpa [Program.deadAt] using i.property⟩
+      simpa [Program.deadAt, zeroSlots] using i.property⟩
     rw [selectedPrefix_at_mem _ _ i j rfl,selectedPrefix_at_mem _ _ i j rfl]
     apply hA c _ _ _ j hi
     intro s hs
-    let s' : ↑J' := ⟨s.val.castSucc,by simpa [J,J',Program.pos] using s.property⟩
+    let s' : ↑J' := ⟨s.val.castSucc,by simpa [J,J',Program.pos, positiveSlots] using s.property⟩
     rw [selectedPrefix_at_mem _ _ s s' rfl,selectedPrefix_at_mem _ _ s s' rfl]
     exact hu s' hs
 

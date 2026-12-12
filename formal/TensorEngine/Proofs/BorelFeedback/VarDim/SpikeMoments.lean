@@ -17,7 +17,7 @@ open Blocks.RectangularTranspose (output)
 def twoWidths (a b : ℕ) : PosProfile (Fin 2) :=
   ⟨![a+1,b+1], fun i => by fin_cases i <;> simp⟩
 
-/-- CE 6B approaches the pivot change ρ = 3/2 from above. -/
+/-- The spike schedule approaches the pivot change ρ = 3/2 from above. -/
 def profile6B (j : ℕ) := twoWidths (2*j+1) (3*j+3)
 
 private def returnSpec : Spec (Fin 2) where

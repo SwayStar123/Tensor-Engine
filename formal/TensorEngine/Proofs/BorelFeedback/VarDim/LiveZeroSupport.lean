@@ -81,7 +81,7 @@ lemma family_live_zero_reconstruction {T : (d : ℕ) → (Row d → ℝ) → Pro
   obtain ⟨T,hT,hTr,hX⟩ := family_exact_input_cutoff hD h hk hz hd S hS hs.2.2
   let S₀ := family_support_refine hD S T (fun z => (hT z).1) hTr
   let S' := family_zero_support hD hB hk hz S₀
-  have hDlast : Fin.last k ∉ P.deadAt p dead (k+1) := by simp [Program.deadAt,hd]
+  have hDlast : Fin.last k ∉ P.deadAt p dead (k+1) := by simp [Program.deadAt, zeroSlots,hd]
   refine ⟨S',?_⟩
   constructor
   · intro z E hE
@@ -119,10 +119,10 @@ lemma family_live_zero_reconstruction {T : (d : ℕ) → (Row d → ℝ) → Pro
         change G₀ i = P.embed p dead b k t (pick (P.pos p k) (G₀ i)) (pick (P.deadAt p dead k) (G₀ i))
         refine (hRow i).trans ?_
         funext a
-        simp only [Program.embed]
+        simp only [Program.embed, rebuildRow]
         rw [show b a (P.scalarsWith (D.profile z) (D.seed z) G₀) = b a t from hCoef a.val a.isLt.le]
-      · have hp : Fin.last k ∉ P.pos p (k+1) := by simp [Program.pos,hz]
-        simp only [Program.embed,hp,hDlast,ite_false]
+      · have hp : Fin.last k ∉ P.pos p (k+1) := by simp [Program.pos, positiveSlots,hz]
+        simp only [Program.embed, rebuildRow,hp,hDlast,ite_false]
         have he := congrFun hLast i
         rw [GenX.colOf,dite_eq_left (Nat.lt_succ_self k)] at he
         change G i (Fin.last k) = _ at he

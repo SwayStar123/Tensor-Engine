@@ -42,7 +42,7 @@ private lemma direct_rectangle {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.rea
     (show cls P.mat P.tr r = oppClass P.mat P.tr k from hr.2)
   have hri : P.inputClass r = P.outputClass k := by
     cases h₁ : P.tr r <;> cases h₂ : P.tr k <;>
-      simp_all [Program.inputClass, Program.outputClass]
+      simp_all [inputClass_eq, outputClass_eq]
   have hro : P.outputClass r = P.inputClass k := (U.causal k r hread).2
   have hd : d ≤ N := le_outerWidth n.1 _
   have hm : m ≤ N := le_outerWidth n.1 _

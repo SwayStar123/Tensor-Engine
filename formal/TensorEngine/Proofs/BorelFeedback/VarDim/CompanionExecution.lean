@@ -187,8 +187,8 @@ lemma companion_normalizer (σ₀ : Fin M → ℝ) {k : ℕ} (hk : k < K) :
       then P.inputClass k else P.source (P.mat k)) = _
     simp only [hsel]
     cases ht : P.tr k with
-    | false => simp [Program.inputClass, ht]
-    | true => simp [Program.inputClass, ht, hmem hk ht]
+    | false => simp [inputClass_eq, ht]
+    | true => simp [inputClass_eq, ht, hmem hk ht]
 
 private lemma companion_pad (σ₀ : Fin M → ℝ) (n : PosProfile C) {k : ℕ} (hk : k < K)
     (G : Fin (Width n) → Row k) :

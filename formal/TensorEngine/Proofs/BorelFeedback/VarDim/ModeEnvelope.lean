@@ -69,7 +69,7 @@ lemma embedded_class_osc (h : Valid P p (.hybrid dead b) K) (c : C) (i : Fin K) 
     osc_coordinate Z i Prod.snd measurable_snd (fun _ _ => le_add_of_nonneg_left (norm_nonneg _))
       (fun _ _ _ => le_rfl)
   by_cases hc : P.outputClass i = c
-  · simp only [Program.mask,ite_true,hc,Program.embed]
+  · simp only [Program.mask,ite_true,hc,Program.embed, rebuildRow]
     by_cases hi : i ∈ P.pos p K
     · simp only [hi,ite_true]
       exact hpos i

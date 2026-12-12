@@ -74,8 +74,8 @@ lemma osc_code_singular (hp : (0 : Fin 2) ∈ P.pos 2) (hz : P.pivot 1 = 0)
     rfl
   have hUle (u) : ‖U u‖ ≤ ‖u‖ :=
     (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun _ => norm_picked_le_reduced _ _ _
-  have hp' : (1 : Fin 2) ∉ P.pos 2 := by simp [Program.pos, hz]
-  have hd : (1 : Fin 2) ∈ S := by simp [S, Program.deadAt, Program.zeros, hz]
+  have hp' : (1 : Fin 2) ∉ P.pos 2 := by simp [Program.pos, positiveSlots, hz]
+  have hd : (1 : Fin 2) ∈ S := by simp [S, Program.deadAt, zeroSlots, hz]
   have he (u : Row (Fintype.card ↑(P.pos 2))) (v : Row (Fintype.card ↑S)) :
       P.merge 2 u v 1 = V v 0 := by simp [Program.merge, hp', V, S]
   have hA (u : Row (Fintype.card ↑(P.pos 2))) : V (A u) = U u := by
@@ -84,7 +84,7 @@ lemma osc_code_singular (hp : (0 : Fin 2) ∈ P.pos 2) (hz : P.pivot 1 = 0)
     change P.embed ∅ (fun a _ => P.coef a) 2 0 u 0 1 = P.merge 2 u (A u) 1 at h
     have h' : P.merge 2 u (A u) 1 = picked (P.pos 2) u 0 := by
       rw [← h]
-      simp [Program.embed, hp', Program.deadAt, hS, hc]
+      simp [Program.embed, rebuildRow, hp', Program.deadAt, zeroSlots, hS, hc]
     have hh := (he u (A u)).symm.trans h'
     exact hh
   obtain ⟨r₀, C, p, N, D, hD⟩ := code_h2b code_oscillation

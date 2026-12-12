@@ -22,7 +22,7 @@ private lemma embed_clip_window {dead : Set ℕ} {b : Coefficients L}
     hb i.val (i.isLt.trans_le hk) _ _ (fun j hj => by
       change (if P.time j ≤ k then t j else 0) = t j
       exact if_pos (hj.trans i.isLt.le))
-  simp only [Program.embed,he]
+  simp only [Program.embed, rebuildRow,he]
 
 lemma lifted_window_embed {dead : Set ℕ} {b : Coefficients L}
     (hb : P.toProgram.Causal b K) (hj : j ≤ k) (hk : k ≤ K) {f : Row j × Row L → ℝ}
@@ -42,9 +42,9 @@ lemma lifted_window_embed {dead : Set ℕ} {b : Coefficients L}
   have hR := window_restrRow_embed_of_eq hj w x.2 hw
   dsimp only at hR
   rw [← selectedPrefix_pick hj (P.pos p j) (P.pos p k)
-    (fun i hi => by simpa [Program.pos] using hi),
+    (fun i hi => by simpa [Program.pos, positiveSlots] using hi),
     ← selectedPrefix_pick hj (P.deadAt p dead j) (P.deadAt p dead k)
-      (fun i hi => by simpa [Program.deadAt] using hi),hp,hd] at hR
+      (fun i hi => by simpa [Program.deadAt, zeroSlots] using hi),hp,hd] at hR
   change f (GenX.restrRow hj w,x.2) = _
   rw [hR,
     embed_clip_window hb (hj.trans hk),hC]

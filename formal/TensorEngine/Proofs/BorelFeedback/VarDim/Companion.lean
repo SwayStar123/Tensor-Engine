@@ -108,19 +108,19 @@ lemma companion_weight_limits {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ 
     | false =>
       have he (n : PosProfile C) : gramScale Q v p n k = 1 := by
         rw [gramScale, hi, hn, hσf ht]
-        simp [Program.inputClass, ht,
+        simp [inputClass_eq, ht,
           (Nat.cast_pos.2 (n.2 (P.source (P.mat k))) : 0 < (n.1 (P.source (P.mat k)) : ℝ)).ne']
       simpa only [he] using (tendsto_const_nhds : Tendsto (fun _ : PosProfile C => (1 : ℝ)) F (𝓝 1))
     | true =>
       by_cases hz : σ₀ (P.mat k) = 0
       · have he (n : PosProfile C) : gramScale Q v p n k = 1 := by
           rw [gramScale, hi, hn, hσt ht]
-          simp [Program.inputClass, ht, hz,
+          simp [inputClass_eq, ht, hz,
             (Nat.cast_pos.2 (n.2 (P.target (P.mat k))) : 0 < (n.1 (P.target (P.mat k)) : ℝ)).ne']
         simpa only [he] using (tendsto_const_nhds : Tendsto (fun _ : PosProfile C => (1 : ℝ)) F (𝓝 1))
       · have he (n : PosProfile C) : gramScale Q v p n k = (S n (P.mat k))^2 / (σ₀ (P.mat k))^2 := by
           rw [hsq _ _ (hmem hk ht), gramScale, hi, hn, hσt ht]
-          simp [ht, hz, Program.inputClass, div_div]
+          simp [ht, hz, inputClass_eq, div_div]
         have hz' : σ₀ (P.mat k) ^ 2 ≠ 0 := pow_ne_zero _ hz
         have hlim' := ((hlim (P.mat k)).pow 2).div_const (σ₀ (P.mat k) ^ 2)
         rw [div_self hz'] at hlim'
@@ -135,14 +135,14 @@ lemma companion_weight_limits {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ 
       have htj : P.tr j = true := by cases h : P.tr j <;> simp_all
       have he : (P.source (P.mat k), P.target (P.mat k)) ∈ conventionIEdges P K :=
         Or.inr ⟨j, hj.trans hk, k, hk, hj, hm, htj, htk, by simp [Program.edge,
-            Program.inputClass, Program.outputClass, htk]⟩
+            inputClass_eq, outputClass_eq, htk]⟩
       have hz := (hpos (hm ▸ hmem (hj.trans hk) htj) he).ne'
       have heq (n : PosProfile C) : crossWeight Q v p n k j = (σ₀ (P.mat k))⁻¹ := by
         have hd : 0 < (n.1 (P.source (P.mat k)) : ℝ) := Nat.cast_pos.2 (n.2 _)
         rw [crossWeight, hi, hnk, hnj, hσf htk, hσt htj, hm]
         simp only [htk, htj,
           hz, Bool.false_eq_true, ite_true, ite_false, true_and, false_and, and_false,
-              Program.inputClass, one_mul, mul_one, ← pow_two, Real.sq_sqrt hd.le]
+              inputClass_eq, one_mul, mul_one, ← pow_two, Real.sq_sqrt hd.le]
         field_simp [hd.ne', hz]
       have hγ : p.γ k = (σ₀ (P.mat k))⁻¹ := by simp [p, companionScales, sourceScales, htk]
       simpa only [heq, hγ] using
@@ -157,7 +157,7 @@ lemma companion_weight_limits {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ 
           rw [hroot _ _ (hmem hk htk), Real.sqrt_div hd.le]
           rw [crossWeight, hi, hnk, hnj, hσt htk, hσf htj, hm]
           simp only [htk, htj, hz,
-            Bool.false_eq_true, ite_true, ite_false, true_and, false_and, Program.inputClass, mul_one]
+            Bool.false_eq_true, ite_true, ite_false, true_and, false_and, inputClass_eq, mul_one]
           field_simp [Real.sqrt_ne_zero'.2 hd, Real.sqrt_ne_zero'.2 he] <;>
             nlinarith [Real.sq_sqrt hd.le]
         simpa only [heq, hγ] using hlim (P.mat k)
@@ -167,7 +167,7 @@ lemma companion_weight_limits {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ 
           rw [crossWeight, hi, hnk, hnj, hσt htk, hσf htj, hm]
           simp only [htk, htj, hz,
             Bool.false_eq_true, ite_true, ite_false, true_and, false_and, and_false,
-                Program.inputClass, mul_one, ← pow_two, Real.sq_sqrt hd.le, div_div]
+                inputClass_eq, mul_one, ← pow_two, Real.sq_sqrt hd.le, div_div]
         have hdiv : σ₀ (P.mat k) ^ 2 / σ₀ (P.mat k) = σ₀ (P.mat k) := by
           rw [pow_two, mul_div_cancel_right₀ _ hz]
         simpa only [heq, hγ, hdiv] using ((hlim (P.mat k)).pow 2).div_const (σ₀ (P.mat k))
@@ -256,8 +256,8 @@ lemma conventionI_centers_eq_balanced (n : PosProfile C) :
         VardimRate.minimumRatios n.1 (P.source (P.mat j)))
     rw [hratio]
     cases ht : P.tr j with
-    | false => simp [Program.inputClass, ht, hw]
-    | true => simpa [Program.inputClass, ht] using hσ _ (hmem j hj ht)
+    | false => simp [inputClass_eq, ht, hw]
+    | true => simpa [inputClass_eq, ht] using hσ _ (hmem j hj ht)
   have hg (j : ℕ) (hj : j < K) (hopp : P.hasOpp j) : p.γ j = q.γ j := by
     change (if P.tr j then σ (P.mat j) else (σ (P.mat j))⁻¹) =
       √(VardimRate.minimumRatios n.1 (P.inputClass j) /
@@ -270,10 +270,10 @@ lemma conventionI_centers_eq_balanced (n : PosProfile C) :
       have hti : P.tr i = true := by
         cases he : P.tr i <;> simp_all
       have hmi : P.mat j ∈ transposed P K := hm ▸ hmem i (hi.trans hj) hti
-      simp only [ht, Bool.false_eq_true, ite_false, Program.inputClass, Program.outputClass]
+      simp only [ht, Bool.false_eq_true, ite_false, inputClass_eq, outputClass_eq]
       simp only [ht, Bool.false_eq_true, ite_false, hσ _ hmi]
       rw [← Real.sqrt_inv, inv_div]
-    | true => simpa [Program.inputClass, Program.outputClass, ht] using hσ _ (hmem j hj ht)
+    | true => simpa [inputClass_eq, outputClass_eq, ht] using hσ _ (hmem j hj ht)
   have he (k : ℕ) (hk : k < K) (φ : (j : ℕ) → Row j → ℝ) (μ : Measure (Row k)) :
       stepRow P.mat P.tr p.σ φ p.γ μ = stepRow P.mat P.tr q.σ φ q.γ μ := by
     have hi (j : ℕ) : inp p.σ φ k j = inp q.σ φ k j := by

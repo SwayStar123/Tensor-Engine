@@ -40,7 +40,7 @@ lemma surrogate_picked_eq_sum (P : Program M L) (dead : Set ℕ) (k : ℕ)
     picked (P.deadAt dead k) (P.surrogate dead k u) i.val =
       ∑ a ∈ P.same i.val, P.coef i.val a * picked (P.pos k) u a := by
   classical
-  simp only [picked, i.isLt, hi, dite_eq_left, Program.surrogate,
+  simp only [picked, i.isLt, hi, dite_eq_left, Program.surrogate, regressionMap,
     LinearMap.coe_toContinuousLinearMap', Matrix.toLin'_apply, Matrix.mulVec, dotProduct,
     Matrix.of_apply, Equiv.symm_apply_apply]
   change (∑ j, (if ((Fintype.equivFin ↑(P.pos k)).symm j).val.val ∈ P.same i.val

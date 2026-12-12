@@ -51,11 +51,11 @@ private lemma allzero_embed_constant (b b' : Coefficients L) (t t' : Row L)
     P.embed p Set.univ b k t u z = P.embed p Set.univ b' k t' u z := by
   funext i
   by_cases hi : i ∈ P.pos p k
-  · simp [Program.embed,hi]
+  · simp [Program.embed, rebuildRow,hi]
   · have hz : P.pivot p i = 0 := le_antisymm
       (le_of_not_gt fun hp => hi (Finset.mem_filter.2 ⟨Finset.mem_univ _,hp⟩))
       (integral_nonneg fun _ => sq_nonneg _)
-    simp [Program.embed,hi,Program.deadAt,hz]
+    simp [Program.embed, rebuildRow,hi,Program.deadAt, zeroSlots,hz]
 
 private lemma terminal_restricted_center :
     ∀ u, P.embed p Set.univ (fun j _ => P.coef p j) k (P.pop p k).θ u
@@ -63,12 +63,12 @@ private lemma terminal_restricted_center :
   intro u
   funext i
   by_cases hi : i ∈ P.pos p k
-  · simp [Program.embed,Program.frozenEmbed,hi]
+  · simp [Program.embed, rebuildRow,Program.frozenEmbed,hi]
   · have hz : P.pivot p i = 0 := le_antisymm
       (le_of_not_gt fun hp => hi (Finset.mem_filter.2 ⟨Finset.mem_univ _,hp⟩))
       (integral_nonneg fun _ => sq_nonneg _)
-    have hD : i ∈ P.deadAt p Set.univ k := by simp [Program.deadAt,hz]
-    simpa [Program.embed,Program.frozenEmbed,hi,hD,Program.deadAt,hz] using
+    have hD : i ∈ P.deadAt p Set.univ k := by simp [Program.deadAt, zeroSlots,hz]
+    simpa [Program.embed, rebuildRow,Program.frozenEmbed,hi,hD,Program.deadAt, zeroSlots,hz] using
       surrogate_picked_coordinate (P := P) (p := p) Set.univ u i hD
 
 /-- The compressed residual is controlled by the class-only residual sum. -/

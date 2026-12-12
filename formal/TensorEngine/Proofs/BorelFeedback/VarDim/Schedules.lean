@@ -331,18 +331,8 @@ lemma balanced_geometry (R : ℝ) :
       ∀ a ∈ ratioBox (C := C) R, ∀ U ∈ 𝓝 a, ∀ m : ℕ,
         ∃ n : PosProfile C, minimumRatios n.1 ∈ U ∧ m ≤ minDim n.1 := by
   refine ⟨?_, ?_, ?_⟩
-  · let faces (b : C) : Set (C → ℝ) := {r | r b = 1}
-    have he : ratioBox (C := C) R = Set.Icc (fun _ => 1) (fun _ => R) ∩ ⋃ b, faces b := by
-      ext r
-      constructor
-      · intro h
-        exact ⟨⟨fun b => (h.1 b).1, fun b => (h.1 b).2⟩, Set.mem_iUnion.2 h.2⟩
-      · intro h
-        have hm : ∃ b, r ∈ faces b := Set.mem_iUnion.1 h.2
-        exact ⟨fun b => ⟨h.1.1 b, h.1.2 b⟩, hm⟩
-    rw [he]
-    exact isCompact_Icc.inter_right
-      (isClosed_iUnion_of_finite fun b => isClosed_eq (continuous_apply b) continuous_const)
+  · classical
+    exact VardimReal.BetaStar.Program.ratioBox_compact R
   · intro n hn
     obtain ⟨h1,h2⟩ := minimumRatios_normal n.2
     refine ⟨fun b => ⟨h1 b, ?_⟩, h2⟩

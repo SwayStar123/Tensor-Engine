@@ -65,7 +65,7 @@ lemma decoder76_usage (D : Decoder76) :
     · subst k
       have h0 := h (0 : Fin 2) (by simp [U])
       simpa [P, Program.gate, TensorEngine.BorelFeedback.Program.input, program76, eg,
-        Program.mask, Program.outputClass, Program.inputClass, h0]
+        Program.mask, outputClass_eq, inputClass_eq, h0]
     · simp [P, Program.gate, TensorEngine.BorelFeedback.Program.input, program76, hk]
 
 /-- With zero cross-weight a fresh unit input appends an independent standard normal. -/

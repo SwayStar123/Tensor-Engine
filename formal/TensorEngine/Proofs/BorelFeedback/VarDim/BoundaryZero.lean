@@ -16,13 +16,13 @@ private lemma osc_on_positive {M L k : ℕ} {P : Program (Fin 2) M L} {p : Scale
   have hp : i ∈ P.pos p k := Finset.mem_filter.2 ⟨Finset.mem_univ _,hi⟩
   refine ⟨hm.comp ((measurable_pi_apply i).comp measurable_fst),1,1,0,∅,_,
     ⟨?_,zeroEnvelope _ one_pos,MeasurableSet.empty,measure_empty,?_,?_⟩⟩
-  · simp only [Program.embed,hp,ite_true]
+  · simp only [Program.embed, rebuildRow,hp,ite_true]
     exact hm.comp ((measurable_selected _ _).comp (measurable_fst.comp measurable_fst))
   · intro u v t _
     rw [pow_zero,mul_one]
     exact hb _
   · intros
-    simp [Program.embed,hp]
+    simp [Program.embed, rebuildRow,hp]
 
 /-- Pull the existing dyadic envelope back along a standard marginal, including a singular copy. -/
 private lemma code_standard {k L : ℕ} {μ : Measure (Row k)} (i : Fin k)

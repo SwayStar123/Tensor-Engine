@@ -103,19 +103,19 @@ lemma square_classTest (f : Row k × Row L → ℝ) : (squareInstance P).classTe
   simp only [Program.classTest,square_mask]
 
 lemma square_pos (k : ℕ) : (squareInstance P).pos unitScales k = P.pos k := by
-  simp only [Program.pos, BorelFeedback.Program.pos, square_pivot]
+  simp only [Program.pos, positiveSlots, BorelFeedback.Program.pos, square_pivot]
 
 lemma square_deadAt (dead : Set ℕ) (k : ℕ) :
     (squareInstance P).deadAt unitScales dead k = P.deadAt dead k := by
   ext j
-  simp [Program.deadAt, BorelFeedback.Program.deadAt, BorelFeedback.Program.zeros, square_pivot]
+  simp [Program.deadAt, zeroSlots, BorelFeedback.Program.deadAt, square_pivot]
 
 /-- The finite coordinate types are transported along the retained-set equalities. -/
 lemma square_embed (dead : Set ℕ) (b : Coefficients L) (t : Row L)
     (x : Row (Fintype.card ↑(P.pos k))) (z : Row (Fintype.card ↑(P.deadAt dead k))) :
     (squareInstance P).embed unitScales dead b k t
       (cast (by rw [square_pos]) x) (cast (by rw [square_deadAt]) z) = P.embed dead b k t x z := by
-  unfold Program.embed
+  unfold Program.embed rebuildRow
   simp only [square_mat, square_tr, square_keep P]
   have h (S T : Finset (Fin k)) (hS : P.pos k = S) (hT : P.deadAt dead k = T) :
       (fun j => if j ∈ S then picked S (cast (congrArg (fun J : Finset (Fin k) => Row (Fintype.card ↑J)) hS) x) j
@@ -131,7 +131,7 @@ lemma square_embed (dead : Set ℕ) (b : Coefficients L) (t : Row L)
 lemma square_surrogate (dead : Set ℕ) (x : Row (Fintype.card ↑(P.pos k))) :
     (squareInstance P).surrogate unitScales dead k (cast (by rw [square_pos]) x) =
       cast (by rw [square_deadAt]) (P.surrogate dead k x) := by
-  unfold Program.surrogate
+  unfold Program.surrogate regressionMap
   simp only [square_mat,square_tr,square_keep P, square_coef P]
   have h (S T : Finset (Fin k)) (hS : P.pos k = S) (hT : P.deadAt dead k = T) :
       (LinearMap.toContinuousLinearMap (Matrix.toLin' (Matrix.of (fun i j =>
@@ -214,7 +214,7 @@ lemma square_uniform {A : Set (Row k × Row L)} {b : Coefficients L}
   have h0 (z : Row (Fintype.card ↑(P.deadAt ∅ k))) : z = 0 := by
     funext j
     have hh := ((Fintype.equivFin ↑(P.deadAt ∅ k)).symm j).property
-    simp [BorelFeedback.Program.deadAt] at hh
+    simp [BorelFeedback.Program.deadAt, zeroSlots] at hh
   obtain ⟨s,hs,S,hS,hS₀,hg⟩ := he.2 ⟨r,hr,N,hm,hn,
     fun u hu z t ht => by rw [h0 z]; exact hN _ hu _ ht⟩
   rw [square_population]
@@ -259,11 +259,12 @@ private lemma square_embed_univ (b : Coefficients L) (t : Row L)
     P.embed Set.univ b k t u v = P.merge k u v := by
   funext j
   by_cases hj : j ∈ P.pos k
-  · simp [BorelFeedback.Program.embed, BorelFeedback.Program.merge, hj]
+  · simp [BorelFeedback.Program.embed, rebuildRow, BorelFeedback.Program.merge, hj]
   · have hq : 0 ≤ P.pivot j := integral_nonneg (fun _ => sq_nonneg _)
-    have h₀ : P.pivot j = 0 := le_antisymm (le_of_not_gt fun hp => hj (by simp [BorelFeedback.Program.pos,hp])) hq
-    simp [BorelFeedback.Program.embed, BorelFeedback.Program.merge, BorelFeedback.Program.deadAt,
-      BorelFeedback.Program.zeros, hj, h₀]
+    have h₀ : P.pivot j = 0 :=
+      le_antisymm (le_of_not_gt fun hp => hj (by simp [BorelFeedback.Program.pos, positiveSlots,hp])) hq
+    simp [BorelFeedback.Program.embed, rebuildRow, BorelFeedback.Program.merge, BorelFeedback.Program.deadAt, zeroSlots,
+      hj, h₀]
 
 lemma square_osc (f : Row k × Row L → ℝ) (h : Measurable f) :
     (squareInstance P).zeroOsc unitScales f ↔ P.osc f := by
@@ -312,6 +313,25 @@ private lemma square_measurable_momentTest {j : Fin L} {ψ : Row (P.time j) × R
     (hm : Measurable ψ) : Measurable (momentTest j ψ) :=
   hm.comp (measurable_fst.prodMk (measurable_pi_iff.2 fun a =>
     (measurable_pi_apply (Fin.castLT a (a.isLt.trans j.isLt))).comp measurable_snd))
+
+lemma square_jointBorel (h : Standing P K) : (squareInstance P).jointBorel K := by
+  refine ⟨(square_integrands P _).2 ⟨square_measurable_inputTest P h,?_⟩,?_⟩
+  · intro j
+    have hh := h.scalar j
+    cases he : P.scalar j <;> rw [he] at hh
+    · exact square_measurable_momentTest P hh.1
+    · trivial
+  · intro j
+    have hh := h.scalar j
+    rw [square_scalar]
+    cases he : P.scalar j <;> rw [he] at hh
+    · trivial
+    · exact hh.1
+
+lemma square_growth (h : Standing P K) (j : ℕ) (hj : j < K) :
+    PolyBounded ((squareInstance P).freeze unitScales j) := by
+  rw [square_freeze]
+  exact h.inputGrowth j hj
 
 private lemma square_integrands_iff_of_measurable (h : Standing P K)
     (D D' : (j : ℕ) → (Row j × Row L → ℝ) → Prop)

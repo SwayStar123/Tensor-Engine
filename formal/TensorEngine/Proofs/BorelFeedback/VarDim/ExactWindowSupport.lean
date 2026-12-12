@@ -73,7 +73,7 @@ lemma exact_window_localize (h : WindowFacts P p q K) (hk : k ≤ K)
     _ = _ := (hx u' hy z t ht).trans (Finset.sum_congr rfl fun a ha => by
       have hlt := (mem_retained_iff.1 ha).1
       obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 (mem_retained_iff.1 ha).2.1
-      have hc : P.inputClass a = c := by simp [c,Program.inputClass,hm,ht]
+      have hc : P.inputClass a = c := by simp [c,inputClass_eq,hm,ht]
       simp only [dite_eq_left hlt.le]
       rw [gate_at_mask_congr hlt.le hc w w' t hw])
 
@@ -134,7 +134,7 @@ lemma family_exact_input_cutoff (hD : WindowRateAlgebra D)
     let x := GenX.xin X (G z E)
     have hAct (a : ℕ) (ha : a ∈ J) : P.inputClass a = c ∧ P.normalizer v a = P.normalizer v k := by
       obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 (mem_retained_iff.1 ha).2.1
-      have hi : P.inputClass a = P.inputClass k := by simp [Program.inputClass,hm,ht]
+      have hi : P.inputClass a = P.inputClass k := by simp [inputClass_eq,hm,ht]
       exact ⟨hi,by cases v <;> simp [Program.normalizer,hm,hi]⟩
     funext i
     rw [Finset.sum_apply]

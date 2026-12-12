@@ -147,7 +147,7 @@ lemma family_cross_rate (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D
   have hb₁ : cls P.mat P.tr b = cls P.mat P.tr k :=
     (Finset.mem_insert.1 hb').elim (fun e => by rw [e]) (fun e => (mem_retained_iff.1 e).2.1)
   obtain ⟨hmat,htr⟩ := (cls_eq_iff P.mat P.tr).1 hb₁
-  have hIn : P.inputClass b = P.inputClass k := by simp [Program.inputClass,hmat,htr]
+  have hIn : P.inputClass b = P.inputClass k := by simp [inputClass_eq,hmat,htr]
   have hNorm : P.normalizer v b = P.normalizer v k := by cases v <;> simp [Program.normalizer,hmat,hIn]
   have hγ : ∀ δ > (0 : ℝ), D.rate (fun z => μ z (R z ∩ {E | δ ≤ |γ z E - g₀|})) := by
     intro δ hδ
@@ -259,13 +259,13 @@ lemma family_regression_seed_cutoff_on (hD : WindowRateAlgebra D) (hLift : Profi
     · obtain ⟨ha,hb⟩ := Finset.mem_product.1 hj
       obtain ⟨hm,ht⟩ := (cls_eq_iff P.mat P.tr).1 (hI _ ha).2
       exact ⟨(hI _ ha).1,(hI _ hb).1,(hI _ ha).2.trans (hI _ hb).2.symm,
-        Or.inl ⟨by simp [Program.inputClass,hm,ht],Or.inl ⟨_,ha,_,hb,rfl⟩⟩⟩
+        Or.inl ⟨by simp [inputClass_eq,hm,ht],Or.inl ⟨_,ha,_,hb,rfl⟩⟩⟩
     · obtain ⟨ha,hb⟩ := Finset.mem_product.1 hj
       obtain ⟨hm,ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 (hU _ ha).2
       refine ⟨(hU _ ha).1.le,(hU _ hb).1.le,(hU _ ha).2.trans (hU _ hb).2.symm,Or.inr
         ⟨?_,Or.inl ⟨_,ha,_,hb,rfl⟩⟩⟩
       cases h₁ : P.tr j.1 <;> cases h₂ : P.tr k <;>
-        simp_all [Program.inputClass,Program.outputClass]
+        simp_all [inputClass_eq,outputClass_eq]
   obtain ⟨S₁,hS₁,hS₁t,h₁⟩ := family_stat_cutoff hD A R hRm P₁
     (fun z j _ => measurable_family_gram (h.borel) hk z j.1 j.2)
     (fun j => g₀ j.1 j.2) (fun j hj η hη => by

@@ -39,7 +39,7 @@ theorem vardim_controlled_forward (h : CtrlHyp P c f unitScales) (hf : ∀ k < K
     LatticeAS.{u} P c f .source Set.univ (fun _ => unitScales) := by
   have ⟨hg,ht⟩ := controlled_window_rate P c f (v := .source) h
     (fun a ha b hb _ => (hf a ha).trans (hf b hb).symm)
-    (fun j hj => by simp [Program.normalizer, Program.inputClass, hf j hj])
+    (fun j hj => by simp [Program.normalizer, inputClass_eq, hf j hj])
   exact ⟨hg, ht, lattice_as_of_tails.{u} P c f (by simpa only [Filter.principal_univ] using ht)⟩
 
 end TensorEngine.BorelFeedback.VarDim

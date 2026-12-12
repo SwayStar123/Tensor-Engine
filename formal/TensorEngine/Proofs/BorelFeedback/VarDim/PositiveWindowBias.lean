@@ -172,5 +172,4 @@ lemma positive_window_bias (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift 
   have hBig : ε ≤ |windowConditionalMean (D := D) (P := P) (p := p) (v := v) c g z E - μ| := hBad
   linarith [abs_sub_le (windowConditionalMean (D := D) (P := P) (p := p) (v := v) c g z E) (Z z E) μ]
 
-
 end TensorEngine.BorelFeedback.VarDim

@@ -94,7 +94,7 @@ lemma population_map_init (hB : P.jointBorel K) (hk : k < K) :
 def classPosBeforeLast (c : C) (h : ¬ (0 < P.pivot p k ∧ P.outputClass k = c)) :
     ↑(classPos P p k c) ≃ ↑(classPos P p (k+1) c) := by
   let f (j : ↑(classPos P p k c)) : ↑(classPos P p (k+1) c) :=
-    ⟨j.val.castSucc, by simpa [classPos, Program.pos] using j.property⟩
+    ⟨j.val.castSucc, by simpa [classPos, Program.pos, positiveSlots] using j.property⟩
   apply Equiv.ofBijective f
   constructor
   · intro a b hab
@@ -105,9 +105,9 @@ def classPosBeforeLast (c : C) (h : ¬ (0 < P.pivot p k ∧ P.outputClass k = c)
       by_contra! ha
       have he : a.val.val = k := Nat.le_antisymm (Nat.le_of_lt_succ a.val.isLt) ha
       apply h
-      simpa [classPos, Program.pos, he] using a.property
+      simpa [classPos, Program.pos, positiveSlots, he] using a.property
     refine ⟨⟨⟨a.val,ha⟩, ?_⟩, Subtype.ext (Fin.ext rfl)⟩
-    simpa [classPos, Program.pos] using a.property
+    simpa [classPos, Program.pos, positiveSlots] using a.property
 
 /-- The coordinate transport is an isometric reindexing; polynomial growth is unchanged. -/
 def carryClassPos (c : C) (h : ¬ (0 < P.pivot p k ∧ P.outputClass k = c)) :
