@@ -249,7 +249,7 @@ def powers(inputs):
 
 
 def lower(op, defn, floors, precision="exact"):
-    bound = scalar(op, defn, floors, precision=precision).lower
+    bound = scalar(op, defn, floors, None, (), precision).lower
     if bound is None and (slots := _operands(defn.out)):
         facts = powers([op.inputs[i] for i in slots])
         if facts is not None and facts[1]:
