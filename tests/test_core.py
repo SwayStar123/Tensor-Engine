@@ -224,8 +224,19 @@ def test_a_time_round_is_the_hand_computed_recurrence_step():
     assert core.time_class(params, 2, [{}, read(low), {}]) is False         # a read copy with no reading
 
 
-@pytest.mark.parametrize("eps, token_limit", [(Mono.of(w=1), 72), (None, 36)])
-def test_time_round_compacts_adjacent_gradient_pieces(eps, token_limit):
+def _assert_compact(state):
+    """No more monomials on the wire than after the Python decoder's reduction."""
+    tokens = iter(state.text.split())
+    for orders in (state.grown, state.history, state.update, state.attained):
+        assert int(next(tokens)) == len(orders)
+        for _ in orders:
+            key = core._unname(next(tokens)), int(next(tokens))
+            raw = core.read_groups(tokens)
+            assert sum(map(len, raw)) == sum(map(len, core.representation(orders[key])))
+
+
+@pytest.mark.parametrize("eps", [Mono.of(w=1), None])
+def test_time_round_compacts_adjacent_gradient_pieces(eps):
     """The intervals [(k-1)d, kd] cover [0, kd]: the echoed maximum needs just two monomials, even with damping."""
     step = core.TimeStep(Fraction(0), Fraction(1), False, Mono(), Mono(), eps)
     params = {"p": core.TimeParam(step, 1, False, None)}
@@ -234,10 +245,23 @@ def test_time_round_compacts_adjacent_gradient_pieces(eps, token_limit):
         falling = Mono.of(d=k, w=-1)
         reading = mono_min([Mono(), Mono.of(w=1, d=1 - k), falling])
         state = core.time_round(params, k, {("p", 0): reading}, (), state)
-        assert len(state.text.split()) <= token_limit
+        _assert_compact(state)
         history = mono_min([Mono(), falling])
         assert state.history == {("p", 0): history}
         assert state.update == {("p", 0): Mono() if eps is None else history - eps}
+
+
+def test_time_round_damps_a_max_of_minima():
+    step = core.TimeStep(Fraction(0), Fraction(1), False, Mono(), Mono(), Mono())
+    params = {"p": core.TimeParam(step, 1, False, None)}
+    state = core.TimeState()
+    readings = [mono_min([Mono.of(a=i, b=-i*i, c=-j, d=j*j) for j in (1, 2)]) for i in (1, 2)]
+    for k, g in enumerate(readings, 1):
+        state = core.time_round(params, k, {("p", 0): g}, (), state)
+        _assert_compact(state)
+    history = mono_max(readings)
+    assert state.history == {("p", 0): history}
+    assert state.update == {("p", 0): mono_min([Mono(), history])}
 
 
 def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():

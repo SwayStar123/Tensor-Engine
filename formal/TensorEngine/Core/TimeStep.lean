@@ -31,33 +31,55 @@ private def thin {α : Type} (drop : α → List α → Bool) : List α → List
     if drop a (kept ++ rest) then thin drop rest kept
     else thin drop rest (kept ++ [a])
 
+/-- Each term of the right minimum dominates some term of the left. -/
+def groupLe (g h : List Exp) : Bool := h.all fun m => g.any (Exp.le · m)
+
+/-- LP-free reduction: prune within each minimum, then compare minima directly. -/
+private def cheap (s : Scale) : Scale :=
+  let groups := s.map fun g => thin (fun m rest => rest.any (Exp.le · m)) g.eraseDups []
+  thin (fun g rest => rest.any (groupLe g ·)) groups.eraseDups []
+
+/-- Cap the LP calls per comparison: one proposal per node in `Scale.search`, at most one child per
+    monomial of the next group. Saturate the full-tree bound just beyond the budget. -/
+def within (budget : Nat) (x y : Scale) : Bool :=
+  x.length * y.foldr (fun g size => min (budget + 1) (1 + g.length * size)) 1 ≤ budget
+
+def quickLe (budget : Nat) (x y : Scale) : Bool :=
+  x.wf && y.wf && (x.all (fun g => y.any (groupLe g ·)) || within budget x y && holds (Scale.le x y))
+
 /-- Propose a pure min or max from the pieces above or below the envelope, then remove redundant terms
     even inside groups. A term can be redundant against the whole envelope but essential to its own group. -/
-def proposeCompact (s : Scale) : Scale := Id.run do
-  let mut t := (s.map List.eraseDups).eraseDups
+private def proposeCompact (budget : Nat) (s : Scale) : Scale := Id.run do
+  let mut t := s
   if t.length > 1 && t.any (fun g => g.length > 1) then
     let ms := t.flatten.eraseDups
-    let above := ms.filter fun m => holds (Scale.le t [[m]])
-    if !above.isEmpty && holds (Scale.le [above] t) then
+    let above := ms.filter fun m => quickLe budget t [[m]]
+    if !above.isEmpty && quickLe budget [above] t then
       t := [above]
     else
-      let below := (ms.filter fun m => holds (Scale.le [[m]] t)).map (fun m => [m])
-      if !below.isEmpty && holds (Scale.le t below) then t := below
-  let groups := t.map fun g => thin (fun _ rest => !rest.isEmpty && holds (Scale.le [rest] t)) g []
-  return thin (fun g rest => !rest.isEmpty && holds (Scale.le [g] rest)) groups []
+      let below := (ms.filter fun m => quickLe budget [[m]] t).map (fun m => [m])
+      if !below.isEmpty && quickLe budget t below then t := below
+  let groups := t.map fun g => thin (fun _ rest => !rest.isEmpty && quickLe budget [rest] t) g []
+  return thin (fun g rest => !rest.isEmpty && quickLe budget [g] rest) groups []
 
 /-- Accept a shorter form only on mutual order certificates, using only existing monomials. -/
+def reduceTo (budget : Nat) (s t : Scale) : Scale :=
+  if t.flatten.length < s.flatten.length && t.flatten.all (· ∈ s.flatten) &&
+      quickLe budget t s && quickLe budget s t then t else s
+
+/-- At most 4n + 4 comparisons: two per piece for the pure forms, two for the envelopes,
+    n term and at most n group deletions, then both directions of equality. -/
 def compact (s : Scale) : Scale :=
   if s matches [[_]] then s else
-  let t := proposeCompact s
-  if t.flatten.length < s.flatten.length && t.flatten.all (· ∈ s.flatten) &&
-      holds (Scale.le t s) && holds (Scale.le s t) then t else s
+  let t := reduceTo 0 s (cheap s)
+  let budget := 512 / (4 * t.flatten.length + 4)
+  if budget = 0 then t else reduceTo budget t (proposeCompact budget t)
 
 /-- Keep the new reading recognisably covered, even when a comparison is undecided (`join_idem`). -/
 def merge (x u : Scale) : Scale :=
-  if u.all (· ∈ x) || holds (Scale.le u x) then x else
+  if u.all (· ∈ x) || quickLe 128 u x then x else
   let t := compact (Scale.max x u)
-  if holds (Scale.le u t) then t else Scale.max x u
+  if quickLe 128 u t then t else Scale.max x u
 
 def join : Option Scale → Option Scale → Option Scale
   | none, u => u
@@ -70,6 +92,17 @@ def leMax (e g : Scale) (h : Option Scale) : Except String Bool := do
   match h with
   | none => return false
   | some h => Scale.le e (Scale.max g h)
+
+/-- The order without a damping correction. Keep the exact steady order when reached. -/
+def steadyUpdate (d : StepDesc) (g : Scale) : Scale :=
+  let u := Scale.add d.mu (Scale.smul d.degree (Scale.sub g d.sized))
+  if u == d.mu then u else compact u
+
+/-- g - max(g, e) = min(0, g - e): avoid distributing the negative of a growing history. -/
+def dampedUpdate (d : StepDesc) (g e : Scale) (δ : Rat) : Scale :=
+  let top := merge g e
+  let gap := Scale.min [[Exp.one]] (Scale.sub g e)
+  compact (Scale.add (Scale.add d.mu (Scale.smul d.degree (Scale.sub top d.sized))) (Scale.smul δ gap))
 
 /-- The step order: the update order at gradient `g` (none: no gradient read) given `h`, the largest earlier
     gradient of this copy. -/
@@ -84,11 +117,8 @@ def stepOrder (d : StepDesc) (g h : Option Scale) : Except String (Option Scale)
   let g' := if carries then h.elim g (merge · g) else g
   if let (some e, some δ) := (d.eps, d.damped) then
     if !(← if carries then leMax e g h else Scale.le e g) then
-      let top := merge g' e
-      return some (compact (Scale.add (Scale.add d.mu (Scale.smul d.degree (Scale.sub top d.sized)))
-        (Scale.smul δ (Scale.sub g' top))))
-  let u := Scale.add d.mu (Scale.smul d.degree (Scale.sub g' d.sized))
-  return some (if u == d.mu then u else compact u)
+      return some (dampedUpdate d g' e δ)
+  return some (steadyUpdate d g')
 
 /-- A key: (parameter, copy), copy 0 the representative, 1 the earliest layer. -/
 abbrev Key := String × Fin 2

@@ -60,7 +60,7 @@ theorem stepOrder_mu {d : StepDesc} {g : Scale} (h : Option Scale) (hdeg : d.deg
   have h0 : ¬ d.degree < 0 := by rw [hdeg]; decide
   have hc : (decide ((0 : Rat) ≥ 0) && d.damped.all (0 ≤ ·)) = true := by simpa [hdeg] using hdamp
   unfold stepOrder
-  simp only [hdeg, lt_irrefl, ite_false, hc, ite_true, add_smul_zero hmu]
+  simp only [hdeg, lt_irrefl, ite_false, hc, ite_true, steadyUpdate, add_smul_zero hmu]
   cases he : d.eps with
   | none => simp [pure, Except.pure]
   | some e =>
