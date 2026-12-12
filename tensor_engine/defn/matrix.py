@@ -62,7 +62,7 @@ def applies(op, product, source):
 
 def patches_match(x, source, tap, op):
     expected = term.patches(source, tap, op.attrs.get("spatial"))
-    while isinstance(expected, term.Move):
+    while expected is not source and isinstance(expected, term.Move):
         if not isinstance(x, term.Move) or expected.ix != x.ix or expected.labels != x.labels:
             return False
         expected, x = expected.args[0], x.args[0]

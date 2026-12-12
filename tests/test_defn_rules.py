@@ -395,3 +395,20 @@ def test_an_id_window_must_not_erase_a_growing_fan():
     growing = graph.conv(x, hidden, graph.dim("taps", length=1), "growing").producer
     with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
         of(growing)._rules(growing)
+
+
+def test_a_join_preserves_its_new_feature_and_sums_the_peers_cotangent():
+    from tensor_engine import derive
+    from tensor_engine.primitives import of
+    length = Mono.of(seq=1)
+    g = Graph(seq=length, positions=length)
+    d, both = g.dim("d", width=1), g.dim("both", width=1)
+    x = g.linear(g.input("data", g.dim("in"), encoding="dense"), d, "x")
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    joined = g.concat([x, first], (both,), "joined")
+    assert joined.physical_layout == ("batch", length, both)
+    g.loss(g.linear(joined, g.dim("out"), "read"), MSE)
+    scales = derive(g)
+    assert scales.grad["first"] == scales.grad["joined"] + length
+    total, = of(joined.producer).accumulations(joined.producer, scales)
+    assert not total.forward and total.length == total.gain == length

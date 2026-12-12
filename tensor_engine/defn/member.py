@@ -1,7 +1,6 @@
 """A matrix with a retained group coordinate, broadcast or aligned with the operand."""
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE
-from ..param_geometry import is_lookup_input
 from . import matrix, program, term
 from .program import Reading, require
 from .rules import Transfer, summary
@@ -72,7 +71,7 @@ def read(t, dot, visit, packed=None):
         support = op.attrs.get("support") if op.attrs.get("support_over") == group.dim else None
         if (p.group_dims != (group.dim,) or tuple(l.dim for l in outs) != p.out_dims
                 or tuple(l.dim for l in ins) != p.in_dims or group.count != support or op.attrs.get("transpose")
-                or op.attrs["batched"] != batched or operand.one_hot != is_lookup_input(op.inputs[0])):
+                or op.attrs["batched"] != batched or not matrix.matches_lookup(op, operand, bool(frames))):
             return False
         return ("kernel" not in op.attrs if not frames else
                 op.attrs["kernel"] == ins[-1].dim and matrix.patches_match(a, source, ins[-1], op))
