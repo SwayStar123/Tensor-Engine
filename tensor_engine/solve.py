@@ -1407,6 +1407,17 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> Unattained
                           lambda: _unattained_paths_of(graph, a, zero))
 
 
+def copy_cut_sites(graph: Graph, a: Assumptions) -> tuple[set[str], set[str]]:
+    """The ops (by output name) whose coherent sum over copies not identical (over depth or not, a training-built common
+    part included) is a bound: an expand's or a use's members' sum over its input's gradient, and a parameter use's
+    own gradient."""
+    bounded = bounded_copy_sums(graph, a)
+    inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}
+    own = {c.site for c in bounded if c.site not in inputs} | {
+        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
+    return inputs, own
+
+
 def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
     from .onset import gradient_reach         # cycle: onset imports solve
     attained: set[Tensor] = set(graph.loss_inputs)
@@ -1420,11 +1431,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
     typed_edges: set[tuple[int, int]] = set()
     typed_uses: set[str] = set()
     why: dict = {}
-    # a coherent sum over copies not identical, over depth or not (a training-built common part included): a bound
-    bounded = bounded_copy_sums(graph, a)
-    inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}    # its input's
-    own = {c.site for c in bounded if c.site not in inputs} | {      # a parameter use's own gradient
-        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
+    inputs, own = copy_cut_sites(graph, a)
     unattained = _unattained(graph, zero, a)
     gradients, live_uses = gradient_reach(graph)        # the rest's gradient is identically zero: no bound
     live_tensors = [t for t in graph.tensors.values() if t.name in gradients]
@@ -4227,7 +4234,7 @@ def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision
 
 def _steps_hold(d: Derivation, optimizer) -> None:
     """Unsettled where a step over-steps its steady update in the executed (damped) recurrence: no stable lr (a
-    peak-sized step's peak is read off the undamped one, a falling step's cap off its eps, `onset._step_order`); another
+    peak-sized step's peak is read off the undamped one, a falling step's cap off its eps, `TimeStep.lean` `stepOrder`); another
     refusal of it is stated (`onset.alignment_params`)."""
     from .onset import Overstep, orders     # cycle: onset imports solve
     try:
@@ -6038,6 +6045,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, init_coherent=coherent_reads(graph))
     else:
         _check_coherent_tensors(graph, assumptions)
+        assumptions = replace(assumptions, init_coherent=tuple(
+            (output, rules.canonical_coherence_dims(output.producer, dims))
+            for output, dims in assumptions.init_coherent))
     _check_assumed_names(graph, assumptions)
     _check_sign_positions(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
@@ -6077,9 +6087,12 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         if output.producer is None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
+        allowed = rules.coherence_dims(op)
         own = copies.get(output.name, Counter())
-        named = Counter(d.name for d in rules.coherence_dims(op)) + own
-        if Counter(dims) - named:
+        aliases = rules.coherence_aliases(op)
+        named = Counter(d.name for d in allowed if d.name not in aliases) + own
+        canonical = tuple(aliases.get(name, name) for name in dims)
+        if Counter(canonical) - named:
             raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum or "
                                   f"average over, or more often than it does ({sorted(named.elements())})")
         if own & Counter(dims) and own - Counter(dims):

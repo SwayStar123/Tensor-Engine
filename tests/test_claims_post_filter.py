@@ -10,7 +10,6 @@ from scipy.special import ndtr
 
 from tensor_engine import newton_schulz
 from tensor_engine.calculus import Orthogonal
-from tensor_engine.step_correlation import filter_gram
 
 
 def _closed_moments(mu: float) -> tuple[float, float, float]:
@@ -99,7 +98,9 @@ def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
         assert direct == pytest.approx(rho(lag), rel=2e-11, abs=1e-15)
 
     start, stop = 20_000, 20_006
-    indices = np.arange(stop - start)
+    indices = np.arange(start, stop)
     distances = np.abs(np.subtract.outer(indices, indices))
     stationary = rho(distances)
-    np.testing.assert_allclose(filter_gram(filt, start, stop), stationary, rtol=2e-12, atol=1e-15)
+    variances = filt.truncated_cross(indices, 0)
+    cov = filt.truncated_cross(np.minimum.outer(indices, indices), distances)
+    np.testing.assert_allclose(cov, stationary * np.sqrt(np.outer(variances, variances)), rtol=2e-12, atol=1e-15)

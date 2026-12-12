@@ -1,7 +1,10 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
@@ -9,6 +12,7 @@ import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
 
@@ -22,8 +26,17 @@ namespace TensorEngine.Core.Scale
 #print axioms le_wf
 #print axioms sval_max
 #print axioms sval_add
+#print axioms sval_min
+#print axioms sval_neg
+#print axioms sval_smul
+#print axioms sval_sub
 #print axioms wf_max
 #print axioms wf_add
+#print axioms wf_min
+#print axioms wf_neg
+#print axioms wf_smul
+#print axioms wf_sub
+#print axioms add_one_of_canonical
 #print axioms AtMost.of_le
 #print axioms AtLeast.of_le
 #print axioms exceeds_of_le_false
@@ -34,6 +47,15 @@ namespace TensorEngine.Core.Scale
 #print axioms AtLeast.mul
 
 end TensorEngine.Core.Scale
+
+namespace TensorEngine.Core.Time
+
+#print axioms staircase_collapse
+#print axioms staircase_feedback
+#print axioms Witness.inClass
+#print axioms Witness.collapses
+
+end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 
@@ -53,8 +75,24 @@ namespace TensorEngine.Core.Cert
 #print axioms decided_whole_share
 #print axioms whole_share_bound
 #print axioms propagationGain_le_whole
+#print axioms lower_share_le
+#print axioms propagationGainPart_share_free
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Coherence
+
+#print axioms decide_sound
+#print axioms initCoherent_decided
+
+end TensorEngine.Core.Coherence
+
+namespace TensorEngine.Core.Gradient
+
+#print axioms attained_sound
+#print axioms updateAttained_sound
+
+end TensorEngine.Core.Gradient
 
 namespace TensorEngine.Core.Lookup
 
@@ -154,3 +192,14 @@ namespace TensorEngine.Core.Interval
 #print axioms vanish_simple
 
 end TensorEngine.Core.Interval
+
+namespace TensorEngine.Core.Moment
+
+#print axioms sound
+#print axioms sem_eq
+#print axioms integral_denote
+#print axioms relu_second
+#print axioms abs_second
+#print axioms leaky_second
+
+end TensorEngine.Core.Moment

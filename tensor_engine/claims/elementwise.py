@@ -25,23 +25,17 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
     bounds=Bounds.EXACT,
-    used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
-    statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
+    used_by="rules.forward (act, relu: output scale = input scale)",
+    statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). It is positively "
                "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
-               "exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For "
-               "a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): "
-               "E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the "
-               "output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; "
-               "Gauss-Hermite quadrature on the kink is not."),
+               "exactly the same factor whatever the input's distribution: exponent x (deterministic). Its "
+               "Gaussian second moment is decided by the verified core (`Core/Moment.lean`)."),
     terms=((("x", F(1)),),),
-    constants=(("second_moment", F(1, 2)),),
     lean_identity="""
-(∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
-  ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z
 """,
     lean_scaling="""
-∀ (N ξ : ℝ), 0 < N →
-  (N ^ ξ) ^ 2 * {k_second_moment} = (N ^ ({c0_x} * ξ)) ^ 2 * {k_second_moment}
+∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
 """,
 )
 
@@ -180,47 +174,35 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 ACT_ABS_FORWARD = Claim(
     name="act_abs_forward",
     bounds=Bounds.EXACT,
-    used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
-    statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c "
+    used_by="rules.forward (act, abs: output scale = input scale)",
+    statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c "
                "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
-               "whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian "
-               "pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1."),
+               "whatever the input's distribution: exponent x (deterministic). Its Gaussian second moment is "
+               "decided by the verified core (`Core/Moment.lean`)."),
     terms=((("x", F(1)),),),
-    constants=(("second_moment", F(1)),),
     lean_identity="""
-(∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
-  ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z
 """,
     lean_scaling="""
-∀ (N ξ : ℝ), 0 < N →
-  (N ^ ξ) ^ 2 * {k_second_moment} = (N ^ ({c0_x} * ξ)) ^ 2 * {k_second_moment}
+∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
 """,
 )
-
-
-def _leaky_second_moment(k, s):
-    return k["second_moment"] + k["slope_second_moment"] * s * s
 
 
 ACT_LEAKY_RELU_FORWARD = Claim(
     name="act_leaky_relu_forward",
     bounds=Bounds.EXACT,
     used_by=("rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs "
-             "(activations.Parameter); constants.act_rms (its evaluator at the member's slope)"),
+             "(activations.Parameter)"),
     statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
                "For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for "
-               "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = "
-               "(1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly "
-               "(s = 0: relu's 1/2). (3) For 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
+               "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) for 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
                "ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when "
-               "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law)."),
+               "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law). Its Gaussian "
+               "second moment is decided by the verified core (`Core/Moment.lean`)."),
     terms=((("x", F(1)),),),
-    constants=(("second_moment", F(1, 2)), ("slope_second_moment", F(1, 2))),
-    evaluator=_leaky_second_moment,
     lean_identity="""
-(∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-  ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) =
-    (v : ℝ) * ({k_second_moment} + {k_slope_second_moment} * s ^ 2)) ∧
+(∀ s : ℝ, ∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
   ∀ s : ℝ, 0 ≤ s → s ≤ 1 → ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
 """,
     lean_scaling="""
@@ -1388,7 +1370,7 @@ CLAIMS: tuple[Claim, ...] = (
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ("gaussian_relu_sq", "integral_odd_gaussian", "Ops.residualStack_eq",
+EXTRA_THEOREMS: tuple[str, ...] = ("integral_odd_gaussian", "Ops.residualStack_eq",
                                    "Ops.lerpMix_real", "Ops.gelu_real", "Ops.geluVjp_real",
                                    "Gelu.hasDerivAt_normCdf", "Gelu.normCdf_add_neg", "Gelu.normCdf_eq_integral",
                                    # the earlier independence versions of the weakened (pairwise-uncorrelated)
