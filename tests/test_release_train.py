@@ -45,6 +45,7 @@ from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
 from tensor_engine.assumptions import PREMISE_CHECKS, NotMaximal
 from tensor_engine.errors import DerivationError
+from tensor_engine.graph import CALLABLE_DECLARATIONS
 from tensor_engine.observed import observed
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
@@ -1383,7 +1384,7 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
-    """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
+    """Besides the embedding map's immutability premise, lint finds rescaling gauges restored by positive weight decay,
     exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients (a premise,
     not a defect); nothing dead, lazy, vanishing or undetermined. A route selecting on a bias buffer adds what
     `test_lint_demo`'s biased routers find: its router's selection margin below its trained scale (a diagnostic, not a
@@ -1392,9 +1393,12 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
+    # The embedding stores its transpose as a callable parameter map.
+    assert [f.assumes for f in findings if f.kind == "premise"] == [(CALLABLE_DECLARATIONS,)]
+    assert CALLABLE_DECLARATIONS in derivation.stated
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
     assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided", "unchecked",
-                                                      "vanishing"}, "\n".join(map(str, findings))
+                                                      "vanishing", "premise"}, "\n".join(map(str, findings))
     routes = [op for op in traced.graph.ops if op.kind == "route"]
     reads = [read for read, ray in derivation.regimes().items() if ray not in (None, "unknown")]
     assert all(read.ratio and read.diagnostic and read.op in {op.output.name for op in routes} for read in reads)
