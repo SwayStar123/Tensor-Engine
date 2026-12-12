@@ -3808,6 +3808,7 @@ tensor_engine/solve.py
 tensor_engine/soundness.py
 tensor_engine/step_constants.py
 tensor_engine/step_damping.py
+tensor_engine/step_spectrum.py
 tensor_engine/structural.py
 tensor_engine/symbolic_betas.py
 tensor_engine/tangent.py

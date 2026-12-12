@@ -1050,6 +1050,8 @@ ASSUMPTION_DISPOSITIONS = {
                                 "tails, proved in the docstring, not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
+    "fixed-trace Gaussian step": ("conditional modelling assumption — i.i.d. on rounded active columns or in the "
+                                  "many-use limit; finite real Wishart quadrature (`step_spectrum`) or exact block mean"),
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
                          "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
                          "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),

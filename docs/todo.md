@@ -253,8 +253,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     softmax correlations outside the enclosure tolerance (refused); top-k `Visibility.mask` → hypergeometric weights.
     `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its midpoint within
     `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
-    (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
-    agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
+    (b) `DRAWN_STEP`: integrate multinomial lookup occupancy and nonlinear composites (joint draws today).
+    Coloured matrices and finite products: Stein needs inputs too; negative powers refuse correlated dense
+    laws (SHAMPOO2 first steps on most networks). Balance, factoring, signs, post-moments, action, #235's routed draw.
     (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
     `Program.derivative` (certified; a kink in a derivative program refuses); `gamma_root` 7 % high (exact via the
     Laplace transform); `block_fractions` (powers of Φ).
