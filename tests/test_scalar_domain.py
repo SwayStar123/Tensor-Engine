@@ -107,8 +107,14 @@ def test_underflowed_gate_has_no_strict_execution_floor(product):
         y = g.offset(g.act(s, "relu"), "tiny", value=1e-12)
     values = g.input("v", (e, g.dim("d")), encoding="dense")
     route = g.route(y, values, e, Mono(), "route", top_base_size=2).producer
-    assert entry_floor(y) == "nonnegative"
-    assert not of(route).divisor_nonzero(route, [False, True])
+    half = torch.full((1, 2), float("nan"), dtype=torch.float16)
+    step = _step(route, [half, torch.zeros(1, 2, 1, dtype=half.dtype)], (1, 1), half.dtype)
+    assert entry_floor(y, "float16") == "nonnegative"
+    assert not torch.as_tensor(of(route).divisor_nonzero(route, [False, True], step)).any()
+    if not product:
+        assert entry_floor(y) == entry_floor(y, "float32") == "positive"
+        assert of(route).divisor_nonzero(route, [False, True])
+        assert of(y.producer).run(y.producer, [torch.zeros_like(half)], None, step.ctx).eq(0).all()
 
 
 def test_scalar_program_rejects_unbound_slots_and_cycles():
@@ -233,3 +239,31 @@ def test_a_possibly_empty_statistic_keeps_the_floor_but_not_the_divisor_guard(ep
     assert p.floored(op) is (eps > 0)
     moment = p.eps_moment(op, [Mono()], [None])
     assert (None if moment is None else moment[1]) == (eps or None)
+
+
+@pytest.mark.parametrize("axis,index", [(1, slice(-1, None)), (2, slice(None, None, 2)), (2, (2, 0))])
+def test_selecting_unmasked_scores_keeps_their_softmax_plain(axis, index):
+    from tensor_engine.primitives.base import visible_keys
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(x, x, over=d, name="scores")
+    selected = g.slice(scores, scores.dims, "selected", position_index=(axis, index))
+    assert visible_keys(selected) is None
+    op = g.softmax(selected, "weights", mask="none").producer
+    data = torch.arange(9, dtype=torch.float64).reshape(1, 3, 3)
+    row = data[:, index] if axis == 1 else data[:, :, index]
+    actual = of(op).run(op, [row], None, None)
+    torch.testing.assert_close(actual, row.softmax(2))
+
+
+def test_even_products_require_the_same_physical_coordinate():
+    g = Graph()
+    x = _projection(g)
+    cube = g.mul(g.mul(x, x), x)
+    fourth = g.mul(cube, x)
+    assert entry_floor(fourth) == "nonnegative"
+    assert entry_floor(cube) is None
+    other = g.slice(x, x.dims, "other", position_index=(1, (1, 0)))
+    assert entry_floor(g.mul(cube, other)) is None

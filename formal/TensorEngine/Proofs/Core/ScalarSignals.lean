@@ -91,7 +91,7 @@ theorem transfer_backed {env st n}
     split
     · exact ⟨⟨by simp,by simp⟩,by simp⟩
     · exact h _
-  | radix => exact ⟨⟨a.floor, a.dominated⟩, by simp [transfer]⟩
+  | copy | radix => exact ⟨⟨a.floor, a.dominated⟩, by simp [transfer]⟩
   | cat =>
     have c := fold_carries (f := fun acc k => cat acc (atNode st k)) (args.drop 1) a
       (fun t k prev => ⟨(prev.combine (h k).toCarries).floor,(prev.combine (h k).toCarries).dominated⟩)

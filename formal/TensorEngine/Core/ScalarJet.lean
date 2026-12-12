@@ -73,7 +73,7 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
     here (node.args.foldl (fun a b => a.bilinear (get b).2) { same := true })
   | .stop => here { x with live := [] }
   | .cat => here (node.args.foldl (fun a b => a.join (get b).2) nilJet)
-  | .fold | .radix | .patch | .alias => here x
+  | .fold | .radix | .copy | .patch | .alias => here x
   | .state => here state
   | .loop => here (if state.covers x then y else unknownJet s)
   | .unsupported => here (unknownJet s)

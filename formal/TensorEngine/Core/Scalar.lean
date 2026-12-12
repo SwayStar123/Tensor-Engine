@@ -214,5 +214,7 @@ def evidenceAt (i : Nat) : Evidence :=
   ⟨i.testBit 0, i.testBit 1, i.testBit 2, i.testBit 3⟩
 
 def cells (op : CellOp) : List Take := (List.range 16).map (fun i => cell op (evidenceAt i))
+def multiplicities (ns : List Nat) : Bool × Bool :=
+  (ns.any (fun n => decide (1 < n)), ns.all (fun n => n % 2 == 0))
 
 end TensorEngine.Core.Scalar

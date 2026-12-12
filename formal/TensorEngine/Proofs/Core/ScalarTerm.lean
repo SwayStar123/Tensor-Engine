@@ -174,7 +174,7 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
     nonempty && (how == "mean" || how == "sum") →
       ∃ x, out = some x ∧ Row v st env i axes groups (how == "mean") x
   | .ein => ∃ xs : List ℝ, xs ≠ [] ∧ (∀ t ∈ xs, ProductOf v n.args t) ∧ out = some xs.sum
-  | .alias | .stop | .radix => v i out
+  | .alias | .stop | .copy | .radix => v i out
   | .fold => if i == j then ∃ x, out = some x else v i out
   | .cat => v i out ∨ ∃ k ∈ n.args.drop 1, v k out
   | .patch => v i out ∨ out = some 0
@@ -241,7 +241,7 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
     | append_singleton =>
       simp only [transfer, factors, List.foldl_append, List.foldl_cons, List.foldl_nil] at sound ⊢
       exact plain sound
-  | «alias» | stop | radix => exact model _ _ exec
+  | «alias» | stop | copy | radix => exact model _ _ exec
   | fold =>
     simp only [transfer, Exec] at *
     split at exec

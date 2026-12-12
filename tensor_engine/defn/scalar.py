@@ -3,6 +3,7 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
+from collections import Counter
 from numbers import Real
 from dataclasses import dataclass
 from fractions import Fraction
@@ -192,9 +193,11 @@ def _encode(op, nodes, floors, ceilings, precision):
             return "fold"
         if isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
             return "cat"
+        if isinstance(t, term.Move) and isinstance(t.ix, (term.Gat, term.Mod, term.Drop)):
+            return "copy"
         if isinstance(t, term.Move) and isinstance(t.ix, term.Radix):
             return "radix"
-        if isinstance(t, term.Move) and (isinstance(t.ix, (term.Bc, term.Gat, term.Drop, term.Mod)) or
+        if isinstance(t, term.Move) and (isinstance(t.ix, term.Bc) or
                                          isinstance(t.ix, term.Aff) and not t.ix.fill):
             return "patch"
         return "?"
@@ -232,10 +235,52 @@ def _top(*args):
 
 
 @core.verified(_top)
-def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="portable"):
-    nodes, wire, _ = program(op, defn, floors, ceilings, precision if precision != "portable" else "exact")
-    dtype = "float16" if precision == "portable" else precision
-    return _reply(f"scalar {dtype} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
+def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="exact"):
+    nodes, wire, _ = program(op, defn, floors, ceilings, precision)
+    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
+
+
+def _operands(out):
+    """The ports of a product at one physical coordinate. Never identify two gathered entries."""
+    if isinstance(out, term.Co) and out.fn == "mul" and all(
+            isinstance(a, term.Input) and a.labels == out.labels for a in out.args):
+        return tuple(a.index for a in out.args)
+    return ()
+
+
+def powers(inputs):
+    """Counts of repeated tensor leaves, sharing the graph rather than expanding the product."""
+    from ..primitives import of
+    from ..primitives.base import scoped_memo, term_for
+    if not core.available():
+        return None
+    seen = scoped_memo("pointwise powers")
+    stack = list(inputs)
+    while stack:
+        x = stack[-1]
+        if x in seen:
+            stack.pop()
+            continue
+        op = x.producer
+        slots = _operands(term_for(of(op), op).out) if op is not None else ()
+        if not slots:
+            seen[x] = Counter({x: 1})
+        elif pending := [op.inputs[i] for i in slots if op.inputs[i] not in seen]:
+            stack.extend(pending)
+        else:
+            seen[x] = sum((seen[op.inputs[i]] for i in slots), Counter())
+    counts = sum((seen[x] for x in inputs), Counter())
+    repeated, even = core.ask("scalar.powers " + _list(counts.values()))
+    return repeated == "1", even == "1"
+
+
+def lower(op, defn, floors, precision="exact"):
+    bound = scalar(op, defn, floors, precision=precision).lower
+    if bound is None and (slots := _operands(defn.out)):
+        facts = powers([op.inputs[i] for i in slots])
+        if facts is not None and facts[1]:
+            return "nonnegative"
+    return bound
 
 
 def _visibility(op, nodes):
@@ -360,7 +405,7 @@ def divisor(op, defn, z, step):
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
-        _, wire, _ = program(op, defn, [entry_floor(t) for t in op.inputs], precision=precision)
+        _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
     request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {wire} "
     request += _visibility(op, nodes) + " "
     global_facts = _reply(request + "0 0")
