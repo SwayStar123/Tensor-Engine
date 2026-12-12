@@ -380,12 +380,11 @@ class Route(Primitive):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
         selected scores' sum, normalised) times their value."""
         scores, values = op.inputs
-        n = term.feature(scores.dims[0])
-        d = tuple(map(term.feature, values.dims[1:]))
+        n, *d = term.features(values.dims)
         s = term.Input(term.laid_out(scores, (n,)), 0)
         v = term.Input(term.laid_out(values, (n, *d)), 1)
         bias = term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)) if op.attrs["selection_bias"] else None
-        out = _expression(op.attrs["normalize"], n, s, v, term.laid_out(op.output, d), bias=bias,
+        out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
                           top=op.attrs["top"], count=lambda ctx: executed_k(op, ctx), every=op.attrs["selects_all"],
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 

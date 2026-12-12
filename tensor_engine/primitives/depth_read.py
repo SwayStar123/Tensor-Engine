@@ -323,21 +323,12 @@ class DepthRead(Primitive):
     def dependence(self, op):
         return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
 
-    # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), all(z)
-
     def flat_at(self, op, values, graph):
         # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
         # logits, so the query's gradient is exactly zero
         one = not _partial(op) and not stream_updates(Graph.stream_of(op.inputs[0]), graph)
-        return [False] * len(op.inputs), one and op.param is not None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d) or (dp and not all(z1))
+        safe = one and self.divisor_nonzero(op, [v is not None and v.zero for v in values])
+        return [False] * len(op.inputs), safe and op.param is not None
 
     def init_parity(self, op, xs, sweep):
         # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
@@ -353,8 +344,11 @@ class DepthRead(Primitive):
         return provenance.par_generic(*xs)
 
     def constants(self, op, step):
+        import torch
         from .dependence import zero_unless
-        return zero_unless((source_values(*step.constants) != 0).any(2), step.out_shape)     # every source zero there
+        sources = source_values(*step.constants)
+        safe = self.divisor_nonzero(op, [None] * len(op.inputs), step)
+        return zero_unless(((sources != 0) | ~torch.as_tensor(safe)).any(2), step.out_shape)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

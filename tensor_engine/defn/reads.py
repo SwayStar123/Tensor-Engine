@@ -32,14 +32,10 @@ class Reads:
 
 
 def feature_labels(t, labels: tuple) -> list:
-    """The labels of ``t``'s dims, in its dims' order (each dim its next unused label of that dim)."""
-    left = [u for lab in labels if lab.sort == term.FEATURE for u in lab.packed or (lab,)]
-    out = []
-    for d in t.dims:
-        lab = next(lab for lab in left if lab.dim == d)
-        left.remove(lab)
-        out.append(lab)
-    return out
+    """Physical labels in logical slot order, unpacking each storage axis exactly once."""
+    physical = [u for lab in labels if lab.sort == term.FEATURE for u in lab.packed or (lab,)]
+    slots = term.feature_order(t.dims, tuple(l.dim for l in physical))
+    return [lab for _, lab in sorted(zip(slots, physical, strict=True))]
 
 
 def _inputs(defn: term.Defn) -> dict[int, term.Input]:
