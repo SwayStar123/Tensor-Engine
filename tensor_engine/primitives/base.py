@@ -663,8 +663,7 @@ class Primitive:
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         if defn := self.defn(op):
             from ..defn.bases import base_counts
-            from ..defn import contractions
-            return tuple(contractions.tap_counts(defn)) or tuple(base_counts(op, graph, defn))
+            return tuple(base_counts(op, graph, defn))
         return ()
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
