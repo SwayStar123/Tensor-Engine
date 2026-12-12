@@ -55,6 +55,8 @@ private lemma scaled_parameters {E : Type} [NormedAddCommGroup E] [NormedSpace �
 set_option maxHeartbeats 550000 in
 /-- A fixed local basis and a moving right-hand side; no hypothesis on pivots at other ratios. -/
 lemma JointTests.parameters (h : JointTests A β d B k Z) (hβ : 0 ≤ β) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc)
     (hI : LocalControl A (.power β) (WeightedTest d B) R X k)
     (hB : StageBudget A (.power β) (WeightedTest d B) R X k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)) :
@@ -68,13 +70,7 @@ lemma JointTests.parameters (h : JointTests A β d B k Z) (hβ : 0 ≤ β) (hφ 
       ‖a‖ ≤ L ∧ ‖b‖ ≤ L ∧ s ∈ Set.Icc r L ∧ s' ∈ Set.Icc r L ∧
       ‖a-b‖ ≤ δ*t ∧ |s-s'| ≤ δ*t := by
   intro ν
-  by_cases hv : Cheap A (.power β) fun _ => 1
-  · refine ⟨1,one_pos,1,le_rfl,fun _ _ => JointRate.mono (JointRate.of_fixed hβ hv) (Eventually.of_forall fun z _ _ _ => ?_)⟩
-    have : IsProbabilityMeasure (Limits.weightLaw (A.N z) k) := by
-      unfold Limits.weightLaw
-      infer_instance
-    exact prob_le_one
-  have hl₂ := hI.inputs hφ hB.gramTests hv
+  have hl₂ := hT.memLp_inp (k := k) hφ
   have hdet (w) : detF (retained mat tr σ φ ν w) (popGram σ φ ν) ≠ 0 :=
     (isUnit_det_gramMat_retained hl₂ subset_rfl).ne_zero
   have hg := h.gram hβ hφ hI hB

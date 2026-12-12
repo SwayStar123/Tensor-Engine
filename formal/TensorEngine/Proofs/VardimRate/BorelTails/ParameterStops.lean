@@ -15,6 +15,8 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
 
 /-- Simultaneous fixed-tolerance control of the two regressions and normalized innovation. -/
 lemma LocalControl.parameters (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc)
     (hI : LocalControl A H G R X k)
     (hΓ : ∀ j ≤ k, ∀ l ≤ k, cls mat tr j = cls mat tr l →
       G k (fun u => inp σ φ k j u * inp σ φ k l u))
@@ -32,14 +34,8 @@ lemma LocalControl.parameters (hφ : ∀ a, Measurable (φ a))
       |gsNrm (cls mat tr) x k - Real.sqrt (qStar mat tr σ φ ν)| < δ ∧
       invNormF SU (fun i j => ip (x i) (x j)) ≤ invNormF SU Γ₀ + δ := by
   intro ν SU Γ₀ Ξ₀
-  by_cases hv : Cheap A H (fun _ => 1)
-  · refine Cheap.mono hv fun z => ?_
-    have : IsProbabilityMeasure (Limits.weightLaw (A.N z) k) := by
-      unfold Limits.weightLaw
-      infer_instance
-    exact prob_le_one
   let SX := retained mat tr σ φ ν (cls mat tr k)
-  have hl₂ := hI.inputs hφ hΓ hv
+  have hl₂ := hT.memLp_inp (k := k) hφ
   have hdet (w) : detF (retained mat tr σ φ ν w) Γ₀ ≠ 0 :=
     (isUnit_det_gramMat_retained hl₂ subset_rfl).ne_zero
   have hg := hI.gram hφ hΓ

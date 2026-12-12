@@ -15,16 +15,14 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
 
 set_option maxHeartbeats 800000 in
 /-- Prepare the retained basis and leverage event from tracked Gram/cross seeds and row envelopes. -/
-lemma prepare_positive_prefix (H : TailScale) (_hH : H.Valid)
+lemma prepare_positive_prefix (H : TailScale)
     (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ)
     (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc)
     {k : ℕ} (hI : LocalControl A H G R X k)
     (hΓ : ∀ j ≤ k, ∀ l ≤ k, cls mat tr j = cls mat tr l →
       G k (fun u => inp σ φ k j u * inp σ φ k l u))
-    (_hΞ : ∀ t < k, cls mat tr t = oppClass mat tr k → ∀ j ≤ k, cls mat tr j = cls mat tr k →
-      G k (fun u => eg u t * inp σ φ k j u))
-    (_hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
-      (limLaw mat tr σ φ θ k))
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k))
     (hmax : ∀ c > (0 : ℝ), Cheap A H fun z => Limits.weightLaw (A.N z) k
       {E | ∃ j < k, cls mat tr j = oppClass mat tr k ∧
@@ -34,15 +32,9 @@ lemma prepare_positive_prefix (H : TailScale) (_hH : H.Valid)
       Cheap A H (fun z => Limits.weightLaw (A.N z) k (S z)ᶜ) ∧
       ∀ z E, E ∈ S z → PositivePrefix A k z E := by
   classical
-  by_cases hv : Cheap A H (fun _ => 1)
-  · refine ⟨fun _ => ∅,fun _ => .empty, hv.mono fun z => ?_, fun _ _ h => h.elim⟩
-    have : IsProbabilityMeasure (Limits.weightLaw (A.N z) k) := by
-      unfold Limits.weightLaw
-      infer_instance
-    exact prob_le_one
   let ν := limLaw mat tr σ φ θ k
   let S := retained mat tr σ φ ν (oppClass mat tr k)
-  have hl₂ := hI.inputs hφ hΓ hv
+  have hl₂ := hT.memLp_inp (k := k) hφ
   obtain ⟨δ,hδ,L₀,htol⟩ := exists_seed_tol hl₂ hq
   let L := max 1 L₀
   have hL : 0 < L := zero_lt_one.trans_le (le_max_left _ _)

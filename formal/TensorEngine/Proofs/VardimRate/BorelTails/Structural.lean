@@ -15,7 +15,9 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     (H : TailScale) (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ)
 
 /-- Structural step: exact zero propagation or positive regression, AC, and bounded coefficients/envelopes. -/
-lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}
+lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) {k : ℕ}
     (hI : LocalControl A H G R X k) (hB : StageBudget A H G R X k)
     (hp : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k) →
       ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ), (∀ z, MeasurableSet (S z)) ∧
@@ -82,7 +84,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
         rw [← Finset.sum_mul]
         unfold K
         linarith [mul_pos hB₀ hpos]
-  obtain ⟨C,hC,hc'⟩ := positive_stop hφ hI hB
+  obtain ⟨C,hC,hc'⟩ := positive_stop hφ hT hI hB
   obtain ⟨D,hD,hen⟩ := innovation_energy A hH k
   let F := ((SX.card + (SU.card:ℝ))*C*B + C*(1 + Real.sqrt (2*C*SU.card*D)*C*B))*L
   let K := max C F

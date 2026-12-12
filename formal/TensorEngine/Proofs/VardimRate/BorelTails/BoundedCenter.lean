@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.Programs.Measurable.ParamEvent
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSmoothing
 import TensorEngine.Proofs.VardimRate.BorelTails.ParameterStops
-import TensorEngine.Proofs.VardimRate.BorelTails.RegressorMoments
 import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget
 
 open Filter MeasureTheory Finset
@@ -50,7 +49,9 @@ private lemma average_compare {n r : ℕ} (hr : 0 < r) (hrn : r ≤ n)
   linarith [(abs_lt.1 hg).2,abs_sub_le (winAvg r K) (winAvg r F) a]
 
 /-- At the active window, compare to the unprojected centre, leaving the trace bias to the tail bound. -/
-lemma bounded_center (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R X k)
+lemma bounded_center (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) (hI : LocalControl A H G R X k)
     (hB : StageBudget A H G R X k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k))
     {f : (Fin (k+1) → ℝ) → ℝ} (hf : Measurable f) {L η : ℝ} (hL : 0 < L)
@@ -65,12 +66,6 @@ lemma bounded_center (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R
       |winAvg (A.r z (A.oOut k)) (fun i => rowSmooth f (u i) (m i) s) -
         ∫ y, f y ∂limLaw mat tr σ φ θ (k+1)| ≤ 4*η := by
   intro ν SX SU
-  by_cases hv : Cheap A H (fun _ => 1)
-  · refine Cheap.mono hv fun z => ?_
-    have : IsProbabilityMeasure (Limits.weightLaw (A.N z) k) := by
-      unfold Limits.weightLaw
-      infer_instance
-    exact prob_le_one
   have : IsProbabilityMeasure ν := isProbabilityMeasure_limLaw hφ k
   let a := regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ θ ν)
   let v := regVec mat tr σ φ ν
@@ -82,8 +77,8 @@ lemma bounded_center (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R
   obtain ⟨hF,hFL,hμ⟩ := bounded_smoothing (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφ hf hb
   have ht := hI.bounded_test hF ⟨L,hFL⟩ (ha.smoothStar ν) hη
   have ht' := hI.bounded_test hg ⟨_,hgL⟩ had hη
-  have he := coefF_of_inputs hφ (hI.inputs hφ hB.gramTests hv)
-  refine ((ht.and ht').and (hI.parameters hφ hB.gramTests hB.cross hd)).mono ?_
+  have he := (regCoef_star_eq_coefF hφ hT k).symm
+  refine ((ht.and ht').and (hI.parameters hφ hT hB.gramTests hB.cross hd)).mono ?_
   intro z e h hp
   obtain ⟨hcoef,hscale,_⟩ := h.2 hp
   rw [he] at hcoef

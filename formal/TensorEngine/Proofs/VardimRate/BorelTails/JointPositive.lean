@@ -41,6 +41,8 @@ set_option maxHeartbeats 650000 in
 lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
     (hβ : (TailScale.power β).Valid) (hB : 0 ≤ B) (hbudget : B * β ≤ 2)
     (plan : DegreePlan mat tr φ D d x B) (hk : k < D) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc)
     (hI : LocalControl A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
     (hs : StageBudget A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)) :
@@ -50,13 +52,13 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
   let G : StepTest k := fun p => averagedStep mat tr σ φ ν (predictedCoef mat tr σ φ ν Z p)
     (predictedScale mat tr σ φ ν Z p)
   obtain ⟨V,hV,hv⟩ := plan.regressors hk σ ν
-  obtain ⟨ρ,hρ,S,hS,hpar⟩ := h.parameters hβ.1.le hφ hI hs hq
+  obtain ⟨ρ,hρ,S,hS,hpar⟩ := h.parameters hβ.1.le hφ hT hI hs hq
   let W := max 1 S
   have hw : 1 ≤ W := le_max_left _ _
   have hw' : S ≤ W := le_max_right _ _
   obtain ⟨K,hK,hr⟩ := prefix_radii hI.good plan.row
-  obtain ⟨Ω,_,hΩ,hpos⟩ := prepare_positive_prefix A _ hβ _ _ _ hφ hI
-    hs.gramTests hs.cross hs.residual hq hs.max_leverage
+  obtain ⟨Ω,_,hΩ,hpos⟩ := prepare_positive_prefix A _ _ _ _ hφ hT hI
+    hs.gramTests hq hs.max_leverage
   have hp : Typical A (.power β) k (fun z e => e ∈ Ω z) := hΩ
   obtain ⟨η,hη,hwid⟩ := hwide (A.oOut k)
   have he : Typical A (.power β) k (fun z _ => A.N z*η ≤ (A.r z (A.oOut k):ℝ)/4) :=

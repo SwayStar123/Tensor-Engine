@@ -51,7 +51,9 @@ lemma borel_tail_prefix_zero (hbase : SeedEnvelope σ φ X) : LocalControl A H G
     simpa only [hrow, hnorm, add_zero] using hseed
 
 /-- Bounded test step: condition on the old event, use projected Borel concentration and kernel L¹. -/
-lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}
+lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) {k : ℕ}
     (hI : LocalControl A H G R X k) (hB : StageBudget A H G R X k)
     (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
       (limLaw mat tr σ φ θ k))
@@ -107,10 +109,9 @@ lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k
     unfold η
     positivity
   let SU := retained mat tr σ φ ν (oppClass mat tr k)
-  obtain ⟨S,_,hs,hgood⟩ := prepare_positive_prefix A H hH G R X hφ hI hB.gramTests
-    hB.cross hint hp hB.max_leverage
+  obtain ⟨S,_,hs,hgood⟩ := prepare_positive_prefix A H G R X hφ hT hI hB.gramTests hp hB.max_leverage
   have htS : Typical A H k (fun z e => e ∈ S z) := hs
-  have hc := bounded_center hφ hI hB hp hf hb hfb hadm ht
+  have hc := bounded_center hφ hT hI hB hp hf hb hfb hadm ht
   have hw := Typical.large A k hH (4*B*SU.card/η)
   refine cheap_sections hH (by positivity : 0 < η^2/(4*B^2)) _
     (fun z => measurableSet_devEvent z _ hf _) (((htS.and hc).and hw).mono ?_)
@@ -207,7 +208,9 @@ lemma borel_tail_remove_clip (hH : H.Valid) {k : ℕ}
 
 /-- The sole prefix induction. Structural stops use the fixed-reference consequence of the
 tracking clause; only the update of test errors depends on the scale. -/
-theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D : ℕ)
+theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) (D : ℕ)
     (hbase : SeedEnvelope σ φ X) (hB : ∀ k < D, StageBudget A H G R X k)
     (T : ℕ → Prop) (hz : T 0)
     (fixed : ∀ k, T k → FixedTracking A H G k)
@@ -221,19 +224,21 @@ theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D
     have hb := hB k (Nat.lt_of_succ_le hk)
     have hi := ih (Nat.le_of_succ_le hk)
     have hI : LocalControl A H G R X k := ⟨hi.good,fixed k hi.tests⟩
-    have hp := fun hq => prepare_positive_prefix A H hH G R X hφ hI hb.gramTests hb.cross hb.residual hq hb.max_leverage
-    have he := borel_tail_structural_succ A H G R X hH hφ hI hb hp
+    have hp := fun hq => prepare_positive_prefix A H G R X hφ hT hI hb.gramTests hq hb.max_leverage
+    have he := borel_tail_structural_succ A H G R X hH hφ hT hI hb hp
     exact ⟨he,step k (Nat.lt_of_succ_le hk) hi.tests hI he⟩
 
 /-- On unrestricted forward profiles the budget can also be logarithmic; only fixed tolerances are needed. -/
-theorem forward_prefix (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D : ℕ)
+theorem forward_prefix (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) (D : ℕ)
     (hbase : SeedEnvelope σ φ X) (hB : ∀ k < D, StageBudget A H G R X k) :
     LocalControl A H G R X D := by
-  refine borel_tail_prefix_all A H G R X hH hφ D hbase hB (FixedTracking A H G)
+  refine borel_tail_prefix_all A H G R X hH hφ hT D hbase hB (FixedTracking A H G)
     (borel_tail_prefix_zero A H G R X hbase).tests (fun _ h => h) ?_ D le_rfl
   intro k hk _ hI he
   have hb := hB k hk
-  have ht := borel_tail_bounded_succ A H G R X hH hφ hI hb hb.residual
+  have ht := borel_tail_bounded_succ A H G R X hH hφ hT hI hb hb.residual
   exact ⟨ht,borel_tail_remove_clip A H G R X hH hb he ht⟩
 
 end TensorEngine.Programs.Measurable

@@ -62,7 +62,9 @@ lemma exact_zero_stop (hφ : ∀ a, Measurable (φ a))
     rw [hb,hd,add_zero,add_zero]
 
 /-- The extra innovation and regression constants needed for a row envelope stay bounded. -/
-lemma positive_stop (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R X k)
+lemma positive_stop (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) (hI : LocalControl A H G R X k)
     (hB : StageBudget A H G R X k) :
     let ν := limLaw mat tr σ φ θ k
     let SU := retained mat tr σ φ ν (oppClass mat tr k)
@@ -88,7 +90,7 @@ lemma positive_stop (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R 
     positivity
   have hwt : Typical A H k (fun z _ => ∀ j ∈ SU, |A.ω z (oppClass mat tr k)| ≤ W) :=
     Typical.of_eventually (hw.mono fun _ h _ => h)
-  refine ⟨C,hc,((hI.parameters hφ hB.gramTests hB.cross one_pos).and hwt).mono ?_⟩
+  refine ⟨C,hc,((hI.parameters hφ hT hB.gramTests hB.cross one_pos).and hwt).mono ?_⟩
   intro z e he hp
   obtain ⟨ha,hq,hi⟩ := he.1 hp
   let x := GenX.xin (A.X z) (prefixRows A k z e)
