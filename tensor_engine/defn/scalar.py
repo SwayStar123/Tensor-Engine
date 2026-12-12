@@ -93,6 +93,16 @@ def _encode(op, nodes, floors, ceilings, precision):
             return l.extent
         return l.dim.extent if l.dim else None
 
+    def positive_extent(lab, n):
+        if n is not None:
+            return n > 0
+        if lab.dim is not None or lab.sort in (term.ENTRIES, term.KEY):
+            return True
+        if lab.extent in ("infer", "unplaced") or isinstance(lab.extent, term.Label):
+            return False
+        from ..index_maps import at_least
+        return at_least(lab.extent, 1)
+
     def instruction(t):
         if isinstance(t, term.Input):
             k = t.index
@@ -132,8 +142,7 @@ def _encode(op, nodes, floors, ceilings, precision):
             return "co " + _function(t)
         if isinstance(t, term.Red):
             sizes = [extent(lab) for lab in t.over]
-            nonempty = all(n > 0 if n is not None else lab.dim is not None or lab.sort in (term.ENTRIES, term.KEY)
-                           for lab, n in zip(t.over, sizes))
+            nonempty = all(positive_extent(lab, n) for lab, n in zip(t.over, sizes))
             local = all(lab.sort == term.FEATURE for lab in t.over)
             one = None not in sizes and math.prod(sizes) == t.groups
             return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)} {t.groups} {int(nonempty)}"
