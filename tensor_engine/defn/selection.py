@@ -26,10 +26,10 @@ def parts(t):
     match a:
         case term.Co(fn="mul", args=(s, term.Sel(finite=False) as sel)):
             n = sel.along
-            if (axis is not None and n != axis or n.sort != term.FEATURE or n not in v.labels
-                    or set(total.labels) != set(v.labels) - {n}
-                    or [lab for lab in s.labels if lab.sort == term.FEATURE] != [n]
-                    or not set(s.labels) <= set(v.labels)):
+            if (axis is not None and n != axis or n.sort != term.FEATURE
+                    or s.labels[-1:] != (n,) or v.labels[:len(s.labels)] != s.labels
+                    or any(lab.sort == term.FEATURE for lab in s.labels[:-1])
+                    or total.labels != tuple(lab for lab in v.labels if lab != n)):
                 return None
             if sel.arg is s:
                 return s, v, sel, axis is not None, eps, scale
@@ -46,9 +46,9 @@ def matches(normalize, parts_):
 
 def applies(op, parts_):
     from ..primitives.route import _selection_count
-    scores, values, sel, normalized, floor, scale = parts_
+    scores, _, sel, normalized, floor, scale = parts_
     return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
-            and sel.along.dim == op.inputs[0].dims[0] and sel.along in values.labels
+            and sel.along.dim == op.inputs[0].dims[0]
             and sel.executed_k == _selection_count(op) and sel.k == op.attrs["top"]
             and sel.every == op.attrs["selects_all"]
             and (sel.arg is not scores) == op.attrs["selection_bias"]
