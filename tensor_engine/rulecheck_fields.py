@@ -97,9 +97,12 @@ def untoken(text: str) -> str:
     return "" if text == "%_" else unquote(text, errors="strict")
 
 
-def assumption_fields(a: Assumptions, enc: Along | None = None) -> dict:
+def assumption_fields(a: Assumptions, op, enc: Along | None = None) -> dict:
+    """The queried ``op``'s own coherent entry is read off ``op``, as its rules read it: a recorded call's assumptions
+    may hold another copy of it (the rulecheck corpus snapshots the op alone). ``op`` is None for a query of no op."""
     def entry(t) -> str:
-        return ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(t.producer, a))
+        owner = op if op is not None and t.name == op.output.name else t.producer
+        return ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(owner, a))
     ic = "_" if a.init_coherent is None else "|".join(f"{token(t.name)}>{entry(t)}" for t, _ in a.init_coherent) or "-"
     prop = a.propagation or Propagation()
     return {"ua": a.update_alignment, "st": "|".join(f"{token(n)}>{h}" for n, h in a.structures) or "-",

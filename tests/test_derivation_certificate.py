@@ -23,7 +23,6 @@ from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
-from tests.prebuild import default_derivation_case  # noqa: F401 (the fixture)
 from tools.derivation_certificate import ZOO
 
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")

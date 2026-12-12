@@ -82,7 +82,7 @@ def _fields(call: Call, enc: Along) -> str:
 def _assume(a: Assumptions, enc: Along) -> str:
     """The derivation's assumptions as the core reads them (`assume`): rulecheck fields, each op's own activation
     alignment (`aas`) and the enabled desiderata (`ds`)."""
-    fields = {**assumption_fields(a, enc),
+    fields = {**assumption_fields(a, None, enc),
               "aas": "|".join(f"{token(n)}>{how}" for n, how in a.activation_alignments) or "-",
               "ds": "|".join(a.desiderata) or "-"}
     return " ".join(f"{k}={v}" for k, v in fields.items())

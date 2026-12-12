@@ -1,10 +1,11 @@
 /- Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
-   `error <message>`. Scale ops (`le`, `witness`, `max`, `add`): `Core/ScaleApi.lean`; read ops (`reads.*`):
+   `error <message>`. Scales (`le`, `witness`, `max`, `add`, `unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`):
    `Core/VanishApi.lean`; the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`):
    `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   the product comparison (`sign-log`): `Core/SignLogApi.lean`;
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
@@ -14,6 +15,7 @@ import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
+import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeApi
@@ -31,6 +33,7 @@ def proved : List (String × List String) :=
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
+   ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
@@ -40,6 +43,7 @@ def proved : List (String × List String) :=
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
+   ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]),
    ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
@@ -49,9 +53,11 @@ def proved : List (String × List String) :=
 def query (request : String) : Except String String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   match tokens.head? with
+    | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens
+    | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens

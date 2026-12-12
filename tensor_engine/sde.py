@@ -18,7 +18,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
-from . import certified
+from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .grades import MARK
@@ -46,6 +46,10 @@ class Exposure:
         object.__setattr__(self, "constant", Fraction(self.constant))
         if self.constant <= 0:
             raise ValueError("exposure constant must be positive")
+
+    def seen(self, x: Mono) -> Mono:
+        """Read a scale at the parameter's own batch and tokens."""
+        return core.unit_shift(x, self.scale)
 
 
 def exposure_unit(exposure: Exposure) -> Mono:
@@ -201,16 +205,13 @@ def sums_batch(graph) -> bool:
 def seen_scale(scale: TrainingScale, exposure: Exposure, summed: bool, unit: Mono | Undetermined) -> TrainingScale:
     """Read A, sigma and Delta at B E and D E. Convert A and sigma to the rule's units before deriving any
     response, including the global B for a batch sum. A declared response already uses those units."""
-    def seen(value: Mono) -> Mono:
-        return value + exposure.scale * (value.get("batch") + value.get("tokens"))
-
     # The unit cancels in ratios. `schedule` and `step_root_moment` refuse the scales that still need it.
     factor = B if summed else Mono()
     if not isinstance(unit, Undetermined):
         factor = factor + unit
-    return replace(scale, mean_gradient=seen(scale.mean_gradient) + factor,
-                   token_noise=seen(scale.token_noise) + factor,
-                   displacement=seen(scale.displacement))
+    return replace(scale, mean_gradient=exposure.seen(scale.mean_gradient) + factor,
+                   token_noise=exposure.seen(scale.token_noise) + factor,
+                   displacement=exposure.seen(scale.displacement))
 
 
 def step_root_moment(graph: Graph, scale: TrainingScale, scheduled: ScheduleExponents
@@ -218,7 +219,7 @@ def step_root_moment(graph: Graph, scale: TrainingScale, scheduled: ScheduleExpo
     """The parameter's root second moment at its effective batch and tokens, in the rule's gradient units."""
     exposure, unit = scheduled.exposure, scheduled.unit
     _, b, dominance, error = seen_scale(scale, exposure, sums_batch(graph), unit).moments(
-        batch=B + exposure.scale, tokens=D + exposure.scale, require_first=False)
+        batch=exposure.seen(B), tokens=exposure.seen(D), require_first=False)
     if isinstance(unit, Undetermined):
         return None, (dominance,), unit.reason
     units = (EXPOSURE_UNITS,) if unit != Mono() else ()
@@ -544,7 +545,7 @@ class TrainingScale:
         signs = []
         for point in itertools.product(*(ranges[a] for a in axes)):
             at = dict(zip(axes, point))
-            signs.append(certified.sign_of_log([(Fraction(self.mean_noise_ratio), Fraction(1)),
+            signs.append(core.sign_of_product([(Fraction(self.mean_noise_ratio), Fraction(1)),
                                                 *((Fraction(at[axis]), power) for axis, power in ratio.powers)]))
         if 0 in signs:
             return None, f"{label}: A and noise meet at a boundary of the stated axis ranges"
@@ -776,8 +777,8 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale,
         status = f"unchecked because {missing} is not stated"
     else:
         ranges = dict((axis, (low, high)) for axis, low, high in scale.axis_ranges)
-        batch_scale = B + exposure.scale
-        token_scale = D + exposure.scale
+        batch_scale = exposure.seen(B)
+        token_scale = exposure.seen(D)
         required = sorted(batch_scale.axes | token_scale.axes)
         missing = [axis for axis in required if axis not in ranges]
         if missing:
@@ -796,7 +797,7 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale,
                 lhs, passed = 0.0, True  # boundary: float — the reported left side
             else:
                 lhs = max(certified.product(terms) for terms in corners)
-                passed = eps > 0 and all(certified.sign_of_log([*terms, (eps, Fraction(-1))]) <= 0 for terms in corners)
+                passed = eps > 0 and all(core.sign_of_product([*terms, (eps, Fraction(-1))]) <= 0 for terms in corners)
             certificate = CertificateStatus.PASSED if passed else CertificateStatus.FAILED
             status = (f"{'passes' if passed else 'fails'} over the stated ranges "
                       f"({lhs:.6g} <= {scale.eps_bias:g})")
@@ -1185,20 +1186,18 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     unit = exposure_unit(exposure) if unit_error is None else Undetermined(unit_error)
-    batch = B + exposure.scale
-    tokens = D + exposure.scale
-    horizon = batch - tokens
-    # each clock, and the moments (`seen_scale`), is read at this parameter's effective batch and duration
-    beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
-                    for clock in (clocks.first, clocks.second))
+    batch = exposure.seen(B)
+    tokens = exposure.seen(D)
+    beta1, beta2 = exposure.seen(clocks.first), exposure.seen(clocks.second)
     scale = seen_scale(scale, exposure, summed, unit)
-    steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
+    # Exposure cancels from H and its inverse, the step count (Time.unitShift_horizon).
+    steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
     # off the family no derived response holds (the docstring), so that is the reason over any dominance or joint-scaling
     # one; a declared response is the user's own, and the user's explicit undetermined statements below win
-    off_family = not declared_response and not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon)
+    off_family = not declared_response and not _has_joint_scaling(scale.mean_gradient, step_noise * 2, H)
     if moment_error and off_family:
         moment_error = NO_ISO_HORIZON_FAMILY
     decided: list[Decided] = []
@@ -1225,7 +1224,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         proved = one_slow_clock and adam_step
         # adam_horizon_bound: both complements are c_i B/D (the step clock, whatever the exposure), so every step
         # of the run has t h <= 1; c_i h <= 1/2 is betas >= 1/2, at the base here and as rendered in `param_groups`
-        run_clock = (adam_step and not proved and not equal_betas and beta1 == beta2 == horizon
+        run_clock = (adam_step and not proved and not equal_betas and beta1 == beta2 == H
                      and betas is not None and all(0.5 <= b < 1 for b in betas))
         if proved and not equal_betas:     # decided at this use, under its guard
             decided.append(clock_bound_record(betas, eps))
@@ -1296,7 +1295,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         gain, gain_error = _filter_gain(data, (beta1, beta2), betas) if grade.first or first_damped else (Mono(), None)
         trained = _trained_scale(scale.displacement, zero_init)
         decoupled = trained if isinstance(trained, Undetermined) else SDE_DECAY_DISPLACEMENT.exponent(
-            horizon=horizon, displacement=scale.displacement, trained=trained)[0]
+            horizon=H, displacement=scale.displacement, trained=trained)[0]
     if moment_error or (isinstance(unit, Undetermined) and not declared_response):
         unknown = Undetermined(moment_error) if moment_error else unit
         eps = unknown if damping is not None else None
@@ -1331,7 +1330,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     elif weak:
         assumptions += [item for item in declared_filter if item not in assumptions]
         v, negative_tap, v_error = _squared_weight_ratio(data, (beta1, beta2), betas)
-        if not v_error and v != horizon:
+        if not v_error and v != H:
             v_error = _run_clock_carrier(data, (beta1, beta2), betas)
         if v_error:
             moment_error = moment_error or f"readout filter: {v_error}"
@@ -1356,7 +1355,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # a readout of a filter faster than the run needs a response certificate: a nonlinear one in every class, a linear
     # one (Gamma its DC gain) outside the hybrid limit, which states its joint limit
     linear = grade.first == 1
-    fast = v is not None and v != horizon and (not linear or memory is not MemoryClass.HYBRID)
+    fast = v is not None and v != H and (not linear or memory is not MemoryClass.HYBRID)
     gated = not declared_response and (memory is MemoryClass.FIXED or fast)
     # a fixed, fast or declared response's integrated covariance carries the step noise
     joint = memory is MemoryClass.FIXED or declared_response or fast
@@ -1399,7 +1398,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                 ))
             gaussian_response = (memory is MemoryClass.FIXED and scope is not None and scale.innovations is not None
                                  and stays_stated is None)
-            if gaussian_response and not _has_joint_scaling(m, gamma, horizon):
+            if gaussian_response and not _has_joint_scaling(m, gamma, H):
                 gaussian_response = False       # derived only when the rule is determined
                 stays_stated = ("the scalings derived for this scale violate 2 * mean_response - integrated_covariance "
                                 "= batch/tokens (no joint drift and diffusion limit), so the proved weak-force class "
@@ -1445,7 +1444,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     drift_only = m is None      # a mean-dominated slow or hybrid scale: the drift alone sets the rule (p15 (4.7))
     if drift_only:
         m = u
-    elif not moment_error and not _has_joint_scaling(m, gamma, horizon):
+    elif not moment_error and not _has_joint_scaling(m, gamma, H):
         moment_error = NO_ISO_HORIZON_FAMILY if off_family else NO_JOINT_DRIFT_DIFFUSION_SCALING
     if scale.duration_exponent is not None and (declared_response or drift_only):
         moment_error = moment_error or UNREAD_DURATION_EXPONENT
@@ -1461,7 +1460,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         decoupled = unknown
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
-        lr_inputs = dict(horizon=horizon, response=m, displacement=scale.displacement)
+        lr_inputs = dict(horizon=H, response=m, displacement=scale.displacement)
         shift = Mono()
         lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]
         if joint_match:
