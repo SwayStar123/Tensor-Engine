@@ -34,7 +34,7 @@ from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.parameterization import MultiplierFree, _rendered
 from tensor_engine.primitives import PRIMITIVES, install, traced_functions
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN
+from tensor_engine.defn.step_projection import NORM_STATISTIC_AT_MEAN
 from tensor_engine.primitives.unfold import _require_layouts
 from tensor_engine.rules import _PureForwardContext
 from tensor_engine.sde import BaseHyperparameters

@@ -93,7 +93,13 @@ def rule(definition, op, xs, y, sc):
             return StepRule(lambda g: (_zero(g),), abs_mean=0., kurt=0.)
         case t.Co(fn="where", args=(condition, t.Input(), t.Const())):
             return mask(op, condition)
-    from . import step_pointwise
+    from . import step_pointwise, step_projection
+    if projection := laws.radial(out):
+        return step_projection.radial(d, projection)
+    if structure.matrix(out):
+        return step_projection.projection(d)
+    if isinstance(out, t.Ein) and isinstance(out.args[1], t.Param):
+        return step_projection.causal_window(op, xs[0], sc, out.args[0].ix)
     if isinstance(out, t.Fold):
         return step_pointwise.residual(d)
     if result := step_pointwise.coordinate(d):

@@ -758,7 +758,8 @@ def _routed_row(top: str):
 
 
 def _row_profile(profile):
-    return Linear()._row_profile(_tied()[3].producer, np.array(profile, dtype=float), 2, 2)
+    from tensor_engine.defn.step_projection import _row_profile as row_profile
+    return row_profile(_tied()[3].producer, np.array(profile, dtype=float), 2, 2)
 
 
 def _spatial(attrs):
@@ -774,12 +775,12 @@ PRIMITIVES = {
         for f, raises in (("no stream dim", ValueError), ("growing streams", DerivationError),
                           ("mixing dims", ValueError), ("write dims", ValueError), ("branch dims", ValueError),
                           ("unbounded mixing", DerivationError), ("not copies", DerivationError))),
-    "tensor_engine.primitives.linear:Linear._row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
+    "tensor_engine.defn.step_projection:_row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
                                                                  lambda: _row_profile((1, 2, 1, 2)),
                                                                  raises=FirstStepRefused),
-    "tensor_engine.primitives.linear:Linear.first_step": Plant(lambda: _linear_first_step(_tied()[3].producer),
+    "tensor_engine.defn.step_projection:projection": Plant(lambda: _linear_first_step(_tied()[3].producer),
                                                                _linear_first_step, raises=FirstStepRefused),
-    "tensor_engine.primitives.linear:Linear.first_step.<locals>.gradient": Plant(
+    "tensor_engine.defn.step_projection:projection.<locals>.gradient": Plant(
         lambda: _linear_gradient(True), lambda: _linear_gradient(False), raises=FirstStepRefused),
     "tensor_engine.primitives.linear:Linear.linear": Plant(
         lambda: (t := _tied())[0].linear(t[1], t[2], "V", over=(t[2],)),
