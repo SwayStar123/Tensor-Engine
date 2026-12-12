@@ -298,7 +298,6 @@ ASSUMPTION_DISPOSITIONS = {
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
-    "sign_correlation_map": "approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality",
     "sign_term_count": "conditional modelling assumption with proved parts: the kernel lower bound and its k = 2 spectrum (pro answer matrixopt T1, T2), Newton-Schulz's mode count numerical; the flat window's width j* under geometric weights is undetermined",
     "sign_rank_one_step": "exact case: the first step of a one-use run (or zero momentum) is rank one and aligned",
     "sign_shared_input": "open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4)",
@@ -719,7 +718,8 @@ ASSUMPTION_DISPOSITIONS = {
                                     "block is proved given the K_l Lambda_l average clause (the linked special case), "
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
-    "floored divisor base branch": "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
+    "floored divisor eps-free branch at " + PREFIX_MARK: "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
+    "floored divisor floor-bound branch at " + PREFIX_MARK: "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
     "sinkhorn logits within the retention bound": "checked on the executed logits of the base build (`validate.sinkhorn_logit_range`) — it places a downstream crossover location only, never an exponent",
     "pool output at its premised base value": "checked on the executed pooled output of the base build (`validate.pool_output_floor`) — it places a downstream crossover location only, never an exponent",
     "upstream floored rows above eps": "checked on the executed rows of the floored norms it names (`validate.upstream_floor_rows`) — it places a downstream crossover location only, never an exponent",
@@ -1093,9 +1093,6 @@ ASSUMPTION_DISPOSITIONS = {
                          "non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); "
                          "vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are "
                          "not covered; no derived exponent depends on the law"),
-    "probed effective positions": ("diagnostic — finite-size joint-gradient covariance P_eff (a sign update's only "
-                                   "for jointly Gaussian coordinates) for the supplied examples, stored "
-                                   "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
     "regular map in training": ("conditional modelling assumption — a value map of a parameter with spread initial "
@@ -1170,14 +1167,12 @@ ASSUMPTION_DISPOSITIONS = {
     "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
         "Gaussian key and value maps of one input and an independent output cotangent with zero between-sequence covariance"),
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
-    "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
-    "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
-    "loss reads every output entry", "probed effective positions",
+    "loss reads every output entry",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",
@@ -1257,8 +1252,7 @@ RESEARCH_AREA_REASONS = {
     "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
-    "SignLaws": ("the sign step's arcsine law that `calculus.Elementwise.correlation_map` returns; cited, the map is a "
-                 "function, not a claim reading"),
+    "SignLaws": "the Gaussian sign step’s arcsine law, a reference rather than a rule reading",
     "RoutedCount": ("the routed product's count bounds and reflection zero behind `ALIGNED_ROUTED_PRODUCT`'s upper bound; "
                     "cited, no rule computes from them"),
     "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "

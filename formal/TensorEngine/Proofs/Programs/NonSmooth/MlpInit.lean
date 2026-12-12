@@ -6,6 +6,7 @@
    diagonal with the explicit ℓ (`mlpEll`): ℓ_k² = (σw²/2) ℓ_(k-1)², the factor 1/2 being E relu(Z)² / E Z² forward
    and E relu'(Z)² backward. The pivots are ℓ_k > 0, so `NonDegenerateG` holds and every kink relu'(h^l) has no atom
    (h^l = ℓ ξ in the limit): the piecewise master theorem applies with every hypothesis discharged. -/
+import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ElementwiseBasic
@@ -50,7 +51,7 @@ lemma heav_sq (x : ℝ) : heav x ^ 2 = heav x := by
   split_ifs <;> norm_num
 
 lemma gauss_relu_sq : ∫ x, Ops.relu x ^ 2 ∂(gaussianReal 0 1) = 1 / 2 := by
-  simpa using gaussian_relu_sq 1
+  simpa using Core.Moment.relu_second 1
 
 lemma gauss_heav_sq : ∫ x, heav x ^ 2 ∂(gaussianReal 0 1) = 1 / 2 := by
   simpa [heav_eq_reluVjp] using ActLower.gauss_reluVjp_sq 1 one_ne_zero

@@ -14,7 +14,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import Dim, Graph, Tensor, exact_count
+from ..graph import SUMMED, Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
@@ -170,6 +170,9 @@ class Softmax(Primitive):
     def forward_sums(self, op):
         return softmax_forward(semantics.quantity(VISIBLE, op))
 
+    def count_dims(self, op):
+        return softmax_counts(op)
+
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
@@ -285,9 +288,14 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     return backward
 
 
-def softmax_forward(keys: Mono) -> tuple[ForwardSum, ...]:
+def softmax_counts(op) -> tuple[Dim, ...]:
+    """The visible keys in a denominator; an added sink is one fixed term."""
+    return (Dim(SUMMED, semantics.quantity(VISIBLE, op)),)
+
+
+def softmax_forward(keys: Mono, axes: tuple[tuple, ...] | None = None) -> tuple[ForwardSum, ...]:
     """A softmax's normaliser over its ``keys`` entries: convex weights, so bounded (`ForwardSum.bounded`)."""
-    return (ForwardSum("denominator", keys, True),)
+    return (ForwardSum("denominator", keys, True, axes),)
 
 
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
@@ -402,18 +410,7 @@ def softmax(scores, mask: str = "causal"):
     raise ValueError(f"unknown softmax mask {mask!r}")
 
 
-SAMPLES = 20000         # fixed-seed draws per row composition (`softmax_draws`: the moments not yet exact)
 DEGREE = 4              # the highest weight moment `ScoreRows` reads (E[A V A] is quartic in the weights)
-
-
-def softmax_draws(gaussian: int, score_rms: float, constant: int = 0, sink: float | None = None,
-                  samples: int = SAMPLES) -> np.ndarray:
-    """Fixed-seed softmax weights of rows of ``gaussian`` i.i.d. N(0, score_rms^2) scores then ``constant`` zero scores,
-    a ``sink`` logit's weight dropped; one draw when the law is degenerate (score RMS 0)."""
-    s = np.random.default_rng(0).standard_normal((samples if score_rms > 0 else 1, gaussian)) * score_rms
-    s = np.concatenate([s, np.zeros((len(s), constant)), np.full((len(s), int(sink is not None)), sink or 0.0)], axis=1)
-    p = np.exp(s - s.max(axis=1, keepdims=True, initial=-np.inf))
-    return (p / p.sum(axis=1, keepdims=True))[:, :gaussian + constant]
 
 
 def row_moments(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None) -> dict:

@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 import tensor_engine
-from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
+from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.dual import Dual
@@ -36,7 +36,7 @@ from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, Pa
                                       RegionalCertificate)
 from tensor_engine.parametric_verify import atlas_envelope
 from tensor_engine.precision.accumulation import Rounding, _error
-from tensor_engine.primitives.base import Accumulation, GatedStatistic, UnsupportedFirstStepError
+from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
@@ -103,12 +103,14 @@ TORCH_OPS = {
 # ---- the Lipschitz certificate ----------------------------------------------------------------------------------
 def _heads(layout: str):
     """Pairwise scores of two dense head inputs laid (batch, positions, head_dim, heads), or ``layout`` "partial":
-    (batch, positions, head_dim) only, or "other": naming a dim not theirs; the scores' op and the query."""
+    (batch, positions, head_dim) only, "packed": both in one axis, or "other": naming a dim not theirs; the scores' op
+    and the query."""
     g = Graph()
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
     scores = g.contract(q, k, over=head_dim, name="scores")
     q.layout = k.layout = {"full": ("batch", g.seq, head_dim, heads), "partial": ("batch", g.seq, head_dim),
+                           "packed": ("batch", g.seq, ("mul", head_dim, heads)),
                            "other": ("batch", g.seq, head_dim, g.dim("other"))}[layout]
     return scores.producer, q
 
@@ -175,8 +177,10 @@ LIPSCHITZ = {
     "tensor_engine.lipschitz:projected_norms": guards(_projected, (False,), [(True,)]),
     "tensor_engine.lipschitz:certify.<locals>.entry": guards(_entry, ("dense",), [("bogus",)]),
     "tensor_engine.lipschitz:factor": guards(_factor, (True,), [(False,)]),
+    "tensor_engine.lipschitz:feature_entries": guards(lambda layout: L.feature_entries(_heads(layout)[1]), ("packed",),
+                                                      [("partial",)]),
     "tensor_engine.lipschitz:feature_axes": guards(lambda layout: L.feature_axes(_heads(layout)[1]), ("full",),
-                                                   [("partial",)]),
+                                                   [("packed",)]),
     "tensor_engine.lipschitz:spread": guards(lambda op: L.spread(op), (_heads("full")[0],),
                                              [(M.mlp().ops[0],)]),
     "tensor_engine.lipschitz:spread_ratio": guards(_spread_ratio, ("full",), [("other",)]),
@@ -220,9 +224,6 @@ DUAL = {
     "tensor_engine.dual:Dual.resolved": guards(_resolved, ("auto",), [("auto", True), ("sign",)],
                                                DerivationError),
     "tensor_engine.dual:Dual._own_damping": guards(_formed, (1,), [(2,)]),
-    "tensor_engine.dual:Dual.correlation_map": guards(lambda dual: dual().correlation_map(4, 64), (_tied,), [
-        (lambda: _tied(solve=True),), (lambda: _uses(_use("columns", HALVES[0]), _use("sign", HALVES[1])),)],
-        DerivationError),
     "tensor_engine.dual:Dual.unit_ball": guards(lambda dual: dual().unit_ball(), (_tied,), [
         (lambda: _tied(solve=True),), (lambda: _uses(_use("columns", HALVES[0]), _use("columns", HALVES[1])),),
         (lambda: _uses(_use("columns", HALVES[0])),)], DerivationError),
@@ -321,7 +322,7 @@ NORM = {
         ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
-        (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),
+        UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._radial_share": guards(_radial_share, (False,), [
         (True,), (True, True, None)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._profile_floor": guards(_profile_floor, (1,), [(3,)],
@@ -471,13 +472,18 @@ def _start(unsettled: bool):
         return onset._start(d, d.assumptions)
 
 
-def _undamped(model: str, sized: bool):
-    """The undamped orders of an SGD derivation, sized at the peak the search starts from if ``sized``."""
+def _undamped(model: str, sized: bool, core_fault: str | None = None):
+    """The undamped orders of an SGD derivation, sized at the peak the search starts from if ``sized``, the core not
+    stepping its recurrence (``core_fault`` "unbuilt") or refusing it ("refused")."""
     d = _derived(model, "SGD")
     d.orders_memo.clear()       # the shared derivation's memo would skip the recurrence
     sgd = tensor_engine.SGD
     peak = {p: r.grad for p, r in d.params.items() if r.mu is not None and sgd.sized_by_peak(r.param, r.geometry)}
-    return onset.orders(d, sgd, damping=False, **({"peak": peak} if sized else {}))
+    def refusing(*_):
+        raise core.CoreError("planted refusal")
+    stepped = {None: None, "unbuilt": lambda *_: core.UNKNOWN, "refused": refusing}[core_fault]
+    with mock.patch.object(core, "time_round", stepped) if stepped else contextlib.nullcontext():
+        return onset.orders(d, sgd, damping=False, **({"peak": peak} if sized else {}))
 
 
 def _peak(fault: str | None):
@@ -533,8 +539,9 @@ ONSET = {
     "tensor_engine.onset:_forward_at": guards(_forward_at, ("prenorm_mlp_stack",), [
         ("prenorm_mlp_stack", 3), ("keys_joined",)], (onset.InvalidState, onset.NoLimit)),
     "tensor_engine.onset:_start": guards(_start, (False,), [(True,)], onset.Unsettled),
-    "tensor_engine.onset:_recurrence": guards(_undamped, ("mlp", False), [("two_stage_stack", True)],
-                                              onset.Overstep),
+    "tensor_engine.onset:_recurrence": guards(_undamped, ("mlp", False),
+                                              [("two_stage_stack", True), ("mlp", False, "unbuilt"), ("mlp", False, "refused")],
+                                              (onset.Overstep, DerivationError, DerivationError)),
     "tensor_engine.onset:peak_gradients": guards(_peak, (None,), [("no gradient",), ("refused",), ("every round",)],
                                                  DerivationError),
 }

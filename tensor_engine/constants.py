@@ -12,10 +12,10 @@ from fractions import Fraction
 import numpy as np
 from scipy.integrate import quad
 
-from . import claims
+from . import core
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
-from .closed_forms import INV_SQRT_2PI
+from .closed_forms import INV_SQRT_2PI, Piecewise
 from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
@@ -127,15 +127,15 @@ def _derivative(fn: str):
     return derivative
 
 
-def claimed_second_moment(fn: str) -> Fraction | None:
-    """E[fn(z)^2] for z ~ N(0, 1), exactly, from the activation's claim (`Activation.second_moment_claim`; a family
-    member's through the claim's evaluator at its parameter value, the float64 slope taken as a rational), None without
-    one."""
-    activation = _gaussian(fn)
-    if activation.second_moment_claim is None:
+def exact_second_moment(fn: str) -> Fraction | None:
+    """c with E[fn(x)^2] = c v for x ~ N(0, v), exactly: the verified core's decision of the activation's half-line
+    term squared (`Activation.term`; a family member's at its slope, the float64 slope taken as a rational), None
+    without a term, where that moment is not quadratic in sqrt(v) or fails at v = 0, or without the core."""
+    term = REGISTRY[fn].term
+    if term is None or (answer := core.half_line_moments(f"pow {term} 2")) is None:
         return None
-    claim = getattr(claims, activation.second_moment_claim)
-    return claim.value("second_moment") if activation.value is None else claim.evaluate(s=Fraction(activation.value))
+    holds_at_zero, moments = answer
+    return moments[2] if holds_at_zero and len(moments) == 3 and not moments[0] and not moments[1] else None
 
 
 def _abs_breaks(g, r: float, breaks: tuple[float, ...]) -> tuple[float, ...]:
@@ -167,10 +167,10 @@ def _quadrature(g, r: float, points: tuple[float, ...], absolute: bool = False) 
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
-    """RMS of fn(x) for x ~ N(0, input_rms^2): |r| sqrt(c) for a declared second moment E fn(x)^2 = c r^2, else
-    `act_moment`'s square root."""
-    if _gaussian(fn).second_moment_claim is not None:
-        return abs(input_rms) * math.sqrt(claimed_second_moment(fn))
+    """RMS of fn(x) for x ~ N(0, input_rms^2): |r| sqrt(c) for a decided second moment E fn(x)^2 = c r^2
+    (`exact_second_moment`), else `act_moment`'s square root."""
+    if (c := exact_second_moment(fn)) is not None:
+        return abs(input_rms) * math.sqrt(c)
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 
@@ -196,8 +196,8 @@ def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, fl
 
 
 def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
-    """E[fn(x)^p] for x ~ N(0, input_rms^2): exactly fn(0)^p at input RMS 0; the second moment from the activation's
-    claim where it states one (relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1/2); else the closed form
+    """E[fn(x)^p] for x ~ N(0, input_rms^2): exactly fn(0)^p at input RMS 0; the second moment as decided by the core
+    where it is quadratic in the input RMS (`exact_second_moment`, relu's 1/2); else the closed form
     (`Activation.gaussian`); else the float of composite Gauss-Legendre quadrature at the activation's own length scale
     (`gaussian_mean`), which the verified core certifies only to lie in its enclosure (`act_moment_range`, refused
     outside it)."""
@@ -205,8 +205,8 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     f = _numpy(fn)
     if r == 0:
         return float(f(np.array(0.0))) ** p
-    if p == 2 and (claimed := claimed_second_moment(fn)) is not None:
-        return r * r * claimed
+    if p == 2 and (c := exact_second_moment(fn)) is not None:
+        return r * r * c
     forms = _forms(fn)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
@@ -230,49 +230,40 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
     r = abs(input_rms)
     forms = _forms(fn, derivative)
-    if derivative and (r == 0 or forms is None):
-        return _remembered(fn, input_rms, rho, lambda: _derivative_corr(fn, input_rms, rho))
     if r == 0:
-        if float(_numpy(fn)(np.array(0.0))) == 0:
-            raise DerivationError(f"{fn}: the correlation is undefined at zero input RMS: both outputs are fn(0) = 0")
+        if (_gaussian(fn).derivative_at_zero if derivative else float(_numpy(fn)(np.array(0.0)))) == 0:
+            raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS" if derivative else
+                                  f"{fn}: the correlation is undefined at zero input RMS: both outputs are fn(0) = 0")
         return 1.0
     if forms is None:
-        return _certified_correlation(fn, r, rho)
-    norm = forms.moment(2, r * r) if derivative else act_moment(fn, 2, r)
+        return _certified_correlation(fn, r, rho, derivative)
+    variance = r * r
+    if variance == 0 and isinstance(forms, Piecewise):
+        raise DerivationError(f"{fn}: the correlation input variance underflows")
+    norm = forms.moment(2, variance) if derivative else act_moment(fn, 2, r)
     if norm == 0:
         raise DerivationError(f"{fn}: the correlation is undefined: second moment zero")
-    return forms.kernel(r * r, rho) / norm
+    return forms.kernel(variance, rho) / norm
 
 
-def _certified_correlation(fn: str, r: float, rho: float) -> float:
-    """The midpoint of `gauss_quad.act_corr_bound`, its sign certified: refused where the enclosure holds 0 unless it is
-    exactly 0, or where its width exceeds `MOMENT_TOLERANCE` times the least |h| and |1 - h| over it."""
+def _certified_correlation(fn: str, r: float, rho: float, derivative: bool) -> float:
+    """The midpoint of `gauss_quad.act_corr_bound` (of fn' where ``derivative``), read by `correlation_midpoint`."""
     from .gauss_quad import act_corr_bound
-    low, high = act_corr_bound(fn, r, rho)
+    name = f"{fn}'" if derivative else fn
+    return correlation_midpoint(f"{name}: the correlation map at input RMS {r:g}, rho {rho:g}",
+                                *act_corr_bound(fn, r, rho, derivative=derivative))
+
+
+def correlation_midpoint(what: str, low, high) -> float:
+    """The midpoint of an enclosure [low, high] of a correlation (high <= 1), its sign resolved: refused where it holds
+    0 unless it is exactly 0, or where its width exceeds `MOMENT_TOLERANCE` times the least |h| and |1 - h| over it."""
     if low <= 0 <= high and (low, high) != (0, 0):
-        raise DerivationError(f"{fn}: the sign of the correlation map at input RMS {r:g}, rho {rho:g} is not "
-                              f"certified: its enclosure [{float(low):.9g}, {float(high):.9g}] holds 0")
-    if high - low > MOMENT_TOLERANCE * min(abs(low), abs(high), 1 - high):     # high <= 1
-        raise DerivationError(f"{fn}: the correlation map at input RMS {r:g}, rho {rho:g} is certified only to "
-                              f"[{float(low):.9g}, {float(high):.9g}] (width {float(high - low):.3g}), wider than "
-                              f"{MOMENT_TOLERANCE:g} of its least |h|, |1 - h|")
+        raise DerivationError(f"{what}: the sign is not resolved: its enclosure [{float(low):.9g}, {float(high):.9g}] "
+                              "holds 0")
+    if high - low > MOMENT_TOLERANCE * min(abs(low), abs(high), 1 - high):
+        raise DerivationError(f"{what} is enclosed only in [{float(low):.9g}, {float(high):.9g}] (width "
+                              f"{float(high - low):.3g}), wider than {MOMENT_TOLERANCE:g} of its least |h|, |1 - h|")
     return float((low + high) / 2)
-
-
-# (activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids of the
-# objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry activation's
-# repeated `act_corr_map` derivative reading is integrated once
-_CORRELATIONS: dict = {}
-
-
-def _remembered(fn: str, input_rms: float, rho: float, compute):
-    kept = (_numpy(fn), _gaussian(fn).derivative, _GL_NODES, _GL_WEIGHTS, quad)
-    declared = _gaussian(fn)
-    key = (fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
-           INV_SQRT_2PI, *map(id, kept))
-    if key not in _CORRELATIONS:
-        _CORRELATIONS[key] = compute(), kept
-    return _CORRELATIONS[key][0]
 
 
 def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = (),
@@ -387,26 +378,13 @@ def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, co
     return value
 
 
-def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
-    """Correlation of the activation's analytic derivative (`Activation.derivative`) by `_act_corr_value`."""
-    g = _derivative(fn)
-    r = abs(input_rms)
-    if r == 0:
-        if _gaussian(fn).derivative_at_zero == 0:
-            raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS")
-        return 1.0
-    points = _gaussian(fn).breakpoints
-    norm = _quadrature(lambda x: g(x) ** 2, r, points)
-    if norm == 0:
-        raise DerivationError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, g, r, rho, points, norm, "act_corr_map derivative")
-
-
 def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
     """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its
     backward factor fn'(x)) from its inputs' (Mehler's formula; h(1) = 1): `act_corr`'s values: from a closed form
-    where one exists, else certified (each nonzero value of certified sign, 0 only where certified exactly 0); the
-    derivative's from its closed form or quadrature."""
+    where one exists, else certified (each nonzero value of certified sign, 0 only where certified exactly 0), the
+    derivative's too, of the program's exact derivative (`gauss_quad.Program.derivative`; not of torch's backward
+    where the activation has a `program_excess`: softplus above its threshold, where torch's derivative is exactly 1);
+    refused where the derivative has a kink inside a cell or the activation has no program."""
     cache = {}
 
     def scalar(rho: float) -> float:
@@ -427,17 +405,20 @@ def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
 
 def act_abs(fn: str, input_rms: float = 1.0) -> float:
     """E|fn(x)| for x ~ N(0, input_rms^2): the mean absolute value of an activation's output, which a sign step's gain on
-    the next layer's weights reads (`step_constants`). From the activation's claim where it states one (silu, gelu:
-    E|x| / 2, claim `act_abs_mean`), else the closed form, else quadrature split at the sign changes."""
+    the next layer's weights reads (`step_constants`). The closed form where there is one, else the midpoint of the
+    verified core's certified enclosure (`gauss_quad.act_abs_bound`, `TOLERANCE` wide), else (no core) quadrature
+    split at the sign changes."""
     r = abs(input_rms)
     if r == 0:
         return abs(float(_numpy(fn)(np.array(0.0))))
     activation = _gaussian(fn)
-    if activation.abs_mean_claim is not None:
-        return float(getattr(claims, activation.abs_mean_claim).value("abs_ratio")) * r * math.sqrt(2.0 / math.pi)
     forms = _forms(fn)
     if forms is not None and (value := forms.abs_mean(r * r)) is not None:
         return value
+    if core.available():
+        from .gauss_quad import act_abs_bound
+        low, high = act_abs_bound(fn, r)
+        return float((low + high) / 2)
     return _quadrature(_numpy(fn), r, activation.breakpoints, absolute=True)
 
 

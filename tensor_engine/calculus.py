@@ -14,7 +14,7 @@ Momentum and EMAs change no exponents.
 A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass (or a
 `Wrapper` of another): its exponents (above), its step and damping over its states (`grades`), and the declarations
 and hooks `Transform` documents (assumptions, vector and per-geometry forms, execution, its steps' filter and
-correlation on Gaussian gradients (`step_correlation`), the Tensor Programs limit).
+the Tensor Programs limit).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -34,7 +34,6 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-import numpy as np
 
 from ._scalar import full_rank_rms_width
 from . import certified, core
@@ -473,12 +472,6 @@ def _bias_correction(state: dict, moment: str, beta: float) -> float:
     return 1 - state[product_key]
 
 
-def _linear_map(rows: int, cols: int) -> Callable:
-    """Linear directions, and Adam / Shampoo / SOAP preconditioning assuming slowly varying second-moment
-    statistics (an approximation, checked against the executed steps in tests/test_step_correlation.py)."""
-    return lambda rho: rho
-
-
 _TRANSFORMS: list[type] = []      # every Transform subclass, in definition order (`executed_transforms`)
 
 
@@ -751,7 +744,7 @@ class Transform:
     def matched_memory(self) -> bool:
         """Whether its damped statistic carries every gradient its momentum does at every step, so a falling step stays
         within its cap (P452 onset Thm O10.1 (ii); beta2 = 0 < beta1 is refused by `check_betas`). False where no rule
-        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `onset._step_order`)."""
+        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `TimeStep.lean` `stepOrder`)."""
         return False
 
     def below_damping_degree(self) -> int | None:
@@ -875,22 +868,12 @@ class Transform:
         return self.momentum_filter(betas)
 
     def momentum_filter(self, betas) -> Filter:
-        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `step_correlation`)."""
+        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`)."""
         raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def zero_state_term(self, betas) -> Filter | None:
         """e: run from a zero state, the executed filtered gradient is the stationary filter's output minus e_T G_0
         (`capture.MOMENTUM_LEDGER`). None: the two agree."""
-        return None
-
-    def correlation_map(self, rows: int, cols: int) -> Callable:
-        """f: the executed direction's correlation as a function of its input's (`step_correlation`)."""
-        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
-
-    def stateless_step(self) -> Callable | None:
-        """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one torch
-        gradient in, the step out), whose map is measured at each matrix's shape (`step_correlation.shape_map`).
-        None: the stated map is used as it is."""
         return None
 
     def unit_rows(self, geometry: ParamGeometry) -> bool:
@@ -1007,8 +990,6 @@ class Wrapper(Transform):
     momentum_filter = _inner_hook("momentum_filter")
     step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
-    correlation_map = _inner_hook("correlation_map")
-    stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
     sign_type = _inner_hook("sign_type")
 
@@ -1107,7 +1088,7 @@ FALLING_STEP = Stated(
     " damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic "
     "filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a root reused "
     "between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (Thm O10.1 (i)): the step is "
-    "read at its window's largest gradient (`onset._step_order`). A cap read is an upper reading unless the gradient "
+    "read at its window's largest gradient (`TimeStep.lean` `stepOrder`). A cap read is an upper reading unless the gradient "
     "sits at eps's size")
 
 HYBRID_FALLING_STEP = Stated(
@@ -1183,10 +1164,6 @@ class Identity(Transform):
 
     def momentum_filter(self, betas):
         return Momentum.HEAVY_BALL.filter(betas[0])
-
-    def correlation_map(self, rows, cols):
-        return _linear_map(rows, cols)
-
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
@@ -1702,12 +1679,6 @@ class Elementwise(Transform):
         if self.damped:
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
-
-    def correlation_map(self, rows, cols):  # boundary: float — executed direction's map
-        if self.damped:          # every estimator: a slowly varying positive rescaling of the filtered gradient
-            return _linear_map(rows, cols)
-        return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
-
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
@@ -2559,13 +2530,6 @@ class Orthogonal(Transform):
     def momentum_filter(self, betas):
         return self.form.filter(self._mu(betas))
 
-    def correlation_map(self, rows, cols):
-        from .newton_schulz import correlation_map
-        return correlation_map(rows, cols, self.orthogonaliser)
-
-    def stateless_step(self):
-        return self.orthogonaliser        # the higher-chaos table is for one shape
-
     def unit_rows(self, geometry):
         """Q Q^T = I up to the band its stated saturated branch keeps the counted singular values in, when the counted
         rank min(R, fan_in, fan_out) is literally fan_out. Exponents decide that only where fan_out grows strictly
@@ -2822,11 +2786,6 @@ class Kronecker(Transform):
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
 
-    def correlation_map(self, rows, cols):
-        self._executed()
-        return _linear_map(rows, cols)
-
-
 DEGENERATE_EIGENBASIS = Stated(
     "degenerate eigenbasis",
     "eigh picks any orthonormal basis of a repeated eigenvalue's eigenspace (on rank-deficient statistics, as on every "
@@ -3081,13 +3040,13 @@ class Rotated(Transform):
         state["L"].mul_(b2).add_(g @ g.T, alpha=1 - b2)
         state["R"].mul_(b2).add_(g.T @ g, alpha=1 - b2)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
-        _bias_correction(state, "stat", b2)
+        stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         for side, key, gram in zip(("QL", "QR"), ("L", "R"), self.shifted_quantities):
             if (t - 1) % self.every:
                 reused(gram)
                 continue
-            stat = state[key].to(working_dtype(self.eigenbasis_formed, g.dtype))
+            stat = (state[key] / stat_correction).to(working_dtype(self.eigenbasis_formed, g.dtype))
             eye = torch.eye(stat.shape[0], device=g.device, dtype=stat.dtype)
             state[side] = torch.linalg.eigh(stat + consumed(eps, gram, stat, spectrum=True) * eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
@@ -3112,11 +3071,6 @@ class Rotated(Transform):
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
-
-    def correlation_map(self, rows, cols):
-        self._executed()
-        return _linear_map(rows, cols)
-
 
 @dataclass(frozen=True)
 class Grafted(Transform):

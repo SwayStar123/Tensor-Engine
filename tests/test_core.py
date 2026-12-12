@@ -3,12 +3,16 @@ against `exponents` on scales of every form, and the call log's replay."""
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 import warnings
 from fractions import Fraction
 from itertools import product
 
 import numpy as np
 import pytest
+import torch
+from scipy.integrate import quad
 
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
                            rule_memo, separable, solve, vanish)
@@ -76,9 +80,34 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
+    for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
+        assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
                                                           "balanced 1 -1", "spectral width", "sign")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
+
+
+HEAP_PROBE = """
+import ctypes, threading
+from tensor_engine import core
+for _ in range(8):
+    thread = threading.Thread(target=core.request, args=("proved",))
+    thread.start()
+    thread.join()
+kernel32 = ctypes.WinDLL("kernel32")
+kernel32.GetProcessHeap.restype = ctypes.c_void_p
+kernel32.HeapValidate.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+print("intact" if kernel32.HeapValidate(kernel32.GetProcessHeap(), 0, None) else "corrupted")
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows failure: only there does a runtime with "
+                                                    "local-exec TLS link into a shared library")
+def test_the_cores_thread_state_leaves_the_process_heap_intact():
+    """Threads that call the core and exit, in a fresh process: the runtime's thread-locals stay in the core's own TLS
+    block (`tools/build_core.py`)."""
+    done = subprocess.run([sys.executable, "-c", HEAP_PROBE], cwd=FORMAL.parent, capture_output=True, text=True)
+    assert (done.returncode, done.stdout.strip()) == (0, "intact"), done.stderr
 
 
 def test_every_transforms_rank_is_its_cap_when_flat():
@@ -148,7 +177,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     use is token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
-        "zero_set", "parities", "separable", "structure", "update_rank",
+        "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
+        "half_line_moments",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -177,8 +207,88 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(transformer(), "W_up1") is False
+    assert core.half_line_moments("pow relu 2") is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
+    params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
+    assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
+    assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN
+
+
+def _time_params():
+    """A stepping parameter moved at step 1 before its onset 2 and a zero-init one, both damped by an eps."""
+    sized, eps = mono_max([Mono.of(width=1), Mono.of(depth=2)]), Mono.of(width=Fraction(1, 2))
+    step = lambda mu: core.TimeStep(Fraction(0), Fraction(1), False, mu, sized, eps)
+    return {"a": core.TimeParam(step(Mono.of(depth=-1)), 2, True, 1),
+            "b ä%": core.TimeParam(step(Mono.of(width=Fraction(-1, 2))), 2, False, None)}
+
+
+def test_a_time_round_is_the_hand_computed_recurrence_step():
+    """Lean's `round` on two parameters against the staircase by hand: the stepping one moves at step 1, both step `mu`
+    from their onset 2, the history is the max of the readings, a reading above its history is an upper one only where
+    marked or the history was, and the orders read back in `exponents`' normal form."""
+    params, low, high = _time_params(), Mono.of(width=1), mono_max([Mono.of(width=1), Mono.of(width=2)])
+    mu = {"a": Mono.of(depth=-1), "b ä%": Mono.of(width=Fraction(-1, 2))}
+    keys = [(n, c) for n in params for c in (0, 1)]
+    read = lambda g: {q: g for q in keys}
+    first = core.time_round(params, 1, {}, (), core.TimeState())
+    assert first.grown == first.update == first.attained == {("a", 0): mu["a"], ("a", 1): mu["a"]}
+    assert not first.history and not first.history_upper and not first.bounded
+    second = core.time_round(params, 2, read(low), (), first)
+    assert second.grown == second.update == {q: mu[q[0]] for q in keys}
+    assert second.history == read(low) and second.attained == second.grown and not second.bounded
+    third = core.time_round(params, 3, read(low), (), second)
+    assert third.bounded == frozenset() and third.history_upper == frozenset()
+    fourth = core.time_round(params, 4, read(high), ["a"], third)
+    assert fourth.grown == second.grown and fourth.update == second.update
+    assert all(g.le(high) and high.le(g) for g in fourth.history.values()) and fourth.history.keys() == set(keys)
+    assert fourth.history_upper == fourth.bounded == {("a", 0), ("a", 1)}
+    assert fourth.attained == third.attained
+    assert core.time_class(params, 2, [{}, read(low), read(high)]) is True
+    assert core.time_class(params, 2, [{}, read(Mono.of(width=Fraction(1, 4))), read(high)]) is False
+    assert core.time_class(params, 2, [{}, read(low), {}]) is False         # a read copy with no reading
+
+
+def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
+    """Orders with names the protocol escapes come back from a round that reads nothing unchanged; an update above
+    `mu` (a step growing with its gradient, read above its sizing) is the core's refusal, naming the update."""
+    names = {("a b%", 0): Mono.of(width=1), ("ä", 1): Mono.of(depth=Fraction(1, 3))}
+    assert core._read_orders(iter(core._orders(names).split())) == names
+    params = {n: core.TimeParam(core.TimeStep(Fraction(0), None, False, Mono(), Mono(), None), None, False, None)
+              for n in ("a b%", "ä")}
+    state = core.time_round(params, 1, {}, (), core.TimeState(grown=names, history=names))
+    assert state.grown == state.history == names and not state.update
+    rising = {"w": core.TimeParam(core.TimeStep(Fraction(1), None, False, Mono(), Mono(), None), 1, False, None)}
+    with pytest.raises(core.TimeOverstep) as refused:
+        core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, (), core.TimeState())
+    assert refused.value.updates == {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}
+
+
+@pytest.mark.parametrize("term, executed", [
+    ("pow relu 2", lambda z: torch.relu(z) ** 2),
+    ("abs", torch.abs),
+    ("pow leaky 1 5 2", lambda z: torch.nn.functional.leaky_relu(z, 0.2) ** 2),
+    ("mul var sign", lambda z: z * torch.sign(z)),
+    ("add relu neg var", lambda z: torch.relu(z) - z),
+    ("pow reluD 2", lambda z: (z > 0).to(z.dtype)),
+])
+def test_half_line_moments_match_the_executed_function(term, executed):
+    """A differential spot check of `Moment.sound` against torch: the decided moments, summed at tau, equal the
+    quadrature of the executed function against the density (each half-line separately: both are smooth)."""
+    tau = 1.3
+
+    def f(z):
+        return executed(torch.tensor(z, dtype=torch.float64)).item()
+
+    def density(z):
+        return np.exp(-z * z / (2 * tau * tau)) / (tau * np.sqrt(2 * np.pi))
+    reference = sum(quad(lambda z: f(z) * density(z), lo, hi, epsabs=1e-14, epsrel=1e-13)[0]
+                    for lo, hi in ((-np.inf, 0.0), (0.0, np.inf)))
+    holds_at_zero, moments = core.half_line_moments(term)
+    assert holds_at_zero == (not term.startswith("pow reluD"))
+    kappa = lambda k: 1.0 if k % 2 == 0 else 1 / np.sqrt(2 * np.pi)       # noqa: E731
+    decided = sum(float(m) * tau ** k * kappa(k) for k, m in enumerate(moments))
+    assert decided == pytest.approx(reference, rel=1e-10)
 
 
 def _certain_positions(read, n):
@@ -222,9 +332,10 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
                 _assert_read_overstates(got[key], read, start)
 
 
-def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads; it states all an
-    aligned-update derivation does (the structure fallback reads every update aligned)."""
+def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_assumptions(monkeypatch):
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
+    the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven; it
+    states the rest of what an aligned-update derivation does (the structure fallback reads every update aligned)."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
@@ -245,20 +356,17 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     linted = [w for w in linted if w.category is CoreUnavailableWarning]
     assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
-    assert set(aligned.stated) <= set(fallback.stated)
-    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in aligned.stated}
+    names = lambda d: {s.name for s in d.stated}
+    assert names(aligned) - names(fallback) == {"random backward independence"}      # a regime the recurrence reads
+    assert {"eps-damped onset", "attainment unknown: recurrence refused"} <= names(fallback) - names(aligned)
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()
     lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
     for name, p in verified.params.items():
         f = fallback.params[name]
         assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
-        assert f.proven_grad is None, name
-        if name in lost:
-            assert p.eps_gradient is not None and f.eps_gradient is None, name
-            assert not p.unproven and f.unproven, name
-        else:
-            assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
+        assert f.proven_grad is None and f.eps_gradient is None and p.eps_gradient is not None, name
+        assert (f.unproven, p.unproven) == (name in lost, False), name
 
 
 def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):

@@ -27,7 +27,7 @@ from tensor_engine.calculus import (Chain, Elementwise, Kronecker, MemoryClocks,
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
-from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, \
+from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, UnlinkedAxes, \
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
@@ -43,7 +43,6 @@ from tensor_engine import step_constants as sc_module
 from tensor_engine.along import Along
 from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
                                           gradient_matrix, mix_uses, spectral_divergence, step_constants)
-from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
@@ -74,7 +73,8 @@ def _supplied_mark(values=None):
 
 
 def _evidence(fields):
-    return Stated("floored divisor base branch", "s", **fields)._validate_evidence()
+    family = "floored divisor eps-free branch"
+    return Stated(f"{family} at h", "s", family=family, **fields)._validate_evidence()
 
 
 def _premised_evidence():
@@ -292,8 +292,6 @@ SMALL = {
           "v")]),
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
     "tensor_engine.copies:centered": guards(_centered, (ONE,), [(None,)], DerivationError),
-    "tensor_engine.step_correlation:decay_correlation_factor": guards(
-        lambda a: decay_correlation_factor(ADAM.transform, (0.9, 0.99), a, 2, 2), (0.0,), [(1.0,)]),
 }
 
 
@@ -631,6 +629,32 @@ def _feature_reduce(fault=None):
                             arguments["axes"], False)
 
 
+def reordered_feature_reduce(ambiguous: bool, both: bool = False, retain_repeated: bool = False):
+    g = Graph()
+    d = g.dim("repeated", base_size=3)
+    a = g.dim("unique", base_size=4, **({"width": 1} if retain_repeated else {}))
+    x = g.input("x", (d, d, a) if ambiguous else (d, a, d), encoding="dense")
+    x.layout = ("batch", g.seq, d, a, d)
+    if retain_repeated:
+        over, out, axes = (a,), (d, d), (3,)
+    else:
+        over, out, axes = ((d, d), (a,), (2, 4)) if both else ((d,), (a, d), (2,))
+    y = g.feature_reduce(x, over, out, "reduce", "sum", axes, False)
+    g.loss(y)
+    return g, y
+
+
+def _reduce_links(ambiguous: bool):
+    _, y = reordered_feature_reduce(ambiguous)
+    return PRIMITIVES["feature_reduce"].axis_links(y.producer)
+
+
+def _reduce_predict(ambiguous: bool):
+    _, y = reordered_feature_reduce(ambiguous)
+    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims), factor=lambda op: 1., ratios={})
+    return PRIMITIVES["feature_reduce"].predict(y.producer, [(1., 0.)], ctx)
+
+
 def _offset_op(**attrs):
     g = Graph()
     op = g.offset(g.input("x", g.dim("d"), encoding="dense"), "shifted", **({"value": 1.0} if not attrs else
@@ -668,6 +692,10 @@ def _offset_limit(value):
 
 
 OFFSETS = {
+    "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": guards(
+        _reduce_links, (False,), [(True,)], UnlinkedAxes),
+    "tensor_engine.primitives.feature_reduce:FeatureReduce.predict": guards(
+        _reduce_predict, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(
@@ -842,12 +870,6 @@ def _cross(other):
     return steps[("W_v", 0)].cross_factor(steps[(other, 0)], 4.0)
 
 
-def _paired(draws_a, draws_b):
-    step = next(iter(_clean_result().params.values()))
-    a, b = (replace(step, drawn=tuple((w, step) for w in draws)) for draws in (draws_a, draws_b))
-    return a.paired(b, lambda x, y: 1.0)
-
-
 def _sc(**fields):
     return StepContext(context(), 1, 4, frozenset(), **fields)
 
@@ -938,8 +960,6 @@ STEP = {
         lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
         [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
-    "tensor_engine.step_constants:ParamStep.paired": guards(_paired, ((), ()), [((1.0,), ()), ((0.0,), (0.0,))],
-                                                            FirstStepRefused),
     "tensor_engine.step_constants:StepContext.coherence": guards(
         _coherence, (Stat(1.0), Stat(1.0, loss_kernel=KERNEL)),
         [(Stat(1.0, positions=2), Stat(1.0, loss_kernel=KERNEL)), (Stat(1.0), Stat(1.0))],

@@ -249,15 +249,6 @@ class UnsupportedFirstStepError(FirstStepRefused):
         super().__init__(f"first-step coefficients of op kind {kind!r}{attrs}: {reason}")
 
 
-class GatedStatistic(UnsupportedFirstStepError):
-    """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
-    (`latent`) upstream of ``op`` instead."""
-
-    def __init__(self, kind: str, op, reason: str | None):
-        super().__init__(kind, op, reason)
-        self.op = op
-
-
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
 ANY = "any"                # every change: the loss ignores the tensor (a one-entry gain: every rescaling; contains all)
 LOCAL = "local"            # beside ANY: only every small one (gradient identically zero; a finite change may matter)
@@ -362,13 +353,27 @@ class Accumulation:
 
 
 @dataclass(frozen=True)
+class PhysicalSumAxis:
+    """A reduced physical axis with a known dim but no uniquely identified logical slot."""
+    input: int
+    axis: int
+    dim: Dim
+
+
+@dataclass(frozen=True)
 class ForwardSum:
     """A sum over ``length`` terms that an op's forward adds per output entry (a stream update's: its writes over the
     blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
-    never an entry's range (`feature_softmax.joint_growth` exempts it)."""
+    never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` anchors its feature coordinates by
+    slots of `Primitive.axis_links` or `PhysicalSumAxis` when only the physical axis is known; None means count-only.
+    Executed count reductions use `Primitive.count_dims`; length-only change accumulations (Stream / StreamMap)
+    declare no init reduction.
+    ``count_alias`` names the count when it is also the single anchored coordinate."""
     what: str
     length: Mono
     bounded: bool
+    axes: tuple[tuple | PhysicalSumAxis, ...] | None
+    count_alias: str | None = None
     fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
 
 
@@ -1032,6 +1037,10 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
+    def reduction_links(self, op: Op) -> tuple[tuple, ...]:
+        """Coordinate links for `ForwardSum.axes`, even where no complete retained-axis map is known."""
+        return self.axis_links(op)
+
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
@@ -1144,11 +1153,14 @@ class Primitive:
         raise NotImplementedError(f"{self.kind}: dependence")
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
-        """The counts ``op`` sums or averages over, as dims of `graph.COUNT` names (size: the count), read through
-        `Assumptions.init_coherent` beside its summed dims: by default its averaged count (`Dependence.averaged`,
-        `graph.AVERAGED`); a `graph.SUMMED` count is one of its summed coordinates (`rules.summed_dims`)."""
+        """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
+        (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
+
+    def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
+        """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
+        return self.count_dims(op)
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
@@ -1305,9 +1317,8 @@ class Primitive:
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
-        positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
-        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved).
-        Top: the premise is not taken; `latent` refuses."""
+        positive activation, a Sinkhorn matrix).
+        Top: not taken."""
         return False
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
@@ -2098,11 +2109,12 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
 
 
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
-    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
+    """`assumptions.floor_branch` of ``op``: the branch its rules read, wherever they read one (None: no floor). Where
+    the moment moves on no axis at the solution the branches still differ at the LP's other points."""
     from . import of
     bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
-    if found is None or not found[0].axes:
+    if found is None:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
                      for name, base in bases.items())
@@ -3076,14 +3088,27 @@ def param_axes(op: Op, side: str) -> list:
     return [("param", side, k) for k in range(len(getattr(op.param, side)))]
 
 
+def feature_sum_axis(input_index: int, layout: tuple, dims: tuple, axis: int, dim: Dim) -> tuple | PhysicalSumAxis:
+    """Keep the physical reduction's dim even where its logical slot cannot be identified."""
+    slot = known_feature_axis(layout, dims, axis)
+    return PhysicalSumAxis(input_index, axis % len(layout), dim) if slot is None else ("in", input_index, slot)
+
+
 def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
     in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
     feature axis it is is not recorded)."""
+    if (axis := known_feature_axis(layout, dims, physical)) is not None:
+        return axis
+    raise DerivationError(f"physical axis {physical % len(layout)} of {layout}: no feature axis of {dims} determined")
+
+
+def known_feature_axis(layout, dims: tuple, physical: int) -> int | None:
+    """`feature_axis`'s positional evidence, or None when an axis cannot be identified."""
     physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if physical in features and list(dims).count(layout[physical]) == 1:
         return dims.index(layout[physical])
     if physical in features and [layout[i] for i in features] == list(dims):
         return features.index(physical)
-    raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} determined")
+    return None

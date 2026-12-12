@@ -69,6 +69,11 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 CountExpr = Union[None, int, str, tuple, Dim]
 
 
+def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -> tuple:
+    """A convolution's output extent over ``source`` positions, as an add / floordiv expression."""
+    return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
+
+
 def count_value(expr: CountExpr, leaf) -> int:
     """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
     ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
@@ -92,8 +97,7 @@ def count_value(expr: CountExpr, leaf) -> int:
     if kind == "mod":
         return values[0] % values[1]
     if kind == "conv":
-        source, kernel, stride, padding, dilation = values
-        return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
+        return count_value(conv_extent(*values), leaf)
     if kind == "pool":
         source, kernel, stride, padding, dilation, ceil_mode = values
         output = (source + 2 * padding - dilation * (kernel - 1) - 1 + (stride - 1 if ceil_mode else 0)) // stride + 1

@@ -59,7 +59,7 @@ def Expr.linear (bound : List String) : Expr → Bool
   | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b => b.linear bound
   | .maxOf b | .prune b => !b.tainted bound && b.linear bound
   | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound
-  | .saturate a b => !a.tainted bound && !b.tainted bound && a.linear bound && b.linear bound
+  | .saturate a b => a.linear bound && b.linear bound
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ =>
     a.linear bound && b.linear bound
   | .ite c a b => c.linear bound && a.linear bound && b.linear bound
@@ -135,20 +135,28 @@ def Cases.pick (v : String) : Cases → Expr
   | .nil => .fail s!"no rule for '{v}'"
   | .cons values e rest => if values.contains v then e else Cases.pick v rest
 
+/-- Every term of `xs` at most the matching one of `ys` by a constant (no unknown in their difference). -/
+def termsBelow (xs ys : List Exp) : Bool :=
+  xs.length == ys.length && (xs.zip ys).all fun (x, y) =>
+    (x.sub y).all fun (k, q) => !k.startsWith "$" && decide (q ≤ 0)
+
+/-- A saturation `min(a, b)` read exactly: both one term, their difference free of unknowns (`a` at the exact input,
+    as `eval` reads it). Otherwise `eval` takes one operand, at least the minimum at every point. -/
+def saturateExact (env : Env) (a b : Expr) : Bool :=
+  match (eval env.atExact a).run' {}, (eval env b).run' {} with
+  | .ok xs, .ok ys => termsBelow xs ys || termsBelow ys xs
+  | _, _ => false
+
 /-! ### Decided reads
 
 A vocabulary item whose value the engine's Python decided (an analysis of the graph, or an assumption the engine
 derives), with no core fact checker yet: a replay that reads one rests on that decision, so `Core/Cert.lean` rejects
 it naming the decider. Graph IR fields, the stated assumption settings and the LP's unknowns are not decided. -/
 
-/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set; unset, the recipe's default
-    reads every sum incoherent). -/
-def Env.coherenceDecided (env : Env) : Option String :=
-  if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
 
 /-- A propagation share read: a share below 1 or none, listed or the stated default, is the engine's
-    (`provenance.derive_propagation`); one at its bound 1 is decided too except where `Expr.decided` finds it covered
-    (`Proofs/Core/Share.lean`). -/
+    (`provenance.derive_propagation`); one at its bound 1 is decided too except where `Expr.decided` finds it free
+    (`Env.shareFree`) or covered (`Proofs/Core/Share.lean`). -/
 def Env.shareDecided (env : Env) : String :=
   if shareOf env.op env.ctx.assumptions == some Exp.one then
     "propagation share (at its bound 1, read where no proof covers it)"
@@ -161,6 +169,18 @@ structure Own where
   aa : Bool := false
   xf : Bool := false
   rank : Bool := false
+  /-- The replay reads the op's share at none, the core's lower reading (`Cert.replay`'s `lower`). -/
+  lower : Bool := false
+  /-- The core decides the op's init coherence (`Core/Coherence.lean`): its replay reads its sums CLT. -/
+  coherent : Bool := false
+  /-- The op's floored-divisor branch rests on its stated per-op premise (`Cert.floorPremised`). -/
+  floorPremised : Bool := false
+
+/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set, the op's entry not the core's;
+    unset, the recipe's default reads every sum incoherent). -/
+def Env.coherenceDecided (env : Env) (own : Own) : Option String :=
+  if env.ctx.assumptions.initCoherent.isSome && !own.coherent then some "init coherence (Assumptions.init_coherent)"
+  else none
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
@@ -172,7 +192,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
     some "across overlap (Assumptions.across_overlaps, overlap.mean_collision)"
-  | .coherentSize => env.coherenceDecided
+  | .coherentSize => env.coherenceDecided own
   | _ => none
 
 def Attr.decided : Attr → Option String
@@ -189,12 +209,12 @@ def StrVar.decided (env : Env) (own : Own) : StrVar → Option String
   | .depthHow => some "depth tying (Assumptions.depth_tied)"
   | _ => none
 
-def Flag.decided (env : Env) : Flag → Option String
+def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .subgaussianInput => some "subgaussian input (act.subgaussian_read)"
   | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
-  | .floorBound => some "floor bound (base.floor_bound)"
+  | .floorBound => if own.floorPremised then none else some "floor bound (base.floor_bound)"
   | .privateInput => some "private input (route.member_private)"
-  | .initCoherent | .coherentAverage => env.coherenceDecided
+  | .initCoherent | .coherentAverage => env.coherenceDecided own
   | .depthTied => some "depth tying (Assumptions.depth_tied)"
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none
@@ -208,6 +228,19 @@ def Str.decided (env : Env) (own : Own) : Str → List String
 def Expr.isShare : Expr → Bool
   | .var .share => true
   | _ => false
+
+/-- A propagation gain's fans `fi`, `fo` as `eval` reads them (none: not one term each). -/
+def Env.fans (env : Env) (fi fo : Expr) : Option (Exp × Exp) :=
+  match ((do pure (← oneTerm (← eval env fi), ← oneTerm (← eval env fo))) : RuleM (Exp × Exp)).run' {} with
+  | .ok p => some p
+  | .error _ => none
+
+/-- A share read no result depends on: fan-in at most fan-out on every axis (not a contraction,
+    `provenance.contractions`), the stated share none or at most 1, and not the built part; the gain is then the same at
+    every share at most 1 or none (`Proofs/Core/Share.lean`, `propagationGainPart_share_free`). -/
+def Env.shareFree (env : Env) (fi fo : Expr) (part : String) : Bool :=
+  part != "built" && (env.fans fi fo).any (fun (a, b) => a.le b) &&
+    (shareOf env.op env.ctx.assumptions).all (·.le Exp.one)
 
 mutual
 /-- Whether every `ref n` in `e` sits where its terms reach `e`'s terms and effects unchanged or summed (`mono`: `e`
@@ -253,12 +286,16 @@ end
 mutual
 /-- The decided items `e` reads (any branch). `mono`: `e`'s terms reach the rule's terms and effects unchanged or summed
     (a sum, union, branch, let, effect or `acting` route); there a whole propagation gain's share at its bound 1 is
-    covered (`Proofs/Core/Share.lean`: the gain over-states none at a share at most 1 or none), so not decided. -/
+    covered (`Proofs/Core/Share.lean`: the gain over-states none at a share at most 1 or none), so not decided, and so
+    is the core's lower reading there (`Own.lower`: share none, the gain at most the one at any share). A share no
+    result depends on (`Env.shareFree`) is not decided anywhere. -/
 def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
   | .var v => (v.decided env own).toList
   | .attr a => a.decided.toList
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
   | .sum a b | .cat a b | .seq a b => a.decided env own mono ++ b.decided env own mono
+  | .ite (.flag .floorBound) a b =>
+    (if mono then [] else (Flag.decided env own .floorBound).toList) ++ a.decided env own mono ++ b.decided env own mono
   | .ite c a b => c.decided env own ++ a.decided env own mono ++ b.decided env own mono
   | .letE n a b => a.decided env own (mono && b.refMono n mono) ++ b.decided env own mono
   | .emit _ b | .need b _ => b.decided env own mono
@@ -267,12 +304,16 @@ def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List 
   | .case s cs => s.decided env own ++ cs.decided env own mono
   | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b => b.decided env own
   | .times b r | .effectiveCount b r | .sumGains b r => b.decided env own ++ r.decided env own
-  | .sub a b | .orElse a b | .saturate a b | .regime a b _ => a.decided env own ++ b.decided env own
+  | .saturate a b =>
+    (if mono || saturateExact env a b then [] else ["saturate (a minimum over unknowns)"]) ++
+      a.decided env own ++ b.decided env own
+  | .sub a b | .orElse a b | .regime a b _ => a.decided env own ++ b.decided env own
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env own
   | .updateGains fi fo how pos rank _ =>
     fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
   | .propagationGain fi fo share part => fi.decided env own ++ fo.decided env own ++
-    if mono && part == "whole" && share.isShare && shareOf env.op env.ctx.assumptions == some Exp.one then []
+    if share.isShare && (env.shareFree fi fo part || own.lower && mono && part != "built") then []
+    else if mono && part == "whole" && share.isShare && shareOf env.op env.ctx.assumptions == some Exp.one then []
     else share.decided env own
 
 def Args.decided (env : Env) (own : Own) : Args → List String
@@ -288,7 +329,7 @@ def Cases.decided (env : Env) (own : Own) (mono : Bool) : Cases → List String
   | .cons _ e rest => e.decided env own mono ++ rest.decided env own mono
 
 def Cond.decided (env : Env) (own : Own) : Cond → List String
-  | .flag f => (f.decided env).toList
+  | .flag f => (f.decided env own).toList
   | .fixedSums _ _ => ["fixed sums (vocabulary.fixes_sums)"]
   | .strIn s _ => s.decided env own
   | .deviatingAlong _ | .onCopies _ _ => []
@@ -298,10 +339,15 @@ def Cond.decided (env : Env) (own : Own) : Cond → List String
   | .and a b | .or a b => a.decided env own ++ b.decided env own
 end
 
-/-- `e`'s result reads a share `Expr.decided` covers (a whole gain's at its bound 1, in a monotone position): exactly
-    where covering changes its decided reads. Its terms over-state, so they bound no lower-bound row (`Cert.boundRead`). -/
-def Expr.coversShare (env : Env) (own : Own) (e : Expr) : Bool :=
-  e.decided env own true != e.decided env own false
+/-- A decided item's decider label (`decided`'s items: the text before its parenthesis). -/
+def label (item : String) : String := ((item.splitOn " (").head?).getD item
+
+/-- The decided reads `e`'s result over-states (`Expr.decided` covers them in a monotone position only: a whole gain's
+    share at its bound 1, a floored divisor's branch above its limit, an inexact saturation), by label. Its terms then
+    bound no lower-bound row (`Cert.boundRead`, `Expr.dropOver`). -/
+def Expr.overstated (env : Env) (own : Own) (e : Expr) : List String :=
+  let covered := e.decided env own true
+  ((e.decided env own false).filter (!covered.contains ·)).map label |>.eraseDups
 
 mutual
 /-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere (`maxOf`, `prune`, `effectiveCount`, `saturate`, the
@@ -381,6 +427,23 @@ abbrev SpecM := StateT (List String × List String) RuleM
 def noteDecided (items : List String) : SpecM Unit := modify fun (d, k) => (d ++ items, k)
 def noteClaims (claims : List String) : SpecM Unit := modify fun (d, k) => (d, k ++ claims)
 
+/-- The reading a floored divisor's branch premise is keyed by (`assumptions.floor_branch`'s consequence). -/
+def floorReading (bound : Bool) : String := s!"floor_bound={if bound then 1 else 0}"
+
+/-- A floored divisor's branch read the replay keeps (`Expr.specialize`: one above its limit). -/
+def Expr.isFloorRead : Expr → Bool
+  | .ite (.flag .floorBound) _ _ => true
+  | _ => false
+
+/-- A floored divisor's branch read at its limit: the branch `env` takes (`a` on the floor-bound side, else `b`) is the
+    smaller, termwise by a constant. The divisor is at least both √m and √eps, so its reading is the smaller branch
+    (`primitives.norm.through_floor`); the other over-states. -/
+def floorExact (env : Env) (a b : Expr) : Bool :=
+  let (chosen, other) := if env.flag .floorBound then (a, b) else (b, a)
+  match (eval env chosen).run' {}, (eval env other).run' {} with
+  | .ok xs, .ok ys => termsBelow xs ys
+  | _, _ => false
+
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
     `holds`, `eval` and `Env.str`, so that `linear`, `claims` and `decided` see only what that evaluation reads; the
@@ -388,6 +451,10 @@ mutual
     (`tainted`: the let-names bound to values that may hold one): a condition that compares one, an `orElse` whose
     first operand is not `linear`. An `each` is kept whole: its body runs once per input. -/
 partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → SpecM Expr
+  | .ite (.flag .floorBound) a b => do
+    let chosen ← (if env.flag .floorBound then a else b).specialize env own tainted
+    -- at its limit the branch is no read; above it the read stays, for `Expr.decided` to cover or name
+    if floorExact env a b then pure chosen else pure (.ite (.flag .floorBound) chosen chosen)
   | .ite c a b => do
     if !c.linear tainted then throw "a branch condition compares an unknown"
     noteDecided (c.decided env own)

@@ -51,7 +51,7 @@ from tensor_engine.parameterization import Status, UnitInit, factor_branches, pa
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
-from tensor_engine.graph import Count, Reduction
+from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
@@ -79,7 +79,7 @@ from experiments import route_flips
 from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
-from tensor_engine import solve
+from tensor_engine import lineage, solve
 from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
 from tensor_engine.validate import (SMALL_SIZES, UPPER_ONLY_EPS, Check, Executed, _unrefused, compare, conformance,
                                     expected_quantities, gate, held_reading, measure, measured, powered_seeds)
@@ -902,6 +902,16 @@ def test_a_route_selecting_every_member_carries_no_selection():
     eps operand no tail, however the per-step positions move (a batch of 1 and 2 positions); k = N / 2 carries both."""
     for top, carried in ((MOE_BASE["experts"], False), (MOE_BASE["experts"] // 2, True)):
         graph = moe_block("sqrt_softplus", shared_act="softplus", every_member=not carried)
+        along = graph.along({"experts": Fraction(1)}, axis="width")  # experts grow, per-member output features fixed
+        y, experts = along.tensors["routed"], along.dims["experts"]
+        reads = [lineage.source(x.name, x.dims) for x in y.producer.inputs]
+        got = provenance.summed_reads(y.producer, reads)
+        expected = reads if carried else [lineage.diluted(read, read.keys(), experts.size.get("width"))
+                                          for read in reads]
+        assert got == expected
+        if not carried:
+            supplied = Assumptions(init_coherent=((y, (experts.name,)),))
+            assert solve.resolve_assumptions(along, supplied).init_coherent == ((y, (AVERAGED,)),)
         d = derive_for(validate.at_measurement(graph, {**MOE_BASE, "topk": top}, {}, batch=1, seq=2), ADAM)
         routed = [op for op in d.graph.ops if "support_over" in op.attrs]
         assert routed and any(selection_crossovers(op, d.graph) for op in routed) == carried
@@ -2716,21 +2726,32 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.inputs[0] is softmax.output and softmax.attrs["over"].size == Mono.of(experts=1)
     sigmoid = _trace("sigmoid").graph
+
+    def coefficients_on_axis(rendered, axis):
+        def read(value):
+            return value.get(axis) if isinstance(value, (Mono, Envelope)) else value
+        return {(name, field): read(getattr(rule, field)) for name, rule in rendered.items() for field in COEFFICIENTS}
+
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
+        axes = sorted(t.graph.scaling_axes)
+        assert axes == ["experts", "width"] and isinstance(d.ray_refusal(dict.fromkeys(axes, Fraction(1))), Undetermined)
+        assert all(d.ray_refusal({axis: Fraction(1)}) is None for axis in axes)
         router = _op_of(d.graph, "router.weight")
         routed = d.graph.tensors[route_op.output.name].producer
         assert (router.attrs.get("support_over") == routed.inputs[0].dims[0]) == normalize
         splits = router_use_splits(routed, router, rules.param_structure(router, d.assumptions))
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
         assert [i.params for i in refused] == ([] if splits else [("router.weight",)]), (opt.name, d.unresolved)
-        assert [i for i in d.unresolved if i not in refused] == [], (opt.name, d.unresolved)
+        assert [i for i in d.unresolved if i not in refused] == d.degenerate_issues(), (opt.name, d.unresolved)
+        assert all(d.ray_refusal(ray) is not None
+                   for read, ray in d.regimes().items() if not read.diagnostic and isinstance(ray, dict)), opt.name
         assert (POLAR_ROUTER_ROWS in d.stated) == (opt is MUON and normalize), opt.name
         rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
-        differ = {(name, c) for name in rules_ for c in COEFFICIENTS
-                  if getattr(rules_[name], c) != getattr(reference[name], c)}
-        assert bool(differ) != normalize, (opt.name, sorted(differ))
+        # The unrestricted sigmoid can have a mixed term that is not a softmax rule.
+        differ = {axis for axis in axes if coefficients_on_axis(rules_, axis) != coefficients_on_axis(reference, axis)}
+        assert differ == (set() if normalize else {"experts"}), (opt.name, differ)
     d = derive_for(t.graph, ADAM)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
     assert parameterize(d, ADAM)["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
@@ -3351,8 +3372,9 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
     and the rest adds as sqrt(k) (claims.ROUTE_WEIGHTS_SPLIT): normalised, along width x granularity (D and k grow
     together) the change conforms and the training reading's aligned one (the derivation under
     `gradient_scale="training"`) fails; unnormalised weights grow with k, the router's lr follows and both readings
-    agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test. The measured passes hold the
-    selection, so the rows are the derivation's held reading (`validate.held_reading`)."""
+    agree (12 seeds: the t margin separates the two readings). Muon: the next test; SGD is refused
+    (`test_sgd_routed_change_is_refused_by_its_transient`). The measured passes hold the selection, so the rows are the
+    derivation's held reading (`validate.held_reading`)."""
     ratios = (1, 2, 4)
     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]
@@ -3405,10 +3427,10 @@ def _rising(check, rise: float, seeds: int, ratios=(1, 2, 4)) -> bool:
     return -TOL - band <= check.error <= rise + band
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_routed_weights_factor(optimizer):
     """At the base (k = 2, N = 4, 32 positions; router-only, normalised, along width x granularity, 12 seeds) the
-    routed change and the scores' rise toward the rules from below by the same weights' factor under all three (their
+    routed change and the scores' rise toward the rules from below by the same weights' factor under both (their
     errors within the band of their standard errors in quadrature), by no more than the finite-size factors the
     derivation reads allow (`_rise`: the selected-mean centering and, under Muon, the router update's row-space share).
     Muon's scores need the row-space share: without it the bound fails. The next test removes both factors."""
@@ -3425,12 +3447,12 @@ def test_routed_weights_factor(optimizer):
 PAST_FACTORS_BASE = {**MOE_BASE, "experts": 16, "topk": 8}
 
 
-@pytest.mark.parametrize("optimizer, seeds", [(ADAM, 12), (SGD, 128), (MUON, 48)], ids=["adam", "sgd", "muon"])
+@pytest.mark.parametrize("optimizer, seeds", [(ADAM, 12), (MUON, 48)], ids=["adam", "muon"])
 def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
     """With k_base = 8 (centering 7/8 -> 31/32) and 4 positions per step (at most 4 distinct inputs, below N_base = 16:
     Muon's row-space share is 1) the routed change and the scores' conform below and lie within their remaining
-    finite-size rise above (`_rising`) under all three, and the training reading's aligned routed change fails.
-    ``seeds``: the fewest whose standard error separates the errors from TOL (SGD's step is the noisiest). The
+    finite-size rise above (`_rising`) under both, and the training reading's aligned routed change fails.
+    ``seeds``: the fewest whose standard error separates the errors from TOL. The
     derivation reads the centering for normalised weights only. Muon at more positions per step: the next test."""
     d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base_sizes=tuple(PAST_FACTORS_BASE.items()),
                                            batch=1, seq=4)
@@ -3443,6 +3465,17 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
               for normalize in (True, False)}
     assert {n: SELECTED_MEAN_CENTERING in s for n, s in stated.items()} == {True: True, False: False}
     assert (ROW_SPACE_SHARE in stated[True]) == (optimizer is MUON)
+
+
+@pytest.mark.parametrize("base, batch, seq", [(MOE_BASE, 2, 16), (PAST_FACTORS_BASE, 1, 4)], ids=["base", "past"])
+def test_sgd_routed_change_is_refused_by_its_transient(base, batch, seq):
+    """Under SGD the two measurements above derive no coefficient: the router's step-2 transient update (t^-1/2)
+    outgrows its steady bound (t^-1) along t, so the damped recurrence over-steps (`solve._steps_hold`)."""
+    with pytest.raises(DerivationError, match=re.escape(
+            "over-steps in the damped recurrence: orders: transient update order for parameter W_router exceeds its "
+            "steady bound on the ray t=1: t^(-1/2) > t^-1")):
+        # seeds: the refusal precedes any run
+        _router_only_measured(SGD, True, seeds=2, base_sizes=tuple(base.items()), batch=batch, seq=seq)
 
 
 @pytest.mark.parametrize("normalize", [True, False])
