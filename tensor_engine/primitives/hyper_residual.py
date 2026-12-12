@@ -393,18 +393,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2], a.blocks(op))),
                         "its streams mix through learned weights, whose coefficient is not derived")
 
-    # ----- structural zeros: M^T X + f c b -------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return (z[0] or z[1]) and (z[2] or z[3])
-
-    def backward_zero(self, op, z, pz):
-        # d X = M g, d M = X g, d c = g . b, d b = c . g
-        return [z[1], z[0], z[3], z[2]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return ((d[1] and not z1[0]) or (not z0[1] and d[0])            # dM X1 + M0 dX
-                or (d[2] and not z1[3]) or (not z0[2] and d[3]))        # dc b1 + c0 db
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 

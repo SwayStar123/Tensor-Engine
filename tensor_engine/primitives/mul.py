@@ -119,16 +119,6 @@ class Mul(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (xs[1], xs[0]), "times the other operand, a random factor")
 
-    # ----- structural zeros: a * b ---------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 

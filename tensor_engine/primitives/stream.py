@@ -157,15 +157,6 @@ class Stream(InitRows, BaseValue, Primitive):
     def own_gains(self, op):
         return own_first()
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
 

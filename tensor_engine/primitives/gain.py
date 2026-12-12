@@ -137,15 +137,6 @@ class Gain(BaseValue, Primitive):
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 
-    def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
-
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w multiplies, independent of x: x's oddness holds
 

@@ -125,15 +125,6 @@ class PositionReduce(Primitive):
         alike = table is None or len({sum(row) for row in table}) == 1
         return [passes(out, {POSITION} if alike else ())]
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
         # undecided one too: no knob states it)

@@ -259,9 +259,6 @@ class Concat(Gather, Primitive):
     def forward_zero(self, op, z, pz):
         return all(z)
 
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 

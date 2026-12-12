@@ -190,15 +190,6 @@ class FeatureReduce(Primitive):
     def invariance(self, op, out, copies):
         return [passes(out)]
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
         # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero

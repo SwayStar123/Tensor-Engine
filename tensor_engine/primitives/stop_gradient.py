@@ -85,16 +85,6 @@ class StopGradient(BaseValue, Primitive):
         return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),),
                         abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
 
-    # ----- structural zeros ------------------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [True], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
 

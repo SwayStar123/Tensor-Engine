@@ -123,15 +123,6 @@ class StreamMap(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
 
-    def forward_zero(self, op, z, pz):
-        return z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [True, False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[1]
-
     def init_parity(self, op, xs, sweep):
         return xs[1]
 
