@@ -2716,21 +2716,32 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.inputs[0] is softmax.output and softmax.attrs["over"].size == Mono.of(experts=1)
     sigmoid = _trace("sigmoid").graph
+
+    def coefficients_on_axis(rendered, axis):
+        def read(value):
+            return value.get(axis) if isinstance(value, (Mono, Envelope)) else value
+        return {(name, field): read(getattr(rule, field)) for name, rule in rendered.items() for field in COEFFICIENTS}
+
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
+        axes = sorted(t.graph.scaling_axes)
+        assert axes == ["experts", "width"] and isinstance(d.ray_refusal(dict.fromkeys(axes, Fraction(1))), Undetermined)
+        assert all(d.ray_refusal({axis: Fraction(1)}) is None for axis in axes)
         router = _op_of(d.graph, "router.weight")
         routed = d.graph.tensors[route_op.output.name].producer
         assert (router.attrs.get("support_over") == routed.inputs[0].dims[0]) == normalize
         splits = router_use_splits(routed, router, rules.param_structure(router, d.assumptions))
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
         assert [i.params for i in refused] == ([] if splits else [("router.weight",)]), (opt.name, d.unresolved)
-        assert [i for i in d.unresolved if i not in refused] == [], (opt.name, d.unresolved)
+        assert [i for i in d.unresolved if i not in refused] == d.degenerate_issues(), (opt.name, d.unresolved)
+        assert all(d.ray_refusal(ray) is not None
+                   for read, ray in d.regimes().items() if not read.diagnostic and isinstance(ray, dict)), opt.name
         assert (POLAR_ROUTER_ROWS in d.stated) == (opt is MUON and normalize), opt.name
         rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
-        differ = {(name, c) for name in rules_ for c in COEFFICIENTS
-                  if getattr(rules_[name], c) != getattr(reference[name], c)}
-        assert bool(differ) != normalize, (opt.name, sorted(differ))
+        # The unrestricted sigmoid can have a mixed term that is not a softmax rule.
+        differ = {axis for axis in axes if coefficients_on_axis(rules_, axis) != coefficients_on_axis(reference, axis)}
+        assert differ == (set() if normalize else {"experts"}), (opt.name, differ)
     d = derive_for(t.graph, ADAM)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
     assert parameterize(d, ADAM)["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
