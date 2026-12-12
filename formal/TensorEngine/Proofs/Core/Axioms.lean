@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
@@ -164,7 +165,9 @@ end TensorEngine.Core.Separable
 
 namespace TensorEngine.Core.Interval
 
-#print axioms expect_sound
+#print axioms expectMany_sound
+#print axioms parity_sound
+#print axioms parity_odd_expectation
 #print axioms vanish_none
 #print axioms vanish_simple
 
