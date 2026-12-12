@@ -574,11 +574,11 @@ REFUTED = {
         f"index_map: spatial_pool '{pool}_pool': output position {k} reaches input 0 at [0, 1, 2, 3], outside "
         f"frozenset({{{k}}})" for pool in ("avg", "max") for k in (0, -1)},
     ("conformance spatial_transform", "spatial_transform", "index_map"): _moved(
-        "crop_pad", "0 reaches input 0 at [7], outside frozenset({0})", "0 misses input 0's frozenset({0})",
-        "-1 misses input 0's frozenset({-1})", "-1 reaches no position of input 0",
-        "every misses input 0 at [0, 1, 2, 3, 4, 5, 6, 12, 18], read at every position but set()") | _moved(
-        "roll", "0 reaches input 0 at [19], outside frozenset({0})", "0 misses input 0's frozenset({0})",
-        "-1 reaches input 0 at [12], outside frozenset({-1})", "-1 misses input 0's frozenset({-1})")}
+        "crop_pad", "0 reaches input 0 at [7], outside frozenset({0})", "0 misses input 0 at [0]",
+        "-1 misses input 0 at [-1]", "-1 reaches no position of input 0",
+        "every misses input 0 at [0, 1, 2, 3, 4, 5, 6, 12, 18]") | _moved(
+        "roll", "0 reaches input 0 at [19], outside frozenset({0})", "0 misses input 0 at [0]",
+        "-1 reaches input 0 at [12], outside frozenset({-1})", "-1 misses input 0 at [-1]")}
 
 
 def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
