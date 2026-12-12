@@ -12,6 +12,7 @@ toolchain's clang.exe under Wine: the Windows path, checked off Windows. Either 
 the `quad` op's sources, under which the generated quadrature table is read (`tensor_engine/quad_table.py`)."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -21,12 +22,10 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tensor_engine import quad_table  # noqa: E402
-
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
 PACKAGE = FORMAL / "core"           # the core-only Lake package: its sources are the main tree's
+QUAD_API = "TensorEngine.Core.GaussApi"     # the `quad` op, whose replies `tensor_engine/quad_table.json` holds
 ROOT_MODULE = "TensorEngine.Core.Api"     # the entry point (`te_core_call`); the core is its import closure
 SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
 OUT = ROOT / "tensor_engine" / "_core"
@@ -154,8 +153,23 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
             _run(*clang, "-shared", "-fuse-ld=lld", "-o", spell(target), *map(spell, built), *lib, *WINDOWS_LIBS)
         else:
             _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_unix_link(prefix))
-    (out / "quad_table.stamp").write_text(quad_table.sources_digest(FORMAL) + "\n")
+    library = hashlib.sha256(target.read_bytes()).hexdigest()
+    (out / "quad_table.stamp").write_text(f"{library} {sources_digest()}\n")
     return target
+
+
+def sources_digest(formal: Path = FORMAL) -> str:
+    """SHA-256 of the toolchain pin and the `quad` op's Lean sources (`QUAD_API`'s import closure; the dispatch in
+    `Api.lean` and the C shim pass its reply through unchanged)."""
+    seen: dict[str, str] = {}
+    todo = [QUAD_API]
+    while todo:
+        module = todo.pop()
+        if module not in seen:
+            seen[module] = (formal / Path(*module.split("."))).with_suffix(".lean").read_text()
+            todo += re.findall(r"^import (TensorEngine\.\S+)", seen[module], re.M)
+    parts = [(formal / "lean-toolchain").read_text()] + [f"{m}\n{seen[m]}" for m in sorted(seen)]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
 
 if __name__ == "__main__":

@@ -204,7 +204,7 @@ ODD, EVEN, UNKNOWN = "odd", "even", "unknown"
 def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str, ...]:
     """Each slot's certified parity in var for every parameter value (`Core/Parity.lean`): `ODD`, `EVEN` or
     `UNKNOWN`."""
-    params = 1 + max((int(text.split()[1]) for text in instructions if text.startswith("p ")), default=-1)
+    params = 1 + max((int(op.split()[1]) for op in instructions if op.startswith("p ")), default=-1)
     text = " ".join(["parity", str(params), str(len(instructions)), *instructions, str(len(slots)), *map(str, slots)])
     answer = core.ask(text)
     verdicts = tuple(answer.split())
