@@ -210,7 +210,7 @@ def divisorPremise : String := "attained divisors"
 
 /-- Zero at init, including a parameter read at its grown scale. -/
 def zeroInit (c : Cert) (g : GOp) : Bool :=
-  g.zero || g.node.param.any fun p => !c.vars.contains ("sigma", p)
+  (g.node c).zero
 
 /-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise. -/
 def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Except String (List (Row × Row)) := do

@@ -12,8 +12,9 @@ blocker stack and the smallest family sets that certify given counts: `tools/cer
 ## Trusted boundary
 
 Trusted: the bound lines, the generated rule sets (`Rules/Gen.lean`) and the claim → premise table
-(`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`/`var`: each op's inputs, their
-declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which
+(`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`: inputs, encodings, output, stream,
+factor, own-change budget and fields; `stream`: block start, output, local parameters and ops by output, from
+`roles.blocks` and `provenance.local_sources`; `var`: kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
 axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
 `Transform.descriptor`), lex order, pins, stated premises and decided list. Their SHA-256
@@ -24,8 +25,9 @@ Checked: each row is rebuilt from the graph and a replay of the Lean rule model 
 fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,
 and a rule or require call leaves out no input change its channel has; what the engine decides (an exact point, a copy
 axis or deviations, an update the core does not show attained, `Linear.decided` reads) is rejected in the strict
-check, naming the decider; facts the core decides itself are not: init coherence (`Core/Coherence.lean`), an attained
-update (`Core/Gradient.lean`), a non-contraction's share (`Env.shareFree`), a lower-bound row's share (read at none), lookup input from the bound graph (`Core/Lookup.lean`,
+check, naming the decider; facts the core decides itself are not: init coherence and forward independence (below),
+an attained update (`Core/Gradient.lean`), a non-contraction's share (`Env.shareFree`), a lower-bound row's share
+(read at none), lookup input from the bound graph (`Core/Lookup.lean`,
 the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
 carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
@@ -108,13 +110,23 @@ is at least at any share at most 1 or none (`propagationGain_le_whole`), so such
 (`Expr.dropOver`, trusted to keep a sublist of terms); attainment reads every branch of a covered read (`attainedRun`).
 A floored divisor's branch (`Core/Linear.lean`, `floorExact`; `Proofs/Core/Floor.lean`): the divisor is at least √m and √eps, so each branch over-states the divisor's reading and the smaller is its limit (trusted, `primitives.norm.through_floor`). A branch termwise below the other by a constant is that limit, not read (`floorExact_below`); another is covered in a monotone position and marked bound like the share (`floor_read_decided`, `floor_read_overstated`), and is read anywhere on its stated per-op premise (`floored divisor <eps-free|floor-bound> branch at <op>`, keyed by the reading `floor_bound=<0|1>` in `Generated.readingsAt`; `floorPremised_stated`); the premise text matching the op line's `floor_bound` is trusted. A gain whose fan-in is at most its fan-out with share at most 1 is free (`propagationGainPart_share_free`: its value is
 the CLT half, whatever the share). A lower-bound row replays at share none, a lower bound on the gain at any share
-(`lower_share_le`), read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share). `Proofs/Core/Coherence.lean`: an op the core reads CLT sums only over parameter-paired coordinates
-of a sign-symmetric draw no read tensor depends on (`decide_sound`); `draw` and `psum` are trusted.
+(`lower_share_le`), read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share).
+
+Forward independence (`Proofs/Core/Dependence.lean`): varying a shared draw leaves the inputs unchanged over any
+trace (`independent_shared`); varying a block-local copy does so before its layer's carry (`independent_own`).
+Independence and init coherence both check block ownership and follow feedback except across a change of copy.
+An op read CLT sums only over parameter-paired coordinates of a fresh draw (`Proofs/Core/Coherence.lean`,
+`decide_sound`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
+zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
+`random forward independence` and `vanishing Z-dot`. A zero is an exactly zero output (`zero`, `onset.zero_at_init`)
+or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum` and `zero`, and independence
+of distinct copies, noise and data.
+
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
 each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule
 replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims where a decided fact picks the
 branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted. Other decided facts have no core
-checker yet (a contraction's share in an upper-bound row, `measurable.independent_where_read`);
+checker yet (a contraction's share in an upper-bound row);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
