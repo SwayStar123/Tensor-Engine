@@ -37,7 +37,7 @@ def Program.input (P : Program M L) (k : ℕ) (u : Row k) (t : Row L) : ℝ :=
 def prior (j : Fin L) (t : Row L) : Row j.val :=
   fun i => t (Fin.castLT i (i.isLt.trans j.isLt))
 
-/-- Square empirical averaging is the full-width P76 window. -/
+/-- Square empirical averaging uses the entire row sample. -/
 abbrev avg {n : ℕ} (f : Fin n → ℝ) : ℝ := Programs.Measurable.winAvg n f
 
 /-- Run the scalar instructions in order on an already executed row prefix. -/
