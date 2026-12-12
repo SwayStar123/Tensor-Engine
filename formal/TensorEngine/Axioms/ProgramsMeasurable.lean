@@ -20,6 +20,18 @@ namespace TensorEngine
 #print axioms netsor_bplike_gaussian_limit_identity_holds
 #print axioms borel_feedback_identification_identity_holds
 #print axioms borel_feedback_selector_identity_holds
+#print axioms borel_feedback_master_identity_holds
+#print axioms borel_feedback_constant_identity_holds
+#print axioms borel_feedback_relation_identity_holds
+#print axioms borel_feedback_prefix_rank_identity_holds
+#print axioms borel_feedback_hybrid_identity_holds
+#print axioms borel_feedback_smoothing_identity_holds
+#print axioms borel_feedback_transfer_identity_holds
+#print axioms borel_feedback_rank_stability_identity_holds
+#print axioms borel_feedback_modes_identity_holds
+#print axioms borel_feedback_modes_constant_identity_holds
+#print axioms borel_feedback_interpolation_identity_holds
+#print axioms borel_feedback_cutoff_identity_holds
 #print axioms Programs.IV.zdot_witness
 
 end TensorEngine
