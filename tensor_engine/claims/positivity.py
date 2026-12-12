@@ -1472,12 +1472,16 @@ def premises(reading) -> tuple:
     return reading if isinstance(reading, tuple) else (reading,)
 
 
+def gradient_independence_readings(attains: dict, readings: dict) -> dict:
+    """An attained activation backward lower row's READINGS: its entry's premises and its gradient's independence of
+    the input (`IndepFun G X`, `ACT_GRADIENT_INDEPENDENCE`). Applied once every area's rows are in (`claims`)."""
+    return {key: tuple(dict.fromkeys((*premises(readings.get(key, ())), ACT_GRADIENT_INDEPENDENCE)))
+            for key, how in attains.items() if how.removeprefix('lower: ') in ACT_GRADIENT_INDEPENDENCE.consequence}
+
+
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, SCATTER_KEY: REPEATED_SELECTION}
-# an attained activation backward lower row also rests on its gradient's independence of the input (`IndepFun G X`)
-READINGS |= {key: (*(premises(READINGS[key]) if key in READINGS else ()), ACT_GRADIENT_INDEPENDENCE)
-             for key, how in ATTAINS.items() if how.removeprefix('lower: ') in ACT_GRADIENT_INDEPENDENCE.consequence}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
 # flip (`attainment.InitStructure.charged`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
