@@ -677,7 +677,7 @@ def report(derivation) -> UniquenessReport:
     calls = sc.capture(lambda: solve.derive(derivation.graph, derivation.assumptions, *derivation.derived_with))
     solves = [analyse(call) for call in calls]
     # the evaluations read the derive's own zero set, and its init provenance once per graph, not once per op
-    with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+    with rule_memo.scope(), provenance.scoped():
         for s in solves:
             for t in s.tradeoffs:
                 t.effects = effects_at(derivation, s.call, t.alternative)

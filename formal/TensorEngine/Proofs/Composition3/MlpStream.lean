@@ -120,7 +120,7 @@ theorem mlp_stream_init (n m : ℕ) (a k1 k2 s1 s2 eps γ C : ℝ) (act : ℝ �
   have hUG : ∀ l j, IndepFun (fun ω p => U l ω j p) (fun ω p => G (x l ω) p) := fun l j =>
     (hUx l).comp (φ := fun M : Fin m → Fin n → ℝ => M j) (ψ := G) (measurable_pi_apply j) hGm
   have hUunc : ∀ l j, ∀ p p', p ≠ p' → ∫ ω, U l ω j p * U l ω j p' = 0 := fun l j =>
-    uncorrelated_of_iIndep (fun p ω => U l ω j p) (hU2 l j) (hUrow l j) (hUmean l j)
+    Gram.orth_of_iIndepFun (fun p ω => U l ω j p) (hU2 l j) (hUrow l j) (hUmean l j)
   have hh2 : ∀ l j, MemLp (fun ω => (∑ p, U l ω j p * G (x l ω) p) * k1) 2 := fun l j =>
     layer_memLp k1 (fun p ω => U l ω j p) (fun p ω => G (x l ω) p) (hU2 l j) (hGL2 l) (hUG l j)
   have hhm : ∀ l j, ∫ ω, ((∑ p, U l ω j p * G (x l ω) p) * k1) ^ 2
@@ -147,7 +147,7 @@ theorem mlp_stream_init (n m : ℕ) (a k1 k2 s1 s2 eps γ C : ℝ) (act : ℝ �
   have hVφ : ∀ l i, IndepFun (fun ω j => V l ω i j) (fun ω j => φ l j ω) := fun l i =>
     ((hVxU l).symm.comp (φ := fun M : Fin n → Fin m → ℝ => M i) (measurable_pi_apply i) hΦm)
   have hVunc : ∀ l i, ∀ j j', j ≠ j' → ∫ ω, V l ω i j * V l ω i j' = 0 := fun l i =>
-    uncorrelated_of_iIndep (fun j ω => V l ω i j) (hV2 l i) (hVrow l i) (hVmean l i)
+    Gram.orth_of_iIndepFun (fun j ω => V l ω i j) (hV2 l i) (hVrow l i) (hVmean l i)
   -- the branch f_i = (Σ_j V_ij φ_j) k2
   have hf : ∀ l i, MemLp (fun ω => (∑ j, V l ω i j * φ l j ω) * k2) 2 := fun l i =>
     layer_memLp k2 (fun j ω => V l ω i j) (φ l) (hV2 l i) (hφ2 l) (hVφ l i)

@@ -11,7 +11,7 @@ def routed_graph(batch: str, route: bool = True) -> Graph:
     g = Graph()
     experts = g.dim("experts", base_size=8, experts=1)
     width = g.dim("width")
-    values = g.grouped(g.input("x", width), experts, width, "W")
+    values = g.grouped(g.input("x", width, encoding="dense"), experts, width, "W")
     if route:
         top = g.dim("top", base_size=2)
         values = g.route(g.input("scores", experts, encoding="dense"), values, experts, top, "routed")

@@ -12,7 +12,6 @@ import TensorEngine.Proofs.Composition3.Layer
 import TensorEngine.Proofs.Composition3.RectOpNorm
 import TensorEngine.Proofs.Composition3.ReuseMoments
 import TensorEngine.Proofs.Composition3.StepsBound
-import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -35,7 +34,7 @@ theorem transpose_reuse_mixed_holds : transpose_reuse_mixed_identity := by
   -- the backward CLT (as in `transpose_reuse_action`) and the W W^T v moment
   have hB2 : ∀ j, ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) v j) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, v i ^ 2) := by
     intro j
-    have h := second_moment_weighted_uncorr s (fun a => W a j) v (fun a => hW2 a j)
+    have h := Gram.expand_orth_uniform (s ^ 2) (fun a => W a j) v (fun a => hW2 a j)
       (fun a a' h => by simp [m2 a a' j, Ne.symm h]) (fun a => hvar a j)
     simp only [linearT_apply]
     calc ∫ ω, ((∑ a, v a * W a j ω) * k) ^ 2 = ∫ ω, k ^ 2 * (∑ a, W a j ω * v a) ^ 2 := by

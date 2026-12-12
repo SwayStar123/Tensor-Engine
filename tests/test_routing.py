@@ -434,7 +434,7 @@ def test_a_support_declared_without_a_route_states_its_spread():
         CROSS_ENTROPY)
     for optimizer in (SGD, ADAM, MUON):
         d = derive_for(g, optimizer)
-        assert y.producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
+        assert d.graph.tensors[y.name].producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
         assert SPREAD_ROUTING in d.stated
 
 
@@ -767,8 +767,9 @@ def test_router_support_needs_every_consumer_and_op_to_keep_the_selection(extra)
     """A score read by a dense readout (or an auxiliary loss), or logits normalised over the members, give the router
     a dense gradient: it is not routed (P_eff and exposure of the graph), while the experts stay routed."""
     graph = _router_with(extra).along({"positions": 1, "experts": 1, "top": 0})
-    rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
-    router, expert = _op_of(graph, "router"), _op_of(graph, "expert")
+    d = derive_for(graph, ADAM)
+    rules_by_param = parameterize(d, ADAM)
+    router, expert = _op_of(d.graph, "router"), _op_of(d.graph, "expert")
     assert "support_over" not in router.attrs and _positions(router) == Mono.of(t=1)    # the graph's P
     assert rules_by_param["router"].exposure == Exposure()
     assert _positions(expert) == Mono() and rules_by_param["expert"].exposure != Exposure()   # routed count 1
@@ -3670,7 +3671,7 @@ def test_a_fixed_k_flat_router_update_conforms_to_the_selected_rows_reading(
     assert route_op.attrs["member_values"] == (not identity_values)
 
     # Re-evaluate the held selection at the executed scales so both readings use the same coefficients.
-    with monkeypatch.context() as patch, provenance.scoped(provenance.zero_set(d)):
+    with monkeypatch.context() as patch, provenance.scoped():
         patch_claim(patch, claims, "SELECTED_RMS", replace(SELECTED_RMS, terms=((("x", F_(1)),),)))
         all_rows_reading = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, held_selection=True),
                                              d.evaluated_factors)

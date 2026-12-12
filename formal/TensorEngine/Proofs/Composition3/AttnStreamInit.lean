@@ -142,7 +142,7 @@ theorem attn_stream_init (T n dq d : ℕ) (a kq kk kv ko f sV sO eps γ : ℝ) (
   have hVZ : ∀ l t c, IndepFun (fun ω j => WV l ω c j) (fun ω j => Z l t j ω) := fun l t c =>
     (hVind l).symm.comp (φ := fun M : Fin d → Fin n → ℝ => M c) (measurable_pi_apply c) (hZfun t)
   have hVunc : ∀ l c, ∀ j j', j ≠ j' → ∫ ω, WV l ω c j * WV l ω c j' = 0 := fun l c =>
-    uncorrelated_of_iIndep (fun j ω => WV l ω c j) (hV2 l c) (hVrow l c) (hVmean l c)
+    Gram.orth_of_iIndepFun (fun j ω => WV l ω c j) (hV2 l c) (hVrow l c) (hVmean l c)
   have hOv2 : ∀ l t c, MemLp (Ov l t c) 2 := fun l t c =>
     layer_memLp kv (fun j ω => WV l ω c j) (Z l t) (hV2 l c) (hZ2 l t) (hVZ l t c)
   have hOvm : ∀ l t c, ∫ ω, (Ov l t c ω) ^ 2 = kv ^ 2 * (sV ^ 2 * ∑ j, ∫ ω, Z l t j ω ^ 2) := fun l t c =>
@@ -163,7 +163,7 @@ theorem attn_stream_init (T n dq d : ℕ) (a kq kk kv ko f sV sO eps γ : ℝ) (
   have hOO : ∀ l t i, IndepFun (fun ω c => WO l ω i c) (fun ω c => Ov l t c ω) := fun l t i =>
     (hOind l).symm.comp (φ := fun M : Fin n → Fin d → ℝ => M i) (measurable_pi_apply i) (hOvfun t)
   have hOunc : ∀ l i, ∀ c c', c ≠ c' → ∫ ω, WO l ω i c * WO l ω i c' = 0 := fun l i =>
-    uncorrelated_of_iIndep (fun c ω => WO l ω i c) (hO2 l i) (hOrow l i) (hOmean l i)
+    Gram.orth_of_iIndepFun (fun c ω => WO l ω i c) (hO2 l i) (hOrow l i) (hOmean l i)
   have hf : ∀ l t i, MemLp (fun ω => (∑ c, WO l ω i c * Ov l t c ω) * ko) 2 := fun l t i =>
     layer_memLp ko (fun c ω => WO l ω i c) (Ov l t) (hO2 l i) (hOv2 l t) (hOO l t i)
   have hf2 : ∀ l t i, ∫ ω, ((∑ c, WO l ω i c * Ov l t c ω) * ko) ^ 2 = ko ^ 2 * (sO ^ 2 * ∑ c, ∫ ω, Ov l t c ω ^ 2) :=

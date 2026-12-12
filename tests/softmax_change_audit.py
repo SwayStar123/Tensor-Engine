@@ -108,11 +108,12 @@ def _own_step(groups, name: str) -> None:
 
 
 def measured(optimizer, axis: str = "width") -> Mean:
-    """`joint_router`'s change factor along ``axis`` (`swept`) over `RATIOS`: per seed, the least-squares slope of
+    """`joint_router`'s change factor along ``axis`` over `RATIOS`: per seed, the least-squares slope of
     N rms(dp) / rms(ds), ds and dp the logits' and weights' change from one step of the logits' weight alone on
     `validate.measure`'s path (its groups, inputs, targets and mean loss)."""
-    graph, seq, batch = joint_router(), SETTINGS["seq"], SETTINGS["batch"]
-    d, rules = _trial(graph, optimizer, axis, **SETTINGS)
+    seq, batch = SETTINGS["seq"], SETTINGS["batch"]
+    d, rules = _trial(joint_router(), optimizer, axis, **SETTINGS)
+    graph = d.graph
     factors = {r: [] for r in RATIOS}
     for ratio in RATIOS:
         shape = Shape(JOINT_BASE, _rates(axis, ratio), {})
@@ -181,7 +182,7 @@ def _refusal(d, optimizer, op, models, axis: str) -> str | None:
         return f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
     if (why := _scope(d.graph, producer)[1]) is not None:
         return why
-    if (law := init_provenance(d.graph, {}).law.get(producer.inputs[0].name)) != "gaussian":
+    if (law := init_provenance(d.graph).law.get(producer.inputs[0].name)) != "gaussian":
         return f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
     positions = next(c for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
     group = _own_group(models[0], optimizer, param)

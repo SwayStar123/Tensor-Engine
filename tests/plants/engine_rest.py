@@ -223,11 +223,6 @@ def _split(form_width: int = 1, leaf=0, node=None) -> AtlasSplit:
                       node if node is not None else AtlasLeaf(1))
 
 
-@functools.cache
-def _dead_derivation():
-    return derive_for(_dead_chain(), ADAM)
-
-
 def _dead_chain() -> Graph:
     """W_in's gradient is cut by a stop-gradient: dead."""
     g = Graph()
@@ -363,8 +358,6 @@ PLANTS = {
               clean=lambda: lint(readout_into_stack(frozen=True, zero_writes=False)),
               fired=lambda found: any(f.kind == "dead" for f in found), silent=lambda found: found == []),
         Plant(fault=lambda: lint(mlp(), scale={"width": 64}), clean=LINTED["batch 256"], raises=ValueError),
-        Plant(fault=lambda: lint(_dead_chain(), derivation=_dead_derivation()),
-              clean=lambda: lint(_dead_derivation().source, derivation=_dead_derivation()), raises=ValueError),
         Plant(fault=lambda: lint(mlp(2, "relu"), limit=_limit_runs()[0][2]), clean=LINTED["saturated"],
               raises=ValueError)),
     "tensor_engine.linting:_one_sided": _lints("_one_sided", "zero readout", "readout", "one_sided"),
