@@ -1,5 +1,6 @@
 /- A dense rectangular two-weight ReLU MLP: m → d m → m. The executed output's
    empirical second moment converges to 1/2 for every fixed positive expansion d. -/
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Blocks.SingleUse
 import TensorEngine.Proofs.Blocks.Moe
 import TensorEngine.Proofs.Blocks.GaussLin
@@ -140,7 +141,7 @@ lemma second_bell_sq (b : Fin d) :
       (f := fun x : ℝ => Ops.relu x ^ 2) (measurable_pi_apply _).aemeasurable
       (measurable_relu.pow_const 2).aestronglyMeasurable
     rw [hm] at hi
-    exact hi.symm.trans (by simpa using gaussian_relu_sq 1)
+    exact hi.symm.trans (by simpa using Core.Moment.relu_second 1)
   rw [hc, div_pow, one_pow, Real.sq_sqrt (Nat.cast_nonneg d)]
   ring
 

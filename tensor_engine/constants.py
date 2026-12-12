@@ -12,7 +12,7 @@ from fractions import Fraction
 import numpy as np
 from scipy.integrate import quad
 
-from . import claims
+from . import core
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
 from .closed_forms import INV_SQRT_2PI, Piecewise
@@ -127,15 +127,15 @@ def _derivative(fn: str):
     return derivative
 
 
-def claimed_second_moment(fn: str) -> Fraction | None:
-    """E[fn(z)^2] for z ~ N(0, 1), exactly, from the activation's claim (`Activation.second_moment_claim`; a family
-    member's through the claim's evaluator at its parameter value, the float64 slope taken as a rational), None without
-    one."""
-    activation = _gaussian(fn)
-    if activation.second_moment_claim is None:
+def exact_second_moment(fn: str) -> Fraction | None:
+    """c with E[fn(x)^2] = c v for x ~ N(0, v), exactly: the verified core's decision of the activation's half-line
+    term squared (`Activation.term`; a family member's at its slope, the float64 slope taken as a rational), None
+    without a term, where that moment is not quadratic in sqrt(v) or fails at v = 0, or without the core."""
+    term = REGISTRY[fn].term
+    if term is None or (answer := core.half_line_moments(f"pow {term} 2")) is None:
         return None
-    claim = getattr(claims, activation.second_moment_claim)
-    return claim.value("second_moment") if activation.value is None else claim.evaluate(s=Fraction(activation.value))
+    holds_at_zero, moments = answer
+    return moments[2] if holds_at_zero and len(moments) == 3 and not moments[0] and not moments[1] else None
 
 
 def _abs_breaks(g, r: float, breaks: tuple[float, ...]) -> tuple[float, ...]:
@@ -167,10 +167,10 @@ def _quadrature(g, r: float, points: tuple[float, ...], absolute: bool = False) 
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
-    """RMS of fn(x) for x ~ N(0, input_rms^2): |r| sqrt(c) for a declared second moment E fn(x)^2 = c r^2, else
-    `act_moment`'s square root."""
-    if _gaussian(fn).second_moment_claim is not None:
-        return abs(input_rms) * math.sqrt(claimed_second_moment(fn))
+    """RMS of fn(x) for x ~ N(0, input_rms^2): |r| sqrt(c) for a decided second moment E fn(x)^2 = c r^2
+    (`exact_second_moment`), else `act_moment`'s square root."""
+    if (c := exact_second_moment(fn)) is not None:
+        return abs(input_rms) * math.sqrt(c)
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 
@@ -196,8 +196,8 @@ def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, fl
 
 
 def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
-    """E[fn(x)^p] for x ~ N(0, input_rms^2): exactly fn(0)^p at input RMS 0; the second moment from the activation's
-    claim where it states one (relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1/2); else the closed form
+    """E[fn(x)^p] for x ~ N(0, input_rms^2): exactly fn(0)^p at input RMS 0; the second moment as decided by the core
+    where it is quadratic in the input RMS (`exact_second_moment`, relu's 1/2); else the closed form
     (`Activation.gaussian`); else the float of composite Gauss-Legendre quadrature at the activation's own length scale
     (`gaussian_mean`), which the verified core certifies only to lie in its enclosure (`act_moment_range`, refused
     outside it)."""
@@ -205,8 +205,8 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     f = _numpy(fn)
     if r == 0:
         return float(f(np.array(0.0))) ** p
-    if p == 2 and (claimed := claimed_second_moment(fn)) is not None:
-        return r * r * claimed
+    if p == 2 and (c := exact_second_moment(fn)) is not None:
+        return r * r * c
     forms = _forms(fn)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
@@ -430,17 +430,20 @@ def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
 
 def act_abs(fn: str, input_rms: float = 1.0) -> float:
     """E|fn(x)| for x ~ N(0, input_rms^2): the mean absolute value of an activation's output, which a sign step's gain on
-    the next layer's weights reads (`step_constants`). From the activation's claim where it states one (silu, gelu:
-    E|x| / 2, claim `act_abs_mean`), else the closed form, else quadrature split at the sign changes."""
+    the next layer's weights reads (`step_constants`). The closed form where there is one, else the midpoint of the
+    verified core's certified enclosure (`gauss_quad.act_abs_bound`, `TOLERANCE` wide), else (no core) quadrature
+    split at the sign changes."""
     r = abs(input_rms)
     if r == 0:
         return abs(float(_numpy(fn)(np.array(0.0))))
     activation = _gaussian(fn)
-    if activation.abs_mean_claim is not None:
-        return float(getattr(claims, activation.abs_mean_claim).value("abs_ratio")) * r * math.sqrt(2.0 / math.pi)
     forms = _forms(fn)
     if forms is not None and (value := forms.abs_mean(r * r)) is not None:
         return value
+    if core.available():
+        from .gauss_quad import act_abs_bound
+        low, high = act_abs_bound(fn, r)
+        return float((low + high) / 2)
     return _quadrature(_numpy(fn), r, activation.breakpoints, absolute=True)
 
 

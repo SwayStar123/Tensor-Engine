@@ -1,5 +1,6 @@
 /- At He initialization the executed ReLU MLP has unit limiting energy and variance 5l for
    its centered sqrt-width energy fluctuation, at every fixed depth l. -/
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.CLT.Homogeneous
 import TensorEngine.Proofs.ElementwiseBasic
 
@@ -40,7 +41,7 @@ theorem gaussian_relu_fourth (v : NNReal) :
   linarith
 
 lemma homG_relu : homG (Ops.relu : ℝ → ℝ) = 1 / 2 := by
-  simpa only [homG, gaussAvg, NNReal.coe_one, one_mul] using gaussian_relu_sq 1
+  simpa only [homG, gaussAvg, NNReal.coe_one, one_mul] using Core.Moment.relu_second 1
 
 lemma homKappa_relu : homKappa (Ops.relu : ℝ → ℝ) = 5 / 4 := by
   unfold homKappa
