@@ -785,7 +785,8 @@ def test_biased_token_projections_and_an_unmasked_score_table_keep_their_eps(win
     d, head = g.dim("d", width=1), g.dim("head", base_size=4)
     x = g.linear(g.input("tokens", g.dim("vocab", base_size=32)), d, "embed")
     q, k = (g.bias(g.linear(x, head, name), name + "b") for name in ("Q", "K"))
-    scores = g.contract(q, k, head, "scores")
+    # Rotate after the bias so the key bias is not a common logit shift.
+    scores = g.contract(q, g.rope(k, "rotated", over=head), head, "scores")
     if window:
         logits = g.keymask(scores, "window", "window", count=2)
     else:
