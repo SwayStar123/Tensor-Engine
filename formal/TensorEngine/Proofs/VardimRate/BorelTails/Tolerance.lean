@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.WeightedKernel
 import TensorEngine.Proofs.VardimRate.BorelTails.Rate
 
 open MeasureTheory ProbabilityTheory
@@ -24,17 +25,6 @@ lemma conditional_trials_two_scale (k : ℕ) (β a : ℝ) (hβ : 0 < β) (hβ₁
             {e | t ≤ |((∑ i, F (e.1,e.2 i) i) -
               ∑ i, ∫ y, F (e.1,y) i ∂gaussianReal 0 1) / m|} ≤
                 ENNReal.ofReal (K * Real.exp (-(c * twoScale β m t))) := by
-  sorry
-
-/-- Weighted kernel comparison takes the minimum of the size envelope and its derivative envelope. -/
-lemma weighted_kernel_min (B d A σ M : ℝ) (hB : 0 ≤ B) (hd : 1 ≤ d)
-    (hA : 0 < A) (hσ : 0 < σ) (hM : σ ≤ M) :
-    ∃ K > (0 : ℝ), ∀ r ≥ (1 : ℝ), ∀ δ ≥ (0 : ℝ),
-      ∀ (f : ℝ → ℝ), Measurable f → (∀ y, |f y| ≤ A * (r + |y| ^ (1 / d)) ^ B) →
-      ∀ a a' s s' : ℝ, |a| ≤ M * r^d → |a'| ≤ M * r^d →
-        s ∈ Set.Icc σ M → s' ∈ Set.Icc σ M → |a-a'| + |s-s'| ≤ δ * r^d →
-        |(∫ z, f (a+s*z) ∂gaussianReal 0 1) - ∫ z, f (a'+s'*z) ∂gaussianReal 0 1| ≤
-          K * min (r^B) (δ * r^(B+d)) := by
   sorry
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
