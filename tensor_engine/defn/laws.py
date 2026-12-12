@@ -294,19 +294,30 @@ def _projection(op, source, w, summed):
     return Projection(fan, out, isinstance(source, t.Input) and source.one_hot, isinstance(source, t.Move))
 
 
+def fan_product(y):
+    """A full row map may have scalar output. Only a group may index both the draw and a retained input."""
+    from . import movement, structure
+    if not isinstance(y, t.Ein) or len(y.args) != 2:
+        return False
+    x, w = y.args
+    if not isinstance(w, t.Param) or len(w.labels) != len(w.slots) or None in w.slots:
+        return False
+    if not isinstance(x, t.Input) and not movement.window(x):
+        return False
+    roles = structure.contraction_roles(y, w)
+    return "in" in roles and all(role != "diag" or slot[0] == "group_dims" for role, slot in zip(roles, w.slots))
+
+
 def projected(op, out):
     """A parameter contracts a row and writes new features, possibly packed into a single output axis."""
-    from . import structure
     while isinstance(out, t.Move) and isinstance(out.ix, t.Radix):
         out, = out.args
     match out:
         case t.Co(fn="mul", args=(product, t.Fac())):
             while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
                 product, = product.args
-            if isinstance(product, t.Ein) and len(product.args) == 2:
-                a, w = product.args
-                if isinstance(w, t.Param) and structure.matrix(product) is product:
-                    return _projection(op, a, w, contractions.summed(product))
+            if fan_product(product):
+                return _projection(op, *product.args, contractions.summed(product))
     return None
 
 

@@ -5,7 +5,7 @@ from ..errors import UnsupportedMeasurementError
 from ..exponents import Mono, mono_min
 from ..graph import Reduction, total_size
 from ..primitives.base import UNIT, derived_factor, unknown_value
-from . import contractions, fold, laws, movement, queries, term as t
+from . import contractions, fold, laws, movement, pointwise, queries, term as t
 
 
 def multiple(y, op, over):
@@ -37,9 +37,11 @@ def level(y, op, over, rows):
         concentrates = measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME
         return measurable.weakest(read, concentrates)
     d = rows.d
+    if isinstance(y, t.Fold):
+        y = pointwise.implicit(y)
     match y:
-        case t.Co(fn="add", args=(t.Input(), t.Input())):
-            xs = [op.inputs[a.index] for a in y.args]
+        case t.Co(fn="add") if args := pointwise.binary_inputs(y):
+            xs = [op.inputs[a.index] for a in args]
             return rows.summed([(x, d.forward[x.name]) for x in xs], over)
         case t.Fold(stream=t.Input() as stream):
             x = op.inputs[stream.index]
@@ -67,7 +69,7 @@ def floor(y):
 def _divisor(y):
     """Follow a write or the logits of an average to the square that normalises it."""
     if isinstance(y, t.Fold):
-        if (write := fold.write(y)) and write[1] is not None:
+        if (write := fold.write(pointwise.implicit(y))) and write[1] is not None and isinstance(write[0], t.Input):
             return laws.statistic(y.step)
         return None
     if isinstance(y, t.Ein) and contractions.mixture_axis(y):
@@ -105,8 +107,9 @@ def measure(y, op, xs, w, ctx):
         if w is None:
             raise UnsupportedMeasurementError(
                 f"{op.output.name}: its renormalised sum reads its step, which the executor does not read")
-        branch, _ = fold.write(y)
-        x = interpolated(xs[y.stream.index].double(), xs[branch.index].double(), w.double(), ctx.factor(op))
+        step = pointwise.implicit(y)
+        branch, _ = fold.write(step)
+        x = interpolated(xs[step.stream.index].double(), xs[branch.index].double(), w.double(), ctx.factor(op))
     elif isinstance(r.source, t.Input):
         x = xs[r.source.index].double()
     else:
