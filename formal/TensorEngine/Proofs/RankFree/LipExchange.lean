@@ -11,20 +11,24 @@ namespace TensorEngine.Programs.RankFree
 private def permSeed {M n : ℕ} (π : Equiv.Perm (Fin n)) :
     (Draw M n) ≃ᵐ (Draw M n) :=
   MeasurableEquiv.piCongrLeft (fun _ : Idx M n => ℝ)
-    (Equiv.prodCongr (Equiv.refl (Fin M)) (Equiv.prodCongr π.symm π.symm))
+    ((Equiv.prodCongr (Equiv.refl (Fin M)) (Equiv.prodCongr π π)).symm)
 
 private lemma permSeed_eq {M n : ℕ} (π : Equiv.Perm (Fin n)) (W : Draw M n) :
     permSeed π W = ClipMom.permW π W := by
   funext x
+  rcases x with ⟨m, i, j⟩
   let e := Equiv.prodCongr (Equiv.refl (Fin M)) (Equiv.prodCongr π π)
   have he := MeasurableEquiv.piCongrLeft_apply_apply e.symm
-    (β := fun _ : Idx M n => ℝ) W (e x)
-  simpa only [Equiv.symm_apply_apply, permSeed, e, ClipMom.permW] using he
+    (β := fun _ : Idx M n => ℝ) W (e (m, i, j))
+  have himage : e (m, i, j) = (m, π i, π j) := by
+    simp [e, Equiv.prodCongr_apply]
+  rw [Equiv.symm_apply_apply, himage] at he
+  exact he
 
 private lemma permSeed_law {M n : ℕ} (π : Equiv.Perm (Fin n)) :
     (matsLaw M n).map (permSeed π) = matsLaw M n :=
   (measurePreserving_piCongrLeft (α := fun _ : Idx M n => ℝ) (fun _ => gaussianReal 0 1)
-    (Equiv.prodCongr (Equiv.refl (Fin M)) (Equiv.prodCongr π.symm π.symm))).map_eq
+    ((Equiv.prodCongr (Equiv.refl (Fin M)) (Equiv.prodCongr π π)).symm)).map_eq
 
 lemma measurableSet_opEvent (M n : ℕ) : MeasurableSet (opEvent M n) := by
   apply IsClosed.measurableSet
@@ -42,7 +46,8 @@ private lemma opEvent_perm {M n : ℕ} (π : Equiv.Perm (Fin n)) (W : Draw M n) 
       symm
       simpa only [z, Equiv.symm_apply_apply] using
         (Equiv.sum_comp π (fun j => f (π i) j * z j)).symm
-    have hz : ∑ j, z j ^ 2 = ∑ j, v j ^ 2 := Equiv.sum_comp π.symm _
+    have hz : ∑ j, z j ^ 2 = ∑ j, v j ^ 2 :=
+      Equiv.sum_comp π.symm (fun j : Fin n => v j ^ 2)
     change (∑ i, (∑ j, f (π i) (π j) * v j) ^ 2) ≤ 8 ^ 2 * ∑ i, v i ^ 2
     simp only [he]
     rw [Equiv.sum_comp π (fun i => (∑ j, f i j * z j) ^ 2), ← hz]
@@ -60,6 +65,7 @@ lemma fixedCol_perm (a : Row L) (W : Draw M n) (π : Equiv.Perm (Fin n)) :
     GenX.colOf (P.fixedRows a (k + 1) n (ClipMom.permW π W)) k =
       fun i => GenX.colOf (P.fixedRows a (k + 1) n W) k (π i) := by
   have hX : ClipMom.Equivariant (P.atParams a) := fun _ _ _ _ => rfl
+  funext i
   simp only [Program.fixedRows, ClipMom.gvarsT_perm hX, GenX.colOf,
     dite_eq_left (Nat.lt_succ_self k)]
 
@@ -90,7 +96,8 @@ lemma coordinate_energy_on_op {B : ℝ} (a : Row L) (hn : 0 < n)
   have hsum (W : Draw M n) : ∑ j, f j W ≤ (n : ℝ) * B ^ 2 := by
     by_cases hw : W ∈ opEvent M n
     · have hP := pow_le_pow_left₀ (Real.sqrt_nonneg _) (he W hw) 2
-      rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg n), euclid, Real.sq_sqrt (sum_nonneg fun _ _ => sq_nonneg _)] at hP
+      change euclid (Y W) ^ 2 ≤ (B * √(n : ℝ)) ^ 2 at hP
+      rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg n), euclid_eq_vn, ClipMom.vn_sq] at hP
       simpa only [f, Y, Set.indicator_of_mem hw, mul_comm ((n : ℝ))] using hP
     · simp only [f, Set.indicator_of_notMem hw, sum_const_zero]
       positivity
