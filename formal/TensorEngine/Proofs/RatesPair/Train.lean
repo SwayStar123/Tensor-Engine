@@ -5,7 +5,6 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Training.NTK
 import TensorEngine.Proofs.Rates.L1
 import TensorEngine.Proofs.RatesPair.TrainAux
 
@@ -32,11 +31,11 @@ theorem outAfter_rate {φ φ' dloss : ℝ → ℝ} {Lφ M Lℓ Bℓ : ℝ} (hφ 
     ∫⁻ E, ENNReal.ofReal |outAfter φ φ' dloss (1 / n) (η * n) (η * n) (Ue E) (ve E) ξ ξ'
         - outLimit φ φ' η (dloss 0) ξ ξ'| ∂(Limits.weightLaw n (d + 1))
       ≤ ENNReal.ofReal (trainConst φ Lφ M Lℓ Bℓ η ξ ξ' / Real.sqrt n) := by
-  have hL := lip_nonneg hφ
-  have hφc := continuous_of_lip hφ
+  have hL := Rates.lip_nonneg hφ
+  have hφc := Rates.lip_continuous hφ
   have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
   have hB0 : 0 ≤ Bℓ := (abs_nonneg _).trans (hB 0)
-  have hLℓ0 : 0 ≤ Lℓ := lip_nonneg hLℓ
+  have hLℓ0 : 0 ≤ Lℓ := Rates.lip_nonneg hLℓ
   have hnpos : (0 : ℝ) < n := by exact_mod_cast hn
   have hsn : 0 < Real.sqrt n := Real.sqrt_pos.mpr hnpos
   have hsq : Real.sqrt n * Real.sqrt n = n := Real.mul_self_sqrt hnpos.le
@@ -70,7 +69,7 @@ theorem outAfter_rate {φ φ' dloss : ℝ → ℝ} {Lφ M Lℓ Bℓ : ℝ} (hφ 
   have hX2 : MemLp X 2 (stdPi (d + 1)) := memLp_out_row hφ ξ
   have hG2 : MemLp G 2 (stdPi (d + 1)) := memLp_env (d + 1)
   have hΨ2 : ∀ θ, |θ| ≤ Bℓ → MemLp (Ψ θ) 2 (stdPi (d + 1)) := fun θ hθ =>
-    memLp_of_sq_bound (hΨm θ).aestronglyMeasurable CΨ fun r => psi_le hφ hM hB0 hθ η ξ ξ' r
+    GenX.NonSmooth.memLp_two_of_bound (hΨm θ) (C := CΨ) (p := 2) fun r => psi_le hφ hM hB0 hθ η ξ ξ' r
   have hX0 : ∫ r, X r ∂(stdPi (d + 1)) = 0 :=
     integral_vrow_mul (fun u => φ (hinit ξ u)) (hX2.integrable one_le_two)
   have hθs : |dloss 0| ≤ Bℓ := hB 0
@@ -260,7 +259,7 @@ theorem out_init_rate {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ 
     (hn : 0 < n) :
     ∫⁻ E, ENNReal.ofReal |out φ (1 / n) (Ue E) (ve E) ξ| ∂(Limits.weightLaw n (d + 1))
       ≤ ENNReal.ofReal ((|φ 0| + Lφ * inA ξ) * Real.sqrt (mom4 d) / Real.sqrt n) := by
-  have hL := lip_nonneg hφ
+  have hL := Rates.lip_nonneg hφ
   have hnpos : (0 : ℝ) < n := by exact_mod_cast hn
   have hX2 := memLp_out_row hφ ξ
   set X : (Fin (d + 1) → ℝ) → ℝ := fun r => vrow r * φ (hrow ξ r) with hXdef

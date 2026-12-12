@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.ParamControlled.LLNRate
 import TensorEngine.Proofs.ParamControlled.StageCoordinates
 import TensorEngine.Proofs.ParamControlled.StageKernel
 
