@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSection
+import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost
 import TensorEngine.Proofs.VardimRate.BorelTails.Structural
 
 open Filter MeasureTheory
@@ -53,7 +55,73 @@ lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k
     (f : (Fin (k+1) → ℝ) → ℝ) (hf : Measurable f) (hb : ∃ L : ℝ, ∀ u, |f u| ≤ L)
     (o : A.O) (hadm : A.Adm o f) (ε : ℝ) (hε : 0 < ε) :
     Cheap A H fun z => Limits.weightLaw (A.N z) (k+1) (devEvent A (k+1) z o f ε) := by
-  sorry
+  obtain ⟨L,hL⟩ := hb
+  let B := max 1 L
+  have hb : 0 < B := zero_lt_one.trans_le (le_max_left _ _)
+  have hfb (u) : |f u| ≤ B := (hL u).trans (le_max_right _ _)
+  let ν := limLaw mat tr σ φ θ k
+  let q := qStar mat tr σ φ ν
+  let F := smoothStar mat tr σ φ θ ν f
+  obtain ⟨hF,hFL,hμ⟩ := bounded_smoothing (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφ hf hfb
+  have hdet (ha : A.Adm o F) (hr : Typical A H (k+1) fun z e => ∀ i,
+      f (prefixRows A (k+1) z e i) = F (prefixRows A k z (initCol e) i)) :
+      Cheap A H fun z => Limits.weightLaw (A.N z) (k+1) (devEvent A (k+1) z o f ε) := by
+    have hh := (hI.bounded_test hF ⟨B,hFL⟩ ha hε).init
+    refine Cheap.mono (hr.and hh) fun z => measure_mono ?_
+    intro e he h
+    apply h.2
+    change ε ≤ |winAvg (A.r z o) (fun i => f (prefixRows A (k+1) z e i)) - _| at he
+    simp only [h.1,hμ] at he
+    exact he
+  by_cases ho : A.oOut k = o
+  case neg =>
+    have hsnoc (u v : Fin k → ℝ) (x y : ℝ)
+        (hu : ∀ i : Fin k, A.oOut i = o → u i = v i) :
+        f (Fin.snoc (α := fun _ => ℝ) u x) = f (Fin.snoc (α := fun _ => ℝ) v y) := by
+      refine hadm _ _ fun i hi => ?_
+      cases i using Fin.lastCases with
+      | last => exact (ho hi).elim
+      | cast j =>
+        rw [Fin.snoc_castSucc,Fin.snoc_castSucc]
+        exact hu j hi
+    have he (u) (y : ℝ) : F u = f (Fin.snoc (α := fun _ => ℝ) u y) := by
+      simp [F, smoothStar_apply, stepRow, hsnoc u u _ y fun _ _ => rfl]
+    apply hdet
+    · intro u v huv
+      rw [he u 0,he v 0]
+      exact hsnoc _ _ _ _ huv
+    · refine Typical.of_eventually (Eventually.of_forall fun z e i => ?_)
+      unfold prefixRows
+      rw [resGen_succ_row]
+      exact (he _ _).symm
+  subst o
+  have hq : 0 ≤ q := integral_nonneg fun _ => sq_nonneg _
+  rcases hq.eq_or_lt with hz | hp
+  · obtain ⟨Ω,hm,hc,hac,_⟩ := hI.good
+    have hν : IsProbabilityMeasure ν := isProbabilityMeasure_limLaw hφ k
+    have he (u) : F u = f (zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) ν u) := by
+      unfold q at hz
+      simp [F,smoothStar_apply,stepRow,zeroRow,hz.symm,meanStar_of_qStar_eq_zero hint hz.symm,ν]
+    refine hdet (hadm.smoothStar _) ((exact_zero_stop hφ hB hz.symm hm hc hac 1).mono ?_)
+    intro z e h i
+    unfold prefixRows
+    rw [resGen_succ_row_of_col (h.1 hz.symm).2]
+    exact (he _).symm
+  let η := ε/6
+  have ht : 0 < η := by
+    unfold η
+    positivity
+  let SU := retained mat tr σ φ ν (oppClass mat tr k)
+  obtain ⟨S,_,hs,hgood⟩ := prepare_positive_prefix A H hH G R X hφ hI hB.grammar
+    hB.cross hint hp hB.max_leverage
+  have htS : Typical A H k (fun z e => e ∈ S z) := hs
+  have hc := bounded_center hφ hI hB hp hf hb hfb hadm ht
+  have hw := Typical.large A k hH (by positivity : 0 ≤ 4*B*SU.card/η)
+  refine cheap_sections hH (by positivity : 0 < η^2/(4*B^2)) _
+    (fun z => measurableSet_devEvent z _ hf _) (((htS.and hc).and hw).mono ?_)
+  intro z e h
+  have hg := hgood z e h.1.1
+  simpa only [η,show 6*(ε/6) = ε by ring] using bounded_section hg hf hb hfb ht h.2 (h.1.2 hg)
 
 /-- Unbounded tests reduce to bounded tests and an unconditional i.i.d. clipping cost. -/
 lemma borel_tail_remove_clip (hH : H.Valid) {k : ℕ}
