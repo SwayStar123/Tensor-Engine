@@ -8,6 +8,7 @@ import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
 import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.Programs.Stability.Tail
+import TensorEngine.Proofs.Programs.Restrict
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.BorelFeedback.Selector
 
@@ -378,12 +379,163 @@ theorem counterexample_c1b :
       {G | 2 ≤ |avg (fun i => G i 1 ^ 2) - 1|})) atTop (nhds 1) := by
   sorry
 
+/-- The first output is unaffected by future scalar maps, including discontinuous ones. -/
+lemma first_pop_constant_law {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
+    (P.pop 1).law = Programs.Measurable.limLaw P.mat P.tr 1 (fun _ _ => 1) 1 1 := by
+  change (((P.pop 0).law.prod (gaussianReal 0 1)).map
+    (Programs.Measurable.stepRow P.mat P.tr 1 (P.pop 1).frozen 1 (P.pop 0).law)) = _
+  rw [stepRow_congr_prefix _ P.mat P.tr (g := fun _ _ => 1) ?_]
+  · rfl
+  · intro a ha
+    have ha₀ : a = 0 := by omega
+    subst a
+    rw [population_frozen_before P (by decide : 0 < 1)]
+    funext u
+    rw [Subsingleton.elim u Fin.elim0]
+    exact h0
+
+private lemma first_pop_probability {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
+    IsProbabilityMeasure (P.pop 1).law := by
+  rw [first_pop_constant_law P h0]
+  exact Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
+
+private lemma first_pop_mean {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
+    (∫ u, u 0 ∂(P.pop 1).law) = 0 := by
+  rw [first_pop_constant_law P h0,
+    Programs.Measurable.integral_limLaw_one (fun _ => measurable_const) (by simp) (measurable_pi_apply 0)]
+  exact integral_id_gaussianReal
+
+private lemma fresh_second_empty {M L : ℕ} (P : Program M L)
+    (hne : cls P.mat P.tr 0 ≠ cls P.mat P.tr 1) : P.same 1 = ∅ := by
+  ext j
+  unfold Program.same
+  rw [Programs.Measurable.mem_retained_iff]
+  constructor
+  · rintro ⟨hj, hjc, _⟩
+    have hj0 : j = 0 := by omega
+    subst j
+    exact (hne hjc).elim
+  · simp
+
+private lemma fresh_const_pivot {M L : ℕ} (P : Program M L) (k : ℕ)
+    (hμ : IsProbabilityMeasure (P.pop k).law) (hS : P.same k = ∅)
+    (hF : ∀ u, P.freeze k u = 1) : P.pivot k = 1 := by
+  letI := hμ
+  have hr (u : Row k) : Programs.Measurable.resStar P.mat P.tr 1 P.freeze (P.pop k).law u = 1 := by
+    change inp 1 P.freeze k k u - ∑ j ∈ P.same k, P.coef k j * inp 1 P.freeze k j u = 1
+    simp only [hS, Finset.sum_empty, sub_zero, inp, dite_eq_left le_rfl, Pi.one_apply, one_mul, hF]
+  simp [Program.pivot, Programs.Measurable.qStar, hr]
+
+private lemma first_run_const {M L n : ℕ} (P : Program M L) (htr : P.tr 0 = false)
+    (hX : ∀ (G : Fin n → Row 0) i, P.X 0 G i = 1)
+    (W : Idx M n → ℝ) (i : Fin n) :
+    P.run n 1 W i 0 = (1 / Real.sqrt n) * ∑ j, W (P.mat 0,i,j) := by
+  simpa [Program.run, ClipMom.act, htr, hX, Ops.linear_apply, blk, mul_comm] using
+    congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) P.X (k := 0) W) i
+
+/-- A program reading the first constant-input column has a nonzero sample mean a.s. -/
+private lemma first_sample_mean_ne_zero {L n : ℕ} (P : Program 2 L) (hn : 0 < n)
+    (hm : P.mat 0 = 0) (htr : P.tr 0 = false)
+    (hX : ∀ (G : Fin n → Row 0) i, P.X 0 G i = 1)
+    {R : (Idx 2 n → ℝ) → ℝ}
+    (he : ∀ W, R W = avg fun i => P.run n 1 W i 0) :
+    ∀ᵐ W ∂matsLaw 2 n, R W ≠ 0 := by
+  let S : Set (Idx 1 n → ℝ) := {W | ¬ c1.evalScalars (c1.run n 1 W) 0 ≠ 0}
+  have hW (W : Idx 2 n → ℝ) :
+      R W = c1.evalScalars (c1.run n 1 (resWs (by decide : 1 ≤ 2) W)) 0 := by
+    rw [he, c1_eval_mean]
+    congr 1
+    funext i
+    rw [first_run_const P htr hX,
+      first_run_const c1 (by rfl) (fun _ _ => rfl), hm]
+    rfl
+  apply ae_iff.2
+  refine le_antisymm ?_ bot_le
+  calc
+    _ = matsLaw 2 n (resWs (by decide : 1 ≤ 2) ⁻¹' S) := by
+      congr 1
+      ext W
+      simp only [Set.mem_setOf_eq, Set.mem_preimage, S, hW]
+    _ ≤ matsLaw 1 n S := matsLaw_restrict_le (by decide) S
+    _ = 0 := ae_iff.1 (c1_mean_ne_zero hn)
+
+private lemma c1c_theta_one : (c1c.pop 1).θ = 0 := by
+  have h₀ : (c1c.pop 1).θ 0 = 0 := by
+    rw [population_instruction (P := c1c) 0 (k := 1) rfl]
+    change (∫ u, (GenX.restrRow (le_rfl : 1 ≤ 1) u) 0 ∂(c1c.pop 1).law) = 0
+    exact first_pop_mean c1c rfl
+  have h₁ : (c1c.pop 1).θ 1 = 0 := by
+    rw [population_instruction (P := c1c) 1 (k := 1) rfl]
+    change (if (c1c.pop 1).θ 0 ≠ 0 then (1:ℝ) else 0) = 0
+    simp [h₀]
+  funext j
+  fin_cases j <;> assumption
+
+private lemma c1c_eval_first {n : ℕ} (G : Fin n → Row 2) :
+    c1c.evalScalars G 0 = avg fun i => G i 0 := by
+  rw [evalScalars_instruction (P := c1c) G 0 (by decide)]
+  rfl
+
 theorem counterexample_c1c :
     (∀ k < 2, 0 < c1c.pivot k) ∧
     c1c.integrands 2 (fun k F => H1 (c1c.pop k).law (c1c.pop k).θ F) ∧
     ¬ Standing c1c 2 ∧ (c1c.pop 2).θ 1 = 0 ∧
     ∀ n > 0, ∀ᵐ W ∂matsLaw 2 n, c1c.evalScalars (c1c.run n 2 W) 1 = 1 := by
-  sorry
+  have hθ : (c1c.pop 1).θ = 0 := c1c_theta_one
+  have hF1 (u : Row 1) : c1c.freeze 1 u = 1 := by
+    unfold Program.freeze
+    rw [hθ]
+    change 1 + (0:ℝ) = 1
+    simp
+  have hp1 := fresh_const_pivot c1c 1 (first_pop_probability c1c rfl)
+    (fresh_second_empty c1c (by decide)) hF1
+  refine ⟨?_, ⟨?_, ?_⟩, ?_, ?_, ?_⟩
+  · intro k hk
+    interval_cases k
+    · rw [pivot_zero_of_const_one c1c (fun _ => rfl)]
+      exact one_pos
+    · rw [hp1]
+      exact one_pos
+  · intro k hk
+    interval_cases k
+    · exact h1_const _ _ 1
+    · letI := first_pop_probability c1c rfl
+      change H1 (c1c.pop 1).law (c1c.pop 1).θ (fun x : Row 1 × Row 2 => 1 + x.2 1)
+      simpa only [one_mul] using h1_linear (h1_const (c1c.pop 1).law (c1c.pop 1).θ 1)
+        (h1_parameter_coord (c1c.pop 1).law (c1c.pop 1).θ 1) 1 1
+  · intro j
+    fin_cases j
+    · change H1 (c1c.pop 1).law (c1c.pop 1).θ (fun x : Row 1 × Row 2 => x.1 0)
+      refine h1_parameterFree (measurable_pi_apply 0) ⟨1, 1, fun u => ?_⟩ _ _
+      rw [← Real.norm_eq_abs, pow_one, one_mul]
+      exact (norm_le_pi_norm u (0 : Fin 1)).trans (le_add_of_nonneg_left zero_le_one)
+    · trivial
+  · intro hs
+    let F (t : Row 1) : ℝ := if t 0 ≠ 0 then 1 else 0
+    have hm := (hs.scalar (1 : Fin 2))
+    change Measurable F ∧ ContinuousAt F (prior (1 : Fin 2) (c1c.pop 1).θ) at hm
+    have hc : ContinuousAt F (0 : Row 1) := by
+      rw [hθ] at hm
+      exact hm.2
+    obtain ⟨δ, hδ, hw⟩ := Metric.continuousAt_iff.1 hc (1/2) (by norm_num)
+    let w : Row 1 := fun _ => δ/2
+    have hwd : dist w (0 : Row 1) < δ := by
+      rw [dist_zero_right]
+      refine lt_of_le_of_lt ((pi_norm_le_iff_of_nonneg (by linarith : 0 ≤ δ/2)).2 fun _ => ?_) (by linarith)
+      simp [w, Real.norm_eq_abs, abs_of_pos hδ]
+    have hh := hw hwd
+    have hh0 : (δ/2:ℝ) ≠ 0 := by positivity
+    norm_num [F, w, hh0, Real.dist_eq] at hh
+  · rw [population_scalar_preserved c1c (1 : Fin 2) (j := 1) (k := 2) le_rfl (by decide), hθ]
+    rfl
+  · intro n hn
+    have hX : ∀ᵐ W ∂matsLaw 2 n, c1c.evalScalars (c1c.run n 2 W) 0 ≠ 0 :=
+      first_sample_mean_ne_zero c1c hn rfl rfl (fun _ _ => rfl)
+        (fun W => by rw [c1c_eval_first] <;> rfl)
+    filter_upwards [hX] with W hw
+    rw [evalScalars_instruction (P := c1c) (c1c.run n 2 W) (1 : Fin 2) (by decide)]
+    change (if c1c.evalScalars (c1c.run n 2 W) 0 ≠ 0 then (1:ℝ) else 0) = 1
+    exact ite_eq_left hw
 
 /-- C3: the fourth scalar decodes the two multiset moments and steers a later use of A. -/
 def c3 (Φ : Row 3 → ℝ) : Program 1 4 where
