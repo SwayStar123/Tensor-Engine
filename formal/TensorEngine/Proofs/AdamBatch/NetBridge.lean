@@ -91,4 +91,277 @@ theorem net_wf : (net c e).WF := by
   · simp [net, ins, h, Ins.Reads, RE.Reads, DD, h2T, oT, bT]
     omega
 
+
+/-! ### Slots and rows -/
+
+/-- The events of a net row, by AdamBatch's event index (slot minus the d + 1 vector inits). -/
+def zs (d : ℕ) (z : ℕ → ℝ) : ℕ → ℝ := fun e => z (d + 1 + e)
+
+lemma slot_h2 (b : Fin c.B) (t : ℕ) : (net c e).slot (h2T c b) t = fI c.B d t b := by
+  simp only [AdamNet.Net.slot, net, h2T, fI, Fintype.card_fin]; ring
+
+lemma slot_o (b : Fin c.B) (t : ℕ) : (net c e).slot (oT c b) t = oI c.B d t b := by
+  simp only [AdamNet.Net.slot, net, oT, oI, Fintype.card_fin]; ring
+
+lemma slot_d1 (b : Fin c.B) (t : ℕ) : (net c e).slot (d1T c b) t = bI c.B d t b := by
+  simp only [AdamNet.Net.slot, net, d1T, bI, Fintype.card_fin]; ring
+
+lemma vslot_col (j : Fin d) : (net c e).vslot (colV j) = j := by simp [AdamNet.Net.vslot, colV]
+lemma vslot_rd : (net c e).vslot (rdV (d := d)) = d := by simp [AdamNet.Net.vslot, rdV]
+
+variable (u z : ℕ → ℝ) (t : ℕ)
+
+lemma fbR_h2 (b : Fin c.B) : (net c e).fbR u z t (h2T c b) = h2 c u (zs d z) t b := by
+  simp only [AdamNet.Net.fbR, ins_h2, slot_h2]; rfl
+
+lemma fbR_d1 (b : Fin c.B) : (net c e).fbR u z t (d1T c b) = d1 c u (zs d z) t b := by
+  simp only [AdamNet.Net.fbR, ins_d1, slot_d1]; rfl
+
+lemma momR_o (b : Fin c.B) : (net c e).momR z t (oT c b) = zs d z (eO c.B t b) := by
+  simp only [AdamNet.Net.momR, ins_o, slot_o]; rfl
+
+lemma reR_h1 : (net c e).reR u z t (H1 c b) = h1of c (fun j => (net c e).vparR u z (colV j) t) b := by
+  simp [AdamNet.Net.reR, AdamNet.Net.ev, RE.eval, H1, smul, h1of]
+
+
+lemma reR_row_h2 (b : Fin c.B) : (net c e).reR u z t (.row (h2T c b)) = h2 c u (zs d z) t b := by
+  simp only [AdamNet.Net.reR, AdamNet.Net.ev, RE.eval, AdamNet.Net.rowVal_of_fwd (ins_h2 b)]
+  exact fbR_h2 u z t b
+
+lemma reR_row_d1 (b : Fin c.B) : (net c e).reR u z t (.row (d1T c b)) = d1 c u (zs d z) t b := by
+  simp only [AdamNet.Net.reR, AdamNet.Net.ev, RE.eval, AdamNet.Net.rowVal_of_bwd (ins_d1 b)]
+  exact fbR_d1 u z t b
+
+lemma reR_DD (he : ∀ x, e.eval ![x] = c.dact x) (b : Fin c.B) :
+    (net c e).reR u z t (DD c e b) =
+      c.dact (h2 c u (zs d z) t b) * (c.dl b (zs d z (eO c.B t b)) * (net c e).vparR u z rdV t) := by
+  simp only [AdamNet.Net.reR, AdamNet.Net.ev, RE.eval, DD, AdamNet.Net.rowVal_of_fwd (ins_h2 b), he]
+  rw [fbR_h2, momR_o]
+
+
+lemma reR_bmul (p : NonSmooth.PExpr 1) (a a' : RE (Tg c) (Vc d)) :
+    (net c e).reR u z t (.bmul p a a') = p.eval ![(net c e).reR u z t a] * (net c e).reR u z t a' := rfl
+
+lemma reR_cst (r : ℝ) : (net c e).reR u z t (.cst r) = r := rfl
+
+lemma vgrad_col (j : Fin d) : (net c e).vgrad (colV j) =
+    ⟨c.B, fun b => .bmul e (H1 c b) (.row (d1T c b)), fun b => .cst (c.xs b j / c.B)⟩ := by
+  simp [net, vgrad, colV]
+
+lemma vgrad_rd : (net c e).vgrad (rdV (d := d)) =
+    ⟨c.B, fun b => .scl (fun u : Fin 1 → ℝ => c.dl b (u 0)) (fun _ => oT c b) (.lip c.act (.row (h2T c b))),
+      fun _ => .cst (1 / (c.B : ℝ))⟩ := by
+  simp [net, vgrad, rdV]
+
+lemma vOuterR_col (he : ∀ x, e.eval ![x] = c.dact x) (j : Fin d) :
+    (net c e).vOuterR u z (colV j) t = (∑ b ∈ range c.B, d1 c u (zs d z) t b *
+      c.dact (h1of c (fun j' => (net c e).vparR u z (colV j') t) b) * c.xs b j) / c.B := by
+  rw [AdamNet.Net.vOuterR, vgrad_col, Finset.sum_div]
+  simp only [reR_bmul, reR_cst, reR_h1, reR_row_d1, he]
+  rw [← Fin.sum_univ_eq_sum_range (fun b => d1 c u (zs d z) t b *
+      c.dact (h1of c (fun j' => (net c e).vparR u z (colV j') t) b) * c.xs b j / c.B) c.B]
+  exact Finset.sum_congr rfl fun b _ => by ring
+
+lemma reR_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tg c) (a : RE (Tg c) (Vc d)) :
+    (net c e).reR u z t (.scl σ ms a) = σ (fun j => (net c e).momR z t (ms j)) * (net c e).reR u z t a := rfl
+
+lemma reR_lip (g : ℝ → ℝ) (a : RE (Tg c) (Vc d)) :
+    (net c e).reR u z t (.lip g a) = g ((net c e).reR u z t a) := rfl
+
+lemma reR_vpar (v : Vc d) : (net c e).reR u z t (.vpar v) = (net c e).vparR u z v t := rfl
+
+lemma vOuterR_rd : (net c e).vOuterR u z rdV t = (∑ b ∈ range c.B,
+    c.dl b (zs d z (eO c.B t b)) * c.act (h2 c u (zs d z) t b)) / c.B := by
+  rw [AdamNet.Net.vOuterR, vgrad_rd, Finset.sum_div]
+  simp only [reR_scl, reR_lip, reR_cst, reR_row_h2, momR_o]
+  rw [← Fin.sum_univ_eq_sum_range (fun b => c.dl b (zs d z (eO c.B t b)) * c.act (h2 c u (zs d z) t b) / c.B) c.B]
+  exact Finset.sum_congr rfl fun b _ => by ring
+
+
+lemma adS_acfg {m : ℕ} (g : Fin m → ℝ) : AdamMlp.adS ((net c e).acfg c.ε) g = adS c g := rfl
+
+lemma initR_vec (v : Vc d) : (net c e).initR u v = u ((net c e).vslot v) := rfl
+
+lemma vparR_rd : (net c e).vparR u z rdV t = vv c u (zs d z) t := by
+  rw [AdamNet.Net.vparR_eq, initR_vec, vslot_rd]
+  unfold vv AdamNet.accUpd
+  refine congrArg (fun x => u d - c.η * x) (Finset.sum_congr rfl fun s _ => ?_)
+  exact (adS_acfg _).trans (congrArg (adS c) (funext fun r => vOuterR_rd u z r))
+
+lemma hh_eq (u z : ℕ → ℝ) (j : Fin d) (t : ℕ) : hh c u z t j = u j - c.η * ∑ s : Fin t, adS c (fun r : Fin (s + 1) =>
+    (∑ b ∈ range c.B, d1 c u z r b * c.dact (h1of c (hh c u z r) b) * c.xs b j) / c.B) := by
+  induction t with
+  | zero => simp [hh_zero]
+  | succ t ih =>
+    rw [hh_succ, ih, Fin.sum_univ_castSucc]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
+
+
+lemma vparR_col (he : ∀ x, e.eval ![x] = c.dact x) (u z : ℕ → ℝ) :
+    ∀ (t : ℕ) (j : Fin d), (net c e).vparR u z (colV j) t = hh c u (zs d z) t j := by
+  intro t
+  induction t using Nat.strong_induction_on with
+  | _ t ih =>
+  intro j
+  rw [AdamNet.Net.vparR_eq, initR_vec, vslot_col, hh_eq]
+  unfold AdamNet.accUpd
+  refine congrArg (fun x => u j - c.η * x) (Finset.sum_congr rfl fun s _ => ?_)
+  refine (adS_acfg _).trans (congrArg (adS c) (funext fun r => ?_))
+  have hr : (r : ℕ) < t := by have := s.isLt; have := r.isLt; omega
+  rw [vOuterR_col u z r he]
+  simp only [ih r hr]
+
+
+/-! ### The ideal inputs and moments are AdamBatch's -/
+
+/-- The label of slot d + 1 + x: instruction x mod 3B at step x / 3B. -/
+def lbl (x : ℕ) : Tg c × ℕ := (⟨x % (3 * c.B), Nat.mod_lt _ (by have := c.Bpos; omega)⟩, x / (3 * c.B))
+
+lemma lab_eq (x : ℕ) : (net c e).lab (d + 1 + x) = some (lbl x) := by
+  have h : (net c e).N.lab (x % (3 * c.B)) = some (lbl x).1 :=
+    AttnNet.Numbering.lab_idx (net c e).N (lbl x).1
+  simp only [AdamNet.Net.lab, Fintype.card_fin, le_add_iff_nonneg_right, zero_le, ite_true,
+    Nat.add_sub_cancel_left, h, Option.map_some]
+  rfl
+
+lemma lbl_mod (x : ℕ) : (lbl (c := c) x).1.val % 3 = x % 3 := Nat.mod_mod_of_dvd _ (dvd_mul_right 3 _)
+
+lemma lbl_t (x : ℕ) : (lbl (c := c) x).2 = tOf c.B (x / 3) := by
+  simp [lbl, tOf, Nat.div_div_eq_div_mul, mul_comm]
+
+lemma lbl_b (x : ℕ) : (bT c (lbl x).1 : ℕ) = bOf c.B (x / 3) := by
+  simp [lbl, bT, bOf, Nat.mod_mul_right_div_self]
+
+
+lemma ins_0 {x : ℕ} (h : x % 3 = 0) :
+    (net c e).ins (lbl x).1 = .fwd () (.lip c.act (H1 c (bT c (lbl x).1))) := by
+  have := lbl_mod (c := c) x
+  simp [net, ins, this, h]
+
+lemma ins_1 {x : ℕ} (h : x % 3 = 1) : (net c e).ins (lbl x).1 =
+    .mom (.vpar rdV) (.lip c.act (.row (h2T c (bT c (lbl x).1)))) := by
+  have := lbl_mod (c := c) x
+  simp [net, ins, this, h]
+
+lemma ins_2 {x : ℕ} (h : x % 3 = 2) : (net c e).ins (lbl x).1 = .bwd () (DD c e (bT c (lbl x).1)) := by
+  have := lbl_mod (c := c) x
+  simp [net, ins, this, h]
+
+variable (he : ∀ x, e.eval ![x] = c.dact x)
+include he
+
+lemma phiR_eq (j : ℕ) : (net c e).phiR u z j = phiRow c j u (zs d z) := by
+  by_cases hj : j < d + 1
+  · have hd : ¬ d < j := by omega
+    have : (net c e).lab j = none := by simp [AdamNet.Net.lab, hd]
+    simp [AdamNet.Net.phiR, this, phiRow, hd]
+  obtain ⟨x, rfl⟩ : ∃ x, j = d + 1 + x := ⟨j - (d + 1), by omega⟩
+  have h3 : x % 3 = 0 ∨ x % 3 = 1 ∨ x % 3 = 2 := by omega
+  simp only [AdamNet.Net.phiR, lab_eq, phiRow, Nat.add_sub_cancel_left, le_add_iff_nonneg_right, zero_le, true_and,
+    ← lbl_t, ← lbl_b]
+  rcases h3 with h | h | h
+  · rw [ins_0 h]
+    simp [h, x1, h1, reR_lip, reR_h1, vparR_col he]
+  · rw [ins_1 h]
+    simp [h]
+  · rw [ins_2 h]
+    simp [h, dd, reR_DD u z _ he, vparR_rd]
+    ring
+
+
+omit he in
+lemma psiR_eq (j : ℕ) : (net c e).psiR u z j = psiRow c j u (zs d z) := by
+  by_cases hj : j < d + 1
+  · have hd : ¬ d < j := by omega
+    have : (net c e).lab j = none := by simp [AdamNet.Net.lab, hd]
+    simp [AdamNet.Net.psiR, this, psiRow, hd]
+  obtain ⟨x, rfl⟩ : ∃ x, j = d + 1 + x := ⟨j - (d + 1), by omega⟩
+  have h3 : x % 3 = 0 ∨ x % 3 = 1 ∨ x % 3 = 2 := by omega
+  simp only [AdamNet.Net.psiR, lab_eq, psiRow, Nat.add_sub_cancel_left, le_add_iff_nonneg_right, zero_le, true_and,
+    ← lbl_t, ← lbl_b]
+  rcases h3 with h | h | h
+  · rw [ins_0 h]
+    simp [h]
+  · rw [ins_1 h]
+    simp [h, reR_lip, reR_row_h2, reR_vpar, vparR_rd]
+  · rw [ins_2 h]
+    simp [h]
+
+
+/-! ### The ideal events -/
+
+/-- The net's outer functions of a pair: Fs on h2_b, Gs on d1_b (its own factors carry the 1/B of the gradient). -/
+def ofPair (Fs Gs : OuterFns c.B) : (net c e).OuterFns := fun a _ t x =>
+  if a.val % 3 = 0 then Fs t (bT c a) x else if a.val % 3 = 2 then Gs t (bT c a) (fun i => x i * c.B) else 0
+
+lemma ownRow_fwd {k : Unit} (e₀ : RE (Tg c) (Vc d)) :
+    (net c e).ownRow k false e₀ t u z = histD c u (zs d z) t := by
+  funext i
+  simp only [AdamNet.Net.ownRow, AdamNet.Net.oRow_own]
+  refine (reR_DD u z _ he _).trans ?_
+  rw [vparR_rd]
+  have h : (net c e).oP k = c.B := rfl
+  simp only [histD, dd, finProdFinEquiv_symm_apply, Fin.divNat, Fin.modNat, Fin.val_mk, h]
+  ring
+
+
+lemma ownRow_bwd {k : Unit} (e₀ : RE (Tg c) (Vc d)) :
+    (net c e).ownRow k true e₀ t u z = fun i => histX c u (zs d z) t i / c.B := by
+  funext i
+  simp only [AdamNet.Net.ownRow, AdamNet.Net.oRow_own]
+  have h : (net c e).oP k = c.B := rfl
+  simp only [histX, x1, h1, Bool.not_true, Bool.false_eq_true, ite_false, finProdFinEquiv_symm_apply, Fin.divNat,
+    Fin.modNat, Fin.val_mk, h]
+  refine (reR_lip u z _ _ _).trans ?_
+  rw [reR_lip]
+  erw [reR_h1]
+  simp only [vparR_col he]
+  ring
+
+lemma evIdeal_eq (Fs Gs : OuterFns c.B) (m : ℕ → ℝ) (x : ℕ) :
+    (net c e).evIdeal (ofPair Fs Gs) u m z (d + 1 + x) = evIdeal c Fs Gs u m (zs d z) x := by
+  have h3 : x % 3 = 0 ∨ x % 3 = 1 ∨ x % 3 = 2 := by omega
+  have hdec := slot_decomp c.B (x / 3)
+  simp only [AdamNet.Net.evIdeal, lab_eq, evIdeal]
+  rcases h3 with h | h | h
+  · rw [ins_0 h]
+    simp only [ofPair, lbl_mod, h, ownRow_fwd u z _ he]
+    rw [lbl_t, lbl_b]
+    simp
+  · rw [ins_1 h]
+    simp only [h, one_ne_zero, ite_false, ite_true]
+    unfold oI
+    rw [hdec]
+    congr 1
+    omega
+  · rw [ins_2 h]
+    simp only [ofPair, lbl_mod, h, ownRow_bwd u z _ he]
+    have hB : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
+    simp only [show (2 : ℕ) ≠ 0 by norm_num, show (2 : ℕ) ≠ 1 by norm_num, ite_false, ite_true, div_mul_cancel₀ _ hB]
+    rw [lbl_t, lbl_b]
+
+
+lemma idealZ_ab (Fs Gs : OuterFns c.B) (u m : ℕ → ℝ) (x : ℕ) :
+    (net c e).idealZ (ofPair Fs Gs) u m (d + 1 + x) = idealZ c Fs Gs u m x := by
+  induction x using Nat.strong_induction_on with
+  | _ x ih =>
+  rw [AdamNet.Net.idealZ_eq, evIdeal_eq u _ he, idealZ_eq]
+  refine evIdeal_congr Fs Gs _ _ _ _ _ _ x (fun _ _ => rfl) (fun _ _ => rfl) fun e' he' => ?_
+  exact ih e' he'
+
+lemma idealPhi_ab (Fs Gs : OuterFns c.B) (k : ℕ) :
+    (net c e).idealPhi (ofPair Fs Gs) k = idealPhi c Fs Gs k := by
+  funext m u
+  simp only [AdamNet.Net.idealPhi, idealPhi, phiR_eq _ _ he]
+  congr 1
+  exact funext (idealZ_ab he _ _ _ _)
+
+lemma idealPsi_ab (Fs Gs : OuterFns c.B) (k : ℕ) :
+    (net c e).idealPsi (ofPair Fs Gs) k = idealPsi c Fs Gs k := by
+  funext m u
+  simp only [AdamNet.Net.idealPsi, idealPsi, psiR_eq]
+  congr 1
+  exact funext (idealZ_ab he _ _ _ _)
+
 end TensorEngine.Programs.AdamBatch.AsNet
