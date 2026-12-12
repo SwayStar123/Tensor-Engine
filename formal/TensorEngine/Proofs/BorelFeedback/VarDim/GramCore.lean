@@ -165,36 +165,22 @@ lemma compact_matrix_rank_tolerance {α : Type*} [TopologicalSpace α] {G : Set 
   refine ⟨δ,hδ,fun x hx A hNorm => hU ?_⟩
   exact Metric.mem_thickening_iff.2 ⟨F x,⟨x,hx,rfl⟩,by simpa only [dist_eq_norm] using hNorm⟩
 
-/-- Linear independence of finitely many continuous row coefficients is open. -/
-lemma basis_parameters_open {l q : ℕ} (b : Fin q → Row l → Row d) (hb : ∀ j, Continuous (b j)) :
-    IsOpen {t : Row l | LinearIndependent ℝ (fun j => b j t)} := by
-  let A (t : Row l) : Matrix (Fin d) (Fin q) ℝ := Matrix.of fun i j => b j t i
-  have hA : Continuous A := continuous_pi fun i => continuous_pi fun j => (continuous_apply i).comp (hb j)
-  let F (t : Row l) := (A t)ᵀ * A t
-  have hF : Continuous F := hA.matrix_transpose.matrix_mul hA
-  have he : {t : Row l | LinearIndependent ℝ (fun j => b j t)} =
-      F ⁻¹' {M : Matrix (Fin q) (Fin q) ℝ | q ≤ M.rank} := by
-    ext t
-    change LinearIndependent ℝ (fun j => b j t) ↔ q ≤ ((A t)ᵀ * A t).rank
-    rw [← Matrix.conjTranspose_eq_transpose_of_trivial, Matrix.rank_conjTranspose_mul_self,
-      Matrix.rank_eq_finrank_span_cols, linearIndependent_iff_card_le_finrank_span]
-    simp only [Set.finrank,Fintype.card_fin]
-    rfl
-  rw [he]
-  exact (matrix_rank_ge_open q).preimage hF
-
-/-- A continuously lifted basis stays independent uniformly near its compact set of centres. -/
+/-- The good parameters contain an open neighbourhood of the compact set of centres.
+    The lifts need not be continuous outside those centres. -/
 lemma compact_basis_parameter_tolerance {α : Type*} [TopologicalSpace α] {G : Set α}
     {l q : ℕ} {θ : α → Row l} (hG : IsCompact G) (hθ : ContinuousOn θ G)
-    (b : Fin q → Row l → Row d) (hb : ∀ j, Continuous (b j))
+    (b : Fin q → Row l → Row d) (hb : ∀ a ∈ G, ∀ j, ContinuousAt (b j) (θ a))
     (h : ∀ a ∈ G, LinearIndependent ℝ (fun j => b j (θ a))) :
     ∃ δ > (0 : ℝ), ∀ a ∈ G, ∀ t, ‖t - θ a‖ < δ → LinearIndependent ℝ (fun j => b j t) := by
-  have hsub : θ '' G ⊆ {t : Row l | LinearIndependent ℝ (fun j => b j t)} := by
+  let U := {t : Row l | LinearIndependent ℝ (fun j => b j t)}
+  have hsub : θ '' G ⊆ interior U := by
     rintro _ ⟨a,ha,rfl⟩
-    exact h a ha
+    have hc : ContinuousAt (fun t j => b j t) (θ a) :=
+      continuousAt_pi.2 (hb a ha)
+    exact mem_interior_iff_mem_nhds.2 (hc.eventually (h a ha).eventually)
   obtain ⟨δ,hδ,hU⟩ := (hG.image_of_continuousOn hθ).exists_thickening_subset_open
-    (basis_parameters_open b hb) hsub
-  refine ⟨δ,hδ,fun a ha t ht => hU ?_⟩
+    isOpen_interior hsub
+  refine ⟨δ,hδ,fun a ha t ht => interior_subset (hU ?_)⟩
   exact Metric.mem_thickening_iff.2 ⟨θ a,⟨a,ha,rfl⟩,by simpa only [dist_eq_norm] using ht⟩
 
 end TensorEngine.BorelFeedback.VarDim

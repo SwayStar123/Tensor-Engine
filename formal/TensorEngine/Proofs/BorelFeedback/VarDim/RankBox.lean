@@ -1,11 +1,10 @@
 import TensorEngine.Proofs.BorelFeedback.H1Projection
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeLocalization
-import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeRank
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantBoxRigidity
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
-import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeDesign
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankData
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
@@ -151,10 +150,11 @@ def popGramOf {k d : ℕ} (p : Scales) (Y : Row k × Row L → Row d) :
     Matrix (Fin d) (Fin d) ℝ := Matrix.of fun a b =>
   ∫ u, Y (u, (P.pop p k).θ) a * Y (u, (P.pop p k).θ) b ∂P.classLaw p k c
 
-/-- Lifted Gram stability uses a continuous basis of kernels valid on a common scalar tube. -/
+/-- Lifted Gram stability uses a basis continuous at the population centres of kernels valid on a common scalar tube. -/
 def TubeGram {R : ℝ} (K : ℕ) : Prop :=
   ∀ (d q : ℕ) (Y : Row K × Row L → Row d) (b : Fin q → Row L → Row d),
-    Measurable Y → (∀ j, Continuous (b j)) →
+    Measurable Y → ((∀ j, Measurable (b j)) ∧
+      ∀ r ∈ ratioBox R, ∀ j, ContinuousAt (b j) (P.pop (P.balanced r) K).θ) →
     (∀ r ∈ ratioBox R, (∀ i : Fin d,
         H1 (P.classLaw (P.balanced r) K c) (P.pop (P.balanced r) K).θ (fun x => Y x i)) ∧
       Module.finrank ℝ (matrixKer (popGramOf P c (P.balanced r) Y)) = q ∧
@@ -213,7 +213,7 @@ lemma feedback_tube_gram {R₀ : ℝ} (hR : 1 ≤ R₀)
   obtain ⟨τ,hτ,hRank⟩ := compact_matrix_rank_tolerance hGeom.1 hAcont (d-q)
     (fun a ha => by rw [gram_rank_of_kernel_eq (A a) _ rfl,(h a ha).2.1])
   have hΘ := feedback_box_bounded_tests P c hC z measurable_const ⟨0,fun _ => by simp [z]⟩
-  obtain ⟨η,hη,hIndep⟩ := compact_basis_parameter_tolerance hGeom.1 hΘ.1.1 b hb (fun a ha => (h a ha).2.2)
+  obtain ⟨η,hη,hIndep⟩ := compact_basis_parameter_tolerance hGeom.1 hΘ.1.1 b hb.2 (fun a ha => (h a ha).2.2)
   let D := WindowFamily.fixed (C := C) (L := L) (Filter.principal B)
   have hD : WindowRateAlgebra D := fixed_window_rate_algebra
   let badRel (i : Fin q) (n : PosProfile C) : Set (Draw M n) :=
@@ -221,7 +221,7 @@ lemma feedback_tube_gram {R₀ : ℝ} (hR : 1 ≤ R₀)
       let x := Program.observe P .source c (k := K) n W j
       (∑ j, b i x.2 j * Y x j) ≠ 0}
   have hRel (i : Fin q) : D.rate (fun n => matsLaw M (Width n) (badRel i n)) := by
-    have hu := hl d (fun _ => 0) Y (b i) measurable_const hY (hb i).measurable δ hδ (by
+    have hu := hl d (fun _ => 0) Y (b i) measurable_const hY (hb.1 i) δ hδ (by
       obtain ⟨N,hNm,hN,hEq⟩ := hLift
       exact ⟨N,hNm,hN,fun u hu t ht => (hEq u hu t ht i).symm⟩)
     apply hD.mono _ hu

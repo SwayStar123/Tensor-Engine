@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeSupport
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankBox
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology
@@ -19,19 +18,10 @@ theorem vardim_borel_rank_box (P₀ : Program C M 0) {R : ℝ} (hR : 1 ≤ R)
     ZeroStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
     RelationsStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
     GramStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) := by
-  obtain ⟨hm', hg'⟩ := moment_free_design_hyps P₀ hm hg
-  have hΩ : ∀ r ∈ ratioBox R, ∀ s, LocalPrefixSupport P₀.toMomentFreeSpec K r s := by
-    intro r hr s
-    exact vardim_local_prefix_event hm' (fun b => zero_lt_one.trans_le (hr.1 b).1)
-      (polyClass (measurable_rowGate P₀.toMomentFreeSpec hm') hg') s
-  have hz := moment_free_zero_from_prefix c P₀ hR hm hg hΩ
-  have h1 : (1 : C → ℝ) ∈ ratioBox R := ⟨fun _ => ⟨le_rfl,hR⟩, Classical.choice ‹Nonempty C›, rfl⟩
-  have he (r : C → ℝ) (hr : r ∈ ratioBox R) :
-      SameNull (P₀.classLaw (P₀.balanced r) K c) (P₀.classLaw (P₀.balanced 1) K c) :=
-    moment_free_class_null c P₀ (K := K) hm hg
-      (fun j => zero_lt_one.trans_le (hr.1 j).1) (fun _ => one_pos)
-  exact ⟨hz,relations_from_zero P₀ .source c hz, gram_from_box_of_null P₀ .source c P₀.balanced
-    (fun n => minimumRatios n.1) h1 (balanced_geometry (C := C) R).1 (balanced_geometry (C := C) R).2.1
-    he hz (moment_free_box_test c P₀ hm hg)⟩
+  have hc (r : C → ℝ) (hr : r ∈ ratioBox R) : ConstantHyp P₀ (P₀.balanced r) K :=
+    moment_free_constant P₀ _ hm hg (balanced_class_scales P₀
+      (fun a => zero_lt_one.trans_le (hr.1 a).1))
+  obtain ⟨_,hz,hr,hg,_⟩ := vardim_feedback_rank_box P₀ c hR hc
+  exact ⟨hz,hr,hg⟩
 
 end TensorEngine.BorelFeedback.VarDim
