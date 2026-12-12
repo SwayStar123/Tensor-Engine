@@ -235,7 +235,9 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             if damped[p] is not None:
                 deficit = deficit.max((eps_at[p] - peak[p].value).max(ONE) * damped[p])
             deficit += excess[p]      # lr reduction after the direction's response, once
-            history[p].append(Step(g.value, leads, deficit, peak[p].status))
+            # A coordinate cap does not certify the RMS of a direction damped on the nonlabel rows.
+            bounded = d.params[p].entry_peaks and degree[p] == 0 and (damped[p] or 0) > 0
+            history[p].append(Step(g.value, leads, deficit, "upper_bound" if bounded else peak[p].status))
             least[p] = least[p].min(deficit) if p in least else deficit
         scales = dict(d.scales)
         for p in trained:

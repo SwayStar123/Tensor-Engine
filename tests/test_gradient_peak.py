@@ -312,13 +312,23 @@ def test_a_dense_auxiliary_gradient_joins_the_ce_peak_not_its_ratio():
 
 
 def _label_action(transform, d, transposed):
-    """Two distinct labels, uniform logits: apply the actual direction and read the label logits per unit step RMS."""
+    """Two labels, uniform logits. Compare against a dense gradient of the same RMS, not the realized step's
+    RMS: the latter can fall under damping. Use the transform's epsilon rule on the stored matrix."""
     x = torch.tensor([[1., 1.] * 8, [.5, -.5] * 8], dtype=torch.float64)
     g = (1 / d - torch.eye(2, d, dtype=x.dtype)).T @ x
     g = (g.T if transposed else g).contiguous()
-    u = transform.execute(g, {}, 1, (.9, .99), 1e-10, weight=torch.ones_like(g))
+    width = Mono.of(width=1)
+    fi, fo = (width, Mono()) if transposed else (Mono(), width)
+    power = transform.eps(-width / 2, fi, fo)
+    eps = None if power is None else .0625 * power.value({"width": d / 64})
+
+    def step(v):
+        return transform.execute(v, {}, 1, (.9, .99), eps, weight=torch.ones_like(v))
+
+    u = step(g)
     u = u.T if transposed else u
-    return ((u[:2] * x).mean(1).abs().mean() / u.square().mean().sqrt()).item()
+    dense = step(torch.ones_like(g) * g.square().mean().sqrt())
+    return ((u[:2] * x).mean(1).abs().mean() / dense.square().mean().sqrt()).item()
 
 
 GRADIENT_RMS = UnitRMS(Identity(memory_class="fixed"), by="actual")
@@ -335,8 +345,8 @@ SIGN = Elementwise(damped=False)
 def test_ce_readout_step_uses_the_transform_coordinate_bound(transform):
     """Distinguish a flat direction from sqrt(d) by the nearer log slope, on both storage orientations."""
     for axis, power in enumerate(transform.peak_axes):
-        ratio = _label_action(transform, 512, axis) / _label_action(transform, 32, axis)
-        slope = math.log(ratio, 512 / 32)
+        ratio = _label_action(transform, 1024, axis) / _label_action(transform, 64, axis)
+        slope = math.log(ratio, 1024 / 64)
         assert abs(slope - power / 2) < abs(slope - (1 - power) / 2), (axis, ratio)
 
 
@@ -361,11 +371,38 @@ def test_readout_lr_is_sized_to_the_executed_label_step(optimizer):
         # The executed step is scaled to each row's own fixed radius, regardless of its norm before scaling.
         concentrated = False
     else:
-        concentrated = _label_action(tr, 512, False) / _label_action(tr, 32, False) > (512 / 32) ** .25
+        concentrated = _label_action(tr, 1024, False) / _label_action(tr, 64, False) > (1024 / 64) ** .25
     short = concentrated and not optimizer.sized_by_peak(r.param, r.geometry)
     assert rules["p"].lr == (r.grad if short else Mono())
     assert ("p*" in format_table(rules)) == short
     assert any(isinstance(i, NotMaximal) and "p" in i.params for i in d.issues) == concentrated
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, LAMB, Chain(UnitRMS(Elementwise(memory_class="fixed"), by="actual"))],
+                         ids=lambda opt: opt.name)
+def test_adam_label_step_is_flat_at_the_rendered_lr_and_eps(optimizer):
+    from tensor_engine.step_damping import damping
+
+    d = derive_for(_ce_readout(), optimizer)
+    rule = parameterize(d, optimizer)["p"]
+    r = d.params["p"]
+    transform = optimizer.transform_for(r.param, r.geometry)
+
+    def label_step(classes):
+        ratios = {"width": classes / 64}
+        g = torch.full((classes, 32), 1 / classes, dtype=torch.float64)
+        g[0] -= 1
+        step = transform.execute(g, {}, 1, (.9, .99), .125 * rule.eps.value(ratios),
+                                 weight=torch.full_like(g, 1 / 32))
+        return .01 * rule.lr.value(ratios) * abs(step[0].sum().item())
+
+    assert rule.eps == Mono.of(width="-1/2")
+    assert rule.lr == (Mono() if optimizer is ADAM else rule.eps)
+    assert label_step(16384) / label_step(64) == pytest.approx(1, rel=.125)
+    if optimizer is ADAM:
+        assert damping(d, optimizer, steps=1).update("p", 1).status == "upper_bound"
+    else:
+        assert any(isinstance(i, NotMaximal) and "p" in i.params for i in d.issues)
 
 
 def test_damping_includes_the_class_peak_in_the_update_and_propagated_change():

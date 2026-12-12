@@ -1009,8 +1009,8 @@ SPREAD_CE_TARGETS = Stated(
     "1 - 1/d and 2 - 2/d, but label entry order one. With spread probabilities a typical nonlabel entry is "
     "order 1/d: Adam eps at RMS order 1/sqrt(d) can damp rows without a label. Class-indexed updates are "
     "bounded at their peak, not necessarily attained in RMS; a contraction reads the spread RMS. An unplaced axis keeps "
-    "the peak bound unless the step is scale-invariant and caps both axes. Peak/RMS orders assume spread support "
-    "and undamped normalization; renormalizing a damped direction can amplify residual peaks.")
+    "the peak bound unless the step is scale-invariant and caps both axes. Renormalizing a damped direction "
+    "can amplify the label by sqrt(d), so an inner coordinate cap does not survive that normalization.")
 
 CLASS_PEAK_BOUND = Stated(
     "class peak bound",

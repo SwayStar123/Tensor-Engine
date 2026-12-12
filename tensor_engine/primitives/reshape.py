@@ -225,6 +225,18 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def key_inputs(self, op):
         return self.pairwise_key_inputs(op) if laid_out_pairwise(op.inputs[0]) else super().key_inputs(op)
 
+    def visible_key_extent(self, op):
+        """A key slice with fixed endpoints on the same side has at most its unclipped length."""
+        axis, index = _selected(op)
+        if axis != 2 or not isinstance(index, slice):
+            return None
+        start, stop, step = index.start or 0, index.stop, index.step or 1
+        if step > 0 and stop is None and start < 0:
+            return len(range(start, 0, step))
+        if stop is not None and (start < 0) == (stop < 0) and (step > 0 or index.start is not None):
+            return len(range(start, stop, step))
+        return None
+
     def key_consumed(self, op):
         axis, index = _selected(op)      # one key picked of scores laid out (batch, queries, keys, ...)
         return (0,) if axis == 2 and isinstance(index, Integral) and laid_out_pairwise(op.inputs[0]) else ()

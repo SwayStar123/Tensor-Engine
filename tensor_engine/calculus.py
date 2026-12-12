@@ -799,6 +799,12 @@ class Transform:
         """Gradient homogeneity where this transform's damping dominates; None when undamped."""
         raise NotImplementedError(f"transform {self}: below-damping degree is not specified")
 
+    @property
+    def normalized_peak_axes(self) -> PeakAxes:
+        """Dividing by realized RMS can amplify a damped direction: the nonlabels can be below epsilon
+        while the label still takes a full step. Only undiminished directions pass on their caps."""
+        return PeakAxes() if (self.below_damping_degree() or 0) > 0 else self.peak_axes
+
     def vectors(self) -> Transform:
         """The transform vector parameters (biases, gains) run under this optimizer."""
         raise NotImplementedError
@@ -1005,7 +1011,6 @@ class Wrapper(Transform):
 
     executable = _inner("executable")
     also_reads = _inner("also_reads")
-    peak_axes = _inner("peak_axes")  # scalar rescaling or entrywise prefilter preserves the inner direction
     entrywise = _inner("entrywise")
     bias_corrected = _inner("bias_corrected")
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
@@ -1041,6 +1046,13 @@ class Wrapper(Transform):
     zero_state_term = _inner_hook("zero_state_term")
     full_rank_rms = _inner_hook("full_rank_rms")
     sign_type = _inner_hook("sign_type")
+
+    @property
+    def peak_axes(self):
+        # A scalar that cancels the inner damping normalizes the step. Clipping alone cannot amplify it.
+        if self.scalar_reads_step and self.below_damping_degree() == 0:
+            return self.inner.normalized_peak_axes
+        return self.inner.peak_axes
 
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
@@ -3224,7 +3236,7 @@ class Grafted(Transform):
 
     @property
     def peak_axes(self):
-        return self.direction.peak_axes      # grafting changes only the global magnitude
+        return self.direction.normalized_peak_axes     # grafting divides by the direction's own norm
 
     @property
     def one_use_direction(self):
@@ -3760,8 +3772,9 @@ class Manifold(Constraint):
         if self.step == ManifoldStep.TANGENT:
             # The tangent step maximizes in the LMO ball, not the inner preconditioner's metric.
             return PeakAxes.for_blocks(transform.unit_ball().blocks)
-        if self.step == ManifoldStep.NORMALIZED and self.per == ManifoldPer.ROW:
-            return PeakAxes.for_blocks("rows" if side == "in" else "columns").after(transform.peak_axes)
+        if self.step == ManifoldStep.NORMALIZED:
+            blocks = ("rows" if side == "in" else "columns") if self.per == ManifoldPer.ROW else "matrix"
+            return PeakAxes.for_blocks(blocks).after(transform.normalized_peak_axes)
         return transform.peak_axes
 
     def step_entry(self, r, alpha, inner):

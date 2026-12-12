@@ -366,6 +366,27 @@ def test_ce_refuses_uncertified_key_support(case):
         seed(g, logits)
 
 
+@pytest.mark.parametrize("growth", [0, 1])
+def test_one_key_slice_has_zero_ce_cotangent(growth):
+    from tensor_engine.objectives import seed_orders
+
+    g = Graph(seq=Mono.of(tokens=growth))
+    h, f = g.dim("heads", base_size=2), g.dim("features", base_size=2)
+    q = g.input("q", (h, f), encoding="dense")
+    scores = g.contract(q, q, f, "scores")
+    logits = g.slice(scores, scores.dims, "onekey", position_index=(2, slice(0, 1)))
+    g.loss(logits, CROSS_ENTROPY)
+    shape = Shape({"heads": 2, "features": 2}, AxisRatios({"tokens": 1}), {})
+    model = GraphModel(g, None, {}, shape)
+    (y,), _ = model(None, inputs={"q": torch.ones(1, 8, 2, 2, requires_grad=True)})
+    assert y.shape == (1, 8, 1, 2)
+    loss = validate.mean_loss(g, [y], None, 1, shape.ratios)
+    assert loss.item() == 0 and not torch.count_nonzero(torch.autograd.grad(loss, y)[0])
+    assert not seed_attained(g, logits)
+    with pytest.raises(DerivationError, match="non-singleton visible class count"):
+        seed_orders(g, logits)
+
+
 def test_a_scaled_ce_head_states_target_spread_and_possible_adam_damping():
     rules = parameterize(derive_for(_hand_built(CROSS_ENTROPY), ADAM), ADAM)
     assert {SPREAD_CE_TARGETS, EPS_DAMPED_ONSET} <= set(rules["W_out"].assumes)

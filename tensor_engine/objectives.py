@@ -68,20 +68,23 @@ def _score_classes(boundary) -> Mono | None:
     use only a single fixed restriction declared on the grid, never infer a composed support count."""
     from .graph import exact_count
     from .primitives import of
-    from .primitives.base import key_position_count, loss_key_count, own_counts
+    from .primitives.base import loss_key_count, own_counts
     t, pointwise, restriction = boundary, True, None
     while (op := t.producer) is not None:
         prim = of(op)
+        cap = prim.visible_key_extent(op)
+        if exact_count(cap) == 1:
+            return None
         if prim.contracts_pairs:
-            keys, cap = own_counts(op).keys, key_position_count(op)
+            keys = own_counts(op).keys
             if keys == ONE:
-                return ONE if exact_count(cap) != 1 else None
+                return ONE
             if not pointwise or cap is not None or (restriction is not None and restriction is not boundary):
                 return None
             return keys if restriction is None else ONE
         if prim.pair_restriction(op) is not None:
-            cap, counts = loss_key_count(t)
-            if restriction is not None or counts != (ONE,) or exact_count(cap) == 1:
+            _, counts = loss_key_count(t)
+            if restriction is not None or counts != (ONE,):
                 return None
             restriction = t
         elif len(op.inputs) == 1 and prim.key_inputs(op):
