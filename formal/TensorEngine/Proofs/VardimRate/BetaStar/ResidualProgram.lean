@@ -32,8 +32,10 @@ theorem innovation_law (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c)
     change Measurable (fun x : P.Sample n => (P.G n x t).ofLp j)
     exact ((measurable_pi_apply j).comp (WithLp.measurable_ofLp 2 _)).comp hG
   have hJoint : μ.map (fun x => (o x,g x)) = (μ.map o).prod (Programs.stdPi (n c)) :=
-    P.innovation_observation_joint_law n p q hp hn t (P.residual_law n p q hp hn t t.isLt.le)
-  haveI : IsProbabilityMeasure μ := by unfold μ Program.sampleLaw; infer_instance
+    P.innovation_observation_joint_law n p q hp hn t (P.tagged_residual_law n p q hp t.isLt.le)
+  haveI : IsProbabilityMeasure μ := by
+    unfold μ Program.sampleLaw
+    infer_instance
   haveI : IsProbabilityMeasure (μ.map o) := (Measure.isProbabilityMeasure_map_iff ho.aemeasurable).2 inferInstance
   have hMarg := congrArg (Measure.map Prod.snd) hJoint
   rw [Measure.map_map measurable_snd (ho.prodMk hg),measurePreserving_snd.map_eq] at hMarg

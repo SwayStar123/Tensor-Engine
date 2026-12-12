@@ -230,18 +230,4 @@ theorem tagged_residual_law (p q : ℕ) (hp : P.Valid p q) {k : ℕ} (hk : k ≤
   rw [hfl,hfr,← Measure.map_map hLeft hF.measurable,← Measure.map_map hRight hF.measurable,hF.map_eq] at h
   exact h
 
-/-- Conditioning induction step: the new observed and unobserved components are Frobenius-orthogonal. -/
-theorem residual_step (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c) (t : ℕ) (ht : t < P.T)
-    (_hprev : P.ResidualEq n t) : P.ResidualEq n (t+1) :=
-  P.tagged_residual_law n p q hp (Nat.succ_le_of_lt ht)
-
-/-- Conditioning induction (⋆ₜ), simultaneously for every underlying rectangular matrix. -/
-theorem residual_law (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c) (t : ℕ) (ht : t ≤ P.T) :
-    P.ResidualEq n t := by
-  induction t with
-  | zero => exact P.residual_zero n
-  | succ t ih =>
-    have ht' : t < P.T := Nat.lt_of_succ_le ht
-    exact P.residual_step n p q hp hn t ht' (ih ht'.le)
-
 end TensorEngine.VardimReal.BetaStar.Program

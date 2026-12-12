@@ -170,7 +170,7 @@ def residual (h : ℕ → Vec I) (t : ℕ) (m : M) (A : Matrix I I ℝ) : Matrix
     ∑ s ∈ S, Matrix.of fun i j => (Q.unit h s).ofLp i * (Q.unit h s).ofLp j
   compl V * A * compl U
 
-/-- The two sides of the inverse-free Bolthausen identity (2.1). -/
+/-- The two sides of the inverse-free Bolthausen identity. -/
 def InverseEq (A : M → Matrix I I ℝ) (h ξ : ℕ → Vec I) (t : ℕ) : Prop :=
     let u := Q.unit h
     let G := Q.innovation A h ξ
@@ -194,7 +194,7 @@ variable {C : Type} [Fintype C] [DecidableEq C] (P : Program C) (n : C → ℕ)
 /-- The ambient index for padded rectangular vectors. -/
 abbrev Coord := Σ c : C, Fin (n c)
 
-/-- The matrix query schedule of the shipped Spec. -/
+/-- The matrix query schedule induced by the program. -/
 def queries : Queries (Fin P.spec.M) := ⟨P.spec.mat, P.spec.tr, n ∘ P.spec.source⟩
 
 /-- Extend a vector by zero outside its width class. -/
@@ -243,7 +243,7 @@ private theorem mv_width_block (s d : C) (A : Fin (n d) → Fin (n s) → ℝ)
       _ = _ := sum_width_class n s (fun j => σ*(A (hi ▸ i.2) j*x j))
   · simp [hi]
 
-/-- The padded matrix query agrees with the repository's actual execution. -/
+/-- The padded matrix query agrees with the original execution. -/
 theorem output_execute (W : WIdx P.spec n → ℝ) (t : ℕ) :
     P.outputs n W t = embed n (P.spec.outputClass t) (fun i => execute P.spec n W (t+1) (Fin.last t) i) := by
   let m := P.spec.mat t
@@ -314,7 +314,7 @@ def observations (W : WIdx P.spec n → ℝ) (ξ : ℕ → Vec (Coord n)) (t : �
     Fin t → Vec (Coord n) × Vec (Coord n) :=
   fun i => (P.outputs n W i, ξ i)
 
-/-- The canonical product space of the shipped weights and the auxiliary output rows. -/
+/-- The canonical product space of the weights and the auxiliary output rows. -/
 abbrev Sample := (WIdx P.spec n → ℝ) × (Fin P.T → Coord n → ℝ)
 
 /-- Standard Gaussians before output-class masking. -/
@@ -329,7 +329,7 @@ def noise (x : P.Sample n) (t : ℕ) : Vec (Coord n) :=
 def G (x : P.Sample n) (t : ℕ) : Vec (Coord n) :=
   (P.queries n).innovation (P.weights n x.1) (P.inputs n x.1) (P.noise n x) t
 
-/-- Joint law (⋆ₜ) of observations and residuals before and after replacing the weights. -/
+/-- Joint law of observations and residuals before and after replacing the weights. -/
 def ResidualEq (t : ℕ) : Prop :=
   let μ := (P.sampleLaw n).prod (law P.spec n)
   let O := fun x : P.Sample n × (WIdx P.spec n → ℝ) =>
@@ -338,48 +338,6 @@ def ResidualEq (t : ℕ) : Prop :=
     (P.queries n).residual (P.inputs n x.1) t m (P.weights n W m)
   μ.map (fun x => (O x, residual x.1 x.1.1)) =
     μ.map (fun x => (O x, residual x.1 x.2))
-
-/-- The empty transcript leaves both independent copies unobserved. -/
-theorem residual_zero : P.ResidualEq n 0 := by
-  let μ := (P.sampleLaw n).prod (law P.spec n)
-  let F (W : WIdx P.spec n → ℝ) :
-      (Fin 0 → Vec (Coord n) × Vec (Coord n)) ×
-        (Fin P.spec.M → Matrix (Coord n) (Coord n) ℝ) :=
-    (Fin.elim0, P.weights n W)
-  have hw : Measurable (fun W => P.weights n W) := by
-    refine Measurable.of_eval fun m => Measurable.of_eval fun i => Measurable.of_eval fun j => ?_
-    simp only [weights, Matrix.of_apply]
-    split_ifs
-    all_goals fun_prop
-  have hF : Measurable F := measurable_const.prodMk hw
-  have hfirst : (P.sampleLaw n).map Prod.fst = law P.spec n := by
-    unfold sampleLaw
-    exact measurePreserving_fst.map_eq
-  have hleft : μ.map (Prod.fst ∘ Prod.fst) = law P.spec n := by
-    rw [← Measure.map_map measurable_fst measurable_fst, measurePreserving_fst.map_eq, hfirst]
-  have hright : μ.map Prod.snd = law P.spec n := by
-    letI : IsProbabilityMeasure (P.sampleLaw n) := by unfold sampleLaw; infer_instance
-    exact measurePreserving_snd.map_eq
-  unfold ResidualEq
-  have h₁ : (fun x : P.Sample n × (WIdx P.spec n → ℝ) =>
-      (P.observations n x.1.1 (P.noise n x.1) 0,
-        fun m => (P.queries n).residual (P.inputs n x.1.1) 0 m (P.weights n x.1.1 m))) =
-        F ∘ (fun x => x.1.1) := by
-    funext x
-    apply Prod.ext (Subsingleton.elim _ _)
-    simp [F, Queries.residual]
-  have h₂ : (fun x : P.Sample n × (WIdx P.spec n → ℝ) =>
-      (P.observations n x.1.1 (P.noise n x.1) 0,
-        fun m => (P.queries n).residual (P.inputs n x.1.1) 0 m (P.weights n x.2 m))) =
-        F ∘ Prod.snd := by
-    funext x
-    apply Prod.ext (Subsingleton.elim _ _)
-    simp [F, Queries.residual]
-  dsimp only
-  rw [h₁, h₂]
-  change μ.map (F ∘ (Prod.fst ∘ Prod.fst)) = μ.map (F ∘ Prod.snd)
-  rw [← Measure.map_map hF (measurable_fst.comp measurable_fst),
-    ← Measure.map_map hF measurable_snd, hleft, hright]
 
 end Program
 end TensorEngine.VardimReal.BetaStar
