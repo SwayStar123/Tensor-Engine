@@ -282,6 +282,23 @@ def Arc.emit (e : Arc) (t : Term) (h : Hit) : Hit :=
      (h.zero || !ls.any fun l => match e.action l with | .roll .. => true | _ => false),
    realized := h.realized && !e.guarded}
 
+/-- A slot's incoming edges at one recurrence step, before unfolding the loop. -/
+structure TimeEdges where
+  current : Bool
+  writes : Bool
+  carries : Bool
+  readsNext : Bool
+  free : Bool
+  deriving Repr, Inhabited
+
+def TimeEdges.mode (e : TimeEdges) : Mode :=
+  if !e.writes then (if e.current then .point else .top)
+  else if e.carries && e.readsNext then .pfx else .top
+
+def TimeEdges.lag (e : TimeEdges) (outer : Nat) : Nat :=
+  let first := if e.free then 0 else 1
+  if e.writes then first else max outer first
+
 def send (t : Term) (body : Body) (h : Hit) : List Hit :=
   let ctx := h.ctx
   let sel := h.sel
@@ -299,18 +316,18 @@ def send (t : Term) (body : Body) (h : Hit) : List Hit :=
       let fix := settle grow seed stateLs
       let later := body next fix
       let free := below t [next, out] (some state)
-      let accumulates := later.any (·.node == state) && (below t [out]).contains next
+      let reaches := (below t [out]).contains next
       (args.zip at_).map fun (a, sl) =>
         let hits := (fromOut ++ later).filter (·.node == sl)
         let own := hits.foldl (fun c h => joinCtx c h.ctx) (onLabels (node t sl).labels fun _ => .point)
-        let carried := later.any (·.node == sl)
-        let first := if free.contains sl then 0 else 1
+        let time : TimeEdges := ⟨fromOut.any (·.node == sl), later.any (·.node == sl),
+          later.any (·.node == state), reaches, free.contains sl⟩
         let pm := (p.map ctx.get).getD .top
         let c := onLabels (node t a).labels fun l =>
-            if some l == p then pm.then (if !carried then .point else if accumulates then .pfx else .top)
+            if some l == p then pm.then time.mode
             else own.get l
         {node := a, ctx := c, sel := sel || (!hits.isEmpty && hits.all (·.sel)), realized := h.realized,
-         lag := if carried then first else max lag first}
+         lag := time.lag lag}
   | nd => (arcs t nd).map fun e => e.emit t h
 
 /-- One reverse sweep per body. Only crossing into a nested recurrence spends fuel. -/
@@ -544,6 +561,10 @@ def through (t : Term) (i : Nat) : Bool :=
     | _ => false
   | _ => false
 
+def consumed (t : Term) (ls : List Nat) (ks : String) (xs : Indices) : Bool :=
+  (key t ls).any fun l => !(node t t.root).labels.contains l && (ks == "all" ||
+    match lookup xs l with | [.apply _ (.pick _) _] => true | _ => false)
+
 def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
   let ls := match t.nodes.toList.find? (fun n => match n with | .input j _ => j == i | _ => false) with
     | some n => n.labels | none => []
@@ -584,8 +605,7 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
       (if removed && ((lead t out).isNone || kept || (lead t out).any ls.contains) then .reduce else base)
     let k := key t ls
     let keyMap := k.bind fun l => overKeys (lookup r.indices l)
-    let consumed := k.any fun l => !out.contains l && (ks == "all" ||
-      match lookup r.indices l with | [.apply _ (.pick _) _] => true | _ => false)
+    let consumed := consumed t ls ks r.indices
     let ks := if block.isSome then "all" else if second.isSome && own then
         if second.any fun l => overKeys (lookup r.indices l) == some "all" then "all" else "reduce"
       else if keyOnly then "identity" else if rel == .reduce || (match rel with | .table _ => true | _ => false) then "reduce"
@@ -622,13 +642,15 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
      keys := if same then "identity" else ks, keyConsumed := consumed, block, kept, same,
      local_ := x.map fun (d, _) => localAlong t ls localCtx x (some d), absent := localAlong t ls localCtx x none}
 
+def rowFactor (t : Term) : Node → Option Nat
+  | .draw _ => none
+  | .leaf ls | .pred ls _ =>
+    if ls.any fun l => (labelOf t l).sort == .position || (labelOf t l).sort == .key then none else some 1
+  | .table _ k _ => k
+  | _ => some 1
+
 def tableRows (t : Term) : Option Nat :=
-  t.nodes.foldl (fun rows n => match n with
-    | .draw _ => none
-    | .leaf ls | .pred ls _ =>
-      if ls.any fun l => (labelOf t l).sort == .position || (labelOf t l).sort == .key then none else rows
-    | .table _ k _ => do return (← rows) * (← k)
-    | _ => rows) (some 1)
+  t.nodes.toList.foldl (fun rows n => do return (← rows) * (← rowFactor t n)) (some 1)
 
 /-- Count fixed table rows only for reads at the same example, position and key. -/
 def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat :=
