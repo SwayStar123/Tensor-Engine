@@ -718,9 +718,9 @@ def _dominance_error(tag, tokens):
     }[tag]
 
 
-def _symbolic(data, step):
+def _symbolic(data, step, symbols):
     try:
-        return (data.step_scale_filter if step else data.momentum_filter)(Gaps.betas())
+        return (data.step_scale_filter if step else data.momentum_filter)(symbols)
     except UnsupportedMeasurementError:
         return "no executed filter is declared"
     except NotEvaluated as reason:
@@ -977,7 +977,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         ball = data.transform.unit_ball()
     except DerivationError:
         ball = None
-    filters = _symbolic(data, False), _symbolic(data, True)
+    # On the zero-beta boundary the core binds the reading to these betas. Substitute fixed zeros before
+    # convolution: shifting a geometric tail by m taps would otherwise introduce a spurious beta^(-m) pole.
+    symbols = Gaps.betas()
+    if betas is not None and len(betas) == len(symbols):
+        symbols = tuple(as_gaps(0) if order is GapOrder.FIXED and beta == 0 else symbol
+                        for symbol, order, beta in zip(symbols, orders, betas))
+    filters = _symbolic(data, False, symbols), _symbolic(data, True, symbols)
     momentum = filters[0]
     follows = isinstance(momentum, str) or any(depends_on(as_gaps(x), 0)
                                                for x in itertools.chain(momentum.taps, *momentum.tails))

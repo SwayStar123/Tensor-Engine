@@ -39,10 +39,10 @@ def _mul(p: dict, q: dict) -> dict:
     return {k: a for k, a in out.items() if a}
 
 
-def _pow(p: dict, n: int) -> dict:
+def _pow(p: dict, n: int, size: int) -> dict:
     if n * max((sum(k) for k in p), default=0) > MAX_DEGREE:
         raise NotEvaluated(f"a gap power of degree above {MAX_DEGREE}")
-    out = {tuple(0 for _ in next(iter(p))): Fraction(1)}
+    out = {(0,) * size: Fraction(1)}
     for _ in range(n):
         out = _mul(out, p)
     return out
@@ -184,7 +184,7 @@ class Gaps:
             if not self.num:
                 raise ZeroGap("a negative power of an identically zero gap function")
             return Gaps(self.den, self.num, self.size) ** -n
-        return Gaps(_pow(self.num, n), _pow(self.den, n), self.size)
+        return Gaps(_pow(self.num, n, self.size), _pow(self.den, n, self.size), self.size)
 
     def __eq__(self, other):
         other = self._lift(other)

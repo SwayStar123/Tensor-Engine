@@ -34,7 +34,7 @@ def _value(x):
 
 @dataclass(frozen=True)
 class Filter:
-    """h_k as above; ``tails`` are (c_i, r_i) pairs with |r_i| < 1 (a tail with c = 0 or r = 0 is dropped). The
+    """h_k as above; ``tails`` are (c_i, r_i) pairs with |r_i| < 1 (numeric zero tails are dropped). The
     coefficients are floats, or exact functions of symbolic betas (`symbolic_betas`), on which only its construction
     (sums, scaling, `convolved`) runs."""
     taps: tuple[float, ...]
@@ -43,7 +43,9 @@ class Filter:
     def __post_init__(self):
         if not self.taps:
             raise ValueError("a filter has at least its leading tap h_0")
-        tails = tuple((_value(c), _value(r)) for c, r in self.tails if c != 0 and r != 0)
+        # Keep symbolic pairs: even a zero factor needs the core's denominator check on the other.
+        tails = tuple((_value(c), _value(r)) for c, r in self.tails
+                      if isinstance(c, Gaps) or isinstance(r, Gaps) or (c != 0 and r != 0))
         if any(isinstance(r, float) and abs(r) >= 1 for _, r in tails):
             raise ValueError(f"filter {self}: a geometric tail with |r| >= 1 is not summable")
         taps = tuple(_value(x) for x in self.taps)
@@ -89,6 +91,9 @@ class Filter:
                 taps[m + k] += p * f
         tails = []
         for c, r in self.tails:
+            if r == 0:
+                tails.append((c, r))  # Keep the check without introducing negative powers of zero.
+                continue
             tails.append((c * sum(p * r ** -m for m, p in enumerate(prefilter)), r))
             for k in range(1, len(prefilter)):
                 taps[k] -= sum(prefilter[m] * c * r ** (k - m) for m in range(k, len(prefilter)))
