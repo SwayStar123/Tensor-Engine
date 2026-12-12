@@ -329,3 +329,40 @@ def test_a_scaled_reduction_binds_the_requested_factor(monkeypatch):
     monkeypatch.setattr(graph, "scale", lambda x, k, name: scale(x, Mono(), name))
     with pytest.raises(DerivationError, match="labelled axes"):
         graph.define(t.Defn(t.co("mul", a, t.Fac())), [x], "fixed", factor=-d.size)
+
+
+def test_premises_are_instantiated_on_the_same_checked_axes_as_the_rule(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph, (x, y), _ = _repeated()
+    z = graph.mix(x, y, x.dims[0], "mix")
+    p, op = of(z.producer), z.producer
+    assert p.own_stated(op)
+    out = p.defn(op).out
+    contraction, factor = out.args
+    w, v = contraction.args
+    swapped = replace(v, labels=(*v.labels[:-2], v.labels[-1], v.labels[-2]))
+    wrong = replace(out, args=(replace(contraction, args=(w, swapped)), factor))
+    monkeypatch.setattr(p, "defn", lambda op: t.Defn(wrong))
+    with pytest.raises(DerivationError):
+        p.own_stated(op)
+    with pytest.raises(DerivationError):
+        p.post_solve_premises(op, None, {})
+
+
+def test_an_extra_slot_must_share_the_normalizing_shift(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph = Graph()
+    d = graph.dim("h", base_size=3)
+    x = graph.input("scores", d, encoding="dense")
+    op = graph.sink_softmax(x, "weights").producer
+    p = of(op)
+    assert p.own_stated(op)
+    out = p.defn(op).out
+    numerator, total = out.args
+    denominator, extra = total.args
+    wrong = replace(out, args=(numerator, replace(total, args=(denominator, replace(extra, args=(numerator,))))))
+    monkeypatch.setattr(p, "defn", lambda op: t.Defn(wrong))
+    with pytest.raises(DerivationError):
+        p.own_stated(op)

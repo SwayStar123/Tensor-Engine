@@ -46,7 +46,7 @@ class Dropout(Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         return ceilings[0]
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(masked, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
 
     builders = ("dropout",)

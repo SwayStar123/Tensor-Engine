@@ -19,15 +19,12 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from ..defn import term
+from ..defn import rules as exponents, term
 from ..objectives import CROSS_ENTROPY
-from .. import certified, provenance, rulelang
-from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
+from .. import certified, provenance
+from ..assumptions import Stated
 from ..graph import DENSE, Dim, Graph, Tensor
-from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
-                        Var, claim, present_, str_eq)
 from ..rulelang import semantics
-from ..defn import matrix
 from .base import (Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
                    weight_gradient, weight_std, use_positions)
 
@@ -37,51 +34,11 @@ TAP_INDEPENDENCE = Stated(
     "taps are drawn independently of the data and of earlier layers), and the gradient-independence approximation "
     "for the output gradients its backward sums (computed from a forward pass that used the taps)")
 
-SIGMA, GROWN = matrix.SIGMA, matrix.GROWN
-MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")
-
-
-def window(sigma: Expr, x: Expr, term: int, taps: Expr = Ref("taps")) -> Expr:
-    """claims.SHORTCONV_WINDOW's coherent (0) or CLT (1) term, for the tap count bound by `with_taps`."""
-    return Term(claim("SHORTCONV_WINDOW", sigma=sigma, taps=taps, x=x), term)
-
-
-def tested(sigma: Expr, taps: Expr = Ref("taps")) -> Expr:
-    """The coherent term of taps built by the parameter's updates acting on their window, its tested input."""
-    return OnTestedInput(window(sigma, X, 0, taps), fan_in=taps)
-
-
-def aligned_window(coherent: Expr, clt: Expr) -> Expr:
-    """``coherent`` if the activations contract aligned, else ``clt`` (`ACTIVATION_ALIGNMENT`)."""
-    return Under((ACTIVATION_ALIGNMENT,), If(str_eq(Str("activation_alignment"), "aligned"), coherent, clt),
-                 over=Ref("taps"))
-
-
-def with_taps(rule: Expr) -> Expr:
-    """``rule`` with the tap count bound once (an op without a kernel fails in every rule)."""
-    return Let("taps", TAPS, rule)
-
-
-# zero init: the grown taps are built from past windows, aligned with the current one; random taps: CLT
-FORWARD = If(present_(SIGMA), window(SIGMA, X, 1, TAPS), tested(GROWN, TAPS))
-# random taps on a change of the window: the CLT term for the part independent of the taps, and for the part built by
-# backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix by its operator norm
-INIT_ON_CHANGE = Cat(window(SIGMA, DX, 1), If(present_(SHARE), window(SIGMA, Sum(DX, SHARE), 0), NOTHING))
-DELTA = with_taps(Acting(
-    Cat(If(present_(MU), aligned_window(tested(MU), window(MU, X, 1)), NOTHING),   # the taps' update on the window
-        If(And(present_(DX), present_(SIGMA)), INIT_ON_CHANGE, NOTHING),
-        If(And(present_(DX), present_(GROWN)), aligned_window(window(GROWN, DX, 0), window(GROWN, DX, 1)), NOTHING)),
-    init=(1,), grown=(2,), decorrelates=True))
-# the transposed convolution with the random taps: CLT (tap independence); `matrix.GROWN_ACTS` (a grown part acts on
-# the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
-BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
-                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,),
-                                 window(GROWN, G, 0), Ref("taps")), NOTHING)))
+from ..defn import causal
 
 
 class ShortConv(Primitive):
     kind = "shortconv"
-    assumes = ()
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
@@ -92,7 +49,7 @@ class ShortConv(Primitive):
         """The window sum over the K taps (`product_sum`; claims.SHORTCONV_WINDOW: random taps CLT under
         `TAP_INDEPENDENCE`, zero-init taps grown, aligned) and its transpose over the next K output gradients
         (`backward_sum`); the taps' gradient over their uses (`weight_gradient`, P_eff the graph's positions)."""
-        taps, term = semantics.quantity(TAPS, op), d.scales[op.param.name].trained + d.trained(op.inputs[0].name)
+        taps, term = semantics.quantity(causal.TAPS, op), d.scales[op.param.name].trained + d.trained(op.inputs[0].name)
         assumes = () if op.param.zero_init else (TAP_INDEPENDENCE,)
         sums = (product_sum("window", term, op, d, assumes),)
         if gradient_formed(op, d, 0):
@@ -110,8 +67,7 @@ class ShortConv(Primitive):
         return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel, uses=uses)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet("shortconv", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
-                                param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
+    rule_set, assumes = exponents.declare(kind, exponents.summary(causal.filtering, 1))
     claims = rule_set.claims()
 
     def dependence(self, op):

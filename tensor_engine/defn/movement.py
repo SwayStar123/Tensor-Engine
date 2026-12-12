@@ -46,19 +46,13 @@ def physical(op, out):
 
 def copies(out):
     """Each broadcast feature is new, or folded into an existing feature as its low digits."""
-    axes = {}
-    for t in term.walk(out):
-        match t:
-            case term.Input():
-                axes.update((l, l.dim) for l in t.labels if l.sort == term.FEATURE)
-            case term.Move(ix=term.Bc(axis=l)) if l.sort == term.FEATURE:
-                axes[l] = None
-            case term.Move(ix=term.Radix(axes=(src, extra), outs=(dst,))) if src in axes and axes.get(extra, 0) is None:
-                axes[dst] = axes[src]
-            case _:
-                return None
-    return [(l.dim, axes[l]) for l in out.labels if l.sort == term.FEATURE]
-
+    plan = repeated_axes(out)
+    if not plan or not isinstance(plan[0], term.Input):
+        return None
+    source, slots = plan
+    dims = tuple(l.dim for l in source.labels if l.sort == term.FEATURE)
+    outputs = (l.dim for l in out.labels if l.sort == term.FEATURE)
+    return [(d, None if i is None else dims[i]) for d, i in zip(outputs, slots, strict=True)]
 
 
 def view(op, out):
@@ -101,3 +95,35 @@ def pads(out):
             if any(not isinstance(n, int) or n > 0 for n in (node.ix.lo, node.ix.hi)):
                 return True
     return False
+
+
+def repeated_axes(out):
+    """The inverse incidence of an insertion or a whole-axis repeat, cutting at its operand."""
+    x = out
+    origins = {l: l for l in out.labels if l.sort == term.FEATURE}
+    while isinstance(x, term.Move) and len(x.args) == 1:
+        arg, = x.args
+        match x.ix:
+            case term.Bc(axis=dst, extent=count) if (
+                    dst.sort == term.FEATURE and dst.dim is not None and count in (dst.dim, dst.dim.extent)
+                    and tuple(l for l in x.labels if l != dst) == arg.labels):
+                src = None
+            case term.Radix(axes=(src, extra), outs=(dst,), extents=()) if (
+                    isinstance(arg, term.Move) and src.dim is not None and dst.dim is not None
+                    and arg.ix == term.Bc(extra, ("floordiv", dst.dim, src))
+                    and extra.count == dst.dim.size - src.dim.size and dst in x.labels):
+                k = x.labels.index(dst)
+                if (arg.labels != (*x.labels[:k], src, extra, *x.labels[k + 1:])
+                        or arg.args[0].labels != (*x.labels[:k], src, *x.labels[k + 1:])):
+                    return None
+                arg = arg.args[0]
+            case _:
+                break
+        origins = {l: src if before == dst else before for l, before in origins.items()}
+        x = arg
+    if x is out and not isinstance(x, term.Input):
+        return None
+    features = tuple(l for l in x.labels if l.sort == term.FEATURE)
+    if tuple(l for l in origins.values() if l is not None) != features:
+        return None
+    return x, tuple(None if l is None else features.index(l) for l in origins.values())

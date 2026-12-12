@@ -656,11 +656,20 @@ class Primitive(TapeLowering):
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.report is not None:
+            return transfer.report(self, op, assumptions)
         return beside(self.own_stated(op, assumptions))
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
         the kind), and `count_rate_stated`."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.stated is not None:
+            return transfer.stated(self, op, assumptions)
+        return self.default_stated(op)
+
+    def default_stated(self, op):
         return self.assumes + coupled_examples(op) + count_rate_stated(op)
 
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
@@ -767,22 +776,34 @@ class Primitive(TapeLowering):
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.block is not None:
+            return transfer.block(self, op)
         return ()
 
     def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
         parameters upstream of it (`param_stated`), obligations it decided there (`Derivation.decided`) and the
         coefficients its solved scales refuse (`Derivation.issues`)."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.upstream is not None:
+            return transfer.upstream(self, op, d, optimizer)
         return ()
 
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
         """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
         a change also reaches it another way (a repeated block's feedback)."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.reach is not None:
+            return transfer.reach(op, graph)
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.post is not None:
+            return transfer.post(self, op, d, readers)
         return ()
 
     def contraction_certificate(self, op: Op):
@@ -918,11 +939,16 @@ class Primitive(TapeLowering):
         return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
     def _rules(self, op):
-        declared = self.rule_set
-        if declared is None:
+        result = self._application(op)[0]
+        if result is None:
             raise NotImplementedError(self.kind)
-        if declared.source is None:
-            return declared
+        return result
+
+    def _application(self, op):
+        """One checked term application for the exponent program and all phases of premise discharge."""
+        declared = self.rule_set
+        if declared is None or declared.source is None:
+            return declared, None
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
         if op not in memo:
@@ -1124,18 +1150,24 @@ class Primitive(TapeLowering):
     def depth_share(self, op: Op, derivation) -> DepthShare:
         """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
         from ``derivation``'s scales."""
-        raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
+        from ..defn import fold, term
+        out = term_for(self, op).out
+        if self.stream_role != "update" or not isinstance(out, term.Fold) or self._application(op)[1] is None:
+            raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
+        return fold.share(self, op, out, derivation)
 
     def depth_rules(self, op: Op, derivation, dxs: list, one_block: bool = False) -> tuple[list, list]:
         """The terms the forward rule requires within the stream's scale and the delta rule's terms in the shared channel
         for input changes ``dxs`` (None: none), for the L blocks or (``one_block``) one: what `depth_share` reads."""
+        # Instantiate on the actual fold before evaluating its law at a hypothetical horizon.
+        law = self._rules(op)
         if one_block:
             op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
         xs = [derivation.forward[t.name] for t in rules.operands(op)]
-        self.forward(op, xs, p, reading)
-        return reading.required, self.delta(op, xs, dxs, p, reading)
+        semantics.forward(law, op, xs, p, reading)
+        return reading.required, semantics.delta(law, op, xs, dxs, p, reading)
 
     def axis_links(self, op: Op) -> tuple[tuple, ...]:
         """Which axes of the op index one coordinate space, as groups of slots: ``("in", i, k)`` input i's feature axis

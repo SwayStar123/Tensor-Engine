@@ -112,8 +112,18 @@ def window(weights, values):
         overlap = True
     else:
         overlap = False
-    windows = [m for x in (values, logits) for m in term.walk(x) if isinstance(m, term.Move)
-               and isinstance(m.ix, term.Aff) and m.ix.tap is not None]
+    def blocks(root):
+        seen, pending = set(), [root]
+        while pending:
+            node = pending.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            if isinstance(node, term.Move) and isinstance(node.ix, term.Aff) and node.ix.tap is not None:
+                yield node
+            else:
+                pending.extend(node.operands)
+    windows = [*blocks(values), *blocks(logits)]
     if len(windows) == 2 and windows[0].ix == windows[1].ix:
         frame = windows[0].ix
         if frame.stride == frame.kernel and (overlap or axis == frame.tap):
@@ -200,19 +210,47 @@ def row(out):
     return axis, z, sink
 
 
-def balancing(out):
-    """Log-domain Lipschitz cost: a softmax followed by divisions by positive row or column totals plus eps."""
-    x, steps, last = out, 0, None
+def sweeps(out):
+    """Peel complete row/column sweeps, each using its own numerator and the same scalar floor."""
+    x, axes, epsilon = out, [], None
     while isinstance(x, term.Co) and x.fn == "div":
         match x.args:
-            case (a, term.Co(fn="add", args=(term.Red(how="sum", arg=b, over=(axis,)), term.Const() as eps))) if a is b:
-                if axis.sort != term.FEATURE:
+            case (a, term.Co(fn="add", args=(term.Red(how="sum", arg=b, over=(axis,), groups=1),
+                                              term.Const(labels=()) as eps))) if a is b:
+                if axis.sort != term.FEATURE or epsilon is not None and eps is not epsilon:
                     return None
-                last = last or axis.dim
-                steps += 1
+                epsilon = eps
+                axes.append(axis)
                 x = a
             case _:
                 break
-    if steps and isinstance(x, term.Co) and x.fn == "add" and x.args[1] is eps and row(x.args[0]):
-        return last, steps
+    if not axes or len(axes) % 2 != 1 or not isinstance(x, term.Co) or x.fn != "add" or x.args[1] is not epsilon:
+        return None
+    if parts := normalized(x.args[0]):
+        scores, cols, sink = parts
+        rows = axes[0]
+        if (sink is None and rows != cols and scores.labels[-2:] == (rows, cols) and cols.sort == term.FEATURE
+                and rows.dim is not None and cols.dim is not None and rows.dim.size == cols.dim.size
+                and all(l == (rows, cols)[i % 2] for i, l in enumerate(axes))):
+            return scores, rows, cols, epsilon.value, (len(axes) + 1) // 2
+    return None
+
+
+def balancing(out):
+    """Log-domain Lipschitz cost: one softmax, then two divisions per sweep less the initial softmax."""
+    parts = sweeps(out)
+    return (parts[1].dim, 2 * parts[-1] - 1) if parts else None
+
+
+def triangle(t):
+    """A fresh row label ranges over the very axis whose prefix it selects."""
+    match t:
+        case term.Red(how="sum" | "prod" as how, over=(axis,), groups=1, arg=term.Co(fn="where", args=(
+                term.Pred(pred=("<=", i, row)), x, term.Const(labels=(), value=neutral))) as chosen) if (
+                axis == i and axis in x.labels and axis.sort in (term.FEATURE, term.POSITION)
+                and isinstance(row, term.Label) and row.extent == axis and row not in x.labels
+                and row.sort == axis.sort and row.dim == axis.dim and neutral == (0 if how == "sum" else 1)):
+            k = x.labels.index(axis)
+            if chosen.labels == (*x.labels[:k], row, *x.labels[k:]) and (not t.axes or t.axes == (k,)):
+                return x, k
     return None

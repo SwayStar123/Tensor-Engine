@@ -81,9 +81,24 @@ def through_floor(nominal):
 
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
-    stated = Primitive.own_stated(self, op, assumptions)
+    stated = Primitive.default_stated(self, op)
     return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+
+
+def _upstream(self, op, d, optimizer):
+    from ..assumptions import FIXED_NORM_GROUP_ENTRIES
+    from ..primitives.norm import undeclared_fixed_extent
+    return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
+
+
+def _post(self, op, d, readers):
+    from ..primitives.base import floor_read
+    from ..primitives.norm import _centred_share_failure
+    from ..solve import refute_premise
+    if reason := _centred_share_failure(op, d):
+        return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
+    return floor_read(op, d, readers) if self.floored(op) else ()
 
 
 def normalise(x):
@@ -98,4 +113,5 @@ def normalise(x):
         grad = If(L2, claim("L2_NORM_BACKWARD", g=g, gain=GAIN, size=Var("over_size"), x=x.value),
                   If(CENTRED, claim("LAYER_NORM_BACKWARD", **args), claim("RMS_NORM_BACKWARD", **args)))
         return x.pull(through_floor(grad))
-    return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)
+    return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated,
+                    upstream=_upstream, post=_post)

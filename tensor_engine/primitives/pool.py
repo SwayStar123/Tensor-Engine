@@ -32,14 +32,11 @@ import dataclasses
 import math
 
 
-from .. import provenance, rulelang, rules
-from ..assumptions import (PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
-                           TRAINED_GAIN_READING,
-                           Coherence)
+from .. import provenance, rules
+from ..assumptions import SPREAD_POOLING, TRAINED_GAIN_READING, Coherence
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
-from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
-                        Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from ..defn import term
+from ..rulelang import Term, Var, claim, semantics
+from ..defn import rules as exponents, term, weighted
 from .base import (Accumulation, BaseValue, Dependence, Primitive,
                    backward_coherence, sign_symmetric_draw, weight_gradient, weight_std, use_positions, unmasked)
 from .base import forward_accumulation
@@ -47,11 +44,6 @@ from .base import forward_accumulation
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
 WEIGHT = Term(claim("BLOCK_SOFTMAX_WEIGHTS", size=SIZE), 0, 1)
-
-
-def _moved(change: Expr) -> Expr:
-    """The weights' change from a change of the logits (or of the bias)."""
-    return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
 
 
 LOGIT_SHARE = 0.5   # the share of their base values' RMS a pool's values and logits are premised to keep
@@ -105,14 +97,9 @@ def _overlap(x, both, channel, fill):
 
 class Pool(BaseValue, Primitive):
     kind = "pool"
-    assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)
-
-    def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + (
-            () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -159,26 +146,7 @@ class Pool(BaseValue, Primitive):
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "pool",
-        # a convex combination of the block's values: their common part (relative size n^-beta/2, value_independence;
-        # the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
-        # claims.ATTEND_COHERENT_BOUND per channel) is kept, the rest averages down by n^-1/2
-        # (claims.CONVEX_MEAN_PLUS_NOISE)
-        forward=Do(Regime(1, "logits"), Do(If(Flag("owns_param"), Regime(None, "positional bias"), NOTHING), Prune(
-            claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
-                  mean=Sum(X, If(COHERENT_AVERAGE, common_part(SIZE, "aligned"),
-                                 common_part(SIZE, Str("value_independence")))))))),
-        # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # change of the average as attention's (`averaged_product_delta`)
-        delta=Do(Require(Change(1), "logits' change of {kind} {name} must be O(1)"),
-                 Do(Require(UPDATE, "positional bias's change of {kind} {name} must be O(1)"),
-                    averaged_product_delta(WEIGHT, Cat(_moved(Change(1)), _moved(UPDATE)), X, DX, SIZE))),
-        # dv_j = p_j g (each value entry feeds one output entry); dz_j = p_j (v_j - out) g, the softmax derivative of
-        # the values times g
-        backward=(Sum(G, WEIGHT), Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=Sum(G, X), size=SIZE), 0, 1)),
-        # the bias's gradient (per position) is the logits': p_j (v_j - out) times the output gradient
-        param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(weighted.pool, 2))
     claims = rule_set.claims()
 
     def flat_at(self, op, values, graph):

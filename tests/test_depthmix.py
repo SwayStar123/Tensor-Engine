@@ -188,7 +188,7 @@ def test_query_update_moves_the_weights_like_a_readout():
 
 
 def _unit_logit_read(op, xs) -> Mono:
-    """The op's own change rule at a unit logit change (`depth_read.logit_read`): a sign update of the query, whose
+    """The op's own change rule at a unit logit change (`defn.stack_read.logit_read`): a sign update of the query, whose
     gain over the features cancels its mu."""
     ctx = _Ctx()
     ctx.assumptions = Assumptions(update_alignment="sign")
@@ -208,7 +208,7 @@ HOW = {"init": rules.Coherence.INDEPENDENT, "training": rules.Coherence.ALIGNED}
 
 
 def _keys(op, scale: str) -> Mono:
-    """The keys' matrix acting on its own transpose's product, over the sources' CLT sum (`depth_read.KEYS`): at init
+    """The keys' matrix acting on its own transpose's product, over the sources' CLT sum (`defn.stack_read.KEYS`): at init
     the propagation gain of sources onto features built whole through the transpose; coherent sources carry none."""
     if scale == "training":
         return Mono()
@@ -254,11 +254,15 @@ def test_the_query_gradient_moves_with_the_stack_depth_only_through_its_weight_a
 def test_a_count_over_the_sources_in_the_query_gradient_is_caught(monkeypatch):
     """The mutation the derivation corrected, the query's gradient summing the sources again as copies, moves every
     read's gradient off its adjoint by exactly that count's gain."""
-    from tensor_engine.primitives import depth_read as module
+    from tensor_engine.defn import rules as exponents, stack_read as module
+    from tensor_engine.primitives.depth_read import DepthRead
     rule = module.GRADIENT
     counted = replace(rule, then=rulelang.Sum(rule.then, rulelang.aligned_gain(module.SOURCES, "aligned")),
                       orelse=rulelang.Sum(rule.orelse, rulelang.aligned_gain(module.SOURCES, "independent")))
-    monkeypatch.setattr(module.DepthRead, "rule_set", replace(module.DepthRead.rule_set, param_activation=counted))
+    original = module.mixture
+    monkeypatch.setattr(module, "mixture", lambda: replace(original(), parameter=counted))
+    exported, _ = exponents.declare(DepthRead.kind, exponents.summary(module.mixture, 0))
+    monkeypatch.setattr(DepthRead, "rule_set", exported)
     for op, scale, gap in _adjoint_gaps():
         assert gap == rules.aligned_gain(stack_depth(op.inputs[0]), HOW[scale]) != Mono(), (op.output.name, scale)
 
@@ -306,7 +310,7 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_state(monkeypat
 def test_push_requires_the_entries_summed_over_depth_within_the_start(tied):
     """At init the entries are a residual's branches (`defn.fold.summed_forward`): a CLT sum (uncorrelated entries,
     `depth_push.UNCORRELATED`), or coherent where the writes are depth-tied, within the stack's start. A read's
-    re-weighting of them is its own change rule's (`depth_read.DELTA`), not a bound here. The stack keeps the start's
+    re-weighting of them is its own change rule's (`defn.stack_read.DELTA`), not a bound here. The stack keeps the start's
     scale."""
     g, s, b, h = _small_stack()
     push = g.depth_push(s, b, "push").producer

@@ -7,7 +7,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, mix, own_sum, released_zeros_stated, union_restrictions,
+                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, mix, own_sum, union_restrictions,
                    visible_keys, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -17,7 +17,7 @@ def _expression(a, b):
 
 class Add(BaseValue, InitRows, Primitive):
     kind = "add"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("add"))
+    rule_set, assumes = exponents.declare(kind, exponents.binary("add"))
     claims = rule_set.claims()
     builders = ("add",)
 
@@ -42,7 +42,6 @@ class Add(BaseValue, InitRows, Primitive):
         # a sum of nonpositive terms
         return NONPOSITIVE if not op.has_factor and all(c is not None for c in ceilings) else None
 
-    stated = released_zeros_stated
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == MASKED else RELEASED       # -inf + y = -inf for a finite y; 0 + y is not 0 (stated)

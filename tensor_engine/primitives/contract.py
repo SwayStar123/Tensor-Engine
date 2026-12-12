@@ -6,27 +6,19 @@ import math
 from fractions import Fraction
 
 
-from .. import certified, measurable, provenance, rulelang, rules
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
-                           TRAINED_GAIN_READING, Coherence)
+from .. import certified, measurable, provenance, rules
+from ..assumptions import CONTRACT_FORWARD_PRODUCT_LAW, TRAINED_GAIN_READING, Coherence
 from ..checks import Passed
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
-from ..defn import term
+from ..defn import rules as exponents, term, weighted
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..overlap import Carry, Role
-from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
-                        SumGains, Var, activation_gain, claim, present, semantics, trained_common)
+from ..rulelang import semantics
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, attr_axes,
                    count_attrs, derived_factor, grown_attr_axes, passes, key_position_count,
                    forward_accumulation, unknown_value)
-from .base import coherent_sum
 from . import softmax
-
-
-def _coherent(op, assumptions) -> bool:
-    """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
-    return op.inputs[0] is op.inputs[1] or coherent_sum(op, assumptions, OVER)
 
 
 def _distinct_sources(facts, op) -> Passed:
@@ -56,20 +48,8 @@ def _producers(tensor: Tensor):
         pending.extend(t.producer.inputs)
 
 
-OVER = Var("over_size")
-SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
-
-
-def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
-    """An operand's gradient: the sum over ``count`` pairs (the keys a query sees for a, the queries that see a key
-    for b) of the score gradient times the other operand."""
-    return claim(name, grad=G, factor=K, count=count, noise=other,
-                 mean=Sum(other, trained_common(count, Str("value_independence"))))
-
-
 class Contract(Primitive):
     kind = "contract"
-    assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
     output_factor = True
     bilinear_score = True
@@ -110,38 +90,8 @@ class Contract(Primitive):
                          queries=graph.seq if queries is None else queries, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "contract",
-        # Operands with independent randomness at init: the CLT size (claims.CONTRACT_INIT_FORWARD). That claim is
-        # conditional on the block's input, so it covers the self score of SEPARATE projections (q = W_q x, k = W_k x
-        # of the same token: independent weights given x, though q and k are dependent through x) and any pair of
-        # rows reading the same or correlated inputs. It reads the exponent a + b + d/2 + factor off the operands'
-        # scales when their per-input second moments are bounded by those scales (rows after a norm: the norm
-        # bounds its output for every draw); without that, E_x[sa^2 sb^2] can exceed the product of the means.
-        # A tensor with itself: the diagonal score is a coherent sum (claims.CONTRACT_SELF_DIAGONAL), the largest
-        # entry of a row. Operands coherent at init along some contracted dims (a SHARED weight matrix, e.g. shared
-        # query / key projections, or copies along a dim; `provenance.init_coherence` derives this: the product of the
-        # operands is even under every random source's sign flip but those read as copies along it): that coherent
-        # sum over those dims, summed as a CLT sum over the rest.
-        forward=If(Flag("same_inputs"), claim("CONTRACT_SELF_DIAGONAL", **SCORE),
-                   If(INIT_COHERENT, Sum(claim("CONTRACT_SELF_DIAGONAL", **{**SCORE, "size": COHERENT_SIZE}),
-                                         SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
-                      claim("CONTRACT_INIT_FORWARD", **SCORE))),
-        delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)), activation_gain(OVER), K),
-        # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
-        # for repeated content only (claims.CONTRACT_BACKWARD_KEYS). Scores S_ij = a_i . b_j over the implicit key
-        # positions: da_i = sum_j dS_ij b_j sums over the keys each query sees, db_j = sum_i dS_ij a_i over the queries
-        # that see each key (coherent once training correlates dS with b) (claims.CONTRACT_BACKWARD_KEYS / _QUERIES).
-        # The other operand's part aligned with dS: all of it once training correlates dS with it, else a common part
-        # of relative size T^-beta/2 (value_independence), T the count of its sum.
-        backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1), softmax.VISIBLE),
-                  _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(weighted.scores, 2))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
-
-    def own_stated(self, op, assumptions=None):
-        if _coherent(op, assumptions):
-            return super().own_stated(op, assumptions)
-        return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
     def certificates(self, op):
         return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}

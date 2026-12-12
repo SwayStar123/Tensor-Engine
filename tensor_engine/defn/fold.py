@@ -1,6 +1,6 @@
 """Fold over blocks. Sum changes of the writes, not copies of the incoming stream."""
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT
-from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
+from ..rulelang import (K, NOTHING, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
 from .structure import projection
@@ -83,7 +83,7 @@ def writes(x, b):
         yield from x.pull(claim("ADD_BACKWARD", g=g))
         yield from b.pull(If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=g, factor=BRANCH_FACTOR),
                              claim("RESIDUAL_BACKWARD", g=g, factor=BRANCH_FACTOR)))
-    return Transfer(value, change, pull, parameter=Sum(K, broadcast(MaxOf(endpoints))), stated=_stated)
+    return Transfer(value, change, pull, parameter=Sum(K, broadcast(MaxOf(endpoints))), stated=_stated, post=_post, block=_stated)
 
 
 def through(x, y):
@@ -92,4 +92,124 @@ def through(x, y):
     value = Do(Require(y.value, keeps, bound=x.value), Do(Require(x.value, keeps, bound=y.value), y.value))
     own = StrIn(Str("channel"), ("shared", "local"))
     change = Cat(x.change, If(own, Sum(SumGains(DEPTH, Str("depth_how")), y.change), y.change))
-    return Transfer(value, change, lambda g: (*x.pull(NOTHING), *y.pull(g)))
+    return Transfer(value, change, lambda g: (*x.pull(NOTHING), *y.pull(g)), upstream=_transport, reach=_reach)
+
+
+def _post(self, op, d, readers):
+    from ..primitives.base import floor_read
+    from ..primitives.residual import UNCORRELATED_WRITES, _write_correlation_failure
+    from ..solve import refute_premise
+    if reason := _write_correlation_failure(op, d):
+        return refute_premise(op, d, UNCORRELATED_WRITES, reason)
+    return floor_read(op, d, readers) if op.attrs.get("normalized") else ()
+
+
+def _reach(op, graph):
+    """A later write reaches the map via the next block."""
+    from ..roles import blocks
+    return (blocks(graph)[graph.stream_of(op.output).name].output,)
+
+
+def _transport(self, op, d, optimizer):
+    from ..primitives.stream_map import TRANSPORT
+    return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
+
+
+def _independent(self, op, assumptions=None):
+    from .. import rules
+    from ..primitives.depth_push import UNCORRELATED
+    tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
+    return self.default_stated(op) + (() if tied else (UNCORRELATED,))
+
+
+def append(x, b):
+    """In the sum of stack entries, appending one entry is an additive write at unit scale."""
+    value = summed_forward(dict(stream=x.value, factor=ONE_, depth=DEPTH, branch=b.value))
+    moved = If(GROWN_RESPONSE_READ, grown_response(b.change, DEPTH), Sum(Ref("over_depth"), b.change))
+    change = Let("over_depth", SumGains(DEPTH, Str("depth_how")), Cat(x.change, moved))
+    return Transfer(value, change, lambda g: (*x.pull(g), *b.pull(g)), stated=_independent)
+
+
+def singleton(t):
+    from ..exponents import ONE
+    match t:
+        case term.Move(args=(x,), ix=term.Bc(axis=e, extent=1)) if (
+                e.sort == term.ENTRIES and e.count == ONE and x.labels[:2] == (term.B, term.P)
+                and t.labels == (*x.labels[:2], e, *x.labels[2:])):
+            return x
+    return None
+
+
+def appended(t):
+    """A repeated stack and one new entry, along the same entry slot as the output."""
+    match t:
+        case term.Move(args=(stack, last), ix=term.Cat(axes=(old, new), out=out)) if (
+                singleton(last) is not None and old.sort == out.sort == term.ENTRIES and old.count == out.count
+                and new == last.labels[2] and stack.labels == (*last.labels[:2], old, *last.labels[3:])
+                and t.labels == (*last.labels[:2], out, *last.labels[3:])):
+            return stack, last.args[0]
+    return None
+
+
+class _Scales(dict):
+    """Scales of the summands, fused factor and parameter in the projected write."""
+
+
+def share(primitive, op, out, d):
+    """Read the trained and init shares from the same fold rule at full and unit depth."""
+    from .. import rules
+    from ..exponents import mono_max
+    from ..primitives.base import (BUFFERS_DIFFER, IDENTICAL_PART, DepthShare, buffers_differ, identical_share)
+
+    stream = op.inputs[0]
+    dxs = [None] * len(op.inputs)
+    projected = projection(out.step)
+    # Only the additive forcing is summed; changes of the transport matrix do not write entries.
+    if projected or not (isinstance(out.step, term.Co) and out.step.fn == "add" or appended(out.step)):
+        writes = ()
+    else:
+        forcing = out.step.args[1]
+        writes = tuple(t.index for t in term.walk(forcing) if isinstance(t, term.Input))
+    if writes:
+        terms = tuple(op.inputs[i] for i in writes)
+        for i in writes:
+            dxs[i] = d.delta[op.inputs[i].name]
+    elif projected:
+        terms = (op.inputs[1],)
+        dxs[1] = d.delta[terms[0].name]
+    else:
+        dxs[1] = d.own[op.inputs[1].name]
+        terms = () if dxs[1] is None else (op.inputs[1],)
+    required, changes = primitive.depth_rules(op, d, dxs)
+    single, one_changes = primitive.depth_rules(op, d, dxs, one_block=True)
+    init = None
+    if writes:
+        each, init = (xs[-1] + d.forward[stream.name] for xs in (single, required))
+        tied = rules.stream_depth_tied(op, d.assumptions)
+        if len(writes) == 1:
+            reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, "
+                       "or depth-tied blocks' near-identical ones, stated)" if tied
+                       else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+        else:
+            reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`), "
+                       "claims.HYPER_DEPTH_SUM_COHERENT" if tied
+                       else "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND")
+        if (identical := identical_share(op, d)) is not None:
+            init, reading = mono_max([init, identical]), IDENTICAL_PART
+        if (differ := buffers_differ(op, d)) is not None:
+            attained = primitive.depth_share(op, differ)
+            init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
+    elif projected:
+        scales = _Scales(d.forward)
+        scales.factors = d.factors
+        scales.params = {name: result.sigma for name, result in d.params.items()}
+        each = primitive.capture_write_scale(op, scales)
+        reading = ("not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
+                   "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
+                   "earlier writes by a factor no rule bounds)")
+    else:
+        each = d.forward[op.inputs[1].name]
+        reading = "not derived: the map's write x -> T(x) - x is a difference of equal scales"
+    return DepthShare(stream, terms, each, mono_max(one_changes) if one_changes else None, init,
+                      mono_max(changes) if changes else None, reading,
+                      "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)")

@@ -25,7 +25,7 @@ def _expression(x):
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
+    rule_set, assumes = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     builders = ("stop_gradient",)
 

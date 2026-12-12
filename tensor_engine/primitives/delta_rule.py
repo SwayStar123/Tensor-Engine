@@ -527,7 +527,7 @@ class DeltaRule(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     from ..defn import scan
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan.unroll, 0))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(scan.unroll, 0))
     claims = rule_set.claims()
 
     def issues(self, op, assumptions):

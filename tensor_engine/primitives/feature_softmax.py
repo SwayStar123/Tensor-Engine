@@ -131,7 +131,7 @@ class FeatureSoftmax(Primitive):
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.FEATURE))
+    rule_set, assumes = exponents.declare(kind, exponents.probabilities(term.FEATURE))
     claims = rule_set.claims()
 
     def dependence(self, op):

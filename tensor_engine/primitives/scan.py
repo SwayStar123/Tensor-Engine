@@ -2,28 +2,15 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from .. import rulelang
+from ..defn import row_rules, rules as exponents
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
-from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import (Dependence, Primitive, Sums, coupled_examples,
+from .base import (Dependence, Primitive, Sums,
                    own_first)
 from ..errors import DerivationError, FirstStepRefused
-
-PRODUCT = StrIn(Str("fn"), ("prod",))
-
-# Over a fixed extent K a prefix sum is a fixed linear map (lower-triangular ones, inverse I - shift: singular values in
-# [1/2, K]); a prefix product of factors bounded by an O(1) constant R has every row at most max(1, R)^(K-1) times its
-# first entry, and its change and gradient are fixed sums of the input's change (the output's gradient) times bounded
-# factors (telescoping). Every exponent passes.
-RULE_SET = rulelang.RuleSet(
-    "scan",
-    forward=Do(If(PRODUCT, Regime(0, "input"), NOTHING), X),
-    delta=If(PRODUCT, Do(Require(DX, BOUNDED_CHANGE), DX), DX),
-    backward=(G,))
 
 PREFIX_PRODUCT_ROWS = Stated(
     "prefix-product rows at the first factor's scale",
@@ -44,8 +31,7 @@ class Scan(Primitive):
     kind = "scan"
     builders = ("scan",)
 
-    assumes = (PREFIX_PRODUCT_ROWS,)
-    rule_set = RULE_SET
+    rule_set, assumes = exponents.declare(kind, exponents.summary(row_rules.prefix, 1))
 
     sums = Sums.NONE    # a fixed extent: its sums are over no scaling axis
 
@@ -71,9 +57,6 @@ class Scan(Primitive):
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
-
-    def own_stated(self, op, assumptions=None):
-        return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
 
     def variant(self, op):
         return op.attrs["fn"]

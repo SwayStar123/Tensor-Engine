@@ -101,7 +101,7 @@ class Softmax(Primitive):
     def overlap_carry(self, op, i):
         return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.KEY))
+    rule_set, assumes = exponents.declare(kind, exponents.probabilities(term.KEY))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
 
     def sum_rule(self, op, d):

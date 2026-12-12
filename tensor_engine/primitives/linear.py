@@ -491,7 +491,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
 
     propagation_fan_out = matrix.FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(matrix.contraction, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(matrix.contraction, 1))
     claims = rule_set.claims()
 
     def overlap_carry(self, op, i):

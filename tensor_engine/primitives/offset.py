@@ -11,7 +11,7 @@ from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ConditionalMean, KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated,
+                   Dependence, Primitive, Sums, every_entry, fixed_alike,
                    own_first, passes)
 
 
@@ -21,7 +21,7 @@ def _expression(x, c):
 
 class Offset(ConditionalMean, Primitive):
     kind = "offset"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.offset())
+    rule_set, assumes = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
     builders = ("offset",)
 
@@ -58,7 +58,6 @@ class Offset(ConditionalMean, Primitive):
             attrs["buffer_order"] = list(range(physical_rank))
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
-    stated = loaded_table_stated
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
 
