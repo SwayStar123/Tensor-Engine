@@ -326,7 +326,7 @@ class Sinkhorn(Primitive):
             total = term.red("sum", (axis,), x, name)
             return term.co("div", x, term.co("add", total, eps))
 
-        x = term.co("add", term.softmax(logits, cols, name="columns", grad=None), eps)
+        x = term.co("add", term.softmax(logits, cols, name="columns"), eps)
         x = normalise(x, rows, "rows")
         for _ in range(iters - 1):
             x = normalise(normalise(x, cols, "columns"), rows, "rows")

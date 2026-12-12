@@ -45,7 +45,7 @@ class ScoreBias(AddedParameter):
         suffix = features[len(features) - len(dims):]
         table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
         selected = term.pred(("=", row, ("table", index, query, key)))
-        bias = term.ein((query, key, *suffix), selected, table, grads=(None, "weight gradient"))
+        bias = term.ein((query, key, *suffix), selected, table)
         return term.Defn(term.co("add", scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
 
     @staticmethod

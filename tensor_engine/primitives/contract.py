@@ -97,8 +97,7 @@ class Contract(Primitive):
         dims = free + tuple(term.feature(d, attr=("over", i)) for i, d in enumerate(op.attrs["over"]))
         q = term.Input((term.B, query, *dims), 0)
         k = term.Input((term.B, key, *dims), 1)
-        scores = term.ein((term.B, query, key, *free), q, k, name="contraction",
-                          grads=("query gradient", "key gradient"))
+        scores = term.ein((term.B, query, key, *free), q, k, name="contraction")
         return term.Defn(term.co("mul", scores, term.Fac()), lambda xs, w, ctx: torch_ops.contract(
             xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op)))
 

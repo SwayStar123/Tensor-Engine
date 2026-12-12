@@ -190,6 +190,20 @@ def route(selection_bias, eps):
     return g
 
 
+class Lookup(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.table = nn.Embedding(7, width, padding_idx=0, scale_grad_by_freq=True)
+
+    def forward(self, tokens):
+        return self.table(tokens)
+
+
+def lookup():
+    tokens = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 1]])
+    return trace(Lookup, lambda _: (tokens,), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY).graph
+
+
 class Strided(nn.Module):
     """A stride-2 convolution whose windows need not cover its input, pooled to a readout."""
     def __init__(self, width):
@@ -473,6 +487,7 @@ VARIANTS = {"grid_moves": (grid_moves, None, drawn(6)),
             "reductions": (reductions, {}, lambda model: {"x": torch.randn(2, 3, 3, 6, dtype=torch.float64)}),
             "growing_mean": (growing, {}, drawn(5)),
             "scalar_maps": (scalar_maps, {}, drawn(3)),
+            "embedding_options": (lookup, None, drawn(4)),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

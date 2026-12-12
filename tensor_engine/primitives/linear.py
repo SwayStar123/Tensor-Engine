@@ -26,11 +26,10 @@ from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Abs
                         Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
                         str_eq)
 from ..defn import term
-from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
-                   rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
-from .base import REFRESHED, forward_accumulation
+                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
+from .base import forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -173,6 +172,33 @@ def _base_size(dims) -> int | None:
     return None if None in sizes else math.prod(sizes)
 
 
+def fan_counts(op, graph, summed, other, selects):
+    """Update fans and rank caps for a matrix read, per member of a stack."""
+    fan_in = ONE if selects else total_size(summed)
+    fan_out = total_size(other)
+    fans = (1 if selects else _base_size(summed), _base_size(other))
+    over = op.attrs.get("support_over")
+    uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
+    # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
+    # unrecorded share leaves its base unknown
+    terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
+    counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
+                        fans[0]),
+              BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
+              # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
+              # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
+              BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
+              BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
+              BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
+                        None if None in fans else min(fans))]
+    if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
+        top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
+            over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
+        counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
+                   BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
+    return tuple(counts)
+
+
 def fan_dims(op) -> tuple[tuple, tuple]:
     """The dims a use sums over and the other side of its parameter's (its fan-in's and fan-out's)."""
     return summed_side(op), op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
@@ -253,6 +279,40 @@ def _matmul(op, x, w, ctx):
     return torch_ops.linear(x, w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op), transpose=transpose)
 
 
+def input_gradient(op, d, length):
+    """The gain on active members only: the rule reads g's RMS over every member."""
+    x = d.trained(op.inputs[0].name)
+    g = d.grad[op.output.name]
+    s = d.scales[op.param.name]
+    factor = derived_factor(op, d)
+    contribution, = rules.backward(op, [x], g, s, factor, d.assumptions)
+    over = op.attrs.get("support_over")
+    members = () if op.attrs.get("batched") else op.param.group_dims
+    summed = members + fan_dims(op)[1]
+    active = op.attrs["support"] - over.size if over in summed else ONE
+    stated = (TRAINED_GAIN_READING,) + ((ALIGNED_MEMBERS,) if members else ()) + (
+        support_stated(op) if over in summed else ())
+    if length is None:
+        length = read_fans(op)[1] + total_size(members) + active
+    return Accumulation("input gradient", length, contribution - factor - s.trained - g + active / 2, stated,
+                        forward=False)
+
+
+def grouped_sums(op, d):
+    if _selects(op):
+        return (_row_gradient(op, d),) if op.param.trainable else ()
+    x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
+    entry = s.trained
+    factor = derived_factor(op, d)
+    trained = (TRAINED_GAIN_READING,)
+    sums = [forward_accumulation(op, "forward", d.trained(y) - factor - entry - d.trained(x), trained)]
+    if gradient_formed(op, d, 0):
+        sums.append(input_gradient(op, d, None))
+    if op.param.trainable:
+        sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
+    return tuple(sums)
+
+
 class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     equivariant = True
@@ -324,19 +384,8 @@ class MatrixUse(Primitive):
         return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def param_roles(self, op):
-        p = op.param
-        out, summed = ("in", "out") if self.param_transposed(op) else ("out", "in")
-        return ("diag",) * len(p.group_dims) + (out,) * len(p.out_dims) + (summed,) * len(p.in_dims)
-
-    def param_transposed(self, op):
-        return bool(op.attrs.get("transpose"))
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
-
-    def linear_inputs(self, op):
-        return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
 
     def carried(self, op):
         return ()                           # a new coordinate space
@@ -474,65 +523,6 @@ class MatrixUse(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
-    def gradient_positions(self, op, graph):
-        return semantics.quantity(POSITIONS, op)
-
-    def sum_rule(self, op, d):
-        """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
-        weight gradient. A one-hot input selects a column: no forward sum, and its weight gradient is a row's
-        (`_row_gradient`). A routed use's output gradient is nonzero on k of the N members (`Graph.route`; the others
-        add exact zeros): its sums count the nonzero terms, k / N of them, and the input gradient's gain is read over
-        their RMS, (N / k)^1/2 the RMS over all that the backward rule reads."""
-        if _selects(op):
-            return (_row_gradient(op, d),) if op.param.trainable else ()
-        fi, fo = read_fans(op)
-        x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
-        entry = s.trained
-        factor = derived_factor(op, d)
-        trained = (TRAINED_GAIN_READING,)
-        over = op.attrs.get("support_over")
-        share = ONE if over is None else op.attrs["support"] - over.size
-        routed = support_stated(op)
-        sums = [forward_accumulation(op, "forward", d.trained(y) - factor - entry - d.trained(x), trained)]
-        if gradient_formed(op, d, 0):
-            g = d.grad[y]           # this use's output gradient (not the parameter's gradient)
-            contribution, = self.backward(op, [d.trained(x)], g, s, factor, d.assumptions)
-            members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
-            summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
-            active = share if over in summed else ONE
-            stated = trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())
-            sums.append(Accumulation("input gradient", fo + total_size(members) + active,
-                                     contribution - factor - entry - g + active / 2, stated, forward=False))
-        if op.param.trainable:
-            sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
-        return tuple(sums)
-
-    def base_counts(self, op, graph):
-        fan_in, fan_out = read_fans(op)
-        summed, other = fan_dims(op)
-        selects = semantics.condition(Flag("selects"), op)
-        fans = (1 if selects else _base_size(summed), _base_size(other))
-        over = op.attrs.get("support_over")
-        uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
-        # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
-        # unrecorded share leaves its base unknown
-        terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
-        counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
-                            fans[0]),
-                  BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
-                  # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
-                  # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
-                  BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
-                  BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
-                  BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
-                            None if None in fans else min(fans))]
-        if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-            top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
-                over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
-            counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
-                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
-        return tuple(counts)
-
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
     def lipschitz_layouts(self, op):
         return True                    # checks a convolution's channel axis
@@ -628,8 +618,7 @@ class MatrixUse(Primitive):
             else:
                 xs = term.Input(labels, 0)
             patches = term.patches(xs, read[-1], op.attrs.get("spatial"))
-            y = term.ein((term.B, *group, *other, term.P), patches, w, name="forward",
-                         grads=("input gradient", "weight gradient"))
+            y = term.ein((term.B, *group, *other, term.P), patches, w, name="forward")
             if group:
                 packed = term.Label("channels_out", term.FEATURE, extent=("mul", *op.output.dims),
                                     packed=group + other)
@@ -643,8 +632,7 @@ class MatrixUse(Primitive):
         if ins[-len(operands):] != operands:
             ins = (term.B, term.P, *prefix, *operands)
         outs = ins[:-len(operands)] + group + other
-        y = term.ein(outs, term.Input(ins, 0, lookup), w, name="forward",
-                     grads=(None, "row gradient") if lookup else ("input gradient", "weight gradient"))
+        y = term.ein(outs, term.Input(ins, 0, lookup), w, name="forward")
         return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
 
@@ -653,7 +641,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
     def refreshed_positions(self, op, coherent):
@@ -673,18 +660,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
                 attrs["incomparable"] = f"P_eff {positions} and the rank {rank} its inputs are confined to"
         return attrs | {"positions": positions} if attrs else {}
 
-    def gradient_support(self, op):
-        # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = frozenset({"transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated",
-                              "builder_positions", *REFRESHED})
-        if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
-            return None
-        if is_lookup_input(op.inputs[0]):
-            return "columns" if not self.param_transposed(op) else None
-        return "full"
-
-    def gradient_outer_product(self, op):
-        return self.gradient_support(op) in ("full", "columns")
 
     builders = ("linear", "conv")
 

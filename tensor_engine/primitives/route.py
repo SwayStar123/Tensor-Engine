@@ -64,9 +64,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..defn import term
-from .base import (first_order, ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
-                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
-from .base import forward_accumulation
+from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
+                   entry_floor, passes, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -402,7 +401,6 @@ class Route(Primitive):
     kind = "route"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     carries_copies = True                   # one selection per position for every slice of the values' axes
     first_step_excluded = (
         "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
@@ -411,8 +409,6 @@ class Route(Primitive):
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
-    def kinked(self, op):
-        return not op.attrs["selects_all"]      # the selection jumps where two members' scores cross
 
     def dead_entries(self, op):
         return not op.attrs["selects_all"]      # an unselected member passes no gradient
@@ -432,10 +428,9 @@ class Route(Primitive):
         weights = term.co("mul", s, selected)
         if op.attrs["normalize"]:
             total = term.red("sum", (n,), weights, "normaliser")
-            weights = term.co("div", weights, term.co("add", total, term.Const((), op.attrs["eps"])),
-                              grads=(None, "normaliser gradient"))
+            weights = term.co("div", weights, term.co("add", total, term.Const((), op.attrs["eps"])))
         out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
-                       name="forward", grads=("score gradient", None))
+                       name="forward")
         scale = term.co("mul", term.Const((), op.attrs["base_scale"]), term.Fac())
         return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: torch_ops.route(
             xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
@@ -451,23 +446,6 @@ class Route(Primitive):
 
     builders = ("route",)
 
-
-    def sum_rule(self, op, d):
-        """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
-        a normalised weight's denominator, the selected scores' sum S = k s (claims.ROUTE_NORMALIZER, `SPREAD_ROUTING`:
-        aligned); backward, a score's <g, v_e> over the value coordinates and, normalised, sum_j s_j dw_j over the
-        selected members (`backward_sum`). The values' gradient c w_e g is no sum."""
-        top, scores, values = semantics.quantity(TOP, op), op.inputs[0].name, op.inputs[1].name
-        term = derived_factor(op, d) + semantics.quantity(WEIGHT, op, [d.trained(scores)]) + d.trained(values)
-        sums = (product_sum("forward", term, op, d, (UNCORRELATED_MEMBERS,)),)
-        if op.attrs["normalize"]:
-            normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
-            sums += (forward_accumulation(op, "normaliser", normaliser - d.forward[scores], spreads(op)),)
-        if gradient_formed(op, d, 0):
-            sums += (backward_sum("score gradient", op.output.size, d),)
-            if op.attrs["normalize"]:
-                sums += (backward_sum("normaliser gradient", top, d),)
-        return sums
 
     def decided(self, op, assumptions=None):
         spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
@@ -541,21 +519,6 @@ class Route(Primitive):
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
                 + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
-
-    def base_counts(self, op, graph):
-        over, values = op.inputs[0].dims[0], op.output.dims
-        sizes = [d.base_size for d in values]
-        top = top_base(op)
-        return (BaseCount("top", f"members selected of {over.name}", op.attrs["top"],
-                          int(top) if top.denominator == 1 else None),
-                BaseCount("size", f"value coordinates {' x '.join(d.name for d in values)}", op.output.size,
-                          None if None in sizes else math.prod(sizes)))
-
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
-    def linear_inputs(self, op):
-        return (1,)  # the scores pick the members (top-k) and weight them: linear in the values only
 
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,

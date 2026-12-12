@@ -506,8 +506,7 @@ class Mix(BaseValue, Primitive):
             labels = tuple(labels[order.index(i)] for i in range(len(order)))
         weights = term.Input(lead + over + targets, 0)
         values = term.Input(labels, 1)
-        y = term.ein(lead + key + targets + rest, weights, values, name="forward",
-                     grads=("weights gradient", "values gradient" if targets else None))
+        y = term.ein(lead + key + targets + rest, weights, values, name="forward")
 
         def execute(xs, w, ctx):
             x = xs[1] if order is None else xs[1].permute(order)

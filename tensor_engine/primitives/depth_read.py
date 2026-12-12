@@ -377,14 +377,13 @@ class DepthRead(Primitive):
         entries, *dims = values.labels[2:]
         query = term.Param(tuple(dims), tuple(("out_dims", j) for j in range(len(dims))))
         query = term.move((term.P, *dims), term.Bc(term.P, term.P), query)
-        query = term.move((term.B, term.P, *dims), term.Bc(term.B, term.B), query, grads=("weight gradient",))
+        query = term.move((term.B, term.P, *dims), term.Bc(term.B, term.B), query)
         square = term.red("mean", tuple(dims), term.co("sq", values), "key mean square")
         inverse = term.co("rsqrt", term.co("add", square, term.Const((), KEY_EPS)))
-        keys = term.co("mul", values, inverse, grads=(None, "key radial gradient"))
-        logits = term.ein(values.labels[:3], keys, query, name="logits", grads=(None, "query gradient"))
+        keys = term.co("mul", values, inverse)
+        logits = term.ein(values.labels[:3], keys, query, name="logits")
         weights = term.softmax(logits, entries)
-        out = term.ein((term.B, term.P, *dims), weights, values, name="mixture",
-                       grads=("mixing-weight gradient", None))
+        out = term.ein((term.B, term.P, *dims), weights, values, name="mixture")
         return term.Defn(out, lambda xs, w, ctx: depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS))
 
     def predict(self, op, xs, ctx):

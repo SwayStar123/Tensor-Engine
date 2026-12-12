@@ -208,14 +208,14 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         x, branch = pointwise.inputs(op)
         if _normalized(op):
             weight = term.co("mul", term.Fac(), pointwise.weight(op))
-            write = term.co("mul", weight, term.co("sub", branch, x), grads=("weight gradient", None))
+            write = term.co("mul", weight, term.co("sub", branch, x))
             h = term.co("add", x, write)
             square = term.red("mean", term.features(op.output.dims), term.co("sq", h), "mean square")
             inv = term.co("rsqrt", term.co("add", square, term.Const((), torch_ops.NORMALIZED_EPS)))
-            step = term.co("mul", h, inv, grads=(None, "radial gradient"))
+            step = term.co("mul", h, inv)
         else:
             step = term.co("add", x, term.co("mul", branch, term.Fac()))
-        out = term.Fold(step.labels, step, x, op.attrs["depth"], "depth", grads=("depth gradient",))
+        out = term.Fold(step.labels, step, x, op.attrs["depth"], "depth")
 
         def execute(xs, w, ctx):
             stream, branch = xs[0].shape, xs[1].shape

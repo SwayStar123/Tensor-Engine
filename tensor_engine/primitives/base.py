@@ -540,13 +540,15 @@ class Primitive:
     def sums(self) -> Sums | str | None:
         """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit.
         Top: missing declarations raise at accumulation."""
-        return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
+        return Sums.DECLARED if self.defines("sum_rule") or self.defines("defn") else None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
         operating point, as `step_damping` reads it (`first_order` the uniform case).
         Top: undetermined, `step_damping` reports the step undetermined."""
-        return None
+        from ..defn.diff import tangent
+        defn = self.defn(op)
+        return 1 if defn and tangent(defn, i) is not None else None
 
     def elementwise(self, op: Op) -> bool:
         """Every output entry reads only input entries at its own coordinates.
@@ -679,14 +681,10 @@ class Primitive:
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
         count none of them is has an unknown base value.
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
-        from ..crossover import BaseCount
-        defn = self.defn(op)
-        if defn is not None and isinstance(defn.out, term.Fold):
-            fold = defn.out
-            if fold.name and fold.step is not fold.stream:
-                start = graph.stream_of(op.output).name
-                return (BaseCount(fold.name, f"blocks of stream {start}", fold.count, graph.base_depths.get(start)),)
-        return () if defn is None else tuple(contractions.tap_counts(defn))
+        if defn := self.defn(op):
+            from ..defn.bases import base_counts
+            return tuple(base_counts(op, graph, defn))
+        return ()
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
         """The fan-in count of its parameter's update read (`finite_width`): its one `base_counts` fan-in (None: none,
@@ -942,7 +940,9 @@ class Primitive:
         `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature). Default:
         nowhere.
         Top: every slot is read as curved."""
-        return ()
+        from ..defn.structure import linear_inputs
+        defn = self.defn(op)
+        return linear_inputs(defn.out) if defn else ()
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none.
@@ -967,6 +967,9 @@ class Primitive:
         is read (`param_geometry.ParamNorm`): "in" (summed against the op's input), "out" (indexes only what it writes:
         the output, or an internal quantity such as logits) or "diag" (indexes input and output alike: one independent
         map per index). Only ops with a parameter define it."""
+        from ..defn.structure import roles
+        if defn := self.defn(op):
+            return roles(defn.out)
         raise NotImplementedError(f"{self.kind} has no parameter")
 
     def refreshed_positions(self, op: Op, coherent: tuple[Dim, ...]) -> dict:
@@ -986,6 +989,9 @@ class Primitive:
         tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`).
         Default: an op applying no matrix has no orientation (False); one applying a matrix declares it, else refused."""
         if self.applies_matrix(op):
+            if defn := self.defn(op):
+                from ..defn.structure import transposed
+                return transposed(defn.out)
             raise DerivationError(f"{self.kind} {op.output.name}: its matrix's orientation is not declared")
         return False
 
@@ -993,12 +999,16 @@ class Primitive:
         """Structural support of this parameter-gradient application: full, columns, or undeclared.
         Full permits the stated dense entry law; it does not prove that probability law.
         Top: an undeclared support is refused."""
-        return None
+        from ..defn.structure import support
+        defn = self.defn(op)
+        return support(op, defn.out) if defn else None
 
     def gradient_outer_product(self, op: Op) -> bool:
         """Whether one executed use contributes one outer product to its matrix gradient; undeclared by default.
         Top: its readers refuse (`bounds`)."""
-        return False
+        from ..defn.structure import outer_product
+        defn = self.defn(op)
+        return bool(defn and self.applies_matrix(op) and self.gradient_support(op) and outer_product(defn))
 
     def deferred_inputs(self, op: Op) -> tuple[int, ...]:
         """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
@@ -1015,7 +1025,9 @@ class Primitive:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning.
         Probed: `soundness.check_parameter_multiplied_inputs` refutes the default's claim wherever it is false."""
-        return ()
+        from ..defn.structure import multiplied
+        defn = self.defn(op)
+        return multiplied(defn.out) if defn else ()
 
     def vanishing_order(self, op: Op, orders, n: float) -> float | None:
         """A lower bound on k with P(|y_S| <= rho) ~ rho^k near 0 for the output y over any statistic S of ``n`` of its
@@ -1041,7 +1053,9 @@ class Primitive:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or
         by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor).
         Probed: `soundness.check_multiplicative_inputs` refutes the default's claim wherever it is false."""
-        return ()
+        from ..defn.structure import multiplicative_inputs
+        defn = self.defn(op)
+        return multiplicative_inputs(defn.out) if defn else ()
 
     def role_path(self, op: Op, input_index: int) -> str | None:
         """This operand's structural path contribution, or ``None`` when transparent."""
@@ -1157,19 +1171,28 @@ class Primitive:
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
         executed pullback included); None where no exact expansion is stated.
         Top: no exact expansion; its readers refuse."""
-        return None
+        from ..defn.structure import jet
+        defn = self.defn(op)
+        return jet(defn.out, xs) if defn else None
 
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
         (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
         of its one input where it is not smooth, else (); None otherwise.
         Top: not read as a scalar map."""
-        return None
+        from ..defn.structure import scalar
+        defn = self.defn(op)
+        return scalar(defn.out) if defn else None
 
     def kinked(self, op: Op) -> bool:
         """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
         scalar function with a nonsmooth point; a hard selection declares its own.
         Probed for a scalar function: `soundness.check_kinked`."""
+        from ..defn.term import Co, Sel, walk
+        defn = self.defn(op)
+        if defn and any(isinstance(t, Sel) and not t.every or isinstance(t, Co) and t.fn == "clamp"
+                        for t in walk(defn.out)):
+            return True
         return bool(self.scalar_function(op))
 
     def dead_entries(self, op: Op) -> bool:
@@ -1183,7 +1206,9 @@ class Primitive:
         y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
         (`kernel_regularity`).
         Probed: `soundness.check_projects_backward`."""
-        return False
+        from ..defn.structure import projection
+        defn = self.defn(op)
+        return projection(defn.out) is not None if defn else False
 
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
@@ -1370,7 +1395,9 @@ class Primitive:
         the output carries the component, the exponent reading (`solve._own_scales`) and the numeric coefficient
         (`own_rows`) are underived there.
         Top: underived where read."""
-        return None
+        from ..defn.structure import own_gains
+        defn = self.defn(op)
+        return own_gains(op, defn.out) if defn else None
 
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
@@ -1513,6 +1540,9 @@ class Primitive:
         from .. import copies, rules
         grads = rules.backward(op, xs, g, p, factor, a)
         if not self.affine:
+            if defn := self.defn(op):
+                from ..defn.structure import centered
+                return grads, centered(op, defn, xs, grads, g, p, factor, a, sym)
             return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
         return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
 
@@ -1594,10 +1624,18 @@ class Primitive:
     def gradient_positions(self, op: Op, graph: Graph) -> Mono | None:
         """The P_eff of the op's weight gradient (`weight_gradient` reads it through `use_positions`); None: not
         derived. Default: `effective_positions`."""
+        if op.param is not None and (defn := self.defn(op)):
+            from ..defn.structure import matrix
+            if matrix(defn.out):
+                from .linear import POSITIONS
+                return semantics.quantity(POSITIONS, op)
         return effective_positions(op, graph)
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
+        if defn := self.defn(op):
+            from ..defn.accumulate import accumulations
+            return accumulations(self, op, d, defn)
         raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
 
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions, zero: frozenset):

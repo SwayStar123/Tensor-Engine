@@ -180,7 +180,7 @@ class ShortConv(Primitive):
         w = term.Param((*channels, tap), tuple(("out_dims", j) for j in range(len(channels) + 1)))
         window = term.Aff(term.P, term.P, tap, lo=("add", kernel, -1), kernel=kernel, reverse=True)
         patches = term.move((*x.labels, tap), window, x)
-        y = term.ein(x.labels, patches, w, name="window", grads=("window gradient", "weight gradient"))
+        y = term.ein(x.labels, patches, w, name="window")
         return term.Defn(y, lambda xs, w, ctx: short_conv(xs[0], w))
 
     def predict(self, op, xs, ctx):

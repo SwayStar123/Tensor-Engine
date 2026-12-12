@@ -64,7 +64,7 @@ class Lerp(Primitive):
 
     def defn(self, op):
         a, b = pointwise.inputs(op)
-        change = term.co("mul", pointwise.weight(op), term.co("sub", b, a), grads=("weight gradient", None))
+        change = term.co("mul", pointwise.weight(op), term.co("sub", b, a))
         out = term.co("add", a, change)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + w * (xs[1] - xs[0]))
 

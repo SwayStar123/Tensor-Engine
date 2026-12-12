@@ -6,11 +6,13 @@ from __future__ import annotations
 import math
 import operator
 import string
+from dataclasses import replace
 from functools import reduce
 
 from ..graph import Dim, count_value
+from .diff import Transpose
 from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label,
-                   Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Stop, Term, walk)
+                   Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Slot, Stop, Term, walk)
 
 
 class _Value:
@@ -23,9 +25,9 @@ class _Value:
         return "".join(names[lab][:n] for lab, n in self.axes)
 
 
-def interpret(defn: Defn, op, xs: list, w, ctx):
-    """The term's value, every instruction executed as its definition says (`term`)."""
-    interp = _Interpreter(op, xs, w, ctx)
+def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
+    """A derivative reads its free Slot from seed, not from a broadcast buffer."""
+    interp = _Interpreter(op, xs, w, ctx, seed=seed)
     nodes = walk(defn.out)
     for t in nodes:
         if isinstance(t, (Input, Param)):
@@ -37,7 +39,8 @@ def interpret(defn: Defn, op, xs: list, w, ctx):
 
 
 class _Interpreter:
-    def __init__(self, op, xs, w, ctx, env=None):
+    def __init__(self, op, xs, w, ctx, env=None, seed=None):
+        self.seed = seed
         self.op, self.xs, self.w, self.ctx = op, xs, w, ctx
         self.env: dict[int, _Value] = dict(env or {})
         self.device = xs[0].device if xs else w.device if w is not None else None
@@ -54,6 +57,8 @@ class _Interpreter:
         import torch
         if isinstance(t, Input):
             return _spread(self.xs[t.index], t.labels)
+        if isinstance(t, Slot) and self.seed is not None:
+            return _spread(self.seed, t.labels)
         if isinstance(t, Param):
             return _spread(self.w, t.labels)
         if isinstance(t, Fac):
@@ -100,6 +105,8 @@ class _Interpreter:
             return _Value(t.law(self.ctx, torch.empty(shape, dtype=self.ctx.dtype, device=self.device)), axes)
         if isinstance(t, Fold):
             return self.value(t.step)
+        if isinstance(t, Transpose):
+            return self._transpose(t)
         if isinstance(t, Rec):
             return self._rec(t)
         raise NotImplementedError(f"{self.op.kind} {self.op.output.name}: {type(t).__name__} is not interpreted")
@@ -125,7 +132,18 @@ class _Interpreter:
               "sq": torch.square, "sqrt": torch.sqrt, "exp": torch.exp, "log": torch.log,
               "max": torch.maximum, "min": torch.minimum, "neg": torch.neg, "abs": torch.abs,
               "reciprocal": torch.reciprocal, "sin": torch.sin, "cos": torch.cos, "pow": torch.pow,
-              "isfinite": torch.isfinite}.get(t.fn)
+              "zeros_like": torch.zeros_like, "ones_like": torch.ones_like, "isfinite": torch.isfinite}.get(t.fn)
+        if t.fn == "sqrt0":
+            # The root in a Euclidean length chooses a finite zero pullback at zero.
+            zero = xs[0] == 0
+            return _Value(torch.where(zero, 0., torch.where(zero, 1., xs[0]).sqrt()), out)
+        if t.fn == "slope":
+            return _Value(_slope(xs[0], *t.attr), out)
+        if t.fn == "equal":
+            return _Value((xs[0] == xs[1]).to(self.ctx.dtype), out)
+        if t.fn == "share":
+            win = xs[0] > xs[1] if t.attr == "max" else xs[0] < xs[1]
+            return _Value(win.to(xs[0]) + 0.5 * (xs[0] == xs[1]).to(xs[0]), out)
         if t.fn == "where":
             return _Value(torch.where(xs[0].bool(), xs[1], xs[2]), out)
         if t.fn == "clamp":
@@ -221,10 +239,10 @@ class _Interpreter:
         result = torch.as_tensor(ev(t.pred), device=self.device, dtype=self.ctx.dtype)
         return _Value(result.expand(shape), axes)
 
-    def _move(self, t):
+    def _move(self, t, args=None):
         import torch
         ix = t.ix
-        args = [self.value(a) for a in t.args]
+        args = args or [self.value(a) for a in t.args]
         x = args[0]
         self._remember(x)
         tensor, axes = x.tensor, list(x.axes)
@@ -287,21 +305,50 @@ class _Interpreter:
         out = [(l, dict(axes)[l]) for l in t.labels]
         return _Value(_aligned(_Value(tensor, axes), out), out)
 
+    def _transpose(self, t):
+        import torch
+        s, g = t.source, self.value(t.grad)
+        x = self.value(s.operands[t.index])
+        if isinstance(s, Move):
+            # Run the same gather on flat addresses; 0 marks a constant or another operand.
+            addresses = []
+            for i, a in enumerate(s.args):
+                v = self.value(a)
+                ids = torch.arange(1, v.tensor.numel() + 1, device=v.tensor.device).reshape(v.tensor.shape)
+                addresses.append(_Value(ids if i == t.index else torch.zeros_like(ids), v.axes))
+            ix = replace(s.ix, fill=0) if isinstance(s.ix, Aff) else s.ix
+            ids = self._move(replace(s, ix=ix), addresses).tensor
+            flat = g.tensor.new_zeros(x.tensor.numel() + 1)
+            flat.scatter_add_(0, ids.reshape(-1), g.tensor.reshape(-1))
+            return _Value(flat[1:].reshape_as(x.tensor), x.axes)
+        flat = _flat(x)
+        dy = _aligned(g, x.axes)
+        if s.groups != 1:
+            # One statistic repeated along the split axis: first sum the copies' gradients.
+            i = flat.index(next(lab for lab in s.over if lab.dim is not None))
+            grouped = dy.unflatten(i, (s.groups, -1))
+            dy = grouped.sum(i + 1, keepdim=True).expand_as(grouped).flatten(i, i + 1)
+        if s.how == "mean":
+            dy = dy / (math.prod(n for l, n in zip(flat, x.tensor.shape) if l in s.over) // s.groups)
+        return _Value(dy.expand_as(x.tensor), x.axes)
+
     def _rec(self, t: Rec) -> _Value:
         import torch
         args = [self.value(a) for a in t.args]
         axes = {id(a): _axis(v, next(lab for lab in a.labels if lab.sort == POSITION)) for a, v in zip(t.args, args)}
         steps = args[0].tensor.shape[axes[id(t.args[0])]]
-        state = torch.zeros([self._extent(lab, args) for lab in t.state.labels], dtype=args[0].tensor.dtype)
+        state = args[0].tensor.new_zeros([self._extent(lab, args) for lab in t.state.labels])
         outs = []
-        for i in range(steps):
+        for i in reversed(range(steps)) if t.reverse else range(steps):
             env = {id(slot): _Value(v.tensor.select(axes[id(a)], i), [(lab, n) for lab, n in v.axes
                                                                       if lab.sort != POSITION])
                    for slot, a, v in zip(t.at, t.args, args)}
             env[id(t.state)] = _Value(state, [(lab, 1) for lab in t.state.labels])
-            body = _Interpreter(self.op, self.xs, self.w, self.ctx, env)
+            body = _Interpreter(self.op, self.xs, self.w, self.ctx, env, self.seed)
             state = _aligned(body.value(t.next), [(lab, 1) for lab in t.state.labels])
             outs.append(body.value(t.out))
+        if t.reverse:
+            outs.reverse()
         position = t.labels.index(next(lab for lab in t.labels if lab.sort == POSITION))
         kept = [(lab, n) for lab, n in outs[0].axes]
         tensor = torch.stack([_aligned(o, kept) for o in outs], position)
@@ -372,3 +419,40 @@ def _affine(x, axis, ix, lo, hi, stride, dilation, kernel):
         return gathered
     valid = ((ids >= 0) & (ids < n)).reshape((1,) * axis + (m,) + (1,) * (x.ndim - axis - 1) + (kernel,))
     return torch.where(valid, gathered, ix.fill)
+
+
+def _slope(x, fn, attr):
+    import torch
+    from ..activations import ACTIVATIONS, DECAY_LOG_FLOOR, DECAY_CONTRACTION
+    if fn == "clamp":
+        return (x > attr).to(x)
+    if fn == "relu":
+        return (x > 0).to(x)
+    if fn == "relu6":
+        return ((x > 0) & (x < 6)).to(x)
+    if fn == "hardsigmoid":
+        return (x.abs() < 3).to(x) * x.new_tensor(1 / 6, dtype=torch.float32).to(x)
+    if fn == "hardswish":
+        return torch.where(x.abs() < 3, 0.5 + x / 3, (x >= 3).to(x))
+    if fn == "abs":
+        return x.sign()
+    if fn.partition("@")[0] == "leaky_relu":
+        return torch.where(x > 0, torch.ones_like(x), ACTIVATIONS[fn].value)
+    if fn == "silu":
+        s = x.sigmoid()
+        return s * (1 + x * (1 - s))
+    if fn == "gelu":
+        return 0.5 * (1 + torch.erf(x / math.sqrt(2))) + x * (-0.5 * x.square()).exp() / math.sqrt(2 * math.pi)
+    if fn == "gelu_tanh":
+        k = math.sqrt(2 / math.pi)
+        t = (k * (x + 0.044715 * x**3)).tanh()
+        return 0.5 * (1 + t + x * (1 - t.square()) * k * (1 + 3 * 0.044715 * x.square()))
+    if fn in ("softplus", "sqrt_softplus"):
+        s = torch.where(x > 20, torch.ones_like(x), x.sigmoid())
+        return s if fn == "softplus" else s / (2 * torch.nn.functional.softplus(x).sqrt())
+    if fn == "bounded_decay":
+        s = x.sigmoid()
+        y = (DECAY_LOG_FLOOR * s).exp()
+        cap = DECAY_CONTRACTION.consumer_bound
+        return y * DECAY_LOG_FLOOR * s * (1 - s) * ((y < cap).to(x) + 0.5 * (y == cap).to(x))
+    raise NotImplementedError(f"no derivative of {fn}")

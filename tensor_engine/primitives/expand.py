@@ -172,12 +172,12 @@ class Expand(BaseValue, Gather, Primitive):
             at = j + 2
             left, right = out.labels[:at], out.labels[at:]
             if src is None:
-                out = term.move((*left, axis, *right), term.Bc(axis, dim), out, grads=("copies gradient",))
+                out = term.move((*left, axis, *right), term.Bc(axis, dim), out)
             else:
                 source = features[src]
                 copy = term.Label(f"copy{j}", term.FEATURE, count=dim.size - source.dim.size)
                 copies = term.Bc(copy, ("floordiv", dim, source))
-                out = term.move((*left, source, copy, *right[1:]), copies, out, grads=("copies gradient",))
+                out = term.move((*left, source, copy, *right[1:]), copies, out)
                 out = term.move((*left, axis, *right[1:]), term.Radix((source, copy), (axis,)), out)
         return term.Defn(out, execute)
 

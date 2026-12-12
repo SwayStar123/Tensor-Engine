@@ -442,11 +442,10 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         mixing = term.Input((*lead, source, target), 1)
         write = term.Input((*lead, target), 2)
         branch = term.Input(lead + features, 3)
-        mixed = term.ein((*lead, target, *features), stream, mixing, name="streams",
-                         grads=("stream gradient", "mixing gradient"))
-        update = term.co("mul", write, branch, grads=("write gradient", "branch gradient"))
+        mixed = term.ein((*lead, target, *features), stream, mixing, name="streams")
+        update = term.co("mul", write, branch)
         step = term.co("add", mixed, term.co("mul", term.Fac(), update))
-        out = term.Fold(step.labels, step, stream, op.attrs["depth"], "depth", grads=("depth gradient",))
+        out = term.Fold(step.labels, step, stream, op.attrs["depth"], "depth")
         return term.Defn(out, lambda xs, w, ctx: hyper_update(*xs, factor=ctx.factor(op)))
 
     def predict(self, op, xs, ctx):

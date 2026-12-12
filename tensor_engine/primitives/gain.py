@@ -49,7 +49,7 @@ class Gain(BaseValue, Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        out = term.co("mul", x, pointwise.weight(op), grads=(None, "weight gradient"))
+        out = term.co("mul", x, pointwise.weight(op))
 
         def execute(xs, w, ctx):
             from .. import torch_ops

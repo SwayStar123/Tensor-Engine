@@ -192,7 +192,7 @@ class Bias(AddedParameter):
             lo, hi = part
             crop = term.Aff(stored, target, lo=("round", stored, -lo), hi=("round", stored, hi - 1))
             b = term.move((target,), crop, w)
-        out = term.co("add", x, b, grads=(None, "weight gradient"))
+        out = term.co("add", x, b)
 
         def execute(xs, w, ctx):
             from .. import torch_ops

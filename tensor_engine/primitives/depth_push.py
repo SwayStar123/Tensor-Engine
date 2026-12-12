@@ -139,7 +139,7 @@ class DepthPush(Gather, Primitive):
 
     def defn(self, op):
         stack, step = appended(op)
-        fold = term.Fold(step.labels, step, stack, op.attrs["depth"], grads=("stack gradient",))
+        fold = term.Fold(step.labels, step, stack, op.attrs["depth"])
         return term.Defn(fold, lambda xs, w, ctx: depth_push(*xs))
 
     def predict(self, op, xs, ctx):
