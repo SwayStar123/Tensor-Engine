@@ -678,8 +678,6 @@ formal/TensorEngine/Proofs/ActLower/Moments.lean
 formal/TensorEngine/Proofs/ActLower/Pointwise.lean
 formal/TensorEngine/Proofs/AdamBatch.lean
 formal/TensorEngine/Proofs/AdamBatch/Cancel.lean
-formal/TensorEngine/Proofs/AdamBatch/CloseBase.lean
-formal/TensorEngine/Proofs/AdamBatch/CloseInd.lean
 formal/TensorEngine/Proofs/AdamBatch/Congr.lean
 formal/TensorEngine/Proofs/AdamBatch/Consistent.lean
 formal/TensorEngine/Proofs/AdamBatch/Dedup.lean
@@ -688,19 +686,17 @@ formal/TensorEngine/Proofs/AdamBatch/Defs.lean
 formal/TensorEngine/Proofs/AdamBatch/Diag.lean
 formal/TensorEngine/Proofs/AdamBatch/DiagDefs.lean
 formal/TensorEngine/Proofs/AdamBatch/DiagThm.lean
-formal/TensorEngine/Proofs/AdamBatch/Exec.lean
-formal/TensorEngine/Proofs/AdamBatch/Exist.lean
 formal/TensorEngine/Proofs/AdamBatch/FwdRel.lean
 formal/TensorEngine/Proofs/AdamBatch/Grad.lean
 formal/TensorEngine/Proofs/AdamBatch/GramDefs.lean
 formal/TensorEngine/Proofs/AdamBatch/GramThm.lean
 formal/TensorEngine/Proofs/AdamBatch/IdealPL.lean
-formal/TensorEngine/Proofs/AdamBatch/IdealPW.lean
-formal/TensorEngine/Proofs/AdamBatch/IdealProg.lean
 formal/TensorEngine/Proofs/AdamBatch/Layout.lean
 formal/TensorEngine/Proofs/AdamBatch/LimOut.lean
-formal/TensorEngine/Proofs/AdamBatch/Limit.lean
 formal/TensorEngine/Proofs/AdamBatch/Net.lean
+formal/TensorEngine/Proofs/AdamBatch/NetBridge.lean
+formal/TensorEngine/Proofs/AdamBatch/NetLimit.lean
+formal/TensorEngine/Proofs/AdamBatch/NetRun.lean
 formal/TensorEngine/Proofs/AdamBatch/OuterDefs.lean
 formal/TensorEngine/Proofs/AdamBatch/PivotGen.lean
 formal/TensorEngine/Proofs/AdamBatch/Pivots.lean
@@ -735,6 +731,7 @@ formal/TensorEngine/Proofs/AdamNet/Ideal.lean
 formal/TensorEngine/Proofs/AdamNet/IdealPW.lean
 formal/TensorEngine/Proofs/AdamNet/IdealProg.lean
 formal/TensorEngine/Proofs/AdamNet/Limit.lean
+formal/TensorEngine/Proofs/AdamNet/MatVal.lean
 formal/TensorEngine/Proofs/AdamNet/Meas.lean
 formal/TensorEngine/Proofs/AdamNet/Own.lean
 formal/TensorEngine/Proofs/AdamNet/Parity.lean
@@ -745,6 +742,7 @@ formal/TensorEngine/Proofs/AdamNet/StepFree.lean
 formal/TensorEngine/Proofs/AdamNet/Support.lean
 formal/TensorEngine/Proofs/AdamNet/SupportGram.lean
 formal/TensorEngine/Proofs/AdamNet/SupportTr.lean
+formal/TensorEngine/Proofs/AdamNet/Unique.lean
 formal/TensorEngine/Proofs/AdamNet/VecPos.lean
 formal/TensorEngine/Proofs/AdamNet/Zero.lean
 formal/TensorEngine/Proofs/AdamPositions.lean

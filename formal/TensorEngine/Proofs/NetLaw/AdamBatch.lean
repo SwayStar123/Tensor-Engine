@@ -2,8 +2,7 @@
    when U (n × d), W (n × n), v (n) have iid N(0, 1) entries and zero Adam moments (`netLawD`, `networkStateD`), not
    only when read from the program's arrays (`init`): `init` is the network read from blocks 0, 1, ..., d + 1
    (`init_eq`), the run is measurable (`measurable_run`), and `GenX.netLawD_tendsto_std` transports. -/
-import TensorEngine.Proofs.AdamBatch.Limit
-import TensorEngine.Proofs.NetLaw.Transport
+import TensorEngine.Proofs.AdamBatch.NetLimit
 
 open MeasureTheory Filter Topology Finset
 
@@ -68,23 +67,8 @@ lemma o_lt_K : d + 1 < K c.B d T + 1 := by unfold K; have := c.Bpos; nlinarith
 /-- `init` is the network read from blocks 0 (W), 1, ..., d (U's columns), d + 1 (v), with zero moments. -/
 lemma init_eq (Ws : Idx (K c.B d T + 1) n → ℝ) :
     init c T Ws = networkStateD (stdNetworkD (o_lt_K c T) Ws) := by
-  have hK := o_lt_K c T
-  have hcol : ∀ k (hk : k ≤ d), (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by omega⟩ := fun k hk => by
-    funext i
-    have hW : ¬ IsW d k := by unfold IsW; omega
-    have hmat : aMat c.B d T k = ⟨k + 1, by omega⟩ := by
-      unfold aMat
-      simp only [hW, ↓reduceIte]
-      exact Fin.ext (by simp; omega)
-    have htr : aTr d k = false := by unfold aTr; simp; omega
-    have hphi : ∀ u z : ℕ → ℝ, phiRow c k u z = 1 := fun u z => by
-      unfold phiRow
-      simp only [show ¬ (d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 0) by omega,
-        show ¬ (d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 2) by omega, ↓reduceIte]
-    rw [aA_col c T Ws (by omega) i]
-    simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, hphi, gaussianColumn]
   simp only [init, networkStateD, stdNetworkD, blockNetworkD, Net.mk.injEq, and_true]
-  exact ⟨funext fun i => funext fun j => congrFun (hcol j j.isLt.le) i, rfl, funext fun i => congrFun (hcol d le_rfl) i⟩
+  exact ⟨funext fun i => funext fun j => rfl, rfl, funext fun i => rfl⟩
 
 section Limit
 

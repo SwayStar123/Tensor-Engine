@@ -2,8 +2,10 @@
    stated limit E[v*_t act(h2*_(t,b))] of the executed output (`fLim_eq`, `fLim_eq_pair`: stage invariance of the limit parameters and
    of the row map, and the marginal of N(0, I_K) on the first coordinates), and it is at most 1 + |η| B in absolute
    value when |act| ≤ 1 and the Adam readout update is bounded by B (`abs_outLim_le`: v*_t = ξ_d − η Uf). -/
-import TensorEngine.Proofs.AdamBatch.IdealPW
+import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamBatch.Pivots
+import TensorEngine.Proofs.AdamBatch.RowPW
+import TensorEngine.Proofs.Programs.Adam.IdealProg
 
 open MeasureTheory Finset
 
@@ -14,6 +16,26 @@ namespace TensorEngine.Programs.AdamBatch
 open GenX
 
 variable {d : ℕ} {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
+
+/-- The stored limit output is the stated limit output E[v*_t act(h2*_(t,b))] (stage invariance of the limit
+    parameters and of the row map, `GenX.momStar_full`). -/
+lemma mStar_oI {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
+    mStar c T Fs Gs (oI c.B d t b) = ∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
+      * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b) ∂(stdPi (K c.B d T)) := by
+  have hk := oI_lt_K (d := d) ht hb
+  have h := GenX.momStar_full (aMat c.B d T) (aTr d) (fun _ => 1) hk (H.prog.measurable_psi _ _ _)
+  rw [← GenX.pg_star4_eq _ _ _ _ _ hk] at h
+  have key : mStar c T Fs Gs (oI c.B d t b)
+      = ∫ ξ, psiRow c (oI c.B d t b) (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) ∂(stdPi (K c.B d T)) := by
+    refine h.trans (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
+    have hu : ∀ i < oI c.B d t b, eg (fun j : Fin (oI c.B d t b) => GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1)
+        (idealPhi c Fs Gs) (K c.B d T) (thStar c T Fs Gs) ξ (Fin.castLE hk.le j)) i = uStar c T Fs Gs ξ i :=
+      fun i hi => AdamMlp.eg_castLE' hk.le _ hi
+    exact psiRow_congr _ _ _ _ _ hu fun e he => idealZ_congr Fs Gs _ _ _ _ e (fun i hi => hu i (by omega))
+      fun i hi => GenX.eg_momStar (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hk.le
+        (by omega)
+  rw [key]
+  simp only [psiRow_oI c hb]
 
 /-- The stated limit output E[v*_t act(h2*_(t,b))] over the limit rows of the pair (Fs, Gs). -/
 abbrev outStar (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B) (t b : ℕ) : ℝ :=
