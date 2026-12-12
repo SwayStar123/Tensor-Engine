@@ -98,13 +98,14 @@ def test_only_a_gainless_norm_reads_its_start_change(gain):
     rests on the blocks' writes not cancelling it (stated)."""
     derived = archfuzz_stack(False, gain, False, False)
     norms = {name for name in derived.forward if name.endswith("_norm")}
-    sites = [s.at for s in derived.stated if s.name == UNCANCELLED]
+    stated = [s for s in derived.stated if s.name == UNCANCELLED]
+    carried = {name for s in stated for name in s.at
+               if any(why.startswith(f"{name}: non-lazy, its stream") for why in s.reasons)}
     if gain:
-        assert derived.carried_reads == {} and not any("its stream" in use for at in sites for use in at)
+        assert derived.carried_reads == {} and not carried
     else:
         assert set(derived.carried_reads) == norms and norms
-        assert len(sites) == 1
-        assert all(any(use.startswith(f"{name} (non-lazy, its stream") for use in sites[0]) for name in norms)
+        assert len(stated) == 1 and carried == norms
 
 
 def roll(x):

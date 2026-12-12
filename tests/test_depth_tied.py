@@ -133,7 +133,7 @@ def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
         assert tied.params[name].grad == untied.params[name].grad
     assert tied.factors == untied.factors
     stated = [s for s in tied.stated if s.name == "depth-tied blocks"]
-    assert len(stated) == 1 and "mid" in stated[0].statement and "enc" not in stated[0].statement
+    assert len(stated) == 1 and "mid" in stated[0].at and "enc" not in stated[0].at
 
 
 def _added_every_block(write: str, scale: Mono) -> Graph:
@@ -1108,10 +1108,10 @@ def test_a_depth_tied_source_is_decided_by_its_steps_gradient_degree(order, opti
     assert degree == {"ADAM": 0, "SHAMPOO2": -1, "SGD": 1}[optimizer]      # the cases cover e = 0, e < 0, e > 0
     refused = degree > 0
     d = derive_for(g, opt, Assumptions(gradient_scale=GradientScale.TRAINING))
-    stated = [s.statement for s in d.param_stated["s"] if s.name == "depth-tied source of degree at most 0 at s"]
+    stated = [s.reasons for s in d.param_stated["s"] if s.name == "depth-tied source of degree at most 0 at s"]
     unresolved = [i.params for i in d.issues if isinstance(i, NotDerived) and f"depth-tied {source} " in i]
     assert (unresolved, stated == []) == (([("s",)], True) if refused else ([], False))
-    assert refused or f"{source} (gradient degree {degree})" in stated[0]
+    assert refused or f"{source}: gradient degree {degree}" in stated[0]
 
 
 def test_a_trainable_gain_after_the_shared_one_makes_its_depth_sum_a_stated_bound():

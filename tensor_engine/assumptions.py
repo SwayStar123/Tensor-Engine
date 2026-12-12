@@ -347,11 +347,13 @@ class Stated:
             return f"decided by your input: {self.irreducible.owner.__name__}({fields_})"
         return "no validate check"
 
-    def refused_by(self, error: Exception) -> Stated:
+    def refused_by(self, error: Exception, site: str | None = None) -> Stated:
         """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
-        scale cap, is no derived result)."""
-        return replace(self, reasons=self.reasons + (f"read so because an evaluation was refused: "
-                                                     f"{type(error).__name__}: {error}",))
+        scale cap, is no derived result); ``site``: where it was refused (None: derivation-wide)."""
+        why = f"read so because an evaluation was refused: {type(error).__name__}: {error}"
+        if site is None:
+            return replace(self, reasons=self.reasons + (why,))
+        return replace(self, at=self.at + (site,), reasons=self.reasons + (f"{site}: {why}",))
 
 
 def format_stated(stated) -> str:
@@ -1793,12 +1795,12 @@ BOUNDARY_AVOIDANCE = Stated(
     "established nor refuted in general (training can collapse the scores onto a boundary: a counterexample on paper). "
     "Known evidence: where the init margin vanishes with N - k >= 2, under a model on paper the k-th slot is contested "
     "by two vanishing-score members, measured on the engine's own router with gap slopes -0.46 SGD / -0.50 Adam "
-    "against -1/2. After one step, fixed member values with sigmoid scores, a shared softmax denominator, a bias after "
-    "raw scores with an auxiliary loss on those scores, or raw scores with an auxiliary loss on them keep an "
-    "uncontested cutoff there (`test_routing`'s counterexamples). Checked at init: a ranking zero or identical across "
-    "the members at any query (the first block's included) is refused (`DegenerateInit`; with a selection bias, while "
-    "the bias is equal across members). Of that model's certificates, the Gaussian contrast is checkable only at init, "
-    "the analytic score difference only partly from structure, the margin exponent not at all. Where `two-scale "
+    "against the derived -1/2. After one step, fixed member values with sigmoid scores, a shared softmax denominator, "
+    "a bias after raw scores with an auxiliary loss on those scores, or raw scores with an auxiliary loss on them keep "
+    "an uncontested cutoff there (`test_routing`'s counterexamples). Checked at init: a ranking zero or identical "
+    "across the members at any query (the first block's included) is refused (`DegenerateInit`; with a selection bias, "
+    "while the bias is equal across members). Of that model's certificates, the Gaussian contrast is checkable only at "
+    "init, the analytic score difference only partly from structure, the margin exponent not at all. Where `two-scale "
     "selection` is stated it would order that tie; it is not formalised, so this stays stated beside it (without a "
     "selection bias, its replacement is recorded failed in `Derivation.decided`).")
 
@@ -1815,7 +1817,8 @@ TWO_SCALE_SELECTION = Stated(
     "on a row with no gradient up to a rescaling common to those rows (a sphere retraction's, decoupled weight "
     "decay's; not decided from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral ball, "
     "a matrix sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict "
-    "coarse cutoff where a trained row ties; a selection bias equal across the members. Its lr -> 0 limit differs.",
+    "coarse cutoff where a trained row ties; a selection bias equal across the members. Its lr -> 0 limit differs "
+    "(shown on paper).",
     consequence=("route_two_scale",))
 
 RESONANT_BASE_CONSTANTS = Stated(
@@ -2097,13 +2100,13 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a multi-stream residual's mean rests on
     (`primitives.stream.Stream.base_value`): each mixing's logits within its derived bound H*, where the stream's mean
     keeps at least 1/2 of its start's mean square (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT)."""
-    bounds = ", ".join(f"{p.source} (H* = {p.bound:.6g})" for p in premises)
     return Stated("sinkhorn logits within the retention bound",
-                  f"Every executed mixing logit Z of {bounds} has |Z| <= H*, the edge of the range where the spread "
-                  "invariant holds and the stream's mean keeps at least half its start's mean square over the base "
-                  "build's blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so the stream's base "
-                  f"value is at least its start's times sqrt(1/2), held as executed, {_AT_BOTH_BUILDS}.",
-                  at=(name,), check=SINKHORN_RANGE_CHECK)
+                  "Every executed mixing logit Z of the listed sources has |Z| <= H*, the edge of the range where the "
+                  "spread invariant holds and the stream's mean keeps at least half its start's mean square over the "
+                  "base build's blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so the stream's "
+                  f"base value is at least its start's times sqrt(1/2), held as executed, {_AT_BOTH_BUILDS}.",
+                  at=(name,), reasons=tuple(f"{p.source}: H* = {p.bound:.6g}" for p in premises),
+                  check=SINKHORN_RANGE_CHECK)
 
 
 def pool_output_floored(name: str, premises: list) -> Stated:
@@ -2111,14 +2114,14 @@ def pool_output_floored(name: str, premises: list) -> Stated:
     (`primitives.pool.Pool.base_value`): its executed output's RMS. claims.POOLED_BASE_LOWER bounds a population moment
     over Gaussian logit-map entries, which no sampled input RMS certifies for the executed weights."""
     from .primitives.pool import LOGIT_SHARE
-    floors = ", ".join(f"{p.source} (RMS >= {p.bound:.6g})" for p in premises)
     return Stated("pool output at its premised base value",
-                  f"The executed pooled outputs {floors} have RMS at least the lower base value read, "
+                  "The listed executed pooled outputs have RMS at least the lower base value read, "
                   f"claims.POOLED_BASE_LOWER at values and logits keeping a declared share {LOGIT_SHARE:g} of their "
                   "base RMS. That claim bounds a population moment over Gaussian logit-map entries (the logits given "
                   "the input Gaussian; under another init law only this check confirms it), which no sampled input RMS "
                   f"certifies for the executed weights; {_AT_BOTH_BUILDS}.",
-                  at=(name,), check=POOL_OUTPUT_CHECK)
+                  at=(name,), reasons=tuple(f"{p.source}: RMS >= {p.bound:.6g}" for p in premises),
+                  check=POOL_OUTPUT_CHECK)
 
 
 DIVISOR_ROWS_AT_BUILD = Stated(
@@ -2133,11 +2136,13 @@ def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
     """What placing ``name``'s crossover location from its ``sources``' (floored norms upstream) output base values
     rests on (`primitives.base.Base.lower`): no exponent reads it. Read at init at the build applying it."""
     return Stated("upstream floored rows above eps",
-                  f"Every row of {', '.join(sources)} has its normalising second moment above its eps at the trace and "
-                  "target sizes, so each row's attenuation is at least 1/2 (a clamp's 1) and their output base value, "
-                  "else only an upper bound, bounds it from below too; it places this crossover's location only, read "
-                  "at init at the build applying it on the inputs read, and nothing past them or past init is shown.",
-                  at=(name,), check=FLOOR_ROWS_CHECK)
+                  "Every row of the listed floored norms has its normalising second moment above its eps at the trace "
+                  "and target sizes, so each row's attenuation is at least 1/2 (a clamp's 1) and their output base "
+                  "value, else only an upper bound, bounds it from below too; it places this crossover's location "
+                  "only, read at init at the build applying it on the inputs read, and nothing past them or past init "
+                  "is shown.",
+                  at=(name,), reasons=tuple(f"{source}: a floored norm upstream" for source in sources),
+                  check=FLOOR_ROWS_CHECK)
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:

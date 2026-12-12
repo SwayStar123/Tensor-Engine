@@ -1466,7 +1466,7 @@ class StepConstants:
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
                             f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
                             f"spread_within={summary(law.uses.spread_within)}, spread_across={summary(law.uses.spread_across)}")
-            statement = (f"The input reads {source}: RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis "
+            statement = (f"The input is read as {source}: RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis "
                          f"{law.kurt:g}; {correlations}.")
             return Stated("dense input law" if name not in self.overridden_inputs else "input law override", statement,
                           at=(name,))

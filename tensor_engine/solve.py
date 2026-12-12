@@ -2655,7 +2655,7 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
 
     def unchecked(ops: list[Op], why: str) -> None:
         found.state(Stated(ORDER_UNCHECKED, "Whether their order decides the rules is not checked.", at=listed(ops),
-                           reasons=(why,)), params(ops))
+                           reasons=(f"{named(ops)}: {why}",)), params(ops))
 
     remembered, whole = _exchanged_levels(), found
     for level in graph.canonical_classes():
@@ -8897,11 +8897,12 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
-        stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
-                             "inputs are taken as near-identical (the stream is dominated by what precedes the blocks' "
+        stated.append(Stated("depth-tied blocks", "These streams' layers share every weight, and their inputs "
+                             "are taken as near-identical (the stream is dominated by what precedes the blocks' "
                              "writes), so the branch outputs at init, the propagated and rotated changes and the tied "
                              "weights' gradient contributions are read as coherent sums over depth (L, not sqrt L: "
-                             "claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical the inputs are is not derived"))
+                             "claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical the inputs are is not "
+                             "derived.", at=tuple(names)))
     return tuple(stated)
 
 
@@ -8966,10 +8967,10 @@ def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> di
                 "step of gradient degree at most 0)", (name,)))
         else:
             result[name] = result.get(name, ()) + (Stated(
-                f"depth-tied source of degree at most 0 at {c.site}", ", ".join(
-                    f"{q} (gradient degree {h.gradient})" for q, h in degrees.items())
-                + ": its update's part over the layers is at most the CLT sum's (sqrt L), given its lr does not grow "
-                "with depth and its own gradient sums the layers' as a CLT sum"),)
+                f"depth-tied source of degree at most 0 at {c.site}", "Each depth-tied source's update part over the "
+                "layers is at most the CLT sum's (sqrt L), given its lr does not grow with depth and its own gradient "
+                "sums the layers' as a CLT sum.", at=tuple(degrees),
+                reasons=tuple(f"{q}: gradient degree {h.gradient}" for q, h in degrees.items())),)
     return result
 
 
@@ -9072,18 +9073,18 @@ def _grown_starts_stated(a: Assumptions) -> tuple:
     """What the derivation reads for the streams whose start outgrows its init (`Assumptions.grown_starts`), stated."""
     if not a.grown_starts:
         return ()
-    streams = ", ".join(a.grown_starts)
     return (Stated("streams read at their start's change",
-                   f"stream {streams}: its zero-init writes are bounded over depth against max(init, its start's "
-                   "change); the change overtakes the init only above a crossover width set by the base lr"),)
+                   "Each stream's zero-init writes are bounded over depth against max(init, its start's change); the "
+                   "change overtakes the init only above a crossover width set by the base lr.",
+                   at=tuple(a.grown_starts)),)
 
 
 def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
     """The streams `derive_for` does not read at their start's change because some step grows with the gradient."""
     return Stated("streams not read at their start's change",
-                  f"stream {', '.join(streams)}: a step growing with the gradient is sized by the run's largest gradient "
-                  "(`onset.peak_gradients`), not derived with a vanishing start read at its change, so its zero-init "
-                  "writes keep the init bound: not derived, non-maximal after the first step")
+                  "A step growing with the gradient is sized by the run's largest gradient (`onset.peak_gradients`), "
+                  "not derived with a vanishing start read at its change, so each stream's zero-init writes keep the "
+                  "init bound: not derived, non-maximal after the first step.", at=tuple(streams))
 
 
 def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, tuple[Stated, ...] | None]]:
@@ -9155,7 +9156,7 @@ def _undecided_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ..
     derived, entries = coherent_at_init(graph), _entries(graph, assumptions)
     sums = {name: dims for name, dims in undecided_sums(graph).items()
             if entries.get(graph.tensors[name].source, Counter()) == Counter(derived.get(name, ()))}
-    return (replace(UNDECIDED_SUMS, at=tuple(sums), reasons=tuple(f"{name} along {', '.join(dims)}"
+    return (replace(UNDECIDED_SUMS, at=tuple(sums), reasons=tuple(f"{name}: along {', '.join(dims)}"
                                                                    for name, dims in sums.items())),) if sums else ()
 
 

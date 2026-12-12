@@ -97,7 +97,9 @@ def test_rests_on_merges_a_joint_rule_stated_with_different_owners():
     copies = {s for s in stated if s.name == PER_AXIS_PRODUCT_KEPT.name}
     assert len({s.reasons for s in copies}) > 1, copies
     found = reach.rests_on(d, [rules])
-    assert found[PER_AXIS_PRODUCT_KEPT.name][1]
+    owners = {name for s in d.stated if s.name == PER_AXIS_PRODUCT_KEPT.name for name in s.at}
+    carriers = {name for name, rule in rules.items() if any(s.name == PER_AXIS_PRODUCT_KEPT.name for s in rule.assumes)}
+    assert found[PER_AXIS_PRODUCT_KEPT.name][1] == sorted(carriers) and owners <= carriers and owners
 
 
 def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):

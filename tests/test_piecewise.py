@@ -352,9 +352,9 @@ def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale)
     d = derive_for(readout_into_stack(final_norm=True), SGD, Assumptions(gradient_scale=gradient_scale))
     assert d.unresolved == [] and d.assumptions.grown_starts == ()
     assert d.params["mid.down"].mu.get("outer") == Fraction(-1, 2)
-    names = {s.name: s.statement for s in d.stated}
+    names = {s.name: s.at for s in d.stated}
     assert "streams read at their start's change" not in names
-    assert names["streams not read at their start's change"].startswith("stream mid:")
+    assert names["streams not read at their start's change"] == ("mid",)
 
 
 @pytest.mark.slow

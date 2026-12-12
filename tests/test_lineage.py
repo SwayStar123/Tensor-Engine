@@ -2341,7 +2341,8 @@ def test_operands_read_given_a_shared_fixed_size_input_are_stated():
     from tests.step_constants_cases import _attention_graph
     found, stated = correlated_operands(_attention_graph())
     assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
-    assert stated[0].at[:2] == ("scores ('x')", "attended ('x')")
+    assert stated[0].at[:2] == ("scores", "attended")
+    assert stated[0].reasons[:2] == ("scores: 'x'", "attended: 'x'")
     assert stated[0] in derive_for(_attention_graph(), ADAM).stated
 
 
@@ -2379,7 +2380,7 @@ def test_a_route_reads_its_operands_given_their_shared_fixed_size_input():
     refused."""
     found, stated = correlated_operands(_routed())
     assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
-    assert stated[0].at[0] == "routed ('x')"
+    assert stated[0].at[0] == "routed" and stated[0].reasons[0] == "routed: 'x'"
     assert stated[0] in derive_for(_routed(), ADAM).stated
 
 

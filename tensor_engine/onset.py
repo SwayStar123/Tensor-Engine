@@ -1362,7 +1362,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                     raise
                 for t in error.tensors:
                     low.pop(t, None)
-                    dropped[t] = NORMALISER_ATTAINED.refused_by(error)
+                    dropped[t] = NORMALISER_ATTAINED.refused_by(error, t)
         for t, boxed in (fell or {}).items():
             rests = _falls_reads(derivation, t, boxed, init.get(t), out.delta[-1].get(t) if out.delta else None,
                                  dropped)
