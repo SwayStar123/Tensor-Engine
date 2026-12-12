@@ -1,6 +1,4 @@
-/- Proofs of the generated claim statements of area Programs (`TensorEngine/Generated/Programs.lean`, generated
-   from `tensor_engine/claims/programs.py`). One `<claim>_identity_holds` per claim;
-   `TensorEngine/Axioms/Programs.lean` checks they use no `sorry`. -/
+/- Proofs of the Tensor Programs claims. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Programs

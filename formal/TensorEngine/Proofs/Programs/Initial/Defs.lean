@@ -4,6 +4,7 @@
    are G-vars of d fresh matrices on the constant input 1 (iid N(0, 1) rows ξ_j), the later inputs and moments
    reading v_j = μ + A ξ_j (`encRow`). Imported by `Generated/ProgramsAS.lean`. -/
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 open MeasureTheory ProbabilityTheory Matrix

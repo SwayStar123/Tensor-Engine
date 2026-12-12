@@ -68,6 +68,11 @@ private lemma partner_term (x y a e : Fin n → ℝ) (i : Fin n) :
   field_simp
   ring
 
+/-- The diagonal multiplier annihilates the zero-residual branch. -/
+private lemma scale_answer (r : ℝ) (v : Fin n → ℝ) :
+    r • (if r = 0 then 0 else v) = r • v := by
+  by_cases h : r = 0 <;> simp [h]
+
 private lemma newCoord_fb (hFB : FwdThenBwd mat tr (k + 1)) (E : Fin n → Fin (k + 1) → ℝ)
     (G : Fin n → Fin k → ℝ) (hG : GenX.resGen mat tr (rowX σ φ) k (initCol E) = G)
     (hT : G = resT mat tr σ φ n k (initCol E)) (i : Fin n) :
@@ -86,14 +91,8 @@ private lemma newCoord_fb (hFB : FwdThenBwd mat tr (k + 1)) (E : Fin n → Fin (
     rw [GenX.ansS_succ, GenX.colOf_snoc_last, hG, GenX.ansStepS,
       gsNrm, gsRes_fresh _ _ (cls_fresh mat tr hFB le_rfl), xin_rowX, aHat_eq]
     rfl
-  rw [newCoord_single mat tr σ hFB, Pi.smul_apply, smul_eq_mul, GenX.gam, hk]
-  -- A zeroed answer has zero multiplier.
-  rw [Pi.add_apply, mul_add, show ∀ v : Fin n → ℝ,
-      aHat σ φ G * (if aHat σ φ G = 0 then 0 else v) i = aHat σ φ G * v i by
-    intro v
-    split_ifs with h
-    · simp [h]
-    · rfl, ← mul_add]
+  rw [newCoord_single mat tr σ hFB, GenX.gam, hk, smul_add, scale_answer, ← smul_add,
+    Pi.smul_apply, smul_eq_mul, Pi.add_apply]
   simp only [GenX.projOut, opp_iff_partner mat tr hFB]
   by_cases hp : ∃ s < k, mat s = mat k
   · obtain ⟨s, hs, hm⟩ := hp
@@ -110,15 +109,11 @@ private lemma newCoord_fb (hFB : FwdThenBwd mat tr (k + 1)) (E : Fin n → Fin (
         simp only [GenX.projOut, hno, ite_false, sum_const_zero, sub_zero]
         rfl
       funext j
-      rw [partOut, sum_partner mat tr hFB hs hm (G j), ha, Pi.smul_apply, smul_eq_mul]
-      have hg : G j ⟨s, hs⟩ = r * E j ⟨s, Nat.lt_succ_of_lt hs⟩ := by
-        unfold r x
-        rw [hT]
-        exact resT_col_fwd mat tr σ φ k (initCol E) j ⟨s, hs⟩ hf
-      rw [hg]
-      split_ifs with hr
-      · simp [hr]
-      · simp [GenX.colOf, Nat.lt_succ_of_lt hs]
+      rw [partOut, sum_partner mat tr hFB hs hm (G j), ha, scale_answer, Pi.smul_apply, smul_eq_mul,
+        GenX.colOf, dite_eq_left (Nat.lt_succ_of_lt hs)]
+      unfold r x
+      rw [hT]
+      exact resT_col_fwd mat tr σ φ k (initCol E) j ⟨s, hs⟩ hf
     have hpin (u : Fin k → ℝ) : partIn mat σ φ k u = inp σ φ k s u :=
       sum_partner mat tr hFB hs hm (fun t => inp σ φ k t u)
     have hb' : bHat mat tr σ φ G (lastCol E) =

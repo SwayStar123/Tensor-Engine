@@ -110,7 +110,7 @@ theorem zG_cfree {K : ℕ}
         intro s hs hm
         rw [pg_thetaStarG mat tr σ φ K (k + 1) s (hs.trans (Nat.lt_succ_self k)) s le_rfl,
           pg_thetaStarG mat tr σ φ K (k + 1) s (hs.trans (Nat.lt_succ_self k)) s le_rfl]
-        have hU : usedLater mat K s := usedLater_of mat hs hkK ((cls_eq_iff mat tr).1 hm).1.symm
+        have hU : usedLater mat K s := GenX.usedLater_of mat hs hkK ((cls_eq_iff mat tr).1 hm).1.symm
         show (if (s : ℕ) = s ∧ usedLater mat K s then
             (cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ K s)) s s)⁻¹ else 0)
           * cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ K s)) s s = 1 ∨ _
