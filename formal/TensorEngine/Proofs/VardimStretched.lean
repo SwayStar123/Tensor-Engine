@@ -1,5 +1,8 @@
 /- Sharp stretched-exponential VarDim concentration and the exact a.s. schedule condition. -/
 import TensorEngine.Generated.VardimStretched
+import TensorEngine.Proofs.VardimRate.BorelTails.DistinctProfiles
+import TensorEngine.Proofs.VardimRate.BorelTails.GraphBudget
+import TensorEngine.Proofs.VardimRate.BorelTails.Square
 import TensorEngine.Proofs.VardimRate.LipschitzConcentration
 
 namespace TensorEngine
@@ -66,5 +69,35 @@ theorem vardim_borel_distinct_profiles_box_identity_holds : vardim_borel_distinc
 
 theorem vardim_borel_distinct_ratio_as_identity_holds : vardim_borel_distinct_ratio_as_identity :=
   VardimReal.BorelTails.vardim_borel_distinct_ratio_as
+
+theorem vardim_borel_stretched_balanced_identity_holds : vardim_borel_stretched_balanced_identity :=
+  VardimReal.BorelTails.vardim_borel_stretched_balanced
+
+theorem vardim_borel_stretched_forward_identity_holds : vardim_borel_stretched_forward_identity :=
+  VardimReal.BorelTails.vardim_borel_stretched_forward
+
+theorem vardim_borel_controlled_log_rate_identity_holds : vardim_borel_controlled_log_rate_identity :=
+  VardimReal.BorelTails.vardim_borel_controlled_log_rate
+
+theorem vardim_borel_bounded_rate_identity_holds : vardim_borel_bounded_rate_identity :=
+  VardimReal.BorelTails.vardim_borel_bounded_rate
+
+theorem vardim_borel_square_rate_identity_holds : vardim_borel_square_rate_identity :=
+  VardimReal.BorelTails.vardim_borel_square_rate
+
+theorem vardim_borel_graph_rate_identity_holds : vardim_borel_graph_rate_identity :=
+  VardimReal.BorelTails.vardim_borel_graph_rate
+
+theorem vardim_borel_depth_schedule_iff_identity_holds : vardim_borel_depth_schedule_iff_identity :=
+  VardimReal.BorelTails.vardim_borel_depth_schedule_iff
+
+theorem vardim_borel_controlled_schedule_iff_identity_holds : vardim_borel_controlled_schedule_iff_identity :=
+  VardimReal.BorelTails.vardim_borel_controlled_schedule_iff
+
+theorem vardim_borel_full_polynomial_schedule_iff_identity_holds : vardim_borel_full_polynomial_schedule_iff_identity :=
+  VardimReal.BorelTails.vardim_borel_full_polynomial_schedule_iff
+
+theorem vardim_borel_full_controlled_schedule_iff_identity_holds : vardim_borel_full_controlled_schedule_iff_identity :=
+  VardimReal.BorelTails.vardim_borel_full_controlled_schedule_iff
 
 end TensorEngine

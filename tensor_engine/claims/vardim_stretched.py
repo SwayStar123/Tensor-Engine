@@ -7,12 +7,10 @@ from .core import Bounds, Claim, claim_exports
 AREA = "VardimStretched"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimRate.BetaStar.Schedule",
-    "TensorEngine.Proofs.VardimRate.BorelTails.SingleRow",
-    "TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample",
-    "TensorEngine.Proofs.VardimRate.BorelTails.Sharp",
     "TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose",
-    "TensorEngine.Proofs.VardimRate.BorelTails.ScheduleCore",
-    "TensorEngine.Proofs.VardimRate.BorelTails.DistinctProfiles",
+    "TensorEngine.Proofs.VardimRate.BorelTails.FullSchedules",
+    "TensorEngine.Proofs.VardimRate.BorelTails.GraphPlan",
+    "TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")
@@ -277,7 +275,10 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_G6 = Claim(
     name="vardim_borel_g6",
     used_by="No rule consumes this claim",
-    statement="With shared innovations on the full unbalanced lattice, both clipped and tanh gates admit a fixed Borel test for which almost-sure convergence fails.",
+    statement=(
+        "With shared innovations on the full unbalanced lattice, both clipped and tanh gates admit a fixed Borel "
+        "test for which almost-sure convergence fails."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
@@ -293,7 +294,10 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_DEPTH_SHARP = Claim(
     name="vardim_borel_depth_sharp",
     used_by="No rule consumes this claim",
-    statement="Both with and without transposes, a moment-free square witness attains the depth exponent at any prescribed positive cost constant.",
+    statement=(
+        "Both with and without transposes, a moment-free square witness attains the depth exponent at any "
+        "prescribed positive cost constant."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
@@ -307,7 +311,10 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_BOX_SHARP = Claim(
     name="vardim_borel_box_sharp",
     used_by="No rule consumes this claim",
-    statement="At every positive cost constant a square witness attains the polynomial Borel depth exponent on the balanced box, for integer labels.",
+    statement=(
+        "At every positive cost constant a square witness attains the polynomial Borel depth exponent on the "
+        "balanced box, for integer labels."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
@@ -323,7 +330,10 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_CONTROLLED_TRANSPOSE_DIVERGES = Claim(
     name="vardim_controlled_transpose_diverges",
     used_by="No rule consumes this claim",
-    statement="Two concrete controlled programs with transposes have infinite readout moment and averages diverging in probability.",
+    statement=(
+        "Two concrete controlled programs with transposes have infinite readout moment and averages diverging in "
+        "probability."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
@@ -340,7 +350,10 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_CONTROLLED_TRANSPOSE_FINITE_LOWER = Claim(
     name="vardim_controlled_transpose_finite_lower",
     used_by="No rule consumes this claim",
-    statement="A controlled program with transposes and an integrable limit readout has a polynomial lower deviation tail.",
+    statement=(
+        "A controlled program with transposes and an integrable limit readout has a polynomial lower deviation "
+        "tail."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
@@ -355,7 +368,10 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_CONTROLLED_TRANSPOSE_FINITE_AS_FAILURE = Claim(
     name="vardim_controlled_transpose_finite_as_failure",
     used_by="No rule consumes this claim",
-    statement="With a fresh draw at each successive square width, a controlled program with transposes fails to converge almost surely even at finite expectation.",
+    statement=(
+        "With a fresh draw at each successive square width, a controlled program with transposes fails to converge "
+        "almost surely even at finite expectation."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
@@ -370,11 +386,15 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_ACTUAL_TAIL_IFF = Claim(
     name="vardim_borel_actual_tail_iff",
     used_by="No rule consumes this claim",
-    statement="Complete convergence of the actual marginal deviations is equivalent both to almost-sure convergence for every coupling and to almost-sure convergence for fresh independent occurrences.",
+    statement=(
+        "Complete convergence of the actual marginal deviations is equivalent both to almost-sure convergence for "
+        "every coupling and to almost-sure convergence for fresh independent occurrences."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [DecidableEq C] (P : BorelTails.Observable C) (n : ℕ → C → ℕ) (r : C → ℝ)
+∀ {C : Type} [DecidableEq C]
+    (P : BorelTails.Observable C) (n : ℕ → C → ℕ) (r : C → ℝ)
     (_hX : ∀ m, Measurable (BorelTails.average P (n m))),
   (AllAS P n r ↔ CompleteOn P n r) ∧ (ProductAS P n r ↔ CompleteOn P n r)
 """,
@@ -383,11 +403,15 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_DISTINCT_PROFILES_BOX = Claim(
     name="vardim_borel_distinct_profiles_box",
     used_by="No rule consumes this claim",
-    statement="Summable scale envelopes imply almost-sure convergence to a moving centre on balanced boxes, with a single draw per profile.",
+    statement=(
+        "Summable scale envelopes imply almost-sure convergence to a moving centre on balanced boxes, with a "
+        "single draw per profile."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (R : ℝ)
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C) (R : ℝ)
     (H : TailScale) (_hH : H.Valid) (z : (C → ℕ) → ℝ)
     (_hU : ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
     {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
@@ -403,11 +427,15 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_DISTINCT_RATIO_AS = Claim(
     name="vardim_borel_distinct_ratio_as",
     used_by="No rule consumes this claim",
-    statement="With one draw per distinct profile, a box bound at either scale and convergence of the centres suffice along any ratio schedule.",
+    statement=(
+        "With one draw per distinct profile, a box bound at either scale and convergence of the centres suffice "
+        "along any ratio schedule."
+    ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C)
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C)
     {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r)
     (H : TailScale) (_hH : H.Valid) (z : (C → ℕ) → ℝ)
     (_hU : ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
@@ -416,6 +444,175 @@ open VardimReal VardimReal.BorelTails in
     (_hm : ∀ n, Measurable (BorelTails.average P n)) (_hX : ∀ n, Measurable (X n))
     (_hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
+""",
+)
+
+VARDIM_BOREL_STRETCHED_BALANCED = Claim(
+    name="vardim_borel_stretched_balanced",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For polynomially bounded Borel gates and tests at fixed positive tolerance, the moving-centre deviation "
+        "on balanced boxes has a stretched exponential tail with the beta-star depth exponent. Transposes are "
+        "allowed; moment feedback is not."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+  Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n)) (fun x => x ^ BorelTails.exponent P.D q b) ε
+""",
+)
+
+VARDIM_BOREL_STRETCHED_FORWARD = Claim(
+    name="vardim_borel_stretched_forward",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Without transposes the polynomial Borel rate holds on every positive profile, with a single ratio-free "
+        "centre and no depth loss past two MatMuls."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
+  Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1))
+    (fun x => x ^ BorelTails.forwardExponent P.D q b) ε
+""",
+)
+
+VARDIM_BOREL_CONTROLLED_LOG_RATE = Claim(
+    name="vardim_borel_controlled_log_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For moment-free forward programs controlled at power 0 < h < 2, the exponent in the tail bound grows as "
+        "log(2 + minimum width) to the power 2/h."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C) (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+    (_hP : ControlledAt P h) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
+  Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1)) (logScale (2 / h)) ε
+""",
+)
+
+VARDIM_BOREL_BOUNDED_RATE = Claim(
+    name="vardim_borel_bounded_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Bounded Borel gates and readout give exponential concentration at fixed positive tolerance on every "
+        "balanced box."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C) (_hP : BorelTails.Polynomial P 0 0)
+    (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+  Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n)) id ε
+""",
+)
+
+VARDIM_BOREL_SQUARE_RATE = Claim(
+    name="vardim_borel_square_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "The moving-centre polynomial Borel bound specializes to one square width with constant population centre."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ (P : BorelTails.Observable Unit) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (ε : ℝ) (_hε : 0 < ε),
+  ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ m : ℕ, 0 < m →
+    BorelTails.tail P (fun _ => m) (BorelTails.center P (fun _ => 1)) ε ≤
+      ENNReal.ofReal (K * Real.exp (-(a * (m : ℝ) ^ BorelTails.exponent P.D q b)))
+""",
+)
+
+VARDIM_BOREL_GRAPH_RATE = Claim(
+    name="vardim_borel_graph_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Masked read sets and heterogeneous polynomial growth degrees give a graph-dependent balanced-box "
+        "exponent; optimality is not asserted."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C) (L : GraphLabels P) (_hL : GraphLabels.Valid P L)
+    (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
+  Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n))
+    (fun x => x ^ (2 / GraphLabels.budget P L)) ε
+""",
+)
+
+VARDIM_BOREL_DEPTH_SCHEDULE_IFF = Claim(
+    name="vardim_borel_depth_schedule_iff",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For fixed integer polynomial labels and depth budget, class-wide almost sure convergence on ratio "
+        "schedules is equivalent to summability at every positive constant in the oriented depth cost."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
+  ScheduleIffs (DepthClass f D q b) n r (CostSum (fun x => x ^ orientedExponent f D q b) w)
+""",
+)
+
+VARDIM_BOREL_CONTROLLED_SCHEDULE_IFF = Claim(
+    name="vardim_borel_controlled_schedule_iff",
+    used_by="No rule consumes this claim",
+    statement=(
+        "The fixed-power forward controlled class has an exact log-power summability criterion for every coupling "
+        "and for fresh independent occurrences."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
+  ScheduleIffs (ForwardControl h) n r (CostSum (logScale (2/h)) w)
+""",
+)
+
+VARDIM_BOREL_FULL_POLYNOMIAL_SCHEDULE_IFF = Claim(
+    name="vardim_borel_full_polynomial_schedule_iff",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For all polynomial degrees and depths on ratio schedules, class-wide almost sure convergence is "
+        "equivalent to summability at all positive power costs."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool)
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
+  ScheduleIffs (FullPolynomial f) n r (∀ β > (0 : ℝ), CostSum (fun x => x ^ β) w)
+""",
+)
+
+VARDIM_BOREL_FULL_CONTROLLED_SCHEDULE_IFF = Claim(
+    name="vardim_borel_full_controlled_schedule_iff",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For all subquadratic forward control powers on ratio schedules, the corresponding log-power costs must be "
+        "summable for every exponent above one."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
+  ScheduleIffs FullControlled n r (∀ γ > (1 : ℝ), CostSum (logScale γ) w)
 """,
 )
 
@@ -433,6 +630,16 @@ CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDI
           VARDIM_CONTROLLED_TRANSPOSE_FINITE_AS_FAILURE,
           VARDIM_BOREL_ACTUAL_TAIL_IFF,
           VARDIM_BOREL_DISTINCT_PROFILES_BOX,
-          VARDIM_BOREL_DISTINCT_RATIO_AS)
+          VARDIM_BOREL_DISTINCT_RATIO_AS,
+          VARDIM_BOREL_STRETCHED_BALANCED,
+          VARDIM_BOREL_STRETCHED_FORWARD,
+          VARDIM_BOREL_CONTROLLED_LOG_RATE,
+          VARDIM_BOREL_BOUNDED_RATE,
+          VARDIM_BOREL_SQUARE_RATE,
+          VARDIM_BOREL_GRAPH_RATE,
+          VARDIM_BOREL_DEPTH_SCHEDULE_IFF,
+          VARDIM_BOREL_CONTROLLED_SCHEDULE_IFF,
+          VARDIM_BOREL_FULL_POLYNOMIAL_SCHEDULE_IFF,
+          VARDIM_BOREL_FULL_CONTROLLED_SCHEDULE_IFF)
 
 __all__ = claim_exports(globals())
