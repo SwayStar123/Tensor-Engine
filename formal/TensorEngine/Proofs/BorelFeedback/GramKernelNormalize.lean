@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.RankModel
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality
 import TensorEngine.Proofs.Programs.Measurable.Design

@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.RegressionCutoff
 import Mathlib.Analysis.Matrix.Normed
 import Mathlib.Topology.Algebra.Group.Matrix

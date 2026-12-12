@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ZeroStep
 import TensorEngine.Proofs.BorelFeedback.ZeroAppendMap
 import TensorEngine.Proofs.BorelFeedback.RegressionCutoff

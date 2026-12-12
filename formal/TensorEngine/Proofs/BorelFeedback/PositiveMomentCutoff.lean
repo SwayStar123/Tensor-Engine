@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.PositiveMagnitude
 
 open Finset MeasureTheory ProbabilityTheory

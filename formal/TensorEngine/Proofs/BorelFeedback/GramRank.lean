@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.PrefixRank
 import TensorEngine.Proofs.BorelFeedback.GramKernelNormalize
 import TensorEngine.Proofs.BorelFeedback.TerminalAssembly

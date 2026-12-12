@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Stage
 import TensorEngine.Proofs.Programs.Measurable.Design
 

@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.HybridCenter
 import TensorEngine.Proofs.BorelFeedback.HybridTailEstimate

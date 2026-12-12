@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ZeroStep
 import TensorEngine.Proofs.BorelFeedback.PositiveReindexMaps
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality

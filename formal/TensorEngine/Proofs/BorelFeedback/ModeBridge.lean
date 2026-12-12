@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 import TensorEngine.Proofs.BorelFeedback.Master
 

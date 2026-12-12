@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import Mathlib.LinearAlgebra.Matrix.Rank
 import TensorEngine.Proofs.BorelFeedback.Stage
 

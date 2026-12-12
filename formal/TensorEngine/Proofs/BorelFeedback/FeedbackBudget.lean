@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.FeedbackInputGrowth
 import TensorEngine.Proofs.BorelFeedback.FiniteLocalGrowth
 import TensorEngine.Proofs.BorelFeedback.HybridBudget

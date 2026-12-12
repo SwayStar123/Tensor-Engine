@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ConditionalParameterBound
 import TensorEngine.Proofs.Programs.Rate.Fast
 import TensorEngine.Proofs.Programs.Measurable.ParamEvent

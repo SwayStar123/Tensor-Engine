@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.H1Projection
 import TensorEngine.Proofs.BorelFeedback.FeedbackInputGrowth
 import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
