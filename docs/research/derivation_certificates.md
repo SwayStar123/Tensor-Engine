@@ -67,9 +67,10 @@ lowers them (a weaker disjunction, met by `x*` or refused).
 
 A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns not of the op's own tensors, noise
 channels, a read the engine decided, an `orElse` whose first operand compares an unknown, and any claim (untaken `ite`
-conditions and an empty `orElse` first operand included) whose premise is unstated or decided. A `prune` over unknowns
-is replayed where no unknown decides a comparison (`pruneKept`: a dropped term is below another by a difference
-reading no unknown, `pruneKept_drops`), else refused; that `prune` then keeps what `rules._prune` keeps is trusted.
+conditions and an empty `orElse` first operand included) whose premise is unstated or decided. The rule model's `prune`
+compares as `rules._prune` does (`pruneBelow`: below on every axis by a difference reading no unknown), and a `prune`
+over unknowns replays as the terms it keeps (`pruneKept_terms`); that `pruneBelow` is `rules._prune`'s comparison is
+trusted (the rule differential tests).
 
 ## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Verdict.lean`, `Proofs/Core/Replay.lean`)
 
