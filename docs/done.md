@@ -2551,5 +2551,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Execution dump runs again (2026-12-12).** #726's `GraphModel` reads the derivation's `ray_limits` /
   `outside_domain`, which the frozen record lacked. The record now holds every derivation and rule field the model
   section reads, each by a codec (`behaviour_dump.DERIVATION_RECORD`, `RULE_RECORD`); a test records the fields read
-  on live derivations and fails on one unrecorded. `test_recurrence`'s past-refusal scan takes the builder's attrs
-  (#693's `span` was missing, read since #726).
+  on live derivations and fails on one unrecorded. The committed record gains the new keys at the values the frozen
+  path used (verification null until the next `--freeze-rules`). `test_recurrence`'s past-refusal scan takes the
+  builder's attrs (#693's `span` was missing, read since #726).

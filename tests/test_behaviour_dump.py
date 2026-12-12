@@ -131,36 +131,38 @@ def test_frozen_rules_round_trip(monkeypatch, tmp_path, stock):
 
 
 def test_the_frozen_record_holds_every_field_the_model_section_reads(monkeypatch):
-    """The model section run on live derivations reads only what the frozen record holds: a derivation field it lacks
-    would fail the frozen run, a rule field would read its default."""
+    """On these runs, the model section on live derivations reads only what the frozen record holds: a derivation field
+    it lacks would fail the frozen run, a rule field would read its default. Unseen: reads through a class's own methods
+    (none on `Rule`, `Verification`), ``vars`` / ``__dict__``, and private names."""
     import dataclasses
     import sys
     from tensor_engine.parameterization import Rule
     from tensor_engine.solve import Derivation
     from tensor_engine.verification import Verification
 
-    # every case under a sphere (Muon inside, Adam on the edges), the small ones also under the Adam-only branch
-    # (recorded forwards, predicted RMS); the gated activations' unit gauge only in the small cases: certifying their
-    # correlation maps (`gauss_quad.act_corr_bound`) takes minutes
-    optimizers = {name: behaviour_dump._optimizers()[name] for name in ("adam", "hyperp")}
-    cases = behaviour_dump._model_cases()
-    gated = ("deep_modern", "deep_normalized")
-    runs = [(case, "hyperp", case not in gated) for case in cases]
-    runs += [(case, "adam", True) for case in ("mlp", "attn_unit")]
+    # the small cases under every optimizer, the deep ones under a sphere (Muon inside, Adam edges); the unit gauge as
+    # the dump runs it, but not on gated activations: certifying their correlation maps takes minutes
+    optimizers, cases = behaviour_dump._optimizers(), behaviour_dump._model_cases()
+    unit_gauge, gated = behaviour_dump.UNIT_GAUGE_OPTIMIZERS, ("deep_modern", "deep_normalized")
+    runs = [(case, oname, oname in unit_gauge) for case in ("mlp", "attn_unit") for oname in optimizers]
+    runs += [(case, "hyperp", case not in gated) for case in cases if case not in ("mlp", "attn_unit")]
     live = {f"{case}/{oname}/{gauge}": derived for case, oname, _ in runs
             for gauge, derived in behaviour_dump.derived_cases(cases[case][0], optimizers[oname]).items()}
     reads = {Derivation: set(), Rule: set(), Verification: set()}
 
     def recording(cls):
         real, fields = cls.__getattribute__, {f.name for f in dataclasses.fields(cls)}
-        # frozen as a namespace, a derivation is read by every public name, but not by its own methods and properties
         own = {code for member in vars(cls).values() for f in (member, getattr(member, "fget", None))
                if (code := getattr(f, "__code__", None)) is not None}
 
+        def tracked(name):      # a derivation is frozen as a namespace: every public name it is read by
+            return not name.startswith("_") if cls is Derivation else name in fields
+
         def get(self, name):
-            if name in fields if cls is not Derivation else not name.startswith("_"):
+            if tracked(name):
                 caller = sys._getframe(1).f_code
-                if caller.co_filename != dataclasses.__file__ and caller not in own:    # `replace` copies, not reads
+                copying = caller.co_filename == dataclasses.__file__ and caller.co_name == "_replace"
+                if not copying and caller not in own:
                     reads[cls].add(name)
             return real(self, name)
         return get
@@ -175,8 +177,8 @@ def test_the_frozen_record_holds_every_field_the_model_section_reads(monkeypatch
     frozen = next(iter(behaviour_dump._load_frozen().values()))[0]
     recorded = {Derivation: {*vars(frozen), "assumptions"},     # the model section sets the assumptions, a rule's
                 Rule: {*behaviour_dump.RULE_RECORD, "param", "contract"},       # contract (and its name is its key)
-                Verification: set(behaviour_dump.VERIFICATION_RECORD)}
-    assert reads[Derivation] and reads[Rule]
+                Verification: {"level"}}        # `RULE_RECORD` freezes a rule's verification levels
+    assert all(reads.values())
     assert {cls.__name__: sorted(reads[cls] - recorded[cls]) for cls in reads} == {cls.__name__: [] for cls in reads}
 
 

@@ -239,9 +239,9 @@ def _refusal(raw):
     return None if raw is None else Undetermined(raw["reason"])
 
 
-def _empty_json(found) -> list:
+def _none_json(found) -> list:
     if found:
-        raise TypeError(f"cannot freeze {found}")
+        raise TypeError(f"cannot freeze {found}: only an empty one is recorded")
     return []
 
 
@@ -265,7 +265,8 @@ def _same(x):
 
 
 # what execution reads of a derivation and of its rules, each field by its (freeze, load) codec: no more, else the
-# frozen run reads a default (`test_the_frozen_record_holds_every_field_the_model_section_reads`)
+# frozen run reads a default (`test_the_frozen_record_holds_every_field_the_model_section_reads`); records frozen
+# before verification was recorded hold none
 DERIVATION_RECORD = {
     "factors": (lambda fs: {n: _mono_json(m) for n, m in fs.items()}, lambda fs: {n: _mono(m) for n, m in fs.items()}),
     "numeric_scales": (lambda scales: [[op, attribute, _mono_json(scale), reason]
@@ -285,11 +286,10 @@ RULE_RECORD = {
     "refused": (list, tuple),
     "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
                                for d in found], _decided),
-    "past_crossover": (_empty_json, tuple),
+    "past_crossover": (_none_json, tuple),
     "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
                      _verification),
 }
-VERIFICATION_RECORD = ("level",)    # of `Rule.verification`'s entries
 
 
 def _write_frozen_rules(frozen) -> None:
