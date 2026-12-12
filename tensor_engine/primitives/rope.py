@@ -37,9 +37,6 @@ class Rope(Primitive):
 
     builders = ("rope",)
 
-    def keeps_entries(self, op):
-        return False
-
     def index_map(self, op):
         # a rotation by each position's angle: each feature and its pair partner, the identity at the first position
         over, rotates = op.attrs["over"], op.attrs.get("position_scale", 1) != 0
@@ -53,9 +50,6 @@ class Rope(Primitive):
 
     def local_along(self, op, dim, index):
         return dim != op.attrs["over"]          # rotates pairs within ``over``
-
-    def output_layout(self, op):
-        return op.inputs[0].physical_layout
 
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,

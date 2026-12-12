@@ -254,9 +254,6 @@ class SpatialPool(Primitive):
     def dead_entries(self, op):
         return "max" in op.attrs["spatial_pool"]["kind"]       # an entry below its window's maximum passes none
 
-    def keeps_entries(self, op):
-        return False
-
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window
 

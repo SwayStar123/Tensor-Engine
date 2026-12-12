@@ -95,9 +95,6 @@ class Concat(Gather, Primitive):
     affine = True
     joins_operands = True
 
-    def keeps_entries(self, op):
-        return False
-
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,
         delta=Each(If(Absent(Item("change")), NOTHING, _share("change"))),      # no change adds nothing, and must not read the total (it can raise)
@@ -131,21 +128,6 @@ class Concat(Gather, Primitive):
         if placed is None:
             return IndexMap((Map(),) * n)
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
-
-    def output_layout(self, op):
-        # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
-        if op.attrs["along"] != "positions":
-            return None
-        layouts = [x.physical_layout for x in op.inputs]
-        if any(layout is None for layout in layouts):
-            return None
-        lead, axis = len(layouts[0]) - len(op.output.dims), _joined_axis(op, len(layouts[0]))
-        if axis >= lead or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts):
-            return None
-        rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
-        if any(r != rest[0] for r in rest):
-            return None
-        return (*layouts[0][:axis], ("add", *(layout[axis] for layout in layouts)), *layouts[0][axis + 1:])
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
@@ -326,7 +308,7 @@ class Concat(Gather, Primitive):
             return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
 
         rank = _rank(op.inputs[0])
-        features = term.features(op.output.dims)
+        features = tuple(term.Label(f"feature{k}", term.FEATURE, dim) for k, dim in enumerate(op.output.dims))
         n = rank - len(features)
         pairwise = n == 3 and pairwise_contractions(op.inputs[0])
         lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)

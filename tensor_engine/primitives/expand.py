@@ -33,9 +33,6 @@ class Expand(BaseValue, Gather, Primitive):
     equivariant = True
     affine = True
 
-    def keeps_entries(self, op):
-        return False
-
     def permutes(self, op, axis):
         """Not along a repeat (an output axis repeating another input axis's features): permuting one side alone."""
         x, out = op.inputs[0].dims, op.output.dims
@@ -78,16 +75,6 @@ class Expand(BaseValue, Gather, Primitive):
         if dim not in x.dims or dim not in op.output.dims:
             return False
         return op.attrs["sources"][op.output.dims.index(dim)] == x.dims.index(dim)   # not repeated
-
-    def output_layout(self, op):
-        x = op.inputs[0]
-        layout = x.physical_layout
-        if layout is None or len(layout) < len(x.dims):
-            return None
-        if x.dims and layout[-len(x.dims):] != x.dims:
-            return None
-        prefix = layout[:-len(x.dims)] if x.dims else layout
-        return (*prefix, *op.output.dims)
 
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:

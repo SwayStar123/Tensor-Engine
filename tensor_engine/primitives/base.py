@@ -77,15 +77,19 @@ from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..defn import movement
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
+    import torch
+    from ..assumptions import NotDerived
+    from ..crossover import BaseCount
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
-    from ..graph import CountExpr, Dim, Graph, Op, Tensor
+    from ..graph import CountExpr, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -550,7 +554,8 @@ class Primitive:
             layouts = [tensor.physical_layout for tensor in op.inputs]
             if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
                 return layouts[0]
-        return None
+        defn = self.defn(op)
+        return movement.output_layout(op, defn) if defn is not None else None
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
         """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
@@ -1065,7 +1070,8 @@ class Primitive:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
         Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
-        return None
+        defn = self.defn(op)
+        return None if defn is None else movement.keeps_entries(defn.out)
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its

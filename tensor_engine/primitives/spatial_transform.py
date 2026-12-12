@@ -73,9 +73,6 @@ class SpatialTransform(Gather, Primitive):
     affine = True
     builders = ("spatial_transform",)
 
-    def keeps_entries(self, op):
-        return False
-
     def output_layout(self, op):
         shape = list(op.attrs["input_shape"] or op.inputs[0].physical_layout or ())
         if not shape:

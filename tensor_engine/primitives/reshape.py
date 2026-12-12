@@ -187,7 +187,11 @@ def _reshape(op):
     if attrs.get("physical_identity"):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
-        return _physical(op, x.physical_layout or ("batch", "position", *x.dims))
+        before = x.physical_layout
+        if before is None:
+            rank = len(attrs["order"]) if "order" in attrs else 2 + len(x.dims)
+            before = ("batch", *("position",) * (rank - len(x.dims) - 1), *x.dims)
+        return _physical(op, before)
     selected = attrs.get("select") or {}
     lead = (term.B, term.P)
     if "position_index" in attrs:
@@ -313,27 +317,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None)
 
     def output_layout(self, op):
-        x = op.inputs[0]
-        layout = x.physical_layout
-        if layout is None:
+        # The builder can leave the selection unspecified until the traced physical index is installed.
+        if op.attrs.get("slice") and not op.attrs.get("select"):
             return None
-        if op.attrs.get("physical_identity"):
-            return layout
-        if "physical_shape" in op.attrs:
-            return tuple(op.attrs["physical_shape"])
-        if "order" in op.attrs:
-            if len(op.attrs["order"]) != len(layout):
-                return None
-            return tuple(layout[index] for index in op.attrs["order"])
-        if not _keeps_positions(op):        # a position selection, or a slice not recorded as a feature selection
-            return None
-        # `run`'s feature reshape, a selected feature range included: the trailing len(dims) axes regrouped
-        if len(layout) < len(x.dims):
-            return None
-        if x.dims and layout[-len(x.dims):] != x.dims:
-            return None
-        prefix = layout[:-len(x.dims)] if x.dims else layout
-        return (*prefix, *op.output.dims)
+        return super().output_layout(op)
 
     def layout_map(self, op, layout):
         attrs = op.attrs
@@ -418,7 +405,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             math.prod(d.base_size for d, _ in after)
 
     def keeps_entries(self, op):
-        return not op.attrs.get("slice")
+        # A slice without a recorded selection can change the number of entries and refuse execution.
+        return not op.attrs.get("slice") and super().keeps_entries(op)
 
     def entry_tail(self, op, tails):
         # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails

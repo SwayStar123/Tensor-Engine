@@ -95,9 +95,6 @@ class Unfold(Gather, Primitive):
             return (layout[0], layout[1], taps, windows)
         return (layout[0], ("mul", layout[1], taps), windows)
 
-    def keeps_entries(self, op):
-        return False
-
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
         return Dependence()
