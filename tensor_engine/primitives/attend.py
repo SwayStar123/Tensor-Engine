@@ -21,7 +21,7 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from . import softmax
 from ..defn import term
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
+from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
                    forward_accumulation, rescaled, weights_logits)
 from .base import visible_keys
@@ -45,7 +45,6 @@ class Attend(Primitive):
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
-    sums = Sums.DECLARED
     rule_set, assumes, own_stated = derive(kind, _expression())
     unit_constant = True
 

@@ -24,7 +24,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
 from ..defn import pointwise, term
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
-                   Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
+                   Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
                    floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
                    stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
@@ -175,7 +175,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
-    sums = Sums.DECLARED
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"

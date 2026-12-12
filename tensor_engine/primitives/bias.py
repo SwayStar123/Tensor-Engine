@@ -17,7 +17,7 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from ..defn import pointwise, term
 from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+                   Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..netsor import Identity, Outside
@@ -48,7 +48,6 @@ class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     flip_sum = True             # x + b
     adds_param = True
-    sums = Sums.DECLARED
     equivariant = True
     affine = True
 

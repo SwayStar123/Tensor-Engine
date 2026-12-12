@@ -64,7 +64,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..defn import term
-from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
+from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 from .base import forward_accumulation
 
@@ -455,7 +455,6 @@ class Route(Primitive):
 
     builders = ("route",)
 
-    sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and

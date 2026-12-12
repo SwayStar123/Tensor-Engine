@@ -29,7 +29,7 @@ from ..defn import normalise as radial
 from ..defn.rules import W, X, derive
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
-                   Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
+                   Primitive, RowMultiple, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, passes, per_entry_support, refuse_unknown_gain, rescaled, undeclared,
                    unit_start, unknown_value, use_positions, weight_gradient)
@@ -267,7 +267,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
-    sums = Sums.DECLARED
     equivariant = True
     constant_param = True                   # starts at ones
 

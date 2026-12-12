@@ -14,7 +14,7 @@ from tests.defn_corpus import corpus, graph
 from tests.lipschitz_harness import build
 
 KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "gain", "lerp", "linear", "mul", "norm", "offset",
-         "residual", "route", "scale", "stop_gradient", "stream", "stream_map", "zero")
+         "residual", "route", "scale", "score_bias", "stop_gradient", "stream", "stream_map", "zero")
 
 
 @pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
