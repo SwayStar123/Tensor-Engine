@@ -121,7 +121,7 @@ lemma window_scalars_at_zero (n : PosProfile C) (G : Fin (Width n) → Row 0) :
     (empirical_stageZero (P := P) n (∅ : Finset (Fin L)) (0 : Row L) G).trans (stageZero_at_reference hs)
 
 /-- Empty G-prefix and the initial scalar block. -/
-lemma active_empty (_h : Valid P p q K) : Invariant P v p F q 0 := by
+lemma active_empty {T : (d : ℕ) → (Row d → ℝ) → Prop} : InvariantFor P v p F T q 0 := by
   apply family_empty_of_scalars fixed_window_rate_algebra
   intro ε hε
   apply resRate_empty

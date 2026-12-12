@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
+import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledStep
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -17,7 +18,8 @@ variable (P : Program C M L) (c : C) (f : Row K × Row L → ℝ)
 lemma controlled_window_tails {v : Convention} (h : CtrlHyp P c f unitScales)
     (hone : OneOrientation P K) (hfan : ∀ k < K, P.normalizer v k = P.inputClass k) :
     P.Tails ⊤ v K c f (fun _ => unitScales) (allDraws M) := by
-  sorry
+  obtain ⟨b,hb,hi,hf⟩ := h
+  exact (show CtrlData P b K from ⟨hb,hi,hone⟩).tails hfan c hf
 
 /-- Controlled forward mode: the population and fluctuation arguments are separate. -/
 lemma controlled_window_rate {v : Convention} (h : CtrlHyp P c f unitScales)
