@@ -172,13 +172,36 @@ def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
     return .point (← inputAt prog a) .lost (if preservesZero fn then .narrowed else .lost)
   | _ => none
 
-/-- Row data for a max-shifted softmax. The only possible lack of a unit summand is
-    an all-masked row, when no finite sink is present. -/
+/-- A direct logit or a causal row with key zero. An arbitrary predicate
+    could mask the entire row even when every input logit is finite. -/
+def plainLogits (prog : Array Node) (x axis : Nat) : Bool :=
+  if (inputAt prog x).isSome then true else
+  match prog[x]?.bind (maskedInput prog) with
+  | some (_, p) => match prog[p]? with
+    | some ⟨.relation "<=" k _ 0 0, _⟩ => k == axis
+    | _ => false
+  | _ => false
+
+/-- A grouped row has a witness because each position shares its own group.
+    The final contraction must select that diagonal, not an arbitrary weighted sum. -/
 def normalized (prog : Array Node) (ls : Array (List Nat)) : Option (Nat × Nat × Bool) := do
   let n ← prog.back?
   match n with
-  | ⟨.ein, [i,_]⟩ => normalizedRow prog ls i
-  | _ => normalizedRow prog ls (prog.size - 1)
+  | ⟨.ein, [i,d]⟩ =>
+    let ⟨.relation "=" k target 0 0, _⟩ ← prog[d]? | none
+    let row ← normalizedRow prog ls i
+    let (_, test) ← maskedInput prog (← prog[row.1]?)
+    let ⟨.relation "=" a b l r, _⟩ ← prog[test]? | none
+    guard (a == k && k == row.2.1 && b == target && l == r)
+    let out ← ls.back?
+    let axes ← ls[i]?
+    guard (axes.contains target && !out.contains target && out.contains k)
+    guard (axes.all (fun l => l == target || out.contains l) && out.all axes.contains)
+    return row
+  | _ =>
+    let row ← normalizedRow prog ls (prog.size - 1)
+    guard (plainLogits prog row.1 row.2.1)
+    return row
 
 def rowFact (sink masked empty : Bool) : Fact :=
   let safe := rowSafe masked empty sink

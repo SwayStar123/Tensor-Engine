@@ -34,6 +34,8 @@ def instruction : Parser Op := do
   | "eps" => pure .epsilon
   | "leaf" => pure .leaf
   | "sel" => .sel <$> nat
+  | "finite" => pure .partialSel
+  | "rel" => .relation <$> token <*> nat <*> nat <*> nat <*> nat
   | "co" => .co <$> token
   | "clamp" => .clamp <$> rat
   | "red" => .red <$> token <*> ids <*> flag <*> flag
@@ -51,13 +53,14 @@ def instruction : Parser Op := do
 def bit (b : Bool) : String := if b then "1" else "0"
 
 def answer (v : Fact) (entries : Bool) : String :=
-  let floor := if v.sign.pos then "positive" else if v.sign.nn then "nonnegative" else "_"
-  let bounds := v.range.bounds.elim "_" fun (a, b) => s!"{a} {b}"
+  let range := if v.safe && v.range.finite then v.range else unknown
+  let floor := if range.sign.pos then "positive" else if range.sign.nn then "nonnegative" else "_"
+  let bounds := range.bounds.elim "_" fun (a, b) => s!"{a} {b}"
   let rms := match v.form with
     | .normalized => true
     | _ => false
   " ".intercalate [bit v.safe, v.floor.elim "_" bit, bit v.dominated, bit rms, bit entries, floor,
-    bit v.sign.np, bounds]
+    bit range.sign.np, bounds]
 
 def evidence (f : Rat → Rat → Sign) : Parser (Option Sign) := do
   if ← flag then return some (f (← rat) (← rat))

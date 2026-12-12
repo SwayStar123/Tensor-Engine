@@ -304,7 +304,6 @@ class Sinkhorn(Primitive):
 
     def defn(self, op):
         """Start with row softmax plus eps, finish each sweep by normalising the columns."""
-        from .. import torch_ops
         rows = term.feature(op.attrs["rows"], "/row", attr=("rows", 0))
         cols = term.feature(op.attrs["cols"], "/column", attr=("cols", 0))
         lead = term.features(op.inputs[0].dims[:-2])
@@ -320,7 +319,11 @@ class Sinkhorn(Primitive):
         x = normalise(x, rows, "rows")
         for _ in range(iters - 1):
             x = normalise(normalise(x, cols, "columns"), rows, "rows")
-        return term.Defn(x, lambda xs, w, ctx: torch_ops.sinkhorn(xs[0], iters, ctx.numeric(op, "eps")))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.sinkhorn(xs[0], iters, ctx.numeric(op, "eps"))
+        return term.Defn(x, execute)
 
     def predict(self, op, xs, ctx):
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0

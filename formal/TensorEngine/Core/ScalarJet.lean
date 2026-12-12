@@ -57,8 +57,8 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
   match node.op with
   | .input k _ | .param k _ => here (s.input k)
   | .const q => here (if q == 0 then nilJet else { same := true })
-  | .leaf | .mask | .epsilon => here { same := true }
-  | .sel _ => here { same := x.same }
+  | .leaf | .mask | .epsilon | .relation .. => here { same := true }
+  | .sel _ | .partialSel => here { same := x.same }
   | .co "where" =>
     let z := (get (node.args.getD 2 st.size)).2
     here { y.join z with same := x.same && y.same && z.same }

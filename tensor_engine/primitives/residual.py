@@ -155,12 +155,16 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     builders = ("residual",)
 
     def defn(self, op):
-        from .. import torch_ops
         x, branch = pointwise.inputs(op)
         weight = pointwise.weight(op) if _normalized(op) else None
-        out = _expression(x, branch, op.attrs["depth"], weight, term.features(op.output.dims), torch_ops.NORMALIZED_EPS)
+        eps = None
+        if weight is not None:
+            from ..torch_ops import NORMALIZED_EPS
+            eps = NORMALIZED_EPS
+        out = _expression(x, branch, op.attrs["depth"], weight, term.features(op.output.dims), eps)
 
         def execute(xs, w, ctx):
+            from .. import torch_ops
             stream, branch = xs[0].shape, xs[1].shape
             if op.output not in _KEY_AXES:
                 _KEY_AXES[op.output] = key_axis(op.inputs[0]), key_axis(op.inputs[1])

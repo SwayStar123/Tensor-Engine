@@ -783,7 +783,18 @@ def _exp(fn: str = "exp", stacked: bool = False, rewired: bool = False):
     return Act().own_stated(dataclasses.replace(out.producer, inputs=(unbounded,)))
 
 
+def _product(shared):
+    from tensor_engine.defn import term
+    g = Graph()
+    d = g.dim("d", width=1)
+    a, b = [g.input(key, d, encoding="dense") for key in ("a", "b")]
+    labels = term.B, term.P, term.feature(d)
+    x, y = term.Input(labels, 0), term.Input(labels, 1)
+    return g.define(term.Defn(term.co("mul", x, term.co("relu", y))), (a, a if shared else b), "product")
+
+
 SMALL = {
+    "tensor_engine.defn.program:require": Plant(lambda: _product(True), lambda: _product(False), raises=DerivationError),
     "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
                                                      (lambda: _exp(stacked=True), DerivationError)),
     "tensor_engine.primitives.act:input_regime": Plant(

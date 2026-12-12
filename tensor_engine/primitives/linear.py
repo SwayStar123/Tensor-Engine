@@ -376,7 +376,6 @@ class MatrixUse(Primitive):
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""
-        from .. import torch_ops
         p, x = op.param, op.inputs[0]
         over = op.attrs.get("support_over")
         transpose = bool(op.attrs.get("transpose"))
@@ -411,8 +410,11 @@ class MatrixUse(Primitive):
                 packed = term.Label("channels_out", term.FEATURE, extent=("mul", *op.output.dims),
                                     packed=group + other)
                 y = term.move((term.B, packed, term.P), term.Radix(group + other, (packed,)), y)
-            return term.Defn(term.co("mul", y, term.Fac()),
-                             lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
+
+            def execute(xs, w, ctx):
+                from .. import torch_ops
+                return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial(op, ctx))
+            return term.Defn(term.co("mul", y, term.Fac()), execute)
         operands = group + read if op.attrs.get("batched") else read
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(operands)]))
         lookup = is_lookup_input(x)

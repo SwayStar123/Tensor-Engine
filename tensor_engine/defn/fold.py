@@ -4,31 +4,27 @@ from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Fl
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
 from .structure import projection
-from .rules import Reading, broadcast
+from .rules import Transfer, broadcast
 
 
-def matches(normalized, t):
-    """x + c b, or the RMS projection of x + c w (b - x)."""
-    if not isinstance(t, term.Fold) or not isinstance(t.stream, term.Input) or t.stream.index != 0:
-        return False
+def write(t):
+    """Return a write's branch and optional interpolation weight, sharing the *same* carried state."""
     step = t.step
     square = projection(step)
-    if normalized is None:
-        normalized = square is not None
-    if normalized:
-        if (square is None or square.how != "mean" or square.groups != 1 or step.fn != "mul"
+    if square is not None:
+        if (square.how != "mean" or square.groups != 1 or step.fn != "mul"
                 or step.args[0] is not square.arg.args[0]):
-            return False
+            return None
         step = square.arg.args[0]
     match step:
         case term.Co(fn="add", args=(x, term.Co(fn="mul", args=(left, right)))) if x is t.stream:
             match left, right:
-                case term.Input(index=1), term.Fac():
-                    return not normalized
-                case term.Co(fn="mul", args=(term.Fac(), term.Param())), term.Co(fn="sub", args=(
-                        term.Input(index=1), start)):
-                    return normalized and start is x
-    return False
+                case _, term.Fac() if square is None:
+                    return left, None
+                case term.Co(fn="mul", args=(term.Fac(), term.Param() as w)), term.Co(fn="sub", args=(
+                        b, start)) if square is not None and start is x:
+                    return b, w
+    return None
 
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
@@ -87,7 +83,7 @@ def writes(x, b):
         yield from x.pull(claim("ADD_BACKWARD", g=g))
         yield from b.pull(If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=g, factor=BRANCH_FACTOR),
                              claim("RESIDUAL_BACKWARD", g=g, factor=BRANCH_FACTOR)))
-    return Reading(value, change, pull, parameter=Sum(K, broadcast(MaxOf(endpoints))), stated=_stated)
+    return Transfer(value, change, pull, parameter=Sum(K, broadcast(MaxOf(endpoints))), stated=_stated)
 
 
 def through(x, y):
@@ -96,4 +92,4 @@ def through(x, y):
     value = Do(Require(y.value, keeps, bound=x.value), Do(Require(x.value, keeps, bound=y.value), y.value))
     own = StrIn(Str("channel"), ("shared", "local"))
     change = Cat(x.change, If(own, Sum(SumGains(DEPTH, Str("depth_how")), y.change), y.change))
-    return Reading(value, change, lambda g: (*x.pull(NOTHING), *y.pull(g)))
+    return Transfer(value, change, lambda g: (*x.pull(NOTHING), *y.pull(g)))

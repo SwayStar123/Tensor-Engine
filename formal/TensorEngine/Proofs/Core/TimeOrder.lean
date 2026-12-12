@@ -1,8 +1,6 @@
 /- Soundness of `Core/TimeOrder.lean`: a `Lead` bounds a quantity uniformly over every batch B ≥ 1 once the run has
    enough steps, and `sum`, `mul`, `square`, `div` preserve it. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Algebra.Order.BigOperators.Group.List
-import Mathlib.Data.Finset.Max
 import TensorEngine.Core.TimeOrder
 
 namespace TensorEngine.Core.Time
