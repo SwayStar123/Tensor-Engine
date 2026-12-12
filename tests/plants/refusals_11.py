@@ -28,13 +28,13 @@ from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine import lag_enclosure
 from tensor_engine.lag_enclosure import LagLift, odd_polynomial_energy
-from tensor_engine.latent import LATENT_QUADRATURE
 from tensor_engine.linear_filter import Filter
 from tensor_engine.lipschitz_growth import _affine, _NotDerived, _recurrence
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.parameterization import MultiplierFree, _rendered
 from tensor_engine.primitives import PRIMITIVES, install, traced_functions
 from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN
 from tensor_engine.primitives.unfold import _require_layouts
 from tensor_engine.rules import _PureForwardContext
 from tensor_engine.sde import BaseHyperparameters
@@ -119,7 +119,7 @@ EXPONENTS = {
 # ---- claims, constants, lag lifts, small helpers --------------------------------------------------------------------
 def _read_under(inputs: int, index: int | None):
     with regimes_read(inputs), gradient_of(index) if index is not None else contextlib.nullcontext():
-        return read_under(LATENT_QUADRATURE, over=N)
+        return read_under(NORM_STATISTIC_AT_MEAN, over=N)
 
 
 FAN = BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12)
