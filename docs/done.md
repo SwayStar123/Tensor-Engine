@@ -2412,6 +2412,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **Test suite cut from 44.5 to 14.3 worker-hours (2026-12-06).** The triage's rounds 1 and 2 deleted the fuzzers and
+  their code, the release-gate, tooling and statistic-calibration tests, executed experiments (13 cheap cases folded into
+  `test_conformance.py`), credited claims numerics, primcheck controls and tool tests; the 14 replica files became a
+  per-change replica derivation golden (9 shards, 0.5 h). `pytest.mark.on_change(paths)` tests run under
+  `--changed-since` only when touched. Per change 8.9 h (golden included), on change 5.1 h, release-only 0.85 h.
 - **A zero-init bias no longer decides `random forward independence` (port of #301's fix, 2026-12-07).** `measurable`
   marks tensors read at a grown size (`Facts.grown`: exactly zero at init, a zero-init parameter's use, or downstream of
   one); the linear forward certificates (`independent_where_read`), `symmetric_input` and the contraction product-law
@@ -2601,6 +2606,25 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`signLog_sound`) decides Σ q ln r exactly, ties included, for every comparison `certified` made (`sign_of_log`,
   `product_is_one` and their helpers deleted; 14x faster cold); `unit-shift` (`sval_unitShift`) is the one op reading a
   routed parameter's batch and tokens. Without the core these comparisons refuse. Release rules unchanged (182).
+- **Init lineage (2026-12-12, O8).** `Lineage.refute_sound` covers leading copies, dominant offsets through
+  homogeneous maps and shifted rows. A failed mean law alone withholds constants, not exponents.
+- **Ray domains (O30).** `Core.Exclusion` checks rational witnesses or Gordan duals on projected cones,
+  signed rays and skipped-diagonal scope; without the core, growth ignores cancellation.
+- **Joint-ray midpoint.** A diagonal exclusion no longer waives a traded init’s refusal; `Core.Difference` checks
+  whether any signed joint direction remains, including on an exclusion boundary. The solver now refuses a traded
+  init crossing width and heads even with `init_independent_of=("depth",)`: depth can stay fixed.
+- **Fixed-trace Gaussian steps (O17b, 2026-12-12).** Laguerre powers, bounded polynomial tails and chi ratios
+  for single moments on i.i.d. rectangles (lookups: only fixed, uncorrelated live columns). Draw joint token
+  counts and nonlinear composites; the old draw missed position columns’ joint colour and the signal spectrum.
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **Absolute Gaussian moments (R10, 2026-12-12).** Native abs replaces sqrt of a square (flat cells across zero).
+  E|act| refuses without a closed form or a sufficiently tight core enclosure; no float fallback.
+- **Moment protocol (2026-12-12, R10).** `MomentApi.run_ok_iff`: exactly the canonical requests succeed, with the
+  printed decider value. One Python encoder check and the torch spot checks remain.
+- **Moment (2026-12-12, R10).** Gram expands both linear forms and squares; one centred-independence rule and
+  one Gaussian second moment replace the local proofs.
+- **Feature softmax (O17a, 2026-12-12).** Log-Gamma quadrature with relative tails, Taylor gaps and shared Chebyshev
+  panels replaces the two-row Mehler series; a leave-one-out expansion resolves E Σ√w. Score RMS > 48 and enclosures
+  exceeding the existing tolerances still refuse.

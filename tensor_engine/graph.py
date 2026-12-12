@@ -19,9 +19,9 @@ import copy
 import itertools
 import math
 import weakref
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from fractions import Fraction
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Union
 
 from .assumptions import Stated
@@ -412,6 +412,31 @@ _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `
 _LATE = weakref.WeakKeyDictionary()           # graph -> (its content key, whether `Graph.executed` copies)
 
 
+class _Identity:
+    """An opaque declaration held by identity, not by its equality implementation."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __eq__(self, other):
+        return isinstance(other, _Identity) and self.value is other.value
+
+    def __hash__(self):
+        return id(self.value)
+
+
+CALLABLE_DECLARATIONS = Stated("callable declaration immutability",
+                               "callable declarations are not mutated after derivation")
+
+
+@dataclass(frozen=True)
+class Declarations:
+    """The graph's semantic declarations, with IR references resolved by slot."""
+    records: tuple
+    callbacks: tuple[_Identity, ...] = field(repr=False)
+    stated: tuple[Stated, ...] = ()
+
+
 class Graph:
     """The IR: dims, parameters, tensors and ops. The op builders (``graph.linear(...)``, ``graph.norm(...)``, ...)
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
@@ -477,8 +502,8 @@ class Graph:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
         of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
-        derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from
-        the encoding."""
+        derivation reads lookup geometry and input symmetry from the encoding; `GraphModel` also uses it to build
+        the input and its base constants."""
         if encoding not in INPUT_ENCODINGS:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         if origin not in INPUT_ORIGINS:
@@ -708,6 +733,135 @@ class Graph:
             self.base_uses[name] = base * math.prod(sizes)
         return count
 
+    def _fork(self) -> "Graph":
+        """Own the registries, sharing the declarations they contain."""
+        graph = copy.copy(self)
+        for key, value in vars(self).items():
+            if isinstance(value, (dict, list)):
+                setattr(graph, key, value.copy())
+        return graph
+
+    def rewritten(self, params: dict[Param, Param], attrs: dict[Op, dict]) -> "Graph":
+        """Path-copy changed uses and their consumers. Unchanged IR nodes keep their identity."""
+        if not params and not attrs:
+            return self
+        graph = self._fork()
+        graph.params.update((p.name, p) for p in params.values())
+        for i, op in enumerate(self.ops):
+            inputs = tuple(graph.tensors[t.name] for t in op.inputs)
+            if op.param in params or op in attrs or inputs != op.inputs:
+                output = graph.tensors[op.output.name] = copy.copy(op.output)
+                updated = replace(op, inputs=inputs, output=output, param=params.get(op.param, op.param),
+                                  attrs=attrs[op] if op in attrs else op.attrs.copy())
+                output.producer = updated
+                if op.param in params and self.init_use(op.param) is op:
+                    updated.param.init_use = updated
+                graph.ops[i] = updated
+        graph.loss_inputs = [graph.tensors[t.name] for t in self.loss_inputs]
+        graph.return_inputs = [graph.tensors[t.name] for t in self.return_inputs]
+        graph.unit_tensors = [graph.tensors[t.name] for t in self.unit_tensors]
+        graph.objectives = {graph.tensors[t.name]: objective for t, objective in self.objectives.items()}
+        return graph
+
+    def init_use(self, param: Param) -> Op | None:
+        """The parameter's original initializing use in this graph, or its declaration if pruned."""
+        op = param.init_use
+        if op is None:
+            return None
+        t = self.tensors.get(op.output.name)
+        return t.producer if t is not None and t.source is op.output.source else op
+
+    def with_zero_init(self, names) -> "Graph":
+        """The graph at these zero starts, without changing the caller's declarations."""
+        changed = {p: replace(p, zero_init=True, init_law="const" if p.init_law is not None else None)
+                   for name in names if not (p := self.params[name]).zero_init}
+        if not changed:
+            return self
+        graph = self.rewritten(changed, {})
+        for p in changed.values():
+            if p.init_law is not None:
+                graph.init_laws[p.name] = "const"
+                graph.init_constants[p.name] = 0.0
+        return graph
+
+    def refreshed(self, refresh) -> "Graph":
+        """Run the attribute writers on private op dictionaries, committing only actual changes."""
+        draft = self.rewritten({}, {op: op.attrs.copy() for op in self.ops})
+        refresh(draft)
+        return self.rewritten({}, {op: new.attrs for op, new in zip(self.ops, draft.ops) if op.attrs != new.attrs})
+
+    def declarations(self) -> Declarations:
+        """Record IR fields by value, preserving graph references and opaque callback identities."""
+        ir, slots, callbacks = [self], {id(self): 0}, {}
+        ancestry = {}
+
+        def value(item):
+            if isinstance(item, (Graph, Op, Param, Tensor)):
+                if id(item) not in slots:
+                    slots[id(item)] = len(ir)
+                    ir.append(item)
+                return "slot", slots[id(item)]
+            if callable(item):
+                return callbacks.setdefault(id(item), _Identity(item))
+            if isinstance(item, _TensorSource):
+                return _Identity(item)
+            key = id(item)
+            if key in ancestry:
+                return "cycle", ancestry[key]
+            ancestry[key] = len(ancestry)
+            try:
+                return contents(item)
+            finally:
+                del ancestry[key]
+
+        def contents(item):
+            if isinstance(item, Mapping):
+                return type(item), tuple((value(k), value(v)) for k, v in item.items())
+            if isinstance(item, (tuple, list)):
+                return type(item), tuple(map(value, item))
+            if isinstance(item, (set, frozenset)):
+                return type(item), frozenset(map(value, item))
+            if is_dataclass(item):
+                return type(item), tuple(value(getattr(item, f.name)) for f in fields(item))
+            if hasattr(item, "__dict__"):
+                return type(item), value(vars(item))
+            return item
+
+        def record(node):
+            # Shared parameters retain the original use as their anchor, not a second upstream graph.
+            items = vars(node)
+            if isinstance(node, Param):
+                items = items | {"init_use": self.init_use(node)}
+            return type(node), tuple((name, value(item)) for name, item in items.items())
+
+        records = tuple(record(node) for node in ir)
+        stated = (CALLABLE_DECLARATIONS,) if callbacks else ()
+        return Declarations(records, tuple(callbacks.values()), stated)
+
+    def __deepcopy__(self, memo):
+        graph = type(self).__new__(type(self))
+        memo[id(self)] = graph
+        # The copy protocol need only find opaque callbacks, not build a comparison record.
+        pending, seen = [vars(self)], set()
+        while pending:
+            item = pending.pop()
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            if callable(item):
+                memo.setdefault(id(item), item)
+            elif isinstance(item, Mapping):
+                pending.extend(item)
+                pending.extend(item.values())
+            elif isinstance(item, (tuple, list, set, frozenset)):
+                pending.extend(item)
+            elif is_dataclass(item):
+                pending.extend(getattr(item, f.name) for f in fields(item))
+            elif hasattr(item, "__dict__"):
+                pending.extend(vars(item).values())
+        graph.__dict__ = copy.deepcopy(vars(self), memo)
+        return graph
+
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
@@ -806,11 +960,9 @@ class Graph:
             live = {id(op) for op in Graph.upstream_ops(roots)}
         if len(live) == len(source.ops):
             return source
-        g = copy.deepcopy(source)
-        for original, op in zip(source.ops, g.ops):
-            if id(original) not in live:
-                del g.tensors[op.output.name]
-        g.ops = [op for original, op in zip(source.ops, g.ops) if id(original) in live]
+        g = source._fork()
+        g.tensors = {name: t for name, t in source.tensors.items() if t.producer is None or id(t.producer) in live}
+        g.ops = [op for op in source.ops if id(op) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
         g.params = {name: p for name, p in g.params.items() if name in used}     # each keeps its `init_use`
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
@@ -923,8 +1075,8 @@ class Graph:
         if not all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
                    for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors)):
             return None
-        if any(matched.get(id(p.init_use), p.init_use) is not self.params[mapping.get(name, name)].init_use
-               for name, p in self.params.items()):
+        initial = {name: self.init_use(p) for name, p in self.params.items()}
+        if any(matched.get(id(op), op) is not initial[mapping.get(name, name)] for name, op in initial.items()):
             return None         # a parameter's entries drawn at a use the map sends elsewhere (`Param.init_use`)
         names = {t.name: image.get(id(t), t).name for t in self.tensors.values()}
         if any(names.get(a, b) != b for a, b in mapping.items()):

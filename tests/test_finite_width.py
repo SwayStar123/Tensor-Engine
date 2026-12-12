@@ -621,7 +621,7 @@ def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
 
 
 def test_a_table_zeroed_by_the_derivations_init_is_undetermined():
-    """`derive`'s init override (`provenance.zero_set`) zeroes the table: the law is not read there."""
+    """`derive`'s init override zeroes the table: the law is not read there."""
     d = derive_for(scoped("norm"), ADAM, init={"embed": "zero"})
     (read,) = (x for x in fw.report(d, ADAM, collisions(8, 16, vocab=256), "width", (1, 4), **SIGN) if x.tensor == "W")
     assert "not a fresh i.i.d. draw" in read.undetermined and read.law is None

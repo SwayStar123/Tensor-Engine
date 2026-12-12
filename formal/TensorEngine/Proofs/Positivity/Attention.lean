@@ -97,7 +97,7 @@ theorem softmax_backward_init {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasu
   have hB : MemLp (fun ω => ∑ k, v k ω * w k) 2 := memLp_finsetSum _ fun k _ => (hL2 k).mul_const (w k)
   rw [integral_div, integral_sub hA (hB.integrable_sq.div_const K), integral_div,
     integral_finsetSum _ fun k _ => (hL2 k).integrable_sq.mul_const _,
-    second_moment_weighted_uncorr s v w hL2 horth hvar]
+    Gram.expand_orth_uniform (s ^ 2) v w hL2 horth hvar]
   simp only [integral_mul_const, hvar]
   rw [← Finset.mul_sum, hw, hw2, hKdef]
   field_simp

@@ -26,7 +26,7 @@ from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
-from .graph import Tensor
+from .graph import Graph, Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
@@ -36,7 +36,8 @@ from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus
                   TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
-from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
+from .ray_domain import RayLimit
+from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, downstream, eps_mismatch,
                     eps_sized_for, require_ray_domain, steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
@@ -381,6 +382,8 @@ class Rule:
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
     # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
     refused: tuple[str, ...] = field(default=(), kw_only=True)
+    # Graph-level use facts for moment prediction without the optional derivation; None: no evidence.
+    refuted_premises: frozenset[tuple[str, str]] | None = field(default=None, kw_only=True, repr=False, compare=False)
     # one copy's step over what it stores (`decay_reading.step_shares`); None: not stepped
     step_share: Mono | Envelope | Undetermined | None = field(default=None, kw_only=True)
     # where the step share is below 1 and a run is declared: the reading its weight decay takes (None: undetermined
@@ -426,6 +429,30 @@ def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 def qualified_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
     """Every premise qualifying any of ``rules``' coefficients (`Rule.qualified_by`), once each."""
     return tuple(dict.fromkeys(s for r in rules.values() for s in r.qualified_by))
+
+
+def _rendered_inits(graph: Graph, rules: Mapping[str, Rule]):
+    """Stored rules project a graph's init on the parameters they actually initialize."""
+    for name in graph.params.keys() & rules.keys():
+        rule = rules[name]
+        if rule.status is not Status.UNREACHED and not rule.refused:
+            yield name, rule.init_std is None
+
+
+def require_rule_init(graph: Graph, rules: Mapping[str, Rule]) -> None:
+    """Reject rules whose initialization disagrees with the graph."""
+    if different := sorted(n for n, zero in _rendered_inits(graph, rules) if zero != graph.params[n].zero_init):
+        raise ValueError(f"graph and rules disagree on zero init for {different}; use the effective graph")
+
+
+def setup_graph(graph: Graph, rules: Mapping[str, Rule], derivation: Derivation | None = None) -> Graph:
+    """Bind traced structure to the derivation, or reconstruct the init declaration from rendered rules alone."""
+    if derivation is not None:
+        graph = derivation.setup_source(graph)
+    else:
+        graph = graph.with_zero_init(name for name, zero in _rendered_inits(graph, rules) if zero)
+    require_rule_init(graph, rules)
+    return graph
 
 
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
@@ -526,6 +553,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.ray_limits = d.ray_limits
+        rule.refuted_premises = d.refuted_premises
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
@@ -567,6 +595,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         if op.param is not None:
             outputs.setdefault(op.param.name, []).append(op.output)
     premises = coefficient_premises(d)
+    binding = d.declaration_premises
     inherited = inherited_premises(d)
     shares = step_shares(d)
     unruled = [name for name in d.unstepped if name not in d.params]
@@ -574,7 +603,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     for name in unruled:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                           assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
+                           assumes=tuple(dict.fromkeys(binding + d.unstepped[name] + premises[name])),
                            qualified_by=premises[name],
                            role=source_roles[name], stock=None, status=status, unit=gauge.unit)
     for name, r in d.params.items():
@@ -585,7 +614,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name], inherited)
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
-                               assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
+                               assumes=tuple(dict.fromkeys(binding + d.unstepped.get(name, ()) + premises[name])),
                                qualified_by=premises[name], role=roles[name], stock=None,
                                status=status, unit=gauge.unit, past_crossover=past)
             continue
@@ -622,7 +651,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         manifold = optimizer.manifold_for(r.param, r.geometry)
         # certificates hold for the derivation's contract, which `refusal` requires; they rest on execution arithmetic
         exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC for c in d.exchange_certificates if name in c.params)
-        stated = (d.param_stated.get(name, ()) + exchanges
+        stated = (binding + d.param_stated.get(name, ()) + exchanges
                   + tuple(s for tail in selections.get(name, ()) for s in tail.under))
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)

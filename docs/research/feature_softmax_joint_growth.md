@@ -70,6 +70,10 @@ with the ordinary LP. A skipped diagonal leaves joint readings that mix its axes
 certified face. Growth is tested at the ray's actual rates. On `joint_router` (96 seeds), the former additive
 prediction -1 for the weights' change missed under Muon (-0.61 ± 0.014); Adam's -0.82 ± 0.009 was within the allowance.
 
+The exclusion keeps its original rows through export. With fan-in width^-1 and N = experts, halving width and
+doubling experts doubles both counts: projection refused correctly but the old nonnegative-cone pruning admitted
+the build. Keeping experts fixed instead is allowed, so neither row can be dropped.
+
 Along the width alone the same row measured -0.49 (Adam), -0.47 (Muon) against 0. N is fixed there, so no sum grows
 with it. The miss is P1 at the base: the logits' RMS is 1 over 32 members and falls as width^-1/2, so the factors the
 rules read at 1 move along the width. P2 holds, and dp = p (ds - <p, ds>), a differential identity, reproduces the

@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Stability.Tail
 
 /-! Exact Gaussian moments for the engine's backward-vector initialization estimate. -/
@@ -289,14 +290,9 @@ theorem gaussian_fourth_average_bad_le (hn : 0 < n) (C : Fin n → Fin n → ℝ
         div_le_div_of_nonneg_right hvar (by norm_num)
       _ = _ := by ring
 
-lemma gaussian_square_mean : (∫ v : ℝ, v ^ 2 ∂gaussianReal 0 1) = 1 := by
-  have hh := variance_eq_sub (memLp_id_gaussianReal (μ := 0) (v := 1) 2)
-  simpa only [variance_id_gaussianReal, NNReal.coe_one, Pi.pow_apply, id_eq,
-    integral_id_gaussianReal, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, sub_zero] using hh.symm
-
 lemma gaussian_square_variance : Var[fun v : ℝ => v ^ 2; gaussianReal 0 1] = 2 := by
   rw [variance_eq_sub (gaussian_pow_memLp 1 2)]
-  simp only [Pi.pow_apply, ← pow_mul, (gaussian_moments 1).1, gaussian_square_mean]
+  simp only [Pi.pow_apply, ← pow_mul, (gaussian_moments 1).1, integral_sq_std]
   norm_num
 
 
@@ -309,14 +305,10 @@ private lemma gaussianDot_square_mean (c : Fin n → ℝ) :
     (∫ a, gaussianDot c a ^ 2 ∂stdPi n) = ∑ i, c i ^ 2 := by
   have hv : ((∑ i, c i ^ 2).toNNReal : ℝ) = ∑ i, c i ^ 2 :=
     Real.coe_toNNReal _ (by positivity)
-  have he := variance_eq_sub
-    (memLp_id_gaussianReal (μ := 0) (v := (∑ i, c i ^ 2).toNNReal) 2)
-  simp only [variance_id_gaussianReal, integral_id_gaussianReal, Pi.pow_apply, id_eq,
-    zero_pow (by norm_num : (2 : ℕ) ≠ 0), sub_zero, hv] at he
-  rw [← Stab.map_sum_gaussian c] at he
-  rw [integral_map (show Measurable (fun w : Fin n → ℝ => ∑ k, w k * c k) by fun_prop).aemeasurable
-    (by fun_prop)] at he
-  exact he.symm
+  have he := integral_sq_gaussianReal_zero (∑ i, c i ^ 2).toNNReal
+  rw [hv, ← Stab.map_sum_gaussian c, integral_map
+    (show Measurable (fun w : Fin n → ℝ => ∑ k, w k * c k) by fun_prop).aemeasurable (by fun_prop)] at he
+  exact he
 
 private lemma gaussianDot_square_covariance (c d : Fin n → ℝ) :
     cov[fun a => gaussianDot c a ^ 2, fun a => gaussianDot d a ^ 2; stdPi n] =

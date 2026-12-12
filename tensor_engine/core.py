@@ -1,7 +1,7 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
 into a shared library (`tools/build_core.py`) and called through ctypes. The ops `Proofs/Core` proves sound, on parsed
-requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not); the text protocol, its
-parser and the decoding here (through `exponents.normal`) are not.
+requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not). For `moment` alone,
+`MomentApi.run_ok_iff` also covers token parsing and the reply. Text dispatch and Python decoding remain unproved.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
@@ -36,7 +36,9 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's; ray restrictions "
+                     "ignore cancellation and potentially excluded cones get no atlas; rules derived without the core "
+                     "may keep per-axis products where the core would find a coupling")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
@@ -207,7 +209,18 @@ def _answer(op: str, fx, fy):
     return _READ[op](answer)
 
 
+@lru_cache(maxsize=4096)
+def _exclusion_reply(text: str) -> str:
+    return ask(f"exclusion {text}")
+
+
+@verified(lambda text: UNKNOWN)
+def exclusion(text: str) -> str | Unknown:
+    return _exclusion_reply(text)
+
+
 def clear_cache() -> None:
+    _exclusion_reply.cache_clear()
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
     _sign_reply.cache_clear()
@@ -380,6 +393,45 @@ def _optional(value, write: Callable) -> str:
     return "_" if value is None else write(value)
 
 
+def lineage_source(key: int, coord: int, scale: Scale, orth: bool, white: bool = False) -> str:
+    return f"s {key} {coord} {_scale(scale)} {int(orth)} {int(white)}"
+
+
+def lineage_opaque(key: int, coord: int) -> str:
+    return f"u {key} {coord}"
+
+
+@verified(lambda term, live: False)
+def lineage_energy(term: str, live: Collection[int]) -> bool:
+    """A nonzero multiple of one certified source after collecting all identical terms."""
+    keys = " ".join(map(str, live))
+    return _truth(ask(f"lineage.energy {len(live)} {keys} {term}"))
+
+
+def lineage_mul(c: Fraction, power: Mono, term: str) -> str:
+    return f"* {_fraction(c)} {_mono(power)} {term}"
+
+
+def lineage_add(left: str, right: str) -> str:
+    return f"+ {left} {right}"
+
+
+def lineage_bend(branch: str, term: str) -> str:
+    return f"b {branch} {term}"
+
+
+@verified(lambda write, size, term, fixed=0: {})
+def lineage(write: bool, size: Mono, term: str, fixed: int = 0) -> dict[str, str | None]:
+    """Every refuted init premise and its witness ray; no refutation without the core."""
+    from .exponents import ray_label
+    tokens = iter(ask(f"lineage {int(write)} {_mono(size)} {fixed} {term}").split())
+    failures = {}
+    for name in tokens:
+        ray = read_mono(tokens)._powers
+        failures[name] = ray_label(dict(ray)) if ray else None
+    return failures
+
+
 def _step(d: TimeStep) -> str:
     return " ".join([_fraction(d.degree), _optional(d.damped, _fraction), str(int(d.matched)), _scale(d.mu),
                      _scale(d.sized), _optional(d.eps, _scale)])
@@ -443,9 +495,9 @@ def _no_moments(term: str) -> None:
 @verified(_no_moments)
 @lru_cache(maxsize=None)
 def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
-    """The Gaussian moments of a half-line term (`Core/MomentApi.lean`'s prefix syntax, e.g. `pow relu 2`): E t(Z) =
-    sum_j m_j tau^j kappa_j for Z ~ N(0, tau^2), kappa_j = 1 (j even), 1 / sqrt(2 pi) (j odd); returns (whether the
-    moments hold at tau = 0 too, m). `Core/Moment.lean`, `Proofs/Core/Moment.lean`: `sound`."""
+    """Gaussian moments of a half-line term (prefix syntax, canonical decimals and reduced fractions, e.g.
+    `pow leaky 1 5 2`). For Z ~ N(0, tau^2), E t(Z) = sum_j m_j tau^j kappa_j, with kappa_j = 1 for even j and
+    1 / sqrt(2 pi) for odd j. Returns (whether the moments also hold at tau = 0, m). See `Moment.sound`."""
     first, count, *numbers = map(int, ask(f"moment {term}").split())
     if len(numbers) != 2 * count:
         raise CoreError(f"moment answered {len(numbers)} integers for {count} moments")
@@ -473,7 +525,8 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ")):
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ",
+                            "lineage ", "lineage.energy ", "exclusion ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

@@ -10,13 +10,13 @@ from __future__ import annotations
 import weakref
 from typing import Annotated
 
-from .. import affine_lineage, coordinates, measurable, provenance, rulelang, rules
+from .. import affine_lineage, measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
-from ..crossover import BaseCount
 from ..checks import Record
+from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
-from ..exponents import ONE, Mono, mono_max, ray_label
+from ..exponents import ONE, Mono, mono_max
 from ..graph import SUMMED as SUMMED_COUNT, Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
@@ -128,16 +128,6 @@ def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
 
-def _copy_term(op, zero):
-    x, b = op.inputs
-    terms = affine_lineage.terms(b, zero, stop=x)
-    coords = coordinates.source(x.name, x.dims)
-    copies = [term for term in terms if term.source is x and term.coordinates == coords]
-    if not copies:
-        return None
-    return {copy.power: terms.pop(copy) for copy in copies}, terms
-
-
 def _initial_stream(x):
     """The first block's stream input; a later update has no such identity."""
     from . import of
@@ -146,28 +136,14 @@ def _initial_stream(x):
 
 
 def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
-    """Compare only with an attained copy scale; fresh centred remainders have zero cross term."""
-    if not _normalized(op):
-        return None
     x, b = op.inputs
-    rows = measurable.rows(d)
-    with provenance.scoped(rows.init):
-        read = _copy_term(op, lambda t: rows.zeros[t.name])
-    if not read:
+    if not _normalized(op) or d.attained_forward.get(x.name) != d.forward[x.name] or measurable.rows(d).zeros[x.name]:
         return None
-    coefficients, rest = read
-    lower = d.attained_forward.get(x.name)
-    if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
+    if not affine_lineage.energy(_initial_stream(x), d):
         return None
-    fresh = all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
-    ray = affine_lineage.polynomial_dominance(coefficients, lower, affine_lineage.upper_bound(rest, d.forward),
-                                             centred=fresh)
-    if ray is None:
-        return None
-    polynomial = " + ".join(f"{coef} * {power}" for power, coef in coefficients.items())
-    why = ("there is no remainder" if not rest else
-           "the centred remainder does not dominate it" if fresh else "the remainder is smaller")
-    return f"{b.name} has copy ({polynomial}) * {x.name} at init; {why}", ray_label(ray) if ray else None
+    if failure := affine_lineage.lineage(b, d, stream=x):
+        return f"{b.name} has a leading copy of {x.name} at init with nonzero pairing", failure["write"]
+    return None
 
 
 class _DerivedScales(dict):
@@ -332,8 +308,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
-    def premise_scale_inputs(self, op, zero):
-        return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) and _copy_term(op, zero) else ()
+    def premise_scale_inputs(self, op):
+        return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) else ()
 
     def post_solve_premises(self, op, d, readers):
         from ..solve import refute_premise
@@ -353,6 +329,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if over != op.output.dims or unknown_value(op) is not None:
             return None
         return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
+
+    def keeps_energy(self, op, start, recurrence):
+        return not _normalized(op) and all(z[op.inputs[1].name] for z, _ in recurrence.states)
 
     def keeps_stream_moment(self, op, base):
         """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2, and so for any

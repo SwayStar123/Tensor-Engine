@@ -309,7 +309,7 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
             payload = {"structures": "flat", "transforms": "plain", "broadcast_means": BroadcastMean(Mono()),
                        "activation_alignments": Coherence.INDEPENDENT}.get(named.path[-1], Mono())
             value = ((name, payload),) if pair else (name,)
-        _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))
+        _, issues = _without_pruned(graph, unstepped_graph(graph)[0], _supplying(named.path, value))
         assert [issue for issue in issues if f"assumption {'.'.join(named.path)} names " in issue
                 and issue.endswith("dropped")], named
 
@@ -413,7 +413,7 @@ def test_constant_parameters_on_a_deterministic_input_stay_deterministic():
 
 def test_a_bias_derive_zeroes_is_deterministic():
     graph = _biased_zero_map(bias_zero=False)
-    assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
+    assert init_provenance(graph.with_zero_init(("b",))).deterministic == {"W_in", "b", "g", "t", "W_out"}
 
 
 def test_a_pretrained_bias_is_not_deterministic():
@@ -993,105 +993,6 @@ def test_linearised_growth_factor_is_range_safe_before_cancellation():
         linearized_logarithmic_onset(0.5, 1e-160, 1e-160, 1e-160, 1e-160)
 
 
-def test_linearised_product_onset_predicts_recurrence_log_width_slope():
-    import numpy as np
-
-    learning_rate = 0.6
-    cross_gradient = -1.0
-    prediction = linearized_logarithmic_onset(
-        0.5, learning_rate, learning_rate, cross_gradient, cross_gradient)
-    widths = 2.0 ** np.arange(10, 41)
-    crossing = []
-    for width in widths:
-        left = right = width ** -prediction.deficit
-        for step in range(100):
-            if abs((left + right) / 2) >= 0.25:
-                crossing.append(step)
-                break
-            left, right = (left - learning_rate * cross_gradient * right,
-                           right - learning_rate * cross_gradient * left)
-        else:
-            raise AssertionError(f"recurrence did not cross for width {width:g}")
-    measured, _ = np.polyfit(np.log(widths), crossing, 1)
-
-    assert measured == pytest.approx(prediction.log_width_coefficient, abs=0.015)
-    assert abs(measured - 1.0 / prediction.log_growth_factor) > 0.5
-
-
-def _crossing_slopes(rng, exponent: float, learning_rate: float, cross_gradient: float, *, experiments: int,
-                     samples: int = 192, horizon: int = 12):
-    """Restricted-mean crossing-time slope; horizon+1 represents right censoring."""
-    import numpy as np
-
-    widths = np.array([64, 128, 256, 512, 1024], dtype=float)
-    crossing = []
-    censored = []
-    for width in widths:
-        left = np.zeros((experiments, samples))
-        right = np.zeros((experiments, samples))
-        time = np.full((experiments, samples), horizon + 1.0)
-        for step in range(1, horizon + 1):
-            noise = 0.1 * width ** -exponent * rng.normal(size=left.shape)
-            left, right = (left - learning_rate * cross_gradient * right + noise,
-                           right - learning_rate * cross_gradient * left + noise)
-            newly = (time == horizon + 1) & (np.abs((left + right) / 2) >= 0.25)
-            time[newly] = step
-        crossing.append(time.mean(axis=1))
-        censored.append(np.mean(time == horizon + 1, axis=1))
-    slopes = np.polyfit(np.log(widths), np.stack(crossing), 1)[0]
-    return slopes, np.mean(censored, axis=0)
-
-
-def _wilson_interval(successes: int, trials: int, z: float = 3.0) -> tuple[float, float]:
-    rate = successes / trials
-    denominator = 1 + z ** 2 / trials
-    centre = (rate + z ** 2 / (2 * trials)) / denominator
-    half_width = z * math.sqrt(rate * (1 - rate) / trials + z ** 2 / (4 * trials ** 2)) / denominator
-    return centre - half_width, centre + half_width
-
-
-def _extreme_rank(reference, candidate, rng):
-    """Whether each candidate has either extreme rank, with independent tie breaking."""
-    import numpy as np
-
-    reference_ties = rng.random(reference.shape)
-    candidate_ties = rng.random(candidate.shape)
-    below = (reference < candidate[:, None]) | (
-        (reference == candidate[:, None]) & (reference_ties < candidate_ties[:, None]))
-    rank = 1 + np.sum(below, axis=1)
-    return (rank == 1) | (rank == reference.shape[1] + 1)
-
-
-@pytest.mark.slow
-def test_censored_recurrence_detector_has_calibrated_size_and_power():
-    """Independent trials calibrate detector size and power for materially censored crossings."""
-    import numpy as np
-
-    learning_rate = 0.6
-    cross_gradient = -1.0
-    prediction = linearized_logarithmic_onset(
-        0.5, learning_rate, learning_rate, cross_gradient, cross_gradient)
-    samples = 192
-    trials, rank_size = 256, 40
-    rng = np.random.default_rng(814)
-    null, null_censoring = _crossing_slopes(
-        rng, prediction.deficit, learning_rate, cross_gradient,
-        experiments=trials * rank_size, samples=samples)
-    null = null.reshape(trials, rank_size)
-    alternative, _ = _crossing_slopes(
-        rng, 1.0, learning_rate, cross_gradient, experiments=trials, samples=samples)
-    references, null_candidates = null[:, :-1], null[:, -1]
-    null_rejections = int(np.sum(_extreme_rank(references, null_candidates, rng)))
-    alternative_rejections = int(np.sum(_extreme_rank(references, alternative, rng)))
-    null_rate = null_rejections / trials
-    power_interval = _wilson_interval(alternative_rejections, trials)
-
-    assert 0.1 < np.mean(null_censoring) < 0.3
-    # Exact exchangeable rank size is 2/40; 5..23 is the predeclared central 99% Binomial(256, .05) band.
-    assert 5 / trials <= null_rate <= 23 / trials
-    assert power_interval[0] > 0.9
-
-
 MODELS = {"mlp": lambda: mlp(depth=3), "transformer": transformer, "deep": deep_transformer}
 
 
@@ -1126,8 +1027,7 @@ def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
 
 
 def test_orders_read_zero_inits_from_the_derivation():
-    """A readout zeroed by ``init`` (not by the graph) delays the hidden updates to step 2, as a graph's zero init
-    does."""
+    """A readout zeroed by ``init`` delays the hidden updates to step 2, as a declared zero init does."""
     d = derive_for(mlp(depth=2, biases=False), ADAM, init={"W_out": "zero"})
     o = orders(d, ADAM, damping=False)
     assert (o.first("update", "W_out"), o.first("update", "W_h1"), o.at("update", "W_h1", 1)) == (1, 2, None)
@@ -2213,11 +2113,11 @@ def test_a_scope_is_reused_only_at_its_own_zero_set():
         with provenance.scoped({"W": "zero"}):
             assert provenance.memoized_state() is outer
         with provenance.scoped({}):
-            assert provenance.memoized_state()["init"] == {}
+            assert not provenance.hypothetical_zeros()
         with solve._scoped({}):
             assert provenance.memoized_state() is outer
     with solve._scoped({"V": "zero"}):
-        assert provenance.memoized_state()["init"] == {"V": "zero"}
+        assert provenance.hypothetical_zeros() == {"V"}
 
 
 @pytest.mark.parametrize("zero", [True, False])

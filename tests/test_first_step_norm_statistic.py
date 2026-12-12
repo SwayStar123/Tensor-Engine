@@ -19,6 +19,7 @@ from scipy import special
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine import step_constants
+from tensor_engine.assumptions import LAYER_NORM_UNCORRELATED
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -493,8 +494,14 @@ def test_a_layer_norm_centres_away_an_atoms_floor(after, floor, optimizer):
     """A dropped row shifted by 0.3 (after a 1e-3 scale) or through a sigmoid is a constant at its atom: a LayerNorm
     centres it to m = 0 and refuses at floor 0 (it had predicted 2.5e-8 / 0.008 of W's measured SGD gain); an RMSNorm
     reads the floor 0.3^2 / sigmoid(0)^2, here just below E m - eps."""
+    layer = dropped_heads(0.5, after=TO_CONSTANT[after], kind="layer")
+    if after == "shifted":
+        with pytest.raises(FirstStepRefused, match=LAYER_NORM_UNCORRELATED.name):
+            predicted_gain(layer, optimizer, dropped_base(4, 8))
+        # Same finite build with no width limit: the earlier growing-mean refutation no longer masks the atom check.
+        layer = layer.along({"width": Fraction(0)})
     with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL + " of floor 0 below"):
-        predicted_gain(dropped_heads(0.5, after=TO_CONSTANT[after], kind="layer"), optimizer, dropped_base(4, 8))
+        predicted_gain(layer, optimizer, dropped_base(4, 8))
     with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL + f" of floor {floor} below"):
         predicted_gain(dropped_heads(0.5, after=TO_CONSTANT[after]), optimizer, dropped_base(4, 8))
 

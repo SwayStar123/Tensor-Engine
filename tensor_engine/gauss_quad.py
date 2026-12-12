@@ -59,6 +59,9 @@ class Program:
     def neg(self, i: int) -> int:
         return self._push("neg", i)
 
+    def abs(self, i: int) -> int:
+        return self._push("abs", i)
+
     def sq(self, i: int) -> int:
         return self._push("sq", i)
 
@@ -89,7 +92,7 @@ class Program:
 
     def derivative(self, slot: int, wrt: int) -> int:
         """The slot of d(``slot``)/d(slot ``wrt``) by forward-mode differentiation, every other slot (``x`` too) held
-        fixed: one rule per instruction kind. `inv` of a vanishing `sqrt` (a kink) makes the core refuse the cell."""
+        fixed: one rule per instruction kind. `inv` of a vanishing `sqrt` or `abs` (a kink) makes the core refuse the cell."""
         tangents: dict[int, int | None] = {}
 
         def tangent(k: int) -> int | None:
@@ -120,6 +123,7 @@ class Program:
             return None
         half = Fraction(1, 2)
         slope = {"neg": lambda: self.rat(-1),
+                 "abs": lambda: self.mul(i, self.inv(k)),
                  "sq": lambda: self.scaled(2, i),
                  "inv": lambda: self.neg(self.sq(k)),
                  "sqrt": lambda: self.inv(self.scaled(2, k)),
@@ -143,7 +147,7 @@ class Program:
 
 
 def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
-    """Grid indices (cells n 2^-(level + shift)) covering [-width, width], cells h(z) = 2^-level max(1, e^(z^2/6) / 4)
+    """Grid indices (n 2^-(level + shift + 2)) covering [-width, width], cells h(z) = 2^-level max(1, e^(z^2/6) / 4)
     min(1, max(2^-shift, |z|)) wide (at most 1/16): a cell's midpoint error ~ h^3 |(g phi)''| balances along the
     density (h ~ phi^(-1/3)) and, for features 2^-shift wide at 0 that flatten like a power of |z| beyond them
     (|g''/g| ~ 1/z^2), along z."""
@@ -154,7 +158,8 @@ def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
         h = max(1.0, math.exp(z * z / 6) / 4) * min(1.0, max(2.0 ** -shift, z)) * (1 << shift)
         n = min(n + min(unit >> 4, max(1, int(h))), edge)
         right.append(n)
-    return tuple(-m for m in reversed(right[1:])) + tuple(right)
+    # A kink at zero costs O(h²) on each adjacent flat cell. Quarter just those widths on every grid.
+    return tuple(-4 * m for m in reversed(right[1:])) + (-1, 0, 1) + tuple(4 * m for m in right[1:])
 
 
 @lru_cache(maxsize=4096)
@@ -162,7 +167,7 @@ def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, 
              width: float) -> tuple[tuple[Fraction, Fraction], ...]:
     points = _points(width, level, shift)
     text = " ".join(["quad", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
-                     str(level + shift), str(len(points)), *map(str, points)])
+                     str(level + shift + 2), str(len(points)), *map(str, points)])
     numbers = core.ask(text).split()
     if len(numbers) != 4 * len(slots):
         raise core.CoreError(f"quad: {len(numbers)} numbers for {len(slots)} slots")
@@ -247,18 +252,17 @@ def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
     return low * unit ** p, high * unit ** p
 
 
-@lru_cache(maxsize=None)
 def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E |fn(x)|, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), of
-    |fn| = sqrt(fn^2) refined to ``tolerance`` (`expectation`); scaled like `act_moment_bound` below input RMS 1."""
+    """A certified enclosure of E |fn(x)|, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), refined
+    to ``tolerance`` (`expectations`); scaled like `act_moment_bound` below input RMS 1."""
     r = Fraction(abs(input_rms))
     unit = moment_unit(fn, r)
     if unit < MIN_RMS:
         raise DerivationError(f"{fn}: no certified mean absolute value at input RMS {float(r):g} < 2^-32: the core's "
                               "precision is absolute (2^-64)")
     b = Program()
-    out = b.sqrt(b.sq(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var())))))
-    (low, high), = expectations(b, [out], float(r), lambda bounds: [0.0], tolerance)
+    out = b.abs(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var()))))
+    (low, high), = expectations(b, [out], float(r), tolerance=tolerance)
     return low * unit, high * unit
 
 

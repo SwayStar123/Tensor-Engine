@@ -5,6 +5,7 @@ from unittest import mock
 
 from tensor_engine import softmax_moments
 from tensor_engine.errors import DerivationError
+from tensor_engine.primitives.feature_softmax import pair_correlation, pair_moments
 from tensor_engine.softmax_moments import KEY, expect, row_moments
 from tests.plants import Plant, guards
 
@@ -21,9 +22,29 @@ def _unreachable_tolerance():
         return _fresh(3, 1, 1.0, 2)
 
 
+def _pair(*args):
+    pair_moments.cache_clear()
+    return pair_moments(*args)
+
+
+def _disjoint():
+    with mock.patch("tensor_engine.primitives.feature_softmax._taylor", return_value=(0.5, 0.6)):
+        return _correlation(2, 1.0, 1 - 1e-10, True)
+
+
+def _correlation(*args):
+    pair_correlation.cache_clear()
+    return pair_correlation(*args)
+
+
 PLANTS = {
+    "tensor_engine.primitives.feature_softmax:pair_correlation": (
+        *guards(_correlation, (2, 1.0, 0.7, True), [(1, 1.0, 0.7, True)], raises=DerivationError),
+        Plant(_disjoint, lambda: _correlation(2, 1.0, 1 - 1e-10, True), raises=DerivationError)),
+    "tensor_engine.primitives.feature_softmax:pair_moments": guards(
+        _pair, (3, 1.0, 0.7), [(3, 49.0, 0.7), (3, 1.0, 1.1), (0, 1.0, 0.7)], raises=DerivationError),
     "tensor_engine.softmax_moments:row_moments": (
         *guards(_fresh, (3, 1, 1.0, 2), [(3, 1, 49.0, 2), (3, 1, 1.0, 2, 31.0)], raises=DerivationError),
-        Plant(_unreachable_tolerance, lambda: _fresh(3, 1, 1.0, 2), raises=DerivationError, slow=True)),
+        Plant(_unreachable_tolerance, lambda: _fresh(3, 1, 1.0, 2), raises=DerivationError)),
     "tensor_engine.softmax_moments:expect": guards(expect, ((KEY ** 2).sum(), 3, 1, 1.0), [(KEY ** 2, 3, 1, 1.0)]),
 }

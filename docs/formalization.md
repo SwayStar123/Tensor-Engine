@@ -22,10 +22,9 @@ Goal: what the engine implements is what is formally verified. Mechanism:
   `primcheck_<area>` exe, `formal/PrimCheck/<Area>.lean`);
 - the import checker derives project imports from declaration dependencies, named simp/unfold arguments and theorems
   named by axiom prints; declaration-free modules require none (`python tools/lean_imports.py --write` after moving
-  declarations; a Lean test checks it). It also reports a direct Mathlib import when removing it preserves access to
+  declarations). It also reports a direct Mathlib import when removing it preserves access to
   every external constant used by the module's declarations (report only, never rewritten). A change therefore
-  rebuilds only its users (`python tools/lean_import_graph.py --changed <module>`;
-  `tests/test_lean_import_graph.py` budgets the claims', the rule model's and `Ops.Norm`'s). A
+  rebuilds only its users (`python tools/lean_import_graph.py --changed <module>`). A
   proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven claim, no rule model),
   `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers), `<File>Model` (evaluates
   `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`, or by rule (`PerOp6Delta`). An
@@ -3131,9 +3130,6 @@ Completed; see `done.md` ("P0.8.5 Rule-model drift").
   `Training.tanh_lip` (`AdamMoveLimit.lean`) vs `GenX.lip_tanh`; `continuous_tanh'` / `ActLower.continuous_tanh` /
   `Univ.continuous_tanh`; `GenX.tanh_sq_le_one` / `ActLower.tanh_sq_le_one` (Mathlib `Real.tanh_sq_lt_one`);
   `UniformInTime.D_interval`.
-- Gaussian second moments: `Limits.gaussAvg_sq` is a one-line corollary of `GaussMoments.integral_sq_gaussianReal_zero`;
-  still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; the half-line
-  second moments (relu, abs, leaky) are `Core.Moment.{relu,abs,leaky}_second`, decided by the core.
 - `integrable_one_add_norm_pow` ×4 (RatesGeneral, Stein, RegLLN, `VardimPL.PLCovariance`).
 - `Univ/Haar/Witness.isClosed_opNormLe` (per-block `DepthRay.isClosed_opNormLe`).
 - Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`, `CLT.cvp_of_tendsto` vs

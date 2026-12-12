@@ -72,7 +72,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADE
                            beside, floor_attained, floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
-from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
+from ..exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
@@ -394,9 +394,10 @@ def unbounded_forward_sums(x: Tensor):
 
 def sum_growth_limits(x: Tensor, count: Mono):
     """The count's growing directions shared with each upstream sum (including undeclared sums)."""
-    if not count.le(ONE):
-        for op, source in unbounded_forward_sums(x):
-            yield op, source, count if source is None else mono_min((count, source.length))
+    for op, source in unbounded_forward_sums(x):
+        # No mono_min: its reductions hold on the nonnegative orthant, not on a shrinking build.
+        rows = (count,) if source is None else tuple(sorted({count, source.length}, key=lambda m: m.powers))
+        yield op, source, rows[0] if len(rows) == 1 else Envelope((rows,))
 
 
 class Sums(Enum):
@@ -736,7 +737,7 @@ class Primitive:
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
-        """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
+        """Premises and decisions at the solved scales; a refutation replaces that use's premise."""
         return ()
 
     def contraction_certificate(self, op: Op):
@@ -1099,7 +1100,7 @@ class Primitive:
         Top: no exact scalar multiple is known."""
         return None
 
-    def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
+    def premise_scale_inputs(self, op: Op) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
         Top: no extra attainment is requested."""
         return ()
@@ -1115,6 +1116,11 @@ class Primitive:
         (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
         of its one input where it is not smooth, else (); None otherwise.
         Top: not read as a scalar map."""
+        return None
+
+    def half_line_term(self, op: Op) -> str | None:
+        """A positively homogeneous scalar map in the half-line calculus (Core/Moment).
+        Top: no homogeneous branches known; the map ends the lineage."""
         return None
 
     def kinked(self, op: Op) -> bool:
@@ -1843,6 +1849,10 @@ class KeepsStreamMoment:
         (and, over ``base.mean_over``, its mean's) is at least the input's, so the stream keeps its start's as a lower
         bound (`Stream.base_value`); None: not derived."""
         raise NotImplementedError(f"{type(self).__name__} inherits keeps_stream_moment without its rule")
+
+    def keeps_energy(self, op: Op, start: "Base", recurrence) -> bool:
+        """A single update repeated alone keeps positive energy from a positive start (not a scale bound)."""
+        return False
 
     def premised_retention(self, op: Op, base: "Base") -> "Retention | None":
         """Where it does not keep the moment (`keeps_stream_moment`): the share of it one block keeps under a premise

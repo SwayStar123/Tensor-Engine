@@ -32,12 +32,12 @@ decreasing_by all_goals omega
 
 def int : Parser Int := do
   let t ← token
+  if let some n := t.toInt? then return n
   if t.startsWith "0x" || t.startsWith "-0x" then
     let neg := t.startsWith "-"
     let i := if neg then 3 else 2
     if let some n := hex t.toUTF8 i (t.utf8ByteSize - i) then
       return if neg then -Int.ofNat n else Int.ofNat n
-  else if let some n := t.toInt? then return n
   throw "expected an integer"
 
 /-- `<num> <den>`, decimal or `0x` followed by uppercase hex digits. -/

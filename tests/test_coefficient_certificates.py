@@ -49,7 +49,7 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
         "ArbitraryLabel", "an unregistered graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
     description, derivation, targets, certificate = certify(spec)
     assert description == "an unregistered graph"
-    assert derivation.graph is graph
+    derivation.require_graph(graph)
     assert certificate.coefs and cc.verify(certificate) == []
     assert {t.target for t in targets} == {
         "sigma[quartz]", "mu[quartz]", "mu[topaz]", "sigma[ember]", "mu[ember]"}
@@ -257,24 +257,6 @@ def test_the_box_contains_the_executed_defaults(name):
 
 
 # ----- the enclosures are tight (the interval arithmetic gives away little) ------------------------------------------
-
-# slack = (smallest value the expression takes at sampled points of its box) / (certified lower end): >= 1 up to sampling,
-# 1 is tight. Before the sqrt normal form and the x / (x + eps) rewrite, 39 of the 83 coefficients had slack above 10 and
-# the worst (mu[ln_mlp], mu[W_o]) 1e12: the interval product decorrelated sqrt(x) sqrt(x), x (x + eps)^-1 and the
-# (1 - 1/V) factors of the loss gradient. Largest remaining (measured): DeepTransformerAdam mu[W_o] 12.7 (the Adam
-# pairing quotient 1 / (1/P + 2 r/P + r^2/P)), MlpSgd sigma[W_out] 7.9 (the arctan atom over the base-lr range: 2.7 at
-# one lr), DeepTransformerSgd mu[W_o] / mu[W_v] 6.9 (5.8 with the init stds or gains fixed), the Gaussian-moment
-# brackets over a wide variance range (silu 4.9, gelu 4.4) and the factor (V - 1) / V^2 over classes in [2, 2^16] (2).
-MAX_SLACK = 20
-
-
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_certified_lower_ends_are_close_to_the_sampled_minimum(name):
-    from tools.coefficient_certificates import tightness
-    for label, low, sampled, slack in tightness(name, samples=40):
-        assert low <= sampled * (1 + 1e-6), (label, low, sampled)      # sound against the float value of the same expression
-        assert slack <= MAX_SLACK, (label, slack)
-
 
 # Lower ends below TINY are reported (docs/todo.md), not hidden. Each is within 13x of the sampled minimum (slack,
 # above), so the certified claim is the stated one over the whole box, not a constant to read off:

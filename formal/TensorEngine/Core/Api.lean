@@ -7,13 +7,15 @@
    `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
    the product comparison (`sign-log`): `Core/SignLogApi.lean`;
+   init refutations (`lineage`): `Core/LineageApi.lean`;
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its
    report; `cert-whatif <family>|...` reports what it would be with those blocker families accepted (`Cert.accepts`;
    `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
-import TensorEngine.Core.MomentApi
+import TensorEngine.Core.ExclusionApi
+import TensorEngine.Core.LineageApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScaleApi
@@ -35,6 +37,8 @@ def proved : List (String × List String) :=
   let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
+   ("exclusion", ["misses", "meets", "point_iff", "hits_iff", "covers_iff", "mixed_iff",
+                  "remaining_false", "remaining_true"].map ("TensorEngine.Core.Exclusion." ++ ·)),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
@@ -47,7 +51,9 @@ def proved : List (String × List String) :=
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
-   ("moment", ["TensorEngine.Core.Moment.sound"]),
+   ("moment", ["TensorEngine.Core.Moment.sound", "TensorEngine.Core.MomentApi.run_ok_iff"]),
+   ("lineage", ["TensorEngine.Core.Lineage.refute_sound"]),
+   ("lineage.energy", ["TensorEngine.Core.Lineage.energy_sound"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
@@ -57,6 +63,7 @@ def call (request : String) : String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   let other := fun (_ : Unit) => match tokens.head? with
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
+    | some "exclusion" => ExclusionApi.run.run' tokens
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens
@@ -65,6 +72,7 @@ def call (request : String) : String :=
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens
     | some "moment" => MomentApi.run.run' tokens
+    | some "lineage" | some "lineage.energy" => LineageApi.run.run' tokens
     | some "proved" => if tokens.length == 1
       then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
       else .error "trailing input"

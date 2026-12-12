@@ -1627,17 +1627,20 @@ class Elementwise(Transform):
         factor exponent zero only because `eps` tracks the gradient scale (`Elementwise.eps`). A vector in one block
         steps by g / RMS(g): the gain is sqrt(numel) ||g||_F, read as sqrt(numel E ||g||_F^2) (an upper bound by
         Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on a matrix's one-use
-        gradient have a closed form (`block_rank_one_step`); on several uses (g over its row's or column's RMS), and
-        factored steps on several uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row and column sums of g^2), they
-        have none over the law: they are read on its draw (`drawn_step`)."""
-        from .step_constants import StepResponse, block_rank_one_step, drawn_step
+        gradient have a closed form (`block_rank_one_step`), as do those on an i.i.d. Gaussian matrix
+        (`gaussian_block_step`). Other block and factored steps read the matrix draw (`drawn_step`)."""
+        from .step_constants import StepResponse, block_rank_one_step, drawn_step, gaussian_block_step, sign_law
         if self.moment.whole_vector(law):
             return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
         if self.moment.rank_one_blocks(law):
             return block_rank_one_step(law, rows=self.moment is SecondMoment.ROWS)
-        if not self.moment.sign_first_step(law):
-            return drawn_step(law, self, betas)
-        return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
+        if law.matrix and self.moment in (SecondMoment.ROWS, SecondMoment.COLUMNS):
+            block = gaussian_block_step(law, rows=self.moment is SecondMoment.ROWS)
+            if block is not None:
+                return block
+        if self.moment.sign_first_step(law) and (sign := sign_law(law)) is not None:
+            return StepResponse(sign.grad_l1(), math.sqrt(sign.nonzero()))
+        return drawn_step(law, self, betas)
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj
@@ -3291,6 +3294,7 @@ class Grafted(Transform):
         Q1's and the gain is Q1's size times Q2's gain per unit step (both read on the same fixed draw of the gradient's
         spectrum, so the ratio is taken within one realisation, not of independent means)."""
         from .step_constants import StepResponse
+        law = law.on_draw(paired=True)
         norm, direction = self.norm.first_step(law, betas), self.direction.first_step(law, betas)
         return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)  # boundary: float — numeric first-step constants
 
