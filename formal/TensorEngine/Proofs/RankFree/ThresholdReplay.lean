@@ -293,7 +293,7 @@ lemma threshold_tail_replay {n : ℕ} (hn : n ≠ 0) (a : ℝ) (E : Fin n → Ro
     replay_one thresholdTailMat thresholdTailTr X hn rfl (initCol F)
   have hfirst (i : Fin n) : G i 0 = z i := by
     unfold G
-    rw [StableDeg.resGen_succ]
+    rw [GenX.resGen_succ]
     change (Fin.snoc (α := fun _ => ℝ) (GenX.resGen thresholdTailMat thresholdTailTr X 1 (initCol F) i) _
       ((0 : Fin 1).castSucc)) = _
     rw [Fin.snoc_castSucc, hz]

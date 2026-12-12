@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.RankFree.PrefixLaw
 import TensorEngine.Proofs.Programs.Measurable.RankStability
 
