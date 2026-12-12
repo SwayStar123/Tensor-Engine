@@ -22,9 +22,9 @@ def _slots(value, order):
 
 def _model(g, base, ratios, depths):
     roles = parameter_roles(g)
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], stock=None,
-                        status=Status.STEPPED)
-             for name in g.params}
+    rules = {name: Rule(name, "check", Mono(), None if param.zero_init else Mono(), Mono(), Mono(),
+                        role=roles[name], stock=None, status=Status.STEPPED)
+             for name, param in g.params.items()}
     fixed = {d.name: d.base_size for d in g.dims.values() if d.base_size is not None}
     return GraphModel(g, None, rules, Shape(fixed | base, {"width": 1.0, "depth": 1.0} | dict(ratios), depths)).double()
 

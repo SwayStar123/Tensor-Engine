@@ -183,7 +183,7 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
     d = graph.dim("d", width=1)
     op = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=1.0).producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0, init_scale=lambda op: 1.0,
-                          attrs={}, eps=lambda op: 1.0)
+                          attrs={}, eps=lambda op: 1.0, refuted=lambda op, premise: False)
 
     def readings():
         gain, _ = Norm().predict(op, [(2.0, 0.0)], ctx)

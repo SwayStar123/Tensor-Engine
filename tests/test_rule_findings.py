@@ -318,5 +318,5 @@ def test_a_reader_over_rows_apart_by_data_attains_its_bounded_gradient(planted, 
     d = derive_for(graph, SGD, Assumptions(gradient_scale="init"), init_independent_of=("depth",), init={"W": "zero"})
     engine = float(d.params["W"].grad.get("width"))
     assert engine == (0 if planted else 0.5)
-    slopes = _init_grad_slopes(graph, d, "W", ROW_MEANS)
+    slopes = _init_grad_slopes(d.graph, d, "W", ROW_MEANS)
     assert bool(abs(np.mean(slopes) - engine) > bands.mean(slopes)) is planted, (np.mean(slopes), engine)

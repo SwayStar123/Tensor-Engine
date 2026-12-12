@@ -354,7 +354,7 @@ def test_dual_composes_with_the_constraints(manifold):
     matrices = ("W_in", "W_h1", "W_out")
     assert all(rules[name].lr is not None for name in matrices)
     torch.manual_seed(0)
-    graph = mlp(2)
+    graph = derivation.graph
     model = GraphModel(graph, derivation, rules, Shape({n: 8 for n in graph.dims}, {"width": 1.0}, {})).double()
     groups = param_groups(model, 0.05, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
     assert {g["name"]: (g["direction"], g.get("constraint")) for g in groups if g["name"][:-3] in matrices} == {
