@@ -1,3 +1,9 @@
+import Mathlib.Data.Rat.Denumerable
+import TensorEngine.Proofs.Blocks.Witness
+import TensorEngine.Proofs.BorelFeedback.C3Decoder
+import TensorEngine.Proofs.BorelFeedback.C3Finite
+import TensorEngine.Proofs.BorelFeedback.C3Population
+import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 import TensorEngine.Proofs.BorelFeedback.FirstRepeat
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.PopulationRetained
@@ -733,6 +739,374 @@ def c3 (Φ : Row 3 → ℝ) : Program 1 4 where
     else if h' : 1 ≤ k then 1 + x.2 ⟨0, by simpa using h'⟩ * eg x.1 0
     else 1
 
+private lemma c3_theta_mean_one (Φ : Row 3 → ℝ) : ((c3 Φ).pop 1).θ 0 = 0 := by
+  rw [population_instruction (P := c3 Φ) (k := 1) (0 : Fin 4) rfl]
+  change (∫ u, u 0 ∂((c3 Φ).pop 1).law) = 0
+  exact first_pop_mean (c3 Φ) rfl
+
+private lemma c3_theta_mean_two (Φ : Row 3 → ℝ) : ((c3 Φ).pop 2).θ 0 = 0 := by
+  rw [population_scalar_preserved (c3 Φ) (0 : Fin 4) (j := 1) (k := 2) (by change 1 ≤ 1; decide) (by decide),
+    c3_theta_mean_one]
+
+private lemma c3_map_arg (Φ : Row 3 → ℝ) : (fun t : Row 3 => Φ fun i => eg t i.val) = Φ := by
+  funext t
+  congr 1
+  funext i
+  simp [eg, i.isLt]
+
+private lemma c3_bound_zero {Φ : Row 3 → ℝ} (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2))
+    {t : Row 3} (ht : t 0 = 0) : Φ t = 0 := by
+  have h := (hb t).trans (min_le_left _ _)
+  rw [ht, abs_zero] at h
+  exact abs_eq_zero.mp (le_antisymm h (abs_nonneg _))
+
+private lemma c3_map_continuous {Φ : Row 3 → ℝ} (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2))
+    {t : Row 3} (ht : t 0 = 0) : ContinuousAt Φ t := by
+  rw [Metric.continuousAt_iff]
+  intro ε hε
+  refine ⟨ε,hε,fun u hu => ?_⟩
+  rw [Real.dist_eq, c3_bound_zero hb ht, sub_zero]
+  refine ((hb u).trans (min_le_left _ _)).trans_lt ?_
+  have h := (norm_le_pi_norm (u-t) (0 : Fin 3)).trans_lt (by simpa only [dist_eq_norm] using hu)
+  simpa only [Real.norm_eq_abs, Pi.sub_apply, ht, sub_zero] using h
+
+private lemma c3_theta_map_zero {Φ : Row 3 → ℝ} (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2)) :
+    ((c3 Φ).pop 2).θ 3 = 0 := by
+  rw [population_instruction (P := c3 Φ) (k := 2) (3 : Fin 4) rfl]
+  change Φ (fun i => eg (prior (3 : Fin 4) ((c3 Φ).pop 2).θ) i.val) = 0
+  rw [show Φ (fun i => eg (prior (3 : Fin 4) ((c3 Φ).pop 2).θ) i.val) =
+    Φ (prior (3 : Fin 4) ((c3 Φ).pop 2).θ) from congrFun (c3_map_arg Φ) _]
+  exact c3_bound_zero hb (c3_theta_mean_two Φ)
+
+private lemma c3_freeze_one (Φ : Row 3 → ℝ) (u : Row 1) : (c3 Φ).freeze 1 u = 1 := by
+  change 1 + ((c3 Φ).pop 1).θ 0 * eg u 0 = 1
+  simp [c3_theta_mean_one]
+
+private lemma c3_freeze_two {Φ : Row 3 → ℝ} (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2))
+    (u : Row 2) : (c3 Φ).freeze 2 u = u 0 := by
+  change (1 + ((c3 Φ).pop 2).θ 3) * eg u 0 = _
+  simp [c3_theta_map_zero hb, eg]
+
+private lemma c3_standing {Φ : Row 3 → ℝ} (hΦ : Measurable Φ)
+    (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2)) : Standing (c3 Φ) 3 := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro k hk
+    interval_cases k
+    · exact measurable_const
+    · simp only [c3, show ¬ (2 : ℕ) ≤ 1 by decide, dite_false, le_rfl, dite_true]
+      exact (((measurable_pi_apply _).comp measurable_snd).mul
+        ((Programs.Measurable.measurable_eg 1 0).comp measurable_fst)).const_add 1
+    · simp only [c3, le_rfl, dite_true]
+      exact (((measurable_pi_apply _).comp measurable_snd).const_add 1).mul
+        ((Programs.Measurable.measurable_eg 2 0).comp measurable_fst)
+  · intro k hk
+    interval_cases k
+    · exact Programs.Measurable.PolyBounded.const 1
+    · rw [show (c3 Φ).freeze 1 = (fun _ => 1) from funext (c3_freeze_one Φ)]
+      exact Programs.Measurable.PolyBounded.const 1
+    · rw [show (c3 Φ).freeze 2 = (fun u => u 0) from funext (c3_freeze_two hb)]
+      exact Programs.Measurable.polyBounded_eg (k := 2) 0
+  · intro j
+    by_cases hj : j = 0 <;> simp [c3, hj]
+  · intro j
+    fin_cases j
+    · change Measurable (fun x : Row 1 × Row 0 => eg x.1 0) ∧
+        Programs.Measurable.PolyBounded (fun u : Row 1 => eg u 0)
+      exact ⟨(Programs.Measurable.measurable_eg _ _).comp measurable_fst,
+        Programs.Measurable.polyBounded_eg _⟩
+    · change Measurable (fun x : Row 2 × Row 1 => independentMoment (eg x.1 0)) ∧
+        Programs.Measurable.PolyBounded (fun u : Row 2 => independentMoment (eg u 0))
+      exact ⟨code_borel.comp ((Programs.Measurable.measurable_eg _ _).comp measurable_fst),
+        ⟨1, 0, fun u => by
+          have h := code_bounded (eg u 0)
+          simpa only [pow_zero, mul_one, abs_of_nonneg h.1] using h.2⟩⟩
+    · change Measurable (fun x : Row 2 × Row 2 => independentMoment (eg x.1 1)) ∧
+        Programs.Measurable.PolyBounded (fun u : Row 2 => independentMoment (eg u 1))
+      exact ⟨code_borel.comp ((Programs.Measurable.measurable_eg _ _).comp measurable_fst),
+        ⟨1, 0, fun u => by
+          have h := code_bounded (eg u 1)
+          simpa only [pow_zero, mul_one, abs_of_nonneg h.1] using h.2⟩⟩
+    · change Measurable (fun t : Row 3 => Φ fun i => eg t i.val) ∧
+        ContinuousAt (fun t : Row 3 => Φ fun i => eg t i.val) (prior (3 : Fin 4) ((c3 Φ).pop 2).θ)
+      rw [c3_map_arg]
+      exact ⟨hΦ, c3_map_continuous hb (c3_theta_mean_two Φ)⟩
+
+private lemma c3_pivot_zero (Φ : Row 3 → ℝ) : 0 < (c3 Φ).pivot 0 := by
+  rw [pivot_zero_of_const_one _ (fun _ => rfl)]
+  exact one_pos
+
+private lemma c3_repeat {Φ : Row 3 → ℝ} (hs : Standing (c3 Φ) 3) :
+    (c3 Φ).same 1 = {0} ∧ (c3 Φ).coef 1 0 = 1 ∧ (c3 Φ).pivot 1 = 0 ∧
+      ∀ᵐ u ∂((c3 Φ).pop 2).law, u 1 = u 0 :=
+  first_repeat_geometry hs (by decide) rfl (c3_pivot_zero Φ) (fun _ => rfl) (c3_freeze_one Φ)
+
+private lemma c3_pivot_two {Φ : Row 3 → ℝ} (hs : Standing (c3 Φ) 3)
+    (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2)) : 0 < (c3 Φ).pivot 2 := by
+  refine pivot_pos_of_nonconstant hs (by decide) ?_ (fun _ => rfl) ?_
+  · intro a ha
+    have h := (mem_retained_population hs (by decide : 2 < 3)).1 ha
+    have ha₂ := h.1
+    interval_cases a
+    · simp
+    · rw [(c3_repeat hs).2.2.1] at h
+      exact ((lt_irrefl 0) h.2.2).elim
+  · refine prefix_two_nonconstant hs (by decide) (first_pop_not_const _ rfl)
+      (F := (c3 Φ).freeze 2) (q := 1) one_ne_zero ?_
+    exact ae_of_all _ fun u => by simp [c3_freeze_two hb]
+
+private lemma c3_first_reduced_gaussian {Φ : Row 3 → ℝ} (hs : Standing (c3 Φ) 3) :
+    (((c3 Φ).reducedLaw 2).map fun u => picked ((c3 Φ).pos 2) u 0) = gaussianReal 0 1 := by
+  have hp : (0 : Fin 2) ∈ (c3 Φ).pos 2 := by simp [Program.pos, c3_pivot_zero]
+  rw [Program.reducedLaw, Measure.map_map (measurable_selected _ _) (measurable_pick _)]
+  have he : (fun u => picked ((c3 Φ).pos 2) u 0) ∘ pick ((c3 Φ).pos 2) =
+      (fun u : Row 1 => u 0) ∘ GenX.restrRow (show 1 ≤ 2 by decide) := by
+    funext u
+    exact picked_pick_of_mem _ _ _ hp
+  rw [he, ← Measure.map_map (measurable_pi_apply _) (GenX.measurable_restrRow _),
+    population_law_restrRow hs (by decide : 1 ≤ 2) (by decide),
+    first_pop_gaussian_map _ rfl,
+    Measure.map_map (measurable_pi_apply (0 : Fin 1)) measurable_singletonRow]
+  exact Measure.map_id
+
+private lemma c3_integrands {Φ : Row 3 → ℝ} (hΦ : Measurable Φ)
+    (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2)) (hs : Standing (c3 Φ) 3) :
+    (c3 Φ).integrands 3 (fun _ F => (c3 Φ).osc F) := by
+  refine ⟨fun k hk => ?_, fun j => ?_⟩
+  · interval_cases k
+    · exact (oscillation_algebra (reduced_probability_moments hs 0 (by decide)).2
+        ((c3 Φ).surrogate Set.univ 0)).1 1
+    · change (c3 Φ).osc (fun x : Row 1 × Row 4 => 1 + x.2 0 * x.1 0)
+      have hF : (c3 Φ).osc (fun x : Row 1 × Row 4 => x.2 0) := by
+        simpa only [Fin.append_right] using packed_pseudoLipschitz_osc_before hs (by decide : 1 ≤ 3)
+          (Blocks.pl_coord (Fin.natAdd 1 (0 : Fin 4)))
+      have hG : (c3 Φ).osc (fun x : Row 1 × Row 4 => x.1 0) := by
+        simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before hs (by decide : 1 ≤ 3)
+          (Blocks.pl_coord (Fin.castAdd 4 (0 : Fin 1)))
+      have hA := oscillation_algebra (θ := ((c3 Φ).pop 1).θ) (reduced_probability_moments hs 1 (by decide)).2 ((c3 Φ).surrogate Set.univ 1)
+      unfold Program.osc
+      simpa only [one_mul] using (hA.2 _ _ (hA.1 1) (hA.2 _ _ hF hG).2).1 1 1
+    · let P := c3 Φ
+      change P.osc (fun x : Row 2 × Row 4 => (1 + x.2 3) * x.1 0)
+      have hF : P.osc (fun x : Row 2 × Row 4 => x.2 3) := by
+        apply osc_small_parameter hs (by decide) (measurable_pi_apply _)
+        intro t
+        have he : (P.pop 2).θ 3 = 0 := c3_theta_map_zero hb
+        simpa only [Real.norm_eq_abs, Pi.sub_apply, he, sub_zero] using
+          norm_le_pi_norm (t - (P.pop 2).θ) (3 : Fin 4)
+      have hG : P.osc (fun x : Row 2 × Row 4 => x.1 0) := by
+        simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before hs (by decide : 2 ≤ 3)
+          (Blocks.pl_coord (Fin.castAdd 4 (0 : Fin 2)))
+      have hA := oscillation_algebra (θ := (P.pop 2).θ) (reduced_probability_moments hs 2 (by decide)).2 (P.surrogate Set.univ 2)
+      have hf : P.osc (fun x : Row 2 × Row 4 => 1 + x.2 3) := by
+        unfold Program.osc
+        simpa only [one_mul] using hA.2 _ _ (hA.1 1) hF |>.1 1 1
+      exact (hA.2 _ _ hf hG).2
+  · fin_cases j
+    · change (c3 Φ).osc (fun x : Row 1 × Row 4 => x.1 0)
+      simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before hs (by decide : 1 ≤ 3)
+        (Blocks.pl_coord (Fin.castAdd 4 (0 : Fin 1)))
+    · change (c3 Φ).osc (fun x : Row 2 × Row 4 => independentMoment (x.1 0))
+      exact osc_borel_positive (by simp [Program.pos, c3_pivot_zero]) code_borel fun x => by
+        have h := code_bounded x
+        simpa only [abs_of_nonneg h.1] using h.2
+    · change (c3 Φ).osc (fun x : Row 2 × Row 4 => independentMoment (x.1 1))
+      exact osc_code_singular (by simp [Program.pos,c3_pivot_zero]) (c3_repeat hs).2.2.1
+        (c3_repeat hs).1 (c3_repeat hs).2.1 (c3_first_reduced_gaussian hs)
+    · trivial
+
+private def c3_test (q : ℕ ≃ ℚ) (x : Row 3 × Row 4) : ℝ :=
+  if x.1 2 ∈ selectorTarget q then 1 else 0
+
+private lemma c3_test_osc {Φ : Row 3 → ℝ} {q : ℕ ≃ ℚ} (hs : Standing (c3 Φ) 3)
+    (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2)) : (c3 Φ).osc (c3_test q) := by
+  change (c3 Φ).osc (fun x : Row 3 × Row 4 => if x.1 2 ∈ selectorTarget q then 1 else 0)
+  apply osc_borel_positive (j := (2 : Fin 3)) (f := fun x => if x ∈ selectorTarget q then 1 else 0)
+    (Finset.mem_filter.2 ⟨Finset.mem_univ _, (show 0 < (c3 Φ).pivot (2 : Fin 3).val from c3_pivot_two hs hb)⟩)
+  · exact Measurable.ite (baire_target_regular q).1 measurable_const measurable_const
+  · intro x
+    split_ifs <;> norm_num
+
+private lemma c3_center_zero {Φ : Row 3 → ℝ} {q : ℕ ≃ ℚ} (hs : Standing (c3 Φ) 3)
+    (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2)) : (c3 Φ).center (c3_test q) = 0 := by
+  let hq := baire_target_regular q
+  have h := population_last_avoids_null hs (by decide) (c3_pivot_two hs hb) hq.1 hq.2.2.2
+  unfold Program.center
+  calc
+    _ = ∫ _ : Row 3, (0 : ℝ) ∂((c3 Φ).pop 3).law := integral_congr_ae (by
+      filter_upwards [h] with u hu
+      show c3_test q (u, ((c3 Φ).pop 3).θ) = 0
+      have hu' : u 2 ∉ selectorTarget q := hu
+      simp only [c3_test, if_neg hu'])
+    _ = 0 := integral_zero _ _
+
+private lemma c3_eval_mean {Φ : Row 3 → ℝ} {n k : ℕ} (G : Fin n → Row k) (hk : 1 ≤ k) :
+    (c3 Φ).evalScalars G 0 = avg fun i => G i ⟨0, by omega⟩ := by
+  rw [evalScalars_instruction (P := c3 Φ) G 0 hk]
+  rfl
+
+private lemma c3_run_two {Φ : Row 3 → ℝ} {n : ℕ} (W : Idx 1 n → ℝ) (i : Fin n) :
+    (c3 Φ).run n 2 W i 0 = gaussianColumn 0 W i ∧
+    (c3 Φ).run n 2 W i 1 = affineColumn W i := by
+  let P := c3 Φ
+  let m := avg (gaussianColumn 0 W)
+  have hz (i : Fin n) : P.run n 1 W i 0 = gaussianColumn 0 W i :=
+    first_run_const P rfl (fun _ _ => rfl) W i
+  have hG : (fun i (j : Fin 1) => P.run n 2 W i (Fin.castLE (show 1 ≤ 2 by decide) j)) = P.run n 1 W :=
+    GenX.gvarsT_restrict P.mat P.tr P.X W (show 1 ≤ 2 by decide)
+  refine ⟨(congrFun (congrFun hG i) 0).trans (hz i), ?_⟩
+  have hX : P.X 1 (P.run n 1 W) = fun j => 1 + m * gaussianColumn 0 W j := by
+    funext j
+    change 1 + P.evalScalars (P.run n 1 W) 0 * P.run n 1 W j 0 = _
+    rw [c3_eval_mean _ (by decide), hz]
+    congr 2
+    exact congrArg avg (funext hz)
+  have h := congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) P.X (k := 1) W) i
+  change P.run n 2 W i 1 =
+    Ops.linear (1 / Real.sqrt n) (blk W 0) (P.X 1 (P.run n 1 W)) i at h
+  rw [hX] at h
+  rw [h, Ops.linear_apply, affineColumn, gaussianColumn, secondColumn]
+  have he (j : Fin n) : blk W 0 i j * (1 + m * gaussianColumn 0 W j) =
+      W (0,i,j) + m * (W (0,i,j) * gaussianColumn 0 W j) := by simp only [blk]; ring
+  simp_rw [he, Finset.sum_add_distrib, ← Finset.mul_sum]
+  dsimp [m]
+  ring
+
+private lemma c3_exec {Φ : Row 3 → ℝ} {n : ℕ} (W : Idx 1 n → ℝ) :
+    let P := c3 Φ
+    let G := P.run n 3 W
+    let t := P.evalScalars (P.run n 2 W)
+    t 0 = avg (gaussianColumn 0 W) ∧ t 1 = sampleCode (gaussianColumn 0 W) ∧
+    t 2 = sampleCode (affineColumn W) ∧ t 3 = Φ (prior (3 : Fin 4) t) ∧
+    (∀ i, G i 2 = (1+t 3) * secondColumn W i) ∧
+    GenX.xin P.X G 0 = 1 ∧
+    GenX.xin P.X G 1 = (fun i => 1 + t 0 * gaussianColumn 0 W i) ∧
+    GenX.xin P.X G 2 = (fun i => (1+t 3) * gaussianColumn 0 W i) := by
+  let P := c3 Φ
+  let t := P.evalScalars (P.run n 2 W)
+  have h₀ (i) : P.run n 2 W i 0 = gaussianColumn 0 W i := (c3_run_two W i).1
+  have h₁ (i) : P.run n 2 W i 1 = affineColumn W i := (c3_run_two W i).2
+  have ht₀ : t 0 = avg (gaussianColumn 0 W) := by
+    change P.evalScalars (P.run n 2 W) 0 = _
+    rw [c3_eval_mean _ (by decide)]
+    exact congrArg avg (funext h₀)
+  have ht₁ : t 1 = sampleCode (gaussianColumn 0 W) := by
+    change P.evalScalars (P.run n 2 W) 1 = _
+    rw [evalScalars_instruction (P := P) _ 1 (by change 2 ≤ 2; decide)]
+    change (avg fun i => independentMoment (P.run n 2 W i 0)) = _
+    simp [h₀, avg, Programs.Measurable.winAvg, Fin.isLt, sampleCode, div_eq_mul_inv, mul_comm]
+  have ht₂ : t 2 = sampleCode (affineColumn W) := by
+    change P.evalScalars (P.run n 2 W) 2 = _
+    rw [evalScalars_instruction (P := P) _ 2 (by change 2 ≤ 2; decide)]
+    change (avg fun i => independentMoment (P.run n 2 W i 1)) = _
+    simp [h₁, avg, Programs.Measurable.winAvg, Fin.isLt, sampleCode, div_eq_mul_inv, mul_comm]
+  have ht₃ : t 3 = Φ (prior (3 : Fin 4) t) := by
+    change P.evalScalars (P.run n 2 W) 3 = _
+    rw [evalScalars_instruction (P := P) _ 3 (by change 2 ≤ 2; decide)]
+    exact congrFun (c3_map_arg Φ) _
+  have hX₂ : P.X 2 (P.run n 2 W) = fun i => (1+t 3) * gaussianColumn 0 W i := by
+    funext i
+    change (1+t 3) * P.run n 2 W i 0 = _
+    rw [h₀]
+  have hG₂ : (fun i => GenX.restrRow (show 2 ≤ 3 by decide) (P.run n 3 W i)) = P.run n 2 W :=
+    GenX.gvarsT_restrict P.mat P.tr P.X W (show 2 ≤ 3 by decide)
+  have hG₁ : (fun i => GenX.restrRow (show 1 ≤ 3 by decide) (P.run n 3 W i)) = P.run n 1 W :=
+    GenX.gvarsT_restrict P.mat P.tr P.X W (show 1 ≤ 3 by decide)
+  refine ⟨ht₀,ht₁,ht₂,ht₃,?_,?_,?_,?_⟩
+  · intro i
+    have h := congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) P.X (k := 2) W) i
+    change P.run n 3 W i 2 =
+      Ops.linear (1 / Real.sqrt n) (blk W 0) (P.X 2 (P.run n 2 W)) i at h
+    rw [hX₂] at h
+    rw [h, Ops.linear_apply, secondColumn]
+    have he (j : Fin n) : blk W 0 i j * ((1+t 3) * gaussianColumn 0 W j) =
+        (1+t 3) * (W (0,i,j) * gaussianColumn 0 W j) := by simp only [blk]; ring
+    simp_rw [he, ← Finset.mul_sum]
+    ring
+  · funext i
+    rfl
+  · unfold GenX.xin
+    rw [dite_eq_left (show 1 ≤ 3 by decide)]
+    change P.X 1 (fun i => GenX.restrRow _ (P.run n 3 W i)) = _
+    rw [hG₁]
+    have hz (i : Fin n) : P.run n 1 W i 0 = gaussianColumn 0 W i :=
+      first_run_const P rfl (fun _ _ => rfl) W i
+    funext i
+    change 1 + P.evalScalars (P.run n 1 W) 0 * P.run n 1 W i 0 = 1 + t 0 * gaussianColumn 0 W i
+    rw [c3_eval_mean _ (by decide), ht₀, hz]
+    exact congrArg (fun m => 1 + m * gaussianColumn 0 W i) (congrArg avg (funext hz))
+  · unfold GenX.xin
+    rw [dite_eq_left (show 2 ≤ 3 by decide)]
+    change P.X 2 (fun i => GenX.restrRow _ (P.run n 3 W i)) = _
+    rw [hG₂]
+    exact hX₂
+
+private lemma c3_geometry {Φ : Row 3 → ℝ} {q : ℕ ≃ ℚ}
+    (hb : ∀ t, |Φ t| ≤ min (|t 0|) (1/2))
+    (hsteer : ∀ n > 0, ∀ x y : Row n, Function.Injective x → Function.Injective y →
+      ∀ t : Row 3, t 0 ≠ 0 → t 1 = sampleCode x → t 2 = sampleCode y →
+      ∀ i j, (1 + Φ t) * ((y j - x i) / t 0) ∈ selectorTarget q) :
+    ∀ n > 0, ∀ᵐ W ∂matsLaw 1 n,
+      (2 ≤ n → Module.finrank ℝ (Submodule.span ℝ {x | ∃ j < 3,
+        x = GenX.xin (c3 Φ).X ((c3 Φ).run n 3 W) j}) = 2) ∧
+      (c3 Φ).stat (c3_test q) ((c3 Φ).run n 3 W) = 1 := by
+  intro n hn
+  filter_upwards [gaussianColumn_injective_ae (M := 1) (n := n) 0, affineColumn_injective_ae n,
+    gaussianColumn_mean_ne_zero (M := 1) (n := n) 0 hn] with W hx hy hm
+  let P := c3 Φ
+  let G := P.run n 3 W
+  let t := P.evalScalars (P.run n 2 W)
+  let z := gaussianColumn 0 W
+  let b : Row 3 := prior (3 : Fin 4) t
+  obtain ⟨ht₀,ht₁,ht₂,ht₃,hG,hX₀,hX₁,hX₂⟩ := c3_exec (Φ := Φ) W
+  change t 0 = avg z at ht₀
+  change t 1 = sampleCode z at ht₁
+  change t 2 = sampleCode (affineColumn W) at ht₂
+  change t 3 = Φ b at ht₃
+  change (∀ i, G i 2 = (1+t 3) * secondColumn W i) at hG
+  change GenX.xin P.X G 0 = 1 at hX₀
+  change GenX.xin P.X G 1 = (fun i => 1+t 0*z i) at hX₁
+  change GenX.xin P.X G 2 = (fun i => (1+t 3)*z i) at hX₂
+  have hb₀ : b 0 ≠ 0 := by change t 0 ≠ 0; rwa [ht₀]
+  have hscale : 1 + t 3 ≠ 0 := by
+    have hl := (hb b).trans (min_le_right _ _)
+    rw [← ht₃] at hl
+    have hh := (abs_le.mp hl).1
+    linarith
+  refine ⟨?_, ?_⟩
+  · intro hn₂
+    let i : Fin n := ⟨0, by omega⟩
+    let j : Fin n := ⟨1, by omega⟩
+    have hij : i ≠ j := by intro h; simpa [i,j] using congrArg Fin.val h
+    have hR : {x : Row n | ∃ a < 3, x = GenX.xin P.X G a} =
+        Set.range ![(1 : Row n), 1+t 0 • z, (1+t 3) • z] := by
+      ext x
+      constructor
+      · rintro ⟨a,ha,rfl⟩
+        interval_cases a
+        · exact ⟨0, hX₀.symm⟩
+        · exact ⟨1, hX₁.symm⟩
+        · exact ⟨2, hX₂.symm⟩
+      · rintro ⟨a,rfl⟩
+        fin_cases a
+        · exact ⟨0, by decide, hX₀.symm⟩
+        · exact ⟨1, by decide, hX₁.symm⟩
+        · exact ⟨2, by decide, hX₂.symm⟩
+    change Module.finrank ℝ (Submodule.span ℝ {x | ∃ a < 3, x = GenX.xin P.X G a}) = 2
+    rw [hR]
+    exact affine_three_rank hscale ⟨i,j,fun e => hij (hx e)⟩
+  · have hstat (i : Fin n) : c3_test q (G i, P.evalScalars G) = 1 := by
+      have he : (affineColumn W i - z i) / b 0 = secondColumn W i := by
+        change (affineColumn W i - z i) / t 0 = _
+        rw [ht₀, affineColumn, show gaussianColumn 0 W i = z i from rfl, add_sub_cancel_left,
+          mul_div_cancel_left₀ _ hm]
+      have hmem : G i 2 ∈ selectorTarget q := by
+        rw [hG i, ht₃, ← he]
+        exact hsteer n hn z (affineColumn W) hx hy b hb₀ ht₁ ht₂ i i
+      simp [c3_test,hmem]
+    change avg (fun i => c3_test q (G i, P.evalScalars G)) = 1
+    rw [show (fun i => c3_test q (G i, P.evalScalars G)) = fun _ => 1 from funext hstat]
+    exact Programs.Measurable.winAvg_const hn le_rfl 1
+
 theorem counterexample_c3 :
     ∃ (q : ℕ ≃ ℚ) (Φ : Row 3 → ℝ),
       let P := c3 Φ
@@ -743,7 +1117,22 @@ theorem counterexample_c3 :
       (∀ n ≥ 2, ∀ᵐ W ∂matsLaw 1 n, Module.finrank ℝ
         (Submodule.span ℝ {x | ∃ j < 3, x = GenX.xin P.X (P.run n 3 W) j}) = 2) ∧
       P.center F = 0 ∧ ∀ n > 0, ∀ᵐ W ∂matsLaw 1 n, P.stat F (P.run n 3 W) = 1 := by
-  sorry
+  let q : ℕ ≃ ℚ := (Denumerable.eqv ℚ).symm
+  obtain ⟨Φ,hΦ,hb,hsteer⟩ := exists_coded_dilation q
+  have hs := c3_standing hΦ hb
+  refine ⟨q, Φ, hΦ, hb, hs, c3_integrands hΦ hb hs, c3_test_osc hs hb, ?_, ?_,
+    c3_center_zero hs hb, ?_⟩
+  · apply no_hybrid_first_affine (j := 0) (c3_theta_mean_one Φ) (c3_pivot_zero Φ)
+      (c3_repeat hs).1 (c3_repeat hs).2.2.1 (by decide) (fun _ _ => rfl) ?_
+      (first_pop_not_const _ rfl)
+    intro u t _
+    rfl
+  · intro n hn
+    filter_upwards [c3_geometry hb hsteer n (by omega)] with W hW
+    exact hW.1 hn
+  · intro n hn
+    exact (c3_geometry hb hsteer n hn).mono fun _ h => h.2
+
 
 
 /-- G4 is strict inclusion; C3 witnesses that oscillation alone does not imply reduced exactness. -/
