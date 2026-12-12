@@ -192,32 +192,40 @@ lemma class_pop_mask_factor (h : P.jointBorel K) (hk : k ≤ K) :
     rw [← measurePreserving_eval η c |>.map_eq, ← hmap, Measure.map_map (measurable_pi_apply c) hmG]
     rfl
 
+/-- Coordinate selection factorizes whenever each output only reads its own masked class. -/
+lemma class_selection_factor_population {Y : C → Type*}
+    [∀ c, MeasurableSpace (Y c)] (h : P.jointBorel K) (hk : k ≤ K) (g : ∀ c, Row k → Y c)
+    (hg : ∀ c, Measurable (g c)) (hMask : ∀ c u, g c (P.mask c u) = g c u) :
+    (P.pop p k).law.map (fun u c => g c u) =
+      Measure.pi (fun c => (P.pop p k).law.map (g c)) := by
+  letI : IsProbabilityMeasure (P.pop p k).law := population_probability h hk
+  let H (u : Row k) (c : C) := P.mask c u
+  let F (v : C → Row k) (c : C) := g c (v c)
+  have hH : Measurable H := measurable_pi_iff.2 fun _ => measurable_mask _
+  have hF : Measurable F := measurable_pi_iff.2 fun c => (hg c).comp (measurable_pi_apply c)
+  have he : (fun u c => g c u) = F ∘ H := by
+    funext u c
+    exact (hMask c u).symm
+  rw [he,← Measure.map_map hF hH,class_pop_mask_factor h hk]
+  rw [show F = (fun v c => g c (v c)) from rfl,Measure.pi_map_pi (fun c => (hg c).aemeasurable)]
+  congr 1
+  funext c
+  rw [Measure.map_map (hg c) (measurable_mask c)]
+  congr 1
+  exact funext (hMask c)
+
 /-- The retained coordinates inherit factorization by coordinate projection. -/
 lemma class_factor_population (h : Valid P p q K) (hk : k ≤ K) :
     (P.pop p k).law.map (splitPositive P p k) =
       Measure.pi (fun c => classPosLaw P p k c) := by
-  letI : IsProbabilityMeasure (P.pop p k).law := population_probability (valid_jointBorel h) hk
-  let f (c : C) (u : Row k) := pick (classPos P p k c) u
-  have hf (c : C) : Measurable (f c) := measurable_pi_iff.2 fun _ => measurable_pi_apply _
-  have he (u : Row k) (c : C) : f c (P.mask c u) = f c u := by
-    funext i
-    let j := (Fintype.equivFin ↑(classPos P p k c)).symm i
-    have hj : P.outputClass j.val = c := (Finset.mem_filter.1 j.property).2
-    simp [f,pick,j,Program.mask,hj]
-  let G (v : C → Row k) (c : C) := f c (v c)
-  have hG : Measurable G := measurable_pi_iff.2 fun c => (hf c).comp (measurable_pi_apply c)
-  have hm : Measurable (fun (u : Row k) c => P.mask c u) :=
-    measurable_pi_iff.2 fun c => measurable_mask c
-  have hu : (splitPositive P p k) = G ∘ (fun u c => P.mask c u) := by
-    funext u c
-    exact (he u c).symm
-  rw [hu, ← Measure.map_map hG hm, class_pop_mask_factor (valid_jointBorel h) hk]
-  rw [show G = (fun v c => f c (v c)) from rfl, Measure.pi_map_pi (fun c => (hf c).aemeasurable)]
-  congr 1
-  funext c
-  rw [Measure.map_map (hf c) (measurable_mask c)]
-  congr 1
-  exact funext fun u => he u c
+  apply class_selection_factor_population (valid_jointBorel h) hk
+    (fun c => pick (classPos P p k c))
+    (fun _ => measurable_pi_iff.2 fun _ => measurable_pi_apply _)
+  intro c u
+  funext i
+  let j := (Fintype.equivFin ↑(classPos P p k c)).symm i
+  have hj : P.outputClass j.val = c := (Finset.mem_filter.1 j.property).2
+  simp [pick,j,Program.mask,hj]
 
 lemma outputClass_eq_of_same {a b : ℕ} (h : cls P.mat P.tr a = cls P.mat P.tr b) :
     P.outputClass a = P.outputClass b := by
