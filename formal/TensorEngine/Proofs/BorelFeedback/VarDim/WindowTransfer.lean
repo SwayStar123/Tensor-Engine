@@ -47,13 +47,18 @@ lemma embed_scalarBefore {dead : Set ℕ} {b : Coefficients L} (hb : P.toProgram
     simp [scalarBefore,hi'])
   simp only [Program.embed,he]
 
+/-- A growth-independent specification for the new moments at one stage. -/
+def MomentTransfers (P : Program C M L) (v : Convention) (p : Scales) (q : StagePolicy L)
+    (D : WindowFamily C L) (k : ℕ) : Prop :=
+  ∀ (j : Fin L) (hj : P.time j = k+1) (ψ : Row (P.time j) × Row j.val → ℝ),
+    P.scalar j = .moment ψ →
+    FamilyLocalRows (P := P) (p := p) (v := v) D q (P.momentClass j)
+      (fun t => scalarBefore j t (P.pop p (k+1)).θ)
+      (fun x : Row (k+1) × Row L => ψ (GenX.restrRow hj.le x.1,prior j x.2))
+
 /-- A new moment needs the row transfer only with its own earlier scalar slots fixed to tolerance. -/
 lemma family_new_moment_rate {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hD₀ : OnlyInitialSeeds P D)
-    (h : Valid P p q K) (hk : k < K)
-    (hs : FamilyInvariant (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q k)
-    (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q (k+1))
-    (hr : ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S)
-    (ht : FamilyReducedRates (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q (k+1)) :
+    (hx : MomentTransfers P v p q D k) :
     ∀ j : Fin L, P.time j = k+1 → ∀ ψ : Row (P.time j) × Row j.val → ℝ, P.scalar j = .moment ψ →
       ∀ ε > (0 : ℝ), ∃ δ > (0 : ℝ), familyResRate D (fun z =>
       familyRestrict (P := P) (p := p) (v := v) D q z (k+1) ∩
@@ -65,25 +70,7 @@ lemma family_new_moment_rate {D : WindowFamily C L} (hD : WindowRateAlgebra D) (
   let c := P.momentClass j
   let f (x : Row (k+1) × Row L) := ψ (GenX.restrRow hj.le x.1, prior j x.2)
   let Q := fun t => scalarBefore j t θ
-  have hAdmit : Admitted P p q (P.classTest c f) := by
-    have hh : P.integrands (fun d => Admitted P p q (k := d)) K := by
-      cases q with
-      | restricted => exact h.2
-      | hybrid _ _ => exact h.2
-    have hj' := hh.2 j
-    rw [hψ] at hj'
-    have hf (d : ℕ) (hjd : P.time j = d) :
-        Admitted P p q (P.classTest c (fun x : Row d × Row L => ψ (GenX.restrRow hjd.le x.1, prior j x.2))) := by
-      subst d
-      exact hj'
-    exact hf (k+1) hj
-  have hQ : match q with
-      | .restricted => True
-      | .hybrid dead b => ∀ t u z, P.embed p dead b (k+1) (Q t) u z = P.embed p dead b (k+1) t u z := by
-    cases q with
-    | restricted => trivial
-    | hybrid dead b => exact fun t u z => embed_scalarBefore h.1.causal hk j hj t θ u z
-  obtain ⟨δ,hδ,hR⟩ := family_window_transfer_local hD h hk S hr ht c hAdmit Q (by cases q <;> exact hQ) ε hε
+  obtain ⟨δ,hδ,hR⟩ := hx j hj ψ hψ ε hε
   refine ⟨δ,hδ,hD.mono ?_ hR⟩
   intro z
   apply measure_mono
@@ -111,11 +98,8 @@ lemma family_new_moment_rate {D : WindowFamily C L} (hD : WindowRateAlgebra D) (
 
 /-- One scalar instruction, after its earlier scalar reads have stabilized. -/
 lemma family_scalar_instruction_rate {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hD₀ : OnlyInitialSeeds P D)
-    (h : Valid P p q K) (hk : k < K)
-    (hs : FamilyInvariant (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q k)
-    (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q (k+1))
-    (hr : ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S)
-    (ht : FamilyReducedRates (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q (k+1)) :
+    (hSReg : P.scalarRegular p K) (hs : FamilyScalarRates (D := D) P v p q k)
+    (hx : MomentTransfers P v p q D k) :
     ∀ j : Fin L, ∀ ε > (0 : ℝ), ∃ δ > (0 : ℝ), familyResRate D (fun z =>
       familyRestrict (P := P) (p := p) (v := v) D q z (k+1) ∩
         {E | let t := P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E)
@@ -126,7 +110,7 @@ lemma family_scalar_instruction_rate {D : WindowFamily C L} (hD : WindowRateAlge
     P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E)
   let θ := (P.pop p (k+1)).θ
   by_cases hOld : P.time j ≤ k
-  · refine ⟨1,one_pos, hD.mono ?_ (hs.2.2 ε hε)⟩
+  · refine ⟨1,one_pos, hD.mono ?_ (hs ε hε)⟩
     intro z
     let n := D.profile z
     let S₀ := familyRestrict (P := P) (p := p) (v := v) D q z k ∩
@@ -164,15 +148,11 @@ lemma family_scalar_instruction_rate {D : WindowFamily C L} (hD : WindowRateAlge
     | some a =>
       have hbad := hD₀ z j (by simp [hseed])
       omega
-  have hSReg : P.scalarRegular p K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid _ _ => exact h.1.scalar
   have hreg := hSReg.2 j
   generalize hP : P.scalar j = op at hreg ⊢
   cases op with
   | moment ψ =>
-    exact family_new_moment_rate hD hD₀ h hk hs S hr ht j htime ψ hP ε hε
+    exact family_new_moment_rate hD hD₀ hx j htime ψ hP ε hε
   | map Φ =>
     have hΦ : ContinuousAt Φ (prior j (P.pop p (P.time j)).θ) := hreg.2
     rw [htime] at hΦ
@@ -199,17 +179,51 @@ lemma family_scalar_instruction_rate {D : WindowFamily C L} (hD : WindowRateAlge
     exact (not_lt_of_ge hbad hsmall).elim
 
 /-- Propagate scalar moments after the next G-coordinate, using the common triangular rate calculus. -/
+lemma scalar_block_of_transfers {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hD₀ : OnlyInitialSeeds P D)
+    (hSReg : P.scalarRegular p K) (hs : FamilyScalarRates (D := D) P v p q k)
+    (hx : MomentTransfers P v p q D k) :
+    FamilyScalarRates (D := D) (P := P) (v := v) (p := p) q (k+1) :=
+  triangular_rate_of_step hD (fun z => Limits.weightLaw (Width (D.profile z)) (k+1))
+    (fun z => familyRestrict (P := P) (p := p) (v := v) D q z (k+1))
+    (fun z E => P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E))
+    (P.pop p (k+1)).θ (family_scalar_instruction_rate hD hD₀ hSReg hs hx)
+
 lemma family_scalar_block {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hD₀ : OnlyInitialSeeds P D)
     (h : Valid P p q K) (hk : k < K)
     (hs : FamilyInvariant (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q k)
     (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q (k+1))
     (hr : ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S)
     (ht : FamilyReducedRates (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q (k+1)) :
-    FamilyScalarRates (D := D) (P := P) (v := v) (p := p) q (k+1) :=
-  triangular_rate_of_step hD (fun z => Limits.weightLaw (Width (D.profile z)) (k+1))
-    (fun z => familyRestrict (P := P) (p := p) (v := v) D q z (k+1))
-    (fun z E => P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E))
-    (P.pop p (k+1)).θ (family_scalar_instruction_rate hD hD₀ h hk hs S hr ht)
+    FamilyScalarRates (D := D) (P := P) (v := v) (p := p) q (k+1) := by
+  have hSReg : P.scalarRegular p K := by
+    cases q with
+    | restricted => exact h.1
+    | hybrid _ _ => exact h.1.scalar
+  apply scalar_block_of_transfers hD hD₀ hSReg hs.2.2
+  intro j hj ψ hψ
+  let θ := (P.pop p (k+1)).θ
+  let c := P.momentClass j
+  let f (x : Row (k+1) × Row L) := ψ (GenX.restrRow hj.le x.1, prior j x.2)
+  let Q := fun t => scalarBefore j t θ
+  have hAdmit : Admitted P p q (P.classTest c f) := by
+    have hh : P.integrands (fun d => Admitted P p q (k := d)) K := by
+      cases q with
+      | restricted => exact h.2
+      | hybrid _ _ => exact h.2
+    have hj' := hh.2 j
+    rw [hψ] at hj'
+    have hf (d : ℕ) (hjd : P.time j = d) :
+        Admitted P p q (P.classTest c (fun x : Row d × Row L => ψ (GenX.restrRow hjd.le x.1, prior j x.2))) := by
+      subst d
+      exact hj'
+    exact hf (k+1) hj
+  have hQ : match q with
+      | .restricted => True
+      | .hybrid dead b => ∀ t u z, P.embed p dead b (k+1) (Q t) u z = P.embed p dead b (k+1) t u z := by
+    cases q with
+    | restricted => trivial
+    | hybrid dead b => exact fun t u z => embed_scalarBefore h.1.causal hk j hj t θ u z
+  exact family_window_transfer_local hD h hk S hr ht c hAdmit Q (by cases q <;> exact hQ)
 
 /-- The fixed-program scalar block specializes the shared family calculation. -/
 lemma active_scalar_block (h : Valid P p q K) (hk : k < K)

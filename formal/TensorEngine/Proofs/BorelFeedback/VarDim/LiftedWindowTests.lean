@@ -23,6 +23,31 @@ private lemma embed_clip_window {dead : Set ℕ} {b : Coefficients L}
       exact if_pos (hj.trans i.isLt.le))
   simp only [Program.embed,he]
 
+lemma lifted_window_embed {dead : Set ℕ} {b : Coefficients L}
+    (hb : P.toProgram.Causal b K) (hj : j ≤ k) (hk : k ≤ K) {f : Row j × Row L → ℝ}
+    (hC : ∀ u t, f (u,clipScalars P.toProgram j t) = f (u,t)) :
+    let g := selectedPrefix (P.pos p j) (P.pos p k)
+    let v := selectedPrefix (P.deadAt p dead j) (P.deadAt p dead k)
+    let t := clipScalars P.toProgram j
+    (fun x : (Row (Fintype.card ↑(P.pos p k)) × Row (Fintype.card ↑(P.deadAt p dead k))) × Row L =>
+      f (GenX.restrRow hj (P.embed p dead b k x.2 x.1.1 x.1.2),x.2)) =
+    fun x => f (P.embed p dead b j (t x.2) (g x.1.1) (v x.1.2), t x.2) := by
+  dsimp only
+  funext x
+  let w := P.embed p dead b k x.2 x.1.1 x.1.2
+  have hp : pick (P.pos p k) w = x.1.1 := pick_window_embed_pos x.2 x.1.1 x.1.2
+  have hd : pick (P.deadAt p dead k) w = x.1.2 := pick_window_embed_dead x.2 x.1.1 x.1.2
+  have hw : w = P.embed p dead b k x.2 (pick (P.pos p k) w) (pick (P.deadAt p dead k) w) := by rw [hp,hd]
+  have hR := window_restrRow_embed_of_eq hj w x.2 hw
+  dsimp only at hR
+  rw [← selectedPrefix_pick hj (P.pos p j) (P.pos p k)
+    (fun i hi => by simpa [Program.pos] using hi),
+    ← selectedPrefix_pick hj (P.deadAt p dead j) (P.deadAt p dead k)
+      (fun i hi => by simpa [Program.deadAt] using hi),hp,hd] at hR
+  change f (GenX.restrRow hj w,x.2) = _
+  rw [hR,
+    embed_clip_window hb (hj.trans hk),hC]
+
 /-- Lift an earlier causally available test through compatible positive, dead and scalar projections. -/
 lemma lifted_window_osc {dead : Set ℕ} {b : Coefficients L}
     (hB : P.jointBorel K) (hb : P.toProgram.Causal b K) (hj : j ≤ k) (hk : k ≤ K)
@@ -40,25 +65,7 @@ lemma lifted_window_osc {dead : Set ℕ} {b : Coefficients L}
     (surrogate_prefix_commutes (dead := dead) hj) (continuous_clipScalars P.toProgram j).measurable
     (population_clipScalars p hj) hnorm hf.2
   refine ⟨hf.1.comp (((GenX.measurable_restrRow hj).comp measurable_fst).prodMk measurable_snd),?_⟩
-  have he :
-      (fun x : (Row (Fintype.card ↑(P.pos p k)) × Row (Fintype.card ↑(P.deadAt p dead k))) × Row L =>
-        f (GenX.restrRow hj (P.embed p dead b k x.2 x.1.1 x.1.2),x.2)) =
-      fun x => f (P.embed p dead b j (t x.2) (g x.1.1) (v x.1.2), t x.2) := by
-    funext x
-    let w := P.embed p dead b k x.2 x.1.1 x.1.2
-    have hp : pick (P.pos p k) w = x.1.1 := pick_window_embed_pos x.2 x.1.1 x.1.2
-    have hd : pick (P.deadAt p dead k) w = x.1.2 := pick_window_embed_dead x.2 x.1.1 x.1.2
-    have hw : w = P.embed p dead b k x.2 (pick (P.pos p k) w) (pick (P.deadAt p dead k) w) := by rw [hp,hd]
-    have hR := window_restrRow_embed_of_eq hj w x.2 hw
-    dsimp only at hR
-    rw [← selectedPrefix_pick hj (P.pos p j) (P.pos p k)
-      (fun i hi => by simpa [Program.pos] using hi),
-      ← selectedPrefix_pick hj (P.deadAt p dead j) (P.deadAt p dead k)
-        (fun i hi => by simpa [Program.deadAt] using hi),hp,hd] at hR
-    change f (GenX.restrRow hj w,x.2) = _
-    rw [hR,show t x.2 = clipScalars P.toProgram j x.2 from rfl,
-      embed_clip_window hb (hj.trans hk),hC]
-  rw [he]
+  rw [lifted_window_embed (p := p) (dead := dead) hb hj hk hC]
   exact hh
 
 /-- Every earlier gate inherits oscillation after being lifted to the current row prefix. -/
