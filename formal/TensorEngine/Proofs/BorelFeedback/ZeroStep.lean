@@ -1,10 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.Seeds
 import TensorEngine.Proofs.BorelFeedback.ZeroGramCutoff
 import TensorEngine.Proofs.BorelFeedback.ReducedProjection
 import TensorEngine.Proofs.BorelFeedback.PrefixEventTransport
-import TensorEngine.Proofs.BorelFeedback.ProgramResampling
-import TensorEngine.Proofs.BorelFeedback.RankEventMeasurability
-import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality
 
 open Finset MeasureTheory
 open scoped ENNReal Matrix Matrix.Norms.Elementwise
@@ -104,10 +100,7 @@ lemma zero_prefix_event (h : q.Valid P K) (hk : k < K) (hz : P.pivot k = 0)
     (s : RowSupport P q k) (hc : q.Reconstruction P k s) (hsc : q.ResampledScalars P k)
     (hseed : SeedRates P q k) :
     ∃ T : ZeroPrefix P q k, ∀ n, T.event n ⊆ s.good n := by
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   obtain ⟨A,hsub⟩ := zero_prefix_core h hk hz s hc hsc hseed
   obtain ⟨B,hB,S,hS,hSrate,hGram⟩ := zero_gram_cutoff hP hk hseed
   let G (n : ℕ) := A.event n ∩ S n
@@ -129,11 +122,6 @@ lemma zero_prefix_event (h : q.Valid P K) (hk : k < K) (hz : P.pivot k = 0)
       fun hl n E hE => A.exactInput hl n E hE.1⟩,B,hB,
       fun n E hE => hGram n E hE.2⟩,fun n E hE => hsub n hE.1⟩
 
-private lemma valid_standing (h : q.Valid P K) : Standing P K := by
-  cases q with
-  | restricted => exact h.1
-  | hybrid dead c => exact h.standing
-
 /-- A zero innovation does not add any positive coordinate to an executed row. -/
 lemma pick_resampled_zero {n : ℕ} (hz : P.pivot k = 0) (E : Fin n → Row (k+1)) (i : Fin n) :
     pick (P.pos (k+1)) (P.resampled E i) =
@@ -149,7 +137,7 @@ lemma zero_support (h : q.Valid P K) (hk : k < K) (hz : P.pivot k = 0)
     ∃ s' : RowSupport P q (k+1), ∀ n, s'.good n = initCol ⁻¹' T.event n ∩ P.resampled ⁻¹' q.event P := by
   let D (n : ℕ) : Set (Fin n → Row (k+1)) :=
     initCol ⁻¹' T.event n ∩ P.resampled ⁻¹' q.event P
-  have hP := valid_standing h
+  have hP := h.standing
   refine ⟨⟨D, ?_, fun _ => Set.inter_subset_right, ?_, ?_⟩, fun _ => rfl⟩
   · intro n
     have hm : MeasurableSet (q.event P : Set (Fin n → Row (k+1))) := by
@@ -190,7 +178,7 @@ lemma zero_reduced_rates (h : q.Valid P K) (hk : k < K) (hz : P.pivot k = 0) (hs
   let b := zeroReducedLift P k hz
   have hb : Measurable b := measurable_zeroReducedLift hz
   have hMean : (∫ u, g (b u) ∂(P.reducedLaw k)) = ∫ v, g v ∂(P.reducedLaw (k+1)) := by
-    rw [← reducedLaw_zero_succ (valid_standing h) hk hz, integral_map hb.aemeasurable hm.aestronglyMeasurable]
+    rw [← reducedLaw_zero_succ (h.standing) hk hz, integral_map hb.aemeasurable hm.aestronglyMeasurable]
   have hPrev := hs.2.1 (g ∘ b) (hm.comp hb) (hg.comp b (norm_zeroReducedLift_le hz)) ε hε
   apply Rate.FastRate.mono _ (resRate_initCol hPrev)
   intro n _

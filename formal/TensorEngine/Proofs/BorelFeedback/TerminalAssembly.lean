@@ -15,10 +15,7 @@ variable {M L K : ℕ} {P : Program M L}
 lemma rates_of_feedback_stage (q : StagePolicy L) (h : q.Valid P K) (hs : q.Invariant P K) :
     ScalarRate (k := K) P (fun _ => q.event P) ∧
     ∀ F : Row K × Row L → ℝ, Measurable F → q.Test P F → TestRate P (fun _ => q.event P) F := by
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   refine ⟨fun ε hε => resampled_event_rate hP (fun n => scalar_dev_borel hP q n ε) ?_, ?_⟩
   · simpa only [Set.preimage_inter, Set.preimage_ofPred_eq] using hs.2.2 ε hε
   · intro F hm hf ε hε

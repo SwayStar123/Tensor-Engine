@@ -1,7 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.PositiveMomentCutoff
 import TensorEngine.Proofs.BorelFeedback.PositiveBias
-import TensorEngine.Proofs.BorelFeedback.PrefixEventTransport
-import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -25,10 +22,7 @@ lemma positive_conditional_fluctuation (h : q.Valid P K) (hk : k < K) (hp : 0 < 
     ∀ ε > 0, resRate (k := k+1) fun n => initCol ⁻¹' T.event n ∩ {E |
       ε ≤ |avg (fun i => reducedTest P g (P.resampled E i) -
         condK P.mat P.tr P.X (P.same k) (P.opposite k) (reducedTest P g) (initCol E) i)|} := by
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   have hF : Measurable (reducedTest P g) :=
     hm.comp (measurable_pick _)
   have hSX : ∀ j ∈ P.same k, j < k ∧ cls P.mat P.tr j = cls P.mat P.tr k :=

@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
-import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology Classical
@@ -132,15 +131,14 @@ lemma pivot_pos_of_nonconstant (hs : Standing P K) {k : ℕ} (hk : k < K)
     with u hu
   exact sub_eq_zero.mp ((hr u).symm.trans hu)
 
-/-- A nonconstant affine perturbation of a constant population input obstructs hybrid exactness. -/
-lemma no_hybrid_first_affine {j : Fin L} (hj : (P.pop 1).θ j = 0)
-    (hpos : 0 < P.pivot 0) (hS : P.same 1 = {0}) (hq : P.pivot 1 = 0) (hK : 1 < K)
+/-- A nonconstant affine perturbation of a constant population input obstructs reduced exactness. -/
+lemma no_exact_first_affine {j : Fin L} (hj : (P.pop 1).θ j = 0)
+    (hpos : 0 < P.pivot 0) (hS : P.same 1 = {0})
     (h₀ : ∀ u t, P.input 0 u t = 1)
     (h₁ : ∀ u t, 0 < t j → P.input 1 u t = 1 + t j * u 0)
     (hnc : ∀ b : ℝ, ¬ ∀ᵐ u ∂(P.pop 1).law, u 0 = b) :
-    ¬ ∃ c : Coefficients L, HybridHyp P K ∅ c := by
-  rintro ⟨c,h⟩
-  obtain ⟨r,hr,N,hNm,hN,he⟩ := h.exact 1 hK hq (by simp)
+    ∀ c : Coefficients L, ¬ P.exact ∅ c 1 := by
+  rintro c ⟨r,hr,N,hNm,hN,he⟩
   let t := (P.pop 1).θ + Pi.single j r
   have htj : t j = r := by simp [t, hj]
   have htr : ‖t - (P.pop 1).θ‖ ≤ r := by

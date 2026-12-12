@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.ZeroStep
-import Mathlib.Analysis.Matrix.Normed
-import TensorEngine.Proofs.Programs.Measurable.BasisEvent
 
 open Finset MeasureTheory
 open scoped Matrix Matrix.Norms.Elementwise

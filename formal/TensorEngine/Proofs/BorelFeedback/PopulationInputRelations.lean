@@ -14,12 +14,7 @@ variable {M L K k : ℕ} {P : Program M L}
 lemma measurable_population_inp (h : Standing P K) {a : ℕ} (ha : a < K) :
     Measurable (inp 1 P.freeze k a) := by
   rw [← inp_clipFrozen_eq_for_input ha]
-  exact Programs.Measurable.measurable_inp (σ := 1) (measurable_clipFrozen h) k a
-
-lemma polyBounded_population_inp (h : Standing P K) {a : ℕ} (ha : a < K) :
-    PolyBounded (inp 1 P.freeze k a) := by
-  rw [← inp_clipFrozen_eq_for_input ha]
-  exact polyBounded_inp (σ := 1) (polyBounded_clipFrozen h) a
+  exact Programs.Measurable.measurable_inp (σ := 1) h.measurable_clip k a
 
 /-- A population-zero input still satisfies its retained relation on any later row law. -/
 lemma population_zero_input_relation (h : Standing P K) (hk : k ≤ K) {a : ℕ}

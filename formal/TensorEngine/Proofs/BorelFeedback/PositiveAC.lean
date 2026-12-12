@@ -2,7 +2,6 @@ import TensorEngine.Proofs.BorelFeedback.PositiveEvent
 import TensorEngine.Proofs.BorelFeedback.PopulationVolume
 import TensorEngine.Proofs.BorelFeedback.PrefixEventTransport
 import TensorEngine.Proofs.BorelFeedback.PositiveReindexMaps
-import TensorEngine.Proofs.Programs.Measurable.CondLaw
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal NNReal
@@ -40,10 +39,7 @@ private lemma previous_event_of_positive {n : ℕ} (hp : 0 < P.pivot k) {E : Fin
 lemma positive_ac_step (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot k)
     {s : RowSupport P q k} (T : PositivePrefix P q k) (hsub : ∀ n, T.event n ⊆ s.good n) :
     ∃ s' : RowSupport P q (k+1), ∀ n, s'.good n = initCol ⁻¹' T.event n := by
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let B (n : ℕ) := initCol ⁻¹' T.event n
   refine ⟨⟨B,fun n => (T.measurable n).preimage (measurable_initCol n k), ?_, ?_, ?_⟩, fun n => rfl⟩
   · exact fun n E hE => previous_event_of_positive hp (s.sub n (hsub n hE))

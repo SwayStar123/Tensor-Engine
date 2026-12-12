@@ -1,9 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.PrefixRank
-import TensorEngine.Proofs.BorelFeedback.GramKernelNormalize
 import TensorEngine.Proofs.BorelFeedback.TerminalAssembly
-import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
-import Mathlib.Analysis.Matrix.Normed
-import Mathlib.Analysis.Normed.Module.FiniteDimension
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal Matrix Matrix.Norms.Elementwise

@@ -54,10 +54,7 @@ lemma feedback_earlier_spans (h : q.Valid P K) (hk : k < K) {s : RowSupport P q 
     (∀ j < k, cls P.mat P.tr j = oppClass P.mat P.tr k → j ∉ P.opposite k →
       ∃ a : ℕ → ℝ, x j = ∑ i ∈ P.opposite k with i < j, a i • x i) := by
   classical
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let x := GenX.xin P.X (P.resampled E)
   refine ⟨?_, ?_⟩
   · intro j hj hcl
@@ -163,10 +160,7 @@ lemma positive_prefix_event (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot k)
     (s : RowSupport P q k) (hc : q.Reconstruction P k s) (hseed : SeedRates P q k) :
     ∃ T : PositivePrefix P q k, ∀ n, T.event n ⊆ s.good n := by
   classical
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let X := insert k (P.same k)
   let U := P.opposite k
   let J := X ×ˢ X ∪ U ×ˢ U

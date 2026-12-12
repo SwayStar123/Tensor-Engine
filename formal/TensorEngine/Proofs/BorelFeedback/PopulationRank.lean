@@ -41,7 +41,7 @@ lemma popInputRank_eq_retained_card (h : Standing P K) (hk : k ≤ K) (w : Fin (
     ext a
     exact (mem_clipped_retained_terminal h hk).trans (mem_retainedClass w a).symm
   have hLp (a : ℕ) : MemLp (inp 1 (clipFrozen P K) k a) 2 μ := by
-    have hm := Programs.Measurable.measurable_inp (σ := 1) (measurable_clipFrozen h) k a
+    have hm := Programs.Measurable.measurable_inp (σ := 1) h.measurable_clip k a
     have hg := polyBounded_inp (σ := 1) (k := k) (polyBounded_clipFrozen h) a
     exact (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2
       ((probability_moments_pop h k hk).2.integrable (hm.pow_const 2).aestronglyMeasurable
@@ -128,7 +128,7 @@ lemma population_retained_minor_unit (h : Standing P K) (hk : k ≤ K) (w : Fin 
     ext a
     exact (mem_clipped_retained_terminal h hk).trans (mem_retainedClass w a).symm
   have hLp (a : ℕ) : MemLp (inp 1 (clipFrozen P K) k a) 2 μ := by
-    have hm := Programs.Measurable.measurable_inp (σ := 1) (measurable_clipFrozen h) k a
+    have hm := Programs.Measurable.measurable_inp (σ := 1) h.measurable_clip k a
     have hg := polyBounded_inp (σ := 1) (k := k) (polyBounded_clipFrozen h) a
     exact (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2
       ((probability_moments_pop h k hk).2.integrable (hm.pow_const 2).aestronglyMeasurable

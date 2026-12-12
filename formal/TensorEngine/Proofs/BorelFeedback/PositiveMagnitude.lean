@@ -1,22 +1,9 @@
-import TensorEngine.Proofs.BorelFeedback.PositiveEvent
 import TensorEngine.Proofs.BorelFeedback.PrefixEventTransport
-import TensorEngine.Proofs.BorelFeedback.ConditionalGaussianMoment
 import TensorEngine.Proofs.BorelFeedback.ConditionalRowBound
-import TensorEngine.Proofs.BorelFeedback.ConditionalParameterBound
-import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
-import TensorEngine.Proofs.BorelFeedback.FeedbackInputGrowth
-import TensorEngine.Proofs.BorelFeedback.HybridBudget
-import TensorEngine.Proofs.BorelFeedback.RestrictedBudget
 import TensorEngine.Proofs.BorelFeedback.FeedbackBudget
-import TensorEngine.Proofs.BorelFeedback.FiniteLocalGrowth
-import TensorEngine.Proofs.BorelFeedback.FeedbackRegression
-import TensorEngine.Proofs.BorelFeedback.SeedCutoffs
-import TensorEngine.Proofs.BorelFeedback.RegressionCutoff
 import TensorEngine.Proofs.BorelFeedback.FrozenSmoothing
 import TensorEngine.Proofs.BorelFeedback.MeanComparison
 import TensorEngine.Proofs.BorelFeedback.ScaleComparison
-import TensorEngine.Proofs.BorelFeedback.ReducedPositive
-import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -42,10 +29,7 @@ lemma positive_magnitude_cutoff (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot
       resRate (k := k) (fun n => Set.diff (T.event n) (U n)) ∧
       ∀ n E, E ∈ U n → avg (fun i => (positiveConditionalMagnitude P E i)^m) ≤ M₀ := by
   classical
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   obtain ⟨s₀,hRec⟩ := hs.1
   obtain ⟨r,hr,C,hC,p,hGrow⟩ := prefixBudget_controls_inputs h hk hRec
   obtain ⟨R,hR,hRgood,hReg⟩ := feedback_regression_cutoff hP hk hseed 1 one_pos

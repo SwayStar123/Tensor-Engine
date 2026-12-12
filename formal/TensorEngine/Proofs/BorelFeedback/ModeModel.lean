@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.ProgramsModes.Measurable
-import TensorEngine.Proofs.Programs.ClipMom.Seed
-import TensorEngine.Proofs.BorelFeedback.Population
 import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 
 open Finset Filter MeasureTheory
@@ -57,7 +55,7 @@ def ModeTests (P : Program M L) (c : Coefficients L) (k : ℕ) (bounded : Bool) 
   {f | Measurable f ∧ (if bounded then BoundedTest f else Programs.Measurable.PolyBounded f) ∧
     H1 (P.reducedLaw k) (P.pop k).θ (P.comp c (fun x => f (Fin.append x.1 x.2)))}
 
-/-- With the constant reduction, admit all full-row H1 observables without requiring user composition. -/
+/-- The constant reduction allows full-row H1 observables without composition. -/
 def ConstantModeTests (P : Program M L) (k : ℕ) (bounded : Bool) : Set (Row (k+L) → ℝ) :=
   {f | (if bounded then BoundedTest f else Programs.Measurable.PolyBounded f) ∧
     H1 (P.pop k).law (P.pop k).θ (fun x => f (Fin.append x.1 x.2))}

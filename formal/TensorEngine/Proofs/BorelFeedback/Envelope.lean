@@ -1,6 +1,3 @@
-import Mathlib.Analysis.InnerProductSpace.Basic
-import Mathlib.MeasureTheory.Constructions.BorelSpace.ContinuousLinearMap
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.Programs.Measurable.Moments
 
 open Filter MeasureTheory

@@ -14,9 +14,7 @@ open TensorEngine.Programs
 
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
 
-lemma constant_setwise (h : ConstantHyp P K) (he : AugmentedExchangeable P K)
-    (hm : ∀ g : Row K → ℝ, Measurable g → Programs.Measurable.PolyBounded g →
-      TestRate P (fun _ => Set.univ) (fun x => g x.1)) : SetwiseRows P K := by
+lemma constant_setwise (h : ConstantHyp P K) (he : AugmentedExchangeable P K) : SetwiseRows P K := by
   intro B hB ε hε
   let hp := mode_limit_prob h.standing
   let D := P.modeModel K hp
@@ -82,7 +80,7 @@ theorem borel_feedback_modes_constant (h : ConstantHyp P K) :
       (GlobalProgram P K → (∀ p, (P.modeModel K hp).PolyRowMoments p) ∧
         (P.modeModel K hp).Modes.{u} (ConstantModeTests P K false)) := by
   obtain ⟨he, hp, hb, ha, hg⟩ := borel_feedback_modes.{u} (constant_hyp_to_hyp h)
-  refine ⟨he, constant_setwise h he (fun g hm hg => ((borel_feedback_constant.{u} h).2 g hm hg).1), hp,
+  refine ⟨he, constant_setwise h he, hp,
     constant_modes_restrict h hp true hb, ?_, ?_⟩
   · intro F hF
     exact ha F (fixed_h1_comp h.standing le_rfl hF) hF.1.1

@@ -1,4 +1,3 @@
-import Mathlib.Data.Finset.Sort
 import TensorEngine.Proofs.BorelFeedback.Selector
 
 open Finset Filter MeasureTheory

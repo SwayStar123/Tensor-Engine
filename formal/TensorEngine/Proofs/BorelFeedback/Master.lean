@@ -1,10 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.Counterexamples
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
-import TensorEngine.Proofs.BorelFeedback.Identification
 import TensorEngine.Proofs.BorelFeedback.RankUpgrades
 import TensorEngine.Proofs.BorelFeedback.Step
 import TensorEngine.Proofs.BorelFeedback.TerminalAssembly
-import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -16,7 +13,7 @@ namespace TensorEngine.BorelFeedback
 universe u
 
 open TensorEngine.Programs
-open TensorEngine.Programs.Measurable (PolyBounded limLaw zRow)
+open TensorEngine.Programs.Measurable (PolyBounded)
 
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
 
@@ -28,7 +25,7 @@ theorem borel_feedback_master (h : HybridHyp P K ∅ c) {F : Row K × Row L → 
   have ht := hs.2 F hFm ((deadOsc_empty_iff P c F).2 hF)
   exact ⟨ht, hs.1, as_of_test_and_scalar_rate h.standing hFm ht hs.1⟩
 
-/-- Frozen coefficients admit every parameter-free polynomially bounded Borel test. -/
+/-- Frozen coefficients allow every parameter-free polynomially bounded Borel test. -/
 theorem borel_feedback_constant (h : ConstantHyp P K) :
     (∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F →
       TestRate P (fun _ => Set.univ) F ∧ ScalarRate (k := K) P (fun _ => Set.univ) ∧ ASLimit.{u} P F) ∧
@@ -46,7 +43,7 @@ theorem borel_feedback_relation :
       H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F)) ∧
     (∃ (Q : Program 1 1) (c : Coefficients 1), HybridHyp Q 2 ∅ c ∧ ¬ ConstantHyp Q 2) ∧
     (∃ Q : Program 1 4, Standing Q 3 ∧ Q.integrands 3 (fun _ F => Q.osc F) ∧
-      ¬ ∃ c : Coefficients 4, HybridHyp Q 3 ∅ c) :=
+      Q.pivot 1 = 0 ∧ ∀ c : Coefficients 4, ¬ Q.exact ∅ c 1) :=
   ⟨constant_hyp_to_hyp, fun _ h _ hk _ => exact_osc_comp h hk, oscillation_relation_witnesses⟩
 
 /-- Deviation bounds on intersections with the cumulative prefix rank event, which can be null. -/

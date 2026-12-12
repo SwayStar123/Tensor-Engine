@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.DyadicGaussian
 import TensorEngine.Proofs.BorelFeedback.CodeDecode
 import TensorEngine.Proofs.BorelFeedback.BaireSelector
 

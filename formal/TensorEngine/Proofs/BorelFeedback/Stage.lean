@@ -30,6 +30,11 @@ def StagePolicy.Valid (q : StagePolicy L) (P : Program M L) (K : ℕ) : Prop :=
   | .restricted => Standing P K ∧ P.integrands K (fun _ F => P.osc F)
   | .hybrid dead c => HybridHyp P K dead c
 
+lemma StagePolicy.Valid.standing {q : StagePolicy L} (h : q.Valid P K) : Standing P K := by
+  cases q with
+  | restricted => exact h.1
+  | hybrid dead c => exact HybridHyp.standing h
+
 /-- Discard no outcomes except in the prefix-rank-restricted mode. -/
 def StagePolicy.event (q : StagePolicy L) (P : Program M L) {n k : ℕ} : Set (Fin n → Row k) :=
   match q with
@@ -45,6 +50,14 @@ def StagePolicy.Test (q : StagePolicy L) (P : Program M L) {k : ℕ} (F : Row k 
 /-- The square rate of a resampled prefix event on its iid Gaussian array. -/
 def resRate {k : ℕ} (B : ∀ n, Set (Fin n → Row k)) : Prop :=
   TensorEngine.Rate.FastRate fun n => Limits.weightLaw n k (B n)
+
+lemma resRate_union {A B : ∀ n, Set (Fin n → Row K)} (hA : resRate A) (hB : resRate B) :
+    resRate (fun n => A n ∪ B n) :=
+  Rate.FastRate.mono (fun n _ => measure_union_le _ _) (hA.add hB)
+
+lemma resRate_subset {A B : ∀ n, Set (Fin n → Row K)} (h : ∀ n, 1 ≤ n → A n ⊆ B n)
+    (hB : resRate B) : resRate A :=
+  Rate.FastRate.mono (fun n hn => measure_mono (h n hn)) hB
 
 /-- A test-independent support event and its restricted absolute continuity. -/
 structure RowSupport (P : Program M L) (q : StagePolicy L) (k : ℕ) where
@@ -112,5 +125,17 @@ def ASLimit (P : Program M L) {k : ℕ} (F : Row k × Row L → ℝ) : Prop :=
     ∀ᵐ w ∂μ,
       Tendsto (fun n => P.stat F (P.run n k (W n w))) atTop (𝓝 (P.center F)) ∧
       Tendsto (fun n => P.evalScalars (P.run n k (W n w))) atTop (𝓝 (P.pop k).θ)
+
+universe u
+
+/-- Tail, probability, and almost-sure upgrades from a rate restricted to a prefix event. -/
+def RankUpgrades (P : Program M L) {k : ℕ} (F : Row k × Row L → ℝ) : Prop :=
+  (P.badRate k (fun _ => P.rankEventᶜ) → TestRate P (fun _ => Set.univ) F ∧ ASLimit.{u} P F) ∧
+  (Tendsto (fun n => matsLaw M n (P.run n k ⁻¹' P.rankEventᶜ)) atTop (𝓝 0) →
+    ∀ ε > 0, Tendsto (fun n => matsLaw M n (P.run n k ⁻¹' {G | ε ≤ |P.stat F G - P.center F|}))
+      atTop (𝓝 0)) ∧
+  ∀ {Ω : Type u} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ), Coupled μ W →
+    (∀ᵐ w ∂μ, ∀ᶠ n in atTop, P.run n k (W n w) ∈ P.rankEvent) →
+    ∀ᵐ w ∂μ, Tendsto (fun n => P.stat F (P.run n k (W n w))) atTop (𝓝 (P.center F))
 
 end TensorEngine.BorelFeedback

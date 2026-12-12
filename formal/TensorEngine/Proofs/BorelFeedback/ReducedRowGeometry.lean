@@ -52,12 +52,6 @@ lemma norm_merge_le (P : Program M L) (k : ℕ) (u : Row (Fintype.card ↑(P.pos
   · exact (norm_picked_le_reduced _ _ _).trans (le_add_of_nonneg_right (norm_nonneg v))
   · exact (norm_picked_le_reduced _ _ _).trans (le_add_of_nonneg_left (norm_nonneg u))
 
-/-- A past coordinate read from the restricted row equals the same coordinate of the full row. -/
-lemma past_eg_restrRow {a j : ℕ} {k : ℕ} (hjk : j ≤ k) (haj : a < j) (u : Row k) :
-    eg (GenX.restrRow hjk u) a = eg u a := by
-  simp only [eg, dite_eq_left haj, dite_eq_left (haj.trans_le hjk)]
-  rfl
-
 /-- Restricting a selected family to an earlier prefix cannot increase its norm. -/
 lemma norm_pick_restr_le {j : ℕ} (hjk : j ≤ k)
     (S : Finset (Fin j)) (T : Finset (Fin k)) (hST : ∀ i ∈ S, i.castLE hjk ∈ T) (u : Row k) :
@@ -193,5 +187,23 @@ lemma pick_merge_pos (P : Program M L) (k : ℕ)
   have ha : a.val ∈ P.pos k := a.property
   change P.merge k u v a.val = u i
   simp [Program.merge,picked,a,ha,a.val.isLt]
+
+lemma sum_picked_coords {d : ℕ} (S : Finset (Fin d)) (u : Row (Fintype.card ↑S))
+    (f : Fin d → ℝ) :
+    (∑ a : Fin d, f a * picked S u a.val) =
+      ∑ j : Fin (Fintype.card ↑S), f ((Fintype.equivFin ↑S).symm j).val * u j := by
+  classical
+  calc
+    (∑ a : Fin d, f a * picked S u a.val) = ∑ a ∈ S, f a * picked S u a.val := by
+      symm
+      apply Finset.sum_subset (Finset.subset_univ S)
+      intro a _ ha
+      simp [picked, a.isLt, ha]
+    _ = ∑ a : ↑S, f a.val * u (Fintype.equivFin ↑S a) := by
+      rw [← Finset.sum_attach]
+      apply Finset.sum_congr rfl
+      intro a _
+      simp [picked, a.val.isLt, a.property]
+    _ = _ := Fintype.sum_equiv (Fintype.equivFin ↑S) _ _ (fun a => by simp)
 
 end TensorEngine.BorelFeedback

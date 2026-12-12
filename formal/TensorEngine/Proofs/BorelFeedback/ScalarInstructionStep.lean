@@ -49,11 +49,6 @@ private lemma prior_partialParam {n k : ℕ} (i : Fin L) (E : Fin n → Row k) :
 private lemma norm_prior_sub_le (i : Fin L) (t s : Row L) : ‖prior i t-prior i s‖ ≤ ‖t-s‖ := by
   exact (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun a => norm_le_pi_norm (t-s) _
 
-private lemma valid_standing_scalar (h : q.Valid P K) : Standing P K := by
-  cases q with
-  | restricted => exact h.1
-  | hybrid dead c => exact h.standing
-
 private lemma valid_integrands_scalar (h : q.Valid P K) :
     P.integrands K (fun _ F => q.Test P F) := by
   cases q with
@@ -110,7 +105,7 @@ lemma scalar_instruction_step (h : q.Valid P K) (hk : k < K) (hs : q.Invariant P
         population_scalar_future_zero P i (k+1) htime',not_le_of_gt hε]
     simp [hh]
   have htime₀ : P.time i = k+1 := by omega
-  have hP := valid_standing_scalar h
+  have hP := h.standing
   have hPrev : ScalarPrefixRate P q (k+1) i.val := by simpa only [hij] using hprev
   have hSc := partialParam_rate hPrev
   have hEqs (n : ℕ) (E : Fin n → Row (k+1)) :=

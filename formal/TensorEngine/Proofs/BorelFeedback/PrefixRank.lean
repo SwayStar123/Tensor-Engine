@@ -1,9 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.RankModel
 import TensorEngine.Proofs.BorelFeedback.PopulationRank
 import TensorEngine.Proofs.BorelFeedback.RetainedSpans
 import TensorEngine.Proofs.BorelFeedback.RankSeedProjection
 import TensorEngine.Proofs.BorelFeedback.Terminal
-import Mathlib.Analysis.Matrix.Normed
 import Mathlib.Topology.Algebra.Group.Matrix
 
 open Finset Filter MeasureTheory

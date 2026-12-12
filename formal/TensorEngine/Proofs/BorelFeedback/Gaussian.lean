@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.Measurable.Smoothing
-import Mathlib.Probability.Distributions.Gaussian.Basic
 import TensorEngine.Proofs.BorelFeedback.Envelope
 
 open MeasureTheory ProbabilityTheory

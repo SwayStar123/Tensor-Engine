@@ -1,6 +1,4 @@
-import Mathlib.Analysis.Normed.Group.InfiniteSum
 import Mathlib.Analysis.SpecialFunctions.Log.Base
-import Mathlib.Data.Nat.Factorial.Basic
 
 open Finset Filter
 open scoped Topology

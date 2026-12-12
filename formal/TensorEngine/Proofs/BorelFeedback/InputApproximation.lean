@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.SeedTransfer
-import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
 
 open MeasureTheory
 
@@ -72,7 +70,7 @@ lemma frozenReducedInput_admitted (h : Standing P K) (hk : k < K) (a : ℕ) (ha 
     exact inputAt_population P ha (P.frozenEmbed k u)
   rw [he,← inp_clipFrozen_eq hk a]
   have hF := polyBounded_inp (k := k) (σ := 1) (polyBounded_clipFrozen h) a
-  refine ⟨(Programs.Measurable.measurable_inp (σ := 1) (measurable_clipFrozen h) k a).comp (measurable_frozen_embed P k), ?_⟩
+  refine ⟨(Programs.Measurable.measurable_inp (σ := 1) h.measurable_clip k a).comp (measurable_frozen_embed P k), ?_⟩
   obtain ⟨B,hB,hBnd⟩ := frozen_embed_bound P k
   obtain ⟨C,hC,p,h⟩ := hF.exists_nonneg
   refine ⟨C*B^p,p,fun u => (h _).trans ?_⟩
@@ -88,10 +86,7 @@ lemma input_error_rate (h : q.Valid P K) (hk : k < K) (hs : q.Invariant P k)
     ∀ ε > 0, resRate (k := k) fun n => (P.resampled ⁻¹' q.event P) ∩ {E |
       ε ≤ avg (fun i => |GenX.xin P.X (P.resampled E) a i -
         P.frozenReducedInput k a (pick (P.pos k) (P.resampled E i))|^m)} := by
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let g := P.frozenReducedInput k a
   let F (x : Row k × Row L) := |P.inputAt a x.1 x.2-g (pick (P.pos k) x.1)|^m
   obtain ⟨hgm,hg⟩ := frozenReducedInput_admitted hP hk a ha

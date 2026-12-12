@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.Stage
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 import TensorEngine.Proofs.BorelFeedback.RankEventMeasurability
@@ -92,18 +91,8 @@ lemma restricted_transfer_at (h : (StagePolicy.restricted (L := L)).Valid P K) (
   intro ε hε
   have h₄ : 0 < ε / 4 := by positivity
   have h₂ : 0 < ε / 2 := by positivity
-  have hpos : ∀ᶠ δ : ℝ in 𝓝[Set.Ioi 0] 0, 0 < δ := self_mem_nhdsWithin
-  have hmax : ∀ᶠ δ : ℝ in 𝓝[Set.Ioi 0] 0, δ ≤ min (r₀^2) 1 :=
-    nhdsWithin_le_nhds (Iic_mem_nhds hEnv.positive)
-  have hsmall : ∀ᶠ δ : ℝ in 𝓝[Set.Ioi 0] 0,
-      (∫ u, cutoff A₀ C p D δ u ∂(P.reducedLaw k)) < ε/4 :=
-    (tendsto_order.1 hEnv.vanishes).2 _ h₄
-  obtain ⟨δ,⟨hδ,hdmax⟩,hmean⟩ := ((hpos.and hmax).and hsmall).exists
+  obtain ⟨δ, hδ, hdmax, hmean, hDm, hDp⟩ := hEnv.small_slice h₄
   let D' := cutoff A₀ C p D δ
-  obtain ⟨D₁, pd, hDb⟩ := hEnv.bound
-  obtain ⟨hDm, hDb'⟩ := hDb δ hδ hdmax
-  have hDp : Programs.Measurable.PolyBounded D' :=
-    ⟨D₁,pd,fun u => by rw [abs_of_nonneg (hDb' u).1]; exact (hDb' u).2⟩
   let Q (n : ℕ) : Set (Fin n → Row k) := P.resampled ⁻¹' P.rankEvent
   let Z (n : ℕ) : Set (Fin n → Row k) :=
     ⋃ i : Fin n, s.good n ∩ {E | pick (P.pos k) (P.resampled E i) ∈ N}

@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.ProgramMeasurability
 import TensorEngine.Proofs.BorelFeedback.Stage
-import TensorEngine.Proofs.Programs.General.X.LawG
 
 open MeasureTheory
 

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.GramRank
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.Step
 
 open Finset Filter MeasureTheory

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.Seeds
 import TensorEngine.Proofs.BorelFeedback.LiftedInputOscillation
 import TensorEngine.Proofs.BorelFeedback.RegressionCutoff
 import TensorEngine.Proofs.BorelFeedback.Terminal
@@ -81,10 +80,7 @@ private lemma positive_eg_admitted {a : ℕ} (ha : a < k) (hPos : 0 < P.pivot a)
 /-- Closedness under products and finite sums admits each structural seed test. -/
 lemma seed_test_admitted (h : q.Valid P K) (hk : k < K)
     {F : Row k × Row L → ℝ} (hF : F ∈ SeedTest P k) : Measurable F ∧ q.Test P F := by
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   have hμ := (reduced_probability_moments hP k hk.le).2
   have hn (a : ℕ) (ha : a ∈ insert k (P.same k)) : a ≤ k := by
     rcases mem_insert.1 ha with rfl|ha

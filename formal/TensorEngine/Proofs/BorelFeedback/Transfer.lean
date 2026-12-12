@@ -75,6 +75,20 @@ structure TransferReady (S : Sample ι d l) (ν : Measure (Row d)) (θ : Row l) 
     FilterRate f m fun z => S.P z (R z ∩ {w | η ≤ |avg (fun i => g (S.row z i w)) - ∫ u, g u ∂ν|})
   scalar : ∀ δ > 0, FilterRate f m fun z => S.P z (R z ∩ {w | δ < ‖S.param z w - θ‖})
 
+lemma Envelope.small_slice {r₀ ε : ℝ} {D : ℝ → Row d → ℝ} (hD : Envelope ν r₀ D) (hε : 0 < ε) :
+    ∃ r > 0, r ≤ r₀ ∧ (∫ u, D r u ∂ν) < ε ∧ Measurable (D r) ∧ PolyBounded (D r) := by
+  have hpos : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, 0 < r := self_mem_nhdsWithin
+  have hle : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, r ≤ r₀ :=
+    nhdsWithin_le_nhds (Iic_mem_nhds hD.positive)
+  have hsmall : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, (∫ u, D r u ∂ν) < ε :=
+    (tendsto_order.1 hD.vanishes).2 _ hε
+  obtain ⟨r, ⟨hr, hrr⟩, hmean⟩ := ((hpos.and hle).and hsmall).exists
+  obtain ⟨C, p, hb⟩ := hD.bound
+  obtain ⟨hDm, hDp⟩ := hb r hr hrr
+  exact ⟨r, hr, hrr, hmean, hDm, C, p, fun u => by
+    rw [abs_of_nonneg (hDp u).1]
+    exact (hDp u).2⟩
+
 /-- The averaged oscillation envelope controls replacing the random parameter by its center. -/
 lemma envelope_mismatch_rate (h : TransferReady S ν θ f m R good)
     (hm : PolyMoments ν) {F : Row d × Row l → ℝ} (hF : H1 ν θ F) {ε : ℝ} (hε : 0 < ε) :
@@ -82,17 +96,7 @@ lemma envelope_mismatch_rate (h : TransferReady S ν θ f m R good)
       |avg (fun i => F (S.row z i w, S.param z w)) - avg (fun i => F (S.row z i w, θ))|}) := by
   obtain ⟨_, r₀, D, hD, N, hNm, hN, hosc⟩ := hF
   have hhalf : 0 < ε / 2 := by positivity
-  have hpos : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, 0 < r := self_mem_nhdsWithin
-  have hle : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, r ≤ r₀ :=
-    nhdsWithin_le_nhds (Iic_mem_nhds hD.positive)
-  have hsmall : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, (∫ u, D r u ∂ν) < ε / 2 :=
-    (tendsto_order.1 hD.vanishes).2 _ hhalf
-  obtain ⟨r, ⟨hr, hrr⟩, hmean⟩ := ((hpos.and hle).and hsmall).exists
-  obtain ⟨C, p, hb⟩ := hD.bound
-  obtain ⟨hDm, hDp⟩ := hb r hr hrr
-  have hpoly : PolyBounded (D r) := ⟨C, p, fun u => by
-    rw [abs_of_nonneg (hDp u).1]
-    exact (hDp u).2⟩
+  obtain ⟨r, hr, hrr, hmean, hDm, hpoly⟩ := hD.small_slice hhalf
   let B z := R z ∩ {w | r < ‖S.param z w - θ‖}
   let C' z := R z ∩ {w | ε / 2 ≤ |avg (fun i => D r (S.row z i w)) - ∫ u, D r u ∂ν|}
   let Z z := ⋃ i : Fin (S.size z), good z ∩ S.row z i ⁻¹' N

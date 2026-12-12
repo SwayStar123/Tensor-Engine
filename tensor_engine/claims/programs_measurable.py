@@ -19,19 +19,20 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
-                                 "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order",
-                                 "TensorEngine.Proofs.BorelFeedback.Identification",
-                                 "TensorEngine.Proofs.BorelFeedback.Selector",
-                                 "TensorEngine.Proofs.BorelFeedback.Master",
+                                 "TensorEngine.Proofs.BorelFeedback.BaireSelector",
+                                 "TensorEngine.Proofs.BorelFeedback.CodeDecode",
+                                 "TensorEngine.Proofs.BorelFeedback.Cutoff",
+                                 "TensorEngine.Proofs.BorelFeedback.DyadicGaussian",
                                  "TensorEngine.Proofs.BorelFeedback.Gaussian",
-                                 "TensorEngine.Proofs.BorelFeedback.Transfer",
-                                 "TensorEngine.Proofs.BorelFeedback.Rank",
-                                 "TensorEngine.Proofs.BorelFeedback.Modes",
-                                 "TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra",
-                                 "TensorEngine.Proofs.BorelFeedback.Cutoff")
+                                 "TensorEngine.Proofs.BorelFeedback.Identification",
+                                 "TensorEngine.Proofs.BorelFeedback.ModeModel",
+                                 "TensorEngine.Proofs.BorelFeedback.RankModel",
+                                 "TensorEngine.Proofs.BorelFeedback.Transfer")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
-AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.C1Feedback",
+                 "TensorEngine.Proofs.BorelFeedback.DeadWitness",
+                 "TensorEngine.Proofs.BorelFeedback.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.IV.zdot_witness",
     "BorelFeedback.counterexample_c1",
@@ -503,14 +504,15 @@ BOREL_FEEDBACK_IDENTIFICATION = Claim(
     name="borel_feedback_identification",
     used_by="No rule reads it: population recursion for Borel programs with moment feedback",
     statement=("For square n×n Gaussian programs with arbitrary transposes, inputs read earlier G-vars and "
-               "moment/map scalars. Schedule every scalar by K and require Borel, polynomially bounded frozen "
-               "inputs and moment slices. Every prefix law equals limLaw with inputs frozen at their causal "
+               "moment/map scalars. Schedule every scalar by K and require Borel frozen inputs. "
+               "This identity does not assert integrability. Every prefix law equals limLaw with inputs frozen at their causal "
                "population scalars. The terminal law is the law of TP3’s Z (zRow applied to a standard Gaussian "
                "row). Each scalar is its map of earlier scalars or its moment under the frozen law at its "
                "instruction time."),
     terms=(),
     lean_identity="""
-∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K),
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L}
+    (htime : ∀ j, P.time j ≤ K) (hm : ∀ k < K, Measurable (P.freeze k)),
   (∀ k ≤ K, (P.pop k).law = Programs.Measurable.limLaw P.mat P.tr 1 P.freeze 1 k) ∧
   (P.pop K).law = (Programs.stdPi K).map (Programs.Measurable.zRow P.mat P.tr 1 P.freeze 1 K) ∧
   BorelFeedback.FrozenScalarRecursion P K
@@ -539,9 +541,13 @@ BOREL_FEEDBACK_MASTER = Claim(
                "For each Borel test F satisfying composed H1: " + _LIMIT + _RATE),
     terms=(),
     lean_identity="""
-∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ c) {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F)
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L}
+    (h : BorelFeedback.HybridHyp P K ∅ c)
+    {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F)
     (hF : BorelFeedback.H1 (P.reducedLaw K) (P.pop K).θ (P.comp c F)),
-    BorelFeedback.TestRate P (fun _ => Set.univ) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F
+    BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
+        BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
+        BorelFeedback.ASLimit.{u} P F
 """,
 )
 
@@ -555,7 +561,9 @@ BOREL_FEEDBACK_CONSTANT = Claim(
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.ConstantHyp P K),
     (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
-      BorelFeedback.TestRate P (fun _ => Set.univ) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F) ∧
+      BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
+        BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
+        BorelFeedback.ASLimit.{u} P F) ∧
     ∀ g : BorelFeedback.Row K → ℝ, Measurable g → Programs.Measurable.PolyBounded g →
       BorelFeedback.TestRate P (fun _ => Set.univ) (fun x => g x.1) ∧
       BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P (fun x => g x.1)
@@ -569,17 +577,18 @@ BOREL_FEEDBACK_RELATION = Claim(
                "Full-law H1 and constant exactness imply the empty-dead hybrid hypotheses with frozen "
                "coefficients, not conversely: a repeated input scaled by one plus the empirical mean needs "
                "varying coefficients. Under the empty-dead hypotheses joint oscillation implies composed H1. "
-               "With coded feedback, Standing and input and moment oscillation hold but the empty-dead hybrid "
-               "hypotheses fail for every choice of coefficients."),
+               "With coded feedback, Standing and input and moment oscillation hold but pivot 1 is zero and no "
+               "coefficients give reduced exactness there."),
     terms=(),
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L},
     (BorelFeedback.ConstantHyp P K → BorelFeedback.HybridHyp P K ∅ (fun j _ => P.coef j)) ∧
     (∀ c, BorelFeedback.HybridHyp P K ∅ c → ∀ k ≤ K, ∀ F : BorelFeedback.Row k × BorelFeedback.Row L → ℝ, P.osc F →
       BorelFeedback.H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F)) ∧
-    (∃ (Q : BorelFeedback.Program 1 1) (c : BorelFeedback.Coefficients 1), BorelFeedback.HybridHyp Q 2 ∅ c ∧ ¬ BorelFeedback.ConstantHyp Q 2) ∧
+    (∃ (Q : BorelFeedback.Program 1 1) (c : BorelFeedback.Coefficients 1),
+        BorelFeedback.HybridHyp Q 2 ∅ c ∧ ¬ BorelFeedback.ConstantHyp Q 2) ∧
     (∃ Q : BorelFeedback.Program 1 4, BorelFeedback.Standing Q 3 ∧ Q.integrands 3 (fun _ F => Q.osc F) ∧
-      ¬ ∃ c : BorelFeedback.Coefficients 4, BorelFeedback.HybridHyp Q 3 ∅ c)
+      Q.pivot 1 = 0 ∧ ∀ c : BorelFeedback.Coefficients 4, ¬ Q.exact ∅ c 1)
 """,
 )
 
@@ -594,7 +603,8 @@ BOREL_FEEDBACK_PREFIX_RANK = Claim(
                "convergence of the average under that coupling."),
     terms=(),
     lean_identity="""
-∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K) (hi : P.integrands K (fun _ F => P.osc F))
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K)
+    (hi : P.integrands K (fun _ F => P.osc F))
     {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hmF : Measurable F) (hF : P.osc F),
     BorelFeedback.TestRate P (fun _ => P.rankEvent) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => P.rankEvent) ∧
       BorelFeedback.RankUpgrades.{u} P F
@@ -611,9 +621,12 @@ BOREL_FEEDBACK_HYBRID = Claim(
                "and the Borel test F. " + _LIMIT + _RATE),
     terms=(),
     lean_identity="""
-∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} {dead : Set ℕ} (h : BorelFeedback.HybridHyp P K dead c)
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} {dead : Set ℕ}
+    (h : BorelFeedback.HybridHyp P K dead c)
     {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F) (hF : P.deadOsc dead c F),
-    BorelFeedback.TestRate P (fun _ => Set.univ) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F
+    BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
+        BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
+        BorelFeedback.ASLimit.{u} P F
 """,
 )
 
@@ -645,8 +658,10 @@ BOREL_FEEDBACK_TRANSFER = Claim(
     terms=(),
     lean_identity="""
 ∀ {ι : Type} {d l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} {f : Filter ι}
-{m : ι → ℕ} {S : BorelFeedback.Sample.{u} ι d l} {R good : ∀ z, Set (S.Ω z)} (h : BorelFeedback.TransferReady S ν θ f m R good)
-    (hm : Programs.Measurable.PolyMoments ν) {F : BorelFeedback.Row d × BorelFeedback.Row l → ℝ} (hF : BorelFeedback.H1 ν θ F),
+{m : ι → ℕ} {S : BorelFeedback.Sample.{u} ι d l} {R good : ∀ z, Set (S.Ω z)}
+    (h : BorelFeedback.TransferReady S ν θ f m R good)
+    (hm : Programs.Measurable.PolyMoments ν) {F : BorelFeedback.Row d × BorelFeedback.Row l → ℝ}
+    (hF : BorelFeedback.H1 ν θ F),
     ∀ ε > 0, BorelFeedback.FilterRate f m fun z => S.P z (R z ∩
       {w | ε ≤ |BorelFeedback.avg (fun i => F (S.row z i w, S.param z w)) - ∫ u, F (u,θ) ∂ν|})
 """,
@@ -666,10 +681,13 @@ BOREL_FEEDBACK_RANK_STABILITY = Claim(
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ c),
     BorelFeedback.PrefixRankStable.{u} P K ∧
-    (∀ (d : ℕ) (y : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d) (b : BorelFeedback.Row L → BorelFeedback.Row d),
+    (∀ (d : ℕ) (y : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+        (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d)
+        (b : BorelFeedback.Row L → BorelFeedback.Row d),
       BorelFeedback.UniformRelation P c y Y b → BorelFeedback.RelationRate P y Y b) ∧
     (∀ (d r : ℕ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d), Measurable Y →
-      (∀ j, (BorelFeedback.StagePolicy.hybrid ∅ c).Test P (fun x => Y x j)) → ∀ v : Fin r → BorelFeedback.Row L → BorelFeedback.Row d,
+      (∀ j, (BorelFeedback.StagePolicy.hybrid ∅ c).Test P (fun x => Y x j)) →
+        ∀ v : Fin r → BorelFeedback.Row L → BorelFeedback.Row d,
       BorelFeedback.KernelLifts P c Y v → BorelFeedback.LiftedGramRate P Y v) ∧
     (BorelFeedback.ConstantHyp P K → ∀ (d : ℕ) (Y : BorelFeedback.Row K → BorelFeedback.Row d), Measurable Y →
       P.badRate K fun _ => {G |
@@ -708,7 +726,9 @@ BOREL_FEEDBACK_MODES_CONSTANT = Claim(
     BorelFeedback.AugmentedExchangeable P K ∧ BorelFeedback.SetwiseRows P K ∧
     ∃ hp : IsProbabilityMeasure (P.pop K).law,
       (P.modeModel K hp).Modes.{u} (BorelFeedback.ConstantModeTests P K true) ∧
-      (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F → BorelFeedback.BoundedTest F → BorelFeedback.ASLimit.{u} P F) ∧
+      (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ,
+        BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
+        BorelFeedback.BoundedTest F → BorelFeedback.ASLimit.{u} P F) ∧
       (BorelFeedback.GlobalProgram P K → (∀ p, (P.modeModel K hp).PolyRowMoments p) ∧
         (P.modeModel K hp).Modes.{u} (BorelFeedback.ConstantModeTests P K false))
 """,
@@ -722,7 +742,9 @@ BOREL_FEEDBACK_INTERPOLATION = Claim(
                "mean q ≥ 1. Both the parameter (H1) and joint (H2b) oscillation classes form algebras."),
     terms=(),
     lean_identity="""
-∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} (hm : Programs.Measurable.PolyMoments ν) (A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
+∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l}
+    (hm : Programs.Measurable.PolyMoments ν)
+    (A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
     (∀ r₀ D, BorelFeedback.Envelope ν r₀ D → ∀ q : ℝ, 1 ≤ q →
       Tendsto (fun r => ∫ u, (D r u) ^ q ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0)) ∧
     BorelFeedback.ObservableAlgebra (BorelFeedback.H1 ν θ) ∧ BorelFeedback.ObservableAlgebra (BorelFeedback.H2b ν A θ)
@@ -738,13 +760,16 @@ BOREL_FEEDBACK_CUTOFF = Claim(
                "Composition with a Borel family B continuous at θ with B(θ) = A gives H1."),
     terms=(),
     lean_identity="""
-∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} {A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e} {F : (BorelFeedback.Row d × BorelFeedback.Row e) × BorelFeedback.Row l → ℝ}
+∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l}
+    {A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e}
+    {F : (BorelFeedback.Row d × BorelFeedback.Row e) × BorelFeedback.Row l → ℝ}
     {r₀ C : ℝ} {p : ℕ} {N : Set (BorelFeedback.Row d)} {D : ℝ → BorelFeedback.Row d → ℝ}
     (hm : Programs.Measurable.PolyMoments ν) (h : BorelFeedback.Oscillation ν A θ F r₀ C p N D),
     (BorelFeedback.Envelope ν (min (r₀ ^ 2) 1) (BorelFeedback.cutoff A C p D) ∧
     ∀ δ, 0 < δ → δ ≤ min (r₀ ^ 2) 1 → ∀ u ∉ N, ∀ B : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e,
       ‖B - A‖ ≤ δ → ∀ t, ‖t - θ‖ ≤ δ → |F ((u,B u),t) - F ((u,A u),θ)| ≤ BorelFeedback.cutoff A C p D δ u) ∧
-    ∀ B : BorelFeedback.Row l → (BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e), Measurable B → ContinuousAt B θ → B θ = A →
+    ∀ B : BorelFeedback.Row l → (BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
+        Measurable B → ContinuousAt B θ → B θ = A →
       BorelFeedback.H1 ν θ (fun x => F ((x.1,B x.2 x.1),x.2))
 """,
 )
