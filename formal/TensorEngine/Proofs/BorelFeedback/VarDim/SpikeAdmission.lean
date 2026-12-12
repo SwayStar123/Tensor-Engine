@@ -12,7 +12,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
-/-- The CE 6B gate which turns off on the critical population ratio. -/
+/-- The threshold gate which turns off on the critical population ratio. -/
 def criticalGate (z m : ℝ) : ℝ :=
   if m ≠ 3/2 ∧ |m-3/2|⁻¹ < z then 1 else 0
 
@@ -48,7 +48,7 @@ def SpikeAdmissible (α q : ℝ) : Prop :=
         (fun x => P.gate k x.1 x.2)) ∧
       HCont 2 (P.pop (P.balanced r) 2).law (P.pop (P.balanced r) 2).θ
         (fun x => x.1 1) ∧
-      HCont ⌈q⌉₊ (P.pop (P.balanced r) 4).law (P.pop (P.balanced r) 4).θ (P.classTest 0 f) ∧
+      RealHCont q (P.pop (P.balanced r) 4).law (P.pop (P.balanced r) 4).θ (P.classTest 0 f) ∧
       RestrictedHyp P (P.balanced r) 4 ∧ P.zeroOsc (P.balanced r) (P.classTest 0 f)
 
 lemma critical_gate_eq (z m : ℝ) :
@@ -204,17 +204,19 @@ lemma spike_admissible (q : ℝ) (hq : 2 < q) : SpikeAdmissible ((q-2)/(2*q)) q 
         ((signed_cont hα).comp ((continuous_apply (2 : Fin 3)).comp continuous_fst))
           (fun u _ => signed_bound u 2 hα ha)
   have hm := hcont_coord (P.pop p 2).law (P.pop p 2).θ 1 (by decide : 1 ≤ 2)
-  have ht : HCont ⌈q⌉₊ (P.pop p 4).law (P.pop p 4).θ (P.classTest 0 (test6B q)) := by
-    change HCont _ _ _ (fun x : Row 4 × Row 1 => |x.1 3|^q)
-    apply hcont_of_continuous (polynomial_population hB hg le_rfl)
+  have ht : RealHCont q (P.pop p 4).law (P.pop p 4).θ (P.classTest 0 (test6B q)) := by
+    change RealHCont _ _ _ (fun x : Row 4 × Row 1 => |x.1 3|^q)
+    apply real_hcont_of_continuous hq' (polynomial_population hB hg le_rfl)
     · exact ((continuous_apply _).comp continuous_fst).abs.rpow_const (fun _ => Or.inr hq')
     · intro u _
       rw [abs_of_nonneg (Real.rpow_nonneg (abs_nonneg _) _)]
-      exact coord_power_bound u _ hq' (Nat.le_ceil q)
+      apply Real.rpow_le_rpow (abs_nonneg _) _ hq'
+      rw [← Real.norm_eq_abs]
+      exact (norm_le_pi_norm u _).trans (le_add_of_nonneg_left zero_le_one)
   exact ⟨hi,hm,ht,⟨⟨fun _ => (by decide : 2 ≤ 4),fun _ => trivial⟩,
     fun k hk => (hi k hk).osc hB hg hk.le (fun _ _ _ => Set.mem_univ _),
     fun _ => hm.osc hB hg (by decide : 2 ≤ 4) (fun _ _ _ => Set.mem_univ _)⟩,
-    ht.osc hB hg le_rfl (fun _ _ _ => Set.mem_univ _)⟩
+    ht.ceil.osc hB hg le_rfl (fun _ _ _ => Set.mem_univ _)⟩
 
 #print axioms spike_admissible
 

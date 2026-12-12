@@ -69,12 +69,12 @@ lemma envelope_of_limit (hμ : PolyMoments μ) {D : ℝ → Row k → ℝ} {A : 
     (hr.mono fun r h => hdom r h.1 h.2) hI hl
 
 /-- Continuity and polynomial growth suffice for the rank-free joint row and scalar envelope. -/
-lemma hcont_of_continuous (hμ : PolyMoments μ) (hf : Continuous f)
-    (hg : ∀ u t, |f (u,t)| ≤ (1+‖u‖)^d) : HCont d μ θ f := by
+lemma real_hcont_of_continuous {q : ℝ} (hq : 0 ≤ q) (hμ : PolyMoments μ) (hf : Continuous f)
+    (hg : ∀ u t, |f (u,t)| ≤ (1+‖u‖)^q) : RealHCont q μ θ f := by
   let D (r : ℝ) (u : Row k) := windowModulus f (r,u,θ)
-  let A := (2:ℝ)^d+1
+  let A := (2:ℝ)^q+1
   have hb (r : ℝ) (hr : 0 < r) (hr' : r ≤ 1) (u : Row k) :
-      0 ≤ D r u ∧ D r u ≤ A*(1+‖u‖)^d := by
+      0 ≤ D r u ∧ D r u ≤ A*(1+‖u‖)^q := by
     refine ⟨(abs_nonneg _).trans (le_windowModulus hf hr
       (show ‖(u,θ)-(u,θ)‖ ≤ r by simpa using hr.le)),windowModulus_le f hr ?_⟩
     rintro ⟨v,t⟩ hv
@@ -82,8 +82,8 @@ lemma hcont_of_continuous (hμ : PolyMoments μ) (hf : Continuous f)
     have hn : 1+‖v‖ ≤ 2*(1+‖u‖) := by linarith [norm_le_norm_sub_add v u,norm_nonneg u]
     refine (abs_sub _ _).trans ((add_le_add (hg v t) (hg u θ)).trans ?_)
     dsimp only [A]
-    rw [add_mul,one_mul,← mul_pow]
-    exact add_le_add (pow_le_pow_left₀ (by positivity) hn _) le_rfl
+    rw [add_mul,one_mul,← Real.mul_rpow (by norm_num : (0:ℝ) ≤ 2) (by positivity : 0 ≤ 1 + ‖u‖)]
+    exact add_le_add (Real.rpow_le_rpow (by positivity) hn hq) le_rfl
   have hm (r : ℝ) : Measurable (D r) :=
     ((continuous_windowModulus hf).comp (continuous_const.prodMk
       (continuous_id.prodMk continuous_const))).measurable
@@ -92,12 +92,34 @@ lemma hcont_of_continuous (hμ : PolyMoments μ) (hf : Continuous f)
       (continuous_windowModulus hf).comp (continuous_id.prodMk continuous_const)
     simpa only [D,windowModulus_zero] using (hc.tendsto 0).mono_left
       (nhdsWithin_le_nhds (s := Set.Ioi (0 : ℝ)))
-  refine ⟨hf.measurable,1,one_pos,A,D,envelope_of_limit hμ hm hb (ae_of_all _ ht),
+  have hD : Envelope μ 1 D := by
+    refine envelope_of_limit (A := A) (d := ⌈q⌉₊) hμ hm (fun r hr hr' u => ?_) (ae_of_all _ ht)
+    refine ⟨(hb r hr hr' u).1,(hb r hr hr' u).2.trans (mul_le_mul_of_nonneg_left ?_ (by unfold A; positivity))⟩
+    exact (Real.rpow_le_rpow_of_exponent_le (by simp) (Nat.le_ceil q)).trans_eq (Real.rpow_natCast _ _)
+  refine ⟨hf.measurable,1,one_pos,A,D,hD,
     fun r hr hr' u => (hb r hr hr' u).2,fun u t _ => (hg u t).trans
       (le_mul_of_one_le_left (by positivity) (le_add_of_nonneg_left (by positivity))),
     ∅,MeasurableSet.empty,measure_empty,?_⟩
   intro r hr _ u _ v t hv ht
   exact le_windowModulus hf hr (show ‖(v,t)-(u,θ)‖ ≤ r from max_le hv ht)
+
+lemma hcont_of_continuous (hμ : PolyMoments μ) (hf : Continuous f)
+    (hg : ∀ u t, |f (u,t)| ≤ (1+‖u‖)^d) : HCont d μ θ f := by
+  simpa only [RealHCont,HCont,Real.rpow_natCast] using
+    (real_hcont_of_continuous (θ := θ) (q := (d : ℝ)) (by positivity) hμ hf
+      (by simpa only [Real.rpow_natCast] using hg))
+
+/-- The ceiling is needed only for reductions taking a natural-degree certificate. -/
+lemma RealHCont.ceil {q : ℝ} (h : RealHCont q μ θ f) : HCont ⌈q⌉₊ μ θ f := by
+  obtain ⟨hm,r,hr,A,D,hD,hb,hg,ho⟩ := h
+  have ha : 0 ≤ A := by
+    have hu := (abs_nonneg _).trans (hg 0 θ (by simpa using hr.le))
+    simpa using hu
+  have he (u : Row k) : A * (1 + ‖u‖) ^ q ≤ A * (1 + ‖u‖) ^ ⌈q⌉₊ :=
+    mul_le_mul_of_nonneg_left ((Real.rpow_le_rpow_of_exponent_le (by simp) (Nat.le_ceil q)).trans_eq
+      (Real.rpow_natCast _ _)) ha
+  exact ⟨hm,r,hr,A,D,hD,fun t ht ht' u => (hb t ht ht' u).trans (he u),
+    fun u t ht => (hg u t ht).trans (he u),ho⟩
 
 /-- A discontinuous threshold only requires a null boundary, not a density bound. -/
 lemma hcont_threshold (hμ : PolyMoments μ) (hf : Continuous f)
