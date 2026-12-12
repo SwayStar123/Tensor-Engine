@@ -53,6 +53,29 @@ def tables():
     return g
 
 
+def loaded_tables():
+    """Runtime selection, loaded tables on a position and a channel, and an inverse square root."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "embed")
+    h = g.offset(h, "selected", table="rows")
+    crop = (("getitem", (slice(None, ("input", "x", 1)),)), ("unsqueeze", (0,)))
+    h.producer.attrs.update(buffer="rows", table_selection=crop, table_rows=4)
+    h = g.scale(h, ONE, "gain")
+    h.producer.attrs.update(buffer="channel", buffer_axis=2, physical_rank=3, buffer_rsqrt_shift=0.1)
+    h = g.offset(h, "shift", table="channel")
+    h.producer.attrs.update(buffer="channel", physical_rank=3, buffer_order=(0, 1, 2), buffer_negate=True)
+    g.loss(g.linear(h, g.dim("out"), "read"), MSE)
+    return g
+
+
+def with_tables(model):
+    for (name, _), storage in model._fixed_buffer_names.items():
+        shape = (4, 1) if name == "rows" else (6,)
+        setattr(model, storage, torch.rand(shape, dtype=torch.float64))
+    return draw_inputs(model, 2, 3)
+
+
 def delta_rule(decay, beta, erase):
     """A delta-rule read (`delta_rule.conformance_graph`'s) with a per-channel, per-head or no decay, with or without a
     write strength, erasing or not."""
@@ -131,6 +154,7 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "coordinatewise": (coordinatewise, {"heads": 2, "packed": 12}, drawn(5)),
             "tables": (tables, {}, drawn(3)),
             "normalized": (lambda: models.deep_transformer(stream="normalized"), {"heads": 3, "head_dim": 2}, drawn(5)),
+            "loaded_tables": (loaded_tables, {}, with_tables),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
