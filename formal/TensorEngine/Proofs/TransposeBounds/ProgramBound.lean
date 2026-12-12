@@ -7,7 +7,7 @@ import TensorEngine.Proofs.TransposeBounds.Event
 import TensorEngine.Proofs.TransposeBounds.ProgramEvent
 
 open Finset
-open TensorEngine.Programs (dot cls)
+open TensorEngine.Programs (dot cls cls_eq_iff cls_eq_opp_iff)
 open TensorEngine.Programs.GenX
 
 noncomputable section

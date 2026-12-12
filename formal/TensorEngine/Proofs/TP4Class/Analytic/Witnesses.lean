@@ -1493,10 +1493,10 @@ private lemma lag_opposites (lane : Bool) (j : Fin k) :
   have hm : (Pₗ).matIndex (lagRevSlot lane j) = j.castSucc := by simp [Program.matIndex, hmeta.1]
   constructor
   · intro i h
-    exact ((GenX.cls_eq_opp_iff _ _).1 h).2
+    exact ((cls_eq_opp_iff _ _).1 h).2
       ((fwd ⟨i, i.isLt.trans hj⟩).2.trans (fwd j).2.symm)
   · intro i
-    rw [GenX.cls_eq_opp_iff, hm, hmeta.2.1]
+    rw [cls_eq_opp_iff, hm, hmeta.2.1]
     constructor
     · rintro ⟨hi, ht⟩
       have hu : i.val < 3*k := i.isLt.trans (lagRevSlot lane j).isLt

@@ -206,7 +206,7 @@ end Prob
 /-- No matrix used in both orientations before K: there are no Ż terms. -/
 lemma zdotMom_of_oneOrientation {K : ℕ} (hone : ∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) :
     ZdotMom mat tr X K := fun k hk t ht hc => by
-  obtain ⟨hm, hne⟩ := (GenX.cls_eq_opp_iff mat tr).1 hc
+  obtain ⟨hm, hne⟩ := (cls_eq_opp_iff mat tr).1 hc
   exact absurd (hone t k ht hk hm) hne
 
 /-- **One orientation per matrix: bounded input mean squares give bounded moments of every order**, for any

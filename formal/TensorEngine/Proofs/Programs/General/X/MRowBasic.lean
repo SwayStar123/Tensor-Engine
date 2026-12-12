@@ -1,4 +1,3 @@
-/- (copy for the abstract input map X and parameter arrays with a moment slot, namespace `GenX`) -/
 /- General NETSOR⊤, part (II), finite-n algebra: lookups in parameter arrays and row states, the Gram-Schmidt
    expansions dir_k = (1/L_kk) (x̃^k − Σ L_ku dir_u), and the coordinates of the new G-var `newCoord`. -/
 import Mathlib.Probability.Moments.Basic
@@ -52,38 +51,6 @@ lemma pg_restP (θ : ParG (k + 1)) (q : Fin 5) {s t : ℕ} (hs : s < k) (ht : t 
   unfold pg restP
   rw [dif_pos hs, dif_pos ht, dif_pos (hs.trans (Nat.lt_succ_self k)), dif_pos (ht.trans (Nat.lt_succ_self k))]
   rfl
-
-lemma sg_snoc_lt (S : Fin k → Fin 2 → ℝ) (v : Fin 2 → ℝ) (q : Fin 2) {s : ℕ} (hs : s < k) :
-    sg (Fin.snoc (α := fun _ => Fin 2 → ℝ) S v) q s = sg S q s := by
-  unfold sg
-  rw [dif_pos (hs.trans (Nat.lt_succ_self k)), dif_pos hs]
-  have e1 : (⟨s, hs.trans (Nat.lt_succ_self k)⟩ : Fin (k + 1)) = Fin.castSucc ⟨s, hs⟩ := rfl
-  rw [e1, Fin.snoc_castSucc]
-
-lemma sg_snoc_last (S : Fin k → Fin 2 → ℝ) (v : Fin 2 → ℝ) (q : Fin 2) :
-    sg (Fin.snoc (α := fun _ => Fin 2 → ℝ) S v) q k = v q := by
-  unfold sg
-  rw [dif_pos (Nat.lt_succ_self k)]
-  have e1 : (⟨k, Nat.lt_succ_self k⟩ : Fin (k + 1)) = Fin.last k := rfl
-  rw [e1, Fin.snoc_last]
-
-lemma sg_of_lt (S : Fin k → Fin 2 → ℝ) (q : Fin 2) (s : Fin k) : sg S q s = S s q := by
-  unfold sg
-  rw [dif_pos s.isLt]
-
-lemma eg_init (e : Fin (k + 1) → ℝ) {s : ℕ} (hs : s < k) : eg (Fin.init e) s = eg e s := by
-  unfold eg
-  rw [dif_pos hs, dif_pos (hs.trans (Nat.lt_succ_self k))]
-  rfl
-
-lemma eg_last (e : Fin (k + 1) → ℝ) : eg e k = e (Fin.last k) := by
-  unfold eg
-  rw [dif_pos (Nat.lt_succ_self k)]
-  rfl
-
-lemma eg_of_lt (e : Fin k → ℝ) (s : Fin k) : eg e s = e s := by
-  unfold eg
-  rw [dif_pos s.isLt]
 
 end Lookup
 

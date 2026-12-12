@@ -5,7 +5,7 @@
 import TensorEngine.Proofs.Programs.NoRank.ZdotSplit
 
 open MeasureTheory Finset
-open TensorEngine.Programs (dot cls oppClass ip gsDir gsNrm gsRes gsCoef cholRec Idx matsLaw)
+open TensorEngine.Programs (dot cls cls_eq_iff cls_eq_opp_iff oppClass ip gsDir gsNrm gsRes gsCoef cholRec Idx matsLaw)
 open TensorEngine.Programs.GenX
 
 noncomputable section

@@ -13,7 +13,7 @@ noncomputable section
 namespace TensorEngine.RatesGen
 
 open TensorEngine.Programs.GenX
-open TensorEngine.Programs (cls oppClass sg eg stdPi cholRec cholRec_congr cholRec_diag cholRec_lt_ne gramB
+open TensorEngine.Programs (cls cls_eq_iff oppClass sg eg stdPi cholRec cholRec_congr cholRec_diag cholRec_lt_ne gramB
   gs_bilin0)
 open Limits (PseudoLipschitz)
 

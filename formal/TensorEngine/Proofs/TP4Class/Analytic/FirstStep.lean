@@ -911,12 +911,12 @@ private lemma first_hat_seed (i : Fin K) (s : Fin D) : firstHatCoef P K c i (Fin
   unfold firstHatCoef
   apply if_neg
   intro he
-  exact first_seed_mat_ne P s i ((GenX.cls_eq_iff _ _).1 he).1
+  exact first_seed_mat_ne P s i ((cls_eq_iff _ _).1 he).1
 
 /-- Prepending the independent seeds preserves opposite matrix classes. -/
 private lemma first_opp_encoded (i j : ℕ) :
     cls matₑ trₑ (D+i) = oppClass matₑ trₑ (D+j) ↔ cls P.matIndex P.tr i = oppClass P.matIndex P.tr j := by
-  rw [GenX.cls_eq_opp_iff, GenX.cls_eq_opp_iff]
+  rw [cls_eq_opp_iff, cls_eq_opp_iff]
   simp only [IV.encMat_ge P.matIndex (Nat.le_add_right D _), IV.encTr_ge P.tr (Nat.le_add_right D _),
     Nat.add_sub_cancel_left, Fin.castAdd_inj]
 
@@ -937,7 +937,7 @@ private lemma first_hat_gram (hi : ∀ b, Joint (P.input b)) (i j : Fin K) :
   have hj' := Nat.add_lt_add_left j.isLt D
   have he := (GenX.zHat_cov_sum matₑ trₑ σₑ (φ := φₑ) ψₑ hi' hj').symm.trans
     (GenX.zHat_cov matₑ trₑ σₑ ψₑ (IV.jointPL_encPhi μ₀ (CFC.sqrt S₀) (first_freeze_joint hi c)) hi' hj')
-  simpa only [GenX.cls_eq_iff, IV.encMat_ge P.matIndex (Nat.le_add_right D _),
+  simpa only [cls_eq_iff, IV.encMat_ge P.matIndex (Nat.le_add_right D _),
     IV.encTr_ge P.tr (Nat.le_add_right D _), Nat.add_sub_cancel_left, Fin.castAdd_inj,
     first_encoded_gram P K c i j, firstHatCoef, dot] using he
 
@@ -953,7 +953,7 @@ private lemma first_fresh_hat (hi : ∀ b, Joint (P.input b)) (b : Fin K)
     Zₑ z (Fin.natAdd D b) = dot (firstHatCoef P K c b) z := by
   have hn (t : Fin (D+b.val)) : cls matₑ trₑ t ≠ oppClass matₑ trₑ (D+b.val) := by
     induction t using Fin.addCases with
-    | left t => exact fun he => first_seed_mat_ne P t b ((GenX.cls_eq_opp_iff _ _).1 he).1
+    | left t => exact fun he => first_seed_mat_ne P t b ((cls_eq_opp_iff _ _).1 he).1
     | right t => exact fun he => hf t ((first_opp_encoded P t b).1 he)
   have hpl := IV.jointPL_encPhi μ₀ (CFC.sqrt S₀) (first_freeze_joint hi c)
   obtain ⟨a, ha⟩ := GenX.zG_span matₑ trₑ σₑ ψₑ hpl (Nat.add_lt_add_left b.isLt D)
@@ -976,7 +976,7 @@ private lemma first_reused_hat (hi : ∀ b, Joint (P.input b)) (b t : Fin K) (ht
     | left i =>
       constructor
       · intro he
-        exact (first_seed_mat_ne P i b ((GenX.cls_eq_opp_iff _ _).1 he).1).elim
+        exact (first_seed_mat_ne P i b ((cls_eq_opp_iff _ _).1 he).1).elim
       · intro he
         have := congrArg Fin.val he
         simp only [t', Fin.val_natAdd, Fin.val_castAdd] at this
@@ -1153,16 +1153,16 @@ private lemma first_opposites (j : Fin k) :
   · intro i he
     have hi : i.val < k := i.isLt.trans j.isLt
     have ht : (P₁).tr i = false := (hf ⟨i, hi⟩).2
-    exact ((GenX.cls_eq_opp_iff _ _).1 he).2 (ht.trans (hf j).2.symm)
+    exact ((cls_eq_opp_iff _ _).1 he).2 (ht.trans (hf j).2.symm)
   constructor
   · intro i
     let a : Fin (3*k) := ⟨i, i.isLt.trans (firstReverseSlot j).isLt⟩
     change cls (P₁).matIndex (P₁).tr a = oppClass (P₁).matIndex (P₁).tr (firstReverseSlot j) ↔ a.val = _
     have ha : a < firstReverseSlot j := i.isLt
     rcases first_slots_cover a with ⟨t, ht⟩ | ⟨t, ht⟩ | ⟨t, ht⟩ <;> rw [ht] at ha ⊢
-    · rw [GenX.cls_eq_opp_iff, (hf t).1, (hf t).2, (hb j).1, (hb j).2]
+    · rw [cls_eq_opp_iff, (hf t).1, (hf t).2, (hb j).1, (hb j).2]
       simp [firstForwardSlot, Fin.ext_iff]
-    · rw [GenX.cls_eq_opp_iff, (hb t).2, (hb j).2]
+    · rw [cls_eq_opp_iff, (hb t).2, (hb j).2]
       simp only [ne_eq, not_true_eq_false, and_false, false_iff]
       have := j.isLt
       have := t.isLt
@@ -1175,13 +1175,13 @@ private lemma first_opposites (j : Fin k) :
     let a : Fin (3*k) := ⟨i, i.isLt.trans (firstReuseSlot j).isLt⟩
     change cls (P₁).matIndex (P₁).tr a = oppClass (P₁).matIndex (P₁).tr (firstReuseSlot j) ↔ a.val = _
     rcases first_slots_cover a with ⟨t, ht⟩ | ⟨t, ht⟩ | ⟨t, ht⟩ <;> rw [ht]
-    · rw [GenX.cls_eq_opp_iff, (hf t).2, (hu j).2]
+    · rw [cls_eq_opp_iff, (hf t).2, (hu j).2]
       simp only [ne_eq, not_true_eq_false, and_false, false_iff]
       have := j.isLt
       have := t.isLt
       change ¬ t.val = 2*k-1-j.val
       omega
-    · rw [GenX.cls_eq_opp_iff, (hb t).1, (hb t).2, (hu j).1, (hu j).2]
+    · rw [cls_eq_opp_iff, (hb t).1, (hb t).2, (hu j).1, (hu j).2]
       constructor
       · intro h
         have htj : t = j := Fin.castSucc_inj.mp h.1
@@ -1194,7 +1194,7 @@ private lemma first_opposites (j : Fin k) :
           have := t.isLt
           omega
         exact ⟨congrArg Fin.castSucc htj, by simp⟩
-    · rw [GenX.cls_eq_opp_iff, (hu t).2, (hu j).2]
+    · rw [cls_eq_opp_iff, (hu t).2, (hu j).2]
       simp only [ne_eq, not_true_eq_false, and_false, false_iff]
       have := j.isLt
       have := t.isLt

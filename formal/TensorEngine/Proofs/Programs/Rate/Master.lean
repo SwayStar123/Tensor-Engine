@@ -15,7 +15,7 @@ namespace TensorEngine.Rate
 
 open Limits (PseudoLipschitz)
 open Programs.GenX
-open Programs (cls cholRec matsLaw stdPi LocPL Idx initCol measurable_initCol weightLaw_map_initCol eg locPL_eg cholRec_congr oppClass sg locPL_sg pseudoLipschitz_coord integral_init_mul_last usedLater norm_init_sub_le norm_init_le)
+open Programs (cls cls_eq_iff cholRec matsLaw stdPi LocPL Idx initCol measurable_initCol weightLaw_map_initCol eg locPL_eg cholRec_congr oppClass sg locPL_sg pseudoLipschitz_coord integral_init_mul_last usedLater norm_init_sub_le norm_init_le)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
   {I : (ℕ → ℝ≥0∞) → Prop}
