@@ -551,7 +551,7 @@ def nexort_vector_partials_identity : Prop :=
 
 /-- Theorem B: at fixed scalars, a smooth nondegenerate prefix admits a coupling of the shared initial input and two MatMul transcripts. Its two marked marginals are exact at every width, and its normalized trace distance has L^p norm O(n^(-1/2+δ)) for any real p ≥ 1 and any δ > 0.
     Used by: Replay against the coupled MatMul outputs. -/
-def transcript_theorem_B_identity : Prop :=
+def transcript_theorem_b_identity : Prop :=
   ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {K : ℕ},
     Programs.OuterNG.SmoothPrefix P.encoded K → ∀ (E : Programs.OuterNG.EntryLaws M) (c : Fin d → ℝ),
     Programs.OuterNG.NonDegenerateKets P K c → ∀ {p δ : ℝ}, 1 ≤ p → 0 < δ →
@@ -567,7 +567,7 @@ def transcript_theorem_B_identity : Prop :=
 
 /-- Theorem T, conditional form: at fixed scalars, outside a measurable set of initial Gaussian inputs with probability O(n^-M) for any chosen natural M, the conditional non-Gaussian and Gaussian MatMul transcript laws of a smooth nondegenerate prefix are at tensor W_q distance at most O(n^(-1/2+δ)) for any real q ≥ 1 and δ > 0. The exceptional set may depend on these parameters.
     Used by: No rule consumes this claim. -/
-def transcript_theorem_T_cond_identity : Prop :=
+def transcript_theorem_t_cond_identity : Prop :=
   ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {K : ℕ},
     Programs.OuterNG.SmoothPrefix P.encoded K → ∀ (E : Programs.OuterNG.EntryLaws M) (c : Fin d → ℝ),
     Programs.OuterNG.NonDegenerateKets P K c → ∀ {q δ : ℝ}, 1 ≤ q → 0 < δ → ∀ M_pow : ℕ,

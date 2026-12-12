@@ -1133,7 +1133,7 @@ _FROZEN_PREFIX = f"""∀ {{M V d : ℕ}} (P : Programs.OuterAS.PrimitiveProgram 
   {_OUTER_NG}.NonDegenerateKets P K c →"""
 
 TRANSCRIPT_THEOREM_B = Claim(
-    name="transcript_theorem_B",
+    name="transcript_theorem_b",
     used_by="Replay against the coupled MatMul outputs",
     statement=(
         "Theorem B: at fixed scalars, a smooth nondegenerate prefix admits a coupling of the shared initial "
@@ -1155,7 +1155,7 @@ TRANSCRIPT_THEOREM_B = Claim(
 )
 
 TRANSCRIPT_THEOREM_T_COND = Claim(
-    name="transcript_theorem_T_cond",
+    name="transcript_theorem_t_cond",
     used_by="No rule consumes this claim",
     statement=(
         "Theorem T, conditional form: at fixed scalars, outside a measurable set of initial Gaussian inputs "
