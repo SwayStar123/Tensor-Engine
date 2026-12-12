@@ -105,7 +105,8 @@ lemma restricted_box_corollaries {A : ∀ n : PosProfile C, Set (Draw M n)} (h :
       simpa only [Function.comp_apply, ENNReal.div_top, zero_add] using ht.add ha
     apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => bot_le)
     intro j
-    exact (hsplit ε (n j)).trans (add_le_add (by simpa only [pow_one] using Filter.eventually_principal.1 hd (n j) (hn j)) le_rfl)
+    exact (hsplit ε (n j)).trans (add_le_add
+      (by simpa only [pow_one] using Filter.eventually_principal.1 hd (n j) (hn j)) le_rfl)
 
 /-- Lower floor approximation stays inside a nonintegral ratio box. -/
 def floorProfile (r : C → ℝ) (hr : ∀ b, 1 ≤ r b) (j : ℕ) : PosProfile C :=
@@ -199,7 +200,8 @@ lemma rank_zero_clopen (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, M
     have hρ (a : C) : 0 < r a := zero_lt_one.trans_le (hr.1 a).1
     have hl : ActiveLimits P .source (p r) (ratioFilter C r) K := by
       simpa only [normalise_eq (fun b => (hr.1 b).1) hr.2] using balanced_active_limits (P := P) (K := K) hρ
-    obtain ⟨C₀,hC₀,hTail⟩ := active_positive_zero_tail (q := .restricted) (p := p r) (v := .source) (F := ratioFilter C r)
+    obtain ⟨C₀,hC₀,hTail⟩ := active_positive_zero_tail (q := .restricted) (p := p r)
+        (v := .source) (F := ratioFilter C r)
       (h r hr) hl hk hpr 1
     change {n : PosProfile C | matsLaw M (Width n) (bad r n) ≤ C₀ / (minDim n.1 : ℝ≥0∞)^1} ∈ ratioFilter C r at hTail
     obtain ⟨U,hU,hU'⟩ := Filter.mem_comap.1 hTail

@@ -137,7 +137,8 @@ lemma class_append_sameNull (hB : P.jointBorel K) (hk : k < K)
   have he : classPositiveSplit hp hc ∘ pick (classPos P p (k+1) c) ∘ T =
       fun x : Row k × ℝ => (U x.1,m x.1 + s*x.2) := by
     funext x
-    simp only [Function.comp_apply,classPositiveSplit_pick,T,stepRow,Fin.init_snoc,Fin.snoc_last,U,m,s,Program.pivot] <;> rfl
+    simp only [Function.comp_apply,classPositiveSplit_pick,T,stepRow,Fin.init_snoc,Fin.snoc_last,U,m,s,
+        Program.pivot] <;> rfl
   rw [he]
   obtain ⟨h₁,h₂⟩ := gaussian_append_null_sets μ hU hm (Real.sqrt_pos.2 hp).ne'
   have hg₁ : gaussianReal 0 1 ≪ (volume : Measure ℝ) :=

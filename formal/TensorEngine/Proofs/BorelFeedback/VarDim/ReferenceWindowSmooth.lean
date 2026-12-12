@@ -39,7 +39,8 @@ lemma featureMean_admitted (h : Valid P p q K) (hk : k < K) (c d : ℕ → ℝ) 
   let A := Admitted P p q (k := k)
   have hAlg : ObservableAlgebra A := by
     cases q with
-    | restricted => exact programOsc_algebra (dead := Set.univ) (b := fun j _ => P.coef p j) (valid_reduced_moments h hk.le)
+    | restricted =>
+      exact programOsc_algebra (dead := Set.univ) (b := fun j _ => P.coef p j) (valid_reduced_moments h hk.le)
     | hybrid dead b => exact programOsc_algebra (dead := dead) (b := b) (valid_reduced_moments h hk.le)
   have hScale (a : ℝ) {f : Row k × Row L → ℝ} (hf : A f) : A (fun x => a*f x) := by
     simpa only [zero_mul,add_zero] using (hAlg.2 f (fun _ => 0) hf (hAlg.1 0)).1 a 0

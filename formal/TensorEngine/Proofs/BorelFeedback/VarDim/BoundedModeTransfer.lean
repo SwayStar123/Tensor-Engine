@@ -132,7 +132,8 @@ lemma profile_average_complete {B : Set (PosProfile C)} {p : PosProfile C → Sc
   simp_rw [← he]
   exact hs.tsum_ofReal_ne_top
 /-- Bounded-test modes follow by exchangeability and the all-order moving-centre tails. -/
-lemma bounded_box_modes {R : ℝ} (hp : P.jointBorel K) (hm : Measurable (P.classTest c f)) (ht : BoxTails P R c f (allDraws M))
+lemma bounded_box_modes {R : ℝ} (hp : P.jointBorel K) (hm : Measurable (P.classTest c f))
+    (ht : BoxTails P R c f (allDraws M))
     (hb : TestBounded f) : BalancedModes.{u} P .source c f R := by
   let p (n : PosProfile C) := P.balanced (minimumRatios n.1)
   constructor

@@ -34,7 +34,8 @@ lemma population_window_restrRow (hB : P.jointBorel K) {j k : ℕ} (hjk : j ≤ 
       exact Measure.map_id
 
 private lemma population_scaled_zero_append (hB : P.jointBorel K)
-    (hL : ∀ j < K, ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law) {j : ℕ} (hj : j < K) (hz : P.pivot p j = 0) :
+    (hL : ∀ j < K, ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law) {j : ℕ}
+        (hj : j < K) (hz : P.pivot p j = 0) :
     ∀ᵐ u ∂(P.pop p (j+1)).law,
       eg u j = ∑ a ∈ P.keep p j (cls P.mat P.tr j), P.coef p j a * eg u a := by
   let μ := (P.pop p j).law
@@ -100,7 +101,8 @@ lemma measurable_frozenEmbed : Measurable (P.frozenEmbed p k) := by
   · exact Finset.measurable_sum _ fun a _ => (hm a).const_mul _
 
 /-- A scaled population row is recovered from its retained coordinates, almost everywhere. -/
-lemma scaled_population_frozen_ae_of_memLp (hB : P.jointBorel K) (hL : ∀ j < K, ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
+lemma scaled_population_frozen_ae_of_memLp (hB : P.jointBorel K) (hL : ∀ j < K, ∀ a,
+    MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
     (hk : k ≤ K) : P.frozenEmbed p k ∘ pick (P.pos p k) =ᵐ[(P.pop p k).law] id := by
   have hA : ∀ᵐ u ∂(P.pop p k).law, ∀ i : Fin k, P.pivot p i = 0 →
       eg u i = ∑ a ∈ P.keep p i (cls P.mat P.tr i), P.coef p i a * eg u a := by
@@ -127,7 +129,8 @@ lemma scaled_population_frozen_ae_of_memLp (hB : P.jointBorel K) (hL : ∀ j < K
     rw [show picked (P.pos p k) (pick (P.pos p k) u) a = u ⟨a,ak⟩ from he ⟨a,ak⟩ (mem_filter.2 ⟨mem_univ _,hpos⟩),
       show eg u a = u ⟨a,ak⟩ by simp [eg,ak]]
 
-lemma scaled_reduced_frozen_pushforward_of_memLp (hB : P.jointBorel K) (hL : ∀ j < K, ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
+lemma scaled_reduced_frozen_pushforward_of_memLp (hB : P.jointBorel K) (hL : ∀ j < K,
+    ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
     (hk : k ≤ K) : (P.reducedLaw p k).map (P.frozenEmbed p k) = (P.pop p k).law := by
   have hm : Measurable (pick (P.pos p k)) := measurable_pi_iff.2 fun _ => measurable_pi_apply _
   rw [Program.reducedLaw, Measure.map_map measurable_frozenEmbed hm,

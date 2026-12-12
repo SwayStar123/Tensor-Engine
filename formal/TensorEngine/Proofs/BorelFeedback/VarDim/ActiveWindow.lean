@@ -155,7 +155,8 @@ def BlockDiagonal {k : ℕ} (J D : Finset (Fin k))
       A u (Fintype.equivFin ↑D i) = A u' (Fintype.equivFin ↑D i)
 
 /-- The restricted map is class-diagonal, Borel, and close to the frozen reference. -/
-def RestrictedReconstructionFor {k : ℕ} (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) .restricted k) : Prop :=
+def RestrictedReconstructionFor {k : ℕ} (S : WindowSupportFor (D := D) (P := P)
+    (v := v) (p := p) .restricted k) : Prop :=
   ∃ A : ∀ z : D.Index, (Fin (Width (D.profile z)) → Row (k - 1)) →
       (Row (Fintype.card ↑(P.pos p k)) →L[ℝ] Row (Fintype.card ↑(P.deadAt p Set.univ k))),
     (∀ z, Measurable (A z)) ∧
@@ -204,12 +205,16 @@ def FamilyScalarRates (q : StagePolicy L) (k : ℕ) : Prop :=
 
 /-- The sole prefix invariant: empirical rows may vary; population, null laws and tolerance centers do not. -/
 def FamilyInvariant (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolicy L) (k : ℕ) : Prop :=
-  (∃ S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k, ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S) ∧
-    FamilyReducedRates (D := D) (P := P) (v := v) (p := p) T q k ∧ FamilyScalarRates (D := D) (P := P) (v := v) (p := p) q k
+  (∃ S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k, ReconstructionFor
+      (D := D) (P := P) (v := v) (p := p) q S) ∧
+    FamilyReducedRates (D := D) (P := P) (v := v) (p := p) T q k ∧ FamilyScalarRates
+        (D := D) (P := P) (v := v) (p := p) q k
 
 /-- The original fixed-program interfaces are the constant-family instance. -/
-abbrev WindowSupport (F : Filter (PosProfile C)) := WindowSupportFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
-abbrev InvariantFor (F : Filter (PosProfile C)) := FamilyInvariant (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
+abbrev WindowSupport (F : Filter (PosProfile C)) := WindowSupportFor
+    (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
+abbrev InvariantFor (F : Filter (PosProfile C)) := FamilyInvariant (D := WindowFamily.fixed
+    (L := L) F) (P := P) (v := v) (p := p)
 abbrev Invariant (F : Filter (PosProfile C)) := InvariantFor P v p F (fun _ => PolyBounded)
 
 end TensorEngine.BorelFeedback.VarDim

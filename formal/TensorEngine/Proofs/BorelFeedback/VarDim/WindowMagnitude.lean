@@ -61,7 +61,8 @@ lemma active_feature_admitted (h : Valid P p q K) (hk : k < K) (m : ℕ) :
   let A := Admitted P p q (k := k)
   have hAlg : ObservableAlgebra A := by
     cases q with
-    | restricted => exact programOsc_algebra (dead := Set.univ) (b := fun j _ => P.coef p j) (valid_reduced_moments h hk.le)
+    | restricted =>
+      exact programOsc_algebra (dead := Set.univ) (b := fun j _ => P.coef p j) (valid_reduced_moments h hk.le)
     | hybrid dead b => exact programOsc_algebra (dead := dead) (b := b) (valid_reduced_moments h hk.le)
   have hMul (f g) (hf : A f) (hg : A g) : A (fun x => f x*g x) := (hAlg.2 f g hf hg).2
   have hAdd (f g) (hf : A f) (hg : A g) : A (fun x => f x+g x) := by
@@ -162,7 +163,8 @@ lemma feature_energy_cutoff (hD : WindowRateAlgebra D) (h : Valid P p q K) (hk :
     | hybrid dead b => exact hF.1
   have hMeasure (z : D.Index) : Measurable (fN z) := by
     have hG := measurable_family_resampled (v := v) D (valid_jointBorel h) hk.le z
-    have ht := (measurable_window_scalars_with (valid_jointBorel h) (D.profile z) (D.seed z) (Width (D.profile z)) k).comp hG
+    have ht := (measurable_window_scalars_with (valid_jointBorel h) (D.profile z)
+        (D.seed z) (Width (D.profile z)) k).comp hG
     exact measurable_feature_average hmF hG ht ((D.profile z).1 c)
   obtain ⟨S,hS,hSr,hCut⟩ := family_stat_cutoff hD ({()} : Finset Unit) R hRm
     (fun z _ => fN z) (fun z _ _ => hMeasure z) (fun _ => a)

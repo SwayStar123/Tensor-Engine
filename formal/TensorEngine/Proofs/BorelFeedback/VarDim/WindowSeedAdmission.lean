@@ -84,7 +84,8 @@ lemma positive_eg_osc {dead : Set ℕ} {b : Coefficients L} {j : Fin k}
   let g (x : (Row (Fintype.card ↑(P.pos p k)) × Row (Fintype.card ↑(P.deadAt p dead k))) × Row L) :=
     x.1.1 a
   refine ⟨(measurable_eg k j).comp measurable_fst,?_⟩
-  have hG : ∀ x : (Row (Fintype.card ↑(P.pos p k)) × Row (Fintype.card ↑(P.deadAt p dead k))) × Row L, eg (P.embed p dead b k x.2 x.1.1 x.1.2) j = g x := by
+  have hG : ∀ x : (Row (Fintype.card ↑(P.pos p k)) × Row (Fintype.card ↑(P.deadAt p dead k))) × Row L,
+      eg (P.embed p dead b k x.2 x.1.1 x.1.2) j = g x := by
     intro x
     change eg (P.embed p dead b k x.2 x.1.1 x.1.2) j = _
     simp [eg,j.isLt,Program.embed,hj,picked,g,a]

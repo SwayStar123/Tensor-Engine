@@ -146,6 +146,7 @@ lemma hybrid_window_transfer_local (hD₀ : WindowRateAlgebra D₀)
     _ ≤ S.P z ((((S₀ z ∪ S₂ z) ∪ S₃ z) ∪ S₄ z) ∪ S₅ z) := by
       simpa only [hZ z,add_zero] using measure_union_le (μ := S.P z) ((((S₀ z ∪ S₂ z) ∪ S₃ z) ∪ S₄ z) ∪ S₅ z) (Z z)
     _ ≤ _ := (measure_union_le (μ := S.P z) _ _).trans (add_le_add ((measure_union_le (μ := S.P z) _ _).trans
-      (add_le_add ((measure_union_le (μ := S.P z) _ _).trans (add_le_add (measure_union_le (μ := S.P z) _ _) le_rfl)) le_rfl)) le_rfl)
+      (add_le_add ((measure_union_le (μ := S.P z) _ _).trans (add_le_add (measure_union_le (μ :=
+          S.P z) _ _) le_rfl)) le_rfl)) le_rfl)
 
 end TensorEngine.BorelFeedback.VarDim

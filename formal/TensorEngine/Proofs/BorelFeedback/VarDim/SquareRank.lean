@@ -70,7 +70,7 @@ lemma square_prefix_stable (h : BorelFeedback.HybridHyp P K ∅ b) : PrefixRankS
       rw [square_run_same,square_xin]
       rfl
     have hrank := congrArg (fun V : Submodule ℝ (Row (Width n)) => Module.finrank ℝ V) hw
-    simp only [Set.mem_setOf_eq,hrank,popInputRank_eq_retained_card h.standing hk,
+    simp only [Set.mem_ofPred_eq,hrank,popInputRank_eq_retained_card h.standing hk,
       BorelFeedback.Program.retainedClass,liveInputs,square_mat,square_tr,square_pivot]
   exact ⟨hr,he,rank_events_eventually hr he⟩
 
@@ -86,7 +86,7 @@ lemma square_relation_rate (h : BorelFeedback.HybridHyp P K ∅ b)
     square_uniform P (A := A) (b := b) hr
   apply square_bad_congr (exact_relation_rate hv (square_active_limits P) le_rfl () hm hA)
   intro n W
-  simp only [Set.mem_setOf_eq,A,Program.observe,Program.parameters,square_active_width,square_run_same,
+  simp only [Set.mem_ofPred_eq,A,Program.observe,Program.parameters,square_active_width,square_run_same,
     square_scalars,square_mask,Fin.isLt,true_and,ne_eq]
 
 private lemma square_gram (P : BorelFeedback.Program M L) (Y : Row K × Row L → Row d)
@@ -120,7 +120,7 @@ lemma square_lifted (h : BorelFeedback.HybridHyp P K ∅ b) {Y : Row K × Row L 
     (by rw [square_population,hg]; exact hs) hl
   apply square_bad_congr H
   intro n W
-  simp only [Set.mem_setOf_eq,hg,square_gram,Program.parameters,square_run_same,square_scalars]
+  simp only [Set.mem_ofPred_eq,hg,square_gram,Program.parameters,square_run_same,square_scalars]
 
 lemma square_borel_gram (h : BorelFeedback.ConstantHyp P K) (Y : Row K → Row d)
     (hm : Measurable Y) :
@@ -133,7 +133,7 @@ lemma square_borel_gram (h : BorelFeedback.ConstantHyp P K) (Y : Row K → Row d
     exact (square_constant P h.standing).2 h
   have hw : widthBox (C := Unit) 1 = Set.univ := by
     ext n
-    simp only [widthBox,Set.mem_setOf_eq,Set.mem_univ,iff_true,one_mul]
+    simp only [widthBox,Set.mem_ofPred_eq,Set.mem_univ,iff_true,one_mul]
     intro i
     exact_mod_cast le_outerWidth n.1 i |>.trans_eq (square_minDim n).symm
   obtain ⟨N,hN,hRate⟩ :=
@@ -146,6 +146,6 @@ lemma square_borel_gram (h : BorelFeedback.ConstantHyp P K) (Y : Row K → Row d
   apply square_bad_congr hRate
   intro n W
   have hdim := congrArg (fun V : Submodule ℝ (Row d) => Module.finrank ℝ V) hker
-  simp only [Set.mem_setOf_eq,square_gram,hker,hdim,Function.comp_def]
+  simp only [Set.mem_ofPred_eq,square_gram,hker,hdim,Function.comp_def]
 
 end TensorEngine.BorelFeedback.VarDim

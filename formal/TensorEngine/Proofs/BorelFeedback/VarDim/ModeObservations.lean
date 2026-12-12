@@ -50,7 +50,8 @@ lemma integral_active_row_eq (hB : P.jointBorel K) (hm : Measurable (P.classTest
       ∫ W, f (Program.observe P v c (k := K) n W (Fin.castLE (le_outerWidth n.1 c) j))
         ∂matsLaw M (Width n) := by
   classical
-  let π : ∀ b : C, Equiv.Perm (Fin (n.1 b)) := Function.update (β := fun b => Equiv.Perm (Fin (n.1 b))) (fun b : C => Equiv.refl (Fin (n.1 b))) c (Equiv.swap i j)
+  let π : ∀ b : C, Equiv.Perm (Fin (n.1 b)) := Function.update (β := fun b =>
+      Equiv.Perm (Fin (n.1 b))) (fun b : C => Equiv.refl (Fin (n.1 b))) c (Equiv.swap i j)
   have hπ : π c i = j := by simp [π]
   let e (W : Draw M n) := W ∘ permuteDrawEquiv P n π
   let F (W : Draw M n) := f (Program.observe P v c (k := K) n W (Fin.castLE (le_outerWidth n.1 c) i))

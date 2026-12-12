@@ -77,11 +77,13 @@ lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D
       (∀ z, MeasurableSet (T z) ∧ T z ⊆ familyRestrict (P := P) (p := p) (v := v) D q z k) ∧
       familyResRate D (fun z => familyRestrict (P := P) (p := p) (v := v) D q z k \ T z) ∧
       ∀ z E, E ∈ T z → ∀ j ∈ J, |winAvg ((D.profile z).1 (S j).1)
-        (fun i => (S j).2 (familyResampled (P := P) (v := v) D z E i, P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E))) -
+        (fun i => (S j).2 (familyResampled (P := P) (v := v) D z E i,
+            P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E))) -
           ∫ u, (S j).2 (u, (P.pop p k).θ) ∂(P.pop p k).law| < δ := by
   let R := familyRestrict (P := P) (p := p) (v := v) D q
   let e (z : D.Index) (j : ι) (E : Fin (Width (D.profile z)) → Row k) :=
-    |winAvg ((D.profile z).1 (S j).1) (fun i => (S j).2 (familyResampled (P := P) (v := v) D z E i, P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E))) -
+    |winAvg ((D.profile z).1 (S j).1) (fun i => (S j).2 (familyResampled (P := P)
+        (v := v) D z E i, P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E))) -
       ∫ u, (S j).2 (u, (P.pop p k).θ) ∂(P.pop p k).law|
   let bad (j : ι) (z : D.Index) := R z k ∩ {E | δ ≤ e z j E}
   let T (z : D.Index) := R z k \ (⋃ j ∈ J, bad j z)
@@ -93,7 +95,8 @@ lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D
     apply Measurable.abs
     refine Measurable.sub_const ?_ _
     exact measurable_winAvg _ fun i => (hS j hj).1.comp
-      (((measurable_pi_apply i).comp hme).prodMk ((measurable_window_scalars_with hB (D.profile z) (D.seed z) (Width (D.profile z)) k).comp hme))
+      (((measurable_pi_apply i).comp hme).prodMk ((measurable_window_scalars_with hB
+          (D.profile z) (D.seed z) (Width (D.profile z)) k).comp hme))
   refine ⟨T, fun z => ⟨(hR z).diff (MeasurableSet.biUnion (Finset.countable_toSet J) (hbad z)),
     Set.diff_subset⟩, ?_, ?_⟩
   · apply family_resRate_mono hD _

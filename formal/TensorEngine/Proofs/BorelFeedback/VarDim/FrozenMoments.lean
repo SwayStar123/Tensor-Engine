@@ -124,7 +124,8 @@ lemma scaled_population_gram_stage (hB : P.jointBorel K) {j k a b : ℕ} (hj : j
   exact popGram_stage (measurable_clippedFrozen (p := p) hB) hj ha hb
 
 /-- The retained basis of each orientation is the same-class positive-pivot list. -/
-lemma mem_keep_iff_positive_of_memLp (hB : P.jointBorel K) (hL : ∀ j < K, ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
+lemma mem_keep_iff_positive_of_memLp (hB : P.jointBorel K) (hL : ∀ j < K, ∀ a,
+    MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
     (hk : k < K) {j : ℕ} {w : Fin (2*M)} :
     j ∈ P.keep p k w ↔ j < k ∧ cls P.mat P.tr j = w ∧ 0 < P.pivot p j := by
   unfold Program.keep

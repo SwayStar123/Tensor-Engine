@@ -127,7 +127,8 @@ lemma family_scalar_instruction_rate {D : WindowFamily C L} (hD : WindowRateAlge
     change ε ≤ |t z E j - θ j| at hj
     rw [← he, show θ j = (P.pop p k).θ j from windowPopulation_earlier_slot p j hOld] at hj
     apply hj.trans
-    simpa only [Pi.sub_apply,Real.norm_eq_abs] using norm_le_pi_norm (P.scalarsWith n (D.seed z) (familyResampled (P := P) (v := v) D z (initCol E)) -
+    simpa only [Pi.sub_apply,Real.norm_eq_abs] using norm_le_pi_norm (P.scalarsWith n
+        (D.seed z) (familyResampled (P := P) (v := v) D z (initCol E)) -
         (P.pop p k).θ) j
   by_cases hFuture : k+1 < P.time j
   · refine ⟨1,one_pos, hD.mono ?_ hD.zero⟩

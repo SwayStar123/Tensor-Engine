@@ -68,7 +68,8 @@ def classProduct (P : Program C M L) (J : Finset (Fin k)) :
     rw [classPack_at,classUnpack_at]
     have h (a₀ : Fin k) (ha₀ : a₀ ∈ J) (c₀ : C) (hc₀ : P.outputClass a₀ = c₀) :
         u (P.outputClass a₀) (Fintype.equivFin _
-          (⟨a₀,Finset.mem_filter.2 ⟨ha₀,rfl⟩⟩ : ↑(J.filter fun (x : Fin k) => P.outputClass x.val = P.outputClass a₀))) =
+          (⟨a₀,Finset.mem_filter.2 ⟨ha₀,rfl⟩⟩ : ↑(J.filter fun (x : Fin k) =>
+              P.outputClass x.val = P.outputClass a₀))) =
         u c₀ (Fintype.equivFin _
           (⟨a₀,Finset.mem_filter.2 ⟨ha₀,hc₀⟩⟩ : ↑(J.filter fun (x : Fin k) => P.outputClass x.val = c₀))) := by
       subst c₀
@@ -209,7 +210,8 @@ def extendClass (P : Program C M L) (J : Finset (Fin k)) (c : C)
     (v : Row (Fintype.card ↑(J.filter fun (a : Fin k) => P.outputClass a.val = c))) :
     Row (Fintype.card ↑J) := (classSlice P J c).symm (v,0)
 
-lemma extendClass_pack (J : Finset (Fin k)) (c : C) (v : Row (Fintype.card ↑(J.filter fun (a : Fin k) => P.outputClass a.val = c))) :
+lemma extendClass_pack (J : Finset (Fin k)) (c : C) (v : Row (Fintype.card ↑(J.filter fun (a : Fin k) =>
+    P.outputClass a.val = c))) :
     classPack P J (extendClass P J c v) c = v := by
   rw [← classSlice_fst,extendClass,MeasurableEquiv.apply_symm_apply]
 

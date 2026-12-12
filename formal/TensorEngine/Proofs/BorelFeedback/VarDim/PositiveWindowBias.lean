@@ -16,8 +16,10 @@ variable (P : Program C M L) (v : Convention) (p : Scales) (F : Filter (PosProfi
 variable {P v p F} {q : StagePolicy L} {D : WindowFamily C L}
 
 /-- Six-term smoothing transfer of the conditional mean, using the class-masked oscillation bounds. -/
-lemma positive_window_bias (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D) (h : Valid P p q K) (hl : ActiveLimits P v p F K)
-    (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
+lemma positive_window_bias (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+    (h : Valid P p q K) (hl : ActiveLimits P v p F K)
+    (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ =>
+        PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
     (T : FamilyPositiveWindow D P v p q k)
     {g : Row (Fintype.card ↑(classPos P p (k+1) (P.outputClass k))) → ℝ}
     (hm : Measurable g) (hg : PolyBounded g) :

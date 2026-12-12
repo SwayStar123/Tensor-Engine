@@ -65,7 +65,7 @@ lemma square_population_block (μ : Measure (Row k)) (θ : Row L) :
   funext t j
   by_cases hj : P.time j = k
   · simp only [dite_eq_left hj]
-    cases he : P.scalar j <;> simp only [he] <;> rfl
+    cases P.scalar j <;> rfl
   · simp only [dite_eq_right hj]
 
 lemma square_population (k : ℕ) : (squareInstance P).pop unitScales k = P.pop k := by
@@ -127,7 +127,8 @@ lemma square_embed (dead : Set ℕ) (b : Coefficients L) (t : Row L)
   have h (S T : Finset (Fin k)) (hS : P.pos k = S) (hT : P.deadAt dead k = T) :
       (fun j => if j ∈ S then picked S (cast (congrArg (fun J : Finset (Fin k) => Row (Fintype.card ↑J)) hS) x) j
         else if j ∈ T then picked T (cast (congrArg (fun J : Finset (Fin k) => Row (Fintype.card ↑J)) hT) z) j
-        else ∑ a ∈ P.same j, b j t a * picked S (cast (congrArg (fun J : Finset (Fin k) => Row (Fintype.card ↑J)) hS) x) a) =
+        else ∑ a ∈ P.same j, b j t a * picked S (cast (congrArg (fun J : Finset (Fin k) =>
+            Row (Fintype.card ↑J)) hS) x) a) =
         P.embed dead b k t x z := by
     subst S
     subst T
@@ -143,7 +144,8 @@ lemma square_surrogate (dead : Set ℕ) (x : Row (Fintype.card ↑(P.pos k))) :
       (LinearMap.toContinuousLinearMap (Matrix.toLin' (Matrix.of (fun i j =>
         let a := ((Fintype.equivFin ↑S).symm j).val.val
         let m := ((Fintype.equivFin ↑T).symm i).val.val
-        if a ∈ P.same m then P.coef m a else 0)))) (cast (congrArg (fun J : Finset (Fin k) => Row (Fintype.card ↑J)) hS) x) =
+        if a ∈ P.same m then P.coef m a else 0)))) (cast (congrArg (fun J : Finset (Fin k) =>
+            Row (Fintype.card ↑J)) hS) x) =
         cast (congrArg (fun J : Finset (Fin k) => Row (Fintype.card ↑J)) hT) (P.surrogate dead k x) := by
     subst S
     subst T

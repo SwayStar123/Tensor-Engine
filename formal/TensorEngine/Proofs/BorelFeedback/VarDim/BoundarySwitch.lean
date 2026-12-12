@@ -66,7 +66,8 @@ private lemma chi_lower :
   have hn := (Real.tendsto_sqrt_atTop.comp tendsto_natCast_atTop_atTop).const_mul_atTop (neg_pos.2 hb)
   filter_upwards [eventually_lt_of_lt_liminf (hp.trans_le ht),hn.eventually_gt_atTop (1/2),
     eventually_gt_atTop 0] with n hh hlarge hn'
-  rw [Measure.map_apply_of_aemeasurable (show AEMeasurable (CLT.fluctuation ν f n) (stdPi n) from h.forall_aemeasurable n) measurableSet_Iio] at hh
+  rw [Measure.map_apply_of_aemeasurable (show AEMeasurable (CLT.fluctuation ν f n)
+      (stdPi n) from h.forall_aemeasurable n) measurableSet_Iio] at hh
   refine hh.le.trans (measure_mono ?_)
   intro y hy
   change CLT.fluctuation ν f n y < b at hy

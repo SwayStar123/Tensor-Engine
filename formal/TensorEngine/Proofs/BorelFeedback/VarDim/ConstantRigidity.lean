@@ -271,7 +271,8 @@ lemma constant_population_sameNull_succ (h : ConstantHyp P p K) (h' : ConstantHy
       Real.sqrt_pos.2 (lt_of_le_of_ne (hq p') (fun h => hz (hzero.2 h.symm)))
     have hm (s : Scales) (hs : ConstantHyp P s K) :
         Measurable (meanStar P.mat P.tr s.σ (P.freeze s) s.γ (P.pop s k).law) := by
-      have hm := ((measurable_pi_apply (Fin.last k)).comp (measurable_population_step (p := s) (constant_jointBorel hs) hk)).comp
+      have hm := ((measurable_pi_apply (Fin.last k)).comp (measurable_population_step
+          (p := s) (constant_jointBorel hs) hk)).comp
         (measurable_id.prodMk (measurable_const : Measurable (fun _ : Row k => (0 : ℝ))))
       change Measurable (fun u : Row k => (stepRow P.mat P.tr s.σ (P.freeze s) s.γ (P.pop s k).law
         (u,0)) (Fin.last k)) at hm

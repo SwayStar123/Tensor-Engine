@@ -84,7 +84,8 @@ def Program.gate (k : ℕ) (u : Row k) (t : Row L) : ℝ :=
   P.toProgram.input k (P.mask (P.inputClass k) u) t
 
 /-- The population scalar block using the specified class marginals. -/
-def Program.momentBlock {k : ℕ} (μ : Measure (Row k)) (initial : Row L) (seed : Fin L → Option ℝ := fun _ => none) : Row L :=
+def Program.momentBlock {k : ℕ} (μ : Measure (Row k)) (initial : Row L) (seed : Fin L →
+    Option ℝ := fun _ => none) : Row L :=
   Fin.foldl L (fun t j =>
     if h : P.time j = k then
       Function.update t j (match seed j with

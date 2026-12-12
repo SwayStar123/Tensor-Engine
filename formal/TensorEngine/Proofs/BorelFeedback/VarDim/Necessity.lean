@@ -181,7 +181,8 @@ theorem vardim_stein_monomial_necessity {k r : ℕ} (T : Refocusing U k r) :
   have hn := fun n hm => refocusing_not_tight U T n hm (fun j => hl (n j))
   have he := refocusing_exponent_schedule U T
   obtain ⟨ho, _, hc⟩ := refocusing_chain_order U T
-  exact ⟨chain_admissible U _ _ hc ho.nodup, hw, hl, hn, he, fun a b _ hab ha => ⟨distinct_edge_schedule a b hab, hn (wideClass a) (he a ha)⟩⟩
+  exact ⟨chain_admissible U _ _ hc ho.nodup, hw, hl, hn, he, fun a b _ hab ha =>
+      ⟨distinct_edge_schedule a b hab, hn (wideClass a) (he a ha)⟩⟩
 
 #print axioms vardim_stein_monomial_necessity
 

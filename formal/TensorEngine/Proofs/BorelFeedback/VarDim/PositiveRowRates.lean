@@ -15,13 +15,16 @@ variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfi
 variable {q : StagePolicy L} {D : WindowFamily C L}
 
 /-- Seed-regression cutoffs and reconstructed class growth bound every empirical magnitude power. -/
-lemma positive_window_magnitude_cutoff (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D) (h : Valid P p q K) (hl : ActiveLimits P v p F K)
-    (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
+lemma positive_window_magnitude_cutoff (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+    (h : Valid P p q K) (hl : ActiveLimits P v p F K)
+    (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ =>
+        PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
     (T : FamilyPositiveWindow D P v p q k) (d : ℕ) :
     ∃ H : ℝ, ∃ B : ∀ n : D.Index, Set (Fin (Width (D.profile n)) → Row k),
       (∀ n, MeasurableSet (B n) ∧ B n ⊆ T.event n) ∧ familyResRate D (fun n => T.event n \ B n) ∧
       ∀ n E, E ∈ B n →
-        winAvg ((D.profile n).1 (P.outputClass k)) (fun i => windowConditionalMagnitude (D := D) (P := P) (v := v) (p := p) n E i ^ d) ≤ H := by
+        winAvg ((D.profile n).1 (P.outputClass k)) (fun i => windowConditionalMagnitude
+            (D := D) (P := P) (v := v) (p := p) n E i ^ d) ≤ H := by
   let c := P.outputClass k
   let J := sameBasis P p k
   let U := oppBasis P p k
@@ -87,9 +90,11 @@ lemma positive_window_magnitude_cutoff (hD : WindowRateAlgebra D) (hLift : Profi
 
 
 /-- Moment cutoff under active normalization; mere nondegeneracy leaves the innovation variance unbounded. -/
-lemma positive_window_moments (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D) (h : Valid P p q K) (hl : ActiveLimits P v p F K)
+lemma positive_window_moments (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+    (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k)
-    (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) q k) (hb : FamilySeedRates P v p D q k) (T : FamilyPositiveWindow D P v p q k)
+    (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
+        (T : FamilyPositiveWindow D P v p q k)
     {g : Row (Fintype.card ↑(classPos P p (k+1) (P.outputClass k))) → ℝ}
     (hm : Measurable g) (hg : PolyBounded g) (s : ℕ) :
     ∃ H : ℝ, ∃ B : ∀ n : D.Index, Set (Fin (Width (D.profile n)) → Row k),

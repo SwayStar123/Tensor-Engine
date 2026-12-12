@@ -69,7 +69,8 @@ def Program.jointBorel (K : ℕ) : Prop :=
 def ClassScales : Prop :=
   ∃ σc : Fin (2*M) → ℝ, (∀ w, σc w ≠ 0) ∧ p.σ = fun k => σc (cls P.mat P.tr k)
 
-/-- One common exceptional set for the exact span identity, uniformly in free dead coordinates, with class-constant scales. -/
+/-- One common exceptional set for the exact span identity, uniformly in free dead coordinates,
+    with class-constant scales. -/
 def Program.exact (dead : Set ℕ) (b : Coefficients L) (k : ℕ) : Prop :=
   ∃ r > (0 : ℝ), ∃ N : Set _, MeasurableSet N ∧ P.reducedLaw p k N = 0 ∧
     ClassScales P p ∧ ∀ u ∉ N, ∀ v t, ‖t - (P.pop p k).θ‖ ≤ r →

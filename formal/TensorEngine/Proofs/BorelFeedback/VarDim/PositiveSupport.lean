@@ -107,7 +107,8 @@ lemma family_positive_window_ac (h : WindowFacts P p q K) (hk : k < K) (hp : 0 <
     exact hb
 
 /-- A positive step keeps the earlier Borel event and intersects the next rank event. -/
-def family_positive_extended_support (hD : WindowRateAlgebra D) (h : WindowFacts P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
+def family_positive_extended_support (hD : WindowRateAlgebra D) (h : WindowFacts P p q K)
+    (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (T : FamilyPositiveWindow D P v p q k)
     (hT : ∀ n, T.event n ⊆ S.good n) : WindowSupportFor (D := D) P v p q (k+1) := by
   let A (n : D.Index) := initCol ⁻¹' T.event n ∩ familyRestrict (P := P) (v := v) (p := p) D q n (k+1)
@@ -175,7 +176,8 @@ lemma family_positive_hybrid_exact_reconstruction {dead : Set ℕ} {b : Coeffici
     exact h.trans (Finset.sum_congr rfl fun a ha => by rw [he a ((mem_retained_iff.1 ha).1.trans hj').le])
 
 /-- The event-restricted linear surrogate extends by a live block without changing old residuals. -/
-lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D) (h : WindowFacts P p .restricted K) (hk : k < K) (hp : 0 < P.pivot p k)
+lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D)
+    (h : WindowFacts P p .restricted K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p .restricted k} (hS : ReconstructionFor (D := D) P v p .restricted S)
     (T : FamilyPositiveWindow D P v p .restricted k) (hT : ∀ n, T.event n ⊆ S.good n) :
     ReconstructionFor (D := D) P v p .restricted (family_positive_extended_support hD h hk hp T hT) := by
@@ -276,7 +278,8 @@ lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D) (h : 
             _ = _ := by simp [A₀])))
 
 /-- Append the new live coordinate without changing the old exact or empirical singular map. -/
-lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : WindowFacts P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
+lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : WindowFacts P p q K)
+    (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (hS : ReconstructionFor (D := D) P v p q S)
     (T : FamilyPositiveWindow D P v p q k) (hT : ∀ n, T.event n ⊆ S.good n) :
     ReconstructionFor (D := D) P v p q (family_positive_extended_support hD h hk hp T hT) := by
@@ -291,16 +294,19 @@ lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : Wind
     have hEg (i : Fin (Width (D.profile n))) :
         (∑ j ∈ P.deadAt p dead k, if P.outputClass j = c then
           |familyResampled (P := P) (v := v) D n (initCol E) i j - picked (P.deadAt p dead k)
-            (P.surrogate p dead k (pick (P.pos p k) (familyResampled (P := P) (v := v) D n (initCol E) i))) j|^(2*q) else 0) =
+            (P.surrogate p dead k (pick (P.pos p k) (familyResampled (P := P)
+                (v := v) D n (initCol E) i))) j|^(2*q) else 0) =
         (∑ j ∈ P.deadAt p dead (k+1), if P.outputClass j = c then
           |familyResampled (P := P) (v := v) D n E i j - picked (P.deadAt p dead (k+1))
-            (P.surrogate p dead (k+1) (pick (P.pos p (k+1)) (familyResampled (P := P) (v := v) D n E i))) j|^(2*q) else 0) := by
+            (P.surrogate p dead (k+1) (pick (P.pos p (k+1)) (familyResampled
+                (P := P) (v := v) D n E i))) j|^(2*q) else 0) := by
       rw [← family_resampled_init]
       exact dead_energy_append_live hp c q (familyResampled (P := P) (v := v) D n E i)
     simpa only [Set.mem_preimage, Set.mem_setOf_eq, hEg] using hE
 
 /-- Conditional row densities extend restricted AC, and the old reconstruction is unchanged. -/
-lemma family_positive_window_support (hD : WindowRateAlgebra D) (h : WindowFacts P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
+lemma family_positive_window_support (hD : WindowRateAlgebra D) (h : WindowFacts P p q K)
+    (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (hS : ReconstructionFor (D := D) P v p q S)
     (T : FamilyPositiveWindow D P v p q k) (hT : ∀ n, T.event n ⊆ S.good n) :
     ∃ S' : WindowSupportFor (D := D) P v p q (k+1), ReconstructionFor (D := D) P v p q S' :=

@@ -150,7 +150,8 @@ lemma window_run_active_last (P : Program C M L) (v : Convention) (n : PosProfil
   change (if P.tr k then Ops.linearT (1/√N) (blk W (P.mat k)) (GenX.xin X G k)
       else Ops.linear (1/√N) (blk W (P.mat k)) (GenX.xin X G k)) I = _
   cases ht : P.tr k
-  · simp only [ht,Bool.false_eq_true,ite_false,Ops.linear,Ops.dot,Ops.sumFin_eq_sum,blk,hX,activeMatrix,activeMatrixIndex]
+  · simp only [ht,Bool.false_eq_true,ite_false,Ops.linear,Ops.dot,Ops.sumFin_eq_sum,blk,hX,activeMatrix,
+      activeMatrixIndex]
     have h (j : Fin (Width n)) : W (P.mat k,I,j) * (if j.val < a then √(N/d)*P.gate k (G j) t else 0) =
         √(N/d)*(if j.val < a then W (P.mat k,I,j)*P.gate k (G j) t else 0) := by
       split_ifs <;> ring

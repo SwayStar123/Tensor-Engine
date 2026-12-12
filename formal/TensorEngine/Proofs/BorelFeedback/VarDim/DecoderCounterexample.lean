@@ -295,7 +295,8 @@ lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :
       · change H1 (P.pop p 2).law t (fun x => D.paired (x.1 0) (x.1 1))
         refine h1_parameterFree (h.1.comp ((measurable_pi_apply 0).prodMk (measurable_pi_apply 1)))
           ⟨1, 0, fun u => ?_⟩ _ _
-        simpa only [Function.comp_apply, pow_zero, mul_one, abs_of_nonneg (h.2.1 (u 0) (u 1)).1] using (h.2.1 (u 0) (u 1)).2
+        simpa only [Function.comp_apply, pow_zero, mul_one, abs_of_nonneg (h.2.1 (u 0)
+            (u 1)).1] using (h.2.1 (u 0) (u 1)).2
       · change H1 (P.pop p 2).law t (fun x => x.1 0)
         exact h1_parameterFree (measurable_pi_apply 0) (by simpa [eg] using (polyBounded_eg (k := 2) 0)) _ _
       · trivial

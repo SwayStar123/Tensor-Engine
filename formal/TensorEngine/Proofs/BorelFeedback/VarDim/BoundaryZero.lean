@@ -33,7 +33,8 @@ private lemma code_standard {k L : ℕ} {μ : Measure (Row k)} (i : Fin k)
   have hn (u) : ‖U u‖ ≤ ‖u‖ :=
     (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun _ => norm_le_pi_norm u i
   have hU : μ.map U = standardNormal.map (fun z (_ : Fin 1) => z) := by
-    rw [← hl,Measure.map_map (show Measurable (fun z : ℝ => fun _ : Fin 1 => z) from measurable_pi_iff.2 fun _ => measurable_id) (measurable_pi_apply i)]
+    rw [← hl,Measure.map_map (show Measurable (fun z : ℝ => fun _ : Fin 1 =>
+        z) from measurable_pi_iff.2 fun _ => measurable_id) (measurable_pi_apply i)]
     rfl
   obtain ⟨r,C,p,N,D,hD⟩ := code_h2b code_oscillation
   have he := hD.envelope.projection hm hn hU

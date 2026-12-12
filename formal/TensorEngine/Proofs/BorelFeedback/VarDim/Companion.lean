@@ -134,13 +134,15 @@ lemma companion_weight_limits {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ 
     | false =>
       have htj : P.tr j = true := by cases h : P.tr j <;> simp_all
       have he : (P.source (P.mat k), P.target (P.mat k)) ∈ conventionIEdges P K :=
-        Or.inr ⟨j, hj.trans hk, k, hk, hj, hm, htj, htk, by simp [Program.edge, Program.inputClass, Program.outputClass, htk]⟩
+        Or.inr ⟨j, hj.trans hk, k, hk, hj, hm, htj, htk, by simp [Program.edge,
+            Program.inputClass, Program.outputClass, htk]⟩
       have hz := (hpos (hm ▸ hmem (hj.trans hk) htj) he).ne'
       have heq (n : PosProfile C) : crossWeight Q v p n k j = (σ₀ (P.mat k))⁻¹ := by
         have hd : 0 < (n.1 (P.source (P.mat k)) : ℝ) := Nat.cast_pos.2 (n.2 _)
         rw [crossWeight, hi, hnk, hnj, hσf htk, hσt htj, hm]
         simp only [htk, htj,
-          hz, Bool.false_eq_true, ite_true, ite_false, true_and, false_and, and_false, Program.inputClass, one_mul, mul_one, ← pow_two, Real.sq_sqrt hd.le]
+          hz, Bool.false_eq_true, ite_true, ite_false, true_and, false_and, and_false,
+              Program.inputClass, one_mul, mul_one, ← pow_two, Real.sq_sqrt hd.le]
         field_simp [hd.ne', hz]
       have hγ : p.γ k = (σ₀ (P.mat k))⁻¹ := by simp [p, companionScales, sourceScales, htk]
       simpa only [heq, hγ] using
@@ -164,7 +166,8 @@ lemma companion_weight_limits {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ 
           rw [hsq _ _ (hmem hk htk)]
           rw [crossWeight, hi, hnk, hnj, hσt htk, hσf htj, hm]
           simp only [htk, htj, hz,
-            Bool.false_eq_true, ite_true, ite_false, true_and, false_and, and_false, Program.inputClass, mul_one, ← pow_two, Real.sq_sqrt hd.le, div_div]
+            Bool.false_eq_true, ite_true, ite_false, true_and, false_and, and_false,
+                Program.inputClass, mul_one, ← pow_two, Real.sq_sqrt hd.le, div_div]
         have hdiv : σ₀ (P.mat k) ^ 2 / σ₀ (P.mat k) = σ₀ (P.mat k) := by
           rw [pow_two, mul_div_cancel_right₀ _ hz]
         simpa only [heq, hγ, hdiv] using ((hlim (P.mat k)).pow 2).div_const (σ₀ (P.mat k))
@@ -317,7 +320,8 @@ lemma conventionI_realLimit_eq_balanced (n : PosProfile C) :
   unfold Program.realLimit
   rw [conventionI_centers_eq_balanced P n K le_rfl]
 
-/-- Companion hypotheses include the joint scalar/vanishing-coordinate control; all centres agree on the positive locus. -/
+/-- Companion hypotheses include the joint scalar/vanishing-coordinate control; all
+    centres agree on the positive locus. -/
 theorem vardim_conventionI_directed {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, CompanionHyp P c f σ) :
     ContinuousOn (companionCenter P c f) (sigmaBox P K R) ∧
     (∀ σ ∈ sigmaBox P K R, (∀ m, 0 < σ m) →

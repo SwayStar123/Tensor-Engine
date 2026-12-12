@@ -197,7 +197,8 @@ def centerTails (F : Filter (PosProfile C)) (θ : PosProfile C → Row L) (l : P
     {W | ε ≤ |P.average v n c f W - l n| ∨ ε ≤ ‖P.parameters v n K W - θ n‖})
 
 /-- Pointwise local bounds give continuous centres whenever arbitrarily large common profiles exist. -/
-lemma centers_of_local_at {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosProfile C → α} (θ : α → Row L) (l : α → ℝ)
+lemma centers_of_local_at {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosProfile C →
+    α} (θ : α → Row L) (l : α → ℝ)
     (hdense : ∀ a ∈ G, ∀ U ∈ 𝓝 a, ∀ m : ℕ, ∃ n : PosProfile C, r n ∈ U ∧ m ≤ minDim n.1)
     (h : ∀ a ∈ G, centerTails P v c f (comap r (𝓝 a)) (fun _ => θ a) (fun _ => l a) (allDraws M)) :
     ContinuousOn θ G ∧ ContinuousOn l G := by

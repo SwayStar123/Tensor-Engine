@@ -51,9 +51,11 @@ lemma positive_window_reduced_output (hD : WindowRateAlgebra D)
   let mean := ∫ u, g u ∂classPosLaw P p (k+1) c
   have hhalf := half_pos hε
   obtain ⟨H,B,hB,hTB,hM⟩ := hMom s
-  let E₀ (n : D.Index) : Set (Fin (Width (D.profile n)) → Row (k+1)) := initCol ⁻¹' (familyRestrict (P := P) (v := v) (p := p) D q n k \ T.event n)
+  let E₀ (n : D.Index) : Set (Fin (Width (D.profile n)) → Row (k+1)) :=
+      initCol ⁻¹' (familyRestrict (P := P) (v := v) (p := p) D q n k \ T.event n)
   let E₁ (n : D.Index) : Set (Fin (Width (D.profile n)) → Row (k+1)) := initCol ⁻¹' (T.event n \ B n)
-  let E₂ (n : D.Index) : Set (Fin (Width (D.profile n)) → Row (k+1)) := initCol ⁻¹' (T.event n ∩ {E | ε/2 ≤ |K' n E - mean|})
+  let E₂ (n : D.Index) : Set (Fin (Width (D.profile n)) → Row (k+1)) := initCol ⁻¹' (T.event n ∩
+      {E | ε/2 ≤ |K' n E - mean|})
   let E₃ (n : D.Index) : Set (Fin (Width (D.profile n)) → Row (k+1)) := initCol ⁻¹' B n ∩
     {E | ε/2 ≤ |stat n E - K' n (initCol E)|}
   have h₀ := family_resRate_init hD T.rare
@@ -88,7 +90,8 @@ lemma positive_window_reduced_output (hD : WindowRateAlgebra D)
 /-- Combine conditional concentration in the output class with inherited rates in every other class. -/
 lemma positive_window_reduced (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
     (hClose : WindowOrderClosure D) (h : Valid P p q K) (hl : ActiveLimits P v p F K)
-    (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
+    (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ =>
+        PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
     (T : FamilyPositiveWindow D P v p q k) : FamilyReducedRates (D := D) P v p (fun _ => PolyBounded) q (k+1) := by
   intro c g hm hg ε hε
   by_cases hc : P.outputClass k = c

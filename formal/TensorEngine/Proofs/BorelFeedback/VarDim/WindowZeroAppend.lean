@@ -11,7 +11,8 @@ open Programs Programs.Measurable
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L k : ℕ} {P : Program C M L} {p : Scales} {dead : Set ℕ}
 
 private abbrev PosRow (P : Program C M L) (p : Scales) (k : ℕ) := Row (Fintype.card ↑(P.pos p k))
-private abbrev DeadRow (P : Program C M L) (p : Scales) (dead : Set ℕ) (k : ℕ) := Row (Fintype.card ↑(P.deadAt p dead k))
+private abbrev DeadRow (P : Program C M L) (p : Scales) (dead : Set ℕ) (k : ℕ) :=
+    Row (Fintype.card ↑(P.deadAt p dead k))
 
 /-- Put one retained positive-coordinate read in the newly appended dead slot. -/
 def zeroLastReadCLM (P : Program C M L) (p : Scales) (dead : Set ℕ) (k : ℕ)
@@ -45,14 +46,16 @@ lemma norm_zeroLastReadCLM_le (hm : Fin.last k ∈ P.deadAt p dead (k+1)) (a : �
 def zeroAppendMap (P : Program C M L) (p : Scales) (dead : Set ℕ) (k : ℕ)
     (hm : Fin.last k ∈ P.deadAt p dead (k+1)) (A : PosRow P p k →L[ℝ] DeadRow P p dead k)
     (a : ℕ → ℝ) : PosRow P p (k+1) →L[ℝ] DeadRow P p dead (k+1) :=
-  ((selectedPrefix (P.deadAt p dead (k+1)) (P.deadAt p dead k))).comp (A.comp ((selectedPrefix (P.pos p k) (P.pos p (k+1))))) +
+  ((selectedPrefix (P.deadAt p dead (k+1)) (P.deadAt p dead k))).comp (A.comp ((selectedPrefix
+      (P.pos p k) (P.pos p (k+1))))) +
     ∑ j ∈ P.keep p k (cls P.mat P.tr k), a j • zeroLastReadCLM P p dead k hm j
 
 lemma zeroAppendMap_old (hm : Fin.last k ∈ P.deadAt p dead (k+1))
     (A : PosRow P p k →L[ℝ] DeadRow P p dead k) (a : ℕ → ℝ) (u : PosRow P p (k+1))
     (i : Fin (Fintype.card ↑(P.deadAt p dead (k+1))))
     (hi : i ≠ Fintype.equivFin ↑(P.deadAt p dead (k+1)) ⟨Fin.last k,hm⟩) :
-    zeroAppendMap P p dead k hm A a u i = ((selectedPrefix (P.deadAt p dead (k+1)) (P.deadAt p dead k))) (A ((selectedPrefix (P.pos p k) (P.pos p (k+1))) u)) i := by
+    zeroAppendMap P p dead k hm A a u i = ((selectedPrefix (P.deadAt p dead (k+1))
+        (P.deadAt p dead k))) (A ((selectedPrefix (P.pos p k) (P.pos p (k+1))) u)) i := by
   simp [zeroAppendMap,ContinuousLinearMap.add_apply,ContinuousLinearMap.sum_apply,Finset.sum_apply,
     ContinuousLinearMap.smul_apply,zeroLastReadCLM_apply,hi]
 
@@ -61,7 +64,8 @@ lemma zeroAppendMap_last (hm : Fin.last k ∈ P.deadAt p dead (k+1))
     zeroAppendMap P p dead k hm A a u (Fintype.equivFin ↑(P.deadAt p dead (k+1)) ⟨Fin.last k,hm⟩) =
       ∑ j ∈ P.keep p k (cls P.mat P.tr k), a j * picked (P.pos p (k+1)) u j := by
   classical
-  have hOld : ((selectedPrefix (P.deadAt p dead (k+1)) (P.deadAt p dead k))) (A ((selectedPrefix (P.pos p k) (P.pos p (k+1))) u))
+  have hOld : ((selectedPrefix (P.deadAt p dead (k+1)) (P.deadAt p dead k))) (A
+      ((selectedPrefix (P.pos p k) (P.pos p (k+1))) u))
       (Fintype.equivFin ↑(P.deadAt p dead (k+1)) ⟨Fin.last k,hm⟩) = 0 := by
     rw [selectedPrefix_apply,Equiv.symm_apply_apply]
     simp [picked]
@@ -109,7 +113,8 @@ lemma zeroAppendMap_sub_norm_le (hm : Fin.last k ∈ P.deadAt p dead (k+1))
       ‖A-B‖ + ∑ j ∈ P.keep p k (cls P.mat P.tr k), |a j-b j| := by
   have he :
       zeroAppendMap P p dead k hm A a - zeroAppendMap P p dead k hm B b =
-        ((selectedPrefix (P.deadAt p dead (k+1)) (P.deadAt p dead k))).comp ((A-B).comp ((selectedPrefix (P.pos p k) (P.pos p (k+1))))) +
+        ((selectedPrefix (P.deadAt p dead (k+1)) (P.deadAt p dead k))).comp ((A-B).comp
+            ((selectedPrefix (P.pos p k) (P.pos p (k+1))))) +
           ∑ j ∈ P.keep p k (cls P.mat P.tr k), (a j-b j) • zeroLastReadCLM P p dead k hm j := by
     apply ContinuousLinearMap.ext
     intro u

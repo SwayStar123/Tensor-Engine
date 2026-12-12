@@ -102,7 +102,8 @@ lemma observable (hk : k ≤ K) (hc : T.PriorCoefficients a k)
     {t : I → Row L} (ht : ContinuousAt t a) (he : t a = (P.pop (T.scale a) k).θ)
     {f : Row k × Row L → ℝ} (hf : P.zeroOsc (T.scale a) f) :
     Sweep (T.law a k a) a (fun b u => f (T.recover a k b u,t b)) := by
-  let F := fun x : (T.Reduced a k × Row (Fintype.card ↑(P.deadAt (T.scale a) Set.univ k))) × Row L => f (P.embed (T.scale a) Set.univ (fun j _ => P.coef (T.scale a) j)
+  let F := fun x : (T.Reduced a k × Row (Fintype.card ↑(P.deadAt (T.scale a) Set.univ k))) × Row L =>
+      f (P.embed (T.scale a) Set.univ (fun j _ => P.coef (T.scale a) j)
     k x.2 x.1.1 x.1.2,x.2)
   have ho : H2b (T.law a k a) (T.lift a k a) (t a) F := by rw [he]; exact hf.2
   exact Sweep.oscillating (T.moments a hk a) (T.lift_continuous a hk hc) ht ho

@@ -54,7 +54,8 @@ lemma family_measure_terminal (D : WindowFamily C L) (hB : P.jointBorel K) (q : 
     exact hf.comp ((measurable_pi_apply i).prodMk ht)
   have hb : Measurable b := (ht.sub measurable_const).norm
   have hH : MeasurableSet H :=
-    hR.inter ((measurableSet_le measurable_const (ha.sub measurable_const).abs).union (measurableSet_le measurable_const hb))
+    hR.inter ((measurableSet_le measurable_const (ha.sub measurable_const).abs).union
+        (measurableSet_le measurable_const hb))
   have hW : {W | run W ∈ R ∧ (ε ≤ |a (run W)-P.realLimit p c f| ∨ ε ≤ b (run W))} = run ⁻¹' H := rfl
   have hE : res ⁻¹' H =
       (familyRestrict (P := P) (p := p) (v := v) D q z K ∩ {E | ε ≤ |a (res E) - P.realLimit p c f|}) ∪

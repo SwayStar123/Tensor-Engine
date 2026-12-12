@@ -96,7 +96,8 @@ lemma CtrlData.section_test (h : CtrlData P b K) (hk : k ≤ K) (c : C)
   letI (a : C) : IsProbabilityMeasure (classPosLaw P unitScales k a) :=
     (Measure.isProbabilityMeasure_map_iff (measurable_pick _).aemeasurable).2 inferInstance
   refine ctrl_section (μ := classPosLaw P unitScales k c)
-    (ν := Measure.pi fun j : {a // a ≠ c} => classPosLaw P unitScales k j.val) (classSlice P (P.pos unitScales k) c) (classSlice_preserving h.borel hk c)
+    (ν := Measure.pi fun j : {a // a ≠ c} => classPosLaw P unitScales k j.val) (classSlice P
+        (P.pos unitScales k) c) (classSlice_preserving h.borel hk c)
     (extendClass_norm_le _ _) hf.2 ?_
   intro u t
   exact (congrArg (fun z => ctrlClassTest P b c f (z,t)) (classSlice_fst (P := P) (P.pos unitScales k) c u)).trans

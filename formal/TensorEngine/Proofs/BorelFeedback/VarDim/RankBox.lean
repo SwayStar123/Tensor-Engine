@@ -92,7 +92,8 @@ lemma feedback_box_bounded_tests {R : ℝ} (h : ∀ r ∈ ratioBox R, ConstantHy
     CentersContinuous P (ratioBox R) P.balanced c (g ∘ Prod.fst) ∧
       BoxTails P R c (g ∘ Prod.fst) (allDraws M) := by
   obtain ⟨hc,ht,_⟩ := unconditional_box.{0} P c (g ∘ Prod.fst) (R := R) (fun r hr =>
-    (vardim_feedback_local.{0} (fun b => zero_lt_one.trans_le (hr.1 b).1) (constant_bounded_exact (h r hr) c g hm hb)).1)
+    (vardim_feedback_local.{0} (fun b => zero_lt_one.trans_le (hr.1 b).1) (constant_bounded_exact
+        (h r hr) c g hm hb)).1)
   exact ⟨hc,ht⟩
 
 /-- A Borel relation uniform on a scalar tube is transferred exactly there. -/

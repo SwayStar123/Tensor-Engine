@@ -25,7 +25,8 @@ lemma CtrlData.class_center (h : CtrlData P b K) (hk : k ≤ K) (c : C)
     {f : Row k × Row L → ℝ} (hf : CtrlTest P b (P.classTest c f)) :
     (∫ u, ctrlClassTest P b c f (u,(P.pop unitScales k).θ) ∂classPosLaw P unitScales k c) =
       P.realLimit unitScales c f := by
-  have hm : Measurable (fun u => ctrlClassTest P b c f (u,(P.pop unitScales k).θ)) := (h.section_test hk c hf).1.comp (measurable_id.prodMk
+  have hm : Measurable (fun u => ctrlClassTest P b c f (u,(P.pop unitScales k).θ)) :=
+      (h.section_test hk c hf).1.comp (measurable_id.prodMk
     (measurable_const (a := (P.pop unitScales k).θ)))
   unfold classPosLaw
   rw [integral_map (measurable_pick _).aemeasurable hm.aestronglyMeasurable]

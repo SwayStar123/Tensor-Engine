@@ -38,7 +38,7 @@ lemma square_xin (n : PosProfile Unit) (G : Fin (Width n) → Row k) :
     have hW : (Width n : ℝ) ≠ 0 := by
       rw [← square_active_width]
       exact Nat.cast_ne_zero.2 (n.2 ()).ne'
-    simp only [hw, i.isLt, if_true, div_self hW, Real.sqrt_one, one_mul, square_gate, square_scalars]
+    simp only [hw, i.isLt, ite_true, div_self hW, Real.sqrt_one, one_mul, square_gate, square_scalars]
   · simp [GenX.xin, ha]
 
 lemma square_run_same (n : PosProfile Unit) (k : ℕ) :
@@ -59,7 +59,7 @@ lemma square_run (n : {n : ℕ // 0 < n}) (k : ℕ) (W : Idx M n.val → ℝ) :
 
 private lemma square_e_rankRows (n : PosProfile Unit) (G : Fin (Width n) → Row k) :
     rankRows (squareInstance P) .source unitScales n G ↔ G ∈ P.rankEvent := by
-  simp only [rankRows, BorelFeedback.Program.rankEvent, Set.mem_setOf_eq, square_pivot, square_xin,
+  simp only [rankRows, BorelFeedback.Program.rankEvent, Set.mem_ofPred_eq, square_pivot, square_xin,
     square_keep, BorelFeedback.Program.inSpan, square_mat, square_tr]
 
 lemma square_rankEvent_same (n : PosProfile Unit) (W : Idx M (Width n) → ℝ) :
@@ -133,7 +133,7 @@ lemma square_tails (q : StagePolicy L) (f : Row K × Row L → ℝ) :
     simp only [squarePolicy, Program.average, Program.parameters, Program.realLimit, square_run_same,
       square_scalars, square_population, square_mask, square_active_width, A, R, S,
       BorelFeedback.Program.stat, BorelFeedback.Program.center, avg, Set.mem_inter_iff, Set.mem_union,
-      Set.mem_setOf_eq, Set.mem_preimage, and_or_left]
+      Set.mem_ofPred_eq, Set.mem_preimage, and_or_left]
   let bad (ε : ℝ) (n : ℕ) := (A n ∩ R n ε) ∪ (A n ∩ S n ε)
   have hRate (ε : ℝ) := square_rate (fun n => matsLaw M n (bad ε n))
   constructor

@@ -147,7 +147,8 @@ lemma width_poly_scalars (h : P.globalPoly K) (hk : k ≤ K)
           obtain ⟨A,hA,d,hg⟩ := growth_join_budget hh hu ht
           refine ⟨A,hA,d,fun n W => ?_⟩
           simp only [rhs,he,dite_eq_left hj]
-          refine (abs_winAvg_le _ _).trans ((winAvg_mono _ (h := fun _ => A*(widthEntryBudget n W)^d) (fun i _ => ?_)).trans_eq ?_)
+          refine (abs_winAvg_le _ _).trans ((winAvg_mono _ (h := fun _ =>
+              A*(widthEntryBudget n W)^d) (fun i _ => ?_)).trans_eq ?_)
           · exact hg n W i
           · exact winAvg_const (n.2 _) (le_outerWidth n.1 _) _
       have hAbs : WidthPoly (fun n W => |rhs j n W (t n W)|) :=
@@ -186,7 +187,8 @@ lemma width_poly_scalars (h : P.globalPoly K) (hk : k ≤ K)
     by_cases hj : P.time j ≤ k
     · cases he : P.scalar j <;> simp only [step,hj,ite_true,dite_true,rhs,dite_eq_left hj,he]
     · simp only [step,hj,ite_false,dite_false,dite_eq_right hj]
-  simpa only [hStep,id_eq] using hFold L id (fun _ _ => 0) (by simpa only [norm_zero] using WidthPoly.const (M := M) (C := C) 0)
+  simpa only [hStep,id_eq] using hFold L id (fun _ _ => 0)
+    (by simpa only [norm_zero] using WidthPoly.const (M := M) (C := C) 0)
 
 /-- Crude pointwise bounds on execution are uniform in the maximum width
     and all matrix entries, without requiring a balanced profile. -/
