@@ -28,7 +28,7 @@ import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
 
-/-- Each op whose replies are proved sound, with its soundness theorems (`Proofs/Core`, each axiom-checked in
+/-- Verified guarantees by op, as stated by the listed theorems (`Proofs/Core`, each axiom-checked in
     `Proofs/Core/Axioms.lean`); `proved` answers one line per op. Not `cert`: a checked rule replay is not proved the
     rule model's term (`Proofs/Core/Replay.lean`). -/
 def proved : List (String × List String) :=
@@ -51,9 +51,13 @@ def proved : List (String × List String) :=
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
-   ("time.schedule", time ["Program.rows_iff", "Program.rows_feasible", "Program.readout_matching",
-     "Program.duration_shift", "Program.eps_least", "Program.decay_rows", "Program.limit_total",
-     "Program.class_is_pattern"]),
+   ("time.dominant", time ["Program.dominant_sound"]),
+   ("time.schedule", time ["Program.class_is_pattern", "Program.prepare_spec", "Program.seen_order",
+     "Program.memory_checked", "Program.CheckedFilter.weights", "Program.schedule_trace", "Program.schedule_lr",
+     "Program.schedule_regime", "Program.schedule_rows", "Program.schedule_unasserted", "Program.schedule_gain",
+     "Program.schedule_size", "Program.schedule_readout", "Program.schedule_decay", "Program.schedule_per_step",
+     "Program.schedule_coupled", "Program.schedule_update", "Program.schedule_diffusion", "Program.schedule_eps",
+     "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("time.clock", time ["clock_average", "clock_class", "clock_growing", "clock_batch", "clock_crossing",
      "clock_crossing_moves", "clock_no_average"]),

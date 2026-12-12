@@ -1,7 +1,6 @@
 /- Real semantics of the executable schedule instructions. No limit theorem or response law is inferred
    from the exponent algebra: these are precisely the inputs to the two matching rows. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Tactic.Linarith
 import TensorEngine.Core.TimeProgram
 import TensorEngine.Proofs.Core.Replay
 
@@ -163,7 +162,7 @@ def Applies (i : Input) (v : Option Exp) (p : Rat) (l : Limit) : Prop :=
   | .slow => ¬i.fixed ∧ ¬i.declared ∧ ¬fast ∧ i.clocks.first ≠ .zero
   | .hybrid => ¬i.fixed ∧ ¬i.declared ∧ ¬fast ∧ i.clocks.first = .zero
 
-private theorem applies (i : Input) (v : Option Exp) (p : Rat) (l : Limit) :
+theorem applies (i : Input) (v : Option Exp) (p : Rat) (l : Limit) :
     Applies i v p l ↔ limit i v p = l := by
   have fast : (v.any (· != H) && !(p == 1 && i.clocks.first == .zero)) = true ↔
       (∃ x, v = some x ∧ x ≠ H) ∧ ¬(p = 1 ∧ i.clocks.first = .zero) := by

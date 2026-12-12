@@ -9,11 +9,9 @@ import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
-import TensorEngine.Proofs.Core.SignLog
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
-import TensorEngine.Proofs.Core.TimeFilter
-import TensorEngine.Proofs.Core.TimeProgram
+import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Vanish
@@ -73,6 +71,29 @@ namespace TensorEngine.Core.Time
 #print axioms Program.decay_rows
 #print axioms Program.limit_total
 #print axioms Program.class_is_pattern
+#print axioms Program.dominant_sound
+#print axioms Program.offset_sound
+#print axioms Program.seen_order
+#print axioms Program.memory_checked
+#print axioms Program.CheckedFilter.weights
+#print axioms Program.prepare_spec
+#print axioms Program.schedule_trace
+#print axioms Program.schedule_lr
+#print axioms Program.schedule_regime
+#print axioms Program.schedule_unasserted
+#print axioms Program.schedule_rows
+#print axioms Program.schedule_gain
+#print axioms Program.schedule_size
+#print axioms Program.schedule_readout
+#print axioms Program.schedule_decay
+#print axioms Program.schedule_per_step
+#print axioms Program.schedule_coupled
+#print axioms Program.schedule_update
+#print axioms Program.schedule_diffusion
+#print axioms Program.schedule_eps
+#print axioms Program.schedule_damping
+#print axioms Program.schedule_premises
+#print axioms Program.schedule_offset
 #print axioms staircase_collapse
 #print axioms staircase_feedback
 #print axioms Witness.inClass
