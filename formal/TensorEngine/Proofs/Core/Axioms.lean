@@ -1,13 +1,16 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Difference
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.Lag
 import TensorEngine.Proofs.Core.LineageRows
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
@@ -19,6 +22,9 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
+
+#print axioms TensorEngine.Core.Lag.check_sound
+#print axioms TensorEngine.Core.Lag.energy_eq
 
 namespace TensorEngine.Core
 
@@ -107,6 +113,12 @@ namespace TensorEngine.Core.Coherence
 #print axioms initCoherent_decided
 
 end TensorEngine.Core.Coherence
+
+namespace TensorEngine.Rules
+
+#print axioms pruneKept_drops
+
+end TensorEngine.Rules
 
 namespace TensorEngine.Core.Gradient
 
@@ -233,3 +245,16 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.Exclusion
+
+#print axioms misses
+#print axioms meets
+#print axioms point_iff
+#print axioms hits_iff
+#print axioms covers_iff
+#print axioms mixed_iff
+#print axioms remaining_false
+#print axioms remaining_true
+
+end TensorEngine.Core.Exclusion

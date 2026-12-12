@@ -80,8 +80,10 @@ def _mp_mean(f, v, breaks):
         return float(mp.quad(lambda z: f(r * z) * mp.npdf(z), points))
 
 
-@pytest.mark.parametrize("fn", CLOSED)
-@pytest.mark.parametrize("v", VARIANCES)
+@pytest.mark.parametrize(("fn", "v"), [
+    *((fn, v) for v in VARIANCES for fn in CLOSED),
+    ("hardsigmoid", 1254946.461459083 ** 2),  # M4 on a tiny central interval used to change sign
+])
 def test_closed_moments_match_high_precision_quadrature(fn, v):
     """E f^p (p = 1, 2, 4), E|f| and the same of f' (where the form states them) against mpmath at 30 digits."""
     forms = ACTIVATIONS[fn].gaussian

@@ -82,7 +82,7 @@ theorem exists_sval_eq {s : Scale} (hs : s ≠ []) : ∃ g ∈ s, sval A r s = g
       · obtain ⟨g, hg, he⟩ := ih (by simp)
         exact ⟨g, List.mem_cons_of_mem _ hg, (max_eq_right hle).trans he⟩
 
-private theorem get_of_all {e : Exp} {P : Rat → Prop} (h0 : P 0)
+theorem get_of_all {e : Exp} {P : Rat → Prop} (h0 : P 0)
     (h : ∀ p ∈ e, P p.2) (a : String) : P (e.get a) := by
   induction e with
   | nil => exact h0
@@ -146,7 +146,7 @@ theorem certifies_sound {rows : List Exp} {y : List Rat} (h : certifies rows y =
   rw [combo, val_fold_combo, val_one, zero_add] at hval
   exact (not_lt_of_ge hval) hp
 
-private theorem firstSome_none {α : Type} {k : α → Except String (Option Ray)}
+theorem firstSome_none {α : Type} {k : α → Except String (Option Ray)}
     {xs : List α} (h : firstSome k xs = .ok none) : ∀ a ∈ xs, k a = .ok none := by
   induction xs with
   | nil => simp
@@ -270,10 +270,10 @@ private theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
 termination_by l => l.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-private theorem nodup_sortAxes (L : List String) : (Exp.sortAxes L).Nodup :=
+theorem nodup_sortAxes (L : List String) : (Exp.sortAxes L).Nodup :=
   (perm_isort L.eraseDups).nodup_iff.mpr (nodup_eraseDups L)
 
-private theorem cast_dotOn {L : List String} {w : Ray} {m : Exp}
+theorem cast_dotOn {L : List String} {w : Ray} {m : Exp}
     (hn : L.Nodup) (hA : ∀ a ∈ L, a ∈ A) (hm : ∀ a ∈ m.axes, a ∈ L) :
     (dotOn L w m : ℝ) = val A (fun a => (w.get a : ℝ)) m := by
   rw [dotOn, val, ← List.sum_toFinset _ hn]

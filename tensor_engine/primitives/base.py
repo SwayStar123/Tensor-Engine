@@ -72,7 +72,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADE
                            beside, floor_attained, floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
-from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
+from ..exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
@@ -394,9 +394,10 @@ def unbounded_forward_sums(x: Tensor):
 
 def sum_growth_limits(x: Tensor, count: Mono):
     """The count's growing directions shared with each upstream sum (including undeclared sums)."""
-    if not count.le(ONE):
-        for op, source in unbounded_forward_sums(x):
-            yield op, source, count if source is None else mono_min((count, source.length))
+    for op, source in unbounded_forward_sums(x):
+        # No mono_min: its reductions hold on the nonnegative orthant, not on a shrinking build.
+        rows = (count,) if source is None else tuple(sorted({count, source.length}, key=lambda m: m.powers))
+        yield op, source, rows[0] if len(rows) == 1 else Envelope((rows,))
 
 
 class Sums(Enum):

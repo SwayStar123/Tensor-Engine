@@ -42,7 +42,8 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
-from tensor_engine.solve import _excluded_cone, _growth_limits, check_ray_domain, excluded_axis, require_ray_domain
+from tensor_engine import core, ray_domain
+from tensor_engine.solve import _growth_limits, excluded_axis, require_ray_domain
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine.tp.nulltest import particle_t
@@ -584,7 +585,31 @@ def _router_build(width: int, experts: int, projected: bool = False):
     return require_ray_domain(limits, {"width": width, "experts": experts}, excluded_axis(g, limits))
 
 
+def _without_core_ray(width):
+    limits = _growth_limits(joint_router(-1))
+    with mock.patch.object(core, "_LIB", None):
+        return ray_domain.violations(limits, {"width": width, "experts": 1})
+
+
+def _build_ray(width):
+    return ray_domain.violations(_growth_limits(joint_router(-1)), {"width": width, "experts": 2}, build=True)
+
+
+def _joint_budget(limit):
+    # Excluding both signs of width covers the joint domain. Two groups deep, but five nodes including siblings.
+    width = Mono.of(width=1)
+    limits = tuple(ray_domain.RayLimit("p", m, "grows") for m in (width, -width))
+    with mock.patch.object(ray_domain, "JOINT_DOMAIN_LIMIT", limit):
+        return ray_domain.joint_remaining(limits, "width", "experts", ())
+
+
 FEATURE_SOFTMAX = {
+    "tensor_engine.ray_domain:joint_remaining": Plant(lambda: _joint_budget(4), lambda: _joint_budget(5),
+                                                      raises=DerivationError, core=True),
+    "tensor_engine.ray_domain:violations": (
+        Plant(lambda: _build_ray(4), lambda: _build_ray(2), fired=lambda v: v.excluded is True, core=True),
+        Plant(lambda: _without_core_ray(1), lambda: _without_core_ray(0),
+              fired=lambda v: isinstance(v.excluded, core.Unknown), silent=lambda v: v.excluded is False)),
     "tensor_engine.primitives.delta_rule:DeltaRule.run": Plant(lambda: _run_scan(torch.float16, 128),
                                                                lambda: _run_scan(torch.float32, 128),
                                                                raises=DerivationError),
@@ -615,13 +640,6 @@ FEATURE_SOFTMAX = {
     "tensor_engine.solve:require_ray_domain": (
         Plant(lambda: _router_build(4, 2), lambda: _router_build(2, 2), raises=DerivationError),
         Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError)),
-    "tensor_engine.solve:_excluded_cone": Plant(
-        lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "experts")),
-        lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "depth")), fired=bool),
-    "tensor_engine.solve:check_ray_domain": Plant(
-        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(2), "experts": Fraction(1)}),
-        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(1), "experts": Fraction(1)}),
-        fired=bool),
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
     # 2 members at ratio 1.25 round to 2: a slope would read the rounding as sharpness

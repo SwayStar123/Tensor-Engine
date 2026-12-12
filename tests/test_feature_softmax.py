@@ -11,10 +11,10 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize, rules, torch_ops
+from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, core, derive_for, parameterize, ray_domain, rules, torch_ops
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
 from tensor_engine.codegen import generate
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import CoreUnavailableWarning, DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_branch, require_factor_branch
@@ -25,7 +25,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
-from tensor_engine.solve import _growth_limits, check_ray_domain
+from tensor_engine.solve import _growth_limits
 from tensor_engine.validate import (SMALL_SIZES, compare, conformance, fired, gate)
 from tests import softmax_change_audit as audit
 from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, tied_router, with_independent_linear
@@ -369,20 +369,18 @@ def stacked_routers() -> Graph:
     (stacked_routers, "scores", {"width": F(1), "experts": F(1)}),
     (lambda: coupled_logits(False), "p", {"width": F(1), "heads": F(1)}),
     (lambda: fixed_router("experts"), None, {"width": F(1), "experts": F(1)}),
-    (lambda: joint_router(-1), None, {"width": F(1), "experts": F(1)}),
-    (lambda: joint_router(-1), "p", {"width": F(2), "experts": F(1)}),
-], ids=["stacked", "separate", "fixed", "cancels", "grows"])
+], ids=["stacked", "separate", "fixed"])
 def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(build, output, rates):
     graph = build()
     limits = _growth_limits(graph)
-    refused = check_ray_domain(limits, rates)
-    projected = check_ray_domain(_growth_limits(graph.along(rates)), {"t": F(1)})
-    assert {limit.output for limit in refused} == {limit.output for limit in projected}
+    refused = ray_domain.violations(limits, rates)
+    projected = ray_domain.violations(_growth_limits(graph.along(rates)), {"t": F(1)})
+    assert {limit.output for limit in refused.limits} == {limit.output for limit in projected.limits}
     if output is not None:
-        assert output in {limit.output for limit in refused}
+        assert output in {limit.output for limit in refused.limits}
     else:
-        assert not refused
-    assert all(not check_ray_domain(limits, {axis: F(1)}) for axis in rates)
+        assert not limits
+    assert all(ray_domain.violations(limits, {axis: F(1)}).excluded is False for axis in rates)
 
 
 def test_bounded_key_scores_keep_their_reading_when_both_counts_grow():
@@ -474,6 +472,36 @@ def test_concrete_graph_model_and_loaded_rules_refuse_the_mixed_ray():
     ray = audit.EMPIRICAL_RAY
     assert d.unsound_along(ray) == d.rules_along(ray) == d.ray_refusal(ray)
     assert d.rules_along({"width": F(1)})["mu[W_logits]"] == d.exponent_at("mu", "W_logits", {"width": F(1)})
+
+
+@pytest.mark.parametrize("without_core", [False, True])
+def test_signed_router_growth_survives_projection_and_export(monkeypatch, without_core):
+    """The fan-in grows when width shrinks. Dropping its other row would wrongly refuse fixed experts too."""
+    if without_core:
+        monkeypatch.setattr(core, "_LIB", None)
+    graph = joint_router(fan_width=-1)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    loaded = load_rules(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 32}))
+    assert loaded.ray_limits == d.ray_limits
+    grows = {"width": F(-1), "experts": F(1)}
+    fixed = {"width": F(-1)}
+    assert isinstance(d.exponent_at("forward", "p", grows), Undetermined)
+    assert derive_for(graph.along(grows), ADAM).outside_domain is not None
+    assert d.ray_refusal(fixed) is None and derive_for(graph.along(fixed), ADAM).outside_domain is None
+    for branch in (rules, loaded.rules):
+        with pytest.raises(DerivationError, match="outside the rule domain"):
+            require_branch(branch["W_logits"], {"width": 0.5, "experts": 2}, ("lr",))
+        require_branch(branch["W_logits"], {"width": 0.5, "experts": 1}, ("lr",))
+
+
+def test_without_core_a_skipped_diagonal_only_blocks_readings_mixing_its_axes(monkeypatch):
+    graph = _with_depth(joint_router())
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning):
+        d = derive_for(graph, ADAM)
+    assert d.ray_refusal({"width": F(1), "depth": F(1)}) is None
+    assert d.face_readings.skipped_refusal({"width": F(1), "experts": F(1)}) is not None
 
 
 def test_certified_face_diagnostics_do_not_enter_exported_application_rules():

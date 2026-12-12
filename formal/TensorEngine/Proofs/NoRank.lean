@@ -1,6 +1,4 @@
-/- Proofs of the generated claim statements of area NoRank (`TensorEngine/Generated/NoRank.lean`, generated from
-   `tensor_engine/claims/no_rank.py`). One `<claim>_identity_holds` per claim. Lemmas under
-   `Proofs/Programs/NoRank/`. -/
+/- Claim identities for the NoRank proofs. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
 import TensorEngine.Proofs.NoRank.Initial.DependentWitness
@@ -10,6 +8,9 @@ import TensorEngine.Proofs.Programs.NoRank.MlpStep
 import TensorEngine.Proofs.Programs.NoRank.ScalarWitness
 import TensorEngine.Proofs.Programs.NoRank.Stable
 import TensorEngine.Proofs.Programs.NoRank.ZdotMaster
+import TensorEngine.Proofs.RankFree.Admission
+import TensorEngine.Proofs.RankFree.LocalLip
+import TensorEngine.Proofs.RankFree.LocalPL
 
 open MeasureTheory ProbabilityTheory
 
@@ -98,5 +99,26 @@ theorem master_initial_identification_identity_holds : master_initial_identifica
 
 theorem master_initial_dependent_witness_identity_holds : master_initial_dependent_witness_identity :=
   Programs.NoRank.Initial.master_initial_dependent_witness
+
+theorem linear_rank_free_rate_identity_holds : linear_rank_free_rate_identity :=
+  @Programs.RankFree.linear_rank_free_rate
+
+theorem answer_moment_bound_identity_holds : answer_moment_bound_identity :=
+  @Programs.RankFree.answer_moment_bound
+
+theorem all_degree_reduction_identity_holds : all_degree_reduction_identity :=
+  @Programs.RankFree.all_degree_reduction
+
+theorem mixed_growth_rate_identity_holds : mixed_growth_rate_identity :=
+  @Programs.RankFree.mixed_growth_rate
+
+theorem local_joint_pl_rate_identity_holds : local_joint_pl_rate_identity :=
+  @Programs.RankFree.local_joint_pl_rate
+
+theorem local_joint_lip_rate_identity_holds : local_joint_lip_rate_identity :=
+  @Programs.RankFree.local_joint_lip_rate
+
+theorem exact_opposite_rate_identity_holds : exact_opposite_rate_identity :=
+  @Programs.RankFree.exact_opposite_rate
 
 end TensorEngine

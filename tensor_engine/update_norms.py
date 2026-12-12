@@ -198,7 +198,7 @@ class UnitRMS(Wrapper):
         the full-rank RMS at the matrix's shape (``by="shape"``) or the step's own RMS ||Q(G)||_F / sqrt(numel) (``"actual"``,
         which pins the step's RMS to gamma)."""
         from .step_constants import StepResponse
-        inner = self.inner.first_step(law, betas)
+        inner = self.inner.first_step(law if self.by == "shape" else law.on_draw(), betas)
         if self.by == "shape":
             rho = self._shape_rms(law.rows, law.cols)
         else:
@@ -276,7 +276,7 @@ class Clipped(Wrapper):
     def first_step(self, law, betas):
         """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
         from .step_constants import StepResponse
-        inner = self.inner.first_step(law, betas)
+        inner = self.inner.first_step(law.on_draw(), betas)
         rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
         factor = min(1.0, self.d / rms) if rms > 0 else 1.0
         return StepResponse(factor * inner.gain, factor * inner.fro)
@@ -754,9 +754,9 @@ class PostSecondMoment(Wrapper):
 
         Otherwise (several uses, a population mean, an inner declaring no one-use direction): per entry the step is
         sign(Q): the gain is a E ||G||_1, a = <G, sign Q> / ||G||_1 the signs' agreement on the gradient's draw
-        (`drawn_signs`) and E ||G||_1 the law's, which carries its signals' tails; row and column blocks are read on the
-        draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_signs, drawn_step, profile_active, profile_root
+        (`drawn_signs`) and E ||G||_1 the law's, conditioned on that same occupancy for own-norm rescaling
+        (`sign_law`). Other joint reads and row/column blocks use the full draw (`drawn_step`)."""
+        from .step_constants import StepResponse, drawn_signs, drawn_step, profile_active, profile_root, sign_law
         scale = 1 / math.sqrt(1 - self._beta(betas))
         direction = self.inner.one_use_direction
         rank_one = law.matrix and law.uses == 1 and not (law.mean or law.mean_sd)
@@ -776,10 +776,10 @@ class PostSecondMoment(Wrapper):
                 x1 = sum(c.count * (c.energy if law.x is None else c.root) for c in law.columns)
                 gain = k * law.rows * law.delta.rms * x1 if along else l1
             return StepResponse(scale * gain, scale * math.sqrt(size))
-        if self.block is not SecondMoment.ENTRY:
+        if self.block is not SecondMoment.ENTRY or (sign := sign_law(law)) is None:
             return drawn_step(law, self, betas)
         agreement, nonzero = drawn_signs(law, self.inner, betas)
-        return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
+        return StepResponse(scale * agreement * sign.grad_l1(), scale * math.sqrt(nonzero))
 
     def action_ratio(self, law, betas):
         """Read on the gradient's draw (`drawn_action`): a block rescaling is not the inner's action; a lookup's is 1."""

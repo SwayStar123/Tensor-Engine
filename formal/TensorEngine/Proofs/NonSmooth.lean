@@ -1,8 +1,10 @@
 /- Proofs of the generated claim statements of area NonSmooth (`TensorEngine/Generated/NonSmooth.lean`, generated
    from `tensor_engine/claims/nonsmooth.py`). One `<claim>_identity_holds` per claim; the work is in
-   `Proofs/Programs/NonSmooth/*.lean`. -/
+   `Proofs/Programs/NonSmooth/` and `Proofs/ParamControlled/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
+import TensorEngine.Proofs.ParamControlled.NoRank
+import TensorEngine.Proofs.ParamControlled.Rank
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
 import TensorEngine.Proofs.Programs.NonSmooth.RankPWExample
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
@@ -54,11 +56,105 @@ theorem netsor_relu_mlp_t_steps_identity_holds : netsor_relu_mlp_t_steps_identit
   obtain ⟨h1, h2, h3⟩ := relu_t_steps_full hl hη hND hlast
   exact ⟨hND, hlast, pwFun_tPhiE dl η T, pwFun_tPsiE dl η T, h1, h2, h3, h4⟩
 
-open Programs.GenX.NonSmooth in
-theorem netsor_param_controlled_master_identity_holds : netsor_param_controlled_master_identity :=
-  ⟨fun mat tr σ _ _ _ hA hRS => ⟨fun _ hfm hf ε hε => netsorA_master mat tr σ hA hRS hfm hf ε hε,
-    fun b hb ε hε => netsorA_moments mat tr σ hA hRS b hb ε hε⟩,
-   @continuousAt_stacked_of_paramCtrl,
-   fun mat tr σ _ _ hφ hψ _ hKO => classA_of_pw mat tr σ hφ hψ hKO⟩
+open Programs.GenX.NonSmooth Programs.GenX.ParamControlled in
+theorem netsor_param_controlled_master_identity_holds : netsor_param_controlled_master_identity := by
+  refine ⟨?_, @continuousAt_stacked_of_paramCtrl,
+    fun mat tr σ _ _ hφ hψ _ hKO => classA_of_pw mat tr σ hφ hψ hKO⟩
+  intro M mat tr σ φ ψ K hA hRS
+  let p : Spec M := ⟨mat, tr, σ, φ, ψ, K⟩
+  have hRank : p.rank Rate.ProbRate := hRS
+  have hP : p.pivots Rate.ProbRate K := Rate.pivotsOKI_of_rankStableI mat tr σ hRank K
+  have hStage := global_stage_prob.1 p hA K le_rfl hP
+  exact ⟨fun f hfm hf ε hε => hStage.2.1 f hfm hf ε hε,
+    fun b hb ε hε => hStage.1 b hb ε hε⟩
+
+theorem netsor_pc_global_stage_prob_identity_holds : netsor_pc_global_stage_prob_identity :=
+  @Programs.GenX.ParamControlled.global_stage_prob
+
+theorem netsor_pc_global_stage_rate_identity_holds : netsor_pc_global_stage_rate_identity :=
+  @Programs.GenX.ParamControlled.global_stage_rate
+
+theorem netsor_pc_clamp_reduction_identity_holds : netsor_pc_clamp_reduction_identity :=
+  @Programs.GenX.ParamControlled.clamp_reduction
+
+theorem netsor_pc_local_master_prob_identity_holds : netsor_pc_local_master_prob_identity :=
+  @Programs.GenX.ParamControlled.local_master_prob
+
+theorem netsor_pc_local_master_rate_identity_holds : netsor_pc_local_master_rate_identity :=
+  @Programs.GenX.ParamControlled.local_master_rate
+
+theorem netsor_pc_frozen_star_bridge_identity_holds : netsor_pc_frozen_star_bridge_identity :=
+  @Programs.GenX.ParamControlled.frozen_star_bridge
+
+theorem netsor_pc_zg_eq_zrow_ae_identity_holds : netsor_pc_zg_eq_zrow_ae_identity :=
+  @Programs.GenX.ParamControlled.zG_eq_zRow_ae
+
+theorem netsor_pc_limlaw_frozen_eq_map_zg_identity_holds : netsor_pc_limlaw_frozen_eq_map_zg_identity :=
+  @Programs.GenX.ParamControlled.limLaw_frozen_eq_map_zG
+
+theorem netsor_pc_uniform_off_rank_identity_holds : netsor_pc_uniform_off_rank_identity :=
+  @Programs.GenX.ParamControlled.uniform_off_rank
+
+theorem netsor_pc_independent_off_rank_identity_holds : netsor_pc_independent_off_rank_identity := by
+  unfold netsor_pc_independent_off_rank_identity
+  intro Ω _ P _ M l e W Θ he hm hi f hf ε hε
+  exact Programs.GenX.ParamControlled.independent_off_rank e W Θ he hm hi f hf ε hε
+
+theorem netsor_pc_external_test_transfer_identity_holds : netsor_pc_external_test_transfer_identity := by
+  unfold netsor_pc_external_test_transfer_identity
+  intro Ω _ P _ k l I d hI f hMom hf
+  exact Programs.GenX.ParamControlled.external_test_transfer d hI f hMom hf
+
+theorem netsor_pc_internal_independent_rate_identity_holds : netsor_pc_internal_independent_rate_identity := by
+  unfold netsor_pc_internal_independent_rate_identity
+  intro Ω _ P _ M l e W Θ I he hI hm hi hΘ hR
+  exact Programs.GenX.ParamControlled.internal_independent_rate e W Θ he hI hm hi hΘ hR
+
+theorem netsor_pc_internal_moments_rate_identity_holds : netsor_pc_internal_moments_rate_identity := by
+  unfold netsor_pc_internal_moments_rate_identity
+  intro M l e I he hI H hm hH hR
+  exact Programs.GenX.ParamControlled.internal_moments_rate e he hI H hm hH hR
+
+theorem netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity_holds : netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity :=
+  @Programs.GenX.ParamControlled.rankStableI_invSq_of_degMomentFree_A
+
+theorem netsor_pc_internal_independent_as_identity_holds : netsor_pc_internal_independent_as_identity := by
+  unfold netsor_pc_internal_independent_as_identity
+  intro Ω _ P _ M l e W Θ he hm hi hΘ hR
+  exact Programs.GenX.ParamControlled.internal_independent_as e W Θ he hm hi hΘ hR
+
+theorem netsor_pc_external_readout_as_identity_holds : netsor_pc_external_readout_as_identity := by
+  unfold netsor_pc_external_readout_as_identity
+  intro Ω _ P _ M l p W Θ θ₀ hA hΘ hR
+  exact Programs.GenX.ParamControlled.external_readout_as p W Θ θ₀ hA hΘ hR
+
+theorem netsor_pc_pivot_zero_of_ranks_a_identity_holds : netsor_pc_pivot_zero_of_ranks_a_identity :=
+  @Programs.GenX.ParamControlled.pivot_zero_of_ranks_A
+
+theorem netsor_pc_yang_probability_identity_holds : netsor_pc_yang_probability_identity := by
+  unfold netsor_pc_yang_probability_identity
+  intro Ω _ P _ M p W hA hY
+  exact Programs.GenX.ParamControlled.yang_probability p W hA hY
+
+theorem netsor_pc_yang_product_modes_identity_holds : netsor_pc_yang_product_modes_identity :=
+  @Programs.GenX.ParamControlled.yang_product_modes
+
+theorem netsor_pc_goodbad_split_mixed_identity_holds : netsor_pc_goodbad_split_mixed_identity :=
+  @Programs.GenX.ParamControlled.goodBad_split_mixed
+
+theorem netsor_pc_mombdd_characterization_identity_holds : netsor_pc_mombdd_characterization_identity :=
+  @Programs.GenX.ParamControlled.momBdd_characterization
+
+theorem netsor_pc_opposite_master_identity_holds : netsor_pc_opposite_master_identity :=
+  @Programs.GenX.ParamControlled.opposite_master
+
+theorem netsor_pc_mixed_master_identity_holds : netsor_pc_mixed_master_identity :=
+  @Programs.GenX.ParamControlled.mixed_master
+
+theorem netsor_pc_linquad_master_identity_holds : netsor_pc_linquad_master_identity :=
+  @Programs.GenX.ParamControlled.linQuad_master
+
+theorem netsor_pc_driven_mixed_master_identity_holds : netsor_pc_driven_mixed_master_identity :=
+  @Programs.GenX.ParamControlled.driven_mixed_master
 
 end TensorEngine

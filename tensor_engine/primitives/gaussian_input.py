@@ -1,6 +1,7 @@
 """Conditional feature-covariance moments of i.i.d. positions through Gaussian maps."""
 from __future__ import annotations
 
+from ..closed_forms import gram_moments
 from ..graph import DENSE, Tensor
 from ..measurable import independent_of_weight
 from ..netsor import MatMul
@@ -56,7 +57,7 @@ def covariance_moments(widths: tuple[int, ...]) -> tuple[float, float]:
     Gaussian entries give (1, 1/n), a fresh Gaussian map of d outputs (a + 2 b/d, a/d + (1 + 1/d) b) (Wishart)."""
     a, b = 1.0, 1.0 / widths[0]
     for d in widths[1:]:
-        a, b = a + 2 * b / d, a / d + (1 + 1 / d) * b
+        a, b = gram_moments(a, b, d)
     return a, b
 
 

@@ -612,7 +612,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         from dataclasses import replace
 
         from ..along import INDEPENDENT, structured
-        from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
+        from ..step_constants import GAUSSIAN_ROWS, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
@@ -635,9 +635,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
-            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            along=None if structured(source.along) else source.along,
-                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
+            return replace(source.pass_entries(), backward=backward,
+                           along=None if structured(source.along) else source.along,
+                           row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
@@ -658,8 +658,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         def backward(g):
             # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
             return (restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions),)
-        return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
-                        positions=len(selected), rms=source.rms * math.sqrt(scale))
+        part = source.select_entries(selected)
+        return replace(part.pass_entries(), backward=backward, inherit=False, uses=out_uses,
+                       positions=len(selected), rms=part.rms)
 
     def _kept_features(self, op, sc) -> np.ndarray | None:
         """Which input features (row-major) a selection keeps, as `run` selects them; None: every one, in order."""

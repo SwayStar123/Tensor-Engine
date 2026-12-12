@@ -73,8 +73,9 @@ import numpy as np
 
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts,
-               primitives, rule_memo, rules)
-from .core import UNAVAILABLE, available as core_available, sign_of_product
+               primitives, ray_domain, rule_memo, rules)
+from .ray_domain import RayLimit
+from .core import UNKNOWN, UNAVAILABLE, Unknown, available as core_available
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -102,12 +103,12 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
-from .checks import Fired, Passed
+from .checks import Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
-                        normal, sweeping, unswept, vanishes_where_grows, witness)
+                        sweeping, unswept, vanishes_where_grows)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
@@ -371,24 +372,13 @@ class IdMemo(dict):
     def __reduce__(self):
         return IdMemo, ()
 @dataclass(frozen=True)
-class RayLimit:
-    """A derivation reading ``output`` is undetermined wherever ``growth`` is positive."""
-    output: str
-    growth: Scale
-    reason: str
-
-
-@dataclass(frozen=True)
 class FaceAtlas:
     """An exact LP rule vector on one nonnegative coordinate face, not an executable parameterization."""
     axes: tuple[str, ...]
     _rules: Mapping[Var, Scale]
 
-    def covers(self, rates: Mapping[str, Fraction]) -> bool:
-        return all(rate >= 0 and (not rate or axis in self.axes) for axis, rate in rates.items())
-
     def at(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | None:
-        if not self.covers(rates):
+        if not ray_domain.covers(rates, self.axes):
             return None
         return {v: rule.at(rates) for v, rule in self._rules.items()}
 
@@ -404,16 +394,16 @@ class FaceReadings:
     def skipped_refusal(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
         """A missing diagonal is not evidence that the two axes have independent rules."""
         from .sde import Undetermined
-        skipped = [why.reason for pair, why in self.skipped_diagonals.items() if all(rates.get(a) for a in pair)]
-        if skipped and not any(atlas.covers(rates) for atlas in self.atlases):
+        faces = tuple(atlas.axes for atlas in self.atlases)
+        skipped = [why.reason for pair, why in self.skipped_diagonals.items()
+                   if ray_domain.mixed(rates, (pair,), faces) is not False]
+        if skipped:
             return Undetermined(f"joint reading undetermined along {ray_label(rates)}: "
                                 "coupling discovery skipped the excluded diagonal(s): " + "; ".join(skipped))
         return None
 
     def needs_reading(self, rates: Mapping[str, Fraction]) -> bool:
-        support = {axis for axis, rate in rates.items() if rate}
-        return (any(len(component & support) > 1 for component in self.components)
-                or any(support.issuperset(pair) for pair in self.skipped_diagonals))
+        return ray_domain.mixed(rates, (*self.components, *self.skipped_diagonals)) is not False
 
     def _on_admitted_ray(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
         from .sde import Undetermined
@@ -5364,7 +5354,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
         if a.propagation not in cheap:
             # The final pass reads only the uncoupled result's propagation, even after a restart.
             cheap[a.propagation] = _ShareStep.from_derivation(
-                _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+                _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False, limits=limits))
         return cheap[a.propagation]
 
     def implied(d: Derivation | _ShareStep) -> Propagation:      # the held retry revisits the cheap steps
@@ -5598,7 +5588,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         with _recording_solves():
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
+                                pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False, limits=limits)
         starts = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
         if starts != assumptions.grown_starts:      # read at the start's change from the next solve on
             assumptions = replace(assumptions, grown_starts=starts)
@@ -5606,7 +5596,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             with _recording_solves():
                 if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
                                                                fixed, grown, frozenset(), pinned_factors=pinned_factors,
-                                                               hold_inits=hold_inits, every_level=False)):
+                                                               hold_inits=hold_inits, every_level=False, limits=limits)):
                     streams = frozenset()     # op order already attains every stream's maximal change: same optimum
             # the coupled rules may move a stream's start: its trained reads are re-read from them until they settle
             exchanged = sum(map(len, _exchanged_levels().values()))
@@ -6162,12 +6152,14 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 def _sum_ray_limits(x: Tensor, length: Mono, out: str, what: str, kind: str, *,
                     builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | None]]:
     """The limit for each upstream sum; construction also checks along shrinking count axes."""
-    if length.le(ONE):
+    if not length.powers:
         return
     if builder:
+        if ray_domain.intersection((length,), length.axes) is None:
+            return
         length = Mono(tuple((axis, abs(rate)) for axis, rate in length.powers))
     for op, source, growth in sum_growth_limits(x, length):
-        if growth.le(ONE):
+        if ray_domain.empty(growth):
             continue
         why = (f"{op.kind} {op.output.name} computes {x.name} without declared forward sums" if source is None
                else f"so does a sum computing {x.name} ({op.kind} {op.output.name}'s {source.what})")
@@ -6187,26 +6179,9 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
                 if count.fixed_sums_of is not None:
                     found.extend(limit for limit, _, _ in _sum_ray_limits(
                         count.fixed_sums_of, count.length, op.output.name, count.what, op.kind))
-        unique = {(limit.output, limit.growth): limit for limit in reversed(found)}
+        unique = {(limit.output, limit.groups): limit for limit in reversed(found)}
         return tuple(reversed(unique.values()))
     return rule_memo.once(("growth limits", graph), graph, limits)
-
-
-def _monomial_groups(scale: Scale) -> tuple[tuple[Mono, ...], ...]:
-    return scale.groups if is_envelope(scale) else ((scale,),)
-
-
-def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction], *,
-                     build: bool = False) -> tuple[RayLimit, ...]:
-    """The restrictions violated along a direction; for a build, rates are ratios read in log coordinates."""
-    if not build:
-        return tuple(limit for limit in limits if limit.growth.at(rates) > 0)
-
-    def grows(m: Mono) -> bool:
-        terms = [(Fraction(rates[a]), power) for a, power in m.powers if a in rates and rates[a] != 1]
-        return bool(terms) and sign_of_product(terms) > 0
-
-    return tuple(limit for limit in limits if any(all(grows(m) for m in g) for g in _monomial_groups(limit.growth)))
 
 
 def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float],
@@ -6214,9 +6189,9 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
     """Refuse applying the engine's rules at a build outside their joint-ray domain."""
     if refused is not None:
         raise DerivationError(str(refused))
-    if outside := check_ray_domain(limits, ratios, build=True):
-        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: "
-                              + "; ".join(limit.reason for limit in outside))
+    verdict = ray_domain.violations(limits, ratios, build=True)
+    if verdict.excluded is not False:
+        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: {verdict.explain()}")
 
 
 EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
@@ -6224,9 +6199,9 @@ EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
 
 def _domain_refusal(limits, rates) -> Undetermined | None:
     from .sde import Undetermined
-    if found := check_ray_domain(limits, rates):
-        return Undetermined(f"outside the rule domain along {ray_label(rates)}: "
-                            + "; ".join(limit.reason for limit in found))
+    verdict = ray_domain.violations(limits, rates)
+    if verdict.excluded is not False:
+        return Undetermined(f"outside the rule domain along {ray_label(rates)}: {verdict.explain()}")
     return None
 
 
@@ -6247,6 +6222,8 @@ def _excluded_derivation(graph, assumptions, limits=None) -> Derivation | None:
                        source=graph, issues=[refusal.reason],
                        factors={op.output.name: refusal for op in graph.free_scales})
         _state_ray_limits(d)
+        if not core_available():
+            d.stated += (UNAVAILABLE,)
         d._record_graphs()
         return d
     return None
@@ -6572,12 +6549,19 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         except (Infeasible, Unbounded) as error:
             raise DerivationError(f"{what} leaves no solution: {_reason(error)}") from error
 
-    diagonal = dict.fromkeys(axes, Fraction(1))
-    on_rays = set() if hold_inits or check_ray_domain(limits, diagonal) else floating(diagonal)
-    if joint := sorted({v.owner for v in choices.moved} & on_rays):
+    # Floating depends only on support: each crossing has a pair of axes witnessing it.
+    # An excluded diagonal need not exhaust the signed directions moving that pair.
+    moved_owners = {v.owner for v in choices.moved}
+    joint = set()
+    if moved_owners and not hold_inits:
+        for a, b in itertools.combinations(axes, 2):
+            traded = moved_owners & floating(dict.fromkeys((a, b), Fraction(1)))
+            if traded and ray_domain.joint_remaining(limits, a, b, init_independent_of) is not False:
+                joint.update(traded)
+    if joint:
         # the midpoint is a mean of per-axis exponents: an init solved on joint rays, and the lr sized at it, has none
         raise DerivationError(
-            f"joint-ray midpoint not derived: {', '.join(joint)} trade exactly and are taken at the mean of their "
+            f"joint-ray midpoint not derived: {', '.join(sorted(joint))} trade exactly and are taken at the mean of their "
             f"per-axis rules, but along ({', '.join(axes)}) a size grows on one axis and shrinks on another, where "
             "their inits are no per-axis products; trace along axes whose sizes all grow")
     if choices.exchanges:
@@ -6664,7 +6648,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         limits=limits)
     derivation.floated_inits = tuple(floated)
     derivation.face_readings = face_readings
-    if len(axes) > 1 and not _excluded_cone(limits, axes):
+    if len(axes) > 1 and _cone_exclusion(limits, axes) is None:
         free = set() if hold_inits else floating(dict.fromkeys(axes, Fraction(1)))
         derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed
                                              and v.owner not in free))
@@ -6898,21 +6882,8 @@ def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: 
     return FROZEN_CONFLICT if any(item in frozen for item in conflict.desiderata) else ""
 
 
-def _on_face(scale: Scale, axes: Collection[str]) -> Scale:
-    return normal(tuple(tuple(Mono(tuple((a, p) for a, p in m.powers if a in axes)) for m in g)
-                        for g in _monomial_groups(scale)))
-
-
-def _cone_exclusion(limits: tuple[RayLimit, ...], axes: Collection[str]) -> dict[str, Fraction] | None:
-    for limit in limits:
-        growth = limit.growth if limit.growth.axes <= set(axes) else _on_face(limit.growth, axes)
-        if ray := witness(growth, ONE):
-            return ray
-    return None
-
-
-def _excluded_cone(limits: tuple[RayLimit, ...], axes: Collection[str]) -> Fired:
-    return _cone_exclusion(limits, axes) is not None
+def _cone_exclusion(limits: tuple[RayLimit, ...], axes: Collection[str]) -> dict[str, Fraction] | None | Unknown:
+    return ray_domain.intersection(tuple(limit.growth for limit in limits), axes)
 
 
 def _admitted_faces(limits: tuple[RayLimit, ...], axes: list[str]) -> list[list[str]]:
@@ -6923,7 +6894,10 @@ def _admitted_faces(limits: tuple[RayLimit, ...], axes: list[str]) -> list[list[
         if len(face) < 2 or face in seen or any(face <= other for other in faces):
             continue
         seen.add(face)
-        if ray := _cone_exclusion(limits, face):
+        ray = _cone_exclusion(limits, face)
+        if ray is UNKNOWN:
+            continue
+        if ray is not None:
             pending.extend(face - {a} for a in axes if a in face and ray.get(a, 0) > 0)
         else:
             faces = [other for other in faces if not other < face] + [face]
@@ -7022,7 +6996,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         return False
 
     components = _components(axes, solve, product, candidates, diagonals, made, excluded=excluded)
-    split = tuple(frozenset(comp) for comp in components if _excluded_cone(limits, comp))
+    split = tuple(frozenset(comp) for comp in components if _cone_exclusion(limits, comp) is not None)
     floated_inits = sorted({v.owner for pair in diagonals if not any(pair <= comp for comp in split) for v in order
                             if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)), held)})
 
@@ -7035,7 +7009,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     while pending:
         comp, hold = pending.pop(0)
         on_split = any(set(comp) <= region for region in split)
-        if on_split and _excluded_cone(limits, comp):
+        if on_split and _cone_exclusion(limits, comp) is not None:
             pending[:0] = [(face, hold) for face in _admitted_faces(limits, comp)]
             unchecked.append(Verdict(Checked.KEPT, None,
                                      f"({', '.join(comp)}): outside the rule domain on part of the cone; "
@@ -7160,7 +7134,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     blocked = set()
     for v, found in component_maps.items():
         comp = [axis for component, *_ in found for axis in component]
-        if _excluded_cone(limits, comp):
+        if _cone_exclusion(limits, comp) is not None:
             blocked.add(frozenset(comp))
             unchecked.append(Verdict(Checked.KEPT, _rule_owners(graph, v),
                                      f"{v}: the composed cone crosses the rule domain; use scoped joint readings"))
@@ -7211,7 +7185,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                       f"{envelope}; {provenance}", v)
     for along, hold, (ray, w, solution, found) in records:
         if (bound is not None and not any(along <= comp and hold == h for comp, h in discarded)
-                and not any(len(along & comp) > 1 for comp in split)):
+                and (not split or ray_domain.mixed(w, split) is False)):
             if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
                 bound.append(RayBinding(ray, w, solution, kept))
     def read_point(rates):

@@ -179,6 +179,8 @@ class Offset(ConditionalMean, Primitive):
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
         (rms, rho), c = xs[0], _constant(op)
+        if c == 0:
+            return xs[0]
         power = rms * rms + c * c
         return math.sqrt(power), (rho * rms * rms + c * c) / power
 
@@ -187,6 +189,8 @@ class Offset(ConditionalMean, Primitive):
         from ..step_constants import Stat, StepRule, affine_gaussian_moments, enclosed_midpoint, folded_mean, mix_uses
         from ..step_constants import raised, summand_gradient
         x, c = xs[0], _constant(op)
+        if c == 0:
+            return x.pass_entries()
         ms = x.rms ** 2
         positions = x.positions
         const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses(positions), positions=positions)
@@ -202,9 +206,7 @@ class Offset(ConditionalMean, Primitive):
         gaussian = x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(m, 1.0, sd / x.rms)[2]
                                                        if x.rms else 1.0)
         # y = x + c (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| exact under x's carried law
-        if c == 0:
-            abs_mean = x.abs
-        elif ms == 0:
+        if ms == 0:
             abs_mean = abs(c)
         elif gaussian:
             abs_mean = folded_mean(c + mu, sd)
@@ -219,9 +221,7 @@ class Offset(ConditionalMean, Primitive):
         fourth = x.kurt * ms ** 2
         spread = 0.0 if derived or gaussian else 2 * abs(c) * x.abs
         power = ms + c * c + 2 * c * mu
-        if c == 0:
-            kurt = x.kurt
-        elif power - spread <= 0:
+        if power - spread <= 0:
             raise FirstStepRefused(f"{op.output.name}: x + c may vanish (E y^2 down to {power - spread:g}): its "
                                    "kurtosis is undefined")
         elif gaussian:

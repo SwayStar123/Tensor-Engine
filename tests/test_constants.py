@@ -411,10 +411,13 @@ def test_unit_scaling_constants_make_every_tensor_unit(init_law):
 ])
 def test_gaussian_mean_vector_matches_isserlis(covariance):
     """E U_a U_b = S_ab and E U_a² U_b² = S_aa S_bb + 2 S_ab² (Isserlis), including singular S."""
+    from tensor_engine.closed_forms import isserlis
     s = np.asarray(covariance)
     k = len(s)
     for a in range(k):
         for b in range(k):
+            assert isserlis(s, [(1, (a, a, b, b)), (-1, (a, b)), (1, (a,))]) == pytest.approx(
+                s[a, a] * s[b, b] + 2 * s[a, b] ** 2 - s[a, b])
             assert constants.gaussian_mean_vector(lambda u: u[..., a] * u[..., b], s) == pytest.approx(
                 s[a, b], abs=1e-12)
             assert constants.gaussian_mean_vector(lambda u: u[..., a] ** 2 * u[..., b] ** 2, s) == pytest.approx(
