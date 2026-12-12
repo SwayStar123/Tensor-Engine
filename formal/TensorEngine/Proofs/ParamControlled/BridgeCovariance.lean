@@ -1,6 +1,8 @@
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
+import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.General.X.MomentFree
 import TensorEngine.Proofs.Programs.Measurable.IdentifyAdjoint
+import TensorEngine.Proofs.Programs.Resampling.Spec
+import TensorEngine.Proofs.Programs.Resampling.StageLaws
 
 open Filter MeasureTheory
 

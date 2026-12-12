@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.Blocks.CDCZdotReindex
 import TensorEngine.Proofs.ParamControlled.DrivenPath
 import TensorEngine.Proofs.ParamControlled.DrivenTightAux
+import TensorEngine.Proofs.Programs.Rate.Param
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory ProbabilityTheory Filter Topology

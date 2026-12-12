@@ -1,7 +1,6 @@
 /- Moment-free inputs ignore the stored moments. The other four parameter slots and the
    limit row therefore do not depend on the choice of moment map. -/
 import TensorEngine.Proofs.Programs.General.Instance
-import TensorEngine.Proofs.Programs.General.X.MRowBasic
 
 noncomputable section
 

@@ -4,10 +4,9 @@
    finite width with probability → 1). The convergence theorems (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`,
    `netsorGenM_moments_deg`) are the instances I = `ProbRate` of `Rate/Master.lean`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Resampling.Pivots
 import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
-import TensorEngine.Proofs.Programs.Resampling.Arrays
+import TensorEngine.Proofs.Programs.Resampling.Pivots
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

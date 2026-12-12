@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.ParamControlled.DrivenDefs
 import TensorEngine.Proofs.ParamControlled.Mixed
 import TensorEngine.Proofs.ParamControlled.ModesDefs
+import TensorEngine.Proofs.Programs.Resampling.ClampLimit
+import TensorEngine.Proofs.Programs.Resampling.ClassInclusions
 
 open MeasureTheory
 

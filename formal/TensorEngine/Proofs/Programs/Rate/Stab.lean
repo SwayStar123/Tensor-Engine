@@ -3,7 +3,6 @@
    instructions (`gvars_msClose_I`, domination off such an event is `CvI.of_dom`), the I-version of
    `Stab.gvars_msApprox` at θ = 0. -/
 import Mathlib.Analysis.SpecificLimits.Normed
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Rate.CvI
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.Programs.Stability.Perturb
