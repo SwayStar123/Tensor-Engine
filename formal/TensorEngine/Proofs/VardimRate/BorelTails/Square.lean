@@ -22,7 +22,7 @@ lemma square_profile (m : ℕ) (hm : 0 < m) :
   · funext c
     simp [minimumRatios, h, hm.ne']
 
-/-- P453 square case, encoded as the one-class Spec with the same Gaussian and window normalization as NETSOR⊤. -/
+/-- Square case, encoded as the one-class Spec with the same Gaussian and window normalization as NETSOR⊤. -/
 theorem vardim_borel_square_rate (P : Observable Unit) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (ε : ℝ) (hε : 0 < ε) :
     ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ m : ℕ, 0 < m →

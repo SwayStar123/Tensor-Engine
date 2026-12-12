@@ -12,10 +12,10 @@ namespace TensorEngine.VardimReal.BorelTails
 
 open Programs.Measurable VardimRate
 
-/-- Astra's clipped absolute value gate. -/
+/-- Saturating absolute-value gate. -/
 def clippedGate (x : ℝ) : ℝ := min |x| 1
 
-/-- Sol's strictly increasing gate. -/
+/-- Positive strictly increasing gate. -/
 def tanhGate (x : ℝ) : ℝ := 1 + Real.tanh x / 2
 
 /-- Two fresh forward matrices, with the first output in the hidden class. -/

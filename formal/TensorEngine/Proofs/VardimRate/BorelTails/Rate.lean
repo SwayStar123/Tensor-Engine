@@ -164,7 +164,7 @@ lemma local_tails_to_box (P : Observable C) (hp : MeasProgram P.spec P.D) (H : T
   exact mul_le_mul hKle (Real.exp_le_exp.2 (neg_le_neg
     (mul_le_mul_of_nonneg_right hale (hpos _ hn'.one_le)))) (Real.exp_pos _).le hK'.le
 
-/-- P453 moment-free Borel rate with transposes; real labels for the upper bound and a moving box centre. -/
+/-- Moment-free Borel rate with transposes; real labels for the upper bound and a moving box centre. -/
 theorem vardim_borel_stretched_balanced (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε) :
     Upper P (box R) (fun n => center P (minimumRatios n)) (fun x => x ^ exponent P.D q b) ε := by
@@ -297,7 +297,7 @@ lemma forward_transfer (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : P.
   rw [executed_tail_eq_resampled P hp hm _ htr n hn,center,← hc]
   exact eventually_top.1 hu ⟨n,hn⟩
 
-/-- P453 polynomial Borel forward upper bound at every positive profile. -/
+/-- Polynomial Borel forward upper bound at every positive profile. -/
 theorem vardim_borel_stretched_forward (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1))
@@ -306,7 +306,7 @@ theorem vardim_borel_stretched_forward (P : Observable C) (q b : ℝ) (hq : 1 �
   exact forward_transfer P hP.1 hf hP.2.2.1 _ G R X
     (borel_tail_prefix_all _ _ G R X hH (measurable_rowGate P.spec hP.1) P.D hbase hB) hT ε hε
 
-/-- P453 controlled forward upper bound at every positive profile. -/
+/-- Controlled forward upper bound at every positive profile. -/
 theorem vardim_borel_controlled_log_rate (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
     (hP : ControlledAt P h) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1)) (logScale (2 / h)) ε := by

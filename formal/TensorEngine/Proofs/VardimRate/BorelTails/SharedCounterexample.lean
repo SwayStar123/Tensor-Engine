@@ -280,7 +280,7 @@ lemma clipped_saturation_lt_one : gaussianReal 0 1 {x | 1 ≤ |x|} < 1 := by
       (gaussianReal_absolutelyContinuous' 0 one_ne_zero h)
   exact lt_of_le_of_ne prob_le_one (fun h => hp.ne' ((prob_compl_eq_one_iff measurableSet_Ioo).1 h))
 
-/-- P453 G6, both constructions, with failure on the entire unbalanced profile lattice. -/
+/-- Both shared-innovation counterexamples give failure on the entire unbalanced profile lattice. -/
 theorem vardim_borel_g6 (f : ℝ → ℝ) (hf : f = clippedGate ∨ f = tanhGate) :
     ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
       ∀ᵐ E ∂Forward.sharedLaw 2,

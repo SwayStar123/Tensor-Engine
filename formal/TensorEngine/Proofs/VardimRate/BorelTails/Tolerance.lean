@@ -36,7 +36,7 @@ lemma uniform_weighted_prefix_tail (P : Observable C) (q b : ℝ) (hq : 1 ≤ q)
             ENNReal.ofReal (K * Real.exp (-(c * twoScale (exponent P.D q b) (minDim n) t))) := by
   sorry
 
-/-- Astra (4), for positive tolerances up to one and a moving centre; no joint optimality is asserted. -/
+/-- Two-scale bound for positive tolerances up to one and a moving centre; no joint optimality is asserted. -/
 theorem vardim_borel_two_scale (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (R : ℝ) (hR : 1 ≤ R) :
     ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ box R, ∀ t : ℝ, 0 < t → t ≤ 1 →

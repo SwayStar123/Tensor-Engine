@@ -91,7 +91,7 @@ lemma graph_center_continuous (P : Observable C) (L : GraphLabels P) (hL : Graph
     ← integral_limLaw_eq_realLimit S (fun _ _ => rfl) hm hr hT' P.cls hL.2.1, he]
   rfl
 
-/-- P453 safe graph certificate, not an optimality assertion for each particular graph. -/
+/-- A sufficient graph certificate, not an optimality assertion for each particular graph. -/
 theorem vardim_borel_graph_rate (P : Observable C) (L : GraphLabels P) (hL : GraphLabels.Valid P L)
     (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε) :
     Upper P (box R) (fun n => center P (minimumRatios n)) (fun x => x ^ (2 / GraphLabels.budget P L)) ε := by
