@@ -967,12 +967,10 @@ EPS_DAMPED_ONSET = Stated(
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
-    "an eps sized at an onset reading below the trained gradient (`solve.size_eps`) falls relative to it along width: "
-    "once the gradient grows to its trained order e_trained, eps's share of the damped quantity falls as "
-    "n^(e_min - e_trained) (e_min: the smallest reading's), so a base eps tuned where it matters (in training) does "
-    "not transfer, a stated departure from eps tracking the quantity it is added to; and a premise reading eps "
-    "against the gradient (above the arithmetic's roundoff, below a cancellation residue) holds only up to a width "
-    "ratio, which is not derived")
+    "along rays with a strict gap between the onset reading sizing eps (`solve.size_eps`) and the trained "
+    "gradient, eps's trained share falls as the scale ratio to the power e_min - e_trained. A base eps tuned "
+    "where it matters in training need not transfer. A premise comparing it to roundoff or a cancellation "
+    "residue may hold only up to a scale ratio that is not derived.")
 
 RANK_STABLE_LIMIT = Stated(
     "rank-stable limit",

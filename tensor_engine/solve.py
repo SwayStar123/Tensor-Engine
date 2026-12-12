@@ -133,9 +133,9 @@ from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
-                         derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
-                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind,
-                         UNDECIDED_SUMS, coherent_at_init, premised_sums, undecided_sums)
+                         derive_propagation, extrapolate_propagation, gradient_sources, init_coherence,
+                         nonlinear_gradients, own_reading, reads_copies_coherent, score_readers, share_owners,
+                         stated_for, sum_kind, UNDECIDED_SUMS, coherent_at_init, premised_sums, undecided_sums)
 from .rules import Assumptions, Channel, ParamScales
 from .rulelang.semantics import unrecorded
 from .rulelang.vocabulary import earliest as at_earliest
@@ -4534,10 +4534,9 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
                    f"when visible key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys "
                    "and the sampled gradient has RMS 1/sqrt(keys)")
         else:
-            from .provenance import gradient_sources
             premise = (AUXILIARY_SELECTOR_OBJECTIVE,)
             d.stated = _union(d.stated, premise)
-            for name in gradient_sources([t]):
+            for name in gradient_sources(d.graph, [t]):
                 d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
 
 
