@@ -1385,8 +1385,11 @@ formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scalar.lean
 formal/TensorEngine/Proofs/Core/ScalarEntry.lean
+formal/TensorEngine/Proofs/Core/ScalarFlat.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
 formal/TensorEngine/Proofs/Core/ScalarKeys.lean
+formal/TensorEngine/Proofs/Core/ScalarSweep.lean
+formal/TensorEngine/Proofs/Core/ScalarTerm.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Core/Separable.lean
 formal/TensorEngine/Proofs/Core/Share.lean
@@ -4955,6 +4958,7 @@ tests/test_rulecheck_differential_model.py
 tests/test_rulelang.py
 tests/test_rules_data.py
 tests/test_runtime_certificates.py
+tests/test_scalar_domain.py
 tests/test_scalar_temperature.py
 tests/test_scale.py
 tests/test_scan.py

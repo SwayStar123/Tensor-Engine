@@ -108,7 +108,7 @@ def Singletons {V : Type} (prog : List Node) (v : Nat → V) : Prop :=
   ∀ n node, prog[n]? = some node → ∀ how axes localOnly groups,
     node.op = .red how axes localOnly true groups true → v n = v (node.args.getD 0 n)
 
-private theorem aliases {V : Type} (s : Step) (state : Jet) (prog : List Node)
+theorem aliases {V : Type} (s : Step) (state : Jet) (prog : List Node)
     (v : Nat → V) (singles : Singletons prog v) :
     let st := sweep s prog state
     st.size = prog.length ∧ ∀ n p, st[n]? = some p → v n = v p.1 := by

@@ -9,9 +9,10 @@ import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
-import TensorEngine.Proofs.Core.Scalar
+import TensorEngine.Proofs.Core.ScalarTerm
 import TensorEngine.Proofs.Core.ScalarEntry
-import TensorEngine.Proofs.Core.ScalarJet
+import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.ScalarKeys
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -42,6 +43,10 @@ namespace TensorEngine.Core
 #print axioms Scalar.window_cap
 #print axioms Scalar.released_sound
 #print axioms Scalar.softmax_safe
+#print axioms Scalar.facts_sound
+#print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.uniform_sound
+#print axioms Scalar.resolve_sound
 
 end TensorEngine.Core
 

@@ -1,5 +1,6 @@
 /- A mask only removes pairs. For a finite score row, or a sink, a maximum
    supplies an exact unit exponential even if every other term underflows. -/
+import Mathlib.Algebra.Order.BigOperators.Group.List
 import Mathlib.Basic.Real.Basic
 import TensorEngine.Core.ScalarKeys
 
@@ -32,13 +33,6 @@ theorem window_cap (size : Nat → Nat) (chosen : Nat → Nat → Prop) (q k n :
   simp only [sees] at shown
   omega
 
-private theorem sum_nn (xs : List ℝ) (nn : ∀ x ∈ xs, 0 ≤ x) : 0 ≤ xs.sum := by
-  induction xs with
-  | nil => simp
-  | cons a xs ih =>
-    rw [List.sum_cons]
-    exact add_nonneg (nn a (by simp)) (ih fun x h => nn x (List.mem_cons_of_mem a h))
-
 /-- The measured exponential may underflow arbitrarily far, but stays
     nonnegative and is exactly one at zero. The shift is taken over finite logits. -/
 theorem softmax_safe {masked empty sink : Bool} (xs : List ℝ)
@@ -64,7 +58,7 @@ theorem softmax_safe {masked empty sink : Bool} (xs : List ℝ)
     have tail := fun x hx => nonneg x (List.mem_cons_of_mem a hx)
     rw [List.sum_cons]
     rcases List.mem_cons.mp one with rfl | l
-    · exact add_pos_of_pos_of_nonneg zero_lt_one (sum_nn rest tail)
+    · exact add_pos_of_pos_of_nonneg zero_lt_one (List.sum_nonneg tail)
     · exact add_pos_of_nonneg_of_pos (nonneg a (by simp)) (ih l tail)
 
 theorem released_sound {xs : List Held} (h : resolve xs = .released) :
@@ -82,5 +76,61 @@ theorem released_sound {xs : List Held} (h : resolve xs = .released) :
       contradiction
     · contradiction
     · contradiction
+
+/-- If any surviving restriction might contain -infinity, an unresolved
+    answer has to point to a masked input, not a zero-weight one. -/
+def Representative (xs : List Held) (i : Nat) : Prop :=
+  ∃ x ∈ xs, x.index = i ∧ (∀ y ∈ xs, y.masked → x.masked)
+
+theorem representative {xs : List Held} {x} (hx : x ∈ xs) :
+    Representative xs (((xs.find? (·.masked)).getD x).index) := by
+  cases h : xs.find? (·.masked) with
+  | none =>
+    exact ⟨x, hx, rfl, fun y hy p => (List.find?_eq_none.mp h y hy p).elim⟩
+  | some y =>
+    exact ⟨y, List.mem_of_find?_eq_some h, rfl, fun _ _ _ => List.find?_some h⟩
+
+def Resolves (xs : List Held) (answer : Result) : Prop :=
+  let left := xs.filter (fun x => x.action != .released)
+  match answer with
+  | .released => ∀ x ∈ xs, x.action = .released
+  | .pass i e => ∃ x, left = [x] ∧ x.index = i ∧
+      ((x.action = .kept ∧ x.empty = e) ∨ (x.action = .narrowed ∧ e = true))
+  | .lost i => Representative left i ∧ ∃ x ∈ left, x.action = .lost
+  | .mixed i n => Representative left i ∧ left.length = n ∧ 2 ≤ n
+
+theorem resolve_sound (xs : List Held) : Resolves xs (resolve xs) := by
+  have release := @released_sound xs
+  generalize eq : resolve xs = r
+  cases r with
+  | released => exact release eq
+  | _ =>
+    dsimp only [resolve] at eq
+    dsimp only [Resolves]
+    split at eq
+    all_goals try contradiction
+    all_goals try
+      rename_i a ha
+      obtain ⟨m, lost⟩ := List.mem_filter.mp (List.mem_of_head? ha)
+      cases eq
+      exact ⟨representative m, a, m, by cases e : a.action <;> simp [e] at lost <;> first | rfl | contradiction⟩
+    all_goals
+      rename_i no
+      split at eq <;> try contradiction
+    all_goals
+      rename_i rest
+      cases eq
+      first
+      | exact ⟨representative (by rw [rest]; simp), by simp [rest], by omega⟩
+      | rw [rest] at no ⊢
+        rename_i a
+        refine ⟨a,rfl,rfl,?_⟩
+        have m : a ∈ xs.filter (fun x => x.action != .released) := by rw [rest]; simp
+        have live := (List.mem_filter.mp m).2
+        cases e : a.action <;> simp [e] at live no ⊢ <;> try contradiction
+        · intro wrong
+          change false = true at wrong
+          contradiction
+        · exact Or.inr rfl
 
 end TensorEngine.Core.Scalar
