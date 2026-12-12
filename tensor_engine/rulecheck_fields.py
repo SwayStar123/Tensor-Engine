@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from types import SimpleNamespace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from . import rules
 from .assumptions import Assumptions, ExactRank, Propagation
@@ -85,8 +85,16 @@ def monos(ms, enc: Along | None = None) -> str:
 
 @functools.cache
 def token(name: str) -> str:
-    """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
-    return quote(name, safe="")
+    """A name distinct from list separators and the `-` and `_` sentinels (`Rules.Protocol.pctEncode`)."""
+    if not name:
+        return "%_"
+    if name in ("-", "_"):
+        return f"%{ord(name):02X}"
+    return quote(name, safe="").replace("~", "%7E")
+
+
+def untoken(text: str) -> str:
+    return "" if text == "%_" else unquote(text)
 
 
 def assumption_fields(a: Assumptions, enc: Along | None = None) -> dict:
@@ -166,7 +174,7 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     over = at.get("support_over")
     f["support_over"] = "_" if over is None else mono(over.size, enc)
     f["batched"] = "1" if at.get("batched") else "0"
-    f["slots"] = "|".join(at["slots"]) if "slots" in at else "-"
+    f["slots"] = "|".join(map(token, at.get("slots", ()))) or "-"
     f["memory"] = opt(at.get("memory"), enc)
     f["erase"] = "1" if at.get("erase") else "0"
     f["defect"] = opt(at.get("defect"), enc)

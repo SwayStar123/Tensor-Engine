@@ -67,7 +67,7 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
     `rows`. -/
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
   "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
-    ∀ j g l, c.ops[j]? = some g → g.stream.isEmpty = true →
+    ∀ j g l, c.ops[j]? = some g → g.stream.isNone = true →
     lazyOf c rs (exacts c) j g = .ok l → uncovered c rs g l = none →
     ∀ alts ∈ lazyRows c g l, ∀ ys, alts.mapM id = some ys → ys ≠ [] → ∃ r ∈ ys, r ∈ rows
 
@@ -116,7 +116,7 @@ theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × 
 
 theorem mem_desideratumEntries {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {e : Entry}
     (hn : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|") (hg : c.ops[j]? = some g)
-    (hs : g.stream.isEmpty = true) (he : e ∈ lazyEntries c rs (exacts c) j g) : e ∈ desideratumEntries c rs := by
+    (hs : g.stream.isNone = true) (he : e ∈ lazyEntries c rs (exacts c) j g) : e ∈ desideratumEntries c rs := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_flatMap.mpr ⟨"non_lazy", hn, ?_⟩
   simp only [show ("non_lazy" == "-") = false from rfl, show ("non_lazy" == "non_lazy") = true from rfl,

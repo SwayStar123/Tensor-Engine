@@ -2,31 +2,9 @@
    `Core/Attained.lean` reads its claims' attainment, `Core/Verdict.lean` decides each coefficient;
    `docs/research/derivation_certificates.md`).
 
-   One lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `stream`, `var`), the axis,
-   the assumptions (`assume`), each parameter's transform descriptor (`xf`), the lex order (`order`), the pins, the
-   stated and decided premises. The core reports their SHA-256; that they are the traced model's and the derivation's
-   is trusted (`reads`, `zero`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
-   trusted to be the parameter's transform, only descriptor to structure and rank is verified, `Core/Structure.lean`,
-   `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's; for a propagation
-   share, `Proofs/Core/Share.lean`: its true value at most 1 and claims.PROPAGATION_SPLIT, and on a contraction's covered
-   read the parsed `pr`/`prd` and the covered positions' monotonicity), as are
-   the generated rule sets (`Rules/Gen.lean`) and claim premises (`Generated/Rests.lean`, per-op ones by family).
-
-   A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
-   variable its op's; for an attained-change `A` variable, the call reading its inputs' attained parts); a `require_le`
-   of a named call; a recipe bound on a capped kind; an enabled non-laziness desideratum rebuilt from its op's forward
-   term, its budget and its single own-change term. A call must be its op's (fields, factor, parameter scales, every
-   input's change in its channel); a replay (`Rules/Model.lean` on the branches the call takes, `Linear.specialize`,
-   under `Core/Linear.lean`'s guard) is refused where it reads what the engine's Python decided (`Linear.decided`, an
-   exact point, a copy deviation, an attained update, the desiderata's coverage) or a claim resting on a premise not
-   stated. The rows the recipe imposes on the bound graph are rebuilt (`required`), so a row the certificate leaves
-   out is not trusted away: `x*` must satisfy every one (a rebuilt row's premises and fragment are not reported).
-
-   Coefficient `k` is certified when `x*` satisfies every row and every rebuilt recipe row, and `check` accepts the
-   masked LP restricted to step `k` and the steps it reads; `Proofs/Core/Cert.lean`: `x*` is then lexicographically
-   maximal over the listed and the recipe's rows in the bound order. The report says whether every replay its rows
-   read stays in `Expr.substFrag`, where `Proofs/Core/Replay.lean` proves replay commutes with substitution; the link
-   from a checked replay to that lemma is not proved. Lean core only. -/
+   The bound graph, assumptions and generated rules are trusted. Replays justify listed rows; the core also
+   rebuilds the recipe rows and checks feasibility. `Proofs/Core/Cert.lean` proves lexicographic maximality;
+   the replay link to substitution (`Proofs/Core/Replay.lean`) is not proved. Lean core only. -/
 import TensorEngine.Core.Attained
 import TensorEngine.Core.Sha256
 import TensorEngine.Core.Verdict
@@ -142,22 +120,6 @@ all have one). `required` rebuilds this row for every op outside a stream: a row
 is covered, so only a violated one needs the coverage decision, and is refused unless its op is shown covered
 (`uncovered`). A `desideratum non_lazy` row is justified only for an op shown covered. -/
 
-/-- The premise the non-laziness desideratum rests on (`assumptions.non_lazy_tensors`). -/
-def nonLazyPremise : String := "non-lazy tensors"
-
-/-- A forward scale variable term `t` reads with a negative coefficient. -/
-def negativeF (c : Cert) (t : Exp) : Option Nat :=
-  t.findSome? fun (k, q) => match k.toList with
-    | '$' :: ds => (parseNatChars ds).filter fun i => q < 0 && (c.vars[i]?).any (·.1 == "F")
-    | _ => Option.none
-
-/-- A tensor's exact forward scale (`solve`'s `exact`): `none` where it has none, an error where it is not rebuilt. -/
-abbrev Exact := Except String (Option Exp)
-
-/-- The exact scales of op `g`'s inputs, from those of the ops before it (`known`; a graph input's is 1). -/
-def inputExacts (known : List (String × Exact)) (g : GOp) : Except String (List (Option Exp)) :=
-  g.ins.mapM fun t => (known.lookup t).getD (pure (some Exp.one))
-
 /-- Op `j`'s exact scale: its forward call's one distinct term, rerun at its inputs' exact scales where they all have
     one and its forward reads are not split; else none. -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
@@ -179,15 +141,6 @@ def exacts (c : Cert) : List (String × Exact) :=
   (List.range c.ops.length).foldl (init := []) fun known j => match c.ops[j]? with
     | some g => known ++ [(g.out, exactOf c known j g)]
     | Option.none => known
-
-/-- What the non-laziness desideratum reads of an op: its forward terms (its exact scale where it has one), its own
-    change terms, its calls (every call of the op with its unknowns bound: the engine's attainment reads all it logs)
-    and the reruns at its inputs' exact scales (the engine's calls at exact points). -/
-structure Lazy where
-  forward : List Exp
-  own : List Exp
-  calls : List Nat
-  reruns : List Replayed
 
 /-- Op `j`'s terms in `channels` from its recipe calls in each change channel, each rerun at its inputs' exact scales
     `xs` (positive reads only: a negative one reads a divisor, refused) where given; with `lower`, each replayed at its
@@ -247,38 +200,10 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
   if forward.isEmpty then throw s!"{g.out} has no forward term"
   if own.isEmpty then
     let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none false
-    if !inherited.isEmpty || c.ops.any (!·.stream.isEmpty) then
+    if !inherited.isEmpty || c.ops.any (·.stream.isSome) then
       throw s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried \
         terms): not rebuilt by the checker"
   pure { forward := forward.eraseDups, own, calls, reruns := exactRuns.map (·.2) ++ reruns }
-
-/-- Op `g`'s non-lazy rows: per forward term, one alternative per own term (`none`: not along the axis). -/
-def lazyRows (c : Cert) (g : GOp) (l : Lazy) : List (List (Option Row)) :=
-  l.forward.map fun f => l.own.map fun o => termRow c.axis ((f.sub g.budget).sub o) []
-
-/-- Why op `g` is not shown covered by the non-laziness desideratum (`none`: it is). -/
-def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option String :=
-  let unread := l.calls.find? fun k => match rs.getD k (.error "") with
-    | .ok rp => !rp.attained
-    | .error _ => true
-  if !g.stream.isEmpty then some s!"{g.out} is in stream {g.stream}, which the desideratum does not cover"
-  else if l.own.isEmpty then some s!"{g.out}'s own change is empty"
-  else if let some k := unread then
-    some s!"the core does not show the desideratum covers {g.out}: call {k}'s claim readings are not shown attained"
-  else if l.reruns.any (·.dropped) then
-    some s!"the core does not show the desideratum covers {g.out}: its own change drops an over-stated part"
-  else if l.reruns.any (!·.attained) then
-    some s!"the core does not show the desideratum covers {g.out}: a rerun at its inputs' exact scales is not shown \
-      attained"
-  else if !c.acceptsDecided "update attained" && l.own.any (·.any fun (key, _) => match key.toList with
-      | '$' :: ds => (parseNatChars ds).any fun i => (c.vars[i]?).any fun (k, o) => k == "mu" && !c.updated.contains o
-      | _ => false) then
-    some s!"{g.out}'s own change reads its update as attained (solve.unattained_gradients finds the weak ones): no \
-      core fact checker"
-  else Option.none
-
-/-- A recipe row, with what it is, or why it is not rebuilt. -/
-abbrev Entry := Except String (String × Row)
 
 /-- Op `j`'s non-lazy rows as recipe rows: per forward term, the alternative `x*` meets; where it meets none, the first,
     if the op is shown covered, else refused. -/
@@ -335,7 +260,7 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
   ((Protocol.str c.assume "ds" "-").splitOn "|").flatMap fun family =>
     if family == "-" then []
     else if family == "non_lazy" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
-      | some g => if g.stream.isEmpty then lazyEntries c rs ex j g else []
+      | some g => if g.stream.isNone then lazyEntries c rs ex j g else []
       | Option.none => []
     else if family == "nondegenerate" then (List.range c.calls.length).filterMap fun k =>
       match rs.getD k (.error "") with
@@ -436,13 +361,6 @@ tensor, an op whose forward reads are split, and in the strict check an op with 
 decided) and an enabled desideratum (which tensors it covers is decided); the what-if takes the certificate's
 deviations and desideratum rows as those decisions. -/
 
-/-- A forward scale other than variable `i` that row `r` reads negatively. -/
-def negativeRead (c : Cert) (i : Option Nat) (r : Row) : Option Nat :=
-  (r.form.find? fun (v, q) => q < 0 && some v != i && (c.vars[v]?).any (·.1 == "F")).map (·.1)
-
-/-- The kinds the LP solves with no rows of their own: parameter scales and free multipliers. -/
-def free (kind : String) : Bool := ["sigma", "mu", "grown", "alpha"].contains kind
-
 /-- Call `k`'s rows as a recipe call of variable `i` of `kind`: its terms in the kind's channels minus the variable,
     and its requires; refused where one reads a forward scale negatively; a refusal of a family the what-if accepts
     dropped. -/
@@ -479,22 +397,6 @@ def slotEntries (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (j : Nat
 def varEntries (c : Cert) (rs : List Replay) (i : Nat) (kind : String) : List Entry :=
   .ok (s!"the bound of variable {i}", ⟨[(i, 1)], 0⟩) :: (List.range c.ops.length).flatMap fun j =>
     if (c.ops[j]?).any (ownedBy c · i) then (callChannels kind).flatMap (slotEntries c rs i kind j) else []
-
-/-- A mapped parameter's step bound `mu ≤ 0` (none for a frozen one). -/
-def mappedEntries (c : Cert) (g : GOp) : List Entry :=
-  match Protocol.pctDecode (Protocol.str g.fields "pname" "_") with
-  | .error e => [.error s!"the parameter of {g.out}: {e}"]
-  | .ok p => ((varOf c "mu" p).map fun i => .ok (s!"the step bound of mapped {p}", ⟨[(i, 1)], 0⟩)).toList
-
-/-- Why op `g`'s rows are not rebuilt (`none`: they are). -/
-def refusedOp (c : Cert) (g : GOp) : Option String :=
-  if g.unit && !c.accepts "unit tensor" then
-    some s!"{g.out} is exactly unit at init: its rows read its exact scale, not rebuilt by the checker"
-  else if g.split && !c.accepts "split reads" then
-    some s!"{g.out}'s forward reads are split (own rows, write means): not rebuilt by the checker"
-  else if !c.acceptsDecided "copy deviations" && Protocol.str g.fields "copy_axis" "-" != "-" then
-    some s!"{g.out}'s copy deviations are decided by the engine (solve's flows): no core fact checker"
-  else Option.none
 
 /-- The rows the recipe imposes on the bound graph, and a refusal for each family it does not rebuild. -/
 def entries (c : Cert) (rs : List Replay) : List Entry :=

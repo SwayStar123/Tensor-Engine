@@ -96,13 +96,14 @@ the CLT half, whatever the share). A lower-bound row replays at share none, a lo
 
 Forward independence (`Proofs/Core/Dependence.lean`): varying a shared draw leaves the inputs unchanged over any
 trace (`independent_shared`); varying a block-local copy does so before its layer's carry (`independent_own`).
-Independence and init coherence both check block ownership and follow feedback except across a change of copy.
+Independence and init coherence follow feedback except across a change of copy. Ill-formed streams (including
+overlapping blocks) disable both decisions for the entire graph.
 An op read CLT sums only over parameter-paired coordinates of a fresh draw (`Proofs/Core/Coherence.lean`,
 `decide_sound`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
-`random forward independence` and `vanishing Z-dot`. A zero is an exactly zero output (`zero`, `onset.zero_at_init`)
-or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum` and `zero`, and independence
-of distinct copies, noise and data.
+`random forward independence` and `vanishing Z-dot` (`restsOn_iff`). A zero is an exactly zero output
+(`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
+and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
 each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule

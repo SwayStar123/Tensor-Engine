@@ -226,6 +226,23 @@ def test_a_flat_steps_rank_premises_reach_the_stated_lines(optimizer):
     assert not plants._w_h1_unreplayed(report, lambda: emitted)
 
 
+def _forward_row(e, name):
+    i = next(i for i, v in enumerate(e.variables) if str(v) == f"F[{name}]")
+    return next(r for r, why in enumerate(plants._of(e.text.splitlines(), "why ")) if why.startswith(f"why rule {i} "))
+
+
+@needs_core
+def test_empty_and_dash_names_preserve_edges_and_singleton_reports():
+    g = Graph()
+    x, d = g.dim("x"), g.dim("d", width=1)
+    h = g.linear(g.input("", x), d, "-")
+    g.loss(g.linear(h, x, "again", shared="-", scale=None))
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report = certificate.check(e)
+    assert report.indep == ("-",)
+    assert assumptions.UNBUILT_CHANGE_INDEPENDENCE.name in report.rejected[_forward_row(e, "-")]
+
+
 @needs_core
 def test_depth_tied_draw_feeds_its_own_input_through_the_stream():
     g = Graph()
@@ -239,9 +256,13 @@ def test_depth_tied_draw_feeds_its_own_input_through_the_stream():
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report = certificate.check(e, accept=frozenset({"split reads"}))
     assert set(report.indep) == {"embed", "head"}
-    i = next(i for i, v in enumerate(e.variables) if str(v) == "F[W]")
-    row = next(r for r, why in enumerate(plants._of(e.text.splitlines(), "why ")) if why.startswith(f"why rule {i} "))
-    assert "reads init coherence" in report.rejected[row]
+    assert "reads init coherence" in report.rejected[_forward_row(e, "W")]
+    # Accept the coherence read to reach each use's premises.
+    rows = certificate.check(e, accept=frozenset({"split reads", "init coherence"})).rejected
+    premises = (assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name)
+    assert any(p in rows[_forward_row(e, "W_up")] for p in premises)
+    head = rows[_forward_row(e, "head")]
+    assert assumptions.UNBUILT_CHANGE_INDEPENDENCE.name in head and not any(p in head for p in premises)
 
 
 @needs_core
@@ -259,9 +280,7 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         engine = {d.why.removesuffix("'s own change is not below its init scale") for d in lex.desiderata
                   if d.family == "non_lazy"}
         report = certificate.check(e, accept=certificate.DECIDED)
-        assert set(report.indep) <= independent
-        if model in {"mlp", "transformer", "deep_transformer"}:
-            assert set(report.indep) == independent
+        assert set(report.indep) == independent
         core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":

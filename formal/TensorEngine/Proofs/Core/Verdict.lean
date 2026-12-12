@@ -8,6 +8,13 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Solver
 
+/-- A call keeps every claim premise except the two forward premises at a use shown independent. -/
+theorem restsOn_iff (c : Cert) (op : Nat) (claims : List String) (claim premise : String) :
+    (claim, premise) ∈ restsOn c op claims ↔ (claim, premise) ∈ claimRests c op claims ∧
+      ¬(c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot")) := by
+  simp only [restsOn, List.mem_filter, Bool.not_eq_true', ← Bool.not_eq_true, Bool.and_eq_true,
+    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false]
+
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option String)) (i : Nat) (r : Row)
     (h : (masked rows errs)[i]? = some r) : r = ⟨[], 0⟩ ∨ (rows[i]? = some r ∧ errs[i]? = some none) := by

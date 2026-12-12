@@ -21,7 +21,6 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from urllib.parse import quote, unquote
 
 from . import core, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank
@@ -33,7 +32,7 @@ from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import backward_cuts, sign_symmetric_draw
 from .provenance import local_sources
 from .roles import blocks, stream_maps
-from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token
+from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
 
 UNAVAILABLE = "uncertified (core unavailable)"
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "stated ", "decided ")
@@ -88,10 +87,6 @@ def _assume(a: Assumptions, enc: Along) -> str:
     return " ".join(f"{k}={v}" for k, v in fields.items())
 
 
-def _token(text: str) -> str:
-    return quote(text, safe="")
-
-
 def _form(entries: dict[int, Fraction]) -> str:
     return ",".join(f"{i}:{q}" for i, q in sorted(entries.items()) if q != 0) or "-"
 
@@ -130,7 +125,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
         reads = rules.operands(op)[len(op.inputs):]
         head = {"in": ";".join(token(t.name) for t in op.inputs) or "-",
                 "reads": ";".join(token(t.name) for t in reads) or "-",
-                "enc": ";".join(token(t.encoding or "_") for t in op.inputs) or "-", "out": token(op.output.name),
+                "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
+                "out": token(op.output.name),
                 "stream": "-" if stream is None else token(stream), "factor": factor,
                 "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
@@ -200,7 +196,7 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     for (_, reason), (op, _, source) in zip(rows, sources):
         candidates = ",".join(map(str, sorted(set(by_op.get(id(op), ()))))) or "-"
         if isinstance(reason, solve.Frozen):
-            whys.append("none " + _token("reads the previous solve's exact scale (frozen_reads), not replayed"))
+            whys.append("none " + token("reads the previous solve's exact scale (frozen_reads), not replayed"))
         elif source is not None and source.kind == "bound":
             whys.append(f"bound {index[source.var]}")
         elif source is not None:
@@ -208,13 +204,13 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
         elif op is not None:
             whys.append(f"require {candidates}")
         else:
-            whys.append("none " + _token(f"no rule emitted it: {reason}"))
+            whys.append("none " + token(f"no rule emitted it: {reason}"))
     plain = [(d, level) for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
     for k, reason in enumerate(cert.whys[len(rows):]):
         if k >= len(plain):
-            whys.append("none " + _token(f"{reason}: a union piece, its uniqueness not in the certificate"))
+            whys.append("none " + token(f"{reason}: a union piece, its uniqueness not in the certificate"))
         elif plain[k][1] != 0:
-            whys.append("none " + _token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
+            whys.append("none " + token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
         else:
             whys.append(f"desideratum {plain[k][0].family}")
     return whys
@@ -260,8 +256,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                   *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
                   "order " + (",".join(map(str, cert.order)) or "-")]
         pins = [f"pin {i}" for i in cert.pins]
-        premises = [f"stated {_token(s.name)}" for s in stated]
-        premises += [f"decided {_token(d.name)} {_token(_deciders(d.reason))}" for d in decided]
+        premises = [f"stated {token(s.name)}" for s in stated]
+        premises += [f"decided {token(d.name)} {token(_deciders(d.reason))}" for d in decided]
         bound = digest(lines + pins + premises)
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
         lines += pins
@@ -312,7 +308,7 @@ def redual(emitted: Emitted, rejected: dict) -> Emitted:
 
 
 def _names(text: str) -> tuple[str, ...]:
-    return () if text == "-" else tuple(unquote(n) for n in text.split(","))
+    return () if text == "-" else tuple(untoken(n) for n in text.split(","))
 
 
 DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
@@ -339,7 +335,7 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     _, justified, total, _, bound = head.removeprefix(prefix).split()
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
-    stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
+    stated = tuple(untoken(line.split()[1]) for line in lines if line.startswith("stated "))
     outputs = {}
     for key in ("covered", "indep"):
         line = next((line for line in lines if line.startswith(key + " ")), None)
@@ -347,7 +343,7 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
             raise core.CoreError(f"cert: a report without its {key} line")
         outputs[key] = _names(line.split()[1])
     rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
-    blocked = [(emitted.variables[int(t)], (unquote(f), state == "open"))
+    blocked = [(emitted.variables[int(t)], (untoken(f), state == "open"))
                for t, f, state in (line.split()[1:] for line in lines if line.startswith("blocker "))]
     blockers = dict(blocked)
     verdicts, reads, fragment = {}, {}, {}

@@ -1,11 +1,5 @@
-"""Plants of the derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`):
-the binding on stand-ins for the core's replies, and each hole the Phase 2b reviews found, planted in `mlp`'s
-certificate under Adam and checked by the built core in a what-if (the engine's decisions accepted: the strict check
-certifies none of mlp's exponents with the solve's duals; its clean case: that certificate, `mu[b_h1]` certified), the
-decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
-read no decided fact: only the recipe's rows, which do, keep it uncertified), the core's lookup-input, structure and
-rank checkers (the rank on mlp's certificate under Muon, whose W_h1 is flat), and the rule-call serializer the
-certificate writes calls with (`rulecheck_fields`)."""
+"""Derivation certificate faults: malformed replies, edited bound lines, calls, rows and steps. The clean strict
+case certifies `mu[b_h1]`; what-ifs accept the engine’s decisions to reach other checks."""
 from __future__ import annotations
 
 import re
