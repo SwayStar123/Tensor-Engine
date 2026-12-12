@@ -145,7 +145,7 @@ def _adaptive(x, axis, size, maximum):
     fill = term.Const((), -math.inf if maximum else 0.)
     values = term.Co((*labels, src), "where", (mask, x, fill))
     if maximum:
-        return term.red("max", (src,), values)
+        return term.red("max", (src,), values, first=mask)
     return term.co("div", term.red("sum", (src,), values), term.red("sum", (src,), mask))
 
 
@@ -167,13 +167,13 @@ def _fixed(x, config, maximum):
         ix = term.Aff(src, window, tap, lo=p, hi=hi, stride=s, dilation=d, kernel=k, fill=-math.inf if maximum else 0.)
         labels = tuple(window if lab == src else lab for lab in value.labels)
         value = term.move((*labels, tap), ix, value)
-        if not maximum and config.get("divisor_override") is None:
-            pad = p if config.get("count_include_pad", True) else 0
+        if maximum or config.get("divisor_override") is None:
+            pad = p if not maximum and config.get("count_include_pad", True) else 0
             offset = ("add", ("mul", window, s), ("mul", tap, d), -p)
             mask = term.pred(("and", ("<=", -pad, offset), ("<", offset, ("add", ("size", src), pad))))
-            divisor = term.co("mul", divisor, term.red("sum", (tap,), mask))
+            divisor = term.co("mul", divisor, mask if maximum else term.red("sum", (tap,), mask))
     if maximum:
-        return term.red("max", tuple(taps), value)
+        return term.red("max", tuple(taps), value, first=divisor)
     if config.get("divisor_override") is not None:
         divisor = term.Const((), config["divisor_override"])
     return term.co("div", term.red("sum", tuple(taps), value), divisor)
@@ -287,7 +287,9 @@ class SpatialPool(Primitive):
         maximum = "max" in config["kind"]
         out = term.Input(movement.axes(op.attrs["input_shape"]), 0)
         if config["kind"].startswith("adaptive"):
-            for i, size in enumerate(_pair(config["output_size"]), 2):
+            # Reduce the innermost axis first so ties choose the first row, then the first column.
+            bins = tuple(enumerate(_pair(config["output_size"]), 2))
+            for i, size in reversed(bins) if maximum else bins:
                 out = _adaptive(out, i, size, maximum)
         else:
             out = _fixed(out, config, maximum)

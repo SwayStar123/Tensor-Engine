@@ -87,6 +87,8 @@ def _states(t):
 def _weight(t):
     x = t.arg
     if t.how == "max":
+        if t.first is not None:
+            return co("winner", x, t.first, attr=t.over)
         ties = co("equal", x, t)
         return co("div", ties, replace(t, how="sum", arg=ties, name=None))
     if t.how == "prod":
