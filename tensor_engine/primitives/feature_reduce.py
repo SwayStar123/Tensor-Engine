@@ -4,14 +4,14 @@ from __future__ import annotations
 from collections import Counter
 from typing import Literal, get_args
 
-from .. import provenance, rules
+from .. import provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..errors import UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
-from ..defn import term
+from ..defn import rules as exponents, term
 from ..objectives import CROSS_ENTROPY
-from ..rulelang import Var, linear_reduction
+from ..rulelang import Var
 from .base import (NONNEGATIVE, POSITIVE, Accumulation, Dependence, Primitive,
                    derived_factor, feature_sum_axis, NONPOSITIVE)
 from .base import PhysicalSumAxis, forward_accumulation
@@ -50,13 +50,7 @@ class FeatureReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     builders = ("feature_reduce",)
     output_factor = True
-    assumes = (ALIGNED_CHANGES,)
-    # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
-    rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
-
-    def own_stated(self, op, assumptions=None):
-        coherent = assumptions is None or rules.init_coherent(op, assumptions)
-        return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.FEATURE))
 
     def _layout_slots(self, op):
         x = op.inputs[0]
@@ -121,17 +115,6 @@ class FeatureReduce(Primitive):
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from .. import copies, rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = copies.centered(self, op, xs, grads, p, factor, a, sym)
-        reduced = {dim.name for dim in op.attrs["over"]}
-        for axis in sym.axes[0] - sym.out_axes:
-            if axis in reduced:
-                centered[0][axis] = None
-        return grads, centered
 
     def entry_floor(self, op, floors):
         # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a

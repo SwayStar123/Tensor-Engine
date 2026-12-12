@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+from ..exponents import ONE
 from ..graph import Dim
 from . import term
 
@@ -120,22 +121,38 @@ def window(weights, values):
     return None
 
 
-def scaled_sum(out):
-    """A sum with the fused multiplier and optional base-count conversion, restoring singleton axes."""
+def scaled_reduction(out):
+    """A reduction with a fused multiplier and optional base-count conversion, restoring singleton axes."""
     match out:
-        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())), term.Const(labels=()))):
-            mean = True
-        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Const(labels=()))), term.Fac())):
-            mean = True
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())),
+                                    term.Const(labels=(), value=term.CountRatio() as ratio))):
+            pass
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(
+                x, term.Const(labels=(), value=term.CountRatio() as ratio))), term.Fac())):
+            pass
         case term.Co(fn="mul", args=(x, term.Fac())):
-            mean = False
+            ratio = None
         case _:
             return None
     kept = isinstance(x, term.Move)
     while isinstance(x, term.Move) and isinstance(x.ix, term.Bc) and x.ix.extent == 1:
         x = x.args[0]
-    if isinstance(x, term.Red) and isinstance(x.arg, term.Input):
-        return x, kept, mean
+    if isinstance(x, term.Red):
+        if ratio is not None:
+            axes = tuple(l.dim for l in x.over) if x.how == "sum" else ()
+            if (x.how not in ("sum", "mean") or ratio.axes != axes
+                    or any(l.dim is None and l.count is None for l in x.over)
+                    or sum((l.terms for l in x.over), ONE) != ratio.growth):
+                return None
+        return x, kept, ratio
+    return None
+
+
+def scaled_sum(out):
+    """The direct input form used by the bound and series readers."""
+    parts = scaled_reduction(out)
+    if parts and isinstance(parts[0].arg, term.Input):
+        return parts[0], parts[1], parts[2] is not None
     return None
 
 
@@ -146,8 +163,8 @@ def pairwise(dot):
             and any(l.sort == term.POSITION and l not in b.labels for l in dot.labels))
 
 
-def row(out):
-    """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
+def grouped_row(out):
+    """The diagonal of an exponential row restricted by equality in one common table."""
     match out:
         case term.Ein(args=(weights, term.Pred(pred=("=", pos, target)))):
             parts = normalized(weights)
@@ -159,13 +176,21 @@ def row(out):
                 return None
             match z:
                 case term.Co(fn="where", args=(term.Pred(pred=(
-                        "=", ("table", ids, i), ("table", other, j))), term.Input() as x,
+                        "=", ("table", ids, i), ("table", other, j))), x,
                         term.Const(labels=(), value=hidden))):
                     if (ids == other and i == pos and j == target and pos in x.labels and target not in x.labels
                             and x.labels == out.labels and isinstance(hidden, float) and math.isinf(hidden)
                             and hidden < 0):
-                        return axis, z, sink
+                        return axis, z, ids
             return None
+    return None
+
+
+def row(out):
+    """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
+    if group := grouped_row(out):
+        axis, z, _ = group
+        return (axis, z, None) if isinstance(z.args[1], term.Input) else None
     parts = normalized(out)
     if parts is None:
         return None

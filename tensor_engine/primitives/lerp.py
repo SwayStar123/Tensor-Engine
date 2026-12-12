@@ -3,7 +3,6 @@ parameter of dims ``dims`` (a suffix of the operands' dims, or one scalar)."""
 from __future__ import annotations
 
 
-from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
@@ -39,24 +38,6 @@ class Lerp(Primitive):
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""
-        from .. import rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}, {}]
-        for i in range(2):
-            for axis in sym.axes[i]:
-                if axis not in sym.out_axes:
-                    centered[i][axis] = grads[i]
-                    continue
-                part = sym.centered.get(axis)
-                terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
-                relative = sym.param_relative.get(axis)
-                if relative is not None:
-                    terms.append(grads[1] + relative)
-                centered[i][axis] = mono_max(terms) if terms else None
-        return grads, centered
 
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis

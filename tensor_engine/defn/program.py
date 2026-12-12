@@ -190,13 +190,15 @@ def matmul(product, scaled, frames):
     return build
 
 
-def reduction(t):
+def reduction(t, axes, over, how, kept, table):
     def build(g, name, factor, x):
-        axes = tuple(t.arg.labels.index(l) for l in t.over)
-        if all(l.sort == term.POSITION for l in t.over):
-            return g.position_reduce(x, name, axes=axes, operation=t.how)
-        require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")
-        return g.feature_reduce(x, tuple(l.dim for l in t.over), dims(t), name, t.how, axes, False)
+        if over[0].sort == term.POSITION:
+            result = g.position_reduce(x, name, axes=axes, operation=how, keepdim=kept, table=table)
+        else:
+            result = g.feature_reduce(x, tuple(l.dim for l in over), dims(t), name, how, axes, kept)
+        if isinstance(t, term.Co):
+            result.producer.attrs["factor"] = factor
+        return result
     return build
 
 

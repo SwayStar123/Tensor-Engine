@@ -9,10 +9,10 @@ from ..assumptions import Stated
 from ..errors import DerivationError, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
-from ..defn import term
+from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
 from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
-from ..rulelang import Attr, Need, linear_reduction
+from ..rulelang import Attr, Need
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
 
@@ -43,7 +43,6 @@ class PositionReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
-    assumes = (INDEPENDENT_POSITIONS,)
 
     def hidden_after(self, op, hidden):
         # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)
@@ -94,7 +93,7 @@ class PositionReduce(Primitive):
         return (reduction_sum(op, d, self.assumes),)
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
-    rule_set = linear_reduction("position_reduce", SIZE, coherent=True)
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.POSITION))
 
     def dependence(self, op):
         return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent

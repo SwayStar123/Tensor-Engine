@@ -298,3 +298,34 @@ def test_a_softmax_row_must_have_its_own_denominator():
     with pytest.raises(DerivationError, match="div"):
         graph.define(t.Defn(wrong), inputs, "wrong")
     assert graph.define(t.Defn(row), inputs, "weights").dims == inputs[0].dims
+
+
+def test_a_reduction_factor_is_not_an_arbitrary_count_callback(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph, (x, _), a = _repeated()
+    y = graph.define(t.Defn(t.red("mean", a.labels[-1:], a)), (x,), "mean")
+    primitive, op = of(y.producer), y.producer
+    assert primitive._rules(op) is primitive.rule_set
+    out = primitive.defn(op).out
+    changed = replace(out, args=(out.args[0], t.Const((), lambda ctx: 1.)))
+    monkeypatch.setattr(primitive, "defn", lambda op: t.Defn(changed))
+    with pytest.raises(DerivationError):
+        primitive._rules(op)
+
+
+def test_a_scaled_reduction_binds_the_requested_factor(monkeypatch):
+    graph = Graph()
+    d = graph.dim("n", width=1, base_size=3)
+    x = graph.input("x", d, encoding="dense")
+    i = t.feature(d)
+    a = t.Input((t.B, t.P, i), 0)
+    total = t.red("sum", (i,), t.co("relu", a))
+    ratio = t.Const((), t.CountRatio(d.size, (d,)))
+    out = t.Defn(t.co("mul", t.co("mul", total, t.Fac()), ratio))
+    assert graph.define(out, [x], "mean", factor=-d.size).producer.factor == -d.size
+
+    scale = graph.scale
+    monkeypatch.setattr(graph, "scale", lambda x, k, name: scale(x, Mono(), name))
+    with pytest.raises(DerivationError, match="labelled axes"):
+        graph.define(t.Defn(t.co("mul", a, t.Fac())), [x], "fixed", factor=-d.size)
