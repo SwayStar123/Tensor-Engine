@@ -244,7 +244,9 @@ def arcs (t : Term) : Node → List Arc
   | n@(.co _ _ args) =>
     let detached := singleton t n
     args.map fun a => {arg := a, detached}
-  | .red _ over a _ => [{arg := a, action := fun l => if over.contains l then .bind else .copy}]
+  | .red ls over a _ =>
+    -- A retained reduction axis ranges over the current group, not certainly the full axis.
+    [{arg := a, action := fun l => if over.contains l then .bind else .copy, guarded := over.any ls.contains}]
   | .sel _ along a => [{arg := a, detached := true, action := fun l => if l == along then .bind else .copy}]
   | .stop _ a | .shape _ a => [{arg := a, detached := true}]
   | .fold _ a _ => [{arg := a}]
