@@ -9,7 +9,7 @@
    reading is an upper bound of the divisor's and the smaller one is its limit reading
    (`primitives.norm.through_floor`); and the premise text matching the op line's `floor_bound`. -/
 import TensorEngine.Core.CertData
-import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.RuleCheck.Exp
 
 namespace TensorEngine.Rules
 
@@ -42,6 +42,15 @@ theorem termsBelow_spec {xs ys : List Exp} (h : termsBelow xs ys = true) :
   rw [get_sub] at this
   exact ⟨by linarith [this.1], fun hk => by linarith [this.2 hk]⟩
 
+theorem floorExact_core {env : Env} {c o : Expr}
+    (h : (match (eval env c).run' {}, (eval env o).run' {} with
+      | .ok xs, .ok ys => termsBelow xs ys | _, _ => false) = true) :
+    ∃ xs ys, (eval env c).run' {} = .ok xs ∧ (eval env o).run' {} = .ok ys ∧ xs.length = ys.length ∧
+      ∀ p ∈ xs.zip ys, ∀ k, get p.1 k ≤ get p.2 k ∧ (k.startsWith "$" = true → get p.1 k = get p.2 k) := by
+  rcases h1 : (eval env c).run' {} with _ | xs <;> rcases h2 : (eval env o).run' {} with _ | ys <;>
+    simp only [h1, h2, Bool.false_eq_true] at h
+  exact ⟨xs, ys, rfl, rfl, termsBelow_spec h⟩
+
 /-- A floored divisor's branch read evaluates the branch the op's flag takes. -/
 theorem eval_floor_read (env : Env) (a b : Expr) :
     eval env (.ite (.flag .floorBound) a b) = eval env (if env.flag .floorBound then a else b) := by
@@ -57,9 +66,9 @@ theorem floorExact_below (env : Env) (a b : Expr) (h : floorExact env a b = true
   unfold floorExact at h
   cases hf : env.flag .floorBound
   · simp only [hf] at h ⊢
-    exact floorExact_run h
+    exact floorExact_core h
   · simp only [hf] at h ⊢
-    exact floorExact_run h
+    exact floorExact_core h
 
 theorem Expr.mem_overstated (env : Env) (own : Own) (e : Expr) (item : String)
     (h1 : item ∈ e.decided env own false) (h2 : item ∉ e.decided env own true) :

@@ -430,9 +430,9 @@ def termsBelow (xs ys : List Exp) : Bool :=
     (`primitives.norm.through_floor`); the other over-states. -/
 def floorExact (env : Env) (a b : Expr) : Bool :=
   let (chosen, other) := if env.flag .floorBound then (a, b) else (b, a)
-  match ((do pure (termsBelow (← eval env chosen) (← eval env other))) : RuleM Bool).run' {} with
-  | .ok below => below
-  | .error _ => false
+  match (eval env chosen).run' {}, (eval env other).run' {} with
+  | .ok xs, .ok ys => termsBelow xs ys
+  | _, _ => false
 
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
