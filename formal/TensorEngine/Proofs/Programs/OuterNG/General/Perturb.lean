@@ -1,4 +1,4 @@
-/- Deterministic perturbation and W-free post-processing bounds for G10 (Part I §§1.1, 8): full-matrix perturbation
+/- Deterministic perturbation and W-free post-processing bounds for G10: full-matrix perturbation
    (`lemma_trunc_a`) and the Π-Lipschitz bound for the W-free replay `Φ(x⁰, S)` (`wFreeRows_lipschitz`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Moments
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Pathwise
@@ -14,23 +14,23 @@ open OuterAS OuterRate
 
 variable {M V d : ℕ}
 
-/-- Scaled operator norm `‖W_w / √n‖_op` of matrix `w` in draw `x` (Part I §1.1). -/
+/-- Scaled operator norm `‖W_w / √n‖_op` of matrix `w` in draw `x`. -/
 def matOpNorm {n : ℕ} (x : PrimitiveDraw M V n) (w : Fin M) : ℝ :=
   Univ.opNorm fun i j => blk x.2 w i j / Real.sqrt n
 
-/-- Scaled operator norm `‖(W_w − W'_w) / √n‖_op` across draws `x, x'` (Part I §8). -/
+/-- Scaled operator norm `‖(W_w − W'_w) / √n‖_op` across draws `x, x'`. -/
 def matOpNormDiff {n : ℕ} (x x' : PrimitiveDraw M V n) (w : Fin M) : ℝ :=
   Univ.opNorm fun i j => (blk x.2 w i j - blk x'.2 w i j) / Real.sqrt n
 
-/-- Sum of scaled matrix operator norms `Σ_w ‖W_w / √n‖_op` (Part I §1.1). -/
+/-- Sum of scaled matrix operator norms `Σ_w ‖W_w / √n‖_op`. -/
 def sumOpNorm {n : ℕ} (x : PrimitiveDraw M V n) : ℝ :=
   ∑ w : Fin M, matOpNorm x w
 
-/-- Maximum scaled operator-norm difference `max_w ‖(W_w − W'_w) / √n‖_op` (Part I §8). -/
+/-- Maximum scaled operator-norm difference `max_w ‖(W_w − W'_w) / √n‖_op`. -/
 def maxOpNormDiff {n : ℕ} (x x' : PrimitiveDraw M V n) : ℝ :=
   ‖fun w : Fin M => matOpNormDiff x x' w‖
 
-/-- Size parameter `Λ(x) = 1 + Σ_w ‖W_w / √n‖_op + ‖P.rows K c x‖` (Part I §1.1). -/
+/-- Size parameter `Λ(x) = 1 + Σ_w ‖W_w / √n‖_op + ‖P.rows K c x‖`. -/
 def Lambda (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) : ℝ :=
   1 + sumOpNorm x + ‖P.rows K c x‖
 
@@ -134,7 +134,7 @@ private lemma sqrt_ms_stepValue_sub_draw_le (s : PrimitiveStep M V) {n : ℕ} {x
       refine (sqrt_ms_mul_le σ (fun i j => B j i) h).trans_eq ?_
       rw [Univ.opNorm_transpose]
 
-/-- **Lemma TRUNC(a)** (Part I §8, Theorem T step-2 input): across two draws sharing `x⁰`, rows move in
+/-- **Lemma TRUNC(a)**: across two draws sharing `x⁰`, rows move in
     `traceDistance` by at most a polynomial in `1 + ‖c‖ + Λ(x) + Λ(x')` times `maxOpNormDiff x x'`. -/
 theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
     ∃ (A : ℝ) (D : ℕ), 0 ≤ A ∧
@@ -280,19 +280,19 @@ def wFreeStepValue (st : PrimitiveStep M V) {n : ℕ} (x₀ : Fin n → Fin V �
   | .input v => x₀ α v
   | .matMul _ _ _ => s α
 
-/-- One line of the W-free replay `Φ(x⁰, S)`: inputs from `x⁰`, MatMul outputs from `s` (Part I §§1.1, 8). -/
+/-- One line of the W-free replay `Φ(x⁰, S)`: inputs from `x⁰`, MatMul outputs from `s`. -/
 def _root_.TensorEngine.Programs.OuterAS.Line.nextWFree {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ}
     (x₀ : Fin n → Fin V → ℝ) (s : Fin n → ℝ) (X : Rows n (k + k)) (α : Fin n) : Fin ((k + 1) + (k + 1)) → ℝ :=
   Fin.append (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.castAdd k j)) (wFreeStepValue ℓ.step x₀ s α))
     (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.natAdd k j)) (ℓ.reg c X α))
 
-/-- W-free replay `Φ(x⁰, S)` of the first `k` lines from initial vectors `x⁰` and MatMul outputs `S` (Part I §8). -/
+/-- W-free replay `Φ(x⁰, S)` of the first `k` lines from initial vectors `x⁰` and MatMul outputs `S`. -/
 def wFreeRows (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ} (x₀ : Fin n → Fin V → ℝ)
     (S : Rows n K) : (k : ℕ) → Rows n (k + k)
   | 0 => fun _ => Fin.elim0
   | k + 1 => (P.line k).nextWFree c x₀ (fun α => if h : k < K then S α ⟨k, h⟩ else 0) (wFreeRows P K c x₀ S k)
 
-/-- MatMul outputs `S(x)` of `P` up to line `K`, zero on non-MatMul lines (Part I §1.1). -/
+/-- MatMul outputs `S(x)` of `P` up to line `K`, zero on non-MatMul lines. -/
 def matMulOutputs (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
     (x : PrimitiveDraw M V n) : Rows n K :=
   fun α k => match P.step k with
@@ -352,7 +352,7 @@ lemma measurable_wFreeRows (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d →
     Measurable fun p : (Fin n → Fin V → ℝ) × Rows n K => wFreeRows P K c p.1 p.2 k :=
   (continuous_wFreeRows P K c n k).measurable
 
-/-- Exact replay: feeding `S(x)` into `Φ(x⁰, ·)` recovers `P.rows k c x` for every `k ≤ K` (Part I §§1.1, 8). -/
+/-- Exact replay: feeding `S(x)` into `Φ(x⁰, ·)` recovers `P.rows k c x` for every `k ≤ K`. -/
 theorem wFreeRows_matMulOutputs (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
     (x : PrimitiveDraw M V n) {k : ℕ} (hk : k ≤ K) :
     wFreeRows P K c x.1 (matMulOutputs P K c x) k = P.rows k c x := by
@@ -437,7 +437,7 @@ private lemma sqrt_ms_col_le_traceDistance {n K : ℕ} (S S' : Rows n K) (k : Fi
   Real.sqrt_le_sqrt (Finset.single_le_sum (f := fun j : Fin K => Stab.ms fun α => S α j - S' α j)
     (fun _ _ => Stab.ms_nonneg _) (Finset.mem_univ k))
 
-/-- **Π-Lipschitz post-processing** (Part I §8): `Φ(x⁰, S)` is polynomially Lipschitz in `S` with constant
+/-- **Π-Lipschitz post-processing**: `Φ(x⁰, S)` is polynomially Lipschitz in `S` with constant
     depending only on `1 + ‖c‖ + ‖Φ(x⁰, S)‖ + ‖Φ(x⁰, S')‖` (no matrix operator norms). -/
 theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
     ∃ (A : ℝ) (D : ℕ), 0 ≤ A ∧

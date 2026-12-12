@@ -1,4 +1,4 @@
-/- Lemma RED (Part I §2): a degenerate MatMul ket is a combination of earlier same-matrix kets; replacing that
+/- Lemma RED: a degenerate MatMul ket is a combination of earlier same-matrix kets; replacing that
    MatMul by the combination (`reduceAt`) moves the rows by `Õ(n^(-1/2))` under both draw laws and removes one
    MatMul line, so iterating reaches a non-degenerate prefix (`lemma_red`). -/
 import TensorEngine.Proofs.Programs.OuterNG.General.Moments
@@ -38,14 +38,14 @@ section FrozenDefs
 
 variable {M : ℕ}
 
-/-- Non-degeneracy (Part I §2 Def 2.2): per `(w, t)`, the `(w, t)`-MatMul input kets `ketIn` are L²-linearly
+/-- Non-degeneracy: per `(w, t)`, the `(w, t)`-MatMul input kets `ketIn` are L²-linearly
     independent; `ketIn` carries the MatMul scale, so a scale-0 MatMul counts as degenerate. -/
 def NonDegenerateKets {V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) : Prop :=
   ∀ (w : Fin M) (t : Bool) (u : Fin K → ℝ),
     (∀ k : Fin K, u k ≠ 0 → ∃ s, P.step k = .matMul w t s) →
     (∫ ξ, (∑ k : Fin K, u k * P.encoded.ketIn c ξ k) ^ 2 ∂stdPi K) = 0 → u = 0
 
-/-- **Corollary G10** at frozen scalars (Part I §8): for every smooth prefix of length `K` and column selection,
+/-- **Corollary G10** at frozen scalars: for every smooth prefix of length `K` and column selection,
     the Setup 2.6.4 and Setup 2.6.3 laws are `Õ(n^(-1/2))` apart in tensor `W_q`. -/
 def FrozenG10 (E : EntryLaws M) (V d K : ℕ) : Prop :=
   ∀ (P : PrimitiveProgram M V d), SmoothPrefix P.encoded K → ∀ (c : Fin d → ℝ) {m : ℕ}
@@ -1579,7 +1579,7 @@ section Red
 
 variable {M : ℕ}
 
-/-- **Lemma RED** (Part I §2): given `FrozenG10` on every prefix `K' < K`, `(P, K)` reduces to a non-degenerate
+/-- **Lemma RED**: given `FrozenG10` on every prefix `K' < K`, `(P, K)` reduces to a non-degenerate
     smooth prefix `(P_red, K_red)` matching all columns up to `Õ(n^(-1/2))` under both draw laws. -/
 theorem lemma_red {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : SmoothPrefix P.encoded K)
     (E : EntryLaws M) (c : Fin d → ℝ) (ih : ∀ K' < K, FrozenG10 E V d K') :

@@ -412,8 +412,8 @@ theorem Nexort.map_col_ket {a b : ℕ} {N : Nexort M V d a b} (hN : N.PL) {c : F
     Õ(n^-1/2) of n iid copies of the joint law of any Def 2.6.5 kets, in W_q for the distance √⟨‖x_α − y_α‖²⟩_α.
     (+) every finite real q ≥ 1, not only W₂; Avg feedback, any coupling of scalars and draw. (=) Õ is n^(-1/2+ε)
     for every ε > 0; the kets are any solution of the clauses at c̊, on any probability space. (−) the initial Õ is
-    read in Lᵖ (as for the scalars); Setup 2.6.4 only for staged programs
-    (`nexort_vector_wasserstein_nongaussian_general`). -/
+    read in Lᵖ (as for the scalars). For Setup 2.6.4 and polynomially smooth programs, see
+    `nexort_vector_wasserstein_nongaussian_general`. -/
 theorem nexort_vector_wasserstein {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ} (N : Nexort M V d a b)
     (hN : N.PL) (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
     (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) {v : Fin b → ℝ} (hv : (N.hist hN).KetLimit c₀ v)

@@ -27,7 +27,7 @@ private lemma map_rows_col {r m n : ℕ} {Ω : Type*} [MeasurableSpace Ω] {ν :
   rw [← hY.map_eq, Measure.map_map hsel hY.measurable]
   rfl
 
-/-- TP4b Rem 2.6.11 vector half on Setup 2.6.4 (Part I §8): for every smooth program (unrestricted matrix reuse),
+/-- TP4b Rem 2.6.11 vector half on Setup 2.6.4: for every smooth program (unrestricted matrix reuse),
     executed vectors are within `Õ(n^(-1/2))` of iid ket rows in tensor `W_q` for all `q ≥ 1`. -/
 theorem nexort_vector_wasserstein_nongaussian_general {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ}
     (N : Nexort M V d a b) (hS : N.Smooth) (E : EntryLaws M)

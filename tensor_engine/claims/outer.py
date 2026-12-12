@@ -995,8 +995,8 @@ NEXORT_VECTOR_WASSERSTEIN = Claim(
         "the kets' joint law (each vector's G-var or register ket, `Nexort.col`) in W_q for the metric "
         "√⟨‖x_α − y_α‖²⟩_α (`tensorWasserstein`), for every finite real q ≥ 1. Differences: (+) every W_q, not only "
         "W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (−) the "
-        "initial Õ is read in L^p (as for the scalars); (−) Setup 2.6.4 only for staged programs "
-        "(nexort_vector_wasserstein_nongaussian_general)." + _W_WITNESS + "."),
+        "initial Õ is read in L^p (as for the scalars). For Setup 2.6.4 and polynomially smooth programs, see "
+        "nexort_vector_wasserstein_nongaussian_general." + _W_WITNESS + "."),
     terms=(),
     lean_identity=f"""
 {_PL_GIVEN}
@@ -1134,7 +1134,7 @@ _FROZEN_PREFIX = f"""∀ {{M V d : ℕ}} (P : Programs.OuterAS.PrimitiveProgram 
 
 TRANSCRIPT_THEOREM_B = Claim(
     name="transcript_theorem_b",
-    used_by="Replay against the coupled MatMul outputs",
+    used_by="No rule consumes this claim",
     statement=(
         "Theorem B: at fixed scalars, a smooth nondegenerate prefix admits a coupling of the shared initial "
         "input and two MatMul transcripts. Its two marked marginals are exact at every width, and its normalized "
@@ -1229,7 +1229,7 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_GENERAL_WITNESS = Claim(
 
 NONDEGENERATE_ROWS_NONGAUSSIAN = Claim(
     name="nondegenerate_rows_nongaussian",
-    used_by="Frozen G10 before removing the nondegeneracy hypothesis",
+    used_by="No rule consumes this claim",
     statement=(
         "At fixed scalars, any columns selected from the rows of a smooth nondegenerate prefix are within "
         "Õ(n^-1/2) in tensor W_q between the Gaussian and non-Gaussian draws, for every finite real q ≥ 1."),
@@ -1244,7 +1244,7 @@ NONDEGENERATE_ROWS_NONGAUSSIAN = Claim(
 
 FROZEN_G10 = Claim(
     name="frozen_g10",
-    used_by="Row comparison for arbitrary smooth programs with frozen scalars",
+    used_by="No rule consumes this claim",
     statement=(
         "Corollary G10 at fixed scalars: for every smooth prefix and every selection of columns, the row laws "
         "under Setup 2.6.3 and Setup 2.6.4 are within Õ(n^-1/2) in tensor W_q for all finite real q ≥ 1. No "

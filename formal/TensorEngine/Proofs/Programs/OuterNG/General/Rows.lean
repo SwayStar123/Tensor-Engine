@@ -1,4 +1,4 @@
-/- G10's two legs for every Def 2.6.1 program on Setup 2.6.4 (Part I §§2, 8): scalar freezing on one draw
+/- G10's two legs for every Def 2.6.1 program on Setup 2.6.4: scalar freezing on one draw
    (`nexort_rows_scalar_lp_rate`) and non-Gaussian vs Gaussian draws at frozen scalars (`nexort_rows_nongaussian`). -/
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Conditional
 import TensorEngine.Proofs.Programs.OuterNG.General.Reduce
@@ -17,7 +17,7 @@ section ScalarRate
 
 variable {M V d a b : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
 
-/-- Scalar freezing for every smooth program (Part I §1.1): on Setup 2.6.4 draws, rows at `L^p`-root-rate scalars
+/-- Scalar freezing for every smooth program: on Setup 2.6.4 draws, rows at `L^p`-root-rate scalars
     stay at that rate from rows at the limit `c'`, pathwise on the same draw. -/
 theorem nexort_rows_scalar_lp_rate (N : Nexort M V d a b) (hS : N.Smooth) {E : EntryLaws M}
     {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))
@@ -50,7 +50,7 @@ private lemma tensorWasserstein_self {n k : ℕ} {q : ℝ} (hq : 0 < q) (ν : Me
     funext fun R => traceDistance_self R
   rw [h0, eLpNorm_fun_zero]
 
-/-- **Corollary G10, base case** (Part I §8): with no MatMul lines below `K`, the Setup 2.6.4 and Setup 2.6.3
+/-- **Corollary G10, base case**: with no MatMul lines below `K`, the Setup 2.6.4 and Setup 2.6.3
     laws coincide identically. -/
 theorem frozen_g10_no_matMul {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (E : EntryLaws M) (c : Fin d → ℝ)
     (hno : ∀ k < K, ∀ w t s, P.step k ≠ .matMul w t s) {m : ℕ} (σ : Fin m → Fin (K + K))
@@ -87,7 +87,7 @@ theorem frozen_g10_no_matMul {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} 
   rw [hzero]
   exact tendsto_const_nhds
 
-/-- **Theorem T, conditional coupling** (Part I §§3–8): for a non-degenerate smooth frozen prefix, off an
+/-- **Conditional transcript coupling**: for a non-degenerate smooth frozen prefix, off an
     `x⁰`-bad event of probability `≤ C_B n^(-M_pow)`, conditional `W_q` of `S(W)` and `S(G)` is `≤ C n^(-1/2+δ)`. -/
 theorem theorem_T_cond {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : SmoothPrefix P.encoded K)
     (E : EntryLaws M) (c : Fin d → ℝ) (hnd : NonDegenerateKets P K c)
@@ -277,7 +277,7 @@ private lemma tensorWasserstein_replay_le {V d K m n : ℕ} (P : PrimitiveProgra
           (ae_of_all _ fun _ => by simp [norm_mul])).trans_eq ?_
         rw [ENNReal.coe_one, one_mul]
 
-/-- **Corollary G10, non-degenerate post-processing** (Part I §8): Theorem B at `2q`, `wFreeRows_lipschitz`,
+/-- **Corollary G10, non-degenerate post-processing**: Theorem B at `2q`, `wFreeRows_lipschitz`,
     and `smooth_maxRow` give the `Õ(n^(-1/2))` tensor `W_q` rate for any columns of a non-degenerate prefix. -/
 theorem nondegenerate_rows_nongaussian {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ}
     (hs : SmoothPrefix P.encoded K) (E : EntryLaws M) (c : Fin d → ℝ)
@@ -369,7 +369,7 @@ theorem nondegenerate_rows_nongaussian {V d : ℕ} (P : PrimitiveProgram M V d) 
                 ((n : ℝ) ^ ((1 / 2 : ℝ) - ε) * (n : ℝ) ^ (0 + ε / 3) * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε / 3)) := by ring
           _ = Real.sqrt m * A * max C_B 0 * max C_T 0 * (n : ℝ) ^ (-(ε / 3)) := by rw [hexp]
 
-/-- **Corollary G10 at frozen scalars** (Part I §8): strong induction on `K` via `frozen_g10_no_matMul`,
+/-- **Corollary G10 at frozen scalars**: strong induction on `K` via `frozen_g10_no_matMul`,
     `lemma_red`, `nondegenerate_rows_nongaussian`, and the tensor `W_q` triangle inequality. -/
 theorem frozen_g10 (E : EntryLaws M) (V d K : ℕ) : FrozenG10 E V d K := by
   induction K using Nat.strong_induction_on with
@@ -388,7 +388,7 @@ theorem frozen_g10 (E : EntryLaws M) (V d K : ℕ) : FrozenG10 E V d K := by
       have h₁ := hW_red.tensorWasserstein
         (A := fun _ x => P.rows K c x) (B := fun _ x α j => P_red.rows K_red c x α (ι j))
         (fun n => (hRP n).aemeasurable) (fun n => (hRred n).aemeasurable) σ hq hε
-      -- Leg 2: non-degenerate Theorem T + Π-Lipschitz post-processing on P_red.
+      -- Leg 2: Theorem B and Lipschitz replay on the reduced nondegenerate program.
       have h₂ := nondegenerate_rows_nongaussian P_red hs_red E c hnd_red (fun j => ι (σ j)) hq hε
       -- Leg 3: Gaussian reduction P_red ↔ P.
       have hG_symm : OTilde (fun n => primitiveLaw M V n) (-(1 / 2))
@@ -423,7 +423,7 @@ theorem frozen_g10 (E : EntryLaws M) (V d K : ℕ) : FrozenG10 E V d K := by
         (add_le_add (tensorWasserstein_triangle hq _
           ((drawLaw E V n).map fun x α j => P_red.rows K_red c x α (ι (σ j))) _) le_rfl)
 
-/-- **Theorem T and Corollary G10** at fixed scalars (Part I §8): for every smooth program (unrestricted matrix
+/-- **Frozen-scalar row comparison**: for every smooth program (unrestricted matrix
     reuse), its Setup 2.6.4 and Setup 2.6.3 row laws are `Õ(n^(-1/2))` apart in tensor `W_q` for all `q ≥ 1`. -/
 theorem nexort_rows_nongaussian {V d a b : ℕ} (N : Nexort M V d a b) (hS : N.Smooth) (E : EntryLaws M)
     (c : Fin b → ℝ) {q : ℝ} (hq : 1 ≤ q) {ε : ℝ} (hε : 0 < ε) :
