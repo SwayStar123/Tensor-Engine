@@ -94,7 +94,7 @@ def _truncated(n: int, a: float, b: float) -> list[float]:
 
 def poly_mean(poly: P, a: float = -math.inf, b: float = math.inf) -> float:
     """int_a^b poly(z) phi(z) dz."""
-    if a == -math.inf and b == math.inf:
+    if a < b and math.isinf(a) and math.isinf(b):
         return isserlis([[1]], ((c, (0,) * j) for j, c in enumerate(poly.coef)))
     return float(np.dot(poly.coef, _truncated(len(poly.coef) - 1, a, b))) if a < b else 0.0
 
@@ -132,7 +132,7 @@ def _bivariate_mean(f: P, a: tuple[float, float], g: P, b: tuple[float, float], 
     integral over [(b0 - rho X) / c, (b1 - rho X) / c] is Phi and phi of lines in X, integrated against f(X) phi(X)."""
     if not (a[0] < a[1] and b[0] < b[1]):
         return 0.0
-    if a == b == (-math.inf, math.inf):
+    if all(map(math.isinf, (*a, *b))):
         return isserlis([[1, rho], [rho, 1]], ((x * y, (0,) * i + (1,) * j)
                                               for i, x in enumerate(f.coef) for j, y in enumerate(g.coef)))
     c = _width(rho)
