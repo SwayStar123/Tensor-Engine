@@ -381,16 +381,26 @@ class ForwardSum:
     fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
 
 
-def unbounded_forward_sums(x: Tensor):
-    """The unbounded sums upstream of ``x``, with None for an op that has not declared its sums."""
+class StreamHorizon(NamedTuple):
+    """Repetitions whose changes can accumulate without a sum in this forward operation."""
+    length: Mono
+    what: str = "depth"
+
+
+def growth_sources(x: Tensor):
+    """Upstream sums and stream horizons, with None for an op that has not declared its sums."""
     from ..graph import Graph
     from . import of
     for op in Graph.upstream_ops((x,)):
         try:
-            sums = of(op).forward_sums(op)
+            primitive = of(op)
+            sums = primitive.forward_sums(op)
         except UndeclaredSums:
             yield op, None
         else:
+            out = term_for(primitive, op).out
+            if isinstance(out, term.Fold) and contractions.stream_horizon(out):
+                yield op, StreamHorizon(out.count)
             for s in sums:
                 if not s.bounded:
                     yield op, s
@@ -399,7 +409,7 @@ def unbounded_forward_sums(x: Tensor):
 def sum_growth_limits(x: Tensor, count: Mono):
     """The count's growing directions shared with each upstream sum (including undeclared sums)."""
     if not count.le(ONE):
-        for op, source in unbounded_forward_sums(x):
+        for op, source in growth_sources(x):
             yield op, source, count if source is None else mono_min((count, source.length))
 
 
@@ -1232,7 +1242,7 @@ class Primitive(TapeLowering):
         defn = term_for(self, op)
         if isinstance(defn.out, term.Fold):
             fold = defn.out
-            if contractions.fold_sum(fold) and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
+            if contractions.fold_sum(fold):
                 return (Dim(SUMMED, fold.count),)
         if (axis := contractions.mixture_axis(defn.out)) is not None:
             return (Dim(AVERAGED, axis.terms),)
@@ -1256,7 +1266,7 @@ class Primitive(TapeLowering):
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
         lengths (`forward_accumulation`) and its count's ray domain (`solve._growth_limits`). Under ``Sums.NONE``, none
-        unless the op adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own or has
+        except a fixed sum with no scaling axis. Undeclared sums raise; a declaring primitive states its own or has
         them from its term (`defn.counts`)."""
         from ..defn.counts import forward_sums
         if type(self).defn is Primitive.defn:

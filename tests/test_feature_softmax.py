@@ -214,7 +214,7 @@ def test_a_second_router_reading_a_route_whose_k_grows_with_the_members_is_refus
 # ----- sums no link shows, an uncertified horizon, a coupled axis, a concentrating normaliser, a grouped fan-in ------
 def stream_start(axis: str):
     """A router inside a block reading the stream start (the stream at a typical layer: its blocks' writes,
-    `Stream.forward_sums`), its softmax over members growing along ``axis``."""
+    `base.growth_sources`), its softmax over members growing along ``axis``."""
     g = Graph()
     d, members = g.dim("d_model", width=1), g.dim("members", **{axis: 1})
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
@@ -223,7 +223,7 @@ def stream_start(axis: str):
 
 def mapped_stream(axis: str):
     """A stream continued by its post-norm map (no residual), read by a softmax over members growing along ``axis``:
-    the map's writes' changes add over the blocks (`StreamMap.forward_sums`)."""
+    the map's writes' changes add over the blocks (`base.growth_sources`)."""
     g = Graph()
     d, members = g.dim("d_model", width=1), g.dim("members", **{axis: 1})
     start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
