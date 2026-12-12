@@ -276,7 +276,6 @@ private theorem early_readout {e : Reason} {v : Option Reason} (h : e ∈ v.map 
   rw [← h]
   trivial
 
-set_option maxHeartbeats 800000 in
 private theorem prepare_result (i : Input) : prepResult i (prepare i) := by
   unfold prepare
   refine test (fun _ => True.intro) fun ht => ?_

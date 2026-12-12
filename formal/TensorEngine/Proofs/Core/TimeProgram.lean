@@ -1,7 +1,6 @@
 /- Real semantics of the executable schedule instructions. No limit theorem or response law is inferred
    from the exponent algebra: these are precisely the inputs to the two matching rows. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Tactic.Linarith
 import TensorEngine.Core.TimeProgram
 import TensorEngine.Proofs.Core.Replay
 

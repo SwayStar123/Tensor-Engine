@@ -112,7 +112,6 @@ private theorem clip_guard {d : Prop} [Decidable d] {u : Result} {l : Exp} {src 
   · cases u <;> exact halt (by trivial)
   · exact h
 
-set_option maxHeartbeats 600000 in
 private theorem finish_spec (hr : ReadingSpec i r) (src : Source) (ps : List Premise) :
     Finished i r ps (finish i r src ps) := by
   simp only [finish, Id.run, pure, Pure.pure, Bind.bind]
