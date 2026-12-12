@@ -153,7 +153,7 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
                "(Σ_t' a_t' E Ẑ_t Ẑ_t' = E Ẑ_t x̃^k), Z_k = Ẑ_k + zdot_coefficient Σ_t a_t x̃^t at every row (both "
                "constants 1). This is the square, in-probability case (G-var tests and moments) of TP4 Thm "
                "7.4 / TP3 `thm:PLNetsorT+MasterTheoremNoRS`, at every degree. `Programs.ClipMom.momBdd_of_clippable` "
-               "applies Markov to the shared P71 moment tables, giving `Programs.Outer.momBdd_xO` for the "
+               "applies Markov to the shared moment tables, giving `Programs.Outer.momBdd_xO` for the "
                "interleaved program at horizon 2K. At every draw, "
                "`Programs.Outer.gvarsT_embed` identifies column b with outer column 2b+1. Projecting to the odd "
                "columns can only decrease the row norm, giving (1) (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
@@ -210,11 +210,10 @@ NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
                "this way belongs to a use followed by the opposite use k, so it is zero with probability -> 1 when "
                "its limit is zero, and otherwise converges to its positive limit (the empirical Gram matrix of the "
                "prefix converges by the frozen comparison of `netsor_moment_master_moments`, then "
-               "`Programs.cholRec_cvp_deg`). Not covered: a use with a zero limit pivot and a nonzero empirical pivot "
-               "that a later opposite use reads (e.g. a backward input ℓ'(f) v act'(h) through Wᵀ with ℓ'(f*) = 0, "
-               "covered for one step by `netsor_mlp_sgd_step_all_degrees`, "
-               "followed by W forward again); there a normalised vanishing residual can be spiky (numerics: its fourth "
-               "moment grows with n while the G-vars' moments do not), so the termwise bound fails. "
+               "`Programs.cholRec_cvp_deg`). For a zero-limit pivot read by a later opposite use, "
+               "`mixed_growth_rate` covers the single-pivot admission case and `local_joint_lip_rate` covers "
+               "locally Lipschitz gates. A normalized vanishing residual can still be spiky, so these "
+               "results do not imply a termwise bound. "
                "`netsor_moment_factor_rewrite` moves a single moment factor past its matrix use, which helps only when "
                "the rewritten program has bounded moments (e.g. satisfies `RankStableOpp`)."),
     terms=(),
@@ -442,10 +441,9 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "bounds fail (a spiky normalised vanishing residual q_t) ZdotMom is not implied: it is observed "
                "numerically in one spike program with pseudo-Lipschitz maps (`tests/test_claims_no_rank.py`), and "
                "refuted for kernels that are not pseudo-Lipschitz on vectors whose support fraction vanishes with n "
-               "(P450 Prop R), where the engine states rank stability instead (`assumptions.RANK_STABLE_LIMIT`). "
-               "Open: ZdotMom when a zero-limit-pivot use with a nonzero empirical pivot, or a later use of its "
-               "class, is read by a later opposite use. In Lean it reaches no program beyond `RankStableOpp`; it "
-               "reduces the gap to one checked sufficient condition."),
+               "where the engine states rank stability instead (`assumptions.RANK_STABLE_LIMIT`). "
+               "`all_degree_reduction` characterizes boundedness of the total correction, not its terms. "
+               "`local_joint_pl_rate` and `local_joint_lip_rate` give sufficient conditions for this sum form."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (K : ℕ),
@@ -502,14 +500,14 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
                "→ θ° in probability (θ° deterministic, no rate; a.s. convergence included) ⇒ at every degree every "
                "pseudo-Lipschitz average converges to its limit under the limit row map of the program at θ°, every "
                "average of a jointly pseudo-Lipschitz h((θ_n, m), row) converges to E h((θ°, m*); Z), and every "
-               "moment m_b, b <= K, converges to m*_b of the program at θ°. P67 Theorem 2. Proof: (1) "
+               "moment m_b, b <= K, converges to m*_b of the program at θ°. Proof: (1) "
                "`Programs.NoRank.momBdd_random_scalars`: `VardimReal.uniform_moments_family` supplies the ClipMom "
                "bounds uniformly over a cube of fixed scalars. These bounds, execution "
                "stability in (scalars, matrices) and a grid of mesh 1/n bound the supremum over the cube in "
                "probability; (2) `Programs.NoRank.master_random_scalars`: the executed G-vars stay close to the "
                "frozen program at θ° (`Programs.GenX.frozen_close_upto`, input maps read at θ_n(W)). For A3(1) "
                "continuous parameter-only moments and Gaussian initial vectors, see `master_initial_in_probability` "
-               "and `master_initial_ae` (P68 R2). Gaussian weights, square matrices, in probability."),
+               "and `master_initial_ae`. Gaussian weights, square matrices, in probability."),
     terms=(),
     lean_identity=f"""
 (ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * (1 + Programs.eg u 0)) ∧
@@ -539,7 +537,7 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
 
 MASTER_INITIAL_IN_PROBABILITY = Claim(
     name="master_initial_in_probability",
-    used_by="In-probability form of the TP4 master theorem with initial data (P67 R2a). No rule consumes it",
+    used_by="In-probability form of the TP4 master theorem with initial data. No rule consumes it",
     statement=("For a finite NETSOR⊤⁺ program, each width uses independent square matrices with iid standard "
                "Gaussian entries and iid N(μ, S) initial vector rows independent of the matrices, with positive "
                "semidefinite S. Each matrix use scales by σ_k/√n, and matrix-free slots allow consecutive moments. "
@@ -567,14 +565,14 @@ MASTER_INITIAL_IN_PROBABILITY = Claim(
 
 MASTER_INITIAL_AE = Claim(
     name="master_initial_ae",
-    used_by="Almost-sure readout and moment limits for TP4 Theorem 7.4 (P68 R2, P73 E1). No rule consumes it",
+    used_by="Almost-sure readout and moment limits for TP4 Theorem 7.4. No rule consumes it",
     statement=("On a given probability space, each width has the Gaussian initialization of "
                "`master_initial_in_probability`, with σ per matrix use and matrix-free slots for consecutive "
                "moments. If the initial scalars converge almost surely to deterministic c₀, each selected "
                "moment and each jointly pseudo-Lipschitz readout average converges almost surely to its population "
                "limit at c₀. Scalars may depend on the draw. Matrix inputs and row-dependent moments are jointly "
                "pseudo-Lipschitz of any degree, and parameter-only moments may be continuous (TP4 A3(1)). There "
-               "is no rank hypothesis. Almost-sure scalar convergence alone does not guarantee summability (P70 §4). "
+               "is no rank hypothesis. Almost-sure scalar convergence alone does not guarantee summability. "
                "The population limit is TP4 Def 7.3's (`master_initial_identification`)."),
     terms=(),
     lean_identity="""
@@ -623,7 +621,7 @@ MASTER_INITIAL_VECTORS_AE = Claim(
 
 MASTER_INITIAL_COMPLETE = Claim(
     name="master_initial_complete",
-    used_by="Complete-convergence form for TP4 initialization (P73 E1). No rule consumes it",
+    used_by="Complete-convergence form for TP4 initialization. No rule consumes it",
     statement=("For the finite square Gaussian program and TP4 A3 readouts of `master_initial_in_probability`, "
                "with σ per matrix use and matrix-free slots for consecutive moments, suppose the measurable initial "
                "scalars converge completely to deterministic c₀. They may depend on the entire draw. Each regular "
@@ -762,10 +760,10 @@ _RF_TAIL = "P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rat
 
 LINEAR_RANK_FREE_RATE = Claim(
     name="linear_rank_free_rate",
-    used_by="P446 Theorem 4.2 (square); no rule consumes it",
+    used_by="Square frozen-program comparison; no rule consumes it",
     statement=("Under joint L¹ continuity, at most linear input growth and at most quadratic moment and test growth, "
-               "scalar and test deviations decay at every polynomial order. The feedback and frozen rows are coupled "
-               "on the same matrices. No rank or orientation assumption."),
+               "the same-draw feedback-to-frozen mean-square error, scalar deviations and test deviations have "
+               "tails of every polynomial order. No rank or orientation assumption."),
     terms=(),
     lean_identity=f"""
 {_RF_PROGRAM} (_hφ : P.gateCont (fun _ => 1)) (_hψ : P.scalarCont (fun _ => 2))
@@ -776,17 +774,25 @@ LINEAR_RANK_FREE_RATE = Claim(
 
 ANSWER_MOMENT_BOUND = Claim(
     name="answer_moment_bound",
-    used_by="P449 T2.1; no rule consumes it",
-    statement=("At every even order, the masked answer and its unmasked projected innovation satisfy the explicit "
-               "fixed-ceiling fast tails (with the repository’s larger ceiling factor). A direction of normalized mean square at most one has a deterministic "
-               "finite-width moment ceiling."),
+    used_by="Rank-free answer bounds; no rule consumes it",
+    statement=("For arbitrary Borel inputs, the even answer moment (order 2r, zero-based use s) exceeds "
+               "(s+1)^(2r-1)((2r-1)!!+s+1) with probability at most C/n^p, also for the unmasked innovation. "
+               "For p>0, C=p^(2p+1)2^(2p)(4pr-1)!!+2s·2^(pr)(pr)!; C=1 for p=0. A mean-square-one direction "
+               "has even moment at most n^(r-1)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M n K : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap)
     (_hX : Programs.GenX.Meas X) {{s r : ℕ}} (_hs : s < K) (_hr : 0 < r) (_hn : 0 < n) (p : ℕ),
-  Programs.matsLaw M n ({_RF}.answerEvent (K := K) mat tr X s r) ≤
-      Limits.weightLaw n K ({_RF}.unmaskedEvent mat tr X s r) ∧
-  Limits.weightLaw n K ({_RF}.unmaskedEvent mat tr X s r) ≤ {_RF}.answerTail s r p / (n : ENNReal) ^ p ∧
+  let B : ℝ := ((s : ℝ) + 1) ^ (2 * r - 1) * ((Nat.doubleFactorial (2 * r - 1) : ℝ) + s + 1)
+  let A := {{W : {_RF}.Draw M n | B < Programs.StableDeg.mom (2 * r)
+    (Programs.GenX.colOf (Programs.GenX.ansR mat tr X K W) s)}}
+  let U := {{E : Fin n → {_RF}.Row K | B < Programs.StableDeg.mom (2 * r)
+    ({_RF}.unmaskedAnswer mat tr X s E)}}
+  let C : ENNReal := if p = 0 then 1 else
+    (p : ENNReal) ^ (2 * p + 1) * 2 ^ (2 * p) * (Nat.doubleFactorial (4 * p * r - 1) : ENNReal) +
+      2 * s * 2 ^ (p * r) * (Nat.factorial (p * r) : ENNReal)
+  Programs.matsLaw M n A ≤ Limits.weightLaw n K U ∧
+  Limits.weightLaw n K U ≤ C / (n : ENNReal) ^ p ∧
   ∀ q : {_RF}.Row n, Programs.ip q q ≤ 1 →
     ‖q‖ ≤ √(n : ℝ) ∧ Programs.StableDeg.mom (2 * r) q ≤ (n : ℝ) ^ (r - 1) ∧
     (Programs.StableDeg.mom (2 * r) q) ^ ((2 * (r : ℝ))⁻¹) ≤ (n : ℝ) ^ (1 / 2 - 1 / (2 * (r : ℝ))) ∧
@@ -796,7 +802,7 @@ ANSWER_MOMENT_BOUND = Claim(
 
 ALL_DEGREE_REDUCTION = Claim(
     name="all_degree_reduction",
-    used_by="P449 T2.2 (square); no rule consumes it",
+    used_by="Square convergence and moment equivalences; no rule consumes it",
     statement=("For square (H-cont) feedback, all-degree empirical convergence, G-var moment boundedness and "
                "moment boundedness of the total opposite-class correction are equivalent, in fast-tail or "
                "ordinary probability mode. There is no termwise direction bound."),
@@ -810,7 +816,7 @@ ALL_DEGREE_REDUCTION = Claim(
 
 MIXED_GROWTH_RATE = Claim(
     name="mixed_growth_rate",
-    used_by="P449 T2.3 (square, repaired condition iv); no rule consumes it",
+    used_by="Square mixed-growth convergence with single-pivot admission; no rule consumes it",
     statement=("Mixed admissibility and one of four opposite-class conditions on every selected column yield "
                "fixed moment ceilings on those columns and fast frozen, scalar and terminal-test deviations."),
     terms=(),
@@ -823,10 +829,11 @@ MIXED_GROWTH_RATE = Claim(
 
 LOCAL_JOINT_PL_RATE = Claim(
     name="local_joint_pl_rate",
-    used_by="P449 T2.4 (square); no rule consumes it",
-    statement=("Conditional on P445b G9 Theorem T2 for globally PL square programs (SquareG9), locally jointly PL "
-               "inputs and moments and locally Lipschitz scalar maps yield stretched-exponential coordinate "
-               "moment tails at the G9 class exponent and fast convergence for all (H-cont) tests."),
+    used_by="Local joint PL convergence for square programs; no rule consumes it",
+    statement=("Conditional on global joint PL tail bounds for square programs (SquareG9), locally jointly PL "
+               "inputs and moments and locally Lipschitz scalar maps give stretched-exponential tails for each "
+               "coordinate moment above its population value plus one. The exponent is the minimum of the "
+               "scalar and coordinate-moment exponents; all (H-cont) tests converge at every polynomial order."),
     terms=(),
     lean_identity=f"""
 {_RF_PROGRAM} (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p)
@@ -839,7 +846,7 @@ LOCAL_JOINT_PL_RATE = Claim(
 
 LOCAL_JOINT_LIP_RATE = Claim(
     name="local_joint_lip_rate",
-    used_by="P449 T2.5 (square); no rule consumes it",
+    used_by="Local Lipschitz convergence for square programs; no rule consumes it",
     statement=("Jointly Lipschitz gates near the scalar limit suffice for fast G-var and correction-sum moment "
                "ceilings and all-degree (H-cont) convergence. Moment integrands need not be PL."),
     terms=(),
@@ -851,9 +858,10 @@ LOCAL_JOINT_LIP_RATE = Claim(
 
 EXACT_OPPOSITE_RATE = Claim(
     name="exact_opposite_rate",
-    used_by="P449 T2.6 (square); no rule consumes it",
-    statement=("All-row identities near the scalar limit discharge the fast zero-pivot condition for opposite-class "
-               "uses, under mixed-growth admissibility."),
+    used_by="Square convergence with exact opposite-class identities; no rule consumes it",
+    statement=("With mixed-growth admissibility, all-row identities at opposite-class zero pivots give fixed "
+               "moment ceilings on selected columns. Same-draw frozen errors, scalar deviations and terminal-test "
+               "deviations have tails of every polynomial order."),
     terms=(),
     lean_identity=f"""
 {_RF_PROGRAM} (S : Set ℕ) (_h : P.Mixed S) (_ha : P.exactOpposite S)

@@ -39,7 +39,7 @@ lemma standard_gaussian_pow_succ_succ (m : ℕ) :
         _ ≤ (1 + |x|) ^ (m + 1) := pow_le_pow_right₀ (by linarith [abs_nonneg x]) (Nat.le_succ m))
   simpa only [← pow_succ', NNReal.coe_one, one_mul, integral_const_mul] using h
 
-/-- The centering constant in T2.1 is the exact even Gaussian moment. -/
+/-- The centering constant is the exact even Gaussian moment. -/
 lemma standard_gaussian_even_moment (r : ℕ) :
     (∫ x, x ^ (2 * r) ∂gaussianReal 0 1) = (Nat.doubleFactorial (2 * r - 1) : ℝ) := by
   induction r with
@@ -49,7 +49,7 @@ lemma standard_gaussian_even_moment (r : ℕ) :
       show 2 * r + 2 - 1 = 2 * r + 1 by omega, Nat.doubleFactorial_add_one, Nat.cast_mul]
     norm_cast
 
-/-- The polynomial summand in the T2.1 sample average, centered at its mean. -/
+/-- An even Gaussian power centered at its mean. -/
 def centeredGaussianPower (r : ℕ) (z : ℝ) : ℝ :=
   z ^ (2 * r) - (Nat.doubleFactorial (2 * r - 1) : ℝ)
 

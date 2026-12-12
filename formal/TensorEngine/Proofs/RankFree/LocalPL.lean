@@ -11,7 +11,7 @@ open StableDeg (mom)
 
 variable {M K L : ℕ} (P : Program M K L)
 
-/-- P449 T2.4, conditional on P445b G9 Theorem T2, with its class exponent as a tail bound. -/
+/-- Local joint PL convergence, conditional on global joint PL stretched-exponential tails. -/
 theorem local_joint_pl_rate (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p)
     (hG9 : ∀ Q : Program M K L, Q.globalPL p → SquareG9 Q p) :
     (∀ k < K, ∀ r > 0, Stretched (min (beta K p p) (beta K p (2 * r - 1))) fun n =>

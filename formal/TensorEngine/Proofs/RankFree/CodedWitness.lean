@@ -23,7 +23,7 @@ open StableDeg (mom)
 def LipschitzAtCenter {k l : ℕ} (f : Kernel k l) (θ₀ : Row l) : Prop :=
   ∃ ρ > 0, ∃ C ≥ 0, ∀ u θ, ‖θ - θ₀‖ ≤ ρ → |f (u, θ) - f (u, θ₀)| ≤ C * ‖θ - θ₀‖
 
-/-- T2-G's nine-query program, parameterized by the Cantor code, decoder and tent family. -/
+/-- Nine matrix uses parameterized by the Cantor code, decoder and tent family. -/
 def codedProgram (code : Row 7 → ℝ) (decode : ℝ → ℝ → ℝ) (tent : Row 5 → ℝ → ℝ) :
     Program 7 9 3 where
   mat := fun k => if h : k < 6 then ⟨k, by omega⟩ else 6
@@ -47,7 +47,7 @@ def codedProgram (code : Row 7 → ℝ) (decode : ℝ → ℝ → ℝ) (tent : R
     else if l = 1 then .inl fun (u, θ) => eg θ 0 * code (fun i => eg u (i.val + 1))
     else .inr fun θ => decode (eg θ 0) (eg θ 1)
 
-/-- Gate and scalar regularity kept by T2-G. -/
+/-- Gate and scalar regularity of the coded program. -/
 def CodedRegular (P : Program 7 9 3) : Prop :=
       (∀ k < 9, Continuous (P.φ k) ∧
         (∀ u v θ, |P.φ k (u, θ) - P.φ k (v, θ)| ≤ 2 * ‖u - v‖) ∧
@@ -1648,7 +1648,7 @@ lemma moment_of_coordinate_spike (P : Program 7 9 3) {c₀ : ℝ≥0∞} {c₁ :
   apply (le_div_iff₀ hnr).2
   exact hp.trans (Finset.single_le_sum (fun j _ => pow_nonneg (abs_nonneg (x j)) _) (mem_univ i))
 
-/-- T2-G, nine MatMuls (source indices 0–8): pointwise-at-center scalar control does not suffice. -/
+/-- Nine matrix uses: scalar Lipschitz control only at the center does not suffice. -/
 lemma coded_witness :
     ∃ (code : Row 7 → ℝ) (decode : ℝ → ℝ → ℝ) (tent : Row 5 → ℝ → ℝ),
       let P := codedProgram code decode tent

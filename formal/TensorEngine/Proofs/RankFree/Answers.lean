@@ -18,9 +18,8 @@ lemma unmasked_bad_subset {s r : ℕ} (hr : 0 < r) (hn : 0 < n) :
       {E | (Nat.doubleFactorial (2 * r - 1) : ℝ) + 1 < mom (2 * r) (GenX.colOf E s)} ∪
       ⋃ t ∈ Finset.range s, {E | (n : ℝ) < |dot (GenX.qd (cls mat tr) X
         (GenX.resGen mat tr X s (fun i j => eg (E i) j)) t) (GenX.colOf E s)| ^ (2 * r)} := by
-  have hdet (E : Fin n → Row K) := (le_max_right _ _).trans
-    (step_answer_moments mat tr X
-      (GenX.resGen mat tr X s (fun i j => eg (E i) j)) (GenX.colOf E s) hr)
+  have hdet (E : Fin n → Row K) := step_unmasked_answer_moments mat tr X
+    (GenX.resGen mat tr X s (fun i j => eg (E i) j)) (GenX.colOf E s) hr
   intro E hE
   by_contra hbad
   simp only [Set.mem_union, Set.mem_setOf_eq, Set.mem_iUnion, not_or, not_exists, not_lt] at hbad
@@ -34,7 +33,7 @@ lemma unmasked_bad_subset {s r : ℕ} (hr : 0 < r) (hn : 0 < n) :
   have hsum : (∑ t ∈ range s, dot (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / (n : ℝ)) ≤ s := by
     simpa using (Finset.sum_le_sum hterm)
   have hbound := (hdet E).trans (mul_le_mul_of_nonneg_left
-    (add_le_add hbad.1 hsum) (by positivity : 0 ≤ ((s : ℝ) + 1) ^ (2 * r)))
+    (add_le_add hbad.1 hsum) (by positivity : 0 ≤ ((s : ℝ) + 1) ^ (2 * r - 1)))
   change answerBound s r < mom (2 * r) (unmaskedAnswer mat tr X s E) at hE
   exact (not_lt_of_ge (by simpa only [answerBound, unmaskedAnswer, add_assoc, add_left_comm, add_comm] using hbound)) hE
 
@@ -78,7 +77,7 @@ lemma unmasked_answer_tail (hX : GenX.Meas X) {s r : ℕ} (hs : s < K) (hr : 0 <
       (innovation_moment_tail hs hr hn p)
       (fun _ ht => projection_coefficient_tail mat tr X hX ht hs hr hn p))
 
-/-- P449 T2.1 with zero-based answer index and the repository’s larger ceiling factor. -/
+/-- Rank-free answer moment bounds at the finite-sum ceiling, with zero-based indices. -/
 theorem answer_moment_bound (hX : GenX.Meas X) {s r : ℕ} (hs : s < K) (hr : 0 < r) (hn : 0 < n) (p : ℕ) :
     matsLaw M n (answerEvent (K := K) mat tr X s r) ≤
         Limits.weightLaw n K (unmaskedEvent mat tr X s r) ∧

@@ -40,7 +40,7 @@ lemma all_moments_from_sum (mode : Mode) (hm : P.Mixed Set.univ) (hz : P.zdotSum
       (sum_moment_iff P mode hk (pivot_free_moments P mode (input_measurable P _ hm) hk hx
         (fun _ hs _ hr => bdd_ans P mode (input_measurable P _ hm) (hs.trans_lt hk) hr))).mpr (hz k hk)).2.2
 
-/-- P449 T2.2: the square equivalences in fast-tail and ordinary probability modes. -/
+/-- Square moment and convergence equivalences in fast-tail and ordinary probability modes. -/
 theorem all_degree_reduction (mode : Mode) (hφ : ∃ p, P.gateCont p) (hψ : ∃ p, P.scalarCont p) :
     (P.allDegree mode.rate ↔ P.momBdd mode Set.univ K) ∧
     (P.momBdd mode Set.univ K ↔ P.zdotSumMom mode) := by

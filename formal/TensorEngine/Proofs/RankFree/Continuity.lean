@@ -18,7 +18,7 @@ def Oscillation {k l : ℕ} (p : ℕ) (f : Kernel k l) (μ : Measure (Row k)) (�
     ∀ᵐ u ∂μ, ∀ r ∈ Set.Ioc 0 ρ, ∀ v a, ‖v - u‖ ≤ r → ‖a - θ‖ ≤ r →
       |f (v, a) - f (u, θ)| ≤ D r u
 
-/-- P446 (H-cont) with a specified common degree bound. -/
+/-- Local continuity in integrated oscillation, with a specified growth degree. -/
 def HCont {k l : ℕ} (p : ℕ) (f : Kernel k l) (μ : Measure (Row k)) (θ : Row l) : Prop :=
   Measurable f ∧ Growth p f θ ∧ Oscillation p f μ θ
 

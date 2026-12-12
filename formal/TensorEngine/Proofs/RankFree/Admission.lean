@@ -45,13 +45,13 @@ lemma mixed_of_local_admission (S : Set ℕ) (h : P.Mixed S)
     add_col_moments P .fast S k hp.2.2 fun hs => admitted_col P S hk h hp (hadm k hk hs hp) hx
   exact ⟨hp.2.2, hp.1, hp.2.1, transfer_test P .fast S le_rfl h hp f hf⟩
 
-/-- P449 T2.3: repaired square mixed-growth theorem with zero-based G-vars. -/
+/-- Fast convergence for square programs with admissible mixed-growth inputs. -/
 theorem mixed_growth_rate (S : Set ℕ) (h : P.Mixed S) (ha : ∀ k < K, k ∈ S → P.admits S k)
     (f : Kernel K (count L P.stage K)) (hf : Admissible S 1 f (P.law K) (fun l => P.star K l)) :
     P.momBdd .fast S K ∧ P.transfer Rate.FastRate f :=
   mixed_of_local_admission P S h (fun k hk hs _ => ha k hk hs) f hf
 
-/-- P449 T2.6: square admissible programs with all-row identities at opposite-class zero pivots. -/
+/-- Fast convergence when all-row identities handle opposite-class zero pivots. -/
 theorem exact_opposite_rate (S : Set ℕ) (h : P.Mixed S) (ha : P.exactOpposite S)
     (f : Kernel K (count L P.stage K)) (hf : Admissible S 1 f (P.law K) (fun l => P.star K l)) :
     P.momBdd .fast S K ∧ P.transfer Rate.FastRate f := by

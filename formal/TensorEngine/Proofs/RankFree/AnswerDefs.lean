@@ -11,13 +11,11 @@ namespace TensorEngine.Programs.RankFree
 
 open StableDeg (mom)
 
-
-
-/-- T2.1 ceiling with the repository’s larger moment factor and zero-based indexing. -/
-def answerBound (s r : ℕ) : ℝ := ((s : ℝ) + 1) ^ (2 * r) *
+/-- Answer moment ceiling with zero-based indexing. -/
+def answerBound (s r : ℕ) : ℝ := ((s : ℝ) + 1) ^ (2 * r - 1) *
   ((Nat.doubleFactorial (2 * r - 1) : ℝ) + s + 1)
 
-/-- Width-independent tail constant from T2.1. -/
+/-- Width-independent constant for the polynomial answer tail. -/
 def answerTail (s r p : ℕ) : ℝ≥0∞ :=
   if p = 0 then 1 else
     (p : ℝ≥0∞) ^ (2 * p + 1) * 2 ^ (2 * p) * (Nat.doubleFactorial (4 * p * r - 1) : ℝ≥0∞) +

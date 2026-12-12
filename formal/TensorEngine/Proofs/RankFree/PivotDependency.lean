@@ -36,7 +36,7 @@ lemma substituted_gate_on_answers {k n t : ℕ} (ht : t < k) (E : Fin n → Row 
   simp only [Program.substitutedOn, Program.checkColumn, Program.resAnswer, Program.resPivot,
     Pi.sub_apply, Pi.smul_apply, smul_eq_mul, GenX.colOf, dite_eq_left ht]
 
-/-- Erratum: omit the innovation only for the substituted input, not the entire scalar prefix. -/
+/-- Omit the innovation only for the substituted input, not the entire scalar prefix. -/
 lemma substituted_input_omits {S : Set ℕ} {k t : ℕ} (hk : k < K)
     (h : P.Mixed S) (hs : P.SinglePivot S t k) (n : ℕ) :
     OmitsColumn t (P.checkInput (n := n) hs.opposite.1) := by

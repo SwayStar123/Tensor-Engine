@@ -11,7 +11,7 @@ open StableDeg (mom)
 
 variable {M K L : ℕ} (P : Program M K L)
 
-/-- P449 T2.5, with scalar maps continuous at the population tuple and no PL hypothesis on moments. -/
+/-- Fast rank-free convergence for locally Lipschitz gates and continuous scalar maps. -/
 theorem local_joint_lip_rate (hφ : P.gatePL 0) (hψ : ∃ p, P.scalarCont p) :
     P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate := by
   have hc := lip_hcont P hφ

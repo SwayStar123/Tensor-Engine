@@ -14,7 +14,7 @@ open StableDeg (mom)
 
 variable {M n K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap)
 
-/-- The Gaussian tail at the T2.1 projection threshold is bounded by the explicit polynomial tail. -/
+/-- The projection's Gaussian tail is bounded by an explicit polynomial tail. -/
 lemma projection_exp_bound {r : ℕ} (hr : 0 < r) (hn : 0 < n) (p : ℕ)
     {R : ℝ} (hR : 0 < R) (hRp : R ^ (2 * r) = n) :
     2 * ENNReal.ofReal (Real.exp (-(R ^ 2) / 2)) ≤
@@ -88,15 +88,13 @@ lemma projection_coefficient_tail (hX : GenX.Meas X) {s t r : ℕ} (ht : t < s) 
     exact (StableDeg.dot_indep_tail hu (fun G => StableDeg.sum_qd_sq_le mat tr X _ t) hR.le).trans
       (projection_exp_bound hr hn p hR hRp)
 
-/-- Common deterministic bound for both the masked and unmasked projections. -/
-lemma step_answer_moments {s r : ℕ} (G : Fin n → Row s) (e : Row n) (hr : 0 < r) :
-    max (mom (2 * r) (GenX.ansStepS mat tr X G e))
-        (mom (2 * r) (GenX.projOut mat tr X G (oppClass mat tr s) s e)) ≤
-      ((s : ℝ) + 1) ^ (2 * r) * (mom (2 * r) e +
+/-- The innovation is one of the `s+1` summands; omitted projection coordinates are zero. -/
+lemma step_unmasked_answer_moments {s r : ℕ} (G : Fin n → Row s) (e : Row n) (hr : 0 < r) :
+    mom (2 * r) (GenX.projOut mat tr X G (oppClass mat tr s) s e) ≤
+      ((s : ℝ) + 1) ^ (2 * r - 1) * (mom (2 * r) e +
         ∑ t ∈ Finset.range s, dot (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n) := by
-  apply max_le (StableDeg.mom_ansStepS_le mat tr X G e hr)
   unfold GenX.projOut
-  refine (StableDeg.mom_sub_sum_le e Finset.univ _ hr).trans ?_
+  refine (StableDeg.mom_sub_sum_le_sharp e Finset.univ _ hr).trans ?_
   rw [Finset.card_univ, Fintype.card_fin, Finset.sum_range]
   refine mul_le_mul_of_nonneg_left (add_le_add le_rfl (Finset.sum_le_sum fun t _ => ?_)) (by positivity)
   split_ifs

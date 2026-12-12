@@ -65,14 +65,14 @@ structure Program.SinglePivot (S : Set ℕ) (t k : ℕ) : Prop where
     |P.φ k (u, θ) - P.φ k (Function.update u ⟨t, ht⟩ v, θ)| ≤
       A * |u ⟨t, ht⟩ - v| * (1 + ‖mask S u‖ ^ p + |u ⟨t, ht⟩| ^ p + |v| ^ p)
 
-/-- T2.3 alternatives; substitution in (iv)(5) is already covered by the all-row growth bound. -/
+/-- Admission alternatives for opposite-class uses; the all-row growth bound covers substitution at the selected pivot. -/
 def Program.admits (S : Set ℕ) (k : ℕ) : Prop :=
   (∀ t, ¬ P.opp t k) ∨
   (∀ t, P.opp t k → P.pureGrowth S t ∧ (P.pivot t = 0 → P.pivotStable t)) ∨
   (∀ t, P.opp t k → P.dirFlat t) ∨
   ∃ t, P.SinglePivot S t k
 
-/-- All-u replacement of (ii) for T2.6. -/
+/-- All-row identities at opposite-class zero pivots. -/
 def Program.exactOpposite (S : Set ℕ) : Prop :=
   ∀ k < K, k ∈ S → ∀ t, P.opp t k → P.pureGrowth S t ∧ (0 < P.pivot t ∨ P.exactInput t)
 

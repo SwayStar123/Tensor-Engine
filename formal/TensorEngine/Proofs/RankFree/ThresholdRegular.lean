@@ -11,7 +11,7 @@ noncomputable section
 namespace TensorEngine.Programs.RankFree
 open StableDeg (mom)
 
-/-- T2-A combines a Lipschitz inexact pivot with a bounded polynomial-threshold gate. -/
+/-- A Lipschitz inexact pivot followed by a bounded polynomial-threshold gate. -/
 def thresholdWitness : Program 2 4 1 where
   mat := fun k => if k = 0 then 0 else 1
   tr := fun k => k == 3

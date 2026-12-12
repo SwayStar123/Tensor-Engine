@@ -32,7 +32,7 @@ def Mode.bdd {M : ℕ} (mode : Mode) (Y : ∀ n, Draw M n → ℝ) : Prop :=
 def mask {k : ℕ} (S : Set ℕ) (u : Row k) : Row k :=
   fun j => if (j : ℕ) ∈ S then u j else 0
 
-/-- T2.3 growth relative to S, with a strictly subcritical mixed exponent. -/
+/-- Growth relative to selected coordinates, with a strictly subcritical mixed exponent. -/
 def MixedGrowth {k l : ℕ} (S : Set ℕ) (q : ℕ) (f : Kernel k l) (θ : Row l) : Prop :=
   ∃ ρ > 0, ∃ A ≥ 0, ∃ p₁ p₂ : ℕ, ∃ α : ℝ, 0 ≤ α ∧ α < 2 / (q : ℝ) ∧
     ∀ u a, ‖a - θ‖ ≤ ρ →

@@ -17,7 +17,7 @@ namespace TensorEngine.Programs.RankFree
 
 open StableDeg (mom)
 
-/-- T2-H replaces the moving gate by one that vanishes on the limiting diagonal. -/
+/-- The moving gate is masked to vanish on the limiting diagonal. -/
 def diagonalWitness : Program 1 4 1 where
   mat := fun _ => 0
   tr := fun k => k == 3
@@ -361,7 +361,7 @@ lemma diagonal_diverges (h : ∀ n, (matsLaw 1 n).map
   simpa only [heq] using
     (spike_diverges (p := 4) (γ := 1 / 4) (by norm_num) (by norm_num) (by norm_num) B)
 
-/-- T2-H refutes a full-row a.e. identity, not a reduced-space identity. -/
+/-- A full-row almost-everywhere identity need not control the empirical moments. -/
 lemma diagonal_witness :
     diagonalWitness.Mixed Set.univ ∧ diagonalWitness.exactInput 1 ∧
       diagonalWitness.pivot 2 = 0 ∧

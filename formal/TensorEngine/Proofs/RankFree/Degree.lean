@@ -61,7 +61,7 @@ lemma empty_moments (k : ℕ) : P.momBdd .fast ∅ k := by
   intro t _ ht
   exact False.elim ht
 
-/-- P446 Thm 4.2, with scalar convergence encoded coordinatewise and the coupling error included. -/
+/-- Rank-free convergence with a same-draw frozen comparison and coordinatewise scalar convergence. -/
 theorem linear_rank_free_rate (hφ : P.gateCont (fun _ => 1)) (hψ : P.scalarCont (fun _ => 2))
     (f : Kernel K (count L P.stage K)) (hf : HCont 2 f (P.law K) (fun l => P.star K l)) :
     P.transfer Rate.FastRate f := by

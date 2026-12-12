@@ -129,7 +129,7 @@ private lemma inexact_dirFlat_zero : inexactWitness.dirFlat 0 := by
     simp [StableDeg.mom, nsmul_eq_mul, hn'] at hW
   rw [hEmpty, measure_empty]
 
-/-- The erratum's three-use program satisfies all five requirements of clause (iv). -/
+/-- This three-use program satisfies the single-pivot admission requirements. -/
 lemma single_pivot_instance :
     inexactWitness.Mixed Set.univ ∧ inexactWitness.SinglePivot Set.univ 1 2 := by
   refine ⟨inexact_mixed, ⟨?_, ?_, ?_, Set.mem_univ _, ?_, ?_, ?_, ?_⟩⟩

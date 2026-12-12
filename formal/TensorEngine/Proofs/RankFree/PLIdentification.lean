@@ -126,14 +126,14 @@ private lemma yangStage_agrees (p : ℕ) (hg : P.globalPL p) (k : ℕ) (hk : k �
       exact (Measurable.limLaw_eq_map_zG hPL (k + 1)).symm
     exact ⟨hgate, hm, hμ, fun l => scalars_map P p hg hm hμ l⟩
 
-/-- The referee's limit identification, using the existing frozen PL law identification. -/
+/-- Yang's limit agrees with the frozen regression law. -/
 lemma yang_regression_limit (p : ℕ) (hg : P.globalPL p) :
     ∀ k ≤ K, (stdPi k).map (P.yangStage k).row = P.law k ∧
       ∀ l : Fin L, (P.yangStage k).scalar l = P.star k l := by
   intro k hk
   exact (yangStage_agrees P p hg k hk).2.2
 
-/-- P445b G9 Theorem T2 restricted to square scalar and coordinate-moment readouts. -/
+/-- Global joint PL tail bounds for scalars and coordinate moments in square programs. -/
 def SquareG9 (p : ℕ) : Prop :=
     (∀ l : Fin L, ∀ ε > 0, Stretched (beta K p p) fun n =>
       matsLaw M n {W | ε ≤ |P.emp (P.rows K n W) l - (P.yangStage K).scalar l|}) ∧
