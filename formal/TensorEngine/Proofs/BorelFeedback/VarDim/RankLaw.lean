@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankSeeds
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankKernel
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankSeeds
 
 open Filter MeasureTheory ProbabilityTheory Finset
 open scoped Topology Classical

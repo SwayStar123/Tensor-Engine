@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Pivots
-import TensorEngine.Proofs.Programs.Measurable.ZeroInnovation
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal
@@ -8,10 +7,8 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback
 
-open TensorEngine.Programs.Measurable (PolyMoments)
 
 open TensorEngine.Programs
-open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC limLaw)
 
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
 

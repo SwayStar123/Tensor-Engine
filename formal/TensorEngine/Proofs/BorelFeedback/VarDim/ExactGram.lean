@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ExactPrefix
 import TensorEngine.Proofs.BorelFeedback.VarDim.ExactRelation
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankBox
 

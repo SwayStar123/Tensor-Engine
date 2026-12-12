@@ -1,17 +1,8 @@
-import TensorEngine.Proofs.BorelFeedback.H1Projection
-import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
+import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantBoxRigidity
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeLocalization
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
-import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantBoxRigidity
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankData
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
-import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
-import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
-import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
-import TensorEngine.Proofs.BorelFeedback.RankModel
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology

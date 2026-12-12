@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCoefficients
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowRegression
 

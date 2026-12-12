@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ReturnPopulation
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeFinite
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeIntegrals
 
 open Set Filter MeasureTheory ProbabilityTheory

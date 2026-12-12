@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassWindowEnvelope
 import TensorEngine.Proofs.BorelFeedback.VarDim.HybridWindowEnvelope
-import TensorEngine.Proofs.BorelFeedback.VarDim.PopulationWindowEvidence
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowClassBudget
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

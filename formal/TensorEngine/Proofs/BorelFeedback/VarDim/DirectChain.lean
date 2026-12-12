@@ -1,7 +1,4 @@
-import TensorEngine.Proofs.Blocks.RectangularTranspose
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
-import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCosine
-import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -93,12 +90,5 @@ lemma chain_regular (chain : List ℕ) (hchain : chain.IsChain fun a b => a ∈ 
     · refine ⟨1, 1, fun u => ?_⟩
       simpa [hx] using
         (norm_le_pi_norm u i).trans (le_add_of_nonneg_left (zero_le_one (α := ℝ)))
-
-lemma chain_admissible (chain : List ℕ) (k : ℕ)
-    (hc : chain.IsChain fun a b => a ∈ U.reads b) (hn : chain.Nodup) :
-    ChainAdmissible U chain k := by
-  obtain ⟨hreads, hm, hp⟩ := chain_regular U chain hc hn
-  exact ⟨hreads, ⟨hm,hp⟩, fun g => moment_free_constant _ _
-    (fun j _ => hm j) (fun j _ => hp j) ⟨1,fun _ => one_ne_zero,rfl⟩⟩
 
 end TensorEngine.BorelFeedback.VarDim

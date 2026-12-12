@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.ReducedAppendLaw
-import TensorEngine.Proofs.BorelFeedback.VarDim.Model
 import TensorEngine.Proofs.BorelFeedback.VarDim.NullRegression
-import TensorEngine.Proofs.VardimRate.BorelLocal
+import TensorEngine.Proofs.Programs.Measurable.PolyClass
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology
@@ -10,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim
 
-open Programs Programs.Measurable VardimReal VardimReal.Forward
+open Programs Programs.Measurable
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool}
 variable {φ : (k : ℕ) → Row k → ℝ} {σ τ : Fin (2*M) → ℝ} {γ δ : ℕ → ℝ}
 
