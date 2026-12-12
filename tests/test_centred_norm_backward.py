@@ -214,12 +214,12 @@ def test_the_conditional_reading_needs_three_centred_entries(entries):
         assert (h.grad.norm(dim=-1) / (u.norm(dim=-1) / centred_ms(h.detach()).sqrt())).max() < 1e-3
 
 
-def fixed_norm_graph(kind, entries, groups=1, gain=False, bypass=False, objective=None):
+def fixed_norm_graph(kind, entries, groups=1, gain=False, bypass=False, objective=None, eps=EPS):
     g = Graph()
     d = g.dim("d", base_size=entries * groups)
     h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed.weight")
     over = Reduction.of(g, (d,), "norm", groups=groups)
-    y = g.norm(h, f"{kind}_norm", gain=gain, kind=kind, over=over, eps=EPS)
+    y = g.norm(h, f"{kind}_norm", gain=gain, kind=kind, over=over, eps=eps)
     head = g.dim("one", base_size=1) if objective is None else g.dim("classes", base_size=2)
     g.loss(g.linear(g.add(h, y, "bypass") if bypass else y, head, "head.weight"), objective)
     return g
@@ -279,18 +279,24 @@ def test_an_independent_attained_path_keeps_the_upstream_update_attained(kind, e
 @pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
 @pytest.mark.parametrize("gain", [False, True])
 @pytest.mark.parametrize("groups", [1, 2])
-def test_single_entry_centred_norm_is_a_structural_zero(kind, gain, groups):
-    graph = fixed_norm_graph(kind, 1, groups=groups, gain=gain)
+@pytest.mark.parametrize("eps", [EPS, 0.5])
+def test_single_entry_centred_norm_is_a_structural_zero(kind, gain, groups, eps):
+    graph = fixed_norm_graph(kind, 1, groups=groups, gain=gain, eps=eps)
     op = next(op for op in graph.ops if op.kind == "norm")
     primitive, centred = Norm(), kind == "layer"
-    assert primitive.forward_zero(op, [False], False) == centred
-    assert primitive.backward_zero(op, [False], False) == ([centred], centred if gain else None)
-    assert primitive.changes(op, [True], [False], [False], True, False) == (not centred)
+    # The scale symmetry is exact; a structural zero additionally needs a defined kernel in every dtype.
+    zero = centred and bool(torch.tensor(eps, dtype=torch.float16))
+    assert primitive.forward_zero(op, [False], False) == zero
+    assert primitive.backward_zero(op, [False], False) == ([zero], zero if gain else None)
+    assert primitive.changes(op, [True], [False], [False], True, False) == (not zero)
     assert (ANY in primitive.invariance(op, set(), [set()])[0]) == centred
-    assert zero_at_init(graph)[1][op.output.name] == centred
+    assert zero_at_init(graph)[1][op.output.name] == zero
     x = torch.full((1, 1, groups), 2.0, dtype=torch.float64, requires_grad=True)
     weight = torch.full((groups,), 1.7, dtype=torch.float64, requires_grad=True) if gain else None
-    y = torch_ops.norm(x, (-1,), weight, kind=kind, eps=0.5, split=(2, groups) if groups > 1 else None)
+    split = (2, groups) if groups > 1 else None
+    half = torch_ops.norm(x.half(), (-1,), None if weight is None else weight.half(), kind=kind, eps=eps, split=split)
+    assert bool((half == 0).all()) == zero
+    y = torch_ops.norm(x, (-1,), weight, kind=kind, eps=eps, split=split)
     variables = (x, weight) if gain else (x,)
     grads = torch.autograd.grad(y.sum(), variables)
     assert (torch.count_nonzero(y) == 0).item() == centred

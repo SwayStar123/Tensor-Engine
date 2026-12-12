@@ -8,7 +8,19 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
+from ..activations import ACTIVATIONS
 from . import term
+
+
+# A replacement executor under an old registry key does not inherit the original function's guarantees.
+_KERNELS = {name: act.torch for name, act in ACTIVATIONS.items()}
+
+
+def _function(t):
+    name = t.fn.partition("@")[0]
+    if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
+        return "?"
+    return core._name(name)
 
 
 @dataclass(frozen=True)
@@ -63,7 +75,7 @@ def _encode(op, nodes, floors, ceilings, ctx):
         if isinstance(t, term.Co):
             if t.fn == "clamp":
                 return "clamp " + _number(t.attr)
-            return "co " + core._name(t.fn.partition("@")[0])
+            return "co " + _function(t)
         if isinstance(t, term.Red):
             sizes = [lab.dim.extent if lab.dim else None for lab in t.over]
             local = all(lab.sort == term.FEATURE for lab in t.over)
@@ -110,20 +122,34 @@ def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="float16", 
         return Facts()
     nodes = term.walk(defn.out)
     program = _encode(op, nodes, floors, ceilings, ctx)
-    return _reply(f"scalar {precision} {_list(map(int, zeros))} {program} 0 0 0")
+    return _reply(f"scalar {precision} {_list(map(int, zeros))} {program} {_visibility(op, nodes)} 0")
+
+
+def _visibility(op, nodes):
+    from ..primitives.base import visible_keys
+    shown = visible_keys(op.inputs[0]) if any(isinstance(t, term.Red) and t.how == "max" for t in nodes) else None
+    masked = shown is not None and shown.hidden == "-inf"
+    key_rows = all(l.sort == term.KEY for t in nodes if isinstance(t, term.Red) and t.how == "max" for l in t.over)
+    empty = shown is not None and (not key_rows or shown.empty or shown.pairs is None)
+    return f"{int(masked)} {int(empty)}"
 
 
 def _rows(request, a, b, statistic):
     import torch
 
-    pairs, inverse = torch.unique(torch.stack((a, b), -1).reshape(-1, 2), dim=0, return_inverse=True)
+    raw = torch.stack((a, b), -1).reshape(-1, 2)
+    finite = raw.isfinite().all(-1)
+    pairs, inverse = torch.unique(raw[finite], dim=0, return_inverse=True)
 
     def evidence(x, y):
-        pair = f"1 {_number(x)} {_number(y)}" if math.isfinite(x) and math.isfinite(y) else "0"
+        pair = f"1 {_number(x)} {_number(y)}"
         return f"0 {pair}" if statistic else f"{pair} 0"
 
-    bits = core.ask(request + _list(evidence(*pair) for pair in pairs.tolist()))
-    return torch.tensor([b == "1" for b in bits], device=a.device)[inverse].reshape(a.shape)
+    bits = core.ask(request + _list(["0 0", *(evidence(*pair) for pair in pairs.tolist())]))
+    result = torch.tensor([b == "1" for b in bits], device=a.device)
+    index = torch.zeros_like(finite, dtype=torch.long)
+    index[finite] = inverse + 1
+    return result[index].reshape(a.shape)
 
 
 def _measure(request, nodes, step):
@@ -171,19 +197,21 @@ def _measure(request, nodes, step):
 
 
 def divisor(op, defn, z, step):
-    from ..primitives.base import entry_floor, visible_keys
+    from ..primitives.base import entry_floor
     if defn is None or not core.available():
         return False
     nodes = term.walk(defn.out)
-    floors = [entry_floor(t) for t in op.inputs] if any(isinstance(t, term.Sel) for t in nodes) else None
+    signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
+                isinstance(t.args[0], term.Input) for t in nodes)
+    floors = [entry_floor(t) for t in op.inputs] if signs else None
     ctx = step.ctx if step else None
     precision = str(getattr(ctx, "dtype", "float16")).split(".")[-1]
     request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {_encode(op, nodes, floors, None, ctx)} "
-    shown = visible_keys(op.inputs[0]) if any(isinstance(t, term.Red) and t.how == "max" for t in nodes) else None
-    masked = shown is not None and shown.hidden == "-inf"
-    empty = shown is not None and (shown.empty or shown.pairs is None)
-    request += f"{int(masked)} {int(empty)} "
-    return _measure(request, nodes, step) if step else _reply(request + "0").safe
+    request += _visibility(op, nodes) + " "
+    global_facts = _reply(request + "0")
+    if step is None or global_facts.floor:
+        return global_facts.safe
+    return _measure(request, nodes, step)
 
 
 @dataclass(frozen=True)
@@ -222,7 +250,7 @@ def uniform(defn, values):
         v = values[t.args[0].index]
         if v is not None:
             points = _list(_number(x) for x, _ in v.points())
-            reply = core.ask(f"scalar.flat {core._name(t.fn)} {points}")
+            reply = core.ask(f"scalar.flat {_function(t)} {points}")
             if reply != "_":
                 exact, *executed = reply.split()
                 return Uniform(Fraction(exact), tuple(map(float, executed)))

@@ -126,6 +126,19 @@ class Strided(nn.Module):
         return self.fc(torch.relu(self.conv(x)).mean((2, 3)))
 
 
+def scalar_maps():
+    """A fixed gain, a clamped root and the activation shapes not needed by the replicas."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W")
+    x = g.norm(x, "fixed", kind="l2", gain=False, constant_gain=0.5, clamp=True, eps=1e-5)
+    x = g.act(x, "leaky_relu", negative_slope=0.125)
+    for name in ("identity", "gelu_tanh", "sin", "abs", "relu6", "hardswish", "hardsigmoid", "tanh", "exp", "sqrt"):
+        x = g.act(x, name, name)
+    g.loss(g.linear(x, g.dim("out"), "head"), MSE)
+    return g
+
+
 def dim_lead():
     """A norm, an activation and a matrix applied across a dim laid out as a lead axis
     (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
@@ -169,6 +182,7 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "per_head": (per_head, {}, drawn(5)),
             "head_selection": (head_selection, {}, drawn(5)),
             "partial_group": (masked_keys, {"block": 2}, drawn(5)),
+            "scalar_maps": (scalar_maps, {}, drawn(3)),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

@@ -188,3 +188,12 @@ def test_a_normalised_route_of_zero_scores_has_no_structural_zero():
         step = Step(op, None, [(k, n), (k, n, dm)], (k, dm), None,
                     [torch.zeros(k, n, dtype=torch.float64), torch.full((k, n, dm), float("nan"))], None, (None, None))
         assert bool(of(op).constants(op, step).isnan().all()) is varies
+
+
+@pytest.mark.parametrize("eps", [1e-12, 1e-6])
+def test_a_dtype_free_route_zero_must_survive_half_precision(eps):
+    from tensor_engine import torch_ops
+    route = _route("sigmoid", eps=eps)
+    row = torch.zeros(1, 2, dtype=torch.float16)
+    out = torch_ops.route(row, torch.ones_like(row), 2, eps=eps)
+    assert of(route).forward_zero(route, [True, False], None) == bool((out == 0).all())

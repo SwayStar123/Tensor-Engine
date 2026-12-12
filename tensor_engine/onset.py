@@ -176,10 +176,21 @@ def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
-def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
+def _values(graph: Graph, pzero: dict[str, bool], *, possible_eps=False) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
     def rule(op, values):
-        return of(op).forward_value(op, [values[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
+        pz = pzero[op.param.name] if op.param else None
+        xs = [values[t.name] for t in op.inputs]
+        value = of(op).forward_value(op, xs, pz)
+        if value is None and possible_eps:
+            # This diagnostic must include dtypes where eps survives, even if it vanishes in another.
+            z = [v is not None and v.zero for v in xs]
+            if of(op).eps_dominated(op, z):
+                from .defn.scalar import jet
+                definition = of(op).defn(op)
+                if definition is not None and jet(op, definition, z, pz).zero:
+                    return ZERO_VALUE
+        return value
     return forward_sweep(graph, rule, lambda name: None,
                          lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
                              previous[r.output.name] == ZERO_VALUE for r in ops) else None)
@@ -277,7 +288,8 @@ def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = 
 def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
     (`Primitive.eps_dominated`)."""
-    z = _zeros(graph, dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True))
+    params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+    z = _zero_flags(_values(graph, params, possible_eps=True))
     return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
 
 
