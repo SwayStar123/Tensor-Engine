@@ -21,15 +21,25 @@ theorem variance_spike_readout (c : C) (D p : ℕ) (hD : 2 ≤ D) (terminal : Bo
         ≤ P.tail ε n := by
   intro L hL
   let j := 2*(D/2)-1
-  have hj : 1 ≤ j := by unfold j; omega
-  have hjD : j < D := by unfold j; omega
+  have hj : 1 ≤ j := by
+    unfold j
+    omega
+  have hjD : j < D := by
+    unfold j
+    omega
   let V₀ := gainMean 2 1
   let V₁ := (1+V₀)/2
   have hV₀ : 0 ≤ V₀ := gainMean_nonneg _ _
   have hVlt : V₀ < 1 := gainMean_lt_one 2 (by decide) 1
-  have hV₁ : 0 ≤ V₁ := by unfold V₁; positivity
-  have hV : V₀ < V₁ := by unfold V₁; linarith
-  have hV' : V₁ < 1 := by unfold V₁; linarith
+  have hV₁ : 0 ≤ V₁ := by
+    unfold V₁
+    positivity
+  have hV : V₀ < V₁ := by
+    unfold V₁
+    linarith
+  have hV' : V₁ < 1 := by
+    unfold V₁
+    linarith
   obtain ⟨U,hU,hgain⟩ := ((eventually_ge_atTop (4:ℝ)).and
     ((gainMean_atTop 2).eventually (Ioi_mem_nhds hV'))).exists
   have hU₀ : 0 ≤ U := (by norm_num : (0:ℝ) ≤ 4).trans hU
@@ -41,7 +51,9 @@ theorem variance_spike_readout (c : C) (D p : ℕ) (hD : 2 ≤ D) (terminal : Bo
     (B := U) hL (zero_lt_one.trans hU₁)
   let g := reluPow p' T
   have hg : Continuous g := ((continuous_id.sub continuous_const).max continuous_const).pow _
-  have hgN (x : ℝ) : 0 ≤ g x := by unfold g reluPow; positivity
+  have hgN (x : ℝ) : 0 ≤ g x := by
+    unfold g reluPow
+    positivity
   have hgPow (x : ℝ) : g x = reluPow p T x^2 := by
     unfold g reluPow p'
     rw [← pow_mul]
@@ -70,9 +82,13 @@ theorem variance_spike_readout (c : C) (D p : ℕ) (hD : 2 ≤ D) (terminal : Bo
   let ε := (a₁-a₀)/2
   let q := a₀+ε
   have hε : 0 < ε := half_pos (sub_pos.mpr (gainMean_strictMono 1 one_pos hS₀ hSL))
-  have hε₁ : ε ≤ 1 := by unfold ε a₁ a₀; linarith [gainMean_le_one 1 Large,gainMean_nonneg 1 Small]
+  have hε₁ : ε ≤ 1 := by
+    unfold ε a₁ a₀
+    linarith [gainMean_le_one 1 Large,gainMean_nonneg 1 Small]
   have hq : 0 ≤ q := add_nonneg (gainMean_nonneg _ _) hε.le
-  have hpref : a₁-q = ε := by unfold q ε; ring
+  have hpref : a₁-q = ε := by
+    unfold q ε
+    ring
   let b := gainMean 2 U-V₁
   have hb : 0 < b := sub_pos.mpr hgain
   let k := if D%2=0 then ε else b*ε
@@ -102,7 +118,10 @@ theorem variance_spike_readout (c : C) (D p : ℕ) (hD : 2 ≤ D) (terminal : Bo
     exact Iff.of_eq (congrArg (fun W => u ≤ W (Fin.last (j-1)) i₀) h)
   have hVar (W : WIdx S n → ℝ) (hW : W ∈ E) : U ≤ (∑ i, H j W i^2)/n c := by
     change u ≤ Z (j-1) W i₀ at hW
-    have he : 1/(↑p'+1:ℝ) = 1/(2*((p:ℝ)+1)) := by unfold p'; push_cast; ring_nf
+    have he : 1/(↑p'+1:ℝ) = 1/(2*((p:ℝ)+1)) := by
+      unfold p'
+      push_cast
+      ring_nf
     have h := hspike (n c) hN (Z (j-1) W i₀) (by simpa only [he] using hW)
     have h' : U*(n c:ℝ) ≤ H j W i₀^2 := by
       unfold H
@@ -114,13 +133,17 @@ theorem variance_spike_readout (c : C) (D p : ℕ) (hD : 2 ≤ D) (terminal : Bo
       (h'.trans (single_le_sum (fun i _ => sq_nonneg _) (mem_univ i₀)))
   have hLower : ENNReal.ofReal k * law S n E ≤ law S n (F (D-1) 1 q) := by
     by_cases he : D%2=0
-    · have hjEq : j = D-1 := by unfold j; omega
+    · have hjEq : j = D-1 := by
+        unfold j
+        omega
       have h := fresh_gain_lower S n c (hn c) (fun _ => rfl) (fun _ => rfl) (S.mat j)
         (Z j) (H j) (varianceEmit_measurable c D p hD T terminal n j (by omega))
         (varianceEmit_replace c D p T terminal n j hjD le_rfl) hE hE_stable 1 one_pos U q hU₀ hq hVar
       have hpf : gainMean 1 U-q = ε := by simpa only [a₁,Large,if_pos he] using hpref
       simpa only [k,if_pos he,hpf,← hjEq] using h
-    · have hjEq : j+1 = D-1 := by unfold j; omega
+    · have hjEq : j+1 = D-1 := by
+        unfold j
+        omega
       have hj' : j+1 < D := by omega
       have hC := fresh_gain_lower S n c (hn c) (fun _ => rfl) (fun _ => rfl) (S.mat j)
         (Z j) (H j) (varianceEmit_measurable c D p hD T terminal n j (by omega))
@@ -192,7 +215,9 @@ theorem power_spike_readout (c : C) (D p out : ℕ) (hD : 1 ≤ D) (terminal : B
     (B := 2) hL (by norm_num)
   let g := reluPow out T
   have hg : Continuous g := (((continuous_id.sub continuous_const).max continuous_const).pow _)
-  have hgN (x : ℝ) : 0 ≤ g x := by unfold g reluPow; positivity
+  have hgN (x : ℝ) : 0 ≤ g x := by
+    unfold g reluPow
+    positivity
   have hgInt : Integrable g ν := by
     apply (chainLimitLaw_integrable_abs_pow c D p (out+1) hD).mono' hg.aestronglyMeasurable
     filter_upwards [] with x
@@ -220,7 +245,10 @@ theorem power_spike_readout (c : C) (D p out : ℕ) (hD : 1 ≤ D) (terminal : B
     div_pos (by exact_mod_cast hn j) (by exact_mod_cast hν)
   have hctr : P.center (VardimRate.minimumRatios n) = 1 := by
     rw [he,chain_limit_readout c D p hD F _ (hg.const_mul _) terminal _ hρ]
-    rw [show ∫ x, F x ∂ν = 1 by unfold F; rw [integral_const_mul]; exact inv_mul_cancel₀ hI.ne']
+    rw [show ∫ x, F x ∂ν = 1 by
+      unfold F
+      rw [integral_const_mul]
+      exact inv_mul_cancel₀ hI.ne']
     cases terminal <;> norm_num
   let S := P.spec
   let j : Fin D := ⟨D-1,by omega⟩
@@ -238,7 +266,9 @@ theorem power_spike_readout (c : C) (D p out : ℕ) (hD : 1 ≤ D) (terminal : B
       if terminal then min ((∑ i : Fin (n c), F (execute S n W D j i))/n c) 2
       else (∑ i : Fin (n c), F (execute S n W D j i))/n c := by
     let f₀ (x : ℝ) := (base.center (fun _ => 1))⁻¹ * g x
-    have hf₀ : f₀ = F := by unfold f₀ F; rw [hbase]
+    have hf₀ : f₀ = F := by
+      unfold f₀ F
+      rw [hbase]
     have h := square_average_readout c D _ _ _ _ (D-1) j.isLt f₀ terminal
       (fun x => min x 2) n (hn c) W
     change P.average n W = (if terminal then min ((∑ i : Fin (n c), f₀ (execute S n W D j i))/n c) 2

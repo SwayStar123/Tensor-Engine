@@ -25,7 +25,9 @@ theorem execute_eq_of_weights_agree (S : Spec C) (n : C → ℕ)
     (W W' : WIdx S n → ℝ) (k : ℕ)
     (h : ∀ j < k, matrix S W (S.mat j) = matrix S W' (S.mat j)) :
     execute S n W k = execute S n W' k :=
-  execute_eq_of_next_eq S S n W W' k fun j hj G => by unfold next; rw [h j hj]
+  execute_eq_of_next_eq S S n W W' k fun j hj G => by
+    unfold next
+    rw [h j hj]
 
 /-- Chain weights are read continuously, irrespective of the unused terminal gate. -/
 theorem continuous_chain_execute (c : C) (D p : ℕ) (f : ℝ → ℝ) (terminal : Bool)
@@ -76,7 +78,9 @@ theorem standard_positive_tail_lower :
       ENNReal.ofReal (B*Real.exp (-(t^2))) ≤ gaussianReal 0 1 {z | t ≤ z} := by
   let μ := gaussianReal 0 1
   let C₀ := 2*Real.exp (-(3:ℝ)/2)/Real.sqrt (2*Real.pi)
-  have hC₀ : 0 < C₀ := by unfold C₀; positivity [Real.pi_pos]
+  have hC₀ : 0 < C₀ := by
+    unfold C₀
+    positivity [Real.pi_pos]
   have hneg : MeasurePreserving (fun z : ℝ => -z) μ μ :=
     ⟨measurable_neg, by simp [μ,gaussianReal_map_neg]⟩
   have upperThreshold (t : ℝ) (ht : 1 ≤ t) : ENNReal.ofReal (C₀/2*Real.exp (-(t^2))) ≤ μ {z | t ≤ z} := by
@@ -103,7 +107,10 @@ theorem standard_positive_tail_lower :
       calc
         _ ≤ Real.exp (-(t^2))*Real.exp (t^2/2) :=
           mul_le_mul_of_nonneg_left h1 (Real.exp_pos _).le
-        _ = _ := by rw [← Real.exp_add]; congr 1; ring
+        _ = _ := by
+          rw [← Real.exp_add]
+          congr 1
+          ring
     have he : C₀*(Real.exp (-t^2/2)/t) = C₀*Real.exp (-t^2/2)/t := by ring
     have leq := (ENNReal.ofReal_le_ofReal ((mul_le_mul_of_nonneg_left hExp hC₀.le).trans_eq he)).trans
       ((VardimRate.stdGaussian_abs_tail_lower t ht).trans htotal)

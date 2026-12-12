@@ -36,7 +36,9 @@ theorem roundtrip_tail {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
       simpa only [pow_zero,pow_one,one_mul,mul_one] using hinit v hv
     | succ j ih =>
       let w := a j*v^((p+1)^j)
-      have hw : 0 ≤ w := by unfold w; positivity [ha j]
+      have hw : 0 ≤ w := by
+        unfold w
+        positivity [ha j]
       have hii := ih (Nat.le_of_succ_le hj)
       have hsub := (mul_le_mul' (le_refl (ENNReal.ofReal c)) hii).trans (hstep j hj w hw)
       rw [← ENNReal.ofReal_mul hc.le] at hsub
@@ -51,7 +53,10 @@ theorem roundtrip_tail {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
   have he₀ : (0:ℝ) < e := by exact_mod_cast (Nat.pos_of_ne_zero he)
   let b' := b*(a k) ^ (-(2/(e:ℝ)))
   intro u hu
-  have he' : (e:ℝ) = ((p:ℝ)+1)^k := by unfold e; push_cast; rfl
+  have he' : (e:ℝ) = ((p:ℝ)+1)^k := by
+    unfold e
+    push_cast
+    rfl
   rw [← he']
   change ENNReal.ofReal (B*c^k*Real.exp (-(b' * u^(2/(e:ℝ))))) ≤ _
   let v := (u/(a k))^(1/(e:ℝ))
@@ -63,7 +68,9 @@ theorem roundtrip_tail {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
   have hcost : b*v^2 = b'*u^(2/(e:ℝ)) := by
     unfold v b'
     rw [← Real.rpow_natCast, ← Real.rpow_mul (div_nonneg hu (ha k).le),
-      show 1/(e:ℝ)*(2:ℕ) = 2/(e:ℝ) by push_cast; ring,
+      show 1/(e:ℝ)*(2:ℕ) = 2/(e:ℝ) by
+        push_cast
+        ring,
       Real.div_rpow hu (ha k).le, Real.rpow_neg (ha k).le]
     ring
   simpa only [e, hthreshold, hcost] using aux k le_rfl v hv

@@ -40,7 +40,9 @@ theorem replaceSquare_block (S : Spec C) (n : C → ℕ) (c : C)
     (hs : ∀ m, S.source m = c) (ht : ∀ m, S.target m = c) (m : Fin S.M)
     (W : WIdx S n → ℝ) (A : Matrix (Fin (n c)) (Fin (n c)) ℝ) :
     ∀ i j, matrix S (replaceSquare S n c hs ht m W A) m i j =
-      A (ht m ▸ i) (hs m ▸ j) := by intro i j; simp [matrix,replaceSquare]
+      A (ht m ▸ i) (hs m ▸ j) := by
+        intro i j
+        simp [matrix,replaceSquare]
 
 /-- Replacing a fresh square matrix cannot change any earlier executed row. -/
 theorem replaceSquare_prefix (S : Spec C) (n : C → ℕ) (c : C)

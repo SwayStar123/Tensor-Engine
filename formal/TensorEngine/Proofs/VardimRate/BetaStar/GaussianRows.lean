@@ -26,7 +26,9 @@ theorem innovation_columns (n : C → ℕ) (p q : ℕ) (hp : P.Valid p q) (hn : 
   have hobs := P.innovation_observed n p q hp
   have hind := P.innovation_law n p q hp hn
   let μ := P.sampleLaw n
-  haveI : IsProbabilityMeasure μ := by unfold μ Program.sampleLaw; infer_instance
+  haveI : IsProbabilityMeasure μ := by
+    unfold μ Program.sampleLaw
+    infer_instance
   let Y (t : Fin P.T) (x : P.Sample n) := P.innovationColumn n x t
   have hm (t : Fin P.T) : Measurable (Y t) := (hind t).1
   have hprefix (t : Fin P.T) : IndepFun (Y t)

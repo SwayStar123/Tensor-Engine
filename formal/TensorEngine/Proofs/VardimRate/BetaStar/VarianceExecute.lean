@@ -74,8 +74,12 @@ theorem variancePayload_first (c : C) (D p : ℕ) (hD : 2 ≤ D) (T : ℝ) (term
     variancePayload c D p T terminal n j W = fun i =>
       (Real.sqrt (base.center (fun _ => 1)))⁻¹*reluPow p T (varianceEmit c D p T terminal n (j-1) W i) := by
   let j := 2*(D/2)-1
-  have hj : 0 < j := by unfold j; omega
-  have hjD : j < D := by unfold j; omega
+  have hj : 0 < j := by
+    unfold j
+    omega
+  have hjD : j < D := by
+    unfold j
+    omega
   have hj' : j-1 < j := by omega
   let S := (varianceWitness c D p T terminal).spec
   have hclass (l : Fin j) : S.outputClass l = S.inputClass j := by
@@ -105,7 +109,9 @@ theorem variancePayload_last (c : C) (D p : ℕ) (hD : 2 ≤ D) (T : ℝ) (termi
     variancePayload c D p T terminal n (j+1) W = fun i =>
       clipUnit (varianceEmit c D p T terminal n j W i) := by
   let j := 2*(D/2)-1
-  have hjD : j+1 < D := by unfold j; omega
+  have hjD : j+1 < D := by
+    unfold j
+    omega
   let S := (varianceWitness c D p T terminal).spec
   have hclass (l : Fin (j+1)) : S.outputClass l = S.inputClass (j+1) := by
     unfold Spec.inputClass Spec.outputClass
@@ -116,8 +122,12 @@ theorem variancePayload_last (c : C) (D p : ℕ) (hD : 2 ≤ D) (T : ℝ) (termi
   change input S n (execute S n W (j+1)) i = _
   unfold input
   rw [hh]
-  have hn₁ : ¬j+1 < 2*(D/2)-1 := by change ¬j+1 < j; omega
-  have hn₂ : j+1 ≠ 2*(D/2)-1 := by change j+1 ≠ j; omega
+  have hn₁ : ¬j+1 < 2*(D/2)-1 := by
+    change ¬j+1 < j
+    omega
+  have hn₂ : j+1 ≠ 2*(D/2)-1 := by
+    change j+1 ≠ j
+    omega
   simp only [S,varianceWitness,square,if_pos hjD,one_mul,Nat.succ_ne_zero,if_false,
     if_neg hn₁,if_neg hn₂,readAt,Nat.add_sub_cancel,dif_pos (Nat.lt_succ_self j),
     varianceEmit,execute_at,Fin.val_last,clipUnit]

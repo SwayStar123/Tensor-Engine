@@ -47,9 +47,15 @@ theorem variance_first_gain (c : C) (D p : ℕ) (hD : 2 ≤ D) (T : ℝ) (termin
     let j := 2*(D/2)-1
     (S.stage ρ j).expect j (fun h => (S.stage ρ j).input S j j h ^ 2) = 1 := by
   let j := 2*(D/2)-1
-  have hj : 1 ≤ j := by unfold j; omega
-  have hjD : j < D := by unfold j; omega
-  have hjodd : j%2 ≠ 0 := by unfold j; omega
+  have hj : 1 ≤ j := by
+    unfold j
+    omega
+  have hjD : j < D := by
+    unfold j
+    omega
+  have hjodd : j%2 ≠ 0 := by
+    unfold j
+    omega
   let S := (varianceWitness c D p T terminal).spec
   let g (x : ℝ) := reluPow p T x^2
   have hg : Continuous g := ((((continuous_id.sub continuous_const).max continuous_const).pow (p+1)).pow 2)
@@ -134,8 +140,12 @@ theorem variance_center_formula (c : C) (D p : ℕ) (hD : 2 ≤ D) (T : ℝ) (te
   let P := varianceWitness c D p T terminal
   let S := P.spec
   let j := 2*(D/2)-1
-  have hjD : j < D := by unfold j; omega
-  have hjpos : 0 < j := by unfold j; omega
+  have hjD : j < D := by
+    unfold j
+    omega
+  have hjpos : 0 < j := by
+    unfold j
+    omega
   have hin (k : ℕ) : S.inputClass k = c := by
     unfold Spec.inputClass
     split <;> rfl
@@ -183,12 +193,16 @@ theorem variance_center_formula (c : C) (D p : ℕ) (hD : 2 ≤ D) (T : ℝ) (te
     fresh_limit_gain c S ρ ha (variance_read_fresh c D p T terminal k hk hk') (hout k) (hρ1 k)
       (hPL.mono ha') hρ r
   by_cases he : D%2=0
-  · have hj' : j = D-1 := by unfold j; omega
+  · have hj' : j = D-1 := by
+      unfold j
+      omega
     simp only [if_pos he]
     have h := hEmit j hjD le_rfl 1 (show j < D+1 by omega) le_rfl
     rw [hFirst] at h
     simpa only [pow_one,i',i,hj'] using h
-  · have hej : j+1 = D-1 := by unfold j; omega
+  · have hej : j+1 = D-1 := by
+      unfold j
+      omega
     have hj' : j+1 < D := by omega
     have hNext : Q (j+1) = gainMean 2 1 := by
       have hRow (h : EuclideanSpace ℝ (Fin (j+1))) :
@@ -196,8 +210,12 @@ theorem variance_center_formula (c : C) (D p : ℕ) (hD : 2 ≤ D) (T : ℝ) (te
             absClip (S.realRow ρ (j+1) c h (Fin.last j))^2 := by
         have hGate (u : Fin (j+1) → ℝ) : S.σ (j+1) * S.φ (j+1) 0 u =
             clipUnit (u (Fin.last j)) := by
-          have hn₁ : ¬ j+1 < 2*(D/2)-1 := by change ¬j+1 < j; omega
-          have hn₂ : j+1 ≠ 2*(D/2)-1 := by change j+1 ≠ j; omega
+          have hn₁ : ¬ j+1 < 2*(D/2)-1 := by
+            change ¬j+1 < j
+            omega
+          have hn₂ : j+1 ≠ 2*(D/2)-1 := by
+            change j+1 ≠ j
+            omega
           have hj'₀ : j+1-1 = j := by omega
           simp only [S,P,varianceWitness,square,one_mul,if_pos hj',if_neg (show j+1 ≠ 0 by omega),
             if_neg hn₁,if_neg hn₂,readAt,hj'₀,dif_pos (Nat.lt_succ_self j),clipUnit]

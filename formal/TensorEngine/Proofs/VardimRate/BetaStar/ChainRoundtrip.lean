@@ -22,7 +22,9 @@ theorem chain_eff_eq {D t : ℕ} (hD : 1 ≤ D) (ht : t ≤ 2*((D-1)/2)) :
 
 theorem chain_mat_eq (c : C) (D p : ℕ) (f : ℝ → ℝ) (flag : Bool) (test : ℝ → ℝ)
     (hD : 1 ≤ D) (t : ℕ) (ht : t ≤ 2*((D-1)/2)) :
-    (chain c D p f flag test).spec.mat t = ⟨(t+1)/2,by change (t+1)/2 < D+1; omega⟩ := by
+    (chain c D p f flag test).spec.mat t = ⟨(t+1)/2,by
+      change (t+1)/2 < D+1
+      omega⟩ := by
   have hkey : (t+1)/2 < D+1 := by omega
   simp only [chain,square,chain_eff_eq hD ht,dif_pos hkey]
 
@@ -96,12 +98,16 @@ theorem chain_roundtrip_eq (c : C) (D p : ℕ) (hD : 1 ≤ D) (f : ℝ → ℝ) 
     (test : ℝ → ℝ) (n : C → ℕ) (W : WIdx (chain c D p f flag test).spec n → ℝ)
     (r : ℕ) (hr : r < (D-1)/2) :
     let S := (chain c D p f flag test).spec
-    let m : Fin S.M := ⟨r+1,by change r+1 < D+1; omega⟩
+    let m : Fin S.M := ⟨r+1,by
+      change r+1 < D+1
+      omega⟩
     let A : Matrix (Fin (n c)) (Fin (n c)) ℝ := factor S n m • matrix S W m
     chainRow c D p f flag test n W (r+1) =
       (A*A.transpose).mulVec (fun i => reluPow p 0 (chainRow c D p f flag test n W r i)) := by
   let S := (chain c D p f flag test).spec
-  let m : Fin S.M := ⟨r+1,by change r+1 < D+1; omega⟩
+  let m : Fin S.M := ⟨r+1,by
+    change r+1 < D+1
+    omega⟩
   let A : Matrix (Fin (n c)) (Fin (n c)) ℝ := factor S n m • matrix S W m
   let G (i : Fin (n c)) := reluPow p 0 (chainRow c D p f flag test n W r i)
   have h₁ : 2*r+1 ≤ 2*((D-1)/2) := by omega
@@ -160,10 +166,14 @@ theorem chain_final_eq (c : C) (D p : ℕ) (hD : 1 ≤ D) (f : ℝ → ℝ) (fla
   let S := (chain c D p f flag test).spec
   let j := (D-1)/2
   by_cases h : D%2=0
-  · have heff₁ : (if D-1 = D-1 ∧ D%2=0 then D-1-1 else D-1) = 2*j := by simp [h]; omega
+  · have heff₁ : (if D-1 = D-1 ∧ D%2=0 then D-1-1 else D-1) = 2*j := by
+      simp [h]
+      omega
     have heff₂ : (if 2*j = D-1 ∧ D%2=0 then 2*j-1 else 2*j) = 2*j :=
       chain_eff_eq hD le_rfl
-    have hj : 2*j < D := by unfold j; omega
+    have hj : 2*j < D := by
+      unfold j
+      omega
     have hmat : S.mat (D-1) = S.mat (2*j) := by
       have he : (if D%2=0 then D-1-1 else D-1) = 2*j := by simpa only [true_and] using heff₁
       simp only [S,chain,square,true_and,he,heff₂]
@@ -198,7 +208,9 @@ theorem chain_final_eq (c : C) (D p : ℕ) (hD : 1 ≤ D) (f : ℝ → ℝ) (fla
     change next S n W (execute S n W (2*j)) 0 = (if S.tr (2*j) then A.transpose else A).mulVec v i₀ at hR
     rw [htr] at hL
     exact hL.trans hR.symm
-  · have hslot : D-1 = 2*j := by unfold j; omega
+  · have hslot : D-1 = 2*j := by
+      unfold j
+      omega
     change execute S n W (D-1+1) (Fin.last (D-1)) 0 =
       execute S n W (2*j+1) (Fin.last (2*j)) 0
     conv_lhs => rw [hslot]

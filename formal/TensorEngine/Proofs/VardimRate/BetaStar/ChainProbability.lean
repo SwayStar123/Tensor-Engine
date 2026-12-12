@@ -29,7 +29,9 @@ theorem chain_initial_law (c : C) (D p : ℕ) (hD : 1 ≤ D) (f : ℝ → ℝ) (
       (fun A : Fin (n c) × Fin (n c) → ℝ =>
         Ops.linear (1/Real.sqrt (n c)) (fun i j => A (i,j)) (fun _ => 1)) ∘ fun W a => W (idx a) := by
     funext W i
-    have ht : S.mat 0 = m := by rw [chain_mat_eq c D p f flag test hD 0 (by omega)]; rfl
+    have ht : S.mat 0 = m := by
+      rw [chain_mat_eq c D p f flag test hD 0 (by omega)]
+      rfl
     have htr : S.tr 0 = false := by simp [S,chain,square,chain_eff_eq hD (show 0 ≤ 2*((D-1)/2) by omega)]
     have hIn (i : ℕ) : input S n (execute S n W 0) i = 1 := by
       simp [input,S,chain,square,chain_eff_eq hD (show 0 ≤ 2*((D-1)/2) by omega),show 0<D by omega]
@@ -53,7 +55,9 @@ theorem chain_initial_law (c : C) (D p : ℕ) (hD : 1 ≤ D) (f : ℝ → ℝ) (
       change (factor S n m * matrix S W m i j) * 1 = (matrix S W m i j * 1) * factor S n m
       ring
   have hg : MeasurePreserving (fun W i => chainRow c D p f flag test n W 0 i) (law S n)
-      (Programs.stdPi (n c)) := by rw [he]; exact hw
+      (Programs.stdPi (n c)) := by
+        rw [he]
+        exact hw
   exact (measurePreserving_eval (fun _ : Fin (n c) => gaussianReal 0 1) ⟨0,hn⟩).comp hg
 
 /-- A fresh square block contributes the same conditional reflection prefactor on every input. -/
@@ -94,7 +98,9 @@ theorem chain_roundtrip_tail (c : C) (D p : ℕ) (hD : 1 ≤ D) (f : ℝ → ℝ
   refine fresh_square_section_lower S n c (fun _ => rfl) (fun _ => rfl) m hE hF hstable _ ?_
   intro w hw
   let u (i : Fin (n c)) := reluPow p 0 (chainRow c D p f flag test n w r i)
-  have h0 : 0 ≤ u i₀ := by unfold u reluPow; positivity
+  have h0 : 0 ≤ u i₀ := by
+    unfold u reluPow
+    positivity
   refine (square_reflection_raw N u h0).trans (measure_mono ?_)
   intro a ha
   have hB : matrix S (Fst w a) m = a := by

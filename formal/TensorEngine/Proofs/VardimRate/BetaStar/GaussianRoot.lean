@@ -16,7 +16,7 @@ def RootLaw (d r : ℕ) (A : ℝ) : Prop :=
         {z | K * Real.sqrt Y ≤ |(∑ i, (f (z i) - ∫ x, f x ∂Programs.stdPi d)) / Real.sqrt N|} ≤
         ENNReal.ofReal (C₂ * Real.exp (-(Y/2)))
 
-/-- Corollary 1b on standard Gaussian rows. -/
+/-- Root-N fluctuations of polynomially bounded Gaussian observables. -/
 theorem gaussian_root_fluctuation (d r : ℕ) (hr : 2 ≤ r) (A : ℝ) :
     RootLaw d r A := by
   obtain ⟨K,hK,c,hc,hgauss⟩ := gaussian_sum_bound d r (by omega) A
@@ -53,7 +53,9 @@ theorem gaussian_root_fluctuation (d r : ℕ) (hr : 2 ≤ r) (A : ℝ) :
   let t := L*Real.sqrt (Y*N)
   have ht : 0 < t := mul_pos hL (Real.sqrt_pos.2 (mul_pos hY hn))
   have hsqrtY : Y ≤ Real.sqrt (Y*N) := by
-    have hsq : Y^2 ≤ Y*N := by rw [sq]; exact mul_le_mul_of_nonneg_left hYN hY.le
+    have hsq : Y^2 ≤ Y*N := by
+      rw [sq]
+      exact mul_le_mul_of_nonneg_left hYN hY.le
     simpa only [Real.sqrt_sq hY.le] using Real.sqrt_le_sqrt hsq
   have hCost : Y ≤ c*(t/4)^α := by
     have hpow1 : Y^((r:ℝ)-1) ≤ N := by
@@ -128,7 +130,9 @@ theorem gaussian_root_fluctuation (d r : ℕ) (hr : 2 ≤ r) (A : ℝ) :
       _ ≤ 2*N*K*Real.exp (-Y) + 2*Real.exp (-Y) := add_le_add
         (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (neg_le_neg hCost)) (by positivity))
         (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (neg_le_neg hmin)) (by positivity))
-      _ = 2*K*((N:ℝ)*Real.exp (-Y/2))*Real.exp (-Y/2) + 2*Real.exp (-Y) := by rw [he]; ring
+      _ = 2*K*((N:ℝ)*Real.exp (-Y/2))*Real.exp (-Y/2) + 2*Real.exp (-Y) := by
+        rw [he]
+        ring
       _ ≤ 2*K*Real.exp (-Y/2) + 2*Real.exp (-Y/2) := by
         refine add_le_add ?_ (mul_le_mul_of_nonneg_left
           (Real.exp_le_exp.mpr (by linarith only [hY])) (by positivity))

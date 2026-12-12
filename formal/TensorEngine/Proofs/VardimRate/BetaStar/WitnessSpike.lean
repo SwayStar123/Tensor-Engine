@@ -31,7 +31,9 @@ theorem variance_spike_tail (c : C) (D p q out : ℕ) (hD : 2 ≤ D) {a : ℝ} (
   obtain ⟨k, hk, b, hb, N, hchain⟩ := variance_coordinate_tail c D p hD
   let γ : ℝ := 2 / ((p : ℝ)+1)^(D/2-1)
   let η : ℝ := 1 / (2 * ((p : ℝ)+1))
-  obtain ⟨L, hL, hcost⟩ := small_threshold ha hb (show 0 < γ by dsimp [γ]; positivity)
+  obtain ⟨L, hL, hcost⟩ := small_threshold ha hb (show 0 < γ by
+    dsimp [γ]
+    positivity)
   obtain ⟨T, hT, ε, hε, hε1, l, hl, M, hreadout⟩ :=
     variance_spike_readout c D p hD (out != q) L hL
   refine ⟨T, hT, ε, hε, hε1, k*l, mul_pos hk hl, max N M, ?_⟩
@@ -68,7 +70,9 @@ theorem power_spike_tail (c : C) (D p q out : ℕ) (hD : 1 ≤ D)
   obtain ⟨k, hk, b, hb, N, hchain⟩ := chain_coordinate_tail c D p hD
   let γ : ℝ := 2 / ((p : ℝ)+1)^((D-1)/2)
   let η : ℝ := 1 / ((out : ℝ)+1)
-  obtain ⟨L, hL, hcost⟩ := small_threshold ha hb (show 0 < γ by dsimp [γ]; positivity)
+  obtain ⟨L, hL, hcost⟩ := small_threshold ha hb (show 0 < γ by
+    dsimp [γ]
+    positivity)
   obtain ⟨T, hT, M, hreadout⟩ := power_spike_readout c D p out hD (out != q) L hL
   refine ⟨T, hT, k, hk, max N M, ?_⟩
   intro n hn hN
@@ -88,7 +92,7 @@ theorem power_spike_tail (c : C) (D p q out : ℕ) (hD : 1 ≤ D)
   rw [hc] at hs
   exact hs.trans (measure_mono (hreadout n hn ((le_max_right _ _).trans hN)))
 
-/-- Family B, including the odd-depth clipped readout in §3. -/
+/-- Variance amplification gives the lower bound, with a clipped readout at odd depth. -/
 theorem variance_lower (c : C) (D p q out : ℕ) (hD : 2 ≤ D) (hp : 1 ≤ p)
     (hout : OutputLabel p q out) {a : ℝ} (ha : 0 < a)
     (hβ : exponent D p out = 1 / ((p : ℝ)+1) ^ (D/2)) :
@@ -100,7 +104,7 @@ theorem variance_lower (c : C) (D p q out : ℕ) (hD : 2 ≤ D) (hp : 1 ≤ p)
   obtain ⟨hv, hd, ho⟩ := variance_valid c D p q out hD hp hout T
   exact ⟨T, hT, hv, hd, ho, ε, hε, hε1, ht⟩
 
-/-- Family C through the test or through a terminal moment, with cost made small by the threshold. -/
+/-- Power readout through the test or through a terminal moment, with cost made small by the threshold. -/
 theorem power_lower (c : C) (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputLabel p q out)
     {a : ℝ} (ha : 0 < a)
     (hβ : exponent D p out = 2 / (((out : ℝ)+1) * ((p : ℝ)+1)^((D-1)/2))) :

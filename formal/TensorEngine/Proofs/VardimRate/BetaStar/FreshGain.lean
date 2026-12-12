@@ -40,7 +40,9 @@ theorem fresh_gain_lower (S : Spec C) (n : C → ℕ) (c : C) (hn : 0 < n c)
   let u := payload W
   let Q := (∑ j, u j^2)/n c
   let ν := Measure.pi fun _ : Fin (n c) => gaussianReal 0 Q.toNNReal
-  have hQ : 0 ≤ Q := by unfold Q; positivity
+  have hQ : 0 ≤ Q := by
+    unfold Q
+    positivity
   have hVU : v ≤ Q := hvar W hW
   have hμ : gainMean p v ≤ gainMean p Q := by
     rcases lt_or_eq_of_le hVU with h|rfl

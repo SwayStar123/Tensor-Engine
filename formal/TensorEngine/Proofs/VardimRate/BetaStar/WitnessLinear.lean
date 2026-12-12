@@ -94,13 +94,19 @@ private theorem linear_average_eq (c : C) (D : ℕ) (hD : 1 ≤ D) (terminal : B
     (n : C → ℕ) (hn : 0 < n c) (W : WIdx (linear c D terminal).spec n → ℝ) :
     (linear c D terminal).average n W =
       (∑ i : Fin (n c), Ops.linear (factor (linear c D terminal).spec n
-        ⟨D-1,by change D-1 < D+1; omega⟩)
-        (matrix (linear c D terminal).spec W ⟨D-1,by change D-1 < D+1; omega⟩)
+        ⟨D-1,by
+          change D-1 < D+1
+          omega⟩)
+        (matrix (linear c D terminal).spec W ⟨D-1,by
+          change D-1 < D+1
+          omega⟩)
         (fun _ => 1) i) / n c := by
   let P := linear c D terminal
   let S := P.spec
   have hj : D-1 < D := by omega
-  let j : Fin S.M := ⟨D-1,by change D-1 < D+1; omega⟩
+  let j : Fin S.M := ⟨D-1,by
+    change D-1 < D+1
+    omega⟩
   let f (i : Fin (n c)) := Ops.linear (factor S n j) (matrix S W j) (fun _ => 1) i
   have hrow (i : Fin (n c)) : execute S n W D ⟨D-1,hj⟩ i = f i := by
     rw [execute_at]
@@ -124,7 +130,7 @@ private theorem linear_average_eq (c : C) (D : ℕ) (hD : 1 ≤ D) (terminal : B
       else ((∑ i : Fin (n c), id (execute S n W D ⟨D-1,hj⟩ i))/n c)) at h
   simpa only [id_eq,ite_self,hrow] using h
 
-/-- The last query in the padded linear witness has the same deviation tail as the repo's onesSpec. -/
+/-- The last query in the padded linear witness has the same deviation tail as onesSpec. -/
 theorem linear_tail_eq (c : C) (D : ℕ) (hD : 1 ≤ D) (terminal : Bool)
     (n : C → ℕ) (hn : 0 < n c) (ε : ℝ) :
     (linear c D terminal).tail ε n =
@@ -160,7 +166,9 @@ theorem linear_tail_eq (c : C) (D : ℕ) (hD : 1 ≤ D) (terminal : Bool)
     have hz (k : ℕ) : input (onesSpec c) n (execute (onesSpec c) n (f W) 0) k = 1 := by
       simp only [input,onesSpec,one_mul]
     have htr : (onesSpec c).tr 0 = false := rfl
-    let j₀ : Fin (onesSpec c).M := ⟨0,by change 0 < 1; decide⟩
+    let j₀ : Fin (onesSpec c).M := ⟨0,by
+      change 0 < 1
+      decide⟩
     have he : (onesSpec c).mat 0 = j₀ := rfl
     simp only [next,htr,Bool.false_eq_true,if_false,hz,he]
     let v : Fin (n c) → ℝ := Ops.linear (factor (onesSpec c) n j₀)
@@ -184,7 +192,7 @@ theorem bounded_witness (c : C) (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputL
   rw [linear_tail_eq c D hD (out != q) n hn]
   exact h n hn hnc
 
-/-- Family A via the repo's linear Gaussian readout, with tolerance truncated to one. -/
+/-- Linear Gaussian readout, with tolerance truncated to one. -/
 theorem linear_lower (c : C) (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputLabel p q out)
     {a : ℝ} (ha : 0 < a) :
     let P := linear c D (out != q)
