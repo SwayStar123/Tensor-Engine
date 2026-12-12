@@ -80,6 +80,7 @@ def reductions():
     x.layout = ("batch", g.seq, g.seq, *x.dims)
     g.loss(g.position_reduce(x, "mean", (1, -2), keepdim=True), MSE)
     g.loss(g.position_reduce(x, "sum", (-2,), operation="sum"), MSE)
+    g.loss(g.position_reduce(x, "drop_first", (1,), operation="sum"), MSE)
     table = ((0, 0.5, 1), (2, 0, 0))
     for axis in (1, 2):
         g.loss(g.position_reduce(x, f"table{axis}", (axis,), operation="table", table=table), MSE)
