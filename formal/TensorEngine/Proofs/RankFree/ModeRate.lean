@@ -98,11 +98,6 @@ lemma Mode.rate_add (mode : Mode) {a b : ℕ → ℝ≥0∞} (ha : mode.rate a) 
   | fast => exact Rate.FastRate.add ha hb
   | probability => exact Rate.rateIdeal_probRate.add ha hb
 
-lemma Mode.rate_zero (mode : Mode) : mode.rate (fun _ => 0) := by
-  cases mode with
-  | fast => exact Rate.FastRate.zero
-  | probability => exact Rate.rateIdeal_probRate.zero
-
 lemma Mode.of_fast (mode : Mode) {a : ℕ → ℝ≥0∞} (h : Rate.FastRate a) : mode.rate a := by
   cases mode with
   | fast => exact h

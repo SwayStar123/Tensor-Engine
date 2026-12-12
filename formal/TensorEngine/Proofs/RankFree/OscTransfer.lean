@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.RankFree.BadRows
-import TensorEngine.Proofs.RankFree.ModeRate
 
 open MeasureTheory Finset Filter Topology
 open scoped ENNReal Classical
@@ -116,18 +115,14 @@ lemma transfer_at_tolerance (mode : Mode) (S : Set ℕ) {k q d : ℕ} (hk : k �
   let C (n : ℕ) := {W : Draw M n | ε / 2 ≤ avg (fun i => D (P.frozenRows k n W i))}
   let E (n : ℕ) := {W : Draw M n | ε / 2 ≤ P.badRowError q δ W (θ n W) θ₀ f}
   have ε₂ : 0 < ε / 2 := by positivity
-  have of_fast {a : ℕ → ENNReal} (ha : Rate.FastRate a) : mode.rate a := by
-    cases mode with
-    | fast => exact ha
-    | probability => exact Rate.rateIdeal_invSqRate.null ha.invSqRate
-  have hA : mode.rate fun n => matsLaw M n (A n) := of_fast (hstats.nullRows N hN hN₀)
+  have hA : mode.rate fun n => matsLaw M n (A n) := mode.of_fast (hstats.nullRows N hN hN₀)
   have hb := mode.cv_map_tuple θ θ₀ hθ (fun v => ‖v - θ₀‖)
     ((continuous_id.sub continuous_const).norm.continuousAt)
   have hB : mode.rate fun n => matsLaw M n (B n) := by
     simpa only [B, sub_self, norm_zero, sub_zero, abs_of_nonneg (norm_nonneg _)] using hb δ hδ
   have hC : mode.rate fun n => matsLaw M n (C n) := by
     have ht := hstats.average D hD hDpoly (ε / 2 - ∫ u, D u ∂μ) (sub_pos.mpr hmean)
-    apply of_fast
+    apply mode.of_fast
     refine ht.mono (fun n _ => measure_mono (fun W hW => ?_))
     change ε / 2 ≤ avg (fun i => D (P.frozenRows k n W i)) at hW
     exact (sub_le_sub_right hW _).trans (le_abs_self _)
@@ -228,40 +223,26 @@ lemma frozen_readout_poly {k d : ℕ} (S : Set ℕ) {f : Kernel k d} {θ : Row d
       mul_le_mul_of_nonneg_left (add_le_add (add_le_add h₁ h₂) h₃) hA
     _ = _ := by dsimp [b]; ring
 
-lemma transfer_readout (mode : Mode) (S : Set ℕ) {k : ℕ} (hk : k ≤ K)
-    (hstats : P.FrozenStats k)
-    (f : Kernel k (count L P.stage k)) (hf : Admissible S 1 f (P.law k) (fun l => P.star k l))
-    (hclose : Conv mode.rate (fun n W => avg fun i =>
-      |f (P.rows k n W i, fun l => P.emp (P.rows k n W) l) -
-        f (P.frozenRows k n W i, fun l => P.star k l)|) 0) :
-    P.testCv mode.rate k f := by
-  let θ₀ : Row (count L P.stage k) := fun l => P.star k l
-  let X (n : ℕ) (W : Draw M n) := avg fun i =>
-    f (P.rows k n W i, fun l => P.emp (P.rows k n W) l)
-  let Y (n : ℕ) (W : Draw M n) := avg fun i => f (P.frozenRows k n W i, θ₀)
-  let c := ∫ u, f (u, θ₀) ∂P.law k
-  have hy : Conv Rate.FastRate Y c :=
-    hstats.average (fun u => f (u, θ₀)) (hf.1.comp (measurable_id.prodMk measurable_const))
-      (frozen_readout_poly S hf.2.1)
-  have hy' : Conv mode.rate Y c := by
-    cases mode with
-    | fast => exact hy
-    | probability =>
-      exact fun ε hε => Rate.rateIdeal_invSqRate.null ((hy ε hε).invSqRate)
-  have hd : Conv mode.rate (fun n W => X n W - Y n W) 0 := by
-    intro ε hε
-    refine mode.rate_mono (fun n => ?_) (hclose ε hε)
-    apply measure_mono
-    intro W hW
-    have hb : |X n W - Y n W| ≤ avg (fun i =>
-        |f (P.rows k n W i, fun l => P.emp (P.rows k n W) l) - f (P.frozenRows k n W i, θ₀)|) := by
-      simp only [X, Y, avg, ← sub_div, ← Finset.sum_sub_distrib]
-      rw [abs_div, show |(n : ℝ)| = (n : ℝ) from abs_of_nonneg (Nat.cast_nonneg n)]
-      exact div_le_div_of_nonneg_right (Finset.abs_sum_le_sum_abs _ _) (Nat.cast_nonneg n)
-    change ε ≤ |X n W - Y n W - 0| at hW
-    simp only [sub_zero] at hW ⊢
-    exact hW.trans (hb.trans (le_abs_self _))
-  change Conv mode.rate X c
-  simpa only [sub_add_cancel, zero_add] using mode.cv_add hd hy'
+/-- Register averages and terminal tests use the same frozen readout transfer. -/
+lemma transfer_readout (mode : Mode) (S : Set ℕ) {k d : ℕ} (hk : k ≤ K)
+    (hstats : P.FrozenStats k) (hg : P.frozenCv mode.rate k) (hm : P.momBdd mode S k)
+    (hθ : ∀ j : Fin d, Conv mode.rate (fun n W => P.emp (P.rows k n W) j) (P.star k j))
+    (f : Kernel k d) (hf : Admissible S 1 f (P.law k) (fun j => P.star k j)) :
+    Conv mode.rate (fun n W => avg fun i => f (P.rows k n W i, fun j => P.emp (P.rows k n W) j))
+      (∫ u, f (u, fun j => P.star k j) ∂P.law k) := by
+  let θ (n : ℕ) (W : Draw M n) : Row d := fun j => P.emp (P.rows k n W) j
+  let θ₀ : Row d := fun j => P.star k j
+  let X (n : ℕ) (W : Draw M n) (i : Fin n) := f (P.rows k n W i, θ n W)
+  let Y (n : ℕ) (W : Draw M n) (i : Fin n) := f (P.frozenRows k n W i, θ₀)
+  have hy := hstats.average (fun u => f (u, θ₀)) (hf.1.comp (measurable_id.prodMk measurable_const))
+    (frozen_readout_poly S hf.2.1)
+  have hclose : Conv mode.rate (fun n W => avg fun i => |X n W i - Y n W i|) 0 := by
+    simpa only [pow_one] using mixed_transfer P mode S hk (Or.inl rfl) hstats hg hm θ θ₀ hθ f hf
+  have hd : Conv mode.rate (fun n W => avg (X n W) - avg (Y n W)) 0 :=
+    mode.cv_iff.mpr fun q =>
+      Rate.CvI.zero_of_abs_le mode.rateIdeal (mode.cv_iff.mp hclose q) fun n W =>
+        StableDeg.abs_avg_sub_le (X n W) (Y n W) (fun i => |X n W i - Y n W i|) (fun _ => le_rfl)
+  exact ((mode.cv_add hd (hy.of_subset mode.of_fast)).congr
+    (fun _ _ => sub_add_cancel _ _)).congr_lim (zero_add _)
 
 end TensorEngine.Programs.RankFree

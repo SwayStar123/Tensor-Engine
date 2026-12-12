@@ -15,23 +15,15 @@ lemma prefix_from_all_moments (mode : Mode) (hm : P.Mixed Set.univ)
     (hb : P.momBdd mode Set.univ K) : P.prefix mode Set.univ K :=
   transfer_prefix P mode Set.univ hm fun _ hk _ _ _ => moments_restrict P mode Set.univ hk hb
 
-lemma sum_from_all_moments (mode : Mode) (hm : P.Mixed Set.univ) (hb : P.momBdd mode Set.univ K)
-    (hp : ∀ k < K, P.prefix mode Set.univ k)
-    (hinput : ∀ k < K, P.prefix mode Set.univ k →
-      mode.bdd (fun n W => Stab.ms (GenX.xin P.input (P.rows k n W) k))) : P.zdotSumMom mode := by
+lemma sum_from_all_moments (mode : Mode) (hm : P.Mixed Set.univ)
+    (hb : P.momBdd mode Set.univ K) : P.zdotSumMom mode := by
+  have hp := prefix_from_all_moments P mode hm hb
   intro k hk
-  exact (sum_moment_iff P mode hk (pivot_free_moments P mode
-    (hinput k hk (hp k hk)) (fun s hs r hr => bdd_ans P mode (input_measurable P _ hm) (hs.trans_lt hk) hr))).mp
+  have hx := (prefix_input P mode Set.univ hk hm (prefix_at P mode Set.univ hk.le hm hp)).2
+  exact (sum_moment_iff P mode hk (pivot_free_moments P mode hx
+    (fun s hs r hr => bdd_ans P mode (input_measurable P _ hm) (hs.trans_lt hk) hr))).mp
       (fun r hr => selected_column_bdd P mode Set.univ (Nat.lt_succ_self k) (Set.mem_univ _) hr
         (moments_restrict P mode Set.univ hk hb))
-
-lemma prefix_input_bdd (mode : Mode) (S : Set ℕ) {k : ℕ} (hk : k < K)
-    (hm : P.Mixed S) (hp : P.prefix mode S k) :
-    mode.bdd (fun n W => Stab.ms (GenX.xin P.input (P.rows k n W) k)) :=
-  (propagate_row P mode S hk fast_op_norm_eight hm hp
-    (mixed_transfer P mode S hk.le (Or.inr rfl) (frozen_stats P hk.le (frozen_poly P S hm)) hp.1 hp.2.2
-      (fun n W l => P.emp (P.rows k n W) l) (fun l => P.star k l)
-      (fun l => hp.2.1 l l.isLt) (P.φ k) (hm.gate k hk))).2
 
 lemma all_moments_from_sum (mode : Mode) (hm : P.Mixed Set.univ) (hz : P.zdotSumMom mode) :
     P.momBdd mode Set.univ K :=
@@ -50,9 +42,6 @@ theorem all_degree_reduction (mode : Mode) (hφ : ∃ p, P.gateCont p) (hψ : �
     have hp := prefix_from_all_moments P mode hm hb
     exact ⟨hp.1, hp.2.1, fun _ f hf =>
       transfer_test P mode Set.univ le_rfl hm hp f (all_degree_admissible Nat.one_pos hf)⟩
-  · intro hb
-    exact sum_from_all_moments P mode hm hb
-      (fun _ hk => prefix_at P mode Set.univ hk.le hm (prefix_from_all_moments P mode hm hb))
-      (fun _ hk => prefix_input_bdd P mode Set.univ hk hm)
+  · exact sum_from_all_moments P mode hm
 
 end TensorEngine.Programs.RankFree
