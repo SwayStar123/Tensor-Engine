@@ -39,9 +39,9 @@ def _singleton(tensor, axis):
     return isinstance(index, (tuple, list)) and len(index) == 1
 
 
-def _peer(op, axis, graph=None):
+def _peer(op, axis, graph):
     """A proved scale of the executed broadcast axis, not the singleton that is copied onto it."""
-    from ..counts import count_scale
+    from ..counts import count_scale, largest_scale
     peers = [x.physical_layout for x in op.inputs if not _singleton(x, axis)]
     sizes = set()
     for layout in peers:
@@ -54,8 +54,8 @@ def _peer(op, axis, graph=None):
             sizes.add(extent.size)
         elif exact_count(extent) is not None:
             sizes.add(ONE)
-        elif graph is not None and (scales := count_scale(graph, extent)):
-            sizes.update(scales)
+        elif graph is not None and extent is not None:
+            sizes.add(largest_scale(count_scale(graph, extent)))
         else:
             return None
     return next(iter(sizes)) if len(sizes) == 1 else None
@@ -77,7 +77,7 @@ def inputs(op) -> tuple[term.Term, ...]:
                 and _singleton(tensor, k)} for tensor in op.inputs]
     common = set.intersection(*singles)
     copies = set.union(*singles) - common
-    labels = tuple(replace(l, count=_peer(op, k)) if k in copies else l for k, l in enumerate(labels))
+    labels = tuple(replace(l, count=_peer(op, k, op.counts)) if k in copies else l for k, l in enumerate(labels))
     args = []
     for i, axes in enumerate(singles):
         copy = axes - common
@@ -112,6 +112,40 @@ def broadcasts(defn):
 def copies(op, graph, axes):
     sizes = [_peer(op, k, graph) for k in axes]
     return None if None in sizes else sum(sizes, ONE)
+
+
+def pullback(op, defn, gradients, assumptions):
+    """Sum a pointwise cotangent over the same copies its arithmetic accumulation counts."""
+    from .. import claims
+    from ..assumptions import GradientScale, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS
+    from ..claims.core import gradient_of, read_under
+    from .program import require
+    for i, axes in broadcasts(defn).items():
+        length = copies(op, op.counts, axes)
+        require(length is not None, defn.out, "a bound extent for the peer broadcast")
+        g = gradients[i]
+        if g is None or length == ONE:
+            continue
+        with gradient_of(i):
+            common, noise = claims.BROADCAST_BACKWARD_SUM.exponent(copies=length, mean=g, noise=g)
+            trained = assumptions.gradient_scale == GradientScale.TRAINING
+            read_under(TRAINED_GAIN_READING if trained else UNCORRELATED_COPY_GRADIENTS, over=length)
+            gradients[i] = common if trained else noise
+    return gradients
+
+
+def broadcast_layout(defn, layouts):
+    """Keep the non-singleton peer's extent through successive pointwise broadcasts."""
+    axes = broadcasts(defn)
+    if not axes or any(layout is None or len(layout) != len(defn.out.labels) for layout in layouts):
+        return None
+    result = []
+    for k, entries in enumerate(zip(*layouts, strict=True)):
+        held = {entry for i, entry in enumerate(entries) if i not in axes or k not in axes[i]}
+        if len(held) != 1:
+            return None
+        result.append(held.pop())
+    return tuple(result)
 
 
 def parameter_labels(x, dims, channel_axis=None):

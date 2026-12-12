@@ -180,4 +180,7 @@ def rowSign (lo hi : Rat) : Sign :=
 def statisticSign (stat residue : Rat) : Sign :=
   if 0 < stat && residue < stat then positive else { nn := true }
 
+def multiplicities (ns : List Nat) : Bool × Bool :=
+  (ns.any (fun n => decide (1 < n)), ns.all (fun n => n % 2 == 0))
+
 end TensorEngine.Core.Scalar

@@ -78,7 +78,7 @@ from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import contractions, equiv, pointwise, term
 from ..index_maps import IndexMap, position_map
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
-from ..defn.scalar import divisor, jet, require_scalar, scalar, uniform
+from ..defn.scalar import divisor, jet, lower, require_scalar, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -910,7 +910,10 @@ class Primitive(TapeLowering):
     def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
         """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
         without one) and the `Assumptions` ``a``."""
-        return semantics.backward(self._rules(op), op, xs, g, p, factor, a)
+        grads = semantics.backward(self._rules(op), op, xs, g, p, factor, a)
+        if len(op.inputs) > 1 and (defn := term_for(self, op)):
+            return pointwise.pullback(op, defn, grads, a)
+        return grads
 
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
@@ -1168,7 +1171,7 @@ class Primitive(TapeLowering):
         """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
         least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default).
         Top: no floor derived."""
-        return scalar(op, term_for(self, op), floors).lower
+        return lower(op, term_for(self, op), floors)
 
     def entry_ceiling(self, op: Op, floors: list[str | None], ceilings: list[str | None]) -> str | None:
         """NONPOSITIVE when every output entry is at most 0 at every size and step given its inputs' floors and
@@ -2951,13 +2954,14 @@ def entry_tail(t, unassumed=None) -> Tail | None:
     return given(t)
 
 
-def entry_floor(t) -> str | None:
-    """The floor of ``t``'s entries at every size and step, from the graph's structure (POSITIVE, NONNEGATIVE or
-    None): each upstream producer's `Primitive.entry_floor`, evaluated once, inputs first; a graph input has none."""
+def entry_floor(t, precision="exact") -> str | None:
+    """The theory reads exact literals. Row evidence reads each upstream literal in the execution dtype."""
     from . import of
-    out = scoped_memo("entry floors")
+    out = scoped_memo("entry floors" if precision == "exact" else f"entry floors {precision}")
     for op in _upstream(t, out):
-        out[op] = of(op).entry_floor(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
+        floors = [None if x.producer is None else out[x.producer] for x in op.inputs]
+        out[op] = (of(op).entry_floor(op, floors) if precision == "exact"
+                   else lower(op, term_for(of(op), op), floors, precision))
     return None if t.producer is None else out[t.producer]
 
 

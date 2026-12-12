@@ -3,8 +3,6 @@
    expressions from the reverse sweep. `analyse_certain` proves product coverage for dense unguarded bodies.
    `time_upper` and `time_certain` treat the loop separately, given the time edges of one step. The structural
    model does not assert numerical sensitivity, floating point behaviour or the wire encoding. -/
-import TensorEngine.Core.Reads
-import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Term

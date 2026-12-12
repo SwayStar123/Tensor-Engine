@@ -384,10 +384,10 @@ def _fold(t, visit):
 
 def _coordinate(t, visit):
     from . import normalise, selection
-    if parts := contractions.scaled_sum(t):
-        red, kept, mean = parts
-        if red.groups == 1 and red.over and (red.how == "sum" or mean and red.how == "mean"):
-            return _reduce(t, red.arg, red.over, "mean" if mean else "sum", visit, kept)
+    if parts := contractions.scaled_reduction(t):
+        red, kept, ratio = parts
+        if red.groups == 1 and red.over and (ratio is not None or red.how == "sum" and isinstance(red.arg, term.Input)):
+            return _reduce(t, red.arg, red.over, "mean" if ratio is not None else "sum", visit, kept)
     match t:
         case term.Co(fn="mul", args=(term.Ein(args=(term.Const(labels=(row, l), value=tuple() as table), x)) as e,
                                      term.Fac())) if (
@@ -485,10 +485,10 @@ def _instruction(t, visit):
 
 
 def _operand(t):
-    """Only a bounded number of copies can use the unscaled pointwise pullback."""
+    """The local derivative acts on the source; the pullback sums the copies."""
     from .pointwise import peer_source
     while source := peer_source(t):
-        require(t.ix.axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
+        require(t.ix.axis.count is not None, t, "a bound extent for the peer broadcast")
         t = source
     return t
 
@@ -531,8 +531,8 @@ def instantiate(op, out, declared, *, requested=None):
     require(all(map(labelled, nodes)), out, "a claim for these labelled axes")
     if any(isinstance(t, term.Move) and isinstance(t.ix, term.Bc) for t in nodes):
         for axes in pointwise.broadcasts(term.Defn(out)).values():
-            require(pointwise.copies(op, None, axes) == ONE, out,
-                    "a copy-gradient law for a growing or unplaced peer broadcast")
+            require(pointwise.copies(op, op.counts, axes) is not None, out,
+                    "a bound extent for the peer broadcast")
     cell = read(out)
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),

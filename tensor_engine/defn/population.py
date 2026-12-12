@@ -2,17 +2,17 @@
 with its scale: these are what the depth join uses, not necessarily every input to the computation."""
 from __future__ import annotations
 
-from collections import Counter
+import math
 from dataclasses import dataclass, replace
 
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import (BOUNDED_LOGITS, Law, averaged, factor_scale, join, join_scaled, leading_indices,
                        renormalized, shifted)
 from ..exponents import ONE, Scale, mono_max
-from ..primitives.base import term_for
 from . import contractions, fold, movement, normalise, pointwise, scan, selection, structure, term as t
 from .key_sum import over_keys
 from .laws import Law as TensorLaw, fan_product
+from .scalar import powers as product_powers
 
 
 @dataclass(frozen=True)
@@ -47,18 +47,6 @@ def _sum(terms, sizes=None):
                       tuple(dict.fromkeys(s for x in leading for s in x.stated)))
 
 
-def _powers(x, seen):
-    """Exponents of the tensor leaves of a pointwise product, retaining shared factors."""
-    from ..primitives import of
-    if x not in seen:
-        seen[x] = Counter({x: 1})
-        if (op := x.producer) is not None:
-            out = term_for(of(op), op).out
-            if (args := pointwise.binary_inputs(out)) and out.fn == "mul":
-                seen[x] = sum((_powers(op.inputs[a.index], seen) for a in args), Counter())
-    return seen[x]
-
-
 def _product(op, xs, scales):
     inputs = tuple(i for x in xs for i in x.inputs)
     laws = [x.law for x in xs]
@@ -66,10 +54,11 @@ def _product(op, xs, scales):
         return Population(Law.UNKNOWN, inputs)
     if Law.DIFFUSE not in laws:
         return Population(Law.MEAN if Law.MEAN in laws else Law.FRAME, inputs)
-    seen = {}
-    powers = sum((_powers(op.inputs[i], seen) for i in inputs), Counter())
-    if max(powers.values()) > 1:
-        return Population(Law.MEAN if all(k % 2 == 0 for k in powers.values()) else Law.UNKNOWN, inputs)
+    counts = product_powers([op.inputs[i] for i in inputs])
+    if counts is None:
+        return Population(Law.UNKNOWN, inputs)
+    if counts[0]:
+        return Population(Law.MEAN if counts[1] else Law.UNKNOWN, inputs)
     if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT:
         return Population(Law.DIFFUSE, inputs, stated=(JOINT_CAPTURE_INDEPENDENCE,))
     return Population(Law.UNKNOWN, inputs)
@@ -202,7 +191,7 @@ def capture(op, out, laws, scales) -> Population:
                 x = read(parts[0])
                 return replace(x, law=renormalized(x.law)) if x and parts[1] == "layer" else x
             if (y.fn == "where" and isinstance(y.args[1], t.Input) and isinstance(y.args[2], t.Const)
-                    and y.args[2].value == -float("inf")):
+                    and isinstance(y.args[2].value, float) and math.isinf(y.args[2].value) and y.args[2].value < 0):
                 return read(y.args[1])
             if args := pointwise.binary_inputs(y):
                 xs = [read(a) for a in args]
