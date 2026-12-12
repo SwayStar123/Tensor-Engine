@@ -140,6 +140,15 @@ class IndexMap:
     indexed: bool = False      # parameter reached only at particular pairs
 
 
+def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """The axes of ``t``'s physical ``layout`` holding its positions (`counts.position_axes`) and its keys: on a
+    pairwise tensor (`primitives.base.laid_out_pairwise`) the first is its queries', the rest its keys'."""
+    from .counts import position_axes
+    from .primitives.base import laid_out_pairwise
+    axes = position_axes(layout)
+    return (axes[:1], axes[1:]) if laid_out_pairwise(t) else (axes, ())
+
+
 def unknown(op: Op) -> IndexMap:
     """Nothing known (the top)."""
     return IndexMap((Map("top", "top"),) * len(op.inputs), None)
