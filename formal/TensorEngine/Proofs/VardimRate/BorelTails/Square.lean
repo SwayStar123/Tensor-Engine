@@ -35,7 +35,13 @@ theorem vardim_borel_square_rate (P : Observable Unit) (q b : ℝ) (hq : 1 ≤ q
 
 /-- Square instance with reverse reuse, not just a fresh Gaussian column. -/
 lemma square_transpose_instance : Polynomial (refocus 2 id) 2 1 := by
-  sorry
+  obtain ⟨hp, hg⟩ := refocus_gates 2
+  unfold refocus
+  refine ⟨hp, ?_, measurable_pi_apply (2 : Fin 3), 1, one_pos, fun (u : Fin 3 → ℝ) => ?_⟩
+  · norm_num at hg
+    exact hg
+  · rw [one_mul, Real.rpow_one]
+    exact (Real.norm_eq_abs (u 2) ▸ norm_le_pi_norm u 2).trans (by linarith)
 
 #print axioms vardim_borel_square_rate
 
