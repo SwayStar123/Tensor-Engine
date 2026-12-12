@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimReal.Propagate
 import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
 import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
 
@@ -7,14 +8,6 @@ open scoped InnerProductSpace
 noncomputable section
 
 namespace TensorEngine.VardimReal.BetaStar
-
-/-- The Euclidean norm of a plain finite real row. -/
-def rowL2 {N : ℕ} (f : Fin N → ℝ) : ℝ := ‖(WithLp.toLp 2 f : Vec (Fin N))‖
-
-theorem rowL2_nonneg {N : ℕ} (f : Fin N → ℝ) : 0 ≤ rowL2 f := norm_nonneg _
-
-theorem rowL2_sq {N : ℕ} (f : Fin N → ℝ) : rowL2 f^2 = ∑ i, f i^2 := by
-  simp only [rowL2,PiLp.norm_sq_eq_of_L2,PiLp.toLp_apply,Real.norm_eq_abs,sq_abs]
 
 /-- An ambient fitted error bounds the Euclidean norm on any one of its class blocks. -/
 theorem class_rowL2_le {C : Type} [Fintype C] (n : C → ℕ) (c : C) (v : Vec (Program.Coord n)) :
@@ -30,16 +23,6 @@ theorem rowL2_abs {N : ℕ} (f : Fin N → ℝ) : rowL2 (fun i => |f i|) = rowL2
   apply le_antisymm <;> apply le_of_sq_le_sq _ (rowL2_nonneg _)
   all_goals simp only [rowL2_sq,sq_abs,le_rfl]
 
-theorem sum_abs_pow_le_rowL2 {N : ℕ} (f : Fin N → ℝ) (r : ℕ) (hr : 2 ≤ r) :
-    (∑ i, |f i| ^r) ≤ rowL2 f^r := by
-  have he (i : Fin N) : |f i| ≤ rowL2 f := by
-    simpa only [Real.norm_eq_abs,rowL2] using PiLp.norm_apply_le (WithLp.toLp 2 f) i
-  calc
-    _ = ∑ i, |f i| ^2*|f i| ^(r-2) := by simp only [← pow_add,Nat.add_sub_of_le hr]
-    _ ≤ ∑ i, |f i| ^2*rowL2 f^(r-2) := sum_le_sum fun i _ =>
-      mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (abs_nonneg _) (he i) _) (sq_nonneg _)
-    _ = _ := by simp only [sq_abs,← sum_mul,← rowL2_sq,← pow_add,Nat.add_sub_of_le hr]
-
 /-- Cauchy–Schwarz on a nonnegative empirical product, with no normalization. -/
 theorem abs_product_sum_le {N : ℕ} (x y : Fin N → ℝ) :
     (∑ i, |x i| *|y i|) ≤ rowL2 x*rowL2 y := by
@@ -53,21 +36,8 @@ theorem abs_product_sum_le {N : ℕ} (x y : Fin N → ℝ) :
 /-- A pointwise dominant sum of absolute errors controls the total Euclidean error. -/
 theorem rowL2_le_sum_of_pointwise {N d : ℕ} {H : Fin N → ℝ} (e : Fin N → Fin d → ℝ) {B : ℝ} (hB : 0 ≤ B)
     (h : ∀ i, |H i| ≤ B*∑ j, |e i j|) :
-    rowL2 H ≤ B*∑ j, rowL2 (fun i => e i j) := by
-  have hP : rowL2 H ≤ rowL2 (fun i => B*∑ j, |e i j|) := by
-    apply le_of_sq_le_sq _ (rowL2_nonneg _)
-    simp only [rowL2_sq]
-    exact sum_le_sum fun i _ => by
-      simpa only [sq_abs] using pow_le_pow_left₀ (abs_nonneg _) (h i) 2
-  let v (j : Fin d) : Vec (Fin N) := WithLp.toLp 2 fun i => |e i j|
-  have hS : (WithLp.toLp 2 (fun i => B*∑ j, |e i j|) : Vec (Fin N)) = B • ∑ j, v j := by
-    ext i
-    simp only [PiLp.toLp_apply,PiLp.smul_apply,smul_eq_mul,v,WithLp.ofLp_sum,Finset.sum_apply]
-  refine hP.trans ?_
-  rw [rowL2,hS,norm_smul,Real.norm_eq_abs,abs_of_nonneg hB]
-  apply mul_le_mul_of_nonneg_left _ hB
-  refine (norm_sum_le _ _).trans_eq ?_
-  exact sum_congr rfl fun j _ => rowL2_abs (fun i => e i j)
+    rowL2 H ≤ B*∑ j, rowL2 (fun i => e i j) :=
+  VardimReal.norm_le_sum (WithLp.toLp 2 H) (fun j => WithLp.toLp 2 (fun i => e i j)) hB h
 
 /-- Lipschitz gates create only the linear weighted cross term. -/
 theorem weighted_lipschitz_error {N d : ℕ} (f : (Fin d → ℝ) → ℝ) {L : ℝ} (hL : 0 ≤ L)
@@ -85,7 +55,9 @@ theorem weighted_lipschitz_error {N d : ℕ} (f : (Fin d → ℝ) → ℝ) {L : 
       have hS : (∑ i : Fin N, ∑ j : Fin d, |w i| * |e i j|) =
           ∑ j : Fin d, ∑ i : Fin N, |w i| * |e i j| := Finset.sum_comm
       rw [← hS,mul_sum]
-      exact sum_congr rfl fun i _ => by rw [← mul_sum]; ring
+      exact sum_congr rfl fun i _ => by
+        rw [← mul_sum]
+        ring
     _ ≤ L*(∑ j, rowL2 w*rowL2 (fun i => e i j)) :=
       mul_le_mul_of_nonneg_left (sum_le_sum fun j _ => abs_product_sum_le w (fun i => e i j)) hL
     _ = _ := by rw [← mul_sum,← mul_assoc]
@@ -103,7 +75,9 @@ theorem weighted_pl_error {N d p : ℕ} (hp : 1 ≤ p) {L : ℝ} (hL : 0 ≤ L)
   let u (i : Fin N) := |w i| *(1+∑ j, |g i j| ^p)
   let e₁ (j : Fin d) := rowL2 (fun i => e i j)
   let e₂ (j : Fin d) := e₁ j^(p+1)
-  have ha : 0 ≤ a := by unfold a; positivity
+  have ha : 0 ≤ a := by
+    unfold a
+    positivity
   have hsum (j : Fin d) : (∑ i, |e i j| ^(p+1)) ≤ e₂ j :=
     sum_abs_pow_le_rowL2 _ (p+1) (by omega)
   have he (i : Fin N) (j l : Fin d) : |e i j| *|e i l| ^p ≤ |e i j| ^(p+1)+|e i l| ^(p+1) := by
@@ -116,7 +90,9 @@ theorem weighted_pl_error {N d p : ℕ} (hp : 1 ≤ p) {L : ℝ} (hL : 0 ≤ L)
       exact le_add_of_nonneg_right (by positivity)
   have hbulk : (∑ j, ∑ i, u i*|e i j|) ≤ rowL2 u * ∑ j, e₁ j := by
     rw [mul_sum]
-    have hu (i : Fin N) : 0 ≤ u i := by unfold u; positivity
+    have hu (i : Fin N) : 0 ≤ u i := by
+      unfold u
+      positivity
     refine sum_le_sum fun j _ => ?_
     have hh := abs_product_sum_le u (fun i => e i j)
     simpa only [abs_of_nonneg (hu _), e₁] using hh
