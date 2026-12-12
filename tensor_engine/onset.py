@@ -987,11 +987,22 @@ def _copy_readings(grads: dict[str, Scale | None], layers: dict[str, tuple]) -> 
     return reads
 
 
+def _staircase(run: Orders, time: dict[str, core.TimeParam] | None = None) -> bool:
+    """Whether ``run``'s bracket, stepped at ``time`` (default its own steps), is in the staircase class on its own
+    readings (`core.time_class`): every update is then `mu` whatever the readings (`staircase_feedback`, on `hN`: the
+    engine's decode of a state between rounds leaves it unchanged, not proved). Undecided without the core, or refused
+    by it: not."""
+    try:
+        return core.time_class(run.time if time is None else time, len(run.grad) - 1,
+                               [_copy_readings(g, l) for g, l in zip(run.grad, run.layer_grad)]) is True
+    except core.CoreError:
+        return False
+
+
 def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     """Whether the damped recurrence is ``free``, the undamped one (both brackets): no step reads an eps ``free`` does
-    not, or the damped steps stay in the staircase class on ``free``'s own readings, where every update is `mu`
-    whatever the damping (`core.time_class`, `staircase_feedback`). Its ``steady["grad"]`` is `_start`'s training
-    reading, the one `_recurrence` sizes its eps by. Undecided without the core, or refused by it: not."""
+    not, or the damped steps stay in the staircase class on ``free``'s own readings (`_staircase`). Its
+    ``steady["grad"]`` is `_start`'s training reading, the one `_recurrence` sizes its eps by."""
     if not free.bracketed:
         return False
     geometry = param_geometry(derivation.graph)
@@ -1000,13 +1011,7 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
         return {p: replace(t, desc=replace(t.desc, eps=_eps_at(derivation, optimizer, p, geometry[p],
                                                                 run.steady["grad"][p], True)))
                 for p, t in run.time.items()}
-    def in_class(run: Orders) -> bool:
-        try:
-            return core.time_class(damped(run), len(run.grad) - 1,
-                                   [_copy_readings(g, l) for g, l in zip(run.grad, run.layer_grad)]) is True
-        except core.CoreError:      # a refused class is not in the class: the damped recurrence runs
-            return False
-    return all(damped(run) == run.time or in_class(run) for run in (free, free.lower))
+    return all(damped(run) == run.time or _staircase(run, damped(run)) for run in (free, free.lower))
 
 
 def _overstep(updates: core.Orders, grads: dict[str, Scale | None], steady: dict[str, Scale]) -> Overstep:
@@ -1266,16 +1271,20 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     """By trained parameter, what its readings rest on: where some step passed a rule falling in an input or a kink
     (`Orders.interval_inputs`), the parameters upstream of each such input, then every parameter whose later gradient
     reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params` states
-    that)."""
+    that). In the staircase class (both brackets, `_staircase`) a box's premises are the upper enclosure no coefficient
+    reads there (every update is `mu` whatever the readings, eps sizes at lower bounds), so only `INIT_KINK_DENSITY`
+    (an under-read change, either direction) is kept; the run's other readers keep them all (`Orders.stated`)."""
     try:
         out = orders(derivation, optimizer)
     except DerivationError:
         return {}
+    staircase = out.bracketed and _staircase(out) and _staircase(out.lower)
     found: dict[str, tuple[Stated, ...]] = {}
     for t, stated in out.interval_inputs.items():
+        kept = tuple(s for s in stated if s is INIT_KINK_DENSITY) if staircase else stated
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
-            found[p] = tuple(dict.fromkeys((*found.get(p, ()), *stated)))
-    return found
+            found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
+    return {p: stated for p, stated in found.items() if stated}
 
 
 def _moved_by(graph, params: set[str]) -> set[str]:

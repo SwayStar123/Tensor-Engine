@@ -2540,3 +2540,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
   are countable when K is (`FNet.badTimes_subset_hit`). `transformer_adam_gradient` drops `NormPos`: relu-type act and
   zero RMS mean squares are covered again.
+- **Box premises off coefficients in the staircase class (2026-12-12, time calculus stage 1b).** Where both brackets
+  are in `core.time_class` (`onset._staircase`), `interval_params` attaches no box premise (`BOX_CORNER_PEAK`,
+  `NORMALISER_*`) to a parameter: every update is `mu` whatever the readings, eps sizes at lower bounds. The box
+  still runs and `Orders.stated` keeps them for its upper readers (range rows, `gradient_rests`, `first`). Release
+  models, no coefficient changed: Llama 39/39 and K3 60/60 parameters lose them; V4.1 0/83 (outside: H2).

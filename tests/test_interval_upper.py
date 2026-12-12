@@ -21,8 +21,8 @@ from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, paramete
 from tensor_engine import onset as onset_module
 from tensor_engine import solve as solve_module
 from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY,
-                                      NORMALISER_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
-                                      SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
+                                      NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS,
+                                      NORMALISER_NO_CANCELLATION, SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
 from tensor_engine.calculus import Kronecker, check_betas
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import deep_transformer, transformer
@@ -53,15 +53,16 @@ def width(m: Mono) -> Fraction:
     return m.get("width")
 
 
-def _hand(g: Graph, scales: dict):
-    """``g`` evaluated at hand ``scales`` (the other parameters at SGD's derivation's), run under its contract."""
-    d = derive_for(g, SGD)
+def _hand(g: Graph, scales: dict, optimizer=SGD):
+    """``g`` evaluated at hand ``scales`` (the other parameters at ``optimizer``'s derivation's), run under its
+    contract."""
+    d = derive_for(g, optimizer)
     e = evaluate(g, {**d.scales, **scales}, d.assumptions, d.evaluated_factors)
     e.contract = d.contract
     return e
 
 
-def model_c(gain: bool):
+def model_c(gain: bool, optimizer=SGD):
     """Model B (``gain`` false) or C: u -> M -> RMSNorm -> [V] -> frozen readout w (init n^-1)."""
     g = Graph()
     d, o = g.dim("d", width=1), g.dim("o")
@@ -71,7 +72,7 @@ def model_c(gain: bool):
     scales = {"M": ParamScales(n("-3/2"), n("-3/2"), n("-3/2")), "w": ParamScales(n(-1), None, None)}
     if gain:
         scales["V"] = ParamScales(n("-1/2"), n("-1/2"), n("-1/2"))
-    return _hand(g, scales)
+    return _hand(g, scales, optimizer)
 
 
 def model_d():
@@ -152,6 +153,23 @@ def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient(monkeypatch)
     assert second.value <= width(peak_gradients(e, SGD)["M"]) + second.band
     monkeypatch.setattr(onset_module, "init_forward", lambda d: {})
     assert second.value > width(peak_gradients(model_c(gain=True), SGD)["M"]) + second.band
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+def test_box_premises_reach_coefficients_only_outside_the_staircase_class(optimizer):
+    """Model C's norm input is boxed in both runs, and the run states the box's premises for its upper readers (range
+    rows, `gradient_rests`: the step-2 gradient of M is n^1/2, above the box-free reading, break-it 2026-12-12). Under
+    Adam (degree 0: the staircase class, `onset._staircase`) no coefficient reads that enclosure, so none of them
+    reaches a parameter; under SGD (degree 1, its peak is the box's max) every one does."""
+    e = model_c(gain=True, optimizer=optimizer)
+    if optimizer is ADAM:
+        e = solve_module.eps_sized_for(e, ADAM)
+    run = orders(e, optimizer)
+    box = {BOX_CORNER_PEAK.name, NORMALISER_INIT_ATTAINED.name, NORMALISER_NO_CANCELLATION.name}
+    assert box <= {s.name for s in run.stated}
+    assert run.at("grad", "M", 2) == n("1/2")
+    found = {p: {s.name for s in stated} for p, stated in interval_params(e, optimizer).items()}
+    assert found == ({} if optimizer is ADAM else {"M": box, "V": box})
 
 
 def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeypatch):
