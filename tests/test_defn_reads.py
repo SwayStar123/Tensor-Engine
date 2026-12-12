@@ -65,7 +65,7 @@ def _probe(out, *inputs):
     from tensor_engine.defn.reads import reads
     from tensor_engine.defn.term import Defn
     dims = lambda t: tuple(lab.dim for lab in t.labels if lab.dim is not None)
-    op = SimpleNamespace(kind="probe", inputs=[SimpleNamespace(dims=dims(x)) for x in inputs],
+    op = SimpleNamespace(kind="probe", attrs={}, inputs=[SimpleNamespace(dims=dims(x)) for x in inputs],
                          output=SimpleNamespace(dims=dims(out)))
     return reads(op, Defn(out, None))
 
