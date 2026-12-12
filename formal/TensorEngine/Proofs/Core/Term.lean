@@ -254,6 +254,108 @@ theorem sweep_upper {f : Hit → List Hit} {edge : Nat → Coord → Nat → Coo
           exact ih (List.mem_append_left _ hb) (eb.symm ▸ ha) ub (eb.symm ▸ hd)
     · exact ih (distribute_keeps _ _ hh) (by omega) hu hd
 
+/-- A particular build gives each label its extent, and evaluates the count operands of instructions. -/
+structure Build where
+  extent : Nat → Nat
+  value : Size → Int
+
+def flatIndex (b : Build) (ls : List Nat) (x : Coord) : Nat :=
+  ls.foldl (fun n l => n * b.extent l + x l) 0
+
+def fromEnd (n : Nat) (i : Int) : Int := if i < 0 then n + i else i
+
+/-- Coordinate relation of an instruction. Packed spatial windows and unknown maps are unconstrained here. -/
+def Action.Read (b : Build) (l : Nat) (y z : Coord) : Action → Prop
+  | .copy => z l = y l
+  | .bind => True
+  | .earlier w => z l = y l ∧ z l ≤ y w
+  | .table w rows => (rows.getD (y w) []).getD (z l) 0 ≠ 0
+  | .affine w tap [f] =>
+    let j := (tap.map y).getD 0
+    (z l : Int) = b.value f.stride * y w + b.value f.dilation * j - b.value f.lo
+  | .affine .. | .unknown => True
+  | .roll w s _ => (z l : Int) = ((y w : Int) - b.value s) % b.extent l
+  | .pick i => (z l : Int) = fromEnd (b.extent l) i
+  | .gather w ids => ∃ j, ids[y w]? = some j ∧ (z l : Int) = fromEnd (b.extent l) j
+  | .slice w a c s =>
+    let ij := TensorEngine.Core.Reads.indices (b.extent l) a c s
+    (z l : Int) = ij.1 + (y w : Int) * ij.2.2
+  | .part w i axes => y w = ((axes.take i).map b.extent).sum + z l
+  | .radix axes outs => flatIndex b axes z = flatIndex b outs y
+
+/-- An instruction may consult this operand entry. Uses of a slot across time are treated separately. -/
+def Step (t : Term) (b : Build) (n : Nat) (y : Coord) (a : Nat) (z : Coord) : Prop :=
+  ∃ e ∈ arcs t (node t n), e.arg = a ∧ ∀ l ∈ (node t a).labels, (e.action l).Read b l y z
+
+theorem onLabels_get (ls : List Nat) (f : Nat → Mode) (l : Nat) :
+    (onLabels ls f).get l = if l ∈ ls then f l else .top := by
+  induction ls with
+  | nil => rfl
+  | cons a ls ih =>
+    change Ctx.get ((a, f a) :: onLabels ls f) l = _
+    rw [get_cons, ih]
+    by_cases h : a = l <;> simp [h, Ne.symm]
+
+theorem transfer_up (ctx : Ctx) (b : Build) (o y z : Coord) (l : Nat) (op : Action)
+    (hu : ∀ j, (ctx.get j).Up (o j) (y j)) (he : op.Read b l y z) :
+    (transfer ctx l op).Up (o l) (z l) := by
+  cases op with
+  | copy => rw [show z l = y l from he]; exact hu l
+  | earlier w =>
+    have hz : z l = y l ∧ z l ≤ y w := he
+    rw [hz.1]
+    exact hu l
+  | affine w tap frame =>
+    simp only [transfer]
+    split
+    · cases ctx.get w <;> trivial
+    · trivial
+  | _ => trivial
+
+theorem send_transfers (t : Term) (b : Build) (body : Body) :
+    Transfers (send t body) (Step t b) := by
+  intro h o y a z hu he
+  obtain ⟨e, he, rfl, hm⟩ := he
+  refine ⟨e.emit t h, ?_, rfl, ?_⟩
+  · have eq : send t body h = (arcs t (node t h.node)).map (fun a => a.emit t h) := by
+      unfold send
+      dsimp only
+      cases hnd : node t h.node <;> first | rfl | simp [hnd, arcs] at he
+    rw [eq]
+    exact List.mem_map.2 ⟨e, he, rfl⟩
+  · intro l
+    simp only [Arc.emit, onLabels_get]
+    split
+    · exact transfer_up h.ctx b o y z l _ hu (hm l ‹_›)
+    · trivial
+
+/-- The contexts the engine computes at op inputs cover every dependence path in an acyclic body. -/
+theorem analyse_upper (t : Term) (b : Build) {i n : Nat} {ls : List Nat} {o x : Coord}
+    (hi : node t n = .input i ls) (hd : Depends (Step t b) n x t.root o) :
+    ∃ r, reach t (analyse t) i = some r ∧ ∀ l, (r.ctx.get l).Up (o l) (x l) := by
+  let c := onLabels (node t t.root).labels fun _ => .point
+  let seed : Hit := {node := t.root, ctx := c, sel := false, lag := 0,
+                     indices := c.map fun (l, _) => (l, [.output l])}
+  have hu : seed.Allows o o := by
+    intro l
+    simp only [seed, c, onLabels_get]
+    split <;> trivial
+  obtain ⟨a, ha, hn, hu⟩ := sweep_upper (send_transfers t b (analyseFrom t t.nodes.size)) (t.root + 1)
+    (hs := [seed]) (h := seed) (by simp) (Nat.lt_succ_self _) hu hd
+  change a ∈ analyse t at ha
+  have hr : Reaches t i a := ⟨ls, hn.symm ▸ hi⟩
+  cases h : reach t (analyse t) i with
+  | none =>
+    have mem : a ∈ (analyse t).filter (fun h => match node t h.node with
+        | .input j _ => j == i | _ => false) := List.mem_filter.2 ⟨ha, (mine_iff t i a).2 hr⟩
+    unfold reach at h
+    dsimp only at h
+    split at h
+    · rename_i eq
+      exact False.elim (List.ne_nil_of_mem mem eq)
+    · contradiction
+  | some r => exact ⟨r, rfl, fun l => up_mono (reach_upper h ha hr l) (hu l)⟩
+
 /-! ### Recurrences -/
 
 /-- The state's reading: where `grow` only raises readings, above the seed and a fixpoint of `grow` on its labels, or
