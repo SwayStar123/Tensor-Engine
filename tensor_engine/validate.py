@@ -98,7 +98,7 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
-from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
+from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
                     executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
@@ -2088,6 +2088,10 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
     gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes
     training has correlated those sums, which a measurement at init cannot confirm."""
+    supplied = kwargs.get("derivation")
+    refusal = None if supplied is None else supplied.ray_refusal({axis: Fraction(1)})
+    if refusal := refusal or excluded_axis(graph):
+        return _domain_checks(expected_quantities(graph, first_step=step == 1), refusal)
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
                                       gradient_scale=gradient_scale, **kwargs)
     checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step,
@@ -2318,6 +2322,11 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
 UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds above"     # a damped row left open
 
 
+def _domain_checks(keys, refusal: Undetermined) -> list[Check]:
+    """Report an excluded sweep without fitting any measured or derived rows."""
+    return [Check(*key, math.nan, math.nan, math.nan, 0, undetermined=refusal.reason) for key in sorted(keys)]
+
+
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
             left_out: frozenset = frozenset(), own_row_budget: float | None = None) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
@@ -2328,6 +2337,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     first step's at its step-1 updates, `first_updates`, undetermined where its eps damping moves them,
     `first_step_eps_crossed`; the class probes' at step 1 in every run); the gradient and parameter rows read ``d``
     itself (the steps before re-select freely, the gradient pass is the first draw)."""
+    if refusal := d.ray_refusal({axis: Fraction(1)}):
+        return _domain_checks(data[ratios[0]], refusal)
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -2351,25 +2362,41 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
 
-    def read(optimizer, through: int) -> tuple:
+    if refusal := first.ray_refusal(ray) or grads.ray_refusal(ray) or derived.ray_refusal(ray):
+        return _domain_checks(keys, refusal)
+
+    def read(optimizer, through: int) -> tuple | Undetermined:
         """(change rows, their delta-kind unsoundness and crossings, why unread, the rows its eps damping crosses:
         `first_step_eps_crossed`): step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
         reading, why, eps_damped = d, None, {}
         if optimizer is not None:
             try:
                 reading = _evidenced(first_step_reading(derived, optimizer)[1], executed)    # re-derived
+                if refusal := reading.ray_refusal(ray):
+                    return refusal
                 eps_damped = first_step_eps_crossed(derived, optimizer, axis, ratios)
             except UNSOLVED as error:
                 why = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
-        return (reading, {k: v for k, v in reading.unsound_along(ray).items() if k[0] == "delta"},
+        unsound = reading.unsound_along(ray)
+        if isinstance(unsound, Undetermined):
+            return unsound
+        return (reading, {k: v for k, v in unsound.items() if k[0] == "delta"},
                 {k: c for k, c in reading.crossed_along(axis, ratios, step=through, tolerance=SMALL_SIZES).items()
                  if k[0] == "delta"}, why, eps_damped)
 
     # the change rows measured through ``step``, and the class probes' (step 1 in every run)
     readings = {False: read(executed.stepped, step), True: read(executed.probed, 1)}
+    for reading in readings.values():
+        if isinstance(reading, Undetermined):
+            return _domain_checks(keys, reading)
     changes = readings[False][0]
     sources = ((first, ("forward",)), (grads, ("grad", "param")))
-    unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
+    unsound = {}
+    for source, kinds in sources:
+        violations = source.unsound_along(ray)
+        if isinstance(violations, Undetermined):
+            return _domain_checks(keys, violations)
+        unsound.update({k: v for k, v in violations.items() if k[0] in kinds})
     crossed = {key: found for source, kinds in ((first, ("forward",)), (grads, ("grad", "param")))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
@@ -4221,6 +4248,11 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError(f"axes {list(measured_axes)}: not a non-empty selection of the trace's axes {axes}")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
         raise ValueError(f"ratios for unknown axes {sorted(set(ratios) - set(axes))}; the trace's axes: {axes}")
+    if refusal := derivation.outside_domain:
+        result = ModuleConformance()
+        for axis in axes if measured_axes is None else measured_axes:
+            result[axis] = _domain_checks(expected_quantities(derivation.graph, first_step=steps == 1), refusal)
+        return result
     executed_sizes = {}
     for axis in axes:
         axis_ratios = ratios.get(axis, DEFAULT_RATIOS) if isinstance(ratios, Mapping) else ratios
@@ -4438,6 +4470,8 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     and unmeasured units, its floored divisors' evidence); None: step 1 fitted over log ``ratios``, the gradient rows
     at the layer the reading selects (`earliest_on`), with none of the rest (every floored divisor unread).
     ``own_row_budget``: the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`)."""
+    if refusal := derivation.ray_refusal({axis: Fraction(1)}):
+        return _domain_checks(data[ratios[0]], refusal)
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")

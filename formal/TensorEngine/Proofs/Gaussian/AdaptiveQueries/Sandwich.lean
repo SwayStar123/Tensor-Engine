@@ -66,9 +66,6 @@ private lemma sandwichMatrix_symm {L : Matrix M M ℝ} {R : Matrix N N ℝ}
   ext i j
   exact congrArg₂ (· * ·) (congrFun (congrFun hL i.1) j.1) (congrFun (congrFun hR i.2) j.2)
 
-lemma complement_idempotent {P : Matrix A A ℝ} (h : P * P = P) :
-    (1 - P) * (1 - P) = 1 - P := by simp [Matrix.sub_mul, Matrix.mul_sub, h]
-
 omit [Fintype M] [Fintype N] [DecidableEq M] [DecidableEq N] in
 private lemma ofFlat_injective : Function.Injective (ofFlat (M := M) (N := N)) := by
   intro f g h
@@ -87,8 +84,8 @@ lemma sandwich_of_projects {k : ℕ} {u : Fin k → N → ℝ} {v : Fin k → M 
   let R := 1 - P
   have hL : L.transpose = L := by simp [L, hQ.1]
   have hR : R.transpose = R := by simp [R, hP.1]
-  have hLL : L * L = L := complement_idempotent hQ.2.1
-  have hRR : R * R = R := complement_idempotent hP.2.1
+  have hLL : L * L = L := (show IsIdempotentElem Q from hQ.2.1).one_sub
+  have hRR : R * R = R := (show IsIdempotentElem P from hP.2.1).one_sub
   have left (W : Matrix M N ℝ) :
       L * W = W ↔ ∀ i, W.transpose.mulVec (v i) = 0 := by
     have hi (j : N) : L.mulVec (fun r => W r j) = (fun r => W r j) ↔

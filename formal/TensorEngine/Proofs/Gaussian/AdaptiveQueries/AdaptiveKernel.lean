@@ -64,4 +64,21 @@ lemma parameter_update_joint {O U V W : Type*} [MeasurableSpace O] [MeasurableSp
   rw [← hK, ← joint_mapParam _ _ hF, ← hκ, Measure.map_map (measurable_fst.prodMk hF) hsm]
   rfl
 
+/-- Transfer a product-prior disintegration to independent variables on any sample space. -/
+lemma hasCondDistrib_of_indepFun_prod {Ω X V H : Type*}
+    [MeasurableSpace Ω] [MeasurableSpace X] [MeasurableSpace V] [MeasurableSpace H]
+    {μ : Measure Ω} [IsFiniteMeasure μ] {ξ : Ω → X} {Y : Ω → V}
+    (hξ : Measurable ξ) (hY : Measurable Y) (hind : IndepFun ξ Y μ)
+    {ν : Measure V} (hprior : μ.map Y = ν) {s : X × V → H} (hs : Measurable s)
+    {κ : Kernel H V} (h : HasCondDistrib Prod.snd s κ ((μ.map ξ).prod ν)) :
+    HasCondDistrib Y (fun ω => s (ξ ω, Y ω)) κ μ := by
+  let E := fun ω => (ξ ω, Y ω)
+  have hE : Measurable E := hξ.prodMk hY
+  have hlaw : μ.map E = (μ.map ξ).prod ν := by
+    rw [← hprior]
+    exact hind.map_prod_eq_prod_map_map hξ.aemeasurable hY.aemeasurable
+  have hj := h.map_eq
+  rw [← hlaw, Measure.map_map (hs.prodMk measurable_snd) hE, Measure.map_map hs hE] at hj
+  exact ⟨((hs.comp hE).prodMk hY).aemeasurable, hj⟩
+
 end TensorEngine.Gaussian.AdaptiveQueries

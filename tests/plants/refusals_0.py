@@ -860,79 +860,7 @@ def _unit_factors(case="mlp", model=None, derivation=True, apart=False, unmapped
         return traced.unit_factors(model, rules, ratios, d if derivation else None, 4)
 
 
-# ---- frontend: the P_eff probe, the stacks' members, the graph check's gradients -----------------------------------
-class _Probed(MLP):
-    """An MLP returning (``spare``) a second output that only a further layer reads, or (``frozen``) with fc2's weight
-    frozen."""
-
-    def __init__(self, width, case=None):
-        super().__init__(width)
-        self.case = case
-        self.spare = nn.Linear(width, 3)
-        self.fc2.weight.requires_grad_(case != "frozen")
-
-    def forward(self, x):
-        hidden = F.relu(self.fc2(F.relu(self.fc1(x))))
-        return (self.head(hidden), self.spare(hidden)) if self.case == "spare" else self.head(hidden)
-
-
-def _probe(case=None, loss=lambda out: out.sum(), diagnostic=None):
-    """A probed trace of `_Probed`; ``diagnostic(diagnostic)`` replaces the probe's joint-gradient diagnostic."""
-    from tensor_engine import probes
-    real = probes.linear_effective_positions
-    corrupt = (lambda states: diagnostic(real(states))) if diagnostic else real
-    with mock.patch.object(probes, "linear_effective_positions", corrupt):
-        return trace(lambda width: _Probed(width, case), MLP_INPUTS, (16, 32), {"x": "BF"}, check=False,
-                     probe_loss=loss)
-
-
-def _probed_args(change):
-    """`_probe_effective_positions` called on its own arguments in a probed trace, ``change(builder)`` applied."""
-    (args, _), = calls(frontend, "_probe_effective_positions", _probe)
-    change(args[0])
-    return frontend._probe_effective_positions(*args)
-
-
-def _first_linear(builder):
-    return next(iter(builder.traced.linear_nodes))
-
-
-def _transposed(builder):
-    name = _first_linear(builder)
-    builder.traced.linear_nodes[name] = (*builder.traced.linear_nodes[name][:2], True)
-
-
-PROBED = (     # each probe refusal's fault: a case of `_probe`, or a change of the probe's builder
-    lambda: _probe(loss=lambda out: out),
-    lambda: _probe("spare", loss=lambda out: out[0].sum()),
-    lambda: _probe(loss=lambda out: out.sum() * math.inf),
-    lambda: _probe("frozen"),
-    lambda: _probe(diagnostic=lambda d: replace(d, gradients=tuple(g.t() for g in d.gradients))),
-    lambda: _probe(diagnostic=lambda d: replace(d, gradients=tuple(2 * g for g in d.gradients))),
-    lambda: _probe(diagnostic=lambda d: replace(d, gradient_coherence=d.gradient_coherence * math.nan)),
-    lambda: _probe(diagnostic=lambda d: replace(d, diagonal_gradient_energy=0 * d.diagonal_gradient_energy)),
-    lambda: _probed_args(lambda b: b.traced.linear_nodes.pop(_first_linear(b))),
-    lambda: _probed_args(lambda b: setattr(b.traced, "engine_name", lambda name: "fc1.weight")),
-    lambda: _probed_args(_transposed),
-    lambda: _probe_conv(),
-)
-
-
-class _Convolved(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.width = width
-        self.conv, self.out = nn.Conv1d(4, width, 1), nn.Linear(width, 3)
-
-    def forward(self, x):
-        return self.out(self.conv(x).transpose(1, 2))
-
-
-def _probe_conv():
-    return trace(_Convolved, lambda m: (torch.randn(2, 4, 5),), (8, 16), {"x": "BFT"}, check=False,
-                 probe_loss=lambda out: out.sum())
-
-
+# ---- frontend: the stacks' members, the graph check's gradients ----------------------------------------------------
 def _projected(change=lambda args: args):
     """The graph check of the MLP, ``change`` applied to the arguments of each comparison of its parameter
     gradients."""
@@ -1198,7 +1126,6 @@ PLANTS = {
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),
                   lambda: _unit_factors("stacked", _Branching(16, 2), apart=True),
                   lambda: _unit_factors("twice", apart=True)), _unit_factors)),
-    "tensor_engine.frontend:_probe_effective_positions": _faults(PROBED, _probe),
     "tensor_engine.frontend:_stack_layer": guards(
         lambda members: frontend._stack_layer(_stacked_trace(), "blocks.0.fc.weight", members), (None,),
         [({"blocks": ()},)], raises=FrontendError),

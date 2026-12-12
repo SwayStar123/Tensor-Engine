@@ -1687,7 +1687,9 @@ LIMITING_MEMBER_TAIL = Stated(
     "between two builds of the same counts over the same steps, else only where both lie there, each with the steps "
     "its trainer executes (floor or ceil of D / B; undeclared, a moved D / B with no declared rule, or a change of the "
     "tokens per step off the batch with one build's declared: refused). Coupled L2's operand g + lambda W is live on unselected members, with no law in c: it transfers only "
-    "between builds of the same counts.")
+    "between builds of the same counts. The batch and duration schedule's minibatch statistics at the member's count "
+    "(normal approximation, every step selecting it) rest on the same condition as a stated premise only: no check or "
+    "transfer refusal reads it for them.")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
