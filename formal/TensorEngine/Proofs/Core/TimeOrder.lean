@@ -119,7 +119,15 @@ theorem Lead.mul_reads {f g : ℝ → ℝ → ℝ} {x y : Lead} (hf : Reads f x)
   · exact mul_nonneg lf lg
 
 theorem Lead.square_reads {f : ℝ → ℝ → ℝ} {x : Lead} (hf : Reads f x) :
-    Reads (fun B K => f B K ^ 2) x.square := sorry
+    Reads (fun B K => f B K ^ 2) x.square := by
+  have h := mul_reads hf hf
+  obtain ⟨o, s⟩ := x
+  cases s <;> simp only [square, mul, Sgn.square, Sgn.mul, Order.smul, Order.add, two_mul, sq] at h ⊢
+  · exact h
+  · exact h
+  · exact h
+  · obtain ⟨b, hb⟩ := h
+    exact ⟨b, hb.mono fun _ _ _ _ hi => ⟨mul_self_nonneg _, (le_abs_self _).trans hi⟩⟩
 
 theorem Lead.div_reads {f g : ℝ → ℝ → ℝ} {x y z : Lead} (hf : Reads f x) (hg : Reads g y) (h : x.div y = .ok z) :
     Reads (fun B K => f B K / g B K) z := sorry
