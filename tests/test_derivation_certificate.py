@@ -268,10 +268,12 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
 
 @needs_core
 def test_attends_prune_over_unknowns_replays():
-    """`pruneKept`: attend's prune over its values' unknowns replays, at its forward scales and its inputs' exact ones
-    (the engine's decisions accepted, which come first)."""
+    """`pruneKept`: attend's prune over its values' unknowns, which no unknown decides at its forward scales, replays
+    there (the engine's decisions accepted, which come first); at its inputs' exact scales an unknown decides it."""
     report = certificate.check(plants._attention(), accept=certificate.DECIDED)
-    assert not any("compares an unknown" in v or "prune over effects" in v for v in _rejections(report))
+    unknown = [v for v in _rejections(report) if "compares an unknown" in v or "prune over effects" in v]
+    assert unknown == ["uncertified: the recipe's rows are not rebuilt: attn's non-lazy row: call 45 at its inputs' "
+                       "exact scales: a prune compares an unknown"]
 
 
 def _context(assumptions: Assumptions, channel: str):

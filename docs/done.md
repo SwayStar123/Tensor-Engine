@@ -2598,4 +2598,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **Nondegenerate desideratum and attend's prune in the core (2026-12-12, R0).** Its rows rebuilt per op at exact
-  scales (`Cert.nondegenerateRows`); a prune over unknowns read as `rules._prune` reads it (`pruneKept`).
+  scales (`Cert.nondegenerateRows`); a prune over unknowns where none decides a comparison (`pruneKept`).
