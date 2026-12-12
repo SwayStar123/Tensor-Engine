@@ -1,9 +1,11 @@
 import Mathlib.Analysis.Convex.Integral
 import Mathlib.Analysis.Convex.Mul
 import Mathlib.Probability.Moments.MGFAnalytic
-import TensorEngine.Proofs.Programs.OuterRate.Sampling
+import TensorEngine.Proofs.Programs.Rate.IID
 import TensorEngine.Proofs.Programs.Rate.Fast
 import TensorEngine.Proofs.RankFree.Program
+import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.StableDegree.Moments.Alg
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -157,7 +159,7 @@ lemma centered_column_mean_moment {s : Fin K} (r p : ℕ) (hp : 0 < p) (hn : 0 <
         exact (integral_map hmp.measurable.aemeasurable hg.aestronglyMeasurable).symm
       _ = _ := integral_centeredGaussianPower r
   have hfL : MemLp f (↑(2*p : ℕ) : ℝ≥0∞) (stdPi K) := hL.comp_measurePreserving hmp
-  obtain ⟨hi,hb⟩ := OuterRate.iid_mean_even_moment (stdPi K) hp hn hfL
+  obtain ⟨hi,hb⟩ := Rate.iid_mean_even_moment (stdPi K) hp hn hfL
   have hmoment : (∫ u, |f u| ^ (2*p) ∂stdPi K) ≤
       (p : ℝ) * (Nat.doubleFactorial (4*p*r-1) : ℝ) := by
     calc

@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.RankFree.CodedExecution
 import TensorEngine.Proofs.RankFree.CodedProbability
 
@@ -50,8 +51,8 @@ private lemma coded_first_scalar_cv (code : Row 7 → ℝ) (decode : ℝ → ℝ
       have hφ : P.frozen 1 0 = (fun _ => 1) := by
         rw [P.frozen_gate_eq 1 0 (by decide)]
         rfl
-      rw [Measurable.gvarsT_eq_rowX, show (0 : Fin 1) = Fin.last 0 by rfl]
-      let Y : GenX.InMap := Measurable.rowX 1 (P.frozen 1)
+      rw [gvarsT_eq_rowX, show (0 : Fin 1) = Fin.last 0 by rfl]
+      let Y : GenX.InMap := rowX 1 (P.frozen 1)
       have h₁ := congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) P.input (k := 0) W) i
       have h₂ := congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) Y (k := 0) W) i
       have hh : P.input 0 (P.rows 0 n W) =
@@ -60,7 +61,7 @@ private lemma coded_first_scalar_cv (code : Row 7 → ℝ) (decode : ℝ → ℝ
         have hpi : P.input 0 (P.rows 0 n W) i = 1 := by
           simp [P, Program.input, codedProgram]
         rw [hpi]
-        simp [Y, Measurable.rowX, hφ]
+        simp [Y, rowX, hφ]
       rw [hh] at h₁
       exact h₁.trans h₂.symm
     change (∑ i, P.rows 1 n W i 0) / n = _
