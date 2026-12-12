@@ -218,7 +218,7 @@ def normalAxis (p : Program) (i : Nat) : Option Nat := do
     | .co _ "add" [s,e] => if ["zero","numericZero"].contains (p.tag e) then s else b
     | _ => b
   let .red _ [axis] y true := node p.t d | none
-  guard (y == a && (p.detail.getD d {}).groups == 1)
+  guard (y == a && p.tag d == "sum" && (p.detail.getD d {}).groups == 1)
   if let .co _ "add" [_,e] := node p.t b then
     guard (p.tag e != "numericZero" || p.facts.contains "eps_zero_column_sums_one")
   return axis

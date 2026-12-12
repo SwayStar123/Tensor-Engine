@@ -65,6 +65,15 @@ theorem result_sound (p : Program) (inputs : Array Sign) (x y : R)
   | none => simp [result, h, Holds]
   | some w => simpa [result, h] using (sem w h).sound
 
+/-- At the transpose read the evaluation includes the extra contraction
+    against the history. It is not the parity of the matrix slot alone. -/
+theorem corrected_sound (y x w fed : Sign) (own : Bool) (a b : R)
+    (sem : ∀ c, correction y x w fed own = some c → Represents c 0 a b) :
+    Holds (corrected y x w fed own) a b := by
+  cases h : correction y x w fed own with
+  | none => simp [corrected, h, Holds]
+  | some c => simpa [corrected, h] using (sem c h).sound
+
 theorem oddSlots_sound {p : Program} {j : ℕ} (declared : j ∈ oddSlots p) (x y : R)
     (sem : ∀ w : Witness p ((Array.replicate p.count .even).set! j .odd),
       witness p _ = some w → Represents w.code p.t.root x y) : y = -x := by
@@ -173,6 +182,29 @@ theorem pin_sound (F : U → V) (idA : ∀ a, A 0 a = a) (idB : ∀ b, B 0 b = b
   dsimp only
   rw [hf u (fun t ht => hu t (List.mem_cons_of_mem _ ht)), hu _ List.mem_cons_self, idA]
   exact (idB _).symm
+
+/-- The state equation emitted by infer ties the next state to the
+    proposed degree. Iterating then leaves only the readout degree. -/
+theorem recurrence_sound (state next out : Weight) (u : Logs)
+    (ties : Admits (prod out (power (add next state) 0)) u)
+    (start : U) (steps : List ℕ) (left right : ℕ → U → U) (read read' : U → V)
+    (zero : A (evaluate u state.degree) start = start)
+    (step : ∀ i a, right i (A (evaluate u state.degree) a) = A (evaluate u next.degree) (left i a))
+    (endStep : ∀ a, read' (A (evaluate u state.degree) a) = B (evaluate u out.degree) (read a)) :
+    read' (steps.foldl (fun x i => right i x) start) =
+      B (evaluate u out.degree) (read (steps.foldl (fun x i => left i x) start)) := by
+  have eq := ties _ (List.mem_append_right _ List.mem_cons_self)
+  rw [evaluate_append, evaluate_times, neg_one_mul, ← sub_eq_add_neg, sub_eq_zero] at eq
+  have loop : ∀ a, steps.foldl (fun x i => right i x) (A (evaluate u state.degree) a) =
+      A (evaluate u state.degree) (steps.foldl (fun x i => left i x) a) := by
+    induction steps with
+    | nil => exact fun _ => rfl
+    | cons i is ih =>
+      intro a
+      simp only [List.foldl_cons, step, eq, ih]
+  have result := loop start
+  rw [zero] at result
+  rw [result, endStep]
 
 theorem quotient_invariant (hf : x.Sound A f) (hg : y.Sound B g)
     (div : U → V → W) (eq : ∀ q a b, div (A q a) (B q b) = div a b)
@@ -344,6 +376,13 @@ theorem constant_digit (cells : Array Rat) (n step : ℕ)
     cells.getD a 0 = cells.getD b 0 := by
   simp only [List.all_eq_true, List.mem_range, beq_iff_eq] at same
   exact (same a ha).trans ((congrArg (fun i => cells.getD i 0) fibre).trans (same b hb).symm)
+
+/-- Repacking a tuple without changing its digits preserves every copy,
+    not just a tensor constant on the entire packed axis. -/
+theorem packed_copy {X Y V : Type*} (pack : X ≃ Y) (change : X → X) (x : X → V)
+    (copies : ∀ i, x (change i) = x i) (j : Y) :
+    (x ∘ pack.symm) (pack (change (pack.symm j))) = (x ∘ pack.symm) j := by
+  simp [copies]
 
 theorem contract_translation {ι : Type*} (is : Finset ι) (q k d : ι → ℚ) :
     ∑ i ∈ is, q i * (k i + d i) = (∑ i ∈ is, q i * k i) + ∑ i ∈ is, q i * d i := by
