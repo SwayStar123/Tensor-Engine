@@ -1,6 +1,6 @@
 /- The limit of a NETSOR⊤+ program reads its matrices only through which instructions share one: two matrix
    assignments with the same values below the horizon (they may differ in their range `Fin M`) give the same limit
-   row map and limit parameters. -/
+   row map and limit parameters. Lives in `AdamNet/` because `Programs/` is read-only here; generic in the program. -/
 import TensorEngine.Proofs.Programs.NonSmooth.Defs
 
 open MeasureTheory Finset
@@ -28,11 +28,10 @@ lemma MatAgree.opp_iff (hs : s < k) (ht : t < k) :
   unfold oppClass
   cases tr s <;> simp [cls, fClass, bClass, Fin.ext_iff, h s hs, h t ht]
 
-
 end Cls
 
 /-- The Cholesky recursion reads its classes only through which instructions share one. -/
-theorem cholRec_congr {N N' : ℕ} (c : ℕ → Fin N) (c' : ℕ → Fin N') (Γ : ℕ → ℕ → ℝ) {K : ℕ}
+theorem cholRec_cls_congr {N N' : ℕ} (c : ℕ → Fin N) (c' : ℕ → Fin N') (Γ : ℕ → ℕ → ℝ) {K : ℕ}
     (hc : ∀ s t, s < K → t < K → (c s = c t ↔ c' s = c' t)) :
     ∀ k s, k < K → s < K → cholRec c Γ k s = cholRec c' Γ k s := by
   intro k
@@ -68,7 +67,6 @@ theorem cholRec_congr {N N' : ℕ} (c : ℕ → Fin N) (c' : ℕ → Fin N') (Γ
       rw [if_congr (hc t s (by omega) hk) rfl rfl, ihs t ht hk (by omega)]
     · simp only [h', dite_false]
 
-
 section Row
 
 variable {m K : ℕ} (θ : ParG m) {j : ℕ}
@@ -91,7 +89,8 @@ end Row
 
 variable {K : ℕ}
 
-lemma newG_val {k : ℕ} (θ : ParG (k + 1)) (S : Fin k → Fin 2 → ℝ) (e : ℕ → ℝ) (hK : MatAgree mat mat' K) (hk : k < K) : newG mat tr θ S e = newG mat' tr θ S e := by
+lemma newG_val {k : ℕ} (θ : ParG (k + 1)) (S : Fin k → Fin 2 → ℝ) (e : ℕ → ℝ) (hK : MatAgree mat mat' K)
+    (hk : k < K) : newG mat tr θ S e = newG mat' tr θ S e := by
   unfold newG
   refine congrArg₂ _ (congrArg₂ _ ?_ ?_) ?_
   · refine Finset.sum_congr rfl fun s _ => ?_
@@ -101,7 +100,8 @@ lemma newG_val {k : ℕ} (θ : ParG (k + 1)) (S : Fin k → Fin 2 → ℝ) (e : 
   · refine Finset.sum_congr rfl fun t _ => ?_
     rw [if_congr (hK.opp_iff tr hk (lt_trans t.isLt hk)) rfl rfl]
 
-lemma newD_val (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ} (θ : ParG (k + 1)) (S : Fin k → Fin 2 → ℝ) (hK : MatAgree mat mat' K) (hk : k < K) :
+lemma newD_val (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ} (θ : ParG (k + 1))
+    (S : Fin k → Fin 2 → ℝ) (hK : MatAgree mat mat' K) (hk : k < K) :
     newD mat tr σ φ θ S = newD mat' tr σ φ θ S := by
   unfold newD
   refine congrArg (fun x => pg θ 3 k k * (inpM σ φ θ k k (fun s => S s 0) - x)) (Finset.sum_congr rfl fun u _ => ?_)
@@ -116,12 +116,10 @@ theorem stG_val (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin 
       simp only [stG]
       rw [ih, newG_val tr θ _ _ h (Nat.lt_succ_self k), newD_val tr σ φ θ _ h (Nat.lt_succ_self k)]
 
-lemma zG_val (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ} (θ : ParG k) (e : Fin k → ℝ)
-    (h : MatAgree mat mat' k) : zG mat tr σ φ k θ e = zG mat' tr σ φ k θ e := by
+lemma zG_val (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ} (θ : ParG k)
+    (e : Fin k → ℝ) (h : MatAgree mat mat' k) : zG mat tr σ φ k θ e = zG mat' tr σ φ k θ e := by
   unfold zG
   rw [stG_val tr σ φ k θ e h]
-
-
 
 variable (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
@@ -150,7 +148,7 @@ lemma newRowStar_val {k : ℕ} (θ : ParG k) (h : MatAgree mat mat' K) (hk : k <
   unfold newRowStar
   have hcr : ∀ a b, a ≤ k → b ≤ k → cholRec (cls mat tr) (gramG mat' tr σ φ k θ) a b =
       cholRec (cls mat' tr) (gramG mat' tr σ φ k θ) a b := fun a b ha hb =>
-    cholRec_congr _ _ _ hc a b (by omega) (by omega)
+    cholRec_cls_congr _ _ _ hc a b (by omega) (by omega)
   have ha : ∀ {j : ℕ} (S : Fin j → Fin 2 → ℝ) (e : ℕ → ℝ), aRow mat tr θ S e t = aRow mat' tr θ S e t :=
     fun S e => aRow_val tr θ S e h ht
   simp only [hz, hg, hs, ha]
@@ -162,7 +160,6 @@ lemma newRowStar_val {k : ℕ} (θ : ParG k) (h : MatAgree mat mat' K) (hk : k <
   · refine if_congr (and_congr_right fun _ => usedLater_val h hk) ?_ rfl
     rw [hcr k k le_rfl le_rfl]
   · rfl
-
 
 /-- **The limit parameters read the matrices only through which instructions share one.** -/
 theorem thetaStarG_val (h : MatAgree mat mat' K) : ∀ k ≤ K,

@@ -6,7 +6,6 @@
    the outer averages under this limit law: Fs t b a = E QF(a, PhiF t b) and Gs t b a = E QG(a, PhiG t b)
    (`Outer.outerLim`, `Fform`, `Gform`). The consistent pair (`Fstar`, `Gstar`) is the net's `Ostar` (`NetBridge.lean`). -/
 import TensorEngine.Proofs.AdamBatch.OuterDefs
-import TensorEngine.Proofs.Programs.NonSmooth.Defs
 
 open MeasureTheory Finset
 

@@ -79,20 +79,16 @@ lemma vOuterW_eq {v : Vc d} {g : Outer (Tg c) (Vc d)} (h : (net c e).vgrad v = g
   subst h
   rfl
 
-omit he in
-lemma sum_fin_range (f : ℕ → ℝ) : ∑ b : Fin c.B, f b = ∑ b ∈ range c.B, f b :=
-  (Finset.sum_range f).symm
-
 lemma gradW_eq (i j : Fin n) :
     (net c e).mOuterW (toIR S).W (toIR S).w () i j / (n * Real.sqrt n) =
       gradW c.act c.dact c.B c.xs c.dl S.W S.U S.v i j := by
   have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
   have hs : Real.sqrt n ≠ 0 := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 (Fin.pos i))
-  have hB : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
+  have hB := B_ne c
   have h : (net c e).mOuterW (toIR S).W (toIR S).w () i j =
       ∑ b ∈ range c.B, (BatchLimit.netDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i *
         (1 / (c.B : ℝ) * c.act (BatchLimit.netH1 S.U (c.xs b) j))) := by
-    rw [← sum_fin_range (c := c) (fun b => BatchLimit.netDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i *
+    rw [Finset.sum_range (fun b => BatchLimit.netDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i *
         (1 / (c.B : ℝ) * c.act (BatchLimit.netH1 S.U (c.xs b) j)))]
     refine Finset.sum_congr rfl fun b _ => ?_
     rw [← reW_dd S he b i, ← reW_h1 S b j]
@@ -105,11 +101,11 @@ lemma gradW_eq (i j : Fin n) :
 lemma gradU_eq (i : Fin n) (j : Fin d) :
     (net c e).vOuterW (toIR S).W (toIR S).w (colV j) i / n = gradU c.act c.dact c.B c.xs c.dl S.W S.U S.v i j := by
   have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
-  have hB : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
+  have hB := B_ne c
   have h : (net c e).vOuterW (toIR S).W (toIR S).w (colV j) i =
       ∑ b ∈ range c.B, (c.dact (BatchLimit.netH1 S.U (c.xs b) i) *
         BatchLimit.netDx1 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i * (c.xs b j / c.B)) := by
-    rw [vOuterW_eq S (vgrad_col j), ← sum_fin_range (c := c) (fun b => c.dact (BatchLimit.netH1 S.U (c.xs b) i) *
+    rw [vOuterW_eq S (vgrad_col j), Finset.sum_range (fun b => c.dact (BatchLimit.netH1 S.U (c.xs b) i) *
         BatchLimit.netDx1 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i * (c.xs b j / c.B))]
     refine Finset.sum_congr rfl fun b _ => ?_
     show e.eval ![ℛ (H1 c b) i] * ℛ (.row (d1T c b)) i * (c.xs b j / c.B) = _
@@ -123,11 +119,11 @@ omit he in
 lemma gradV_eq (i : Fin n) :
     (net c e).vOuterW (toIR S).W (toIR S).w rdV i / n = gradV c.act c.B c.xs c.dl S.W S.U S.v i := by
   have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
-  have hB : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
+  have hB := B_ne c
   have h : (net c e).vOuterW (toIR S).W (toIR S).w rdV i =
       ∑ b ∈ range c.B, (c.dl b (BatchLimit.netOut c.act S.W S.U S.v (c.xs b)) *
         c.act (BatchLimit.netH2 c.act S.W S.U (c.xs b) i) * (1 / (c.B : ℝ))) := by
-    rw [vOuterW_eq S vgrad_rd, ← sum_fin_range (c := c) (fun b => c.dl b (BatchLimit.netOut c.act S.W S.U S.v (c.xs b)) *
+    rw [vOuterW_eq S vgrad_rd, Finset.sum_range (fun b => c.dl b (BatchLimit.netOut c.act S.W S.U S.v (c.xs b)) *
         c.act (BatchLimit.netH2 c.act S.W S.U (c.xs b) i) * (1 / (c.B : ℝ)))]
     refine Finset.sum_congr rfl fun b _ => ?_
     show c.dl b (AdamNet.Net.momW (net c e) _ _ (oT c b)) * c.act (ℛ (.row (h2T c b)) i) * (1 / (c.B : ℝ)) = _
@@ -177,7 +173,11 @@ theorem toIR_step (t : ℕ) : toIR (AdamBatch.step c S t) = (net c e).step t (to
 
 /-- Matrix k of the program is the net's matrix k. -/
 def ι (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (w : Fin (K c.B d T + 1)) : Fin ((net c e).nMat T) :=
-  ⟨w, by have := K_eq (c := c) (e := e) T; have := w.isLt; simp only [AdamNet.Net.nMat]; omega⟩
+  ⟨w, by
+    have := K_eq (c := c) (e := e) T
+    have := w.isLt
+    simp only [AdamNet.Net.nMat]
+    omega⟩
 
 /-- The program's array read from the net's. -/
 def res (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) : Idx (K c.B d T + 1) n → ℝ :=
@@ -185,7 +185,9 @@ def res (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat 
 
 omit he in
 lemma ι_injective (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) : Function.Injective (ι c e T) :=
-  fun _ _ h => Fin.ext (by have := congrArg Fin.val h; exact this)
+  fun _ _ h => Fin.ext (by
+    have := congrArg Fin.val h
+    exact this)
 
 omit he in
 lemma ι_zero : ι c e T ⟨0, by omega⟩ = (net c e).matIdx T () :=
@@ -210,7 +212,10 @@ theorem toIR_init (Ws : Idx ((net c e).nMat T) n → ℝ) :
   · rcases vc_cases v with ⟨j, rfl⟩ | rfl
     · have hc : (Fintype.equivFin (Vc d) (colV j) : ℕ) < d := by simp [colV]
       have hj : (⟨(Fintype.equivFin (Vc d) (colV j) : ℕ), hc⟩ : Fin d) = j := Fin.ext (by simp [colV])
-      have hf : ι c e T ⟨j + 1, by have := j.isLt; unfold K; omega⟩ = (net c e).freshIdx T ((net c e).vslot (colV j)) := by
+      have hf : ι c e T ⟨j + 1, by
+        have := j.isLt
+        unfold K
+        omega⟩ = (net c e).freshIdx T ((net c e).vslot (colV j)) := by
         rw [vslot_col]
         exact ι_fresh (by omega) _
       simp only [toIR, hc, hj, ↓reduceDIte, AdamNet.Net.init, AdamNet.Net.initVec, net]
@@ -219,7 +224,9 @@ theorem toIR_init (Ws : Idx ((net c e).nMat T) n → ℝ) :
       rw [← hf]
       rfl
     · have hc : ¬ (Fintype.equivFin (Vc d) (rdV (d := d)) : ℕ) < d := by simp [rdV]
-      have hf : ι c e T ⟨d + 1, by unfold K; omega⟩ = (net c e).freshIdx T ((net c e).vslot rdV) := by
+      have hf : ι c e T ⟨d + 1, by
+        unfold K
+        omega⟩ = (net c e).freshIdx T ((net c e).vslot rdV) := by
         rw [vslot_rd]
         exact ι_fresh le_rfl _
       simp only [toIR, hc, ↓reduceDIte, AdamNet.Net.init, AdamNet.Net.initVec, net]
@@ -262,7 +269,9 @@ include hc hdb hl hk hde
 
 lemma regDD (b : Fin c.B) : (DD c e b).RegWith ker (net c e).Bdd := by
   obtain ⟨B, hB⟩ := hdb
-  exact ⟨⟨B, fun x => by rw [hde]; exact hB x⟩, hl, hk, trivial, pl_dl (hc.dl b b.isLt), trivial⟩
+  exact ⟨⟨B, fun x => by
+    rw [hde]
+    exact hB x⟩, hl, hk, trivial, pl_dl (hc.dl b b.isLt), trivial⟩
 
 /-- **The net is regular.** -/
 theorem net_reg : (net c e).RegWith ker where
@@ -271,23 +280,21 @@ theorem net_reg : (net c e).RegWith ker where
   meps _ := hc.εpos
   veps _ := hc.εpos
   ins a := by
-    have h3 : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
-    rcases h3 with h3 | h3 | h3
-    · obtain ⟨b, rfl⟩ : ∃ b, a = h2T c b := ⟨bT c a, Fin.ext (by simp [h2T, bT]; omega)⟩
-      rw [ins_h2]
+    rcases tg_cases (c := c) a with ⟨b, rfl⟩ | ⟨b, rfl⟩ | ⟨b, rfl⟩
+    · rw [ins_h2]
       exact ⟨hc.act, regH1 b⟩
-    · obtain ⟨b, rfl⟩ : ∃ b, a = oT c b := ⟨bT c a, Fin.ext (by simp [oT, bT]; omega)⟩
-      rw [ins_o]
+    · rw [ins_o]
       exact ⟨trivial, hc.act, trivial⟩
-    · obtain ⟨b, rfl⟩ : ∃ b, a = d1T c b := ⟨bT c a, Fin.ext (by simp [d1T, bT]; omega)⟩
-      rw [ins_d1]
+    · rw [ins_d1]
       exact regDD hc hdb hl hk hde b
   mgrad _ := fun p => ⟨regDD hc hdb hl hk hde p, lip_const_mul _, hc.act, regH1 p⟩
   vgrad v := by
     show (vgrad c e v).RegWith _ _
     unfold vgrad
     split_ifs
-    · exact fun p => ⟨⟨⟨hdb.choose, fun x => by rw [hde]; exact hdb.choose_spec x⟩, hl, hk, regH1 p, trivial⟩, trivial⟩
+    · exact fun p => ⟨⟨⟨hdb.choose, fun x => by
+        rw [hde]
+        exact hdb.choose_spec x⟩, hl, hk, regH1 p, trivial⟩, trivial⟩
     · exact fun p => ⟨⟨pl_dl (hc.dl p p.isLt), hc.act, trivial⟩, trivial⟩
 
 end Reg

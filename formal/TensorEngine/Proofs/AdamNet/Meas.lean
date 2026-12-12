@@ -12,7 +12,8 @@ namespace TensorEngine.Programs.AdamNet
 open GenX AttentionAdam
 open AttentionAdam.Prog (MeasMS)
 
-variable {Tag Mat Vec : Type} [Fintype Tag] {net : Net Tag Mat Vec} {ker : NonSmooth.PExpr 1 → Prop} {α : Type*} [MeasurableSpace α] {n : ℕ}
+variable {Tag Mat Vec : Type} [Fintype Tag] {net : Net Tag Mat Vec} {ker : NonSmooth.PExpr 1 → Prop}
+  {α : Type*} [MeasurableSpace α] {n : ℕ}
 
 /-! ### Measurability of the IR -/
 
@@ -36,7 +37,6 @@ theorem RE.measurable_eval {bdd : Vec → Prop} {u m : α → Tag → ℝ} {w : 
         exact measurable_eval hu hm hw e h.2.2.2.1)).mul
         (measurable_eval hu hm hw e' h.2.2.2.2)
   | .vmul v e, h => (hw v).mul (measurable_eval hu hm hw e h.2)
-
 
 namespace Net
 
@@ -66,7 +66,6 @@ theorem measurable_rowVal {fb m : α → Tag → ℝ} {w : α → Vec → ℝ} (
       exact measurable_const
   · simp only [rowVal_of_mom hi]
     exact measurable_const
-
 
 /-- A row expression is measurable in the matrix-use outputs, moments and parameters. -/
 theorem measurable_ev {fb m : α → Tag → ℝ} {w : α → Vec → ℝ} (hfb : ∀ a, Measurable fun x => fb x a)
@@ -142,7 +141,6 @@ theorem measurable_pass (a : Tag) :
     simp only [h]
     exact ⟨fun _ => measurable_const,
       (Finset.measurable_sum _ fun i _ => (hx e hR.1 i).mul (hx e' hR.2 i)).div_const _⟩
-
 
 /-- A row expression of the network is measurable in the weights. -/
 theorem measurable_reW {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) (i : Fin n) :

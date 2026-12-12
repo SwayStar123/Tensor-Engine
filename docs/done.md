@@ -2617,7 +2617,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`AdamBatch/NetBridge`, `NetRun`, `NetLimit`); `Fstar`/`Gstar` are its `Ostar`, the run is its `exRun` (`run_toIR`),
   and the pointwise limits come from `Net.mom_limit` / `avg_limit_sites` through `toConst_reindex`. The closeness
   chain (`Exec`, `IdealProg`, `IdealPW`, `CloseBase`, `CloseInd`, `Exist`, `Limit`) and the `adam_batch_executed`
-  claim are deleted; `adam_batch_outer_consistent` now assumes bounded act' and a Lipschitz expression.
+  claim are deleted; `adam_batch_outer_consistent` now assumes bounded act' and a Lipschitz expression; `KinkFree` / `NullTop`
+  need r ≤ T (was r < T): the generic `NoAtom` also covers the step-T gradient sites.
 - **Nondegenerate desideratum and attend's prune in the core (2026-12-12, R0).** Its rows rebuilt per op at exact
   scales (`Cert.nondegenerateRows`); a prune over unknowns where none decides a comparison (`pruneKept`).
 - **Exact sign of a log-linear form and data exposure in the verified core (2026-12-12, time calculus Units).** `sign-log`

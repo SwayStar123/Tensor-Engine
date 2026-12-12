@@ -2769,8 +2769,8 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
   AdamBatch's `run_toIR`). For relu with a trained gain the shared gain g_t moves with every example's backward
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
-- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`'s limit claims are ported
-  (`AdamBatch/NetBridge`); not yet: `Programs/Adam`, `NormAdam`, `AttentionAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
+- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch` ported; not yet: `Programs/Adam`, `NormAdam`,
+  `AttentionAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
   `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG by-cases)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
   `RowPW` to each.

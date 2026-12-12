@@ -100,12 +100,7 @@ theorem avg_limit_sites {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : �
   refine toConst_congr (fun n _ Ws => ?_) h
   simp only [reW_exRun hwf (hsel _).2]
 
-omit hreg hwf hno in
-/-- The kernel sites of a regular expression with step-free kernels have no atom. -/
-lemma sites_na_of_reg {e : RE Tag Vec} (he : e.Reg net.Bdd) (Of : net.OuterFns) (t : ℕ) :
-    e.Sites (net.SiteNA T Of t) :=
-  RE.RegWith.sites (fun p _ _ hp => NonSmooth.PExpr.noKinkAtom_of_stepFree _ _ p hp) e he
-
+/-- `avg_limit_sites` for step-free kernels. -/
 theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
     ToConst (M := net.nMat T)
@@ -113,7 +108,8 @@ theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (
         net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
       (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (net.K T))) :=
-  avg_limit_sites hreg hwf hno sel (fun d => ⟨(hsel d).1.pw, (hsel d).2⟩) (fun d => sites_na_of_reg (hsel d).1 _ _) hf
+  avg_limit_sites hreg hwf hno sel (fun d => ⟨(hsel d).1.pw, (hsel d).2⟩) (fun d => RE.RegWith.sites
+      (fun p _ _ hp => NonSmooth.PExpr.noKinkAtom_of_stepFree _ _ p hp) _ (hsel d).1) hf
 
 /-- **The own-update limit.** For a forward use e of matrix k (by instruction a), the mean square of the executed own
     update ΔW row_(t+1)(e)/√n of Adam step t + 1 converges in probability to `ownStar` (`own_seq` at η ≡ 1). -/

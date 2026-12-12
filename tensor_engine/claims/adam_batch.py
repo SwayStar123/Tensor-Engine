@@ -70,14 +70,16 @@ ADAM_BATCH_OUTER_CONSISTENT = Claim(
     statement=("For every configuration with act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`; B > 0 "
                "is part of `Cfg`), act' bounded and equal to a piecewise expression e whose function nodes are "
                "Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz maps and unit steps, so act' may jump, e.g. relu' = "
-               "step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the limit outer functions (`Fstar`, `Gstar`, indexed by the slot "
-               "(t, b), the net's `Ostar`, `AdamNet.Net.Ostar`) are Lipschitz (`OuterPL`, sup norm on the flat "
-               "history) and CONSISTENT (`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) X1_(t,b)] and "
+               "step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the limit outer functions (`Fstar`, "
+               "`Gstar`, indexed by the slot (t, b); the `AdamNet.Net.Ostar` of the batch net `AsNet.net`, with "
+               "e = `fnE act' (var 0)`) are Lipschitz (`OuterPL`, sup norm on the flat history) and CONSISTENT (`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) X1_(t,b)] and "
                "Gs_(t,b)(a) = E[Uf_t(P(Δ_(<t), a)) Δ_(t,b)] (`Outer.outerLim` of the Adam outer forms QF, QG, "
                "Uf_t(p) = Σ_(s<t) adS(p_0..p_s), P(a, w)_s = (1/B) Σ_b' a_(s,b') w_(s,b') the batch-mean gradient "
                "history), where (X1_(r,b'), Δ_(r,b')) = (x1_(r,b'), δh2_(r,b')) of the limit row (`uStar`, `zStar`) of "
-               "the ideal NETSOR⊤+ program built from the same pair (`idealPhi`, `idealPsi`: every exact finite-n outer "
-               "average of the executed program replaced by Fs / Gs of the row). act need not be bounded."),
+               "the ideal NETSOR⊤+ program built from the same pair (`idealPhi`, `idealPsi`: the width averages "
+               "(1/n) Σ_j (Adam update of W)_(ij) x1_(t,b,j) and (1/n) Σ_i (Adam update of W)_(ij) δh2_(t,b,i) replaced "
+               "by Fs_(t,b) / Gs_(t,b) of the row). Consistency holds with no hypothesis on Fs, Gs or the "
+               "inputs. act need not be bounded."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c →
@@ -133,8 +135,9 @@ ADAM_BATCH_PW_LIMIT = Claim(
     statement=(_NET + " Hypotheses: act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`); act' bounded "
                "and equal to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: "
                "Lipschitz maps and unit steps 1[κ > 0], relu'(0) = 0 as torch); no atom of e along the limit "
-               "pre-activations (`AdamBatch.KinkFree`: every step of e has P(κ(h1*_(r,b)) = 0) = 0 for r < T and "
-               "P(κ(h2*_(t,b)) = 0) = 0 for t ≤ T, b < B, under the limit law), a SUFFICIENT proof device (the claim "
+               "pre-activations (`AdamBatch.KinkFree`: every step of e has P(κ(h1*_(r,b)) = 0) = 0 for r ≤ T and "
+               "P(κ(h2*_(t,b)) = 0) = 0 for t ≤ T, b < B, under the limit law; r = T is required only by the generic "
+               "site condition of the net, the conclusion does not read it), a SUFFICIENT proof device (the claim "
                "does not say the limit fails at an atom). act need not be bounded. No pivot or rank condition. For the "
                "step-free e = `fnE act' (var 0)` (`adam_batch_limit`) repeated, dependent, zero and antipodal inputs "
                "and cancelling classes are covered; for a step e (relu') `KinkFree` can fail (a zero input gives "
@@ -178,7 +181,8 @@ RELU_HYP = lean_ns("""c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav
 
 _RELU_NET = ("Network and conclusion of `adam_batch_pw_limit` with act = `Ops.relu` and act' = relu' = 1[· > 0] = "
              "`NonSmooth.heav` = step(var 0) (relu'(0) = 0 as torch), so `KinkFree` is `NullTop`: "
-             "P(h1*_(r,b) = 0) = 0 for r < T and P(h2*_(t,b) = 0) = 0 for t ≤ T, b < B, under the limit law. `NullTop` "
+             "P(h1*_(r,b) = 0) = 0 for r ≤ T (r = T only by the generic site condition of the net) and P(h2*_(t,b) = 0) = 0 "
+             "for t ≤ T, b < B, under the limit law. `NullTop` "
              "is a SUFFICIENT device of the proof (it makes relu' of a close pre-activation close); the claim does not "
              "say that the limit fails without it.")
 

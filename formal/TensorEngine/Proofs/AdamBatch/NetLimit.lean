@@ -92,13 +92,14 @@ lemma star_ab (ξ : Fin ((net c e).K T) → ℝ) (ξ' : Fin (K c.B d T) → ℝ)
   exact ⟨(limit_ab hde T _ _ ξ ξ' hξ).1, zStar_ab hde T _ _ ξ ξ' hξ⟩
 
 omit hc hdb hl hde hk in
-lemma pl_div {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hL : PseudoLipschitz f L 0) {r : ℝ} (hr : 0 < r) :
+private lemma pl_div {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hL : PseudoLipschitz f L 0) {r : ℝ} (hr : 0 < r) :
     PseudoLipschitz (fun x => f fun i => x i / r) (L / r) 0 := by
   intro u u'
   have h := hL (fun i => u i / r) (fun i => u' i / r)
   have hn : ‖(fun i => u i / r) - fun i => u' i / r‖ = ‖u - u'‖ / r := by
     rw [show ((fun i => u i / r) - fun i => u' i / r) = r⁻¹ • (u - u') from by
-      ext i; simp [div_eq_inv_mul, mul_sub], norm_smul, norm_inv, Real.norm_eq_abs, abs_of_pos hr]
+      ext i
+      simp [div_eq_inv_mul, mul_sub], norm_smul, norm_inv, Real.norm_eq_abs, abs_of_pos hr]
     ring
   simp only [pow_zero, mul_one, hn] at h ⊢
   have h' : L * (‖u - u'‖ / r) = L / r * ‖u - u'‖ := by ring
@@ -114,7 +115,9 @@ theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
     rw [← ofPair_star hde T] at hL
     have hF : Fstar c T t b = ofPair (e := e) (Fstar c T) (Gstar c T) (h2T c ⟨b, hb⟩) () t :=
       funext fun x => (ofPair_h2 (e := e) (Fstar c T) (Gstar c T) ⟨b, hb⟩ t x).symm
-    exact ⟨L, by rw [hF]; exact hL⟩
+    exact ⟨L, by
+      rw [hF]
+      exact hL⟩
   · obtain ⟨L, hL⟩ := hO (d1T c ⟨b, hb⟩) () t
     rw [← ofPair_star hde T] at hL
     have hG : Gstar c T t b = fun x => ofPair (e := e) (Fstar c T) (Gstar c T) (d1T c ⟨b, hb⟩) () t
@@ -123,7 +126,9 @@ theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
       have hx : (fun i => x i / c.B * c.B) = x := funext fun i => div_mul_cancel₀ _ hB.ne'
       rw [hx] at this
       exact this.symm
-    exact ⟨L / c.B, by rw [hG]; exact pl_div hL hB⟩
+    exact ⟨L / c.B, by
+      rw [hG]
+      exact pl_div hL hB⟩
 
 /-- **The executed output on x_b after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_(t,b))]. -/
 theorem adam_pw_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
