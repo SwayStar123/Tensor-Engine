@@ -32,7 +32,7 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
@@ -1284,11 +1284,11 @@ def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
 
 
 def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
-    """Graph P_eff = t gave lr t^-1/2; routed P_eff = 1 gives the maximal-update lr t^-1."""
+    """Routed P_eff = 1 gives lr t^-1. The d-class CE seed t^-1/2 times RMS exposure t^-1 sets Adam's eps."""
     graph = _minimal_routed_positions().along({"width": 1, "positions": 1, "experts": 2, "top": 0})
     rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
     assert rules_by_param["expert"].lr == Mono.of(t=-1)
-    assert rules_by_param["expert"].eps == Mono.of(t=-1)
+    assert rules_by_param["expert"].eps == Mono.of(t=Fraction(-3, 2))
 
 
 def _measure_sign_coherence(observe, experts, top, positions):
@@ -2007,16 +2007,16 @@ def _mixed_ranking_reads():
     loss also reads; a third loss branch is independent."""
     g = Graph()
     one, hidden = g.dim("one", base_size=1), g.dim("hidden", width=1)
-    top = g.dim("top", base_size=2)
+    classes, top = g.dim("classes", base_size=2), g.dim("top", base_size=2)
     x = g.input("x", one, encoding="dense")
     h = g.linear(x, hidden, "shared")
     for name in ("excluded", "read"):
         members = g.dim(f"{name}_members", base_size=8)
-        values = g.input(f"{name}_values", (members, one), encoding="dense")
+        values = g.input(f"{name}_values", (members, classes), encoding="dense")
         z = g.linear(h, members, name)
         g.loss(g.route(g.act(z, "sigmoid", f"{name}_scores"), values, members, top, f"{name}_route"), CROSS_ENTROPY)
     g.loss(g.tensors["read"], CROSS_ENTROPY)
-    g.loss(g.linear(x, one, "independent"), CROSS_ENTROPY)
+    g.loss(g.linear(x, classes, "independent"), CROSS_ENTROPY)
     return g
 
 
@@ -2121,7 +2121,7 @@ def test_a_late_auxiliary_loss_on_the_logits_drops_two_scale_selection():
     members = g.dim("members", base_size=8)
     h = g.input("h", hidden, encoding="dense")
     z = g.linear(h, members, "U")
-    values = g.grouped(g.input("x", one, encoding="dense"), members, one, "V")
+    values = g.grouped(g.input("x", one, encoding="dense"), members, g.dim("classes", base_size=2), "V")
     g.params["V"].trainable = False
     routed = g.route(g.act(z, "sigmoid", "scores"), values, members, g.dim("top", base_size=2),
                      "routed", scale=ONE)
@@ -2192,8 +2192,9 @@ def _detached_router_graph():
     z = g.linear(g.stop_gradient(h, "detached"), experts, "U")
     routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(x, experts, one, "V"), experts,
                      g.dim("top", base_size=2, top=1), "routed")
-    g.loss(h, CROSS_ENTROPY)
-    g.loss(routed, CROSS_ENTROPY)
+    summed = Objective("value", "sum", "mean", "mean")      # h.sum() + routed.sum() at one position
+    g.loss(h, summed)
+    g.loss(routed, summed)
     g = g.along({"width": 1, "positions": 0, "experts": 0, "top": 0})
     g.params["V"].trainable = False
     return g
