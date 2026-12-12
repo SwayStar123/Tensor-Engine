@@ -137,7 +137,7 @@ def test_a_constant_over_positions_is_a_fixed_table():
 
 def test_a_key_read_whole_and_kept_is_not_consumed():
     term, f = _labels()
-    k = term.Label("k", term.KEY, shows=("all",))
+    k = term.Label("k", term.KEY)
     x = term.Input((term.B, term.P, k, f), 0)
     r = _probe(term.co("div", x, term.red("sum", (k,), x)), x)
     assert r.index_map.inputs[0].keys == "all" and r.key_consumed == ()

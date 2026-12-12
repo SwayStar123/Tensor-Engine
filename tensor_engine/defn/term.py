@@ -31,8 +31,6 @@ class Label:
     sort: str
     dim: Dim | None = None
     count: Mono | None = None
-    shows: tuple | None = None      # a key: ("all",) every key, or ("window", unsure) those its pairs show
-
     extent: object = "infer"
     packed: tuple[Label, ...] = ()
     attr: tuple = ()        # graph attribute and axis naming this dim, or several such pairs

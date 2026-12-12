@@ -148,7 +148,8 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     simp only [Option.some.injEq] at hr
     subst hr
     refine ⟨h, hs, hm, rfl, rfl, fun hz => ?_, fun hf x hx hx' => ?_⟩
-    · simpa [List.any_eq_true] using hz
+    · obtain ⟨x, hx, hr⟩ := List.any_eq_true.1 hz
+      exact ⟨x, hx, (Bool.and_eq_true_iff.1 hr).2⟩
     · simpa using List.any_eq_false.1 hf x ((hm x).2 ⟨hx, hx'⟩)
 
 /-- Every path's reading of each label is below the joined one. -/
@@ -189,6 +190,171 @@ theorem reach_live {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
   rcases List.mem_cons.1 ((hmem h).2 ⟨hh, hi⟩) with e | hm
   · rw [e]; exact f1
   · exact f2 h hm
+
+/-! ### Dependence through a shared subterm -/
+
+abbrev Coord := Nat → Nat
+
+/-- A path to an operand entry follows one instruction's index relation at each step. -/
+inductive Depends (edge : Nat → Coord → Nat → Coord → Prop) (i : Nat) (x : Coord) : Nat → Coord → Prop
+  | here : Depends edge i x i x
+  | via {n y a z} : a < n → edge n y a z → Depends edge i x a z → Depends edge i x n y
+
+def Hit.Allows (h : Hit) (o x : Coord) : Prop := ∀ l, (h.ctx.get l).Up (o l) (x l)
+
+theorem merge_upper (h : Hit) (hs : List Hit) {a : Hit} (ha : a ∈ h :: hs) (l : Nat) :
+    (a.ctx.get l).le ((merge h hs).ctx.get l) := by
+  obtain ⟨hl, hr⟩ := fold_ge hs h.ctx l
+  rcases List.mem_cons.1 ha with rfl | ha
+  · exact hl
+  · exact hr a ha
+
+theorem distribute_keeps (f : Hit → List Hit) (n : Nat) {h : Hit} {hs : List Hit} (hh : h ∈ hs) :
+    h ∈ distribute f n hs := by
+  unfold distribute
+  split
+  · exact hh
+  · exact List.mem_append_right _ hh
+
+/-- One step is sound if each indexed operand entry gets a message allowing it. -/
+def Transfers (f : Hit → List Hit) (edge : Nat → Coord → Nat → Coord → Prop) : Prop :=
+  ∀ (h : Hit) (o y : Coord) (a : Nat) (z : Coord), h.Allows o y → edge h.node y a z →
+    ∃ b ∈ f h, b.node = a ∧ b.Allows o z
+
+theorem sweep_upper {f : Hit → List Hit} {edge : Nat → Coord → Nat → Coord → Prop} (ht : Transfers f edge)
+    {i : Nat} {o x : Coord} (k : Nat) {hs : List Hit} {h : Hit} (hh : h ∈ hs) (hk : h.node < k)
+    {y : Coord} (hu : h.Allows o y) (hd : Depends edge i x h.node y) :
+    ∃ b ∈ (List.range k).foldr (distribute f) hs, b.node = i ∧ b.Allows o x := by
+  induction k generalizing h hs y with
+  | zero => omega
+  | succ k ih =>
+    rw [List.range_succ, List.foldr_append, List.foldr_cons, List.foldr_nil]
+    by_cases hn : h.node = k
+    · rw [hn] at hd
+      cases hd with
+      | here =>
+        have keep : ∀ ns : List Nat, h ∈ ns.foldr (distribute f) (distribute f i hs) := by
+          intro ns
+          induction ns with
+          | nil => exact distribute_keeps _ _ hh
+          | cons n ns hn => exact distribute_keeps _ _ hn
+        exact ⟨h, keep _, hn, hu⟩
+      | @via _ _ a z ha he hd =>
+        have mem : h ∈ hs.filter (·.node == k) := List.mem_filter.2 ⟨hh, by simp [hn]⟩
+        unfold distribute
+        generalize hlist : List.filter _ hs = ls at mem ⊢
+        cases ls with
+        | nil => simp at mem
+        | cons p ps =>
+          have hp := List.mem_filter.1 (show p ∈ hs.filter (·.node == k) by rw [hlist]; simp)
+          have eq : (merge p ps).node = k := by simpa [merge] using hp.2
+          have hm : (merge p ps).Allows o y := fun l => up_mono (merge_upper p ps mem l) (hu l)
+          rw [← eq] at he
+          obtain ⟨b, hb, eb, ub⟩ := ht _ o y a z hm he
+          exact ih (List.mem_append_left _ hb) (eb.symm ▸ ha) ub (eb.symm ▸ hd)
+    · exact ih (distribute_keeps _ _ hh) (by omega) hu hd
+
+/-- A particular build gives each label its extent, and evaluates the count operands of instructions. -/
+structure Build where
+  extent : Nat → Nat
+  value : Size → Int
+
+def flatIndex (b : Build) (ls : List Nat) (x : Coord) : Nat :=
+  ls.foldl (fun n l => n * b.extent l + x l) 0
+
+def fromEnd (n : Nat) (i : Int) : Int := if i < 0 then n + i else i
+
+/-- Coordinate relation of an instruction. Packed spatial windows and unknown maps are unconstrained here. -/
+def Action.Read (b : Build) (l : Nat) (y z : Coord) : Action → Prop
+  | .copy => z l = y l
+  | .bind => True
+  | .earlier w => z l = y l ∧ z l ≤ y w
+  | .table w rows => (rows.getD (y w) []).getD (z l) 0 ≠ 0
+  | .affine w tap [f] =>
+    let j := (tap.map y).getD 0
+    (z l : Int) = b.value f.stride * y w + b.value f.dilation * j - b.value f.lo
+  | .affine .. | .unknown => True
+  | .roll w s _ => (z l : Int) = ((y w : Int) - b.value s) % b.extent l
+  | .pick i => (z l : Int) = fromEnd (b.extent l) i
+  | .gather w ids => ∃ j, ids[y w]? = some j ∧ (z l : Int) = fromEnd (b.extent l) j
+  | .slice w a c s =>
+    let ij := TensorEngine.Core.Reads.indices (b.extent l) a c s
+    (z l : Int) = ij.1 + (y w : Int) * ij.2.2
+  | .part w i axes => y w = ((axes.take i).map b.extent).sum + z l
+  | .radix axes outs => flatIndex b axes z = flatIndex b outs y
+
+/-- An instruction may consult this operand entry. Uses of a slot across time are treated separately. -/
+def Step (t : Term) (b : Build) (n : Nat) (y : Coord) (a : Nat) (z : Coord) : Prop :=
+  ∃ e ∈ arcs t (node t n), e.arg = a ∧ ∀ l ∈ (node t a).labels, (e.action l).Read b l y z
+
+theorem onLabels_get (ls : List Nat) (f : Nat → Mode) (l : Nat) :
+    (onLabels ls f).get l = if l ∈ ls then f l else .top := by
+  induction ls with
+  | nil => rfl
+  | cons a ls ih =>
+    change Ctx.get ((a, f a) :: onLabels ls f) l = _
+    rw [get_cons, ih]
+    by_cases h : a = l <;> simp [h, Ne.symm]
+
+theorem transfer_up (ctx : Ctx) (b : Build) (o y z : Coord) (l : Nat) (op : Action)
+    (hu : ∀ j, (ctx.get j).Up (o j) (y j)) (he : op.Read b l y z) :
+    (transfer ctx l op).Up (o l) (z l) := by
+  cases op with
+  | copy => rw [show z l = y l from he]; exact hu l
+  | earlier w =>
+    have hz : z l = y l ∧ z l ≤ y w := he
+    rw [hz.1]
+    exact hu l
+  | affine w tap frame =>
+    simp only [transfer]
+    split
+    · cases ctx.get w <;> trivial
+    · trivial
+  | _ => trivial
+
+theorem send_transfers (t : Term) (b : Build) (body : Body) :
+    Transfers (send t body) (Step t b) := by
+  intro h o y a z hu he
+  obtain ⟨e, he, rfl, hm⟩ := he
+  refine ⟨e.emit t h, ?_, rfl, ?_⟩
+  · have eq : send t body h = (arcs t (node t h.node)).map (fun a => a.emit t h) := by
+      unfold send
+      dsimp only
+      cases hnd : node t h.node <;> first | rfl | simp [hnd, arcs] at he
+    rw [eq]
+    exact List.mem_map.2 ⟨e, he, rfl⟩
+  · intro l
+    simp only [Arc.emit, onLabels_get]
+    split
+    · exact transfer_up h.ctx b o y z l _ hu (hm l ‹_›)
+    · trivial
+
+/-- The contexts the engine computes at op inputs cover every dependence path in an acyclic body. -/
+theorem analyse_upper (t : Term) (b : Build) {i n : Nat} {ls : List Nat} {o x : Coord}
+    (hi : node t n = .input i ls) (hd : Depends (Step t b) n x t.root o) :
+    ∃ r, reach t (analyse t) i = some r ∧ ∀ l, (r.ctx.get l).Up (o l) (x l) := by
+  let c := onLabels (node t t.root).labels fun _ => .point
+  let seed : Hit := {node := t.root, ctx := c, sel := false, lag := 0,
+                     indices := c.map fun (l, _) => (l, [.output l])}
+  have hu : seed.Allows o o := by
+    intro l
+    simp only [seed, c, onLabels_get]
+    split <;> trivial
+  obtain ⟨a, ha, hn, hu⟩ := sweep_upper (send_transfers t b (analyseFrom t t.nodes.size)) (t.root + 1)
+    (hs := [seed]) (h := seed) (by simp) (Nat.lt_succ_self _) hu hd
+  change a ∈ analyse t at ha
+  have hr : Reaches t i a := ⟨ls, hn.symm ▸ hi⟩
+  cases h : reach t (analyse t) i with
+  | none =>
+    have mem : a ∈ (analyse t).filter (fun h => match node t h.node with
+        | .input j _ => j == i | _ => false) := List.mem_filter.2 ⟨ha, (mine_iff t i a).2 hr⟩
+    unfold reach at h
+    dsimp only at h
+    split at h
+    · rename_i eq
+      exact False.elim (List.ne_nil_of_mem mem eq)
+    · contradiction
+  | some r => exact ⟨r, rfl, fun l => up_mono (reach_upper h ha hr l) (hu l)⟩
 
 /-! ### Recurrences -/
 
