@@ -3,9 +3,14 @@ its labels' axes in order; a position label may hold several (a convolution's sp
 has left after its other labels."""
 from __future__ import annotations
 
+import math
+import operator
 import string
+from functools import reduce
 
-from .term import POSITION, Buf, Co, Const, Defn, Ein, Fac, Input, Param, Rec, Red, Sel, Term, Window
+from ..graph import Dim, count_value
+from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label,
+                   Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Stop, Term, walk)
 
 
 class _Value:
@@ -20,17 +25,29 @@ class _Value:
 
 def interpret(defn: Defn, op, xs: list, w, ctx):
     """The term's value, every instruction executed as its definition says (`term`)."""
-    return _Interpreter(op, xs, w, ctx).value(defn.out).tensor
+    interp = _Interpreter(op, xs, w, ctx)
+    nodes = walk(defn.out)
+    for t in nodes:
+        if isinstance(t, (Input, Param)):
+            interp.value(t)
+    if not any(isinstance(t, Rec) for t in nodes):
+        for t in nodes:
+            interp.value(t)
+    return interp.value(defn.out).tensor
 
 
 class _Interpreter:
     def __init__(self, op, xs, w, ctx, env=None):
         self.op, self.xs, self.w, self.ctx = op, xs, w, ctx
         self.env: dict[int, _Value] = dict(env or {})
+        self.device = xs[0].device if xs else w.device if w is not None else None
+        self.shapes = {}
+        for v in self.env.values():
+            self._remember(v)
 
     def value(self, t: Term) -> _Value:
         if id(t) not in self.env:
-            self.env[id(t)] = self._eval(t)
+            self.env[id(t)] = self._remember(self._eval(t))
         return self.env[id(t)]
 
     def _eval(self, t: Term) -> _Value:
@@ -40,11 +57,20 @@ class _Interpreter:
         if isinstance(t, Param):
             return _spread(self.w, t.labels)
         if isinstance(t, Fac):
-            return _Value(torch.tensor(self.ctx.factor(self.op), dtype=self.ctx.dtype), [])
+            return _Value(torch.tensor(self.ctx.factor(self.op), dtype=self.ctx.dtype, device=self.device), [])
         if isinstance(t, Const):
-            return _Value(torch.as_tensor(t.value(self.ctx), dtype=self.ctx.dtype), [])
+            data = t.value(self.ctx) if callable(t.value) else t.value
+            v = torch.as_tensor(data, dtype=self.ctx.dtype, device=self.device)
+            if v.ndim and not all(l in self.shapes for l in t.labels):
+                return _spread(v, t.labels)
+            shape, axes = self._box(t.labels)
+            return _Value(v.expand(shape), axes)
         if isinstance(t, Buf):
-            return _spread(t.value(self.ctx), t.labels)
+            data = t.value(self.ctx)
+            if all(l in self.shapes for l in t.labels):
+                shape, axes = self._box(t.labels)
+                return _Value(data.expand(shape), axes)
+            return _spread(data, t.labels)
         if isinstance(t, Ein):
             return self._ein(t)
         if isinstance(t, Co):
@@ -54,10 +80,26 @@ class _Interpreter:
         if isinstance(t, Sel):
             x = self.value(t.arg)
             axis = _axis(x, t.along)
-            index = x.tensor.detach().topk(t.executed_k(self.ctx), dim=axis).indices
-            return _Value(torch.zeros_like(x.tensor).scatter(axis, index, 1.0), x.axes)
-        if isinstance(t, Window):
-            return self._window(t)
+            scores = x.tensor.detach()
+            k = t.executed_k(self.ctx) if callable(t.executed_k) else self._count(t.executed_k)
+            if t.finite:
+                scores = scores.masked_fill(~scores.isfinite(), -torch.inf)
+                k = min(scores.shape[axis], k)
+            index = scores.topk(k, dim=axis).indices
+            mask = torch.zeros_like(scores).scatter(axis, index, 1.)
+            return _Value(mask * scores.isfinite() if t.finite else mask, x.axes)
+        if isinstance(t, Move):
+            return self._move(t)
+        if isinstance(t, Pred):
+            return self._pred(t)
+        if isinstance(t, Stop):
+            x = self.value(t.arg)
+            return _Value(x.tensor.detach(), x.axes)
+        if isinstance(t, Draw):
+            shape, axes = self._box(t.labels)
+            return _Value(t.law(self.ctx, torch.empty(shape, dtype=self.ctx.dtype, device=self.device)), axes)
+        if isinstance(t, Fold):
+            return self.value(t.step)
         if isinstance(t, Rec):
             return self._rec(t)
         raise NotImplementedError(f"{self.op.kind} {self.op.output.name}: {type(t).__name__} is not interpreted")
@@ -80,7 +122,12 @@ class _Interpreter:
         out = [(lab, arity[lab]) for lab in t.labels]
         xs = [_aligned(a, out) for a in args]
         fn = {"mul": torch.mul, "add": torch.add, "sub": torch.sub, "div": torch.div, "rsqrt": torch.rsqrt,
-              "sq": torch.square, "sqrt": torch.sqrt}.get(t.fn)
+              "sq": torch.square, "sqrt": torch.sqrt, "exp": torch.exp, "log": torch.log,
+              "max": torch.maximum, "min": torch.minimum, "neg": torch.neg, "abs": torch.abs,
+              "reciprocal": torch.reciprocal, "sin": torch.sin, "cos": torch.cos, "pow": torch.pow,
+              "isfinite": torch.isfinite}.get(t.fn)
+        if t.fn == "where":
+            return _Value(torch.where(xs[0].bool(), xs[1], xs[2]), out)
         if t.fn == "clamp":
             return _Value(xs[0].clamp_min(t.attr), out)
         return _Value(fn(*xs) if fn is not None else torch_ops.act(xs[0], t.fn), out)
@@ -90,38 +137,150 @@ class _Interpreter:
         if t.groups != 1:       # one statistic per contiguous group of the first reduced feature's entries
             return self._grouped(t, x)
         axes = tuple(i for i, lab in enumerate(_flat(x)) if lab in t.over)
-        reduce = x.tensor.sum if t.how == "sum" else x.tensor.mean
-        return _Value(reduce(axes), [(lab, n) for lab, n in x.axes if lab in t.labels])
+        return _Value(_reduce(x.tensor, t.how, axes), [(lab, n) for lab, n in x.axes if lab in t.labels])
 
     def _grouped(self, t: Red, x: _Value) -> _Value:
         flat = _flat(x)
         split = flat.index(next(lab for lab in t.over if lab.dim is not None))
         grouped = x.tensor.unflatten(split, (t.groups, -1))
         axes = tuple(i + (i >= split) for i, lab in enumerate(flat) if lab in t.over)
-        reduce = grouped.sum if t.how == "sum" else grouped.mean
-        kept = reduce(axes, keepdim=True).expand_as(grouped).flatten(split, split + 1)
+        kept = _reduce(grouped, t.how, axes, keepdim=True).expand_as(grouped).flatten(split, split + 1)
         for i in sorted((i for i, lab in enumerate(flat) if lab in t.over and i != split), reverse=True):
             kept = kept.select(i, 0)
         return _Value(kept, [(lab, n) for lab, n in x.axes if lab in t.labels])
 
-    def _window(self, t: Window) -> _Value:
-        x = self.value(t.arg)
-        spatial = t.spatial(self.ctx)
-        kernel = spatial["kernel_size"]
-        stride, dilation = ((v,) * len(kernel) if isinstance(v, int) else tuple(v)
-                            for v in (spatial.get("stride", 1), spatial.get("dilation", 1)))
-        import torch.nn.functional as F
-        from ..torch_ops import _pre_padded
-        tensor, padding = _pre_padded(x.tensor, spatial.get("padding", 0), spatial.get("padding_mode", "zeros"),
-                                      spatial.get("pre_padding"))
-        first = next(i for i, lab in enumerate(_flat(x)) if lab.sort == POSITION)
-        if padding not in ("valid", 0):
-            pads = (padding,) * len(kernel) if isinstance(padding, int) else tuple(padding)
-            tensor = F.pad(tensor, [p for pad in reversed(pads) for p in (pad, pad)])
-        for axis, (k, s, d) in enumerate(zip(kernel, stride, dilation)):
-            tensor = tensor.unfold(first + axis, d * (k - 1) + 1, s)[..., ::d]
-        tensor = tensor.flatten(-len(kernel)) if len(kernel) > 1 else tensor
-        return _Value(tensor, [*x.axes, (t.taps, 1)])
+    def _remember(self, value):
+        start = 0
+        for lab, n in value.axes:
+            shape = tuple(value.tensor.shape[start:start + n])
+            self.shapes[lab] = shape
+            start += n
+        return value
+
+    def _count(self, expr):
+        def leaf(e):
+            if isinstance(e, Label):
+                return math.prod(self._shape(e))
+            if isinstance(e, Dim):
+                return self.ctx.size(e)
+            if isinstance(e, tuple):
+                return self.ctx.runtime_size(*e[1:])
+            return self.ctx.position_count(e)
+
+        def resolve(e):
+            if not isinstance(e, tuple) or e[0] == "input":
+                return e
+            if e[0] == "round":
+                return round(self._count(e[1]) * e[2])
+            return (e[0], *map(resolve, e[1:]))
+        return count_value(resolve(expr), leaf)
+
+    def _shape(self, lab):
+        if lab in self.shapes:
+            return self.shapes[lab]
+        if lab.extent != "infer":
+            return self._shape(lab.extent) if isinstance(lab.extent, Label) else (self._count(lab.extent),)
+        if lab.dim is not None:
+            return (self.ctx.size(lab.dim),)
+        raise ValueError(f"unknown extent of {lab.name}")
+
+    def _box(self, labels):
+        shapes = [self._shape(lab) for lab in labels]
+        return tuple(i for shape in shapes for i in shape), [(lab, len(shape)) for lab, shape in zip(labels, shapes)]
+
+    def _pred(self, t):
+        import torch
+        shape, axes = self._box(t.labels)
+
+        def ev(e):
+            if isinstance(e, Label):
+                n = math.prod(self._shape(e))
+                return torch.arange(n, device=self.device).reshape([
+                    j if l == e else 1 for l, _ in axes for j in self._shape(l)])
+            if not isinstance(e, tuple) or e[0] == "input":
+                return self._count(e)
+            op, *args = e
+            if op == "size":
+                return self._count(args[0])
+            if op == "table":
+                return torch.as_tensor(args[0], device=self.device)[tuple(map(ev, args[1:]))]
+            if op == "coord":
+                return ev(args[0])
+            if op in ("add", "mul", "and"):
+                return reduce({"add": operator.add, "mul": operator.mul, "and": operator.and_}[op], map(ev, args))
+            if op in ("<=", "<", "=", "floordiv", "mod"):
+                return {"<=": operator.le, "<": operator.lt, "=": operator.eq, "floordiv": operator.floordiv,
+                        "mod": operator.mod}[op](*map(ev, args))
+            return self._count(e)
+
+        result = torch.as_tensor(ev(t.pred), device=self.device, dtype=self.ctx.dtype)
+        return _Value(result.expand(shape), axes)
+
+    def _move(self, t):
+        import torch
+        ix = t.ix
+        args = [self.value(a) for a in t.args]
+        x = args[0]
+        self._remember(x)
+        tensor, axes = x.tensor, list(x.axes)
+        if isinstance(ix, Cat):
+            parts = ix.axes or (ix.out,) * len(args)
+            values = [_Value(v.tensor, [(ix.out if l == part else l, n) for l, n in v.axes])
+                      for v, part in zip(args, parts, strict=True)]
+            axes = values[0].axes
+            tensors = [_aligned(v, axes) for v in values]
+            i = _axis(values[0], ix.out)
+            common = torch.broadcast_shapes(*(z.shape[:i] + (1,) + z.shape[i + 1:] for z in tensors))
+            tensor = torch.cat([z.expand(*common[:i], z.shape[i], *common[i + 1:]) for z in tensors], i)
+        elif isinstance(ix, Radix):
+            kept = [(l, n) for l, n in axes if l not in ix.axes]
+            order = kept + [(l, dict(axes)[l]) for l in ix.axes]
+            packed = _aligned(x, order)
+            sizes = ([-1 if e == "infer" else self._count(e) for e in ix.extents]
+                     if ix.extents else [self._count(l) for l in ix.outs])
+            tensor = packed.reshape((*packed.shape[:sum(n for _, n in kept)], *sizes))
+            axes = kept + [(l, 1) for l in ix.outs]
+        elif isinstance(ix, Bc):
+            tensor = tensor.unsqueeze(-1).expand(*tensor.shape, self._count(ix.extent))
+            axes.append((ix.axis, 1))
+        else:
+            i = _axis(x, ix.axis)
+            j = t.args[0].labels.index(ix.axis)
+            if isinstance(ix, Aff):
+                frames = ix.frames()
+                if len(frames) != axes[j][1]:
+                    raise ValueError("one affine frame required per axis")
+                for k, frame in enumerate(frames):
+                    tensor = _affine(tensor, i + k, ix, *map(self._count, frame))
+                axes[j] = (ix.window, len(frames))
+                tensor = tensor.flatten(-len(frames))
+                if ix.tap is not None:
+                    axes.append((ix.tap, 1))
+                elif tensor.shape[-1] == 1:
+                    tensor = tensor.squeeze(-1)
+                else:
+                    raise ValueError("a non-singleton kernel needs a tap label")
+            elif isinstance(ix, Drop):
+                if tensor.shape[i] != 1:
+                    raise ValueError("cannot drop a non-singleton axis")
+                tensor = tensor.squeeze(i)
+                axes.pop(j)
+            elif isinstance(ix, Gat) and isinstance(ix.ids, int):
+                tensor = tensor.select(i, ix.ids)
+                axes.pop(j)
+            else:
+                n = tensor.shape[i]
+                if isinstance(ix, Mod):
+                    m = n if ix.extent is None else self._count(ix.extent)
+                    ids = (torch.arange(m, device=tensor.device) - self._count(ix.shift)) % n
+                else:
+                    raw = range(n)[ix.ids] if isinstance(ix.ids, slice) else ix.ids
+                    ids = torch.tensor(raw, dtype=torch.long, device=tensor.device)
+                    ids = torch.where(ids < 0, ids + n, ids)
+                tensor = tensor.index_select(i, ids)
+                axes[j] = (ix.out, 1)
+        out = [(l, dict(axes)[l]) for l in t.labels]
+        return _Value(_aligned(_Value(tensor, axes), out), out)
 
     def _rec(self, t: Rec) -> _Value:
         import torch
@@ -152,7 +311,7 @@ def _spread(tensor, labels) -> _Value:
     """``tensor`` read with ``labels``: one axis each but a run of positions (a position label with no dim), which
     holds what the others leave."""
     run = [lab.sort == POSITION and lab.dim is None for lab in labels]
-    rest = tensor.dim() - (len(labels) - sum(run))
+    rest = tensor.dim() - (len(labels) - 1) if sum(run) == 1 else 1
     return _Value(tensor, [(lab, rest if r else 1) for lab, r in zip(labels, run)])
 
 
@@ -171,3 +330,35 @@ def _aligned(x: _Value, out: list):
     tensor = x.tensor.permute(order) if order else x.tensor
     sizes = iter(tensor.shape)
     return tensor.reshape([next(sizes) if lab in have else 1 for lab, n in out for _ in range(n)])
+
+
+def _reduce(x, how, axes, keepdim=False):
+    if not axes:
+        return x
+    if how == "prod":
+        for i in reversed(axes):
+            x = x.prod(i, keepdim=keepdim)
+        return x
+    return {"sum": x.sum, "mean": x.mean, "max": x.amax}[how](axes, keepdim=keepdim)
+
+
+def _affine(x, axis, ix, lo, hi, stride, dilation, kernel):
+    import torch
+    n = x.shape[axis]
+    m = (n + lo + hi - dilation * (kernel - 1) - 1) // stride + 1
+    tap = torch.arange(kernel, device=x.device)
+    offset = dilation * (kernel - 1 - tap if ix.reverse else tap)
+    ids = stride * torch.arange(m, device=x.device)[:, None] + offset - lo
+    if ix.mode == "circular":
+        index = ids % n
+    elif ix.mode == "reflect":
+        index = n - 1 - ((ids % (2 * n - 2)) - n + 1).abs()
+    elif ix.mode in ("zeros", "replicate"):
+        index = ids.clamp(0, n - 1)
+    else:
+        raise ValueError(ix.mode)
+    gathered = x.index_select(axis, index.flatten()).unflatten(axis, (m, kernel)).movedim(axis + 1, -1)
+    if ix.mode != "zeros":
+        return gathered
+    valid = ((ids >= 0) & (ids < n)).reshape((1,) * axis + (m,) + (1,) * (x.ndim - axis - 1) + (kernel,))
+    return torch.where(valid, gathered, ix.fill)

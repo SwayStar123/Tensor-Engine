@@ -116,7 +116,8 @@ def test_a_top_k_over_positions_reads_every_position():
 def test_only_unit_stride_windows_cover_their_input(covers):
     term, f = _labels()
     x = term.Input((term.B, term.P, f), 0)
-    positions = _probe(term.Window(x.labels, x, f, None, covers), x).index_map.inputs[0].positions
+    ix = term.Aff(term.P, term.P, stride=1 if covers else 2)
+    positions = _probe(term.move(x.labels, ix, x), x).index_map.inputs[0].positions
     assert positions == (("window", True) if covers else "top")
 
 
