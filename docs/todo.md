@@ -43,7 +43,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
     (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses).
+    relu' `NoAtom` witnesses). Then split `RowCalc.PrevSites` and `NoAtom` (gradient sites at t < T) to drop r = T
+    from AdamBatch's `KinkFree` / `NullTop`.
     - Consolidate the `BorelFeedback.StagePolicy.Invariant` and `Programs.Measurable.PrefixInvariant` inductions, deriving
       `netsor_measurable_master_rate` and `netsor_measurable_gram_rank_stability` as its corollaries.
     - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver

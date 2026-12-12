@@ -72,7 +72,8 @@ ADAM_BATCH_OUTER_CONSISTENT = Claim(
                "Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz maps and unit steps, so act' may jump, e.g. relu' = "
                "step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the limit outer functions (`Fstar`, "
                "`Gstar`, indexed by the slot (t, b); the `AdamNet.Net.Ostar` of the batch net `AsNet.net`, with "
-               "e = `fnE act' (var 0)`) are Lipschitz (`OuterPL`, sup norm on the flat history) and CONSISTENT (`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) X1_(t,b)] and "
+               "e = `fnE act' (var 0)`) are Lipschitz (`OuterPL`, sup norm on the flat history) and CONSISTENT "
+               "(`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) X1_(t,b)] and "
                "Gs_(t,b)(a) = E[Uf_t(P(Δ_(<t), a)) Δ_(t,b)] (`Outer.outerLim` of the Adam outer forms QF, QG, "
                "Uf_t(p) = Σ_(s<t) adS(p_0..p_s), P(a, w)_s = (1/B) Σ_b' a_(s,b') w_(s,b') the batch-mean gradient "
                "history), where (X1_(r,b'), Δ_(r,b')) = (x1_(r,b'), δh2_(r,b')) of the limit row (`uStar`, `zStar`) of "
@@ -181,7 +182,8 @@ RELU_HYP = lean_ns("""c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav
 
 _RELU_NET = ("Network and conclusion of `adam_batch_pw_limit` with act = `Ops.relu` and act' = relu' = 1[· > 0] = "
              "`NonSmooth.heav` = step(var 0) (relu'(0) = 0 as torch), so `KinkFree` is `NullTop`: "
-             "P(h1*_(r,b) = 0) = 0 for r ≤ T (r = T only by the generic site condition of the net) and P(h2*_(t,b) = 0) = 0 "
+             "P(h1*_(r,b) = 0) = 0 for r ≤ T (r = T only by the generic site condition of the net) and "
+             "P(h2*_(t,b) = 0) = 0 "
              "for t ≤ T, b < B, under the limit law. `NullTop` "
              "is a SUFFICIENT device of the proof (it makes relu' of a close pre-activation close); the claim does not "
              "say that the limit fails without it.")
