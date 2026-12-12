@@ -234,6 +234,12 @@ def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     encoded = core._orders(names)
     state = core.time_round(params, 1, {}, (), core.TimeState(f"{encoded} {encoded} 0 0 0 0 0"))
     assert state.grown == state.history == names and not state.update
+    # Echo even a redundant group verbatim, but ignore that difference for the convergence test.
+    raw = core.encode(((Mono(),), (Mono.of(width=1),)))
+    redundant = state.text.replace(core._scale(Mono.of(width=1)), raw)
+    assert redundant != state.text
+    echoed = core.time_round(params, 2, {}, (), core.TimeState(redundant))
+    assert echoed == state and echoed.text == redundant
     rising = {"w": core.TimeParam(core.TimeStep(Fraction(1), None, False, Mono(), Mono(), None), 1, False, None)}
     with pytest.raises(core.TimeOverstep) as refused:
         core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, (), core.TimeState())
