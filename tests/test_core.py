@@ -231,7 +231,8 @@ def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     assert core._read_orders(iter(core._orders(names).split())) == names
     params = {n: core.TimeParam(core.TimeStep(Fraction(0), None, False, Mono(), Mono(), None), None, False, None)
               for n in ("a b%", "ä")}
-    state = core.time_round(params, 1, {}, (), core.TimeState(grown=names, history=names))
+    encoded = core._orders(names)
+    state = core.time_round(params, 1, {}, (), core.TimeState(f"{encoded} {encoded} 0 0 0 0 0"))
     assert state.grown == state.history == names and not state.update
     rising = {"w": core.TimeParam(core.TimeStep(Fraction(1), None, False, Mono(), Mono(), None), 1, False, None)}
     with pytest.raises(core.TimeOverstep) as refused:

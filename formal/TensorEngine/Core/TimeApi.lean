@@ -7,10 +7,10 @@
    `<n> (<key> <scale>)…`, an absent key none; a set of keys is `<n> <key>…`.
 
    Ops: `time.class <K> <parameters> <readings>…` (the readings of steps 1 … K+1) answers `true` / `false`
-   (`staircaseClass`); `time.round <k> <parameters> <readings> <upper> <grown> <history> <historyUpper> <attained>`
-   (`upper`: `<n> <name>…`) answers the state after step `k` (`round`): its grown, history, update and attained
-   orders, its historyUpper, bounded and inflated (`inflatedKeys`) keys, a key with no order left out; an update above `mu` answers `error
-   overstep` and the overstepping keys' updates in the encoding of orders. -/
+   (`staircaseClass`); `time.round <k> <parameters> <readings> <upper> <state>` (`upper`: `<n> <name>…`) answers the
+   state after step `k` (`round`): grown, history, update and attained orders, then historyUpper, bounded and inflated
+   (`inflatedKeys`) keys. The next request echoes this text. An update above `mu` answers `error overstep` and the
+   overstepping keys' updates in the encoding of orders. -/
 import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.TimeStep
 
@@ -26,8 +26,6 @@ def optional {α : Type} (p : Parser α) : Parser (Option α) := do
 def wfScale : Parser Scale := do
   let s ← scale
   if s.wf then pure s else throw "a malformed scale"
-
-def name : Parser String := do StateT.lift (unescape (← token))
 
 def stepDesc : Parser StepDesc := do
   let degree ← rat
@@ -63,21 +61,34 @@ def orders (names : List String) : Parser (Key → Option Scale) := do
   if (entries.map (·.1)).eraseDups.length != entries.length then throw "a repeated key"
   pure fun q => (entries.find? (·.1 == q)).map (·.2)
 
-def showOrders (names : List String) (f : Key → Option Scale) : String :=
-  showEntries ((copies names).filterMap fun q => (f q).map (q, ·))
+def orderTokens (names : List String) (f : Key → Option Scale) : List String :=
+  entryTokens ((copies names).filterMap fun q => (f q).map (q, ·))
 
 def flags (names : List String) : Parser (Key → Bool) := do
   let keys ← repeatP (key names) (← nat)
   pure fun q => keys.contains q
 
-def showFlags (names : List String) (f : Key → Bool) : String :=
+def flagTokens (names : List String) (f : Key → Bool) : List String :=
   let keys := (copies names).filter f
-  " ".intercalate (toString keys.length :: keys.flatMap fun q => [escape q.1, toString q.2.val])
+  toString keys.length :: keys.flatMap fun q => [escape q.1, toString q.2.val]
 
 def showState (names : List String) (x : State) : String :=
-  " ".intercalate [showOrders names x.grown, showOrders names x.history, showOrders names x.update,
-    showOrders names x.attained, showFlags names x.historyUpper, showFlags names x.bounded,
-    showFlags names ((inflatedKeys names x).contains ·)]
+  " ".intercalate (orderTokens names x.grown ++ orderTokens names x.history ++ orderTokens names x.update ++
+    orderTokens names x.attained ++ flagTokens names x.historyUpper ++ flagTokens names x.bounded ++
+    flagTokens names ((inflatedKeys names x).contains ·))
+
+def state (names : List String) : Parser State := do
+  let grown ← orders names
+  let history ← orders names
+  let update ← orders names
+  let attained ← orders names
+  let historyUpper ← flags names
+  let bounded ← flags names
+  let _ ← flags names  -- inflated is derived, not read by round
+  pure { grown, history, update, attained, historyUpper, bounded }
+
+def roundTrip (names : List String) (x : State) : Except String State :=
+  (state names).run' (tokens (showState names x))
 
 def run : Parser String := do
   let op ← token
@@ -95,11 +106,7 @@ def run : Parser String := do
       let names := table.map (·.1)
       let r ← orders names
       let upper ← repeatP name (← nat)
-      let grown ← orders names
-      let history ← orders names
-      let historyUpper ← flags names
-      let attained ← orders names
-      let x : State := ⟨grown, history, fun _ => none, historyUpper, attained, fun _ => false⟩
+      let x ← state names
       StateT.lift ((round (fun n => (table.lookup n).getD default) names k r upper.contains x).map (showState names))
     | _ => throw s!"unknown op '{op}'"
   if !(← get).isEmpty then throw "trailing input"

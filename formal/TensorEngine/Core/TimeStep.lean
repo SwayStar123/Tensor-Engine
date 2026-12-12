@@ -132,8 +132,8 @@ def overstepped (p : Param) (u : Option Scale) : Except String Bool :=
 def copies (names : List String) : List Key := names.flatMap fun n => [(n, 0), (n, 1)]
 
 /-- The keys' updates as `<n> (<name> <copy> <scale>)…`. -/
-def showEntries (entries : List (Key × Scale)) : String :=
-  " ".intercalate (toString entries.length :: entries.flatMap fun (q, s) => [escape q.1, toString q.2.val, showScale s])
+def entryTokens (entries : List (Key × Scale)) : List String :=
+  toString entries.length :: entries.flatMap fun (q, s) => escape q.1 :: toString q.2.val :: scaleTokens s
 
 /-- The keys among `l` whose update is above `mu`. -/
 def overKeys (ps : String → Param) (y : State) (l : List Key) : Except String (List Key) :=
@@ -162,7 +162,7 @@ def round (ps : String → Param) (names : List String) (k : Nat) (r : Key → O
     return absorb x (← stepKey (ps q.1) k r x (up q.1) q) y q
   let over ← overKeys ps y (copies names)
   if over.isEmpty then return y
-  throw ("overstep " ++ showEntries (over.filterMap fun q => (y.update q).map (q, ·)))
+  throw ("overstep " ++ " ".intercalate (entryTokens (over.filterMap fun q => (y.update q).map (q, ·))))
 
 /-- The engine's trajectory from the zero state, `rs k` the readings of step `k`, `ups k` its upper marks. -/
 def run (ps : String → Param) (names : List String) (rs : Nat → Key → Option Scale) (ups : Nat → String → Bool) :
@@ -207,16 +207,16 @@ def undampedPs (ps : String → Param) : String → Param := fun n => { ps n wit
 /-- The trajectory with the rule evaluator in the loop: `F k` reads off the states before step `k`, newest first,
     `U k` marks upper readings off them; `N` is what the engine's decode of a state between rounds does to it. -/
 def runF (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
-    (U : Nat → List State → String → Bool) (N : State → State) : Nat → Except String (List State)
+    (U : Nat → List State → String → Bool) (N : State → Except String State) : Nat → Except String (List State)
   | 0 => pure [State.zero]
   | k + 1 => do
     let xs ← runF ps names F U N k
     let x ← round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero)
-    return N x :: xs
+    return (← N x) :: xs
 
 /-- The readings `runF` feeds step `k` (none where an earlier step failed). -/
 def fed (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
-    (U : Nat → List State → String → Bool) (N : State → State) (k : Nat) : Key → Option Scale :=
+    (U : Nat → List State → String → Bool) (N : State → Except String State) (k : Nat) : Key → Option Scale :=
   match runF ps names F U N (k - 1) with
   | .ok xs => F k xs
   | .error _ => fun _ => none

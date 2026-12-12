@@ -50,7 +50,7 @@ def proved : List (String × List String) :=
 
 @[export te_core_call]
 def call (request : String) : String :=
-  let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
+  let tokens : List String := Protocol.tokens request
   let other := fun (_ : Unit) => match tokens.head? with
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
