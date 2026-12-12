@@ -748,6 +748,13 @@ def _readout(out=4):
     return _contract_head(readout=True), {"in": 8, "head": 16, "out": out}
 
 
+def _two_class_axes():
+    g = Graph()
+    d = g.dim("feature")
+    g.loss(g.linear(g.input("x", d, encoding="dense"), (d, d), "head"), CROSS_ENTROPY)
+    return _step(g, {"feature": 4})
+
+
 def _valued():
     """The readout's entries declared the loss terms (law "value"): no derived first-step moments."""
     g = Graph()
@@ -946,7 +953,7 @@ STEP = {
         Plant(lambda: _step(_contract_head(), {"in": 8, "head": 16}), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
     "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
-        _own_rows, _correlated_product, lambda: _step(*_series()),
+        _two_class_axes, _own_rows, _correlated_product, lambda: _step(*_series()),
         lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon)),
     "tensor_engine.step_constants:_rule": (
         *guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),

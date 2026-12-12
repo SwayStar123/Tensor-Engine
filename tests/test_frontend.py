@@ -730,8 +730,10 @@ def test_backward_action_positions_changes_the_transposed_derivation():
     baseline = derive_for(traced.graph, ADAM)
     op.attrs["backward_action_positions"] = Mono.of(width=1)
     changed = derive_for(traced.graph, ADAM)
-    assert baseline.grad["first.weight"] == Mono()
-    assert changed.grad["first.weight"] == Mono.of(width="-1/2")
+    # Both readings start at the n-class CE RMS; the second has an additional sqrt(positions) dilution.
+    ce = -n(1) / 2
+    assert baseline.grad["first.weight"] == ce
+    assert changed.grad["first.weight"] == ce - n(1) / 2
 
 
 @pytest.mark.parametrize("selection", [-1, [-1], slice(1, None)])
@@ -6052,7 +6054,8 @@ def test_a_scaled_use_does_not_mutate_another_use_of_the_same_output(through_vie
     traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"}, objective=CROSS_ENTROPY)
     rule = rules["fc.weight"]
     assert derivation.unresolved == []
-    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), Mono(), Mono())
+    # The n-class CE gradient contributes n^-1/2 to eps even without a fused output multiplier.
+    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), -n(1) / 2, Mono())
 
 
 def test_a_single_scaled_use_is_fused_into_its_producer():
@@ -6068,7 +6071,7 @@ def test_a_single_scaled_use_is_fused_into_its_producer():
     assert not any(op.kind == "scale" for op in traced.graph.ops)
     rule = rules["fc.weight"]
     assert derivation.unresolved == []
-    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (n(1), n(1), n(-1), n(-1))
+    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (n(1), n(1), n(-1) - n(1) / 2, n(-1))
 
 
 @pytest.mark.parametrize("form", ["view", "chain"])
@@ -6086,7 +6089,8 @@ def test_scalar_fusion_uses_the_complete_alias_closure(form):
 
     _, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert derivation.unresolved == []
-    expected = (n(1), n(1), n(-1), n(-1)) if form == "view" else (n(2), n(2), n(-2), n(-2))
+    scale = n(1) if form == "view" else n(2)
+    expected = (scale, scale, -scale - n(1) / 2, -scale)
     rule = rules["fc.weight"]
     assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == expected
 

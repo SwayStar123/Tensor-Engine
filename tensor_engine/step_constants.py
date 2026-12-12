@@ -1589,9 +1589,6 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     if pairwise_contractions(t):
         raise FirstStepRefused(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
                                "cross-entropy over the keys has no derived gradient law")
-    if law == "cross_entropy" and ce_axis(t) != -1:
-        raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy requires a single "
-                               "feature class axis in a supported physical layout")
     if law == "cross_entropy" and ctx.numel(t.dims) == 1:
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
                                "identically zero gradient, so there is no first step")
@@ -1668,6 +1665,10 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     sc.graph_inputs = inputs
+    (t,) = graph.loss_inputs
+    if sc.law == "cross_entropy" and ce_axis(t) != -1:
+        raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy requires a single "
+                               "feature class axis in a supported physical layout")
     stats: list[Stat] = []
     rules_: list[StepRule] = []
     forward: dict[str, list[Stat]] = {}
