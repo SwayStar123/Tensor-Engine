@@ -31,8 +31,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map
-from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, unmasked)
+from .base import (first_order, ANY, FEATURES, POSITION, SCALE, Dependence, Primitive,
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
@@ -176,27 +176,6 @@ class FeatureSoftmax(Primitive):
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
-
-    # ----- structural zeros: weights summing to 1 -------------------------------------------------------------------
-    def divisor_nonzero(self, op, z, step=None):
-        """A row's (or group's) sum of exponentials: nonzero unless all its logits are masked (-inf; an unknown one
-        is taken finite)."""
-        if step is None:
-            return unmasked(op.inputs[0])
-        finite = step.constants[0] != float("-inf")
-        return _in_groups(op, finite) >= 1 if "groups" in op.attrs else finite.any(-1, keepdim=True)
-
-    def forward_zero(self, op, z, pz):
-        return False
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])

@@ -18,6 +18,7 @@ import TensorEngine.Core.Cert
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
+import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
@@ -42,6 +43,13 @@ def proved : List (String × List String) :=
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
    ("reads.atleast", reads "atLeastAt_sound"),
+   ("scalar", ["TensorEngine.Core.Scalar.denominator_sound", "TensorEngine.Core.Scalar.statistic_sound",
+     "TensorEngine.Core.Scalar.rowSign_sound", "TensorEngine.Core.Scalar.divide_sound", "TensorEngine.Core.Scalar.rsqrt_sound"]),
+   ("scalar.pass", ["TensorEngine.Core.Scalar.released_sound"]),
+   ("scalar.keys", ["TensorEngine.Core.Scalar.row_witness", "TensorEngine.Core.Scalar.window_cap",
+     "TensorEngine.Core.Scalar.softmax_safe"]),
+   ("scalar.jet", ["TensorEngine.Core.Scalar.Sound.bilinear", "TensorEngine.Core.Scalar.Sound.join",
+     "TensorEngine.Core.Scalar.Sound.map", "TensorEngine.Core.Scalar.feedback_sound", "TensorEngine.Core.Scalar.difference_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -70,6 +78,11 @@ def call (request : String) : String :=
   let other := fun (_ : Unit) => match tokens.head? with
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
+    | some "scalar" => ScalarApi.run.run' tokens.tail
+    | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
+    | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
+    | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
+    | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens

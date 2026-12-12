@@ -208,11 +208,12 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "clock_reading", "filter_report", "reads", "normalizers",
+        "half_line_moments", "clock_reading", "filter_report", "reads", "normalizers", "scalar",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
+    attention = transformer()
     monkeypatch.setattr(core, "_LIB", None)
     batch = Mono.of(batch=1)
     assert Exposure().seen(batch) is batch
@@ -248,7 +249,9 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
-    assert separable.separable(transformer(), "W_up1") is False
+    assert separable.separable(attention, "W_up1") is False
+    masked = next(op for op in attention.ops if op.kind == "softmax")
+    assert of(masked).visible_keys(masked).pairs is None
     assert core.half_line_moments("pow relu 2") is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
@@ -258,6 +261,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
+    assert of(op).entry_floor(op, [None]) is None and not of(op).divisor_nonzero(op, [False])
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
     assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
     assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN

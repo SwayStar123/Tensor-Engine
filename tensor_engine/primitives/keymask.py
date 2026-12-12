@@ -44,7 +44,7 @@ from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
+from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
                    own_first, visible_counts)
 from ..errors import DerivationError
 
@@ -304,20 +304,6 @@ class Keymask(Primitive):
             return False
         return None                     # top-k: the selector decides
 
-    def visible_keys(self, op):
-        return self.pair_restriction(op)
-
-    def pair_restriction(self, op):
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED, empty=not shows_every_row(op))
-
-    def visible_key_extent(self, op):
-        count, block = op.attrs["count"], op.attrs["block"]
-        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
-
-    def pair_inputs(self, op):
-        return (0,)                         # its scores (a selector is not read through it)
-
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
 
@@ -327,16 +313,6 @@ class Keymask(Primitive):
 
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
-
-    # ----- structural zeros: visible entries pass, masked ones are -inf (never identically zero) ---------------------
-    def forward_zero(self, op, z, pz):
-        return False
-
-    def backward_zero(self, op, z, pz):
-        return [False] + [True] * (len(op.inputs) - 1), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)                       # the scores, or the selector (a changed selection)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(*xs)
@@ -538,6 +514,7 @@ def conformance_graph() -> Graph:
 
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
+
 
 def shows_every_row(op) -> bool:
     """Each position certainly reads a score on its own row."""

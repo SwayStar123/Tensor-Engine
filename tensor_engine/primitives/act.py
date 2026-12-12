@@ -22,10 +22,9 @@ from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
-from ..uniform_value import ZERO_VALUE
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..defn import term
-from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+from .base import (first_order, ALL, BOUNDED, CARRIES, POSITIVE, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
@@ -350,16 +349,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
             raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
         return own + premises
 
-    def entry_floor(self, op, floors):
-        # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped
-        # activation bounds by M at every step, `capped`), else nonnegative as declared; sqrt keeps its input's floor
-        a = ACTIVATIONS[op.attrs["fn"]]
-        if a.floored:
-            return floors[0]
-        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and capped(op.inputs[0]):
-            return POSITIVE
-        return NONNEGATIVE if a.nonnegative else None
-
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry), as is an on-range phi
         # of a nonpositive input (exp x <= 1); |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only
@@ -382,12 +371,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
-
-    def value_bounds(self, op):
-        # a nonnegative activation capped in magnitude (its table's (a, b, cap), grid-checked in tests/test_lipschitz.py)
-        fn = ACTIVATIONS[op.attrs["fn"]]
-        cap = None if fn.magnitude is None else fn.magnitude[2]
-        return (0.0, cap) if fn.nonnegative and cap is not None else None
 
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
@@ -432,10 +415,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def carried(self, op):
         return op.inputs
 
-    def hidden_after(self, op, hidden):
-        # phi(0) = 0, and phi may zero a visible weight too (relu); phi(-inf) is not -inf
-        return NARROWED if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
-
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
@@ -443,29 +422,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def own_gains(self, op):
         return own_first("taken at its slope at 0, an approximation (the slope's mean is not derived)")
 
-    # ----- structural zeros: phi(x), with phi(0) and phi'(0) of the executed function (declared, `activations`) -----
-    def forward_zero(self, op, z, pz):
-        return z[0] and ACTIVATIONS[op.attrs["fn"]].zero_at_zero
-
-    def forward_value(self, op, values, pz):
-        # phi(c) on a flat piece (or at 0 with phi(0) == 0); elsewhere its exact value is not computed
-        c, act = values[0], ACTIVATIONS[executed(op)]
-        if self.forward_zero(op, [c is not None and c.zero], pz):
-            return ZERO_VALUE
-        if c is None or any(act.flat_value(x) is None for x, _ in c.points()):
-            return None
-        return c.through(lambda x: self.run(op, [x], None, None), Fraction(act.flat_value(c.exact)))
-
-    def backward_zero(self, op, z, pz):
-        return [False], None                # phi'(c) at a known value c, zero included: `flat_at`
-
     def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
         return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])

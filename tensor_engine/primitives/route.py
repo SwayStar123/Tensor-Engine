@@ -64,7 +64,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..defn import term
-from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive,
+from .base import (first_order, ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 from .base import forward_accumulation
 
@@ -112,10 +112,6 @@ def selection_constant(op: Op) -> bool:
     weight s / s is 1 (s / (s + eps) is not)."""
     return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
 
-
-def zero_weights(op: Op) -> bool:
-    """Whether zero scores give zero weights: unnormalised ones, and s / (S + eps); s / S is never zero."""
-    return not op.attrs["normalize"] or bool(op.attrs["eps"])
 
 
 def top_base(op: Op) -> Fraction:
@@ -436,11 +432,11 @@ class Route(Primitive):
         weights = term.co("mul", s, selected)
         if op.attrs["normalize"]:
             total = term.red("sum", (n,), weights, "normaliser")
-            weights = term.co("div", weights, term.co("add", total, term.Const((), lambda ctx: op.attrs["eps"])),
+            weights = term.co("div", weights, term.co("add", total, term.Const((), op.attrs["eps"])),
                               grads=(None, "normaliser gradient"))
         out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
                        name="forward", grads=("score gradient", None))
-        scale = term.co("mul", term.Const((), lambda ctx: op.attrs["base_scale"]), term.Fac())
+        scale = term.co("mul", term.Const((), op.attrs["base_scale"]), term.Fac())
         return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: torch_ops.route(
             xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
             bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"]))
@@ -652,37 +648,6 @@ class Route(Primitive):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
-
-    # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
-    # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there
-    def divisor_nonzero(self, op, z, step=None):
-        """S (+ eps) of the selected scores (normalised): per position, eps = 0: known scores all of one sign (a known
-        row's values win), else scores certified positive (`entry_floor`); eps > 0 (held by the executed dtype): known
-        scores all nonnegative, else scores zero or certified nonnegative."""
-        import torch
-        if not op.attrs["normalize"]:
-            return True
-        floor = entry_floor(op.inputs[0])
-        certified = (z[0] or floor in (POSITIVE, NONNEGATIVE)) if op.attrs["eps"] else not z[0] and floor == POSITIVE
-        if step is None:
-            return certified
-        if op.attrs["eps"] and not torch.tensor(op.attrs["eps"], dtype=step.ctx.dtype) > 0:     # eps underflows
-            return torch.zeros(step.constants[0].shape[:-1], dtype=torch.bool, device=step.constants[0].device)
-        s = step.constants[0]                   # every member's scores: a sufficient test for the selected ones
-        known = (s >= 0).all(-1) if op.attrs["eps"] else (s > 0).all(-1) | (s < 0).all(-1)
-        return torch.where(s.isnan().any(-1), certified, known)
-
-    def forward_zero(self, op, z, pz):
-        return self.divisor_nonzero(op, z) and (z[1] or (zero_weights(op) and z[0]))
-
-    def backward_zero(self, op, z, pz):
-        nonzero = self.divisor_nonzero(op, z)
-        return [nonzero and z[1], nonzero and zero_weights(op) and z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
-            return True
-        return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
         # the selection and the weights are a generic (non-odd) function of the scores

@@ -16,7 +16,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from ..defn import pointwise, term
-from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
+from .base import (first_order, ALL, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
@@ -86,25 +86,12 @@ class AddedParameter(Primitive):
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)
 
-    def hidden_after(self, op, hidden):
-        return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)
-
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
         return Dependence()
 
     def own_gains(self, op):
         return own_first()                  # a bias independent of the rows
-
-    # ----- structural zeros: x + b ------------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] and pz
-
-    def backward_zero(self, op, z, pz):
-        return [False], False
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
         # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read

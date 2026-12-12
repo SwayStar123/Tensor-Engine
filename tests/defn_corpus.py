@@ -235,6 +235,19 @@ def growing():
     return g
 
 
+def scalar_maps():
+    """A fixed gain, a clamped root and the activation shapes not needed by the replicas."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W")
+    x = g.norm(x, "fixed", kind="l2", gain=False, constant_gain=0.5, clamp=True, eps=1e-5)
+    x = g.act(x, "leaky_relu", negative_slope=0.125)
+    for name in ("identity", "gelu_tanh", "sin", "abs", "relu6", "hardswish", "hardsigmoid", "tanh", "exp", "sqrt"):
+        x = g.act(x, name, name)
+    g.loss(g.linear(x, g.dim("out"), "head"), MSE)
+    return g
+
+
 def dim_lead():
     """A norm, an activation and a matrix applied across a dim laid out as a lead axis
     (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
@@ -459,6 +472,7 @@ VARIANTS = {"grid_moves": (grid_moves, None, drawn(6)),
             "pool_slots": (pooling, {"double": 12}, drawn(5)),
             "reductions": (reductions, {}, lambda model: {"x": torch.randn(2, 3, 3, 6, dtype=torch.float64)}),
             "growing_mean": (growing, {}, drawn(5)),
+            "scalar_maps": (scalar_maps, {}, drawn(3)),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

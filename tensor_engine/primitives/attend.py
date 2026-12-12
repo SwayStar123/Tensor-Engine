@@ -23,7 +23,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from ..defn import term
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead,
+from .base import (first_order, MAPS, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
                    forward_accumulation, rescaled, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
@@ -85,12 +85,6 @@ class Attend(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
-
-    def convex_read(self, op, t, weights):
-        probs, values = op.inputs
-        if weights and t is probs and t is not values:
-            return ConvexRead(weights=True, key_counts=(op.attrs["keys"],), values=values)
-        return None
 
     def overlap_carry(self, op, i):
         return Carry((Role.WEIGHTS, Role.VALUES)[i])
@@ -182,9 +176,6 @@ class Attend(Primitive):
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
-    def hidden_after(self, op, hidden):
-        return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
 
@@ -217,16 +208,6 @@ class Attend(Primitive):
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
-
-    # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or d[1]                     # dP v1 + P0 dv
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
