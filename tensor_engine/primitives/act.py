@@ -22,7 +22,6 @@ from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
-from ..uniform_value import ZERO_VALUE
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..defn import term
 from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, POSITIVE, ZERO, BaseValue,
@@ -431,29 +430,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def own_gains(self, op):
         return own_first("taken at its slope at 0, an approximation (the slope's mean is not derived)")
 
-    # ----- structural zeros: phi(x), with phi(0) and phi'(0) of the executed function (declared, `activations`) -----
-    def forward_zero(self, op, z, pz):
-        return z[0] and ACTIVATIONS[op.attrs["fn"]].zero_at_zero
-
-    def forward_value(self, op, values, pz):
-        # phi(c) on a flat piece (or at 0 with phi(0) == 0); elsewhere its exact value is not computed
-        c, act = values[0], ACTIVATIONS[executed(op)]
-        if self.forward_zero(op, [c is not None and c.zero], pz):
-            return ZERO_VALUE
-        if c is None or any(act.flat_value(x) is None for x, _ in c.points()):
-            return None
-        return c.through(lambda x: self.run(op, [x], None, None), Fraction(act.flat_value(c.exact)))
-
-    def backward_zero(self, op, z, pz):
-        return [False], None                # phi'(c) at a known value c, zero included: `flat_at`
-
     def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
         return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])

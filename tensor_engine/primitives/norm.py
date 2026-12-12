@@ -560,28 +560,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                         None if exact else "its statistic does not concentrate (not one over a growing count of "
                                            "its trailing features)")
 
-    # ----- structural zeros: over a provably nonzero divisor a zero input gives a zero output and a finite Jacobian -
-    def forward_zero(self, op, z, pz):
-        if not self.divisor_nonzero(op, z):
-            return False
-        return _centred_single(op) or z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
-
-    def backward_zero(self, op, z, pz):
-        # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
-        if not self.divisor_nonzero(op, z):
-            return [False], (False if op.param is not None else None)
-        fixed_zero = _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0
-        return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
-            return True
-        if _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0:     # constant 0
-            return False
-        if op.param is None:                # a fixed map of its input
-            return d[0]
-        return (dp and not z1[0]) or (not pz0 and d[0])
-
     def entry_tail(self, op, tails):
         # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
         # whatever the input (ms / (ms + eps) <= 1; a LayerNorm's centred one too; an l2 norm's square sum by 1),

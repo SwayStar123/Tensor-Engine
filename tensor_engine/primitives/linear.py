@@ -405,22 +405,12 @@ class MatrixUse(Primitive):
         # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
         return None
 
-    # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
         # W (x + c) = W x + W c: a position-wide shift stays one, except where a convolution's zero padding drops taps
         # at the border (W c then varies over positions)
         padding = (op.attrs.get("spatial") or {}).get("padding", "valid")
         pads = padding != "valid" and (padding == "same" or any(amount > 0 for amount in padding))
         return [passes(out, () if pads else {POSITION})] + [passes(out)] * (op.param is not None)
-
-    def forward_zero(self, op, z, pz):
-        return z[0] or pz
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):

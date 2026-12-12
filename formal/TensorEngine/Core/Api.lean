@@ -44,6 +44,8 @@ def proved : List (String × List String) :=
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
    ("reads.atleast", reads "atLeastAt_sound"),
    ("scalar", ["TensorEngine.Core.Scalar.denominator_sound", "TensorEngine.Core.Scalar.statistic_sound"]),
+   ("scalar.jet", ["TensorEngine.Core.Scalar.Sound.bilinear", "TensorEngine.Core.Scalar.Sound.join",
+     "TensorEngine.Core.Scalar.Sound.map", "TensorEngine.Core.Scalar.loop_sound", "TensorEngine.Core.Scalar.difference_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -73,6 +75,8 @@ def call (request : String) : String :=
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
+    | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
+    | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens

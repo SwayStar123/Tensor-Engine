@@ -742,22 +742,6 @@ class DeltaRule(Primitive):
                           averaged=memory, given_input=not provenance.count_grows(memory),
                           across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
-    # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
-    def forward_zero(self, op, z, pz):
-        s = dict(zip(op.attrs["slots"], z))
-        return s["q"] or s["k"] or s["v"] or s.get("beta", False)
-
-    def backward_zero(self, op, z, pz):
-        s = dict(zip(op.attrs["slots"], z))
-        zq, zk, zv, zb = s["q"], s["k"], s["v"], s.get("beta", False)
-        out = {"q": zk or zv or zb, "k": zq or zv or zb, "v": zq or zk or zb, "beta": zq or zk or zv,
-               "decay": zq or zk or zv or zb}
-        return [out[slot] for slot in op.attrs["slots"]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        product = [i for i, slot in enumerate(op.attrs["slots"]) if slot != "decay"]
-        return any(d) and not (any(z0[i] for i in product) and any(z1[i] for i in product))
-
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         s = dict(zip(op.attrs["slots"], xs))

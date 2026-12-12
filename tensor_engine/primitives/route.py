@@ -113,10 +113,6 @@ def selection_constant(op: Op) -> bool:
     return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
 
 
-def zero_weights(op: Op) -> bool:
-    """Whether zero scores give zero weights: unnormalised ones, and s / (S + eps); s / S is never zero."""
-    return not op.attrs["normalize"] or bool(op.attrs["eps"])
-
 
 def top_base(op: Op) -> Fraction:
     """A route's k at the base build: its exposure constant k / N times N's base size."""
@@ -653,20 +649,6 @@ class Route(Primitive):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
-
-    # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
-    # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there
-    def forward_zero(self, op, z, pz):
-        return self.divisor_nonzero(op, z) and (z[1] or (zero_weights(op) and z[0]))
-
-    def backward_zero(self, op, z, pz):
-        nonzero = self.divisor_nonzero(op, z)
-        return [nonzero and z[1], nonzero and zero_weights(op) and z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
-            return True
-        return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
         # the selection and the weights are a generic (non-odd) function of the scores

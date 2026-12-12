@@ -167,3 +167,46 @@ def divisor(op, defn, z, step):
     precision = str(getattr(ctx, "dtype", "float16")).split(".")[-1]
     request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {_encode(op, nodes, floors, None, ctx)} "
     return _measure(request, nodes, step) if step else _reply(request + "0").safe
+
+
+@dataclass(frozen=True)
+class Jet:
+    zero: bool
+    changes: bool
+    dead: tuple[bool, ...]
+
+
+@lru_cache(maxsize=16384)
+def _jet(request):
+    zero, changes, *dead = (b == "1" for b in core.ask(request))
+    return Jet(zero, changes, tuple(dead))
+
+
+def jet(op, defn, z, pz, d=(), z1=(), dp=False):
+    """The first differential and finite step, conditional on both divisor guards."""
+    if defn is None:
+        raise NotImplementedError(f"onset: no structural-zero rule for op kind {op.kind!r}")
+    start = [*z, *([bool(pz)] if op.param else [])]
+    if not core.available():
+        return Jet(False, True, (False,) * len(start))
+    finish = [*z1, *([bool(pz) and not dp] if op.param else [])] if z1 else start
+    moved = [*d, *([dp] if op.param else [])] if d else [False] * len(start)
+    program = _encode(op, term.walk(defn.out), None, None, None)
+    flags = " ".join(_list(map(int, row)) for row in (start, finish, moved))
+    return _jet(f"scalar.jet {flags} {program}")
+
+
+def uniform(defn, values):
+    from ..uniform_value import Uniform
+    if defn is None or not core.available():
+        return None
+    t = defn.out
+    if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
+        v = values[t.args[0].index]
+        if v is not None:
+            points = _list(_number(x) for x, _ in v.points())
+            reply = core.ask(f"scalar.flat {core._name(t.fn)} {points}")
+            if reply != "_":
+                exact, *executed = reply.split()
+                return Uniform(Fraction(exact), tuple(map(float, executed)))
+    return None

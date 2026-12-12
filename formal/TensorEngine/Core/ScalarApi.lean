@@ -1,6 +1,6 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
 import TensorEngine.Core.Protocol
-import TensorEngine.Core.ScalarTerm
+import TensorEngine.Core.ScalarJet
 
 namespace TensorEngine.Core.ScalarApi
 
@@ -68,5 +68,21 @@ def run : Parser String := do
   let eval := fun (r, s) => (facts ⟨p, z, r, s⟩ prog).back?.getD top
   if rows.isEmpty then return answer (eval (none, none))
   return String.join (rows.map fun row => bit (eval row).safe)
+
+def jets : Parser String := do
+  let s ← Step.mk <$> boundedList flag <*> boundedList flag <*> boundedList flag
+  let prog ← repeatP (Node.mk <$> instruction <*> ids) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  let j := jet s prog
+  let dead := (List.range s.start.length).map fun i => bit (!j.live.contains i)
+  return String.join (bit j.now :: bit (!j.same) :: dead)
+
+def uniform : Parser String := do
+  let fn ← token
+  let values ← boundedList rat
+  if !(← get).isEmpty then throw "trailing input"
+  match values.mapM (flat fn) with
+  | none => return "_"
+  | some qs => return " ".intercalate (qs.map fun q => toString q.num)
 
 end TensorEngine.Core.ScalarApi

@@ -77,7 +77,7 @@ from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
-from ..defn.scalar import divisor, scalar
+from ..defn.scalar import divisor, jet, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -1305,12 +1305,14 @@ class Primitive:
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
-        raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
+        return self.divisor_nonzero(op, z) and jet(op, self.defn(op), z, pz).zero
 
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
-        return ZERO_VALUE if self.forward_zero(op, [v is not None and v.zero for v in values], pz) else None
+        if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
+            return ZERO_VALUE
+        return uniform(self.defn(op), values)
 
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
@@ -1459,12 +1461,17 @@ class Primitive:
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
         without a parameter), from the inputs' zero flags ``z``; a rule reading an input's known value is `flat_at`."""
-        raise NotImplementedError(f"onset: no backward-zero rule for op kind {self.kind!r}")
+        if not self.divisor_nonzero(op, z):
+            return [False] * len(z), False if op.param else None
+        dead = jet(op, self.defn(op), z, pz).dead
+        return list(dead[:len(z)]), dead[-1] if op.param else None
 
     def changes(self, op: Op, d: list[bool], z0: list[bool], z1: list[bool], dp: bool, pz0: bool | None) -> bool:
         """Does the output change over a step? ``d``: input changes; ``z0`` / ``z1``: input zero flags before /
         after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference."""
-        raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
+        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
+            return True
+        return jet(op, self.defn(op), z0, pz0, d, z1, dp).changes
 
     def divisor_nonzero(self, op: Op, z: list[bool], step=None) -> "bool | torch.Tensor":
         """Whether every divisor the op executes is provably nonzero in the executed arithmetic, from zero flags ``z``
