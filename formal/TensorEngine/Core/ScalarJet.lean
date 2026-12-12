@@ -59,6 +59,10 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
   | .const q => here (if q == 0 then nilJet else { same := true })
   | .leaf | .mask => here { same := true }
   | .sel _ => here { same := x.same }
+  | .co "where" =>
+    let z := (get (node.args.getD 2 st.size)).2
+    here { y.join z with same := x.same && y.same && z.same }
+  | .co "max" | .co "min" => here (x.join y)
   | .co "sub" => here (if (difference i j).isEmpty then nilJet else x.join y)
   | .co "add" => here (x.join y)
   | .co "mul" => here (x.bilinear y)
@@ -77,16 +81,22 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
 def sweep (s : Step) (prog : List Node) (state : Jet) : Tape :=
   prog.foldl (fun st n => st.push (propagate s state st n)) #[]
 
-/-- Try the first step from zero as an invariant. A loop uses it only if the
-    second pass proves closure. No bound on the number of recurrent steps. -/
+/-- Each widening can add a live slot or drop one of the three exact facts.
+    The loop itself checks closure, even at the iteration limit. -/
+def close (s : Step) (prog : List Node) (k : Nat) (state : Jet) : Nat → Tape
+  | 0 => sweep s prog state
+  | fuel + 1 =>
+    let tape := sweep s prog state
+    let next := tape[k]?.map Prod.snd |>.getD (unknownJet s)
+    if state.covers next then tape else close s prog k (state.join next) fuel
+
 def jet (s : Step) (prog : List Node) : Jet :=
-  let initial := sweep s prog nilJet
   let next := prog.filterMap fun n => match n.op with
     | .loop => n.args.head?
     | _ => none
   let tape := match next with
-    | [k] => sweep s prog (initial[k]?.map Prod.snd |>.getD (unknownJet s))
-    | [] => initial
+    | [k] => close s prog k nilJet (s.start.length + 3)
+    | [] => sweep s prog nilJet
     | _ => #[]
   (tape.back?.map Prod.snd).getD (unknownJet s)
 

@@ -21,10 +21,10 @@ from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, at_least
-from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
-                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
+from .base import (first_order, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
+                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
                    finite_keys, forward_accumulation, key_position_count,
-                   gradient_formed, passes, visible_counts, visible_keys, unmasked)
+                   gradient_formed, passes, visible_counts, visible_keys)
 from .base import ForwardSum
 from ..softmax_moments import KEY, expect, mobius, set_partitions
 from .keymask import Visibility
@@ -153,10 +153,6 @@ class Softmax(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def visible_keys(self, op):
-        # its weights are spread over these pairs (an attend sums over them)
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
-
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
 
@@ -177,25 +173,6 @@ class Softmax(Primitive):
         # without a proved fact gets none)
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
-
-    def divisor_nonzero(self, op, z, step=None):
-        """A row's sum of exponentials: nonzero unless every key it reads is masked (-inf), e.g. a fully padded row
-        (an unknown logit is taken finite: -inf is a structural constant)."""
-        if step is None:
-            return unmasked(op.inputs[0])
-        return readable(_mask(op), step.constants[0]).any(2, keepdim=True)
-
-    def forward_zero(self, op, z, pz):
-        return False                        # weights summing to 1
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])

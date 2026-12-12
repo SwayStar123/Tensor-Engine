@@ -77,7 +77,8 @@ from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import term
-from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
+from ..defn.keys import keys as derived_keys
 from ..defn.scalar import divisor, jet, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -580,7 +581,8 @@ class Primitive:
 
     def defn(self, op: Op) -> "Defn | None":
         """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
-        `local_along`, `key_consumed`, `axis_links`, `forward_sums`). Top: none, each of those at its own top."""
+        `local_along`, `key_consumed`, `axis_links`, `forward_sums`).
+        Top: none, each of those at its own top."""
         return None
 
     def index_map(self, op: Op) -> IndexMap:
@@ -1257,6 +1259,9 @@ class Primitive:
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
+        defn = self.defn(op)
+        if defn is not None:
+            return derived_keys(op, defn).inputs
         passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
 
@@ -1290,15 +1295,33 @@ class Primitive:
 
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
         """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
+        view = derived_keys(op, self.defn(op))
+        if view.kind == "mask":
+            from .keymask import _own_pairs
+            x = op.inputs[view.inputs[0]]
+            read = derived_keys(op, self.defn(op), _own_pairs(x), visible_keys(x))
+            pairs = PairCounts(read.count, read.queries, op.attrs.get("given", (False, False)))
+            return KeyRestriction(pairs, MASKED, empty=read.empty)
+        if view.kind == "unknown":
+            return KeyRestriction(None, MASKED, "key projection unavailable", empty=True)
         return None
 
     def visible_key_extent(self, op: Op) -> CountExpr:
         """A finite cap on visible keys, when the rule has one."""
-        return key_position_count(op) if self.contracts_pairs else None
+        return key_position_count(op) if self.contracts_pairs else derived_keys(op, self.defn(op)).cap
 
     def convex_read(self, op: Op, t: Tensor, weights: bool) -> ConvexRead | None:
         """Carry re-selection through scores, a normalizer with a finite slot, or a weighted sum.
         Top: its readers (`keymask`) refuse."""
+        view = derived_keys(op, self.defn(op))
+        if not view.read or t is not op.inputs[view.read[0]]:
+            return None
+        if not weights and len(view.read) == 1:
+            shown = visible_keys(t)
+            count = shown.keys if shown is not None and shown.hidden == MASKED else None
+            return ConvexRead(True, (count, view.count))
+        if weights and len(view.read) == 2 and t is not op.inputs[view.read[1]]:
+            return ConvexRead(True, (view.count,), op.inputs[view.read[1]])
         return None
 
     def hidden_after(self, op: Op, hidden: str) -> str | None:
@@ -1309,13 +1332,21 @@ class Primitive:
         values, or the keys were summed over) or None (not known: the restriction is underived where read). The rules
         assume finite activations and parameters.
         Top: the key restriction after the op is underived."""
-        return None
+        view = derived_keys(op, self.defn(op))
+        return view.masked if hidden == MASKED else view.zero
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
         the one restricted input's through an op that keeps its hidden entries (one that narrows them: its rows may be
         empty), dropped when the op releases them; an op that does none of these (`hidden_after`), or several kept
         restrictions: underived."""
+        defn = self.defn(op)
+        if defn is not None and any(l.sort == term.KEY for l in defn.out.labels):
+            view = derived_keys(op, defn, restriction=visible_keys(op.inputs[0]))
+            if view.kind in ("mask", "unknown"):
+                return self.pair_restriction(op)
+            if view.kind == "weights":
+                return KeyRestriction(PairCounts(view.count, view.queries), ZERO, empty=view.empty)
         found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
         lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
@@ -2621,17 +2652,6 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
 
 
-def shown_values(weights) -> Map:
-    """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
-    shows every key, else at those a row shows (some, none certain where a row may show none)."""
-    shown = visible_keys(weights)
-    return Map("all") if shown is None else Map(("window", False), unsure=shown.empty or shown.pairs is None)
-
-
-def emptied_rows(op: Op) -> bool:
-    """Whether a row of ``op``'s scores input may show no key (`KeyRestriction.empty`): its weights' rows then may too."""
-    shown = visible_keys(op.inputs[0])
-    return shown is not None and shown.empty
 
 
 def visible_keys(t) -> KeyRestriction | None:

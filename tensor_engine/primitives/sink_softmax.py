@@ -39,9 +39,9 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive,
-                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
-                   visible_keys, weight_gradient, use_positions)
+from .base import (first_order, MASKED, Dependence, Primitive,
+                   UnsupportedFirstStepError, gradient_formed, per_entry_support, visible_counts,
+                   weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_forward, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
@@ -142,16 +142,6 @@ class SinkSoftmax(Primitive):
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
-    def visible_keys(self, op):
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
-
-    def convex_read(self, op, t, weights):
-        if weights:
-            return None
-        shown = visible_keys(t)
-        keys = shown.keys if shown is not None and shown.hidden == MASKED else None
-        return ConvexRead(weights=True, key_counts=(keys, op.attrs["keys"]))
-
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
 
@@ -166,19 +156,6 @@ class SinkSoftmax(Primitive):
 
     def logits(self, op):
         return op.inputs[0]
-
-    # ----- structural zeros: weights are never zero; db = -p_sink <p, g> -----------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return False
-
-    def backward_zero(self, op, z, pz):
-        return [False], False
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[0] or dp
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])

@@ -10,6 +10,7 @@ import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Scalar
 import TensorEngine.Proofs.Core.ScalarJet
+import TensorEngine.Proofs.Core.ScalarKeys
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
@@ -31,6 +32,9 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sound.map
 #print axioms Scalar.loop_sound
 #print axioms Scalar.difference_sound
+#print axioms Scalar.row_witness
+#print axioms Scalar.window_cap
+#print axioms Scalar.softmax_safe
 
 end TensorEngine.Core
 

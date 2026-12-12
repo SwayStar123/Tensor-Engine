@@ -37,7 +37,7 @@ def _encode(op, nodes, floors, ceilings, ctx):
     from ..primitives.base import unknown_value
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
-    labels = {}
+    labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
 
     def axis(lab):
         return labels.setdefault(lab, len(labels))
@@ -55,10 +55,10 @@ def _encode(op, nodes, floors, ceilings, ctx):
             return f"param {len(op.inputs)} {int(fixed)}"
         if isinstance(t, term.Const):
             value = t.value(ctx) if callable(t.value) else t.value
-            if value == -math.inf:
+            if math.isinf(value) and value < 0:
                 return "mask"
             return "const " + _number(value) if math.isfinite(value) else "?"
-        if isinstance(t, (term.Fac, term.Buf)):
+        if isinstance(t, (term.Fac, term.Buf, term.Pred)):
             return "leaf"
         if isinstance(t, term.Co):
             if t.fn == "clamp":
@@ -77,7 +77,8 @@ def _encode(op, nodes, floors, ceilings, ctx):
             return "loop"
         if isinstance(t, term.Slot):
             return "alias" if t in slots else "state"
-        if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.fill == 0:
+        if isinstance(t, term.Move) and (isinstance(t.ix, (term.Bc, term.Radix)) or
+                                         isinstance(t.ix, term.Aff) and not t.ix.fill):
             return "patch"
         return "?"
 
@@ -109,7 +110,7 @@ def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="float16", 
         return Facts()
     nodes = term.walk(defn.out)
     program = _encode(op, nodes, floors, ceilings, ctx)
-    return _reply(f"scalar {precision} {_list(map(int, zeros))} {program} 0")
+    return _reply(f"scalar {precision} {_list(map(int, zeros))} {program} 0 0 0")
 
 
 def _rows(request, a, b, statistic):
@@ -129,8 +130,20 @@ def _measure(request, nodes, step):
     import torch
 
     from ..torch_ops import per_group
-    from .run import _flat, _spread
+    from .run import _Interpreter, _aligned, _flat, _spread
     for t in nodes:
+        if isinstance(t, term.Red) and t.how == "max":
+            # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
+            data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
+            interp = _Interpreter(step.op, data, None, step.ctx)
+            for x in nodes:
+                if isinstance(x, term.Input):
+                    interp.value(x)
+            maxima = interp.value(t)
+            layout = _spread(data[0], next(n.labels for n in nodes if isinstance(n, term.Input)))
+            axes = [(next((l for l in t.labels if l.extent == lab), lab), n) for lab, n in layout.axes]
+            rows = _aligned(maxima, axes)
+            return _rows(request, rows, rows, False)
         if isinstance(t, term.Sel) and isinstance(t.arg, term.Input):
             row = step.constants[t.arg.index].to(getattr(step.ctx, "dtype", step.constants[t.arg.index].dtype))
             axis = _flat(_spread(row, t.arg.labels)).index(t.along)
@@ -158,7 +171,7 @@ def _measure(request, nodes, step):
 
 
 def divisor(op, defn, z, step):
-    from ..primitives.base import entry_floor
+    from ..primitives.base import entry_floor, visible_keys
     if defn is None or not core.available():
         return False
     nodes = term.walk(defn.out)
@@ -166,6 +179,10 @@ def divisor(op, defn, z, step):
     ctx = step.ctx if step else None
     precision = str(getattr(ctx, "dtype", "float16")).split(".")[-1]
     request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {_encode(op, nodes, floors, None, ctx)} "
+    shown = visible_keys(op.inputs[0]) if any(isinstance(t, term.Red) and t.how == "max" for t in nodes) else None
+    masked = shown is not None and shown.hidden == "-inf"
+    empty = shown is not None and (shown.empty or shown.pairs is None)
+    request += f"{int(masked)} {int(empty)} "
     return _measure(request, nodes, step) if step else _reply(request + "0").safe
 
 

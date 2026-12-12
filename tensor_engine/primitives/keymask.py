@@ -45,8 +45,8 @@ from ..lipschitz import no_rule, scaled
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import IndexMap, Map
-from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, visible_keys)
+from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+                   key_position_count, own_first, visible_counts)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -167,7 +167,7 @@ class Keymask(Primitive):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
     def index_map(self, op):
-        # masks keys of each query by a position table, a row it may empty read unsure (`shows_every_row`); a selector
+        # masks keys of each query by a position table, a row it may empty read unsure (`pair_restriction`); a selector
         # sends no gradient (`backward_zero`)
         scores = Map(unsure=not shows_every_row(op))
         return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
@@ -314,20 +314,6 @@ class Keymask(Primitive):
             return False
         return None                     # top-k: the selector decides
 
-    def visible_keys(self, op):
-        return self.pair_restriction(op)
-
-    def pair_restriction(self, op):
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED, empty=not shows_every_row(op))
-
-    def visible_key_extent(self, op):
-        count, block = op.attrs["count"], op.attrs["block"]
-        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
-
-    def pair_inputs(self, op):
-        return (0,)                         # its scores (a selector is not read through it)
-
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
 
@@ -337,16 +323,6 @@ class Keymask(Primitive):
 
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
-
-    # ----- structural zeros: visible entries pass, masked ones are -inf (never identically zero) ---------------------
-    def forward_zero(self, op, z, pz):
-        return False
-
-    def backward_zero(self, op, z, pz):
-        return [False] + [True] * (len(op.inputs) - 1), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)                       # the scores, or the selector (a changed selection)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(*xs)
@@ -549,14 +525,10 @@ def conformance_graph() -> Graph:
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
+
 def shows_every_row(op) -> bool:
-    """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
-    over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
-    reached through ops keeping both (an identity index map), so key t exists; anything else (an empty window, a window
-    over other keys or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row
-    none."""
-    return (Keymask.own_position(op) is True and visible_keys(op.inputs[0]) is None
-            and _own_pairs(op.inputs[0]))
+    from . import of
+    return not of(op).pair_restriction(op).empty
 
 
 def _own_pairs(t) -> bool:

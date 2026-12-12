@@ -1,6 +1,6 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
 import TensorEngine.Core.Protocol
-import TensorEngine.Core.ScalarJet
+import TensorEngine.Core.ScalarKeys
 
 namespace TensorEngine.Core.ScalarApi
 
@@ -63,8 +63,13 @@ def run : Parser String := do
   let p ← precision
   let z ← boundedList flag
   let prog ← repeatP (Node.mk <$> instruction <*> ids) (← nat)
+  let masked ← flag
+  let empty ← flag
   let rows ← repeatP (Prod.mk <$> evidence rowSign <*> evidence statisticSign) (← nat)
   if !(← get).isEmpty then throw "trailing input"
+  if let some (_, _, sink) := normalized prog.toArray then
+    if rows.isEmpty then return answer (rowFact sink masked empty)
+    return String.join (rows.map fun (r, _) => bit (rowSafe true r.isNone sink))
   let eval := fun (r, s) => (facts ⟨p, z, r, s⟩ prog).back?.getD top
   if rows.isEmpty then return answer (eval (none, none))
   return String.join (rows.map fun row => bit (eval row).safe)

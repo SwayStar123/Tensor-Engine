@@ -95,25 +95,12 @@ class AddedParameter(Primitive):
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)
 
-    def hidden_after(self, op, hidden):
-        return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)
-
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
         return Dependence()
 
     def own_gains(self, op):
         return own_first()                  # a bias independent of the rows
-
-    # ----- structural zeros: x + b ------------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] and pz
-
-    def backward_zero(self, op, z, pz):
-        return [False], False
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
         # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
@@ -192,6 +179,19 @@ class Bias(AddedParameter):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
+
+    def hidden_after(self, op, hidden):
+        return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)
+
+    # ----- structural zeros: x + b ------------------------------------------------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0] and pz
+
+    def backward_zero(self, op, z, pz):
+        return [False], False
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return d[0] or dp
 
     def keeps_entries(self, op):
         return False

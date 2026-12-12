@@ -18,7 +18,7 @@ import TensorEngine.Core.Cert
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
-import TensorEngine.Core.ScalarApi
+import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
@@ -44,6 +44,8 @@ def proved : List (String × List String) :=
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
    ("reads.atleast", reads "atLeastAt_sound"),
    ("scalar", ["TensorEngine.Core.Scalar.denominator_sound", "TensorEngine.Core.Scalar.statistic_sound"]),
+   ("scalar.keys", ["TensorEngine.Core.Scalar.row_witness", "TensorEngine.Core.Scalar.window_cap",
+     "TensorEngine.Core.Scalar.softmax_safe"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sound.bilinear", "TensorEngine.Core.Scalar.Sound.join",
      "TensorEngine.Core.Scalar.Sound.map", "TensorEngine.Core.Scalar.loop_sound", "TensorEngine.Core.Scalar.difference_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
@@ -75,6 +77,7 @@ def call (request : String) : String :=
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
+    | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens

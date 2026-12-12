@@ -795,7 +795,8 @@ class Linear(BaseValue, InitRows, MatrixUse):
                 for k in range(len(y.dims) - len(over), len(y.dims))):
             return None
         if _selects(op):
-            read = None if op.attrs.get("embedding", {}).get("padding_idx") is not None else measurable.EVERY
+            embedding = op.attrs.get("embedding")
+            read = None if embedding is not None and embedding.get("padding_idx") is not None else measurable.EVERY
         else:
             read = rows.of(op.inputs[0], summed_side(op))
         concentrates = measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME

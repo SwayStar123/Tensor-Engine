@@ -65,6 +65,10 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .mask => { range := { finite := false, masked := true } }
   | .leaf | .state => {}
   | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }
+  | .co "where" =>
+    let z := get (node.args.getD 2 st.size)
+    { safe := x.safe && y.safe && z.safe
+      range := { sign := y.sign.join z.sign, finite := y.range.finite && z.range.finite } }
   | .co "add" => add x y false
   | .co "sub" => add x y true
   | .co "mul" => product i j x y

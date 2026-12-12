@@ -217,21 +217,11 @@ class Contract(Primitive):
                                              for axis in attr_axes(self, op, i, "over")
                                              if not provenance.grows((t.dims[axis],))))
 
-    # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
         # along the keys (operand 1 is the keys', as in `backward`)
         shifted = KEYS in out and "contract_key_shift" in KEY_POSITION_NULL.facts
         return [passes(out), passes(out) | ({POSITION} if shifted else set())]
-
-    def forward_zero(self, op, z, pz):
-        return z[0] or z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
