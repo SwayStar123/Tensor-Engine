@@ -12,7 +12,8 @@ A whole-row read through a sink needs one survivor; the selector loss needs two 
 weights keep their old orders under visible token variation: the competing tokens or token blocks
 are not all identical. This data premise cannot rescue structural copies. The encoder pooled value
 projection also keeps its order. The aligned and lower staircase checks pass on these gradient
-readings; they do not prove attainment.
+readings; they do not prove attainment. All 15 state dense gradient support: the row witnesses
+do not establish a nonzero gradient at every parameter coordinate.
 
 The other eight eps, before the common batch factor. Old: trained-gradient fallback. Powers are
 (width n, depth L). Measured init per-entry gradient RMS: next-byte CE plus summed layer indexer KL,

@@ -1583,7 +1583,7 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     """Live index-map reads whose certainty rests on the same premise."""
-    from .assumptions import VISIBLE_TOKEN_VARIATION
+    from .assumptions import DENSE_GRADIENT_SUPPORT, VISIBLE_TOKEN_VARIATION
 
     def find():
         _, reads = position_reads(graph)
@@ -1591,7 +1591,10 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
         if varied := index_maps.token_reads(graph, _branched(graph), reads):
             groups[VISIBLE_TOKEN_VARIATION].update(varied)
         for op in graph.ops:
-            for i, m in enumerate(primitives.of(op).index_map(op).inputs):
+            decl = primitives.of(op).index_map(op)
+            if decl.mask is not None and reads[id(op), 0].some:
+                groups[DENSE_GRADIENT_SUPPORT].add((id(op), 0))
+            for i, m in enumerate(decl.inputs):
                 edge = id(op), i
                 if m.key_support is not None and reads[edge].some:
                     groups[m.key_support[1]].add(edge)
@@ -4106,6 +4109,7 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
             premises = tuple(p for at in (d, other) if name in at.params for p, bound in at.params[name].eps_support
                              if bound is None or above_somewhere(size, bound))
             if premises:
+                premises = beside(premises)
                 d.stated = tuple(dict.fromkeys(d.stated + premises))
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + premises))
             if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
