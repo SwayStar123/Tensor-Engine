@@ -19,6 +19,7 @@ namespace TensorEngine
 #print axioms netsor_controlled_gaussian_limit_identity_holds
 #print axioms netsor_bplike_gaussian_limit_identity_holds
 #print axioms borel_feedback_identification_identity_holds
+#print axioms borel_feedback_selector_identity_holds
 #print axioms Programs.IV.zdot_witness
 
 end TensorEngine

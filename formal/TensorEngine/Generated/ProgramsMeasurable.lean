@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Programs.Initial.ZDefs
 import Mathlib.Probability.Distributions.Gaussian.Basic
 import Mathlib.Analysis.Matrix.Order
 import TensorEngine.Proofs.BorelFeedback.Identification
+import TensorEngine.Proofs.BorelFeedback.Selector
 open MeasureTheory
 open scoped MatrixOrder
 open scoped Matrix
@@ -224,5 +225,12 @@ def borel_feedback_identification_identity : Prop :=
     (∀ k ≤ K, (P.pop k).law = Programs.Measurable.limLaw P.mat P.tr 1 P.freeze 1 k) ∧
     (P.pop K).law = (Programs.stdPi K).map (Programs.Measurable.zRow P.mat P.tr 1 P.freeze 1 K) ∧
     BorelFeedback.FrozenScalarRecursion P K
+
+/-- The factorial-spaced dyadic code is Borel, has a Gaussian oscillation envelope, and is linearly independent over the rationals on the open unit interval. Sorted finite samples can be recovered from their code averages by a Borel inverse. A Borel selector produces an arbitrarily small common dilation into the fixed dense null set (P446 Lemma 1.5).
+    Used by: Decoding Gaussian sample statistics in the Borel feedback counterexamples.. -/
+def borel_feedback_selector_identity : Prop :=
+  ∀ (q : ℕ ≃ ℚ),
+    BorelFeedback.CodeOscillation ∧ BorelFeedback.CodeH2b ∧ BorelFeedback.CodeIndependent ∧
+      BorelFeedback.CodeDecoding ∧ BorelFeedback.BaireSelection q
 
 end TensorEngine

@@ -6,6 +6,7 @@
    (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
 import TensorEngine.Proofs.BorelFeedback.Identification
+import TensorEngine.Proofs.BorelFeedback.Selector
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.Programs.Measurable.GramStability
 import TensorEngine.Proofs.TPCor.BorelMaster
@@ -102,5 +103,8 @@ theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_lim
 theorem borel_feedback_identification_identity_holds : borel_feedback_identification_identity := by
   intro M L K P h
   exact BorelFeedback.borel_feedback_identification h
+
+theorem borel_feedback_selector_identity_holds : borel_feedback_selector_identity :=
+  BorelFeedback.borel_feedback_selector
 
 end TensorEngine

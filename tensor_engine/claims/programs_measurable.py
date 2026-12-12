@@ -20,7 +20,8 @@ from .core import Claim, claim_exports
 AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order",
-                                 "TensorEngine.Proofs.BorelFeedback.Identification")
+                                 "TensorEngine.Proofs.BorelFeedback.Identification",
+                                 "TensorEngine.Proofs.BorelFeedback.Selector")
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.IV.zdot_witness",)
 
@@ -464,10 +465,25 @@ BOREL_FEEDBACK_IDENTIFICATION = Claim(
 """,
 )
 
+BOREL_FEEDBACK_SELECTOR = Claim(
+    name="borel_feedback_selector",
+    used_by="Decoding Gaussian sample statistics in the Borel feedback counterexamples.",
+    statement=("The factorial-spaced dyadic code is Borel, has a Gaussian oscillation envelope, and is linearly "
+               "independent over the rationals on the open unit interval. Sorted finite samples can be recovered "
+               "from their code averages by a Borel inverse. A Borel selector produces an arbitrarily small "
+               "common dilation into the fixed dense null set (P446 Lemma 1.5)."),
+    terms=(),
+    lean_identity="""
+∀ (q : ℕ ≃ ℚ),
+  BorelFeedback.CodeOscillation ∧ BorelFeedback.CodeH2b ∧ BorelFeedback.CodeIndependent ∧
+    BorelFeedback.CodeDecoding ∧ BorelFeedback.BaireSelection q
+""",
+)
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
           NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
           NETSOR_MEASURABLE_MASTER_TP3, ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE, NETSOR_CONTROLLED_GAUSSIAN_LIMIT,
-          NETSOR_BPLIKE_GAUSSIAN_LIMIT, BOREL_FEEDBACK_IDENTIFICATION)
+          NETSOR_BPLIKE_GAUSSIAN_LIMIT, BOREL_FEEDBACK_IDENTIFICATION, BOREL_FEEDBACK_SELECTOR)
 
 __all__ = claim_exports(globals())
