@@ -30,7 +30,7 @@ from ..defn import term
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from ..index_maps import IndexMap, Map, position_wise
+from ..index_maps import IndexMap, Map
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, unmasked)
 from ..constants import correlation_midpoint
@@ -92,7 +92,7 @@ class FeatureSoftmax(Primitive):
     def index_map(self, op):
         # a group softmax normalises over the groups of a position axis, on the position axis or another
         if "groups" not in op.attrs:
-            return position_wise(op)
+            return super().index_map(op)
         return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
@@ -146,9 +146,11 @@ class FeatureSoftmax(Primitive):
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
         # is a `SCALE` (one factor along every feature dim) only when ``over`` is the output's one feature dim
-        if dim != op.attrs["over"]:
+        if "groups" in op.attrs:
             return True
-        return SCALE if op.output.dims == (dim,) else False
+        if op.output.dims == (dim,):
+            return SCALE
+        return super().local_along(op, dim, index)
 
     def order_preserving(self, op, dim):
         return dim == op.attrs["over"]          # e^x_e over one normaliser per position
