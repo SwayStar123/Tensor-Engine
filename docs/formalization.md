@@ -2667,7 +2667,8 @@ Summable tails give almost-sure convergence. Moment-free inputs are rank stable;
 forward-only reuse, one forward/backward pair per matrix and fresh matrices follow by specialization.
 
 - **Almost-sure convergence** (`claims/programs_as.py`). The rank-free fixed-tolerance bounds for
-  pseudo-Lipschitz tests are O(n⁻ˢ) for every s in NETSOR⊤ and O(n⁻²) for jointly PL NETSOR⊤+.
+  pseudo-Lipschitz tests are O(n⁻ˢ) for every s in NETSOR⊤ and jointly PL NETSOR⊤+
+  (frozen comparison and execution stability, `master_complete_of_momBdd`).
   Local class 𝒜 gives complete convergence under summable pivot failures, including piecewise programs
   with no kink atoms. Open: rank-free a.s. limits for the other frozen-route and piecewise applications
   (Adam, Muon, batch, NormAdam, attention, the fixed-fan-in `training_*`) and a rank-free block analogue.

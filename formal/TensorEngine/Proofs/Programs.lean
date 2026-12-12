@@ -1,7 +1,6 @@
-/- Tensor Programs claims. General/X proves exact resampling for measurable input maps and
-   the NETSOR⊤+ limit with moments. RowWise, Reuse and FwdThenBwd identify the finite-width laws.
-   Degenerate proves rank stability for moment-free programs; Bridge, Special and Transpose give
-   the general, forward-only and single-partner limits. UsedOnceMaster derives the independent Gaussian case.
+/- Tensor Programs claims. General/X proves exact resampling for measurable input maps;
+   RowWise, Reuse and FwdThenBwd identify the finite-width laws. Resampling/Master gives the
+   NETSOR⊤+ limit. Degenerate handles moment-free programs, UsedOnceMaster fresh matrices.
    Kernel and Stein identify covariances and Ż coefficients. Training applies the limits to updates. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Programs
