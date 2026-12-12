@@ -123,10 +123,9 @@ def test_a_traced_batch_sum_scales_the_step_by_the_batch():
     assert sums["sum"]["adam"].eps - sums["mean"]["adam"].eps == Mono.of(batch=1)
 
 
-def test_a_batch_sum_scales_a_dense_step_by_b_and_leaves_an_exposed_one_undetermined():
-    """A batch-sum objective multiplies every gradient by the global B: a dense parameter's SGD lr drops by B; an
-    expert, whose schedule reads its exposed batch, gets no iso-horizon family and is left undetermined, never scaled
-    by its exposure."""
+def test_a_batch_sum_scales_every_step_by_the_global_b_never_by_its_exposure():
+    """A batch-sum objective multiplies every gradient by the global B: every parameter's SGD lr drops by B, an expert,
+    whose schedule reads its exposed batch, too (`sde.seen_scale`: the exposure's unit change first, then B)."""
     from tensor_engine.model_zoo.models import topk_moe
     schedules = {}
     for reduce in ("mean", "sum"):
@@ -138,11 +137,7 @@ def test_a_batch_sum_scales_a_dense_step_by_b_and_leaves_an_exposed_one_undeterm
     assert exposed and exposed < set(schedules["mean"])
     assert all(isinstance(schedules["mean"][name].lr, Mono) for name in schedules["mean"])
     for name, mean in schedules["mean"].items():
-        summed = schedules["sum"][name].lr
-        if name in exposed:
-            assert "no iso-horizon family" in summed.reason, name
-        else:
-            assert summed - mean.lr == -Mono.of(batch=1), name
+        assert schedules["sum"][name].lr - mean.lr == -Mono.of(batch=1), name
 
 
 def test_a_traced_batch_reduction_is_the_returned_objective():
