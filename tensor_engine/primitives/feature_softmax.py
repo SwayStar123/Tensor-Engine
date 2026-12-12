@@ -42,9 +42,8 @@ from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
 ROOT_DEGREES = (1, 3, 5)            # odd binomial-series degrees tried (`_root`)
-# the series' tail near a peaked row (u = -1, sqrt's branch point) decays like degree^-1/2: 1e-4 is out of reach at n = 8
-# (degree 41 and beyond); the enclosure's own width bounds the midpoint's error
-ROOT_TOLERANCE = 1e-2
+# the series' tail near a peaked row (u = -1, sqrt's branch point) decays like degree^-1/2, so the enclosure is read at
+# `step_constants.ENCLOSURE_TOLERANCE`, not the activation moments' 1e-4 (degree 41 and beyond at n = 8)
 
 
 class FeatureSoftmax(Primitive):
@@ -438,14 +437,15 @@ def _root_enclosure(n: int, logit_rms: float, degree: int) -> tuple[Fraction, Fr
 
 def _root(n: int, logit_rms: float) -> float:
     """E Sum_e sqrt(w_e): the midpoint of `_root_enclosure`, its degree raised through `ROOT_DEGREES` until the width is
-    within `ROOT_TOLERANCE` of the value, else refused."""
+    within `step_constants.ENCLOSURE_TOLERANCE`, else refused."""
+    from ..step_constants import ENCLOSURE_TOLERANCE
     for degree in ROOT_DEGREES:
         low, high = _root_enclosure(n, logit_rms, degree)
-        if high - low <= ROOT_TOLERANCE * low:
+        if high - low <= ENCLOSURE_TOLERANCE * (high + low):
             return float((low + high) / 2)
     raise DerivationError(f"E Sum sqrt(w) of {n} softmax weights over logits at RMS {logit_rms:g}: the binomial-series "
                           f"enclosure [{float(low):.9g}, {float(high):.9g}] at degree {ROOT_DEGREES[-1]} is wider than "
-                          f"{ROOT_TOLERANCE:g} relative")
+                          f"{ENCLOSURE_TOLERANCE:g} relative")
 
 
 @lru_cache(maxsize=None)
