@@ -213,6 +213,22 @@ def seededWitness : Program (Fin 2) 1 1 :=
     scalar := fun _ => .map fun _ => 1
     φ := fun _ x => x.2 ⟨0, Nat.zero_le _⟩}}
 
+private lemma h1_parameter {k l : ℕ} (μ : Measure (Row k)) [IsProbabilityMeasure μ]
+    (θ : Row l) (i : Fin l) : H1 μ θ (fun x => x.2 i) := by
+  have hdiff (t : Row l) : |t i - θ i| ≤ ‖t - θ‖ := by
+    simpa only [Pi.sub_apply, Real.norm_eq_abs] using norm_le_pi_norm (t - θ) i
+  refine ⟨⟨(measurable_pi_apply i).comp measurable_snd, 1, one_pos, 1 + |θ i|, 0, ?_⟩,
+    1, fun r _ => r, ?_, ∅, MeasurableSet.empty, measure_empty, ?_⟩
+  · intro u t ht
+    rw [pow_zero, mul_one]
+    simpa only [sub_zero] using (abs_sub_le (t i) (θ i) 0).trans
+      (add_le_add ((hdiff t).trans ht) le_rfl)
+  · refine ⟨one_pos, ⟨1, 0, fun r hr hr' => ⟨measurable_const, fun _ => ⟨hr.le, by simpa using hr'⟩⟩⟩,
+      fun _ _ _ => integrable_const _, ?_⟩
+    simp only [integral_const, probReal_univ, one_smul]
+    exact nhdsWithin_le_nhds
+  · exact fun _ _ _ _ _ t ht => (hdiff t).trans ht
+
 lemma instance_initial_scalars :
     let η := fun n : PosProfile (Fin 2) => fun _ : Fin 1 => some (1 + (minDim n.1 : ℝ)⁻¹)
     let p := unitScales
@@ -220,7 +236,53 @@ lemma instance_initial_scalars :
     InitialScalars seededWitness η (fun _ => some 1) F ∧ ActiveLimits seededWitness .input p F 1 ∧
       ExactHyp (seededWitness.seeded (fun _ => some 1)) p 1 1 (fun x => x.1 0) ∧
       0 < (seededWitness.seeded (fun _ => some 1)).pivot p 0 := by
-  sorry
+  let Q := seededWitness.seeded (fun _ => some 1)
+  let F := comap (fun n : PosProfile (Fin 2) => minDim n.1) atTop
+  have hθ : (Q.pop unitScales 0).θ 0 = 1 := by
+    rw [windowPopulation_instruction (P := Q) unitScales 0 (k := 0) rfl]
+    rfl
+  have h0 (u : Row 0) : Q.freeze unitScales 0 u = 1 := hθ
+  have hp : 0 < Q.pivot unitScales 0 := by
+    change 0 < qStar Q.mat Q.tr unitScales.σ (Q.freeze unitScales) (Measure.dirac Fin.elim0)
+    simp only [qStar, resStar, retained, Finset.range_zero, Finset.filter_empty, Finset.sum_empty, sub_zero]
+    simp only [inp, h0, dite_eq_left le_rfl]
+    simp [unitScales]
+  refine ⟨⟨fun _ _ => rfl, fun _ _ => rfl, ?_⟩, ⟨fun _ _ => one_pos, fun _ _ _ _ _ => rfl, ?_, ?_⟩,
+    ?_, hp⟩
+  · intro j
+    have hm : Tendsto (fun n : PosProfile (Fin 2) => minDim n.1) F atTop := tendsto_comap
+    have ht : Tendsto (fun n : PosProfile (Fin 2) => (minDim n.1 : ℝ)⁻¹) F (𝓝 0) :=
+      tendsto_inv_atTop_zero.comp (tendsto_natCast_atTop_atTop.comp hm)
+    change Tendsto (fun n : PosProfile (Fin 2) => 1 + (minDim n.1 : ℝ)⁻¹) F (𝓝 1)
+    simpa only [add_zero] using ht.const_add 1
+  · intro k _
+    have he (n : PosProfile (Fin 2)) : gramScale seededWitness .input unitScales n k = 1 := by
+      simp [gramScale, Program.normalizer, unitScales,
+        (Nat.cast_pos.2 (n.2 (seededWitness.inputClass k)) :
+          (0 : ℝ) < n.1 (seededWitness.inputClass k)).ne']
+    simp only [he]
+    exact tendsto_const_nhds
+  · intro k hk j hj
+    omega
+  · apply constant_to_exact
+    · refine ⟨⟨1, fun _ => one_ne_zero, rfl⟩,
+        ⟨fun _ => Nat.zero_le _, fun _ => And.intro measurable_const continuousAt_const⟩,
+        ⟨?_, fun _ => trivial⟩, ?_⟩
+      · intro k hk
+        have he : k = 0 := by omega
+        subst k
+        change H1 (Measure.dirac (Fin.elim0 : Row 0)) (Q.pop unitScales 0).θ (fun x => x.2 0)
+        exact h1_parameter _ _ _
+      · intro k hk hz
+        have he : k = 0 := by omega
+        subst k
+        exact (hp.ne' hz).elim
+    · have he : Q.classTest 1 (fun x : Row 1 × Row 1 => x.1 0) = (fun x => x.1 0) := by
+        funext x
+        rfl
+      rw [he]
+      exact h1_parameterFree (measurable_pi_apply 0) (by
+        simpa [eg] using (polyBounded_eg (k := 1) 0)) _ _
 
 /-- A two-use usage graph contains a direct Stein edge and its smallest refocusing tree. -/
 def directUsage : Usage (Fin 2) 1 where
