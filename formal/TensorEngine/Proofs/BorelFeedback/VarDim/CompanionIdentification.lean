@@ -196,7 +196,7 @@ lemma companion_step_identify (σ₀ σ : Fin M → ℝ) (hσ : ∀ m, 0 < σ m)
       · exact companion_scalar_read P σ₀ σ hB j ht hl hj
       · rw [windowPopulation_future_zero (P := A) q j ht, windowPopulation_future_zero p _ ht]
 
-/-- P449 7.3B: exact positive-scale identification for each prefix and its scalar vector. -/
+/-- Exact positive-scale identification for each prefix and its scalar vector. -/
 theorem vardim_companion_identify (σ₀ σ : Fin M → ℝ) (hσ : ∀ m, 0 < σ m)
     (h : P.scalarRegular (sourceScales P σ) K ∧
       P.integrands (fun k g => Measurable g ∧ PolyBounded (fun u => g (u, (P.pop (sourceScales P σ) k).θ))) K) :

@@ -41,7 +41,7 @@ def Program.normalizer (v : Convention) (k : ℕ) : C :=
   | .input => P.inputClass k
   | .hybrid A => if (P.mat k).val ∈ A then P.inputClass k else P.source (P.mat k)
 
-/-- Population class and Stein factors in the P76 recursion. -/
+/-- Population class and Stein factors in the population recursion. -/
 structure Scales where
   σ : ℕ → ℝ
   γ : ℕ → ℝ

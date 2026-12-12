@@ -79,7 +79,7 @@ lemma ratio_setwise_rows {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ConstantH
   rw [he,hμ] at H
   exact H.trans_lt (half_lt_self hε)
 
-/-- P449 6.2: partitions may vary with ratio; bounded and globally polynomial modes on the box. -/
+/-- Partitions may vary with ratio; bounded and globally polynomial modes on the box. -/
 theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f) :
     CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
@@ -106,7 +106,7 @@ theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, Hy
     (hlocal _ fun r hr => hybrid_envelope_power P c f (h r hr) q)
   exact ⟨hC,hT⟩
 
-/-- P446 3.2: moving centres and box modes use box hypotheses, ratio-schedule modes use only the local ratio. -/
+/-- Moving centres and box modes use box hypotheses, ratio-schedule modes use only the local ratio. -/
 theorem vardim_feedback_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, ExactHyp P (P.balanced r) K c f) :
     CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧

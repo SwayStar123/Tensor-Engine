@@ -29,7 +29,7 @@ lemma initial_seed_rate {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fi
     simpa only [sub_self, norm_zero] using (h.sub hc).norm
   exact hn.eventually (gt_mem_nhds hε)
 
-/-- P449 7.3A: varying deterministic initial scalars, encoded as fixed seed slots. -/
+/-- Varying deterministic initial scalars, encoded as fixed seed slots. -/
 theorem vardim_initial_scalars {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fin L → Option ℝ}
     {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
     (hη : InitialScalars P η η₀ F) (hl : ActiveLimits P v p F K)
@@ -228,7 +228,7 @@ lemma companion_local {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ sigmaBox
     (vardim_initial_scalars (augmentedCompanion P σ₀) c (companionTest P f σ₀)
       (companion_initial P (K := K) σ₀) (companion_weight_limits P hs) h)
 
-/-- P449 7.3(2): companion hypotheses include the joint scalar/vanishing-coordinate control; all centres agree on the positive locus. -/
+/-- Companion hypotheses include the joint scalar/vanishing-coordinate control; all centres agree on the positive locus. -/
 theorem vardim_conventionI_directed {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, CompanionHyp P c f σ) :
     ContinuousOn (companionCenter P c f) (sigmaBox P K R) ∧
     (∀ σ ∈ sigmaBox P K R, (∀ m, 0 < σ m) →

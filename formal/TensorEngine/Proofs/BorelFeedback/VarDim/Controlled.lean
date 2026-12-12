@@ -32,7 +32,7 @@ lemma controlled_window_rate {v : Convention} (h : CtrlHyp P c f unitScales)
   obtain ⟨hm,ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 h
   exact ht (hone j (hj.trans hk) k hk hm)
 
-/-- P446 4.1: unbalanced Convention I is forward-only, with ratio-free centred Gaussian population. -/
+/-- Unbalanced Convention I is forward-only, with ratio-free centred Gaussian population. -/
 theorem vardim_controlled_forward (h : CtrlHyp P c f unitScales) (hf : ∀ k < K, P.tr k = false) :
     (∀ k ≤ K, IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
       ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧

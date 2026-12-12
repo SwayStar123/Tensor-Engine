@@ -119,7 +119,7 @@ lemma directed_frozen_coupling {R : ℝ} {g : Edge C → ℝ}
     exact ⟨j,hj,rfl⟩
   exact rankfree_coupling_tails h hs (directed_active_limits P hE g) (directed_RMSProfileBounds P g)
 
-/-- P449 7.2: on all used edges only n_in / n_out is bounded (RMS-to-RMS transfer). -/
+/-- On all used edges only n_in / n_out is bounded (RMS-to-RMS transfer). -/
 theorem vardim_directed_rankfree {R : ℝ}
     (h : ∀ g ∈ gammaBox (P.allEdges K) R, RankFreeHyp P (P.edgeScales g) K c f) :
     DirectedBoxRate P c f (P.allEdges K) R := by

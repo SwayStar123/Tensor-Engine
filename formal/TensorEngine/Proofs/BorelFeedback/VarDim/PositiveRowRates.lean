@@ -142,7 +142,7 @@ lemma positive_window_moments (hD : WindowRateAlgebra D) (hLift : ProfileRatesLi
       exact mul_le_mul_of_nonneg_right (hM n E hE) hC₀
 
 set_option maxHeartbeats 600000 in
-/-- The first-window projected Gaussian estimate from P76, applied to the class observation. -/
+/-- The first-window projected Gaussian estimate applied to the class observation. -/
 lemma positive_window_fluctuation_bound (hB : P.jointBorel K) (hk : k < K)
     (T : FamilyPositiveWindow D P v p q k) (n : D.Index)
     (B : Set (Fin (Width (D.profile n)) → Row k)) (hBmeas : MeasurableSet B) (hBT : B ⊆ T.event n)

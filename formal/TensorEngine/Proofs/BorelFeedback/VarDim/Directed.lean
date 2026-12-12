@@ -190,7 +190,7 @@ lemma directed_constant_rigidity {R : ℝ} (hR : 1 ≤ R)
   exact ⟨hRigid,hz,relations_from_zero P .input c hz,
     gram_from_box P .input c P.edgeScales (edgeRatios E) ha geom.1 geom.2.2.1 hRigid hz hBound⟩
 
-/-- P449 7.1: local and box sufficiency; reorderings are encoded by common execution and agree only on overlaps. -/
+/-- Local and box sufficiency; reorderings are encoded by common execution and agree only on overlaps. -/
 theorem vardim_directed_feedback {R : ℝ} (hR : 1 ≤ R) :
     (∀ g : Edge C → ℝ, (∀ e, 0 ≤ g e) → DirectedLocal P c f (P.steinEdges K) g) ∧
     let E := P.steinEdges K

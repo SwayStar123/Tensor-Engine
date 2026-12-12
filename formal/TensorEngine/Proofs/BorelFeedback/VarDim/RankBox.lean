@@ -318,7 +318,7 @@ lemma feedback_tube_gram {R₀ : ℝ} (hR : 1 ≤ R₀)
   exact ⟨j,hj,Ne.symm hn⟩
 
 
-/-- P446 3.3: constant-branch rigidity, parameter-free zero/relation/Gram stability, and scalar-tube transfer. -/
+/-- Constant-branch rigidity, parameter-free zero/relation/Gram stability, and scalar-tube transfer. -/
 theorem vardim_feedback_rank_box {R : ℝ} (hR : 1 ≤ R)
     (h : ∀ r ∈ ratioBox R, ConstantHyp P (P.balanced r) K) :
     Rigid P (ratioBox R) P.balanced K ∧

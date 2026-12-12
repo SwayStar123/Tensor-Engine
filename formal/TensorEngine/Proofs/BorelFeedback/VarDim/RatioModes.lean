@@ -15,7 +15,7 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (v : Convention) (c : C) (f : Row K × Row L → ℝ)
 
-/-- P446 3.2(4b): all upgrades along one ratio schedule, without box hypotheses. -/
+/-- All upgrades along one ratio schedule, without box hypotheses. -/
 lemma ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
     (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop) :
     (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
@@ -34,7 +34,7 @@ lemma ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.ba
   apply ((vardim_hybrid_local.{0} hρ hTest).2.2 n w hn).1 hw
   simp only [allDraws,compl_univ,measure_empty,tendsto_const_nhds]
 
-/-- P446 3.2(4b): bounded and polynomial modes need only the single positive limiting ratio. -/
+/-- Bounded and polynomial modes need only the single positive limiting ratio. -/
 theorem vardim_feedback_ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
     (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop) :
     ClassExchangeable P .source K ∧

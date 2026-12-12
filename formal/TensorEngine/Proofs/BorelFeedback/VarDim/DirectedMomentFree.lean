@@ -72,7 +72,7 @@ lemma moment_free_gram_of_support {E : Set (Edge C)} {R : ℝ} (hR : 1 ≤ R)
   ext v
   exact ⟨fun hv => hnull.2.ae_le hv, fun hv => hnull.1.ae_le hv⟩
 
-/-- P449 7.1-MF: ratio-invariant null sets, local zero bounds, and directed-box Gram rank stability. -/
+/-- Ratio-invariant null sets, local zero bounds, and directed-box Gram rank stability. -/
 theorem vardim_directed_moment_free {E : Set (Edge C)} {R : ℝ} (hR : 1 ≤ R) (hE : P.steinEdges K ⊆ E)
     (h : MomentFreeRegular P) :
     Rigid P Set.univ P.edgeScales K ∧

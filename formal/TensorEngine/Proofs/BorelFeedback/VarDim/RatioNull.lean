@@ -161,7 +161,7 @@ lemma same_null_gaussian_step (hφ : ∀ k, Measurable (φ k)) (hg : ∀ k, Poly
     have hstep : SameNull (μ₁ (k+1)) (μ₂ (k+1)) := hmap
     exact ⟨fun hz => hstep.2 hz, fun hz => hstep.1 hz⟩
 
-/-- P446 2.2: arbitrary cross factors, nonzero class scales, and class laws given by mask pushforwards. -/
+/-- Arbitrary cross factors, nonzero class scales, and class laws given by mask pushforwards. -/
 theorem vardim_null_ratio_invariance (hφ : ∀ k, Measurable (φ k)) (hg : ∀ k, PolyBounded (φ k))
     (hσ : ∀ w, σ w ≠ 0) (hτ : ∀ w, τ w ≠ 0) (k : ℕ) :
     SameNull (μ₁ k) (μ₂ k) ∧
@@ -199,7 +199,7 @@ def LocalPrefixSupport (S : Spec C) (T : ℕ) (r : C → ℝ) (s : ℕ) : Prop :
         ∀ n : PosProfile C, VardimRate.minimumRatios n.1 ∈ U →
           Limits.weightLaw (Width n) T (Ω n)ᶜ ≤ B / (minDim n.1 : ℝ≥0∞) ^ s
 
-/-- P446 2.3 prefix extraction: use P76's padded rows, before cropping to an active window. -/
+/-- Use the padded rows, before cropping to an active window. -/
 theorem vardim_local_prefix_event (P : MeasProgram S T) (hr : ∀ b, 0 < r b)
     {A : (k : ℕ) → (Row k → ℝ) → Prop}
     (hA : TestClass S.mat S.tr (fun a => localScale S r (cls S.mat S.tr a))

@@ -400,7 +400,7 @@ lemma direct_stein_cos {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k)
   intro left right hl hr' _ hleft hright
   exact ⟨by simpa using hlim left hl 1 hleft,by simpa using hlim right hr' (-1) hright⟩
 
-/-- P449 7.1-Nec(1): explicit linear witness with a divergent mean on every divergent direct-edge schedule. -/
+/-- Explicit linear witness with a divergent mean on every divergent direct-edge schedule. -/
 theorem vardim_stein_direct_necessity {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k) :
     ChainAdmissible U [r,k] k ∧
     (∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =

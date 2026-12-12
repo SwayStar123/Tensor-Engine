@@ -89,7 +89,7 @@ lemma boundary_first {Φ : Row 3 → ℝ} {r : Fin 2 → ℝ} (hr : r ∈ ratioB
   refine (windowPopulation_instruction (P := P) p 0 (k := 2) rfl).trans ?_
   exact hm
 
-/-- P446's multiset decoder and selector produce a Borel map flat at the population scalar locus. -/
+/-- The multiset decoder and selector produce a Borel map flat at the population scalar locus. -/
 lemma boundary_c3_decoder :
     ∃ (q : ℕ ≃ ℚ) (Φ : Row 3 → ℝ),
       Measurable Φ ∧ (∀ t, |Φ t| ≤ 1/2) ∧

@@ -163,7 +163,7 @@ lemma distinct_edge_schedule (a b : C) (hab : a ≠ b) :
   rw [pow_two, mul_div_cancel_right₀ _ (by positivity : (j : ℝ) + 1 ≠ 0)]
   linarith
 
-/-- P449 7.1-Nec(2): monomial obstruction for all trees; the per-edge ratio conclusion requires distinct endpoints. -/
+/-- Monomial obstruction for all trees; the per-edge ratio conclusion requires distinct endpoints. -/
 theorem vardim_stein_monomial_necessity {k r : ℕ} (T : Refocusing U k r) :
     ChainAdmissible U T.chain k ∧
     (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧

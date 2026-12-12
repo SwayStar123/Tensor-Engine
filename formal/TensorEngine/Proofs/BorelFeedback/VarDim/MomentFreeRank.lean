@@ -11,7 +11,7 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
 variable (c : C)
 
-/-- P446 2.3: balanced moment-free null/linear/Gram stability, using AE-zero for nonnegative zero tests. -/
+/-- Balanced moment-free null/linear/Gram stability, using AE-zero for nonnegative zero tests. -/
 theorem vardim_borel_rank_box (P₀ : Program C M 0) {R : ℝ} (hR : 1 ≤ R)
     (hm : ∀ k < K, Measurable (fun u => P₀.gate k u 0))
     (hg : ∀ k < K, PolyBounded (fun u => P₀.gate k u 0)) :

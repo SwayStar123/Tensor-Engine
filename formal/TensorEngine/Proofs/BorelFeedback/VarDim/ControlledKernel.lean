@@ -18,7 +18,7 @@ def ctrlAffine (g : Row (d+1) → ℝ) (v : Row d → H) (a : H) (s : ℝ) (u : 
 def ctrlMean (g : Row (d+1) → ℝ) (v : Row d → H) (a : H) (s : ℝ) (u : Row d) :=
   ∫ x, ctrlAffine g v a s u x ∂gaussianReal 0 1
 
-/-- P76 controlled smoothing with regressors read from the retained class only. -/
+/-- Controlled Gaussian smoothing with regressors read from the retained class only. -/
 lemma ctrl_kernel_bounds {g : Row (d+1) → ℝ} (hg : Measurable g) (hc : Controlled g)
     {v : Row d → H} {V : ℝ} (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖)
     (a₀ : H) {s₀ : ℝ} (hs₀ : 0 < s₀) (r : ℕ) :

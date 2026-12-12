@@ -55,7 +55,7 @@ lemma restricted_population_continuity (hz : ConstantZeros P K R)
   · exact continuousAt_pi.1 ((T.ready a hj.le).coef hj) i
   · exact continuousAt_const
 
-/-- P449 6.4: fixed-pattern continuity independent of the probability of the fixed rank event. -/
+/-- Fixed-pattern continuity independent of the probability of the fixed rank event. -/
 theorem vardim_rank_box {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZeros P K R)
     (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
     (hf : ∀ r ∈ ratioBox R, P.zeroOsc (P.balanced r) (P.classTest c f)) :

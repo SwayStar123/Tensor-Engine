@@ -128,7 +128,7 @@ lemma balanced_frozen_coupling {ρ : C → ℝ} (hρ : ∀ a, 0 < ρ a) (h : Ran
   exact rankfree_coupling_tails h (balanced_class_scales P hρ) (balanced_active_limits hρ)
     (balanced_RMSProfileBounds P)
 
-/-- P446 4.2: rank-free balanced-box feedback, no H2; linear gates and quadratic moment/test growth. -/
+/-- Rank-free balanced-box feedback, no H2; linear gates and quadratic moment/test growth. -/
 theorem vardim_rankfree_box {R : ℝ} (h : ∀ r ∈ ratioBox R, RankFreeHyp P (P.balanced r) K c f) :
     CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) := by
   obtain ⟨hc, ht, _⟩ := unconditional_box.{0} P c f fun r hr =>

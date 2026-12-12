@@ -324,7 +324,7 @@ lemma rank_constant_from_clopen (hc : IsPreconnected (ratioBox (C := C) R))
       rcases isClopen_iff.1 hS with hz | hz <;> simp [hz]
   exact fun a ha b hb k hk => hall k hk a ha b hb
 
-/-- P449 6.5: nonvanishing dominating events force a common zero-pivot pattern. -/
+/-- Nonvanishing dominating events force a common zero-pivot pattern. -/
 theorem vardim_dominating_rank_rigidity (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, MeasurableSet (A n))
     (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
     (hd : DominatesLocally P A K R) (hn : FloorNonvanishing A R) :

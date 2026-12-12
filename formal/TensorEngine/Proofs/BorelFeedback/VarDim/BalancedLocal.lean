@@ -109,7 +109,7 @@ lemma comp_to_hybrid {p : Scales} (h : ExactHyp P p K c f) : HybridHyp P p K c f
     rw [hj] at h
     exact compHyp_to_osc h
 
-/-- P449 6.1: local VarDim repaired hybrid feedback and the ratio-schedule modes. -/
+/-- Local VarDim repaired hybrid feedback and the ratio-schedule modes. -/
 theorem vardim_hybrid_local (hρ : ∀ b, 0 < ρ b) (h : HybridHyp P (P.balanced ρ) K c f) :
     LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M) := by
   obtain ⟨dead, b, he, hi, hf⟩ := h
@@ -118,12 +118,12 @@ theorem vardim_hybrid_local (hρ : ∀ b, 0 < ρ b) (h : HybridHyp P (P.balanced
       (balanced_active_limits hρ) c hf
   exact ⟨ht, ratio_conclusions_of_local.{u} P c f hρ (allDraws M) ht⟩
 
-/-- P446 3.1: exact-composed feedback at one positive ratio, including arbitrary ratio schedules. -/
+/-- Exact-composed feedback at one positive ratio, including arbitrary ratio schedules. -/
 theorem vardim_feedback_local (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f) :
     LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M) :=
   vardim_hybrid_local hρ (comp_to_hybrid h)
 
-/-- P449 6.3: keep the event fixed at the reference ratio and use the global-in-zero-row polynomial bound. -/
+/-- Keep the event fixed at the reference ratio and use the global-in-zero-row polynomial bound. -/
 theorem vardim_rank_local (hρ : ∀ b, 0 < ρ b) (h : RestrictedHyp P (P.balanced ρ) K)
     (hf : P.zeroOsc (P.balanced ρ) (P.classTest c f)) :
     LocalTails P ρ c f (fun n => P.rankEvent (P.balanced ρ) .source n K) ∧
