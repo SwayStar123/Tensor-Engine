@@ -76,7 +76,8 @@ def exactly(index: frozenset | None) -> Reads:
 # "across", "all" every one; "permute", "gather", "regroup" one (a bijection; untracked; an axis order); ("pick", k);
 # ("slice", s); ("part", i) a positions concat's part; ("reduce", n) every one, n kept; ("table", supports) the
 # positions its row's support holds (a fixed table's nonzero entries per output position); ("window", covers) some, every
-# input position in some window where covers; ("block", dim) a pool's blocks; "top" not known. KEEPS keep its positions.
+# input position in some window where covers ("same": also keeps the position count); ("block", dim) a pool's blocks.
+# "top" not known. KEEPS keep their positions.
 KEEPS = frozenset({"identity", "prefix", "across", "permute"})
 FUNCTIONAL = frozenset({"identity", "permute", "gather", "regroup", "pick", "slice", "part"})     # one input position
 # the other lead axes (keys, a second position axis): the same, "part" joined, "reduce" read whole and dropped, "all"
@@ -115,7 +116,7 @@ class Map:
     @property
     def keeps(self) -> bool:
         """The output has this input's positions."""
-        return self.kind in KEEPS and self.keys in KEY_KEEPS
+        return (self.kind in KEEPS or self.positions == ("window", True, "same")) and self.keys in KEY_KEEPS
 
 
 @dataclass(frozen=True)

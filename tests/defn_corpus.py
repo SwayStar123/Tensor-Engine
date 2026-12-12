@@ -15,6 +15,7 @@ from tensor_engine.validate import draw_inputs
 from tests.frontend_cases_layout import AXES, MaskedAttention, attention_example
 from tests.test_batch_norm_statistics import CASES as STATISTICS
 from tests.test_batch_norm_statistics import _images
+from tests.test_streammix import _indexer_graph
 
 ZOO = {"mlp": models.mlp, "transformer": lambda: models.transformer(qk_norm=True, glu=True),
        "attention": models.attention_block, "deep": models.deep_transformer,
@@ -143,6 +144,73 @@ def dim_lead():
     return g
 
 
+def grouped_conv(stride):
+    from tests.test_frontend import GroupedCNN
+
+    def build(width):
+        model = GroupedCNN(width, 2, 2)
+        model.conv.stride = (stride, stride)
+        return model
+    return traced(build,
+                  lambda m: (torch.randn(2, m.conv.in_channels, 5, 6),), (8, 16), "BCHW", CROSS_ENTROPY)
+
+
+def mix_targets():
+    g = Graph()
+    d, n, m = g.dim("d", width=1), g.dim("n"), g.dim("m")
+    x = g.input("x", d, encoding=DENSE)
+    weights = g.sinkhorn(g.linear(x, (n, m), "logits"), n, m, "weights", iters=1, eps=0.01)
+    mixed = g.mix(weights, g.linear(x, (n, d), "values"), n, "mixed")
+    g.loss(g.linear(mixed, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def growing_taps():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", (g.dim("h"), d), encoding=DENSE)
+    y = g.shortconv(x, g.dim("taps", length=1), "conv")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def reduced_axes():
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    x = g.input("x", (d, n, n), encoding=DENSE)
+    x.layout = ("batch", g.seq, n, d, n)
+    y = g.feature_reduce(x, (n, n), d, "sum", "sum", (-1, 2), False)
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def permuted_mix():
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    values = g.input("v", (n, d), encoding=DENSE)
+    values.layout = ("batch", n, g.seq, d)
+    y = g.mix(g.input("w", n, encoding=DENSE), values, n, "mix")
+    y.producer.attrs["values_order"] = (0, 2, 1, 3)
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def transposed(name, axis):
+    def inputs(model):
+        xs = draw_inputs(model, 2, 5)
+        xs[name] = xs[name].transpose(2, axis)
+        return xs
+    return inputs
+
+
+def grouped_lookup():
+    g = Graph()
+    d, group = g.dim("d", width=1), g.dim("group")
+    x = g.grouped(g.input("tokens", g.dim("vocab")), group, d, "embed")
+    g.loss(g.linear(x, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
 def drawn(seq):
     return lambda model: draw_inputs(model, 2, seq)
 
@@ -171,6 +239,14 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "normalized": (lambda: models.deep_transformer(stream="normalized"), {"heads": 3, "head_dim": 2}, drawn(5)),
             "loaded_tables": (loaded_tables, {}, with_tables),
             "channels": (channels, None, lambda model: {"x": torch.randn(2, 3, 5, dtype=torch.float64)}),
+            "grouped_conv": grouped_conv(1),
+            "grouped_strided": grouped_conv(2),
+            "grouped_lookup": (grouped_lookup, {"group": 3}, drawn(5)),
+            "mix_targets": (mix_targets, {"n": 3, "m": 3}, drawn(5)),
+            "mix_keys": (_indexer_graph, {"heads": 3, "hd": 4}, drawn(5)),
+            "mix_permuted": (permuted_mix, {"n": 3}, transposed("v", 1)),
+            "shortconv_growing": (growing_taps, {"h": 2, "taps": 7}, drawn(5)),
+            "feature_reduce_axes": (reduced_axes, {"n": 3}, transposed("x", 3)),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

@@ -76,7 +76,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import pointwise, term
+from ..defn import contractions, pointwise, term
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -560,6 +560,8 @@ class Primitive:
         defn = self.defn(op)
         if self.layout_preserving or defn is not None and pointwise.same_coordinates(defn.out, layout=True):
             return layouts[0]
+        if len(op.inputs) == 1 and (defn := self.defn(op)) is not None:
+            return contractions.output_layout(op, defn)
         return None
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
@@ -678,7 +680,7 @@ class Primitive:
             if fold.name and fold.step is not fold.stream:
                 start = graph.stream_of(op.output).name
                 return (BaseCount(fold.name, f"blocks of stream {start}", fold.count, graph.base_depths.get(start)),)
-        return ()
+        return () if defn is None else tuple(contractions.tap_counts(defn))
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
         """The fan-in count of its parameter's update read (`finite_width`): its one `base_counts` fan-in (None: none,
@@ -1261,8 +1263,14 @@ class Primitive:
         return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
-        those each output entry reads at its own position and key (`index_map`, a position-wise op's)."""
+        """The inputs carrying the output's explicit key label, else those passing pairs or position-wise."""
+        defn = self.defn(op)
+        if defn is not None:
+            keys = {lab for lab in defn.out.labels if lab.sort == term.KEY}
+            if keys:
+                return tuple(sorted(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
+                                    and any(lab.sort == term.POSITION for lab in t.labels)
+                                    and keys.intersection(t.labels)))
         same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
         return tuple(sorted({*self.pair_inputs(op), *same}))
 
