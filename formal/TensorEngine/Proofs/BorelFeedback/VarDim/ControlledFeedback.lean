@@ -120,7 +120,7 @@ private lemma controlled_energy :
       change P.compHyp p b (fun x : Row 1 × Row 1 => x.1 0)
       refine ⟨(measurable_pi_apply 0).comp measurable_fst,?_⟩
       have hp : (0 : Fin 1) ∈ P.pos p 1 := Finset.mem_filter.2 ⟨Finset.mem_univ _,h0⟩
-      simp only [Program.embed,hp,ite_true]
+      simp only [Program.embed,rebuildRow,hp,ite_true]
       exact h1_picked _ _ _ _
   have hv : Valid P p (.hybrid ∅ b) 3 := by
     refine ⟨he,fun k hk => compHyp_to_osc (hi.1 k hk),?_⟩
@@ -131,11 +131,11 @@ private lemma controlled_energy :
     change P.compHyp p b (fun x : Row 3 × Row 1 => x.1 2)
     refine ⟨(measurable_pi_apply 2).comp measurable_fst,?_⟩
     by_cases h : (2 : Fin 3) ∈ P.pos p 3
-    · simp only [Program.embed,h,ite_true]
+    · simp only [Program.embed,rebuildRow,h,ite_true]
       exact h1_picked _ _ _ _
-    have hd : (2 : Fin 3) ∉ P.deadAt p ∅ 3 := by simp [Program.deadAt]
+    have hd : (2 : Fin 3) ∉ P.deadAt p ∅ 3 := by simp [Program.deadAt,zeroSlots]
     have := hprob 3 le_rfl
-    simp only [Program.embed,h,hd,ite_false,show (2 : Fin 3).val = 2 by rfl,hs₂,Finset.sum_singleton]
+    simp only [Program.embed,rebuildRow,h,hd,ite_false,show (2 : Fin 3).val = 2 by rfl,hs₂,Finset.sum_singleton]
     exact h1_product (valid_reduced_moments hv le_rfl) (h1_one_add _ _) (h1_picked _ _ _ _)
   have hegy : P.compHyp p b (P.classTest 1 (energyRead (2 : Fin 3))) := by
     refine ⟨measurable_const.add (ht.1.pow_const 2),?_⟩
@@ -188,7 +188,7 @@ lemma instance_controlled :
     let j := Fintype.equivFin ↑(P.pos unitScales 3) ⟨0,hpos⟩
     have hex : HCtrl (P.reducedLaw unitScales 3) (P.pop unitScales 3).θ
         (fun x => Real.exp |P.embed unitScales ∅ b 3 x.2 x.1 0 0|) := by
-      simp only [Program.embed,hpos,ite_true]
+      simp only [Program.embed,rebuildRow,hpos,ite_true]
       simpa [picked,j,hpos] using exp_coordinate j (P.reducedLaw unitScales 3) (P.pop unitScales 3).θ
     exact hex.mul ht.2 (hc.reduced le_rfl)
   · rintro t ⟨A,p,h⟩

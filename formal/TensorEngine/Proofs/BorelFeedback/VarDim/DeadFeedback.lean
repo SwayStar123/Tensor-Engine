@@ -93,13 +93,13 @@ lemma dead_admission {g : ℝ → ℝ} (hm : Measurable g) (h0 : g 0 = 0)
       (show 0 < p.σ 2 by
         rw [show p.σ 2 = 1 from hs]
         exact one_pos) hempty two_pos
-    have hn : (1 : Fin 2) ∉ P.pos p 2 := by simp [Program.pos,hp1]
-    have hd : (1 : Fin 2) ∉ P.deadAt p ∅ 2 := by simp [Program.deadAt]
+    have hn : (1 : Fin 2) ∉ P.pos p 2 := by simp [Program.pos,positiveSlots,hp1]
+    have hd : (1 : Fin 2) ∉ P.deadAt p ∅ 2 := by simp [Program.deadAt,zeroSlots]
     have hm : (0 : Fin 2) ∈ P.pos p 2 := Finset.mem_filter.2 ⟨Finset.mem_univ _,hp0⟩
     filter_upwards [scaled_population_frozen_ae hB hg (by decide : 2 ≤ 3)] with u hu
     change P.frozenEmbed p 2 (pick (P.pos p 2) u) = u at hu
     have he := congrFun hu (1 : Fin 2)
-    simp only [Program.frozenEmbed,Program.embed,hn,hd,ite_false,
+    simp only [Program.frozenEmbed,Program.embed,rebuildRow,hn,hd,ite_false,
       show (1 : Fin 2).val = 1 by rfl,hk,Finset.sum_singleton,hc,one_mul] at he
     have he' : u 0 = u 1 := (picked_pick_of_mem _ u _ hm).symm.trans he
     change u 0 + u 1 = 2*u 0
