@@ -77,7 +77,7 @@ lemma sum_gm_up (l : Fin c.L) (hf : ∀ r, f (.cst 0) r = 0) :
 
 lemma sum_gv_emb (a : Fin c.d) :
     ∑ i, f (((tfZ c).net.vgrad (.emb a)).l i) (((tfZ c).net.vgrad (.emb a)).r i) =
-      ∑ p, f (.bmul (fun _ => c.x p a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 p))))) (.cst 1) := by
+      ∑ p, f (.bmul (kerFn fun _ => c.x p a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 p))))) (.cst 1) := by
   gv_tac c f
   refine sum_congr rfl fun p _ => ?_
   rw [Finset.sum_eq_single a] <;> simp (config := {contextual := true})
@@ -147,8 +147,8 @@ lemma gramPos_of {g : Outer (tfZ c).GTag (Vec c.L c.d c.O)} (hg : g.Reg (tfZ c).
     (hpos : 0 < ∫ ξ, (∑ p, (∫ ξ', row0 c T (g.l p) ξ' * gf ξ' ∂(stdPi ((tfZ c).net.K T))) * row0 c T (g.r p) ξ) ^ 2
       ∂(stdPi ((tfZ c).net.K T))) : GramPos T g := by
   have hreg := tfZ_netReg hc
-  exact gram_pos_of_corr (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 fun p => (hg p).1)
-    (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 fun p => (hg p).2) hgm hgL hg1 hpos
+  exact gram_pos_of_corr (Net.l2Vec_rows hreg (Net.outerPL_star T hreg.pw) 0 fun p => (hg p).1)
+    (Net.l2Vec_rows hreg (Net.outerPL_star T hreg.pw) 0 fun p => (hg p).2) hgm hgL hg1 hpos
 
 omit hc in
 lemma row0_cst_zero (r : GRE c) (gf : (Fin ((tfZ c).net.K T) → ℝ) → ℝ) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
@@ -303,9 +303,9 @@ theorem gramPos_emb : ∃ a, GramPos T ((tfZ c).net.vgrad (.emb a)) := by
     simpa [h0] using this
   obtain ⟨a, ha⟩ := hne
   refine ⟨a, gramPos_rd T hc o ((tfZ_netReg hc).vgrad _) (fun f _ => sum_gv_emb f a) ?_⟩
-  have hL : ∀ p, ∫ ξ', row0 c T (.bmul (fun _ => c.x p a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 p))))) ξ' *
+  have hL : ∀ p, ∫ ξ', row0 c T (.bmul (kerFn fun _ => c.x p a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 p))))) ξ' *
       xiV c T (.rd o) ξ' ∂(stdPi ((tfZ c).net.K T)) = c.x p a * bTop T o p := fun p => by
-    simp only [row0, Net.reR_bmul]
+    simp only [row0, Net.reR_bmul, eval_kerFn]
     simp_rw [mul_assoc]
     rw [integral_const_mul]
     exact congrArg _ (integral_dx_mul_rd T hc o 0 p)
