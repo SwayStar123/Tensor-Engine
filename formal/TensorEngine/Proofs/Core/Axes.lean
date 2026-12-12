@@ -362,6 +362,21 @@ theorem inferredOut_val {builds : List (String → Int)} {q : Val} {others : Lis
     · simp_all
   · simp_all
 
+/-- An inferred output resolved to a literal is the quotient `q` at every build. -/
+theorem inferredOut_builds {builds : List (String → Int)} {q : Val} {others : List Ext}
+    (h : (inferredOut builds q others).ext ≠ .lit (-1)) :
+    ∀ ρ ∈ builds, (inferredOut builds q others).ext.eval ρ = q ρ := by
+  intro ρ hρ
+  unfold inferredOut at *
+  split at *
+  · split at *
+    · rename_i hall
+      have := List.all_eq_true.mp hall ρ hρ
+      simp only [beq_iff_eq] at this
+      simp only [hall, ↓reduceIte, Ext.eval, this]
+    · simp_all
+  · simp_all
+
 theorem mkOuts_val {builds : List (String → Int)} {ins : List Atom} {outs : List Ext} {os : List Out}
     (h : mkOuts builds ins outs = some os) :
     (∀ o ∈ os, o.ext ≠ .lit (-1) → o.val = o.ext.eval) ∧ (os.filter (·.ext == .lit (-1))).length ≤ 1 := by

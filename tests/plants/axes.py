@@ -10,9 +10,11 @@ from tests.test_axes import _shadowed
 
 _NO_ROW = "an op AX does not bind: `AxisProg.record` makes it opaque, counted unproved, so it claims no extent"
 NOT_CHECKS = {f"tensor_engine.axes:{name}": _NO_ROW for name in (
-    "AxisProg.bind", "AxisProg.conv", "AxisProg.entrywise", "AxisProg.getitem", "AxisProg.module",
-    "AxisProg.placeholder", "AxisProg.pool", "AxisProg.rank", "AxisProg.scalar", "_arange", "_matmul", "_pad",
-    "_reduce", "_repeat", "_repeat_interleave", "_squeeze")} | {
+    "AxisProg.adaptive", "AxisProg.bind", "AxisProg.bound", "AxisProg.conv", "AxisProg.entrywise",
+    "AxisProg.gathered", "AxisProg.getitem", "AxisProg.index_kind", "AxisProg.interpolate", "AxisProg.module",
+    "AxisProg.placeholder", "AxisProg.pool", "AxisProg.rank", "AxisProg.scalar", "AxisProg.size_value", "_arange",
+    "_attribute", "_conv", "_conv_pads", "_created", "_flip", "_matmul", "_padded", "_reduce", "_repeat",
+    "_repeat_interleave", "_roll", "_squeeze", "_tuple", "_unfold")} | {
     "tensor_engine.axes:_lowered": "the shipped extent as tokens, `?` where it has none: compare counts it unproved",
     "tensor_engine.axes:_lowered.<locals>.low": "`_lowered`'s recursion; its refusal becomes `?`",
 }

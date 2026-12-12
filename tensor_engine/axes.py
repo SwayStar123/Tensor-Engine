@@ -10,6 +10,7 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import partial
 
 import torch
 from torch import fx, nn
@@ -25,6 +26,7 @@ def shadow() -> bool:
 
 
 EQV_CAP = 1 << 20    # residue classes `Ext.eqv` may enumerate
+SCALE_DENOMINATORS = 1 << 16        # largest denominator of a resize scale read as a rational
 
 NOT_DERIVED = Stated("axis extents not derived",
                      "the verified core is not built here, so AX typed and checked no traced extent")
@@ -32,8 +34,9 @@ NOT_DERIVED = Stated("axis extents not derived",
 EQV_PREMISES = (Stated("reshapes run", "a reshape runs only where its segments' products agree (each equation is "
                        "certified at every traced build and is a premise beyond them)"),
                 Stated("counts are positive", "every extent and count a trace reads is at least 1"),
-                Stated("constant counts stay constant", "a count equal at every traced build (an argument, an input "
-                       "size, a reshape's inferred size) is that constant beyond them"))
+                Stated("constant counts stay constant", "a count equal at every traced build is that constant beyond "
+                       "them: an argument, an input size, a reshape's inferred size, a conv's kernel, and the axes "
+                       "of size 1 a squeeze drops, an expand grows, a table keeps as 1 or a cat skips as empty"))
 
 SORTS = {"B": "B", "F": "F", "C": "F", **dict.fromkeys("THWSD", "P")}       # input layout letters
 ROLES = {"batch": "B", "pos": "P", "feat": "F"}
@@ -47,7 +50,8 @@ SAME_AS_FIRST = IDENTITY_METHODS | {"neg", "abs", "exp", "log", "sqrt", "rsqrt",
                                     "silu", "relu", "gelu", "softplus", "erf", "square", "softmax", "log_softmax",
                                     "normalize", "rms_norm", "layer_norm", "dropout", "detach", "reciprocal", "relu6",
                                     "leaky_relu", "elu", "hardtanh", "batch_norm", "group_norm", "instance_norm",
-                                    "floor", "ceil", "round", "mish", "hardswish", "logical_not", "invert", "sign", "triu",
+                                    "floor", "ceil", "round", "mish", "hardswish", "logical_not", "invert", "sign",
+                                    "triu",
                                     "tril", "cumsum", "cumprod", "zeros_like", "ones_like", "full_like", "empty_like",
                                     "rand_like", "randn_like", "index_add", "index_add_", "scatter",
                                     "scatter_", "scatter_add", "scatter_add_", "index_copy", "index_put",
@@ -115,6 +119,7 @@ class AxisProg:
     tuples: dict[str, str] = field(default_factory=dict)         # tuple-valued node -> its elements' program node
     sizes: dict[str, list] = field(default_factory=dict)         # torch.Size-valued node -> its extent trees
     opaque: dict[str, str] = field(default_factory=dict)
+    refused: dict[str, str] = field(default_factory=dict)        # non-tensor node AX does not bind -> the reason
 
     # ----- recording --------------------------------------------------------------------------------------------
     def record(self, n: fx.Node) -> None:
@@ -123,6 +128,7 @@ class AxisProg:
         try:
             self.bind(n, values)
         except Unbound as reason:
+            self.refused[n.name] = str(reason)
             if isinstance(values[0], torch.Tensor):
                 self.opaque[n.name] = str(reason)
                 atoms = [f"U {self.var(f'fr:{n.name}:{k}', [v.shape[k] for v in values])}"
@@ -151,7 +157,7 @@ class AxisProg:
         """Argument ``arg`` of ``n`` as an extent tree; ``path`` indexes it in each build's node (`_at`)."""
         if isinstance(arg, fx.Node):
             if arg.name not in self.scalars:
-                raise Unbound(f"{arg.name} is no count AX derives")
+                raise Unbound(f"{arg.name} is no count AX derives ({self.refused.get(arg.name, 'not a count')})")
             return self.scalars[arg.name]
         values = [_at(m, path) for m in self.groups[n.name]]
         if not all(type(v) is int for v in values):
@@ -169,7 +175,8 @@ class AxisProg:
         if n.op == "get_attr":
             if not isinstance(v0, torch.Tensor):
                 raise Unbound("a non-tensor attribute")
-            return self.declared(n.name, values, f"pr:{n.target}", table=True)
+            stem = "pr" if n.target in self.params[0] else "lt"      # a parameter, else data read by value
+            return self.declared(n.name, values, f"{stem}:{n.target}", table=True)
         if type(v0) is int:
             self.scalars[n.name] = self.count(n, values)
             return
@@ -203,9 +210,9 @@ class AxisProg:
         self.node(n.name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
     def declared(self, name: str, values, stem: str, table: bool = False) -> None:
-        """A module parameter a binding row reads (sort F; per axis its literal size, a leaf where the builds differ) or
-        a table read by value (U, a leaf per axis, a literal 1 where it is 1 at every build: its sorts and extents are its
-        readers', which unification prefers)."""
+        """A module parameter a binding row reads (sort F; per axis its literal size, a leaf where the builds differ)
+        or a table read by value (U, a leaf per axis, a literal 1 where it is 1 at every build: its sorts and extents
+        are its readers', which unification prefers)."""
         sizes = [[v.shape[k] for v in values] for k in range(values[0].dim())]
         atoms = [f"U {'c 1' if set(size) == {1} else self.var(f'{stem}:{k}', size)}" if table
                  else f"F {ext(self.literal(f'{stem}:{k}', size))}" for k, size in enumerate(sizes)]
@@ -243,21 +250,21 @@ class AxisProg:
         """A traced `torch.Size` as extent trees, where every entry is a count AX derives: a tensor's shape, a `Size`
         of counts, a slice or an int of one, or two concatenated."""
         key, args = op_key(n), n.args
-        known = all(a.name in self.sizes for a in args if isinstance(a, fx.Node))
-        try:
-            if _shape_of(n) is not None:
-                like = _shape_of(n)
-                self.sizes[n.name] = [("s", like.name, k) for k in range(self.rank(like))]
-            elif key == "Size":
-                self.sizes[n.name] = [self.scalar(n, (0, k), a) for k, a in enumerate(args[0])]
-            elif key == "getitem" and isinstance(args[1], slice) and known:
-                self.sizes[n.name] = self.sizes[args[0].name][args[1]]
-            elif key == "add" and known:
-                self.sizes[n.name] = [tree for k, a in enumerate(args) for tree in (
-                    self.sizes[a.name] if isinstance(a, fx.Node) else
-                    [self.scalar(n, (k, j), b) for j, b in enumerate(a)])]
-        except Unbound:
-            pass
+        if _shape_of(n) is not None:
+            like = _shape_of(n)
+            self.sizes[n.name] = [("s", like.name, k) for k in range(self.rank(like))]
+        elif key == "Size":
+            self.sizes[n.name] = [self.scalar(n, (0, k), a) for k, a in enumerate(args[0])]
+        elif not all(a.name in self.sizes for a in args if isinstance(a, fx.Node)):
+            raise Unbound("a Size of a Size AX does not derive")
+        elif key == "getitem" and isinstance(args[1], slice):
+            self.sizes[n.name] = self.sizes[args[0].name][args[1]]
+        elif key == "add":
+            self.sizes[n.name] = [tree for k, a in enumerate(args) for tree in (
+                self.sizes[a.name] if isinstance(a, fx.Node) else
+                [self.scalar(n, (k, j), b) for j, b in enumerate(a)])]
+        else:
+            raise Unbound(f"a Size from {key}")
 
     def extents(self, n, first: int = 1, count: int | None = None) -> list:
         """``n``'s size arguments from position ``first`` (``count`` of them; varargs, one tuple or a traced
@@ -331,6 +338,8 @@ class AxisProg:
         if lead not in (0, 1) or type(groups) is not int or groups < 1:
             raise Unbound("a conv input with several batch axes or a non-literal group count")
         stride, dilation = _each(stride, spatial), _each(dilation, spatial)
+        if not all(type(v) is int for v in (*stride, *dilation, *kernel)):
+            raise Unbound("a conv by non-literal strides or dilations")
         pads = _conv_pads(padding, kernel, dilation)
         grouped = groups > 1
         instructions = [_radix([*(("s", x.name, k) for k in range(lead)), groups, ("/", ("s", x.name, lead), groups),
@@ -362,6 +371,8 @@ class AxisProg:
         stride - 1 more after and crops the windows to those starting before the frame's padded end (torch's guard)."""
         kernel = _each(kernel, spatial)
         stride, padding, dilation = _each(stride or kernel, spatial), _each(padding, spatial), _each(dilation, spatial)
+        if not all(type(v) is int for v in (*kernel, *stride, *padding, *dilation)):
+            raise Unbound("a pool by non-literal sizes")
         rank = self.rank(x)
         lead = rank - spatial
         windows = [f"aff {lead + 2 * j} c {p} c {p + (s - 1 if ceil else 0)} {s} {d} {k}" for j, (k, s, p, d) in
@@ -416,7 +427,9 @@ class AxisProg:
         spatial = self.rank(x) - 2
         if antialias or mode not in TAPS and mode != "area":
             raise Unbound(f"a {'antialiased ' if antialias else ''}{mode} interpolation")
-        if size is not None:
+        if isinstance(size, fx.Node) and size.name in self.sizes:
+            sizes = list(self.sizes[size.name])
+        elif size is not None:
             path = ("size",) if "size" in n.kwargs else (1,)
             sizes = [int(s) if n.op == "call_module" else
                      self.scalar(n, (*path, j) if isinstance(size, (tuple, list)) else path, s)
@@ -425,7 +438,7 @@ class AxisProg:
             sizes = []
             for j, factor in enumerate(_each(scale, spatial)):
                 p, q = float(factor).as_integer_ratio()
-                if q > 1 << 16:
+                if q > SCALE_DENOMINATORS:
                     raise Unbound("a scale factor with no small rational form")
                 grown = ("*", ("s", x.name, 2 + j), p)
                 sizes.append(grown if q == 1 else ("/", grown, q))
@@ -466,7 +479,8 @@ class AxisProg:
             raise Unbound("an index with two ellipses")
         kinds = [self.index_kind(i) for i in index]
         width = {"int": 1, "slice": 1, "tensor": 1, "list": 1, "none": 0, "ellipsis": 0}
-        consumed = sum(self.records[0][i.name].dim() if kind == "mask" else width[kind] for i, kind in zip(index, kinds))
+        consumed = sum(self.records[0][i.name].dim() if kind == "mask" else width[kind]
+                       for i, kind in zip(index, kinds))
         axis, read, instructions, advanced = 0, 0, [], []     # output axis so far, source axis read so far
         for p, (i, kind) in enumerate(zip(index, kinds)):
             if kind == "ellipsis":
@@ -506,7 +520,10 @@ class AxisProg:
         if type(i) is int or isinstance(i, fx.Node) and i.name in self.scalars:
             return "int"
         if isinstance(i, fx.Node) and isinstance(self.records[0].get(i.name), torch.Tensor):
-            return "mask" if self.records[0][i.name].dtype == torch.bool else "tensor"
+            table = self.records[0][i.name]
+            if table.dtype in (torch.bool, torch.uint8):        # torch indexes by a uint8 tensor as a mask
+                return "mask"
+            return "int" if table.dim() == 0 else "tensor"      # a 0-dim index selects, as an int
         if isinstance(i, (list, tuple)) and all(type(j) is int for j in i):
             return "list"
         raise Unbound(f"an index item {type(i).__name__}")
@@ -519,7 +536,8 @@ class AxisProg:
         indexed = [a for *_, axes in advanced for a in axes]
         others = [a for a in range(rank) if a not in indexed]
         s = lambda k: ("s", basic, k)        # noqa: E731
-        instructions = [] if indexed == list(range(len(indexed))) else [f"perm {rank} {' '.join(map(str, indexed + others))}"]
+        moved = indexed + others
+        instructions = [] if moved == list(range(rank)) else [f"perm {rank} {' '.join(map(str, moved))}"]
         if len(indexed) > 1:
             instructions.append(_radix([_product([s(a) for a in indexed]), *(s(a) for a in others)]))
         tensors = [i for _, kind, i, _ in advanced if kind == "tensor"]
@@ -711,7 +729,7 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
             ceil = kind == "pool" and args[5] is True       # torch's guard: the last window starts inside
             count = ("+", ("/", sub(("+", low(source), 2 * p + (s - 1 if ceil else 0)), d * (k - 1) + 1), s), 1)
             return ("m", count, ("+", ("/", ("+", low(source), p - 1), s), 1)) if ceil else count
-        if kind == "resize":
+        if kind == "resize" and float(args[1]).as_integer_ratio()[1] <= SCALE_DENOMINATORS:
             p, q = float(args[1]).as_integer_ratio()
             return ("*", low(args[0]), p) if q == 1 else ("/", ("*", low(args[0]), p), q)
         if kind == "slice" and (args[3] is None or args[3] == 1) and all(type(b) is int or b is None
@@ -793,7 +811,10 @@ def _conv_pads(padding, kernel, dilation) -> list[tuple]:
         return [(0, 0)] * len(kernel)
     if padding == "same":
         return [(d * (k - 1) // 2, d * (k - 1) - d * (k - 1) // 2) for k, d in zip(kernel, dilation)]
-    return [(p, p) for p in _each(padding, len(kernel))]
+    pads = _each(padding, len(kernel))
+    if not all(type(p) is int for p in pads):
+        raise Unbound("a conv by non-literal padding")
+    return [(p, p) for p in pads]
 
 
 def _identity(rank: int) -> str:
@@ -851,10 +872,10 @@ def _reshape(prog: AxisProg, n, values):
         return prog.ix(n.name, source.name, [_flattened(prog, source, node_argument(n, "start_dim", 1, 0),
                                                         node_argument(n, "end_dim", 2, -1))], values)
     if key == "unflatten":
-        dim = n.args[1] % rank
-        written = n.args[2]
+        dim, written = node_argument(n, "dim", 1) % rank, node_argument(n, "sizes", 2)
+        path = (2,) if len(n.args) > 2 else ("sizes",)
         sizes = prog.sizes[written.name] if isinstance(written, fx.Node) and written.name in prog.sizes else \
-            ["?" if s == -1 else prog.scalar(n, (2, j), s) for j, s in enumerate(written)]
+            ["?" if s == -1 else prog.scalar(n, (*path, j), s) for j, s in enumerate(written)]
         outs = [*(("s", source.name, k) for k in range(dim)), *sizes,
                 *(("s", source.name, k) for k in range(dim + 1, rank))]
     elif key in ("view_as", "reshape_as"):
@@ -894,13 +915,15 @@ def _one_hot(prog: AxisProg, n, values):
 
 def _unsqueeze(prog: AxisProg, n, values):
     prog.rank(n.args[0])
-    prog.ix(n.name, n.args[0].name, [f"bc {n.args[1] % values[0].dim()} c 1"], values)
+    prog.ix(n.name, n.args[0].name, [f"bc {node_argument(n, 'dim', 1) % values[0].dim()} c 1"], values)
 
 
 def _squeeze(prog: AxisProg, n, values):
     source = n.args[0]
     rank = prog.rank(source)
-    dims = trailing_args(n) or [k for k in range(rank) if all(r[source.name].shape[k] == 1 for r in prog.records)]
+    dims = trailing_args(n) or n.kwargs.get("dim")
+    dims = [k for k in range(rank) if all(r[source.name].shape[k] == 1 for r in prog.records)] if dims is None else \
+        list(dims) if isinstance(dims, (tuple, list)) else [dims]
     if not all(type(d) is int for d in dims):
         raise Unbound("a squeeze of non-literal dims")
     prog.ix(n.name, source.name, [f"drop {d}" for d in sorted({d % rank for d in dims}, reverse=True)], values)
@@ -1023,9 +1046,9 @@ def _created(prog: AxisProg, n, values):
 
 def _flip(prog: AxisProg, n, values):
     """Each flipped axis reads c ↦ v - 1 - c (`gat` of its own extent)."""
-    source, dims = n.args[0], trailing_args(n) if n.op == "call_method" else node_argument(n, "dims", 1)
+    source, dims = n.args[0], trailing_args(n) or n.kwargs.get("dims")
     rank = prog.rank(source)
-    dims = [d for d in (dims if isinstance(dims, (tuple, list)) else [dims])]
+    dims = list(dims) if isinstance(dims, (tuple, list)) else [dims]
     if not all(type(d) is int for d in dims):
         raise Unbound("a flip of non-literal dims")
     prog.ix(n.name, source.name, [f"gat {d % rank} {ext(('s', source.name, d % rank))}" for d in dims], values)
@@ -1095,7 +1118,7 @@ def _reduce(prog: AxisProg, n, values, name: str | None = None):
     dims = dims if isinstance(dims, (tuple, list)) else range(rank) if dims is None else [dims]
     dims = dims or range(rank)                       # no dim, or an empty dim list, reduces every axis
     if not all(type(d) is int for d in dims):
-        raise Unbound("a reduction over every or non-literal dims")
+        raise Unbound("a reduction over non-literal dims")
     dims = {d % rank for d in dims}
     labels = [f"a{k}" for k in range(rank)]
     kept = [label for k, label in enumerate(labels) if k not in dims]
@@ -1111,8 +1134,9 @@ def _tuple(prog: AxisProg, n, values) -> None:
     (`#elements`), which each `getitem` of it reads."""
     source, key, name = node_argument(n, "input", 0), op_key(n), f"{n.name}#elements"
     rank = prog.rank(source)
-    if key in ("sort", "cummax", "cummin"):
-        prog.ix(name, source.name, [_identity(rank)])
+    if key in ("sort", "cummax", "cummin"):     # each output entry reads a data-chosen entry along the axis
+        dim = node_argument(n, "dim", 1, -1) % rank
+        prog.ix(name, source.name, [f"gat {dim} {ext(('s', source.name, dim))}"])
     elif key == "topk":
         k = prog.scalar(n, (1,) if len(n.args) > 1 else ("k",), node_argument(n, "k", 1))
         prog.ix(name, source.name, [f"gat {node_argument(n, 'dim', 2, -1) % rank} {ext(k)}"])
@@ -1133,7 +1157,7 @@ def _conv(prog: AxisProg, n, values):
     kernels = {tuple(record[weight.name].shape[2:]) for record in prog.records}
     if len(kernels) != 1:
         raise Unbound("a conv kernel whose size differs across builds")
-    arg = lambda name, k, default: node_argument(n, name, k, default)      # noqa: E731
+    arg = partial(node_argument, n)
     prog.conv(n, values, x, weight.name, kernels.pop(), arg("stride", 3, 1), arg("padding", 4, 0),
               arg("dilation", 5, 1), arg("groups", 6, 1), "zeros")
 
@@ -1142,7 +1166,7 @@ def _pool(prog: AxisProg, n, values):
     """`F.max_pool{1,2,3}d` and `F.avg_pool{1,2,3}d` (no dilation)."""
     key = op_key(n)
     avg = key.startswith("avg")
-    arg = lambda name, k, default=None: node_argument(n, name, k, default)      # noqa: E731
+    arg = partial(node_argument, n)
     prog.pool(n, values, n.args[0], int(key[-2]), arg("kernel_size", 1), arg("stride", 2), arg("padding", 3, 0),
               1 if avg else arg("dilation", 4, 1), arg("ceil_mode", 4 if avg else 5, False))
 
@@ -1152,14 +1176,14 @@ def _adaptive(prog: AxisProg, n, values):
 
 
 def _interpolate(prog: AxisProg, n, values):
-    arg = lambda name, k, default=None: node_argument(n, name, k, default)      # noqa: E731
+    arg = partial(node_argument, n)
     prog.interpolate(n, values, n.args[0], arg("size", 1), arg("scale_factor", 2), arg("mode", 3, "nearest"),
                      arg("antialias", 6, False))
 
 
 def _unfold(prog: AxisProg, n, values):
     """`Tensor.unfold(dim, size, step)`: windows along dim (`aff`), the taps moved last; `F.unfold`: `im2col`."""
-    arg = lambda name, k, default=None: node_argument(n, name, k, default)      # noqa: E731
+    arg = partial(node_argument, n)
     if n.op == "call_function":
         return prog.im2col(n, values, n.args[0], arg("kernel_size", 1), arg("dilation", 2, 1), arg("padding", 3, 0),
                            arg("stride", 4, 1))
@@ -1188,7 +1212,8 @@ BINDINGS = {
     **dict.fromkeys(("conv1d", "conv2d", "conv3d"), _conv),
     **dict.fromkeys((f"{kind}_pool{d}d" for kind in ("max", "avg") for d in (1, 2, 3)), _pool),
     **dict.fromkeys((f"adaptive_{kind}_pool{d}d" for kind in ("max", "avg") for d in (1, 2, 3)), _adaptive),
-    "interpolate": _interpolate, "unfold": _unfold, "flip": _flip, "roll": _roll, "expand_as": _expand_as, "outer": _outer,
+    "interpolate": _interpolate, "unfold": _unfold, "flip": _flip, "roll": _roll, "expand_as": _expand_as,
+    "outer": _outer,
     **dict.fromkeys(("tensor", "zeros", "ones", "empty", "full", "rand", "randn", "new_zeros", "new_ones", "new_empty",
                      "new_full", "new_tensor"), _created),
 }

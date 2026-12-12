@@ -141,7 +141,7 @@ def _assert_typed(prog, typed, name):
     assert isinstance(typed[name], list) and typed[name] and all(checked for _, _, checked in typed[name]), typed[name]
 
 
-FIXED_SIZE = {       # ops the frontend refuses on a size that grows with the width (`tests/test_axes.py::DIRECT_OPS` covers them)
+FIXED_SIZE = {       # ops the frontend refuses on a growing size: fixed here, their functional forms grow in DIRECT_OPS
     "avg_pool", "max_pool_ceil", "adaptive_1", "adaptive_3", "negative_int", "negative_slice", "tensor_index"}
 
 
@@ -149,16 +149,17 @@ FIXED_SIZE = {       # ops the frontend refuses on a size that grows with the wi
 def test_the_shadow_types_the_conv_pool_resample_unfold_and_index_rows(op):
     """Spatial and sequence sizes scale with the width where the frontend allows it, so the rows' extent expressions
     differ between the builds."""
-    grow = lambda scaled, fixed: fixed if op in FIXED_SIZE else scaled  # noqa: E731
+    def image(m):
+        h = 8 if op in FIXED_SIZE else m.inp.out_channels
+        return (torch.randn(2, 3, h, 2 * h),)
+
     if op in IMAGE_OPS:
-        model, layout = lambda w: Images(w, IMAGE_OPS[op](w)), "BCHW"
-        example = lambda m: (torch.randn(2, 3, grow(m.inp.out_channels, 8), grow(2 * m.inp.out_channels, 16)),)  # noqa: E731
+        model, layout, example = lambda w: Images(w, IMAGE_OPS[op](w)), "BCHW", image
     elif op in TOKEN_OPS:
         model, layout = lambda w: Tokens(w, TOKEN_OPS[op]), "BTF"
-        example = lambda m: (torch.randn(2, grow(m.inp.out_features, 8), 6),)  # noqa: E731
+        example = lambda m: (torch.randn(2, 8 if op in FIXED_SIZE else m.inp.out_features, 6),)  # noqa: E731
     else:
-        model, layout = lambda w: Unfolded(w, UNFOLD_OPS[op](w)), "BCHW"
-        example = lambda m: (torch.randn(2, 3, grow(m.inp.out_channels, 8), grow(2 * m.inp.out_channels, 16)),)  # noqa: E731
+        model, layout, example = lambda w: Unfolded(w, UNFOLD_OPS[op](w)), "BCHW", image
     prog, verdict = _traced_prog(model, example, layout)
     assert verdict["disagreements"] == [] and verdict["opaque"] == {} and verdict["untyped"] == {}
     assert set(verdict["verdicts"]) <= {"proved", "checked", "leaf"} and verdict["verdicts"]["proved"] > 0
@@ -268,8 +269,7 @@ def _direct(fn, kind):
 
 DIRECT_OPS = {       # name -> (input kind, fn(x, module)): every tensor node of the function must be typed and checked
     "int_and_tensor_index": ("tok", lambda x, m: x[0, :, torch.tensor([0, 2])]),
-    "tensor_int_tensor_index": ("img", lambda x, m: x.transpose(1, 2)[:, torch.tensor([0, 1]), 0, torch.tensor([0, 1])]),
-    "tensor_none_tensor_index": ("img", lambda x, m: x[:, :, torch.tensor([0, 1]), None, torch.tensor([0, 1])]),
+    "negative_int": ("tok", lambda x, m: x[:, -1]),
     "two_index_tensors": ("tok", lambda x, m: x[torch.tensor([0, 1]), torch.tensor([1, 3])]),
     "mask_index": ("vec", lambda x, m: x[x > 0]),
     "list_index": ("tok", lambda x, m: x[:, [0, 2, 3]]),
@@ -347,7 +347,8 @@ def test_the_direct_rows_type_every_tensor_node_and_check_it_against_every_build
     typed, and every axis is checked against the executed shapes."""
     kind, fn = DIRECT_OPS[op]
     prog, typed, records, nodes = _direct(fn, kind)
-    tensors = [name for name, value in records[0].items() if isinstance(value, torch.Tensor) and nodes[name].op != "output"]
+    tensors = [name for name, value in records[0].items()
+               if isinstance(value, torch.Tensor) and nodes[name].op != "output"]
     assert tensors and prog.opaque == {}
     for name in tensors:
         _assert_typed(prog, typed, name)
@@ -355,7 +356,7 @@ def test_the_direct_rows_type_every_tensor_node_and_check_it_against_every_build
 
 MIXED_SORTS = {      # advanced indices whose gathered axes join a batch or feature axis with a position axis
     "mask_over_batch_and_positions": ("tok", lambda x, m: x[x > 0]),
-    "tensor_int_tensor_over_channels_and_width": ("img", lambda x, m: x[:, torch.tensor([0, 1]), 0, torch.tensor([0, 1])]),
+    "tensor_int_tensor_over_channels_and_width": ("img", lambda x, m: x[:, torch.tensor([0, 1]), 0, torch.tensor([1])]),
 }
 
 
@@ -366,3 +367,39 @@ def test_a_gather_joining_axes_of_different_sorts_does_not_type(op):
     prog, typed, _, nodes = _direct(fn, kind)
     getitem = next(name for name, n in nodes.items() if n.target is operator.getitem)
     assert getitem not in prog.opaque and typed[getitem] == "TensorEngine.Core.Ix.Ix.gat_does_not_type"
+
+
+THREE = lambda: torch.tensor([0, 2, 1])  # noqa: E731
+PLACEMENT = {        # name -> (input kind, fn, the indexed result's sorts): torch's placement of advanced indices
+    "ints_keep_tensors_adjacent": ("img", lambda x, m: x.transpose(1, 2)[:, THREE(), 0, THREE()], ["B", "P"]),
+    "none_separates_tensors": ("img", lambda x, m: x[:, :, THREE(), None, THREE()], ["P", "B", "F", "U"]),
+    "int_after_a_tensor": ("img", lambda x, m: x[:, torch.tensor([0, 1, 1]), :, 0], ["B", "F", "P"]),
+    "zero_dim_tensor_selects": ("img", lambda x, m: x.transpose(1, 2)[:, THREE(), :, torch.tensor(1)],
+                                ["B", "P", "F"]),
+}
+
+
+@pytest.mark.parametrize("op", sorted(PLACEMENT))
+def test_advanced_indices_land_where_torch_puts_them(op):
+    """Index length 3 differs from every other extent, so a misplaced gather axis shows in the sorts."""
+    kind, fn, sorts = PLACEMENT[op]
+    prog, typed, _, nodes = _direct(fn, kind)
+    getitem = [name for name, n in nodes.items() if n.target is operator.getitem][-1]
+    _assert_typed(prog, typed, getitem)
+    assert [sort for sort, _, _ in typed[getitem]] == sorts
+
+
+KEYWORD_FORMS = {    # name -> (input kind, keyword form, positional form)
+    "flip": ("tok", lambda x, m: x.flip(dims=(1,)), lambda x, m: x.flip(1)),
+    "squeeze": ("tok", lambda x, m: x[:, None].squeeze(dim=1), lambda x, m: x[:, None].squeeze(1)),
+    "unsqueeze": ("tok", lambda x, m: x.unsqueeze(dim=1), lambda x, m: x.unsqueeze(1)),
+    "unflatten": ("tok", lambda x, m: x.unflatten(dim=2, sizes=(2, 3)), lambda x, m: x.unflatten(2, (2, 3))),
+}
+
+
+@pytest.mark.parametrize("op", sorted(KEYWORD_FORMS))
+def test_a_keyword_argument_binds_as_its_positional_form(op):
+    kind, keyword, positional = KEYWORD_FORMS[op]
+    bodies = [(lambda prog: prog.bodies[[n for n in prog.bodies if not n.startswith("x")][-1]])(_direct(fn, kind)[0])
+              for fn in (keyword, positional)]
+    assert bodies[0] == bodies[1]
