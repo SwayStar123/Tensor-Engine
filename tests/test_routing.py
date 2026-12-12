@@ -3372,8 +3372,9 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
     and the rest adds as sqrt(k) (claims.ROUTE_WEIGHTS_SPLIT): normalised, along width x granularity (D and k grow
     together) the change conforms and the training reading's aligned one (the derivation under
     `gradient_scale="training"`) fails; unnormalised weights grow with k, the router's lr follows and both readings
-    agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test. The measured passes hold the
-    selection, so the rows are the derivation's held reading (`validate.held_reading`)."""
+    agree (12 seeds: the t margin separates the two readings). Muon: the next test; SGD is refused
+    (`test_sgd_routed_change_is_refused_by_its_transient`). The measured passes hold the selection, so the rows are the
+    derivation's held reading (`validate.held_reading`)."""
     ratios = (1, 2, 4)
     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]
@@ -3473,6 +3474,7 @@ def test_sgd_routed_change_is_refused_by_its_transient(base, batch, seq):
     with pytest.raises(DerivationError, match=re.escape(
             "over-steps in the damped recurrence: orders: transient update order for parameter W_router exceeds its "
             "steady bound on the ray t=1: t^(-1/2) > t^-1")):
+        # seeds: the refusal precedes any run
         _router_only_measured(SGD, True, seeds=2, base_sizes=tuple(base.items()), batch=batch, seq=seq)
 
 
