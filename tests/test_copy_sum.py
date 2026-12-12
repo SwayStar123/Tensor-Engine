@@ -471,8 +471,11 @@ def _sink(growing: bool) -> Graph:
 def _depth_read(features: bool, depth: bool) -> Graph:
     """A depth read with query w over features (growing with width, or not) of a stack (growing with depth, or not)."""
     g = Graph()
-    x = g.input("x", g.dim("d", width=1) if features else g.dim("d"), encoding="dense")
+    d = g.dim("d", width=1) if features else g.dim("d")
+    x = g.input("x", d, encoding="dense")
     stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1) if depth else Mono())
+    # With no pushed source the read's only softmax weight is 1, so the query has no gradient.
+    stack = g.depth_push(stack, g.linear(x, d, "W_write"), "push")
     g.loss(g.linear(g.depth_read(stack, "read", query="w"), g.dim("out"), "W_out"))
     return g
 
