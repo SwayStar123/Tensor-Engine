@@ -2535,3 +2535,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
   (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
   `ExecBwd.lean`, the step bridge and the Python backward transcription.
+- **No sampling on the constant path (2026-12-12, O17 item 5).** `softmax_mehler`: two softmax rows' correlations
+  (forward and Jacobian) as an exact Mehler series with a Parseval tail, replacing `pair_moments`' draws; E Σ√w a
+  binomial-series enclosure; derivative correlation maps read `act_corr_bound` through `Program.derivative`, with a
+  derivative-Parseval lower tail; `lerp` through Gaussian closed forms; `offset` folded-normal or a triangle / Jensen
+  enclosure; `depth_read.key_share` 1 − Σr⁴/A² (orthogonal keys stated). Refused until derived: Sinkhorn's first
+  step, pool's shared Gram at logit RMS > 0, a gated normalisation statistic (`latent.py` deleted).

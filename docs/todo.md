@@ -244,13 +244,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_mehler`, Mehler series
     with a Parseval tail) and E Σ√w (binomial series) are certified enclosures, refused where wider than their
     tolerance: E Σ√w at n = 4 for score RMS ≥ 1 and n ≤ 32 for RMS ≥ 1.5 (the series' tail at a peaked row decays like
-    degree^-1/2; a moment-problem sandwich on the exact moments of w is the way past), ρ near 1 at RMS ≥ 2. Open:
-    pool's shared-Gram stream, score RMS > 48 (refused); top-k `Visibility.mask` → hypergeometric weights.
+    degree^-1/2; a moment-problem sandwich on the exact moments of w is the way past), ρ near 1 at RMS ≥ 2. Refused
+    until derived (astra prompts): pool's shared-Gram stream at logit RMS > 0 (P471), Sinkhorn's first step (P472),
+    `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48 (refused); top-k `Visibility.mask` →
+    hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
+    midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
     `Program.derivative` (certified; a kink in a derivative program refuses); `gamma_root` 7 % high (exact via the
-    Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
+    Laplace transform); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
@@ -259,8 +262,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
     formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h (tanh at
-    r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); a tighter tail near rho = 1
-    (1 - rho^k <= k (1 - rho), derivative Parseval) needs E fn'(x)^2 certified.
+    r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); the derivative-Parseval lower
+    tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
+    derivative program).
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
