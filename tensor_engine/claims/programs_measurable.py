@@ -30,7 +30,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra",
                                  "TensorEngine.Proofs.BorelFeedback.Cutoff",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull",
-                                 "TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor")
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeRank")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
 AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
@@ -749,6 +750,26 @@ open BorelFeedback.VarDim in
 """,
 )
 
+VARDIM_BOREL_RANK_BOX = Claim(
+    name="vardim_borel_rank_box",
+    used_by="Rank stability of Borel rectangular matrix programs; no engine rule reads it",
+    statement=("On a balanced width box, moment-free programs with Borel polynomially bounded gates avoid "
+               "class null sets and preserve almost-sure linear identities uniformly at all inverse-power "
+               "orders. Every fixed Borel feature vector has stable empirical Gram kernel and rank, "
+               "without a feature moment hypothesis (P446 Theorem 2.3)."),
+    terms=(),
+    lean_identity="""
+open Programs.Measurable BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (c : C)
+    (P₀ : BorelFeedback.VarDim.Program C M 0) {R : ℝ}, 1 ≤ R →
+  (∀ k < K, Measurable (fun u => P₀.gate k u 0)) →
+  (∀ k < K, PolyBounded (fun u => P₀.gate k u 0)) →
+  ZeroStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
+  RelationsStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
+  GramStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c)
+""",
+)
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
           NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
@@ -766,6 +787,6 @@ CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEAS
           BOREL_FEEDBACK_MODES_CONSTANT,
           BOREL_FEEDBACK_INTERPOLATION,
           BOREL_FEEDBACK_CUTOFF,
-          VARDIM_NULL_RATIO_INVARIANCE, VARDIM_LOCAL_PREFIX_EVENT, VARDIM_CLASS_FACTOR)
+          VARDIM_NULL_RATIO_INVARIANCE, VARDIM_LOCAL_PREFIX_EVENT, VARDIM_CLASS_FACTOR, VARDIM_BOREL_RANK_BOX)
 
 __all__ = claim_exports(globals())

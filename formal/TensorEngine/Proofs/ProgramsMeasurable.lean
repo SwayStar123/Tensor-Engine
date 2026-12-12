@@ -159,4 +159,7 @@ theorem vardim_local_prefix_event_identity_holds : vardim_local_prefix_event_ide
 theorem vardim_class_factor_identity_holds : vardim_class_factor_identity :=
   @BorelFeedback.VarDim.vardim_class_factor
 
+theorem vardim_borel_rank_box_identity_holds : vardim_borel_rank_box_identity :=
+  @BorelFeedback.VarDim.vardim_borel_rank_box
+
 end TensorEngine

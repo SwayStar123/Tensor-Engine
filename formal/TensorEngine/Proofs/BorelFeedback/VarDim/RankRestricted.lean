@@ -136,6 +136,34 @@ def floorProfile (r : C → ℝ) (hr : ∀ b, 1 ≤ r b) (j : ℕ) : PosProfile 
     Nat.floor_pos.2 (by have hj : (1 : ℝ) ≤ ((j + 1 : ℕ) : ℝ) := by exact_mod_cast Nat.succ_pos j
                         nlinarith [mul_nonneg (sub_nonneg.mpr hj) (sub_nonneg.mpr (hr b)), hr b])⟩
 
+lemma floorProfile_minDim {r : C → ℝ} (h : r ∈ ratioBox R) (j : ℕ) :
+    minDim (floorProfile r (fun b => (h.1 b).1) j).1 = j+1 := by
+  obtain ⟨c₀,hc₀⟩ := h.2
+  apply le_antisymm
+  · exact (minDim_le _ c₀).trans_eq (by simp only [floorProfile,hc₀,mul_one,Nat.floor_natCast])
+  · apply (Finset.le_inf'_iff _ _).2
+    intro c _
+    apply Nat.le_floor
+    exact le_mul_of_one_le_right (Nat.cast_nonneg _) ((h.1 c).1)
+
+lemma floorProfile_mem {r : C → ℝ} (h : r ∈ ratioBox R) (j : ℕ) :
+    floorProfile r (fun b => (h.1 b).1) j ∈ widthBox R := by
+  intro c
+  have hc : 0 ≤ r c := zero_le_one.trans (h.1 c).1
+  rw [floorProfile_minDim h]
+  refine (Nat.floor_le (by positivity : 0 ≤ ((j+1 : ℕ) : ℝ)*r c)).trans ?_
+  exact (mul_le_mul_of_nonneg_left (h.1 c).2 (Nat.cast_nonneg _)).trans_eq (mul_comm _ _)
+
+lemma floorProfile_tendsto {r : C → ℝ} (h : r ∈ ratioBox R) :
+    Tendsto (fun j => minimumRatios (floorProfile r (fun b => (h.1 b).1) j).1) atTop (𝓝 r) := by
+  refine tendsto_pi_nhds.2 fun c => ?_
+  have hJ : Tendsto (fun j : ℕ => ((j+1 : ℕ) : ℝ)) atTop atTop :=
+    tendsto_natCast_atTop_atTop.comp (tendsto_add_atTop_nat 1)
+  have hh := (tendsto_nat_floor_mul_div_atTop (zero_le_one.trans (h.1 c).1)).comp hJ
+  refine hh.congr fun j => ?_
+  rw [minimumRatios,floorProfile_minDim h]
+  simp only [Function.comp_apply,floorProfile,mul_comm]
+
 /-- Local domination by reference rank events within the box. -/
 def DominatesLocally (A : ∀ n : PosProfile C, Set (Draw M n)) (K : ℕ) (R : ℝ) : Prop :=
   ∀ a ∈ ratioBox R, ∃ U ∈ 𝓝 a,
@@ -148,6 +176,28 @@ def FloorNonvanishing (A : ∀ n : PosProfile C, Set (Draw M n)) (R : ℝ) : Pro
   ∀ r, ∀ hr : r ∈ ratioBox R, ∃ η : ℝ≥0∞, 0 < η ∧ ∀ᶠ j in atTop,
     let n := floorProfile r (fun b => (hr.1 b).1) j
     η ≤ matsLaw M (Width n) (A n)
+
+/-- Domination transports to any interior floor family reaching the selected neighbourhood. -/
+lemma dominates_floor {A : ∀ n : PosProfile C, Set (Draw M n)} (hd : DominatesLocally P A K R)
+    {a : C → ℝ} (ha : a ∈ ratioBox R) :
+    ∃ U ∈ 𝓝 a, ∀ r, ∀ hr : r ∈ ratioBox R, r ∈ U →
+      Tendsto (fun j =>
+        let n := floorProfile r (fun b => (hr.1 b).1) j
+        matsLaw M (Width n) (A n \ P.rankEvent (P.balanced a) .source n K)) atTop (𝓝 0) := by
+  obtain ⟨U,hU,ht⟩ := hd a ha
+  obtain ⟨V,hVU,hVo,haV⟩ := mem_nhds_iff.1 hU
+  refine ⟨V,hVo.mem_nhds haV,fun r hr hrV => ?_⟩
+  let n := floorProfile r (fun b => (hr.1 b).1)
+  have h₁ : Tendsto n atTop (comap (fun n : PosProfile C => minDim n.1) atTop) := by
+    apply tendsto_comap_iff.2
+    change Tendsto (fun j => minDim (n j).1) atTop atTop
+    simpa only [n,floorProfile_minDim hr] using
+      (show Tendsto (fun j : ℕ => j+1) atTop atTop from tendsto_add_atTop_nat 1)
+  have h₂ : Tendsto n atTop (Filter.principal (widthBox R ∩ {n | minimumRatios n.1 ∈ U})) := by
+    apply tendsto_principal.2
+    filter_upwards [(floorProfile_tendsto hr).eventually (hVo.mem_nhds hrV)] with j hj
+    exact ⟨floorProfile_mem hr j,hVU hj⟩
+  exact ht.comp (tendsto_inf.2 ⟨h₁,h₂⟩)
 
 /-- Along the floor profiles, a mismatching determinant contradicts domination and positive mass. -/
 lemma rank_zero_clopen (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, MeasurableSet (A n))
