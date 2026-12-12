@@ -4237,7 +4237,7 @@ def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision
 
 def _steps_hold(d: Derivation, optimizer) -> None:
     """Unsettled where a step over-steps its steady update in the executed (damped) recurrence: no stable lr (a
-    peak-sized step's peak is read off the undamped one, a falling step's cap off its eps, `onset._step_order`); another
+    peak-sized step's peak is read off the undamped one, a falling step's cap off its eps, `TimeStep.lean` `stepOrder`); another
     refusal of it is stated (`onset.alignment_params`)."""
     from .onset import Overstep, orders     # cycle: onset imports solve
     try:
@@ -6048,6 +6048,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, init_coherent=coherent_reads(graph))
     else:
         _check_coherent_tensors(graph, assumptions)
+        assumptions = replace(assumptions, init_coherent=tuple(
+            (output, rules.canonical_coherence_dims(output.producer, dims))
+            for output, dims in assumptions.init_coherent))
     _check_assumed_names(graph, assumptions)
     _check_sign_positions(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
@@ -6087,9 +6090,12 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         if output.producer is None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
+        allowed = rules.coherence_dims(op)
         own = copies.get(output.name, Counter())
-        named = Counter(d.name for d in rules.coherence_dims(op)) + own
-        if Counter(dims) - named:
+        aliases = rules.coherence_aliases(op)
+        named = Counter(d.name for d in allowed if d.name not in aliases) + own
+        canonical = tuple(aliases.get(name, name) for name in dims)
+        if Counter(canonical) - named:
             raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum or "
                                   f"average over, or more often than it does ({sorted(named.elements())})")
         if own & Counter(dims) and own - Counter(dims):

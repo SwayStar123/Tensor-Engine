@@ -45,15 +45,29 @@ def regime : Expr → Bool
   | _ => false
 
 /-- Why a replay's terms bound no lower-bound row (an attained change, a non-lazy row, an exact scale): they read a
-    propagation share at its bound 1, which `Proofs/Core/Share.lean` covers in upper-bound rows only. -/
+    propagation share at its bound 1 or a floored divisor's branch above its limit, which the core covers in
+    upper-bound rows only (`Proofs/Core/Share.lean`, `Proofs/Core/Floor.lean`). -/
 def boundRead (c : Cert) (rp : Replayed) : Option String :=
-  if rp.bound && !c.acceptsDecided "propagation share" then
-    some "reads propagation share (at its bound 1, in a lower-bound row), decided by the engine: no core fact checker"
-  else Option.none
+  (rp.over.find? (!c.acceptsDecided ·)).map fun l =>
+    s!"reads {l} (over-stated, not dropped, in a lower-bound row), decided by the engine: no core fact checker"
+
+/-- `e` over-states a read and emits nothing: a `cat` part `Expr.dropOver` drops. -/
+def overPart (env : Env) (own : Own) (e : Expr) : Bool :=
+  !(e.overstated env own).isEmpty && !e.has fun | .emit .. => true | _ => false
+
+/-- `e` with each over-stated `cat` part dropped (`overPart`), through monotone positions only (the result, a `let`
+    body, a `cat`; `eval` of a `cat` appends): what is left gives a sublist of `e`'s terms (trusted, unproved), so a
+    lower-bound row may read them. A part elsewhere is not dropped, and its replay is refused (`boundRead`). -/
+def _root_.TensorEngine.Rules.Expr.dropOver (env : Env) (own : Own) : Expr → Expr
+  | .letE n a b => .letE n a (b.dropOver env own)
+  | .cat a b =>
+    .cat (if overPart env own a then .none else a.dropOver env own)
+      (if overPart env own b then .none else b.dropOver env own)
+  | e => e
 
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
-    `lower_share_le`). -/
+    `lower_share_le`), so it refuses an over-stated read (`boundRead`). -/
 def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Option.none) (lower : Bool := false) :
     Replay := do
   let (g, f, own) ← fieldsOf c k call
@@ -95,18 +109,33 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => e.decided env own true
   if let some item := reads.find? fun item => !c.acceptsDecided (label item) then
     throw s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker"
+  -- a branch read above its limit on its stated premise rests on it (`Cert.floorPremised`)
+  let floor := if own.floorPremised && taken.any (·.has Expr.isFloorRead) then [floorReading op.floorBound] else []
   -- the gain helpers' claims (`helperClaims`) are read in the call's environment: a helper whose arguments do not
   -- evaluate leaves its claims unknown, so the replay is refused
   let some used := (runs.zip taken).mapM fun ((env, _), e) => (usedExpr env [] e).all
     | throw s!"the {call.fn} rule of {op.kind} reads a gain helper whose arguments do not evaluate"
-  let claims := (taken.flatMap Expr.claims ++ condClaims ++ used.flatten).eraseDups
+  let claims := (taken.flatMap Expr.claims ++ condClaims ++ floor ++ used.flatten).eraseDups
+  -- the lower reading (share none) under-states: not an over-statement
+  let over := { own with lower := false }
+  -- a `lower` replay with an over-stated part keeps only the terms of its parts that over-state nothing (`dropOver`)
+  let drops := lower && (runs.zip taken).any fun ((env, _), e) => e.has (overPart env over)
+  let kept := (runs.zip taken).map fun ((env, _), e) => (env, if drops then e.dropOver env over else e)
+  let keptTerms ← if !drops then pure [] else kept.flatMapM fun (env, e) => match (eval env e).run' {} with
+    | .ok ts => pure ts
+    | .error e => throw s!"the {call.fn} rule of {op.kind} without its over-stated parts: {e}"
   match run.run {} with
   | .ok (ts, eff) =>
-    pure { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms := ts,
-           effects := eff, claims, frag := runs.all (·.2.substFrag),
-           attained := (condClaims ++ used.flatten).all (attainedAt c g call.fn),
-           regimes := taken.any (·.has regime),
-           bound := (runs.zip taken).any fun ((env, _), e) => e.coversShare env own }
+    let rp : Replayed :=
+      { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel,
+        terms := if drops then ts.filter keptTerms.contains else ts,
+        effects := eff, claims, frag := runs.all (·.2.substFrag),
+        attained := (condClaims ++ used.flatten).all (attainedAt c g call.fn),
+        regimes := taken.any (·.has regime),
+        over := (kept.flatMap fun (env, e) => e.overstated env over).eraseDups, dropped := drops }
+    -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted
+    if let some why := if lower then boundRead c rp else Option.none then throw s!"call {k} {why}"
+    pure rp
   | .error e => throw s!"the rule model refused the call: {e}"
 
 /-! ### Desideratum coverage
@@ -167,7 +196,8 @@ structure Lazy where
 
 /-- Op `j`'s terms in `channels` from its recipe calls in each change channel, each rerun at its inputs' exact scales
     `xs` (positive reads only: a negative one reads a divisor, refused) where given; with `lower`, each replayed at its
-    op's share none (`replay`'s `lower`: terms at most the ones at any share). -/
+    op's share none (`replay`'s `lower`: terms at most the ones at any share); a replay that dropped a part is kept
+    with the reruns (`uncovered` refuses it). -/
 def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : List String) (xs : Option (List Exp))
     (lower : Bool) : Except String (List Exp × List Replayed) := do
   let terms ← (callChannels "D").mapM fun ch => do
@@ -176,16 +206,17 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
       throw s!"no call of {g.out} in channel {ch} reads its inputs as its change rows do"
     (·.flatten) <$> ks.mapM fun k => do
       let some call := c.calls[k]? | throw s!"no call {k}"
-      let raw ← match (if lower then replay c k call Option.none true else rs.getD k (.error "")) with
-        | .ok rp => pure (inChannels channels rp)
+      let rp ← match (if lower then replay c k call Option.none true else rs.getD k (.error "")) with
+        | .ok rp => pure rp
         | .error e => throw s!"call {k}: {e}"
+      let raw := inChannels channels rp
       if let some v := raw.findSome? (negativeF c) then
         throw s!"call {k} reads variable {v} negatively (the engine reads its divisor)"
       match xs with
       | some xs => match replay c k call (some xs) lower with
         | .ok rp => pure [(inChannels channels rp, [rp])]
         | .error e => throw s!"call {k} at its inputs' exact scales: {e}"
-      | Option.none => pure [(raw, [])]
+      | Option.none => pure [(raw, if rp.dropped then [rp] else [])]
   let runs := terms.flatten
   pure ((runs.flatMap (·.1)).eraseDups, runs.flatMap (·.2))
 
@@ -239,6 +270,8 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option String
   else if l.own.isEmpty then some s!"{g.out}'s own change is empty"
   else if let some k := unread then
     some s!"the core does not show the desideratum covers {g.out}: call {k}'s claim readings are not shown attained"
+  else if l.reruns.any (·.dropped) then
+    some s!"the core does not show the desideratum covers {g.out}: its own change drops an over-stated part"
   else if l.reruns.any (!·.attained) then
     some s!"the core does not show the desideratum covers {g.out}: a rerun at its inputs' exact scales is not shown \
       attained"

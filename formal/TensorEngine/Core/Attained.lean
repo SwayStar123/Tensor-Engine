@@ -167,7 +167,7 @@ def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Op
   match (((e.specialize env own []).run ([], [])).run' {} : Except String _) with
   | .ok (taken, chosen, condClaims) =>
     taken.linear [] && (((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty) &&
-      if (chosen ++ taken.decided env own true).all (c.acceptsDecided <| label ·) then
+      if (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·) then
         (usedExpr env [] taken).all.any fun cs => attained (condClaims ++ cs)
       else (usedExpr env [] e).all.any attained
   | .error _ => false
