@@ -17,13 +17,12 @@ from unittest import mock
 import numpy as np
 import torch
 
-from . import kinks
-from .counts import position_axes
+from . import kinks, rule_memo
 from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
-from .lipschitz import feature_axes, feature_entries
-from .physical_layout import holds_features
+from .defn import term
+from .physical_layout import factors, holds_features
 from .primitives import of
 from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, entry_ceiling, entry_floor,
                               kept_inputs, laid_out_pairwise, visible_keys)
@@ -116,14 +115,43 @@ def other_point(site: Site, generator) -> tuple:
     return tuple(x + noise_like(x, generator) if x.is_floating_point() else x for x in site.xs)
 
 
+def _feature_slots(t, x):
+    """Physical axis and packed factors for each logical feature occurrence, in logical order."""
+    from .defn.layout import result_placement
+    from .primitives.base import term_for
+    layout = term.placement(t)
+    if layout is None and (op := t.producer) is not None:
+        layout = result_placement(op, term_for(of(op), op))
+    if layout is None or len(layout) != x.ndim:
+        # A tensor with no recorded lead uses the executor's trailing feature slots.
+        return [(x.ndim - len(t.dims) + k, (), ()) for k in range(len(t.dims))]
+    physical = [(d, (a, parts, parts[j+1:])) for a, entry in enumerate(layout)
+                if holds_features(entry) for parts in (factors(entry),)
+                for j, d in enumerate(parts) if d in t.dims]
+    order = term.feature_order(t.dims, tuple(d for d, _ in physical))
+    return [slot for _, (_, slot) in sorted(zip(order, physical, strict=True))]
+
+
 def feature_axis(t, x, k: int) -> int:
     """The executed axis of feature dim ``k`` of tensor ``t`` whose value is ``x``."""
-    return x.dim() + feature_axes(t)[k]
+    return _feature_slots(t, x)[k][0]
+
+
+def _coordinates(site, t, x, k):
+    """The coordinate along a feature, including its stride within a packed channel."""
+    axis, packed, after = _feature_slots(t, x)[k]
+    ids = torch.arange(x.shape[axis], device=x.device)
+    if len(packed) <= 1:
+        return axis, ids, x.shape[axis]
+    size = site.model.ctx.size
+    stride = math.prod(size(d) for d in after)
+    n = size(t.dims[k])
+    return axis, ids // stride % n, n
 
 
 def lead(t, x) -> int | None:
     """The number of leading non-feature axes (batch, positions), None where a feature axis precedes one."""
-    features = {x.dim() + a for a in feature_entries(t)}
+    features = {axis for axis, _, _ in _feature_slots(t, x)}
     count = x.dim() - len(features)
     return count if features == set(range(count, x.dim())) else None
 
@@ -152,21 +180,13 @@ def position_axis(t, x) -> int | None:
     return recorded_index(t) if layout is not None and len(layout) == x.dim() else None
 
 
-def grid_axes(t, x) -> tuple[int, ...] | None:
-    """The executed axes of ``t``'s positions past the batch, read as one row-major axis: 1 after the batch, else a
-    layout's (one axis per executed one, the batch first) `counts.position_axes`; None: neither, or a pairwise layout
-    (`_key_reads` probes it)."""
-    if positions(t, x) == 2:
-        return (1,)
-    layout = t.physical_layout
-    if layout is None or laid_out_pairwise(t) or len(layout) != x.dim() or layout[0] != "batch":
+def _read_axis(t, x):
+    """The primary position, not a row-major product including secondary positions or keys."""
+    layout = term.placement(t)
+    if layout and layout[0] != "batch":
         return None
-    return position_axes(layout) or None
-
-
-def flat(x, axes: tuple[int, ...]):
-    """``x`` with its ``axes`` moved after the batch and flattened into axis 1, in order."""
-    return x.movedim(axes, tuple(range(1, len(axes) + 1))).flatten(1, len(axes))
+    features = {axis for axis, _, _ in _feature_slots(t, x)}
+    return next((a for a in range(1, x.ndim) if a not in features), None)
 
 
 def prefix(site: Site, out) -> int | None:
@@ -187,6 +207,8 @@ def check_elementwise(site: Site):
     out, found, g = site.run(), [], torch.Generator().manual_seed(1)
     for i in site.free:
         x = site.xs[i]
+        if not x.numel():
+            continue
         if not _broadcasts(x.shape, out.shape):
             found.append(refute(site, "elementwise", f"input {i} {tuple(x.shape)} does not broadcast to "
                                                      f"{tuple(out.shape)}"))
@@ -248,9 +270,10 @@ def _supported_key_rows(x, m):
     return set(supported.nonzero().flatten().tolist())
 
 
+@rule_memo.scope()
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first or last in
-    row-major order over `grid_axes`; either half of its last feature dim there) or every one, the executed backward
+    the primary position space; either half of its last feature dim there) or every one, the executed backward
     (autograd of `run`, at finite inputs: an upstream mask's -inf is a value no rule sees) reaches each input only at
     positions the pulled read ``may`` hold, at every one it ``must`` (every one but its ``missing``, where it reads
     every one), and only within the feature parts it reads. All-key and causal relations are also probed, one output
@@ -262,42 +285,44 @@ def check_index_map(site: Site):
     op, out = site.op, site.run()
     g = torch.Generator().manual_seed(23)
     w = None if site.w is None else site.w + noise_like(site.w, g)     # a zero-initialised matrix reaches nothing
-    if (out_axes := grid_axes(op.output, out)) is None:
+    if (out_axis := _read_axis(op.output, out)) is None:
         return _key_reads(site, w, g, out) or None
     found, through = [], False
     dims = op.output.dims
-    halves = [(dims[-1], ((lo, lo + Fraction(1, 2)),)) for lo in (Fraction(0), Fraction(1, 2))] if dims and \
-        dims.count(dims[-1]) == 1 and out.shape[-1] >= 2 and lead(op.output, out) is not None else []
-    for k, half in [(0, None), (-1, None), (None, None), *((k, h) for k in (0, -1) for h in halves)]:  # None: every
-        read = exactly(None if k is None else frozenset({k}))
+    halves = []
+    if dims and dims.count(dims[-1]) == 1:
+        channel, coords, out_size = _coordinates(site, op.output, out, -1)
+        if out_size >= 2:
+            halves = [(dims[-1], ((lo, lo + Fraction(1, 2)),)) for lo in (Fraction(0), Fraction(1, 2))]
+    probes = [(0, None), (-1, None), (None, None), *((k, h) for k in (0, -1) for h in halves)]
+    for k, half in (probes if out.numel() else [(None, None)]):
+        read = exactly(None if k is None else frozenset({k})) if out.numel() else exactly(frozenset())
         expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
         with torch.enable_grad():
             xs = tuple(torch.where(x.isfinite(), x, noise_like(x, g)).requires_grad_() if x.is_floating_point() else
                        x.clone() for x in site.xs)
             y = site.run(xs, w)
-            read_at = torch.zeros_like(flat(y, out_axes))
-            at, where = (slice(None), "every") if k is None else (k, k)
-            read_at[:, at] = torch.randn(read_at[:, at].shape, dtype=y.dtype, generator=g)
-            cotangent = read_at.unflatten(1, [y.shape[a] for a in out_axes]).movedim(
-                tuple(range(1, len(out_axes) + 1)), out_axes).contiguous()
-            if half is not None:        # its last feature dim read in that half only (an odd middle in neither)
-                if half[1][0][0] == 0:
-                    cotangent[..., y.shape[-1] // 2:] = 0
-                else:
-                    cotangent[..., :(y.shape[-1] + 1) // 2] = 0
+            cotangent = torch.zeros_like(y)
+            where = "every" if k is None else k
+            selected = cotangent if k is None else cotangent.select(out_axis, k)
+            selected.copy_(torch.randn(selected.shape, dtype=y.dtype, generator=g))
+            if half is not None:
+                lo, hi = half[1][0]
+                outside = (coords < math.ceil(lo * out_size)) | (coords >= math.floor(hi * out_size))
+                cotangent.index_fill_(channel, outside.nonzero().flatten(), 0)
             floating = [i for i, x in enumerate(xs) if x.requires_grad]
             grads = (torch.autograd.grad(y, [xs[i] for i in floating], cotangent, allow_unused=True)
                      if y.requires_grad else [None] * len(floating))       # a detached output reaches none
         for i, grad in zip(floating, grads):
             read, x = expected[i], site.xs[i]
-            if (axes := grid_axes(op.inputs[i], x)) is None:
+            if (axis := _read_axis(op.inputs[i], x)) is None:
                 continue
             m = of(op).index_map(op).inputs[i]
             if m.through:     # its read is the graph's, not this op's run
                 through = True
                 continue
-            hit = set() if grad is None else _hit(flat(grad, axes), 1)
-            extent = flat(x, axes).shape[1]
+            hit = set() if grad is None else _hit(grad, axis)
+            extent = x.shape[axis]
             if read.unread:
                 if hit:
                     found.append(refute(site, "index_map", f"input {i}, read at none, reached at {sorted(hit)}"))
@@ -319,12 +344,11 @@ def check_index_map(site: Site):
             must = supported is None or all(j in supported for j in range(extent) if _within(j, extent, read.may))
             if must and read.some and not hit:
                 found.append(refute(site, "index_map", f"output position {where} reaches no position of input {i}"))
-            features = lead(op.inputs[i], x)
-            for dim, parts in read.features if features is not None else ():
-                axis = features + op.inputs[i].dims.index(dim)
-                size = x.shape[axis]
-                inside = [j for j in range(size) if any(lo * size <= j and (j + 1) <= hi * size for lo, hi in parts)]
-                outside = sorted(set(range(size)) - set(inside))
+            for dim, parts in read.features:
+                axis, indices, size = _coordinates(site, op.inputs[i], x, op.inputs[i].dims.index(dim))
+                inside = [j for j, c in enumerate(indices.tolist())
+                          if any(lo * size <= c and c + 1 <= hi * size for lo, hi in parts)]
+                outside = sorted(set(range(x.shape[axis])) - set(inside))
                 if grad is not None and outside and (grad.index_select(axis, torch.tensor(outside)) != 0).any():
                     found.append(refute(site, "index_map", f"input {i} reached outside parts {parts} of {dim.name}"))
                 if must and read.some and inside and (grad is None or not (grad.index_select(axis, torch.tensor(inside)) != 0)
@@ -345,11 +369,11 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
         if m.keys not in ("all", "prefix") or i not in site.free or lead(op.inputs[i], x) != 3:
             continue
         end = min(x.shape[1], out.shape[1])
-        if m.lag >= end:
+        if m.lag >= end or not out.numel():
             continue
         supported = _supported_key_rows(x, m)
         for q in sorted({m.lag, end - 1}):
-            must = not m.unsure and (supported is None or q in supported)
+            must = not m.detached and not m.unsure and (supported is None or q in supported)
             expected = set(range(x.shape[2] if m.keys == "all" else min(q + 1, x.shape[2])))
             # Causal outputs beyond the prefix are constants, not reads.
             probes = [(q,)]
@@ -452,6 +476,8 @@ def check_extents(site: Site):
         g = torch.Generator().manual_seed(2)
         grid = _positions(tuple(out.shape[:p]))
         for i in site.free:
+            if not grid or not site.xs[i].numel():
+                continue
             for _ in range(DRAWS):
                 position = grid[int(torch.randint(len(grid), (1,), generator=g))]
                 x = site.xs[i].clone()
@@ -504,7 +530,10 @@ def check_local_along(site: Site):
                 return Skipped(f"{dim.name} names several axes")
             checked = True
             x = site.xs[i]
-            a_in, a_out = feature_axis(op.inputs[i], x, ins.index(dim)), feature_axis(op.output, out, outs.index(dim))
+            if not x.numel():
+                continue
+            a_in, inputs, _ = _coordinates(site, op.inputs[i], x, ins.index(dim))
+            a_out, outputs, _ = _coordinates(site, op.output, out, outs.index(dim))
             kept = [a for a in range(min(p or 0, positions(op.inputs[i], x) or 0)) if x.shape[a] > 1]
             draws = [np.unravel_index(int(torch.randint(x.numel(), (1,), generator=g)), tuple(x.shape))
                      for _ in range(DRAWS + 1)]
@@ -513,9 +542,9 @@ def check_local_along(site: Site):
                 bumped = x.clone()
                 bumped[index] += 1.0 + abs(bumped[index].item())
                 hit = moved(site.run(*site.with_slot(i, bumped)), out).nonzero()
-                coords = hit[:, a_out]
-                if (coords != index[a_in]).any():
-                    found.append(refute(site, "local_along", f"input {i} at {dim.name}={index[a_in]} moves output "
+                coords = outputs[hit[:, a_out]]
+                if (coords != inputs[index[a_in]]).any():
+                    found.append(refute(site, "local_along", f"input {i} at {dim.name}={int(inputs[index[a_in]])} moves output "
                                                              f"{dim.name}={sorted(set(coords.tolist()))[:4]}"))
                 every = [a for a in kept if out.shape[a] > 2 and len(set(hit[:, a].tolist())) == out.shape[a]]
                 if index == first and every:
