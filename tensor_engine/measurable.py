@@ -384,7 +384,7 @@ class Rows:
 
     def exact(self, t: Tensor) -> bool:
         """Whether ``t``'s forward scale is the order of its entries' RMS at init, not only a bound on it."""
-        return self.d.attained_forward.get(t.name) == self.d.forward[t.name]
+        return t.name not in self.d.refusal_only_attainment and self.d.attained_forward.get(t.name) == self.d.forward[t.name]
 
     def fresh(self, b: Tensor, others: list[Tensor], over: tuple) -> str | None:
         """Whether ``b`` is a fresh write beside ``others``: a certified flip W the others are independent of negates

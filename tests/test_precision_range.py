@@ -21,6 +21,7 @@ from tensor_engine.precision.range import (
     block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.update_norms import PostSecondMoment
+from tests.summed_objective import objective_factor, reduce_batch, routed_graph
 from tensor_engine.validate import ShippedModel, SweepRun, row_memory, row_step_hits
 
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
@@ -838,3 +839,34 @@ def test_mx_block_fractions_match_algorithm_one(fmt, dtype, seed):
         assert predicted.overflow > 20 * math.sqrt(predicted.overflow / n)     # the clamp is resolvable here
         for event in ("overflow", "subnormal", "flush"):
             _agree(measured[event], getattr(predicted, event), n)
+
+
+def _rows_under(graph, batch: str, training):
+    """``graph``'s stored rows (and stated premises) with every loss reducing the batch by ``batch``."""
+    graph = reduce_batch(graph, batch)
+    tensors, stated = stored_tensors(derive_for(graph, ADAM), ADAM, training=training)
+    return by_key(tensors), stated
+
+
+def test_a_batch_summed_objective_carries_its_b_in_the_gradient_not_the_backward():
+    """The mean loss puts 1/B on the backward tensors (`MEAN_LOSS`); a sum puts none there and its B on the parameter
+    gradient (the loss's own factor, `objective_factor`). A routed weight's gradient row stays open (its support is
+    not declared full), so the gradient is read on a dense weight."""
+    training = TrainingScale.noise_dominated("experts", duration_exponent=Fraction(-1, 2))
+    rows, stated = {}, {}
+    for batch in ("mean", "sum"):
+        rows[batch], stated[batch] = _rows_under(routed_graph(batch), batch, training)
+    assert MEAN_LOSS in stated["mean"] and MEAN_LOSS not in stated["sum"]
+    backward = [key for key in rows["mean"] if key[0] is Kind.BACKWARD]
+    assert backward
+    for key in backward:
+        assert rows["sum"][key].rms == rows["mean"][key].rms + objective_factor(routed_graph("sum"))
+        assert MEAN_LOSS in rows["mean"][key].assumes and MEAN_LOSS not in rows["sum"][key].assumes
+    dense, factors = {}, {}
+    for batch in ("mean", "sum"):
+        graph = mlp(2)
+        dense[batch], _ = _rows_under(graph, batch, MATCHED_SCALE)
+        factors[batch] = objective_factor(graph)
+    key = (Kind.GRADIENT, "W_h1", TRAINED)
+    assert factors["sum"] - factors["mean"] == Mono.of(batch=1)
+    assert dense["sum"][key].rms == dense["mean"][key].rms + factors["sum"] - factors["mean"]
