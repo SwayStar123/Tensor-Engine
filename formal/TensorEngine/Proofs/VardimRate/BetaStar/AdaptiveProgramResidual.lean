@@ -120,6 +120,11 @@ private theorem measurable_paired {A B T R : Type*} [MeasurableSpace A] [Measura
     Measurable (fun x => (s x,d (s x,b x))) :=
   hs.prodMk (hd.comp (hs.prodMk hb))
 
+private theorem measurable_fixed_left {A B D : Type*} [MeasurableSpace A] [MeasurableSpace B]
+    [MeasurableSpace D] (f : A × B → D) (hf : Measurable f) (a : A) :
+    Measurable (fun b => f (a,b)) :=
+  hf.comp measurable_prodMk_left
+
 set_option maxHeartbeats 1400000 in
 /-- The shared interleaved-query corollary, restricted to the actual classes, proves the residual law. -/
 theorem tagged_residual_law (p q : ℕ) (hp : P.Valid p q) {k : ℕ} (hk : k ≤ P.T) :
@@ -162,8 +167,16 @@ theorem tagged_residual_law (p q : ℕ) (hp : P.Valid p q) {k : ℕ} (hk : k ≤
   have hσ : Measurable σ := Q.measurable_transcript () k
   let l (s : Tape) : Ω := 1-Q.outputProjection () s
   let r (s : Tape) : Ω := 1-Q.inputProjection () s
-  have hl : Measurable l := measurable_const.sub (Q.measurable_outputProjection () k)
-  have hr : Measurable r := measurable_const.sub (Q.measurable_inputProjection () k)
+  let OUT (z : Unit × Tape) : Ω := Q.outputProjection z.1 z.2
+  let IN (z : Unit × Tape) : Ω := Q.inputProjection z.1 z.2
+  have hOUT : Measurable OUT := Q.measurable_outputProjection_joint k
+  have hIN : Measurable IN := Q.measurable_inputProjection_joint k
+  have hPout : Measurable (fun s : Tape => OUT ((),s)) :=
+    measurable_fixed_left OUT hOUT ()
+  have hPin : Measurable (fun s : Tape => IN ((),s)) :=
+    measurable_fixed_left IN hIN ()
+  have hl : Measurable l := measurable_const.sub hPout
+  have hr : Measurable r := measurable_const.sub hPin
   have hD : Measurable (fun a : Tape × Ω => D a.1 a.2) :=
     (((hl.comp measurable_fst).matrix_mul measurable_snd).matrix_mul (hr.comp measurable_fst))
   let s₀ (z : Ω × Ω) : Tape := σ z.1
