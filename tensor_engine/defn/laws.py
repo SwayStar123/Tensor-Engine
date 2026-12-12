@@ -345,7 +345,7 @@ def _ein(y, op, read, ctx):
 
 
 def evaluate(out, op, xs, ctx) -> Law:
-    from . import selection, scan
+    from . import selection, scan, structure
     from .rec import moments
 
     def read(y):
@@ -361,7 +361,7 @@ def evaluate(out, op, xs, ctx) -> Law:
         if isinstance(y, t.Co):
             if r := radial(y):
                 return _normalised(r, op, read(r.source), ctx)
-            if len(y.args) == 1 and y.fn.partition("@")[0] in ACTIVATIONS:
+            if structure.activation(y):
                 x = read(y.args[0])
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}

@@ -34,7 +34,6 @@ class ScoreBias(AddedParameter):
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
     def defn(self, op):
-        from .. import torch_ops
         index = op.attrs["index_table"]
         query, key = term.P, term.Label("k", term.KEY)
         features = term.features(op.inputs[0].dims)
@@ -45,7 +44,11 @@ class ScoreBias(AddedParameter):
         table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
         selected = term.pred(("=", row, ("table", index, query, key)))
         bias = term.ein((query, key, *suffix), selected, table)
-        return term.Defn(shifted_parameter(scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.indexed_bias(xs[0], w, index)
+        return term.Defn(shifted_parameter(scores, bias), execute)
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],

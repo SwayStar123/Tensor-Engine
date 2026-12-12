@@ -432,7 +432,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
     def defn(self, op):
         """One stream step: transport the old streams and add the scaled branch write."""
-        from ..torch_ops import hyper_update
         n, *dims = op.output.dims
         source = term.feature(n, "/source", attr=("copy_axis", 0))
         target = term.feature(n, "/target", extent=source)
@@ -446,7 +445,11 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         update = term.co("mul", write, branch)
         step = term.co("add", mixed, term.co("mul", term.Fac(), update))
         out = term.Fold(step.labels, step, stream, op.attrs["depth"], "depth")
-        return term.Defn(out, lambda xs, w, ctx: hyper_update(*xs, factor=ctx.factor(op)))
+
+        def execute(xs, w, ctx):
+            from ..torch_ops import hyper_update
+            return hyper_update(*xs, factor=ctx.factor(op))
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         """Combine the mixed stream's moments with the independent write."""
