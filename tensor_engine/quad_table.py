@@ -109,5 +109,6 @@ def main(argv=None) -> int:
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__ == "__main__":     # through the package's module: `_run` records into the `_recorded` `ask` reads
+    from tensor_engine.quad_table import main as packaged
+    sys.exit(packaged())
