@@ -1640,8 +1640,7 @@ class Primitive(TapeLowering):
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        inputs = [None if t.name in sweep.out.zeros else x for t, x in zip(op.inputs, xs, strict=True)]
-        return equiv.signs(op, inputs, {})
+        return equiv.initial(op, xs, sweep)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``

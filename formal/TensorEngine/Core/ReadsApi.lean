@@ -28,6 +28,7 @@ import TensorEngine.Core.Homogeneous
 import TensorEngine.Core.EquivShape
 import TensorEngine.Core.CopyAction
 import TensorEngine.Core.ActionPull
+import TensorEngine.Core.Initial
 import TensorEngine.Core.Translation
 
 namespace TensorEngine.Core.ReadsApi
@@ -323,8 +324,35 @@ def given (p : Equiv.Program) : Parser Equiv.Given := do
   let sums ← repeatP nats p.xs.length
   return ⟨axes.toArray, sums.toArray, shared⟩
 
+def showSign : Equiv.Sign → String
+  | .zero | .even => "1"
+  | .odd => "-1"
+  | .unknown => "0"
+
+def showProjection (r : Equiv.Projection) : String :=
+  let source := match r.source with
+    | .constant => "constant"
+    | .addition _ => "addition"
+    | .factor => "factor"
+    | .matrix tr growing => s!"matrix {showBit tr} {showBit growing}"
+    | .projection => "projection"
+  let reduction := match r.reduction with
+    | .none => "none"
+    | .positions => "positions"
+    | .sum ls => "sum " ++ showList toString ls
+    | .state q k j => s!"state {q} {k} {j}"
+    | .product paired n ls rs =>
+      " ".intercalate [if paired then "paired" else "product", toString n, showList toString ls, showList toString rs]
+  source ++ " " ++ reduction
+
 def actions (p : Equiv.Program) : Parser String := do
   match ← token with
+  | "observe" => return showProjection (Equiv.projection p)
+  | "init" =>
+    let law : Equiv.Sign.Law := ⟨← bit, ← bit, ← bit, ← bit, ← bit, ← bit⟩
+    let own ← bit
+    let inputs ← repeatP sign p.xs.length
+    return showSign (Equiv.Sign.initial p law own inputs.toArray (← sign) (← sign))
   | "pull" =>
     let g ← given p
     let out ← repeatP token (← nat)
@@ -368,10 +396,7 @@ def actions (p : Equiv.Program) : Parser String := do
   | "odd" => return " ".intercalate ((Equiv.Sign.oddSlots p).map toString)
   | "flip" =>
     let inputs ← repeatP sign p.count
-    match Equiv.Sign.result p inputs.toArray with
-    | .zero | .even => return "1"
-    | .odd => return "-1"
-    | .unknown => return "0"
+    return showSign (Equiv.Sign.result p inputs.toArray)
   | s => throw s!"invalid action {s}"
 
 def op : Parser String := do

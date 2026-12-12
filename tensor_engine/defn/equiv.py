@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
-from functools import lru_cache
+from functools import lru_cache, reduce
 from numbers import Real
 from typing import NamedTuple
 
@@ -114,21 +114,23 @@ def _unknown(op, xs, w):
 
 @core.verified(_unknown)
 def signs(op, xs, w):
-    from ..provenance import Parity
-    ps = (*xs, w) if op.param is not None else xs
+    return _project(_program(op) + " flip", (*xs, w) if op.param is not None else xs)
+
+
+def _project(request, ps, own=None):
+    from ..provenance import Parity, par_generic
     ps = [None if q is None else Parity.of(q) for q in ps]
-    active = _unknown(op, xs, w).mixed
+    active = par_generic(*(p for p in ps if p is not None)).mixed
     if not active:
         return Parity()
     # Sources with the same input character vector share a program.
-    groups = [("", active)]
+    groups = [("", active)] if own is None else [(" 1", active & own), (" 0", active & ~own)]
     for q in ps:
         masks = (("z", active),) if q is None else (("-1", q.odd), ("0", q.mixed), ("1", active & ~(q.odd | q.mixed)))
         groups = [(code + " " + token, bits & mask) for code, bits in groups for token, mask in masks if bits & mask]
     odd_bits = mixed = 0
-    prefix = _program(op) + " flip"
     for code, mask in groups:
-        result = _ask(prefix + code)
+        result = _ask(request + code)
         if result == "-1":
             odd_bits |= mask
         elif result == "0":
@@ -285,3 +287,57 @@ def inherit(op, out, direct, own, rule):
 def coordinate(op, dims):
     answer = _ask(_program(op) + " coordinate " + _list([core._name(d.name) for d in dims]))
     return None if answer == "_" else int(answer)
+
+class Observation(NamedTuple):
+    """The parameter action and which contraction the provenance sweep observes."""
+    source: str
+    transpose: bool
+    growing: bool
+    reduction: str
+    axes: tuple = ()
+    other: tuple = ()
+    rank: int = 0
+
+
+def observation(op):
+    from .scalar import require_scalar
+    require_scalar()     # interpreting a missing zero as a live slot would change the observer
+    return _observation(_program(op))
+
+
+@lru_cache(maxsize=4096)
+def _observation(program):
+    tokens = iter(_ask(program + " observe").split())
+    source = next(tokens)
+    transpose, growing = (next(tokens) == "1", next(tokens) == "1") if source == "matrix" else (False, False)
+    reduction = next(tokens)
+    args = source, transpose, growing, reduction
+    if reduction == "state":
+        return Observation(*args, tuple(map(int, tokens)))
+    if reduction == "sum":
+        return Observation(*args, _items(tokens, int))
+    if reduction in ("paired", "product"):
+        rank = int(next(tokens))
+        return Observation(*args, _items(tokens, int), _items(tokens, int), rank)
+    return Observation(*args)
+
+
+def initial(op, xs, sweep):
+    """Apply the term to the sweep's generators, including the opposite-side history."""
+    from .. import provenance
+    from ..primitives.base import sign_symmetric_draw
+    obs = observation(op)
+    p = op.param
+    zero = p is not None and p.name in sweep.out.zero
+    reread = p is not None and p.name in sweep.out.reread
+    symmetric = obs.source == "addition" and not zero and sign_symmetric_draw(op)
+    gaussian = p is not None and provenance.kind_of(p) == "nn"
+    opposite = (p.name, not obs.transpose) if obs.source == "matrix" else None
+    after = opposite in sweep.hist
+    flags = (zero, symmetric, reread, sweep.data, gaussian, after)
+    request = " ".join([_program(op), "init", *(str(int(v)) for v in flags)])
+    fed = (reduce(provenance.par_merge, (sweep.out.parity[t.name] for t in sweep.fed[opposite]))
+           if after else {})
+    src = provenance.source(p.name) if p is not None else {}
+    inputs = [None if t.name in sweep.out.zeros else x for t, x in zip(op.inputs, xs, strict=True)]
+    return _project(request, (*inputs, src, fed), provenance._SOURCES.marked)

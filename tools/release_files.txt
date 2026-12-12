@@ -466,6 +466,7 @@ formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Gradient.lean
 formal/TensorEngine/Core/Homogeneous.lean
+formal/TensorEngine/Core/Initial.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean

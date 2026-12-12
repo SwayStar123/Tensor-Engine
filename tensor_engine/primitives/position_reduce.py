@@ -4,7 +4,6 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
-from .. import provenance
 from ..assumptions import Stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
@@ -100,14 +99,6 @@ class PositionReduce(Primitive):
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
-
-    def init_parity(self, op, xs, sweep):
-        # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
-        # undecided one too: no knob states it)
-        if provenance.count_grows(op.attrs["size"]):
-            mean = provenance.position_mean((op.inputs[0],), sweep.out)
-            provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
-        return super().init_parity(op, xs, sweep)
 
     def constants(self, op, step):
         from .dependence import reduced_constants, zero_unless
