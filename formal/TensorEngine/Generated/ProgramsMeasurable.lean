@@ -23,6 +23,7 @@ import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates
 import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
+import TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes
 open MeasureTheory
 open Filter
 open scoped Topology
@@ -560,5 +561,26 @@ def vardim_convention_i_directed_identity : Prop :=
       P.Tails (Filter.principal (directedBox (conventionIEdges P K) R)) .source K c f
         (sourceScales P ∘ transposeScales P K) (allDraws M) ∧
       LatticeAS.{u} P c f .source (directedBox (conventionIEdges P K) R) (sourceScales P ∘ transposeScales P K)
+
+/-- At one positive limiting ratio, exact feedback gives marginal, conditional and distinct-row modes, with setwise tracking for constant feedback.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_feedback_ratio_modes_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
+      (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop),
+      ClassExchangeable P .source K ∧
+      (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
+      (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
+      (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
+      ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
+        (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
+        ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
+      DistinctRows (K := K) P .source n (P.balanced ρ) ∧
+      (ConstantHyp P (P.balanced ρ) K →
+        ∀ N : Set (BorelFeedback.Row K), MeasurableSet N → ∀ ε > (0 : ℝ), ∀ᶠ j in atTop,
+        ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
+          |(matsLaw M (Width (n j)) {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}).toReal -
+            (P.classLaw (P.balanced ρ) K c N).toReal| < ε)
 
 end TensorEngine

@@ -198,4 +198,7 @@ theorem vardim_initial_scalars_identity_holds : vardim_initial_scalars_identity 
 theorem vardim_convention_i_directed_identity_holds : vardim_convention_i_directed_identity :=
   @BorelFeedback.VarDim.vardim_conventionI_directed
 
+theorem vardim_feedback_ratio_modes_identity_holds : vardim_feedback_ratio_modes_identity :=
+  @BorelFeedback.VarDim.vardim_feedback_ratio_modes
+
 end TensorEngine

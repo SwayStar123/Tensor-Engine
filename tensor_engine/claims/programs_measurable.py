@@ -39,7 +39,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates",
-                                 "TensorEngine.Proofs.BorelFeedback.VarDim.Companion")
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.Companion",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
 AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
@@ -972,6 +973,32 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
 """,
 )
 
+VARDIM_FEEDBACK_RATIO_MODES = Claim(
+    name="vardim_feedback_ratio_modes",
+    used_by="Variable-width Gaussian matrix programs with feedback; no rule consumes this claim",
+    statement="At one positive limiting ratio, exact feedback gives marginal, conditional and distinct-row modes, with setwise tracking for constant feedback.",
+    terms=(),
+    lean_identity="""
+open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+    {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
+    (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop),
+    ClassExchangeable P .source K ∧
+    (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
+    (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
+    (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
+    ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
+      (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
+      ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
+    DistinctRows (K := K) P .source n (P.balanced ρ) ∧
+    (ConstantHyp P (P.balanced ρ) K →
+      ∀ N : Set (BorelFeedback.Row K), MeasurableSet N → ∀ ε > (0 : ℝ), ∀ᶠ j in atTop,
+      ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
+        |(matsLaw M (Width (n j)) {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}).toReal -
+          (P.classLaw (P.balanced ρ) K c N).toReal| < ε)
+""",
+)
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
           NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
@@ -1001,6 +1028,7 @@ CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEAS
           VARDIM_DIRECTED_MOMENT_FREE,
           VARDIM_DIRECTED_RANKFREE,
           VARDIM_INITIAL_SCALARS,
-          VARDIM_CONVENTION_I_DIRECTED)
+          VARDIM_CONVENTION_I_DIRECTED,
+          VARDIM_FEEDBACK_RATIO_MODES)
 
 __all__ = claim_exports(globals())
