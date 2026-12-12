@@ -9,11 +9,9 @@ from fractions import Fraction
 from .. import certified, lineage, measurable, provenance, rules
 from ..assumptions import (ALIGNED_MEMBERS, RANDOM_FORWARD_INDEPENDENCE,
                            TRAINED_GAIN_READING, VANISHING_Z_DOT)
-from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import (LOOKUP_ENCODINGS, UNRECORDED, LookupLaw, is_lookup_input, lookup_ids, member_share,
-                              op_share, routed_share, sequence_uses, use_terms)
+from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, sequence_uses)
 from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
@@ -28,42 +26,6 @@ from ..errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
     return semantics.quantity(matrix.FAN_IN, op), semantics.quantity(matrix.FAN_OUT, op)
-
-
-def _names(dims) -> str:
-    return " x ".join(d.name for d in dims)
-
-
-def _base_size(dims) -> int | None:
-    sizes = [d.base_size for d in dims]
-    return None if None in sizes else math.prod(sizes)
-
-
-def fan_counts(op, graph, summed, other, selects):
-    """Update fans and rank caps for a matrix read, per member of a stack."""
-    fan_in = ONE if selects else total_size(summed)
-    fan_out = total_size(other)
-    fans = (1 if selects else _base_size(summed), _base_size(other))
-    over = op.attrs.get("support_over")
-    uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
-    # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
-    # unrecorded share leaves its base unknown
-    terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
-    counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
-                        fans[0]),
-              BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
-              # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
-              # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
-              BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
-              BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
-              BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
-                        None if None in fans else min(fans))]
-    if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-        top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
-            over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
-        counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
-                   BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
-    return tuple(counts)
 
 
 def fan_dims(op) -> tuple[tuple, tuple]:
@@ -245,14 +207,6 @@ class MatrixUse(Primitive):
         if selects_rows(op):
             return 1.0
         return certified.product([(Fraction(math.prod(ctx.base_size(d) for d in summed_side(op))), Fraction(-1, 2))])
-
-    def base_counts(self, op, graph):
-        from ..defn import structure
-        out = self.defn(op).out
-        roles = structure.roles(out)
-        sides = (tuple(d for d, r in zip(op.param.shape, roles) if r == role) for role in ("in", "out"))
-        lookup = any(isinstance(a, term.Input) and a.one_hot for a in term.walk(out))
-        return fan_counts(op, graph, *sides, lookup) + super().base_counts(op, graph)
 
     def sum_rule(self, op, d):
         from ..defn import accumulate

@@ -11,7 +11,7 @@ from ..graph import DENSE, Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_first
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -70,8 +70,6 @@ class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     assumes = ()
     builders = ("spatial_transform",)
-
-    sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):

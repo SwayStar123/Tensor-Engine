@@ -26,7 +26,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import Dependence, Primitive, Sums, own_first, weights_logits
+from .base import Dependence, Primitive, own_first, weights_logits
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -62,8 +62,6 @@ class Dropout(Primitive):
             return torch_ops.dropout(x, law.probability(ctx), per_example=per_example)
 
         return term.Defn(out, execute)
-
-    sums = Sums.NONE  # elementwise
 
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,

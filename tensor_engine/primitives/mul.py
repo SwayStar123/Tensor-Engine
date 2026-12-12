@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Dependence, OwnGains, Primitive, Sums
+from .base import Dependence, OwnGains, Primitive
 
 
 def _expression(a, b):
@@ -21,8 +21,6 @@ class Mul(Primitive):
     def defn(self, op):
         out = _expression(*pointwise.inputs(op))
         return term.Defn(out, lambda xs, w, ctx: xs[0] * xs[1])
-
-    sums = Sums.NONE  # elementwise
 
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:

@@ -7,16 +7,14 @@ from fractions import Fraction
 
 
 from .. import certified, measurable, provenance, rules
-from ..assumptions import CONTRACT_FORWARD_PRODUCT_LAW, TRAINED_GAIN_READING, Coherence
+from ..assumptions import CONTRACT_FORWARD_PRODUCT_LAW, Coherence
 from ..checks import Passed
 from ..exponents import ONE, Mono
 from ..defn import rules as exponents, term, weighted
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..overlap import Carry, Role
-from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, attr_axes, count_attrs, derived_factor, key_position_count,
-                   forward_accumulation, unknown_value)
-from . import softmax
+from .base import (Dependence, Primitive, attr_axes, count_attrs, key_position_count,
+                   unknown_value)
 
 
 def _distinct_sources(facts, op) -> Passed:
@@ -93,21 +91,6 @@ class Contract(Primitive):
 
     def certificates(self, op):
         return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
-
-    def sum_rule(self, op, d):
-        """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
-        key's over the queries that see it, as the backward rule reads them."""
-        (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)
-        trained = (TRAINED_GAIN_READING,)
-        sums = [forward_accumulation(op, "contraction", d.trained(out) - factor - d.trained(a.name) - d.trained(b.name),
-                                     trained)]
-        g = d.grad.get(out)
-        if g is not None and d.grad.get(a.name) is not None and d.grad.get(b.name) is not None:
-            da, db = self.backward(op, [d.trained(a.name), d.trained(b.name)], g, None, factor, d.assumptions)
-            keys, queries = (semantics.quantity(e, op) for e in (softmax.VISIBLE, softmax.ATTENDING))
-            sums += [Accumulation("query gradient", keys, da - g - factor - d.trained(b.name), trained, forward=False),
-                     Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained, forward=False)]
-        return tuple(sums)
 
     def overlap_carry(self, op, i):
         free = len(op.output.dims)

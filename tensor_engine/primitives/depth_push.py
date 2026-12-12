@@ -17,9 +17,8 @@ from __future__ import annotations
 from ..defn import fold, rules as exponents
 from ..assumptions import Stated
 from ..graph import Graph, Tensor
-from ..rulelang import semantics
 from ..defn import term
-from .base import MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_sum
 from .dependence import Gather
 from .depth_stack import DepthStack, appended, stack_depth, stack_start
 
@@ -38,13 +37,6 @@ class DepthPush(Gather, Primitive):
     stream_role = "update"
 
     builders = ("depth_push",)
-
-    def sum_rule(self, op, d):
-        """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's
-        depth (`solve._repeated_reads`: independent at init, read aligned in training, `backward_sum`)."""
-        if not gradient_formed(op, d, 0):
-            return ()
-        return (backward_sum("stack gradient", semantics.quantity(fold.DEPTH, op), d),)
 
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:

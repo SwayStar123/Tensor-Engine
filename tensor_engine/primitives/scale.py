@@ -8,7 +8,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (BaseValue, Dependence, InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry)
+from .base import (BaseValue, Dependence, InitRows, OwnGains, Primitive, RowMultiple, every_entry)
 from .offset import _constant, fixed_table
 
 
@@ -63,8 +63,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
             return xs[0] * ctx.factor(op)
 
         return term.Defn(out, execute)
-
-    sums = Sums.NONE  # a multiplier
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,

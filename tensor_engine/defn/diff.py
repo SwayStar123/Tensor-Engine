@@ -61,6 +61,7 @@ def _partial(t: Co, i: int):
 class Differential(Ein):
     """Match the primal shape after the labelled product. Like is a shape dependency only."""
     like: Term = None
+    source: Term = None          # the instruction whose local derivative this product represents
 
 
 @dataclass(frozen=True, eq=False)
@@ -129,10 +130,10 @@ def _push(t, ds):
         if d is None:
             continue
         if isinstance(t, Ein):
-            out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]), like=t))
+            out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]), like=t, source=t))
         elif isinstance(t, Co) and (p := _partial(t, i)) is not None:
             args = (d, p) if set(t.labels) <= set(d.labels + p.labels) else (d, p, co("ones_like", t))
-            out = _plus(out, Differential(t.labels, args, like=t))
+            out = _plus(out, Differential(t.labels, args, like=t, source=t))
     return out
 
 
@@ -175,7 +176,7 @@ def _pull(t, g):
                 if p is None:
                     continue
                 args = (g, p)
-            yield a, Differential(a.labels, args, like=a)
+            yield a, Differential(a.labels, args, like=a, source=t)
     elif t.operands:
         raise NotImplementedError(type(t))
 

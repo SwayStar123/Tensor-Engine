@@ -29,11 +29,10 @@ from ..defn import rules as exponents, term
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import Var
 from .base import (SCALE, Dependence, Primitive,
-                   attr_axes, gradient_formed, own_first)
+                   attr_axes, own_first)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
-from .softmax import softmax_sums
 
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
@@ -121,9 +120,6 @@ class FeatureSoftmax(Primitive):
         if op.output.dims == (dim,):
             return SCALE
         return super().local_along(op, dim, index)
-
-    def sum_rule(self, op, d):
-        return softmax_sums(op, d, gradient_formed(op, d, 0))
 
     rule_set, assumes = exponents.declare(kind, exponents.probabilities(term.FEATURE))
     claims = rule_set.claims()

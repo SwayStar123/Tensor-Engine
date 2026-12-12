@@ -7,7 +7,7 @@ from ..defn import rules as exponents
 from ..errors import DerivationError, UnlinkedAxes
 from ..graph import Dim
 from ..index_maps import IndexMap, Map
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_first
 from .dependence import Gather
 from .spatial_pool import _pair, covers
 
@@ -21,8 +21,6 @@ class Unfold(Gather, Primitive):
     kind = "unfold"
     builders = ("unfold",)
     rule_set, assumes = exponents.declare(kind, exponents.identity())
-
-    sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)

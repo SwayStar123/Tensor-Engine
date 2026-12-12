@@ -137,15 +137,36 @@ def length(t):
     return sum((_terms(l, masks) for l in contractions.summed(t)), ONE)
 
 
-def _display(op, t, fallback, sizes, bounded=False):
+def has_sums(op, defn):
+    """Accumulations in the forward, or in a transpose: shared weights, copies and repeated stream reads."""
+    nodes = term.walk(defn.out)
+    for t in nodes:
+        if isinstance(t, (term.Param, term.Rec)):
+            return True
+        if isinstance(t, term.Fold) and t.step is not t.stream and t.stream in term.walk(t.step):
+            return True
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Bc):
+            if t.ix.axis.sort == term.FEATURE and t.ix.extent != 1 or t.ix.axis == t.ix.extent:
+                return True
+        if axes := additive_axes(op, nodes, t):
+            # A fixed-length prefix: the target enumerates exactly the source coordinates.
+            if (isinstance(t, term.Red) and isinstance(t.arg, term.Co) and t.arg.fn == "where"
+                    and isinstance(t.arg.args[0], term.Pred) and t.arg.args[0].pred[0] == "<="
+                    and all(any(l.extent == a for l in t.labels) and _terms(a, {}) == ONE for a in axes)):
+                continue
+            return True
+    return False
+
+
+def _display(op, t, fallback, sizes, bounded=False, primitive=None):
     """A display name neither declares nor discharges an accumulation law."""
     from ..primitives import of
-    if not bounded and any(not n.le(ONE) for n in sizes) and of(op).sums is Sums.NONE:
+    if not bounded and any(not n.le(ONE) for n in sizes) and (primitive or of(op)).sums(op) is Sums.NONE:
         raise DerivationError(f"{op.kind}: a growing {fallback} needs an accumulation law")
     return t.name or fallback
 
 
-def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
+def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...], primitive=None):
     """Every accumulation site and its count. Two sites with the same display text remain two sites."""
     named = {lab: [s for s in found if s[0] != "out"] for lab, found in reads.slots(op, defn).items()}
     known = {}
@@ -156,7 +177,7 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
         supports = _masks(t, known)
         sizes = tuple(_terms(lab, supports) for lab in labels)
         how = t.how if isinstance(t, term.Red) else "contraction"
-        what = _display(op, t, how, sizes, t in normal)
+        what = _display(op, t, how, sizes, t in normal, primitive)
         kept = [lab for lab in labels if lab.sort == term.FEATURE and (lab not in supports or supports[lab].every)]
         if unnamed := [lab.name for lab in kept if not named.get(lab)]:
             raise ValueError(f"{op.kind}: summed labels {unnamed} name no input or parameter slot")
@@ -174,10 +195,10 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
     for t in nodes:
         known[t] = _support(t, known)
         if isinstance(t, term.Rec):
-            yield t, ForwardSum(_display(op, t, "memory", [t.memory]), t.memory, False, None)
+            yield t, ForwardSum(_display(op, t, "memory", [t.memory], primitive=primitive), t.memory, False, None)
         elif isinstance(t, term.Fold):
             if contractions.fold_sum(t):
-                yield t, ForwardSum(_display(op, t, "depth", [t.count]), t.count, False, None)
+                yield t, ForwardSum(_display(op, t, "depth", [t.count], primitive=primitive), t.count, False, None)
         elif labels := additive_axes(op, nodes, t):
             yield t, total(t, labels)
 

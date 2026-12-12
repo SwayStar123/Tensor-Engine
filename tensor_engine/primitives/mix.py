@@ -24,13 +24,11 @@ from ..objectives import CROSS_ENTROPY
 from .. import provenance, rules
 from ..errors import DerivationError
 from ..assumptions import Coherence, Stated
-from ..claims import COEFFICIENT_GRADIENT
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, exact_count
-from ..rulelang import Var, semantics
 from ..index_maps import FREE, at_least, broadcast_extent, extents
-from .base import (SCALE, BaseValue, Dependence, OwnGains, Primitive,
-                   attr_axes, backward_sum, derived_factor, gradient_formed, product_sum)
+from .base import (BaseValue, Dependence, OwnGains, Primitive,
+                   attr_axes, derived_factor, gradient_formed, product_sum)
 from .base import coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -83,15 +81,16 @@ class Mix(BaseValue, Primitive):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
         coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
         values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
-        w, x = op.inputs
-        term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
+        from ..defn import accumulate, structure
+        from .base import backward_sums
+        defn = self.defn(op)
+        forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
+        (_, site), = forward
+        edge, = structure.coefficients(self, op, defn)
+        scale = derived_factor(op, d) + sum((d.trained(x.name) for x in op.inputs), ONE)
         assumes = () if coherent_sum(op, d.assumptions, weighted.OVER) else (ORTHOGONAL_TERMS,)
-        sums = (product_sum("forward", term, op, d, assumes),)
-        if gradient_formed(op, d, 0):
-            sums += (backward_sum("weights gradient", semantics.quantity(weighted.SUMMED, op), d),)
-        if op.attrs["targets"] and gradient_formed(op, d, 1):
-            sums += (backward_sum("values gradient", semantics.quantity(Var("targets_size"), op), d),)
-        return sums
+        roles = {i: edge.role(i, False) for i in (edge.value, edge.weight)}
+        return (product_sum(site, scale, op, d, assumes), *backward_sums(op, d, backward, roles))
 
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
@@ -128,45 +127,7 @@ class Mix(BaseValue, Primitive):
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)
 
-    def unattained_inputs(self, op, claim, graph):
-        """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
-        the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
-        a stated assumption, not an unattained bound."""
-        return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph)
-
     # ----- theory --------------------------------------------------------------------------------------------------
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """The weights' gradient <g_k, x_i> centered along a copy axis: where the axis is summed (i) its source-centered
-        part <g_k, x_i - mean x> is first order in the values' deviation; where it is only a target (k) it is the output
-        gradient's centered part (claims.COEFFICIENT_GRADIENT on them). Values that are copies along the summed dims
-        make a read sum_i w_i x_mean + sum_i w_i dev_i: a change of its weights moves it along itself (a rescaling) and
-        through the deviation, so a read the loss sees only up to a rescaling (`SCALE` among the output's invariances, a
-        normalisation's input) gives the weights only that centered part (zero for exact copies). The values' gradient
-        s sum_k w_ik g_k deviates as the weights do (no producer fixes the sums over the targets) and passes the
-        gradient's centered part."""
-        from .. import copies
-        grads = rules.backward(op, xs, g, p, factor, a)
-        cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
-        over = {d.name for d in op.attrs["over"]}
-        targets = {d.name for d in op.attrs["targets"]}
-        count = semantics.quantity(weighted.SUMMED, op)
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
-        for axis in sym.axes[0]:
-            grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
-            cen[0][axis] = None if grad is None or dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=factor))
-        if not targets and over <= sym.axes[1] and SCALE in sym.invariance:
-            found = [cen[0][axis] for axis in over if cen[0][axis] is not None]
-            grads[0] = mono_max(found) if found else None
-        for axis in over & sym.axes[1]:
-            # sum_k w_ik g_k: the weights' deviation on the gradient's mean and the gradient's centered part
-            dev = sym.devs[0].get(axis)
-            part = sym.centered.get(axis) if axis in targets else None
-            terms = ([] if dev is None else [grads[1] + dev - xs[0]]) + (
-                [] if part is None else [rules.backward(op, xs, part, p, factor, a)[1]])
-            cen[1][axis] = mono_max(terms) if terms else None
-        return grads, cen
-
 
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value

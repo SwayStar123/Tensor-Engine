@@ -24,9 +24,7 @@ from ..objectives import CROSS_ENTROPY
 from .. import certified
 from ..assumptions import Stated
 from ..graph import DENSE, Dim, Graph, Tensor
-from ..rulelang import semantics
-from .base import (Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
-                   weight_gradient, use_positions)
+from .base import Dependence, OwnGains, Primitive, gradient_formed, product_sum
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -45,14 +43,13 @@ class ShortConv(Primitive):
         """The window sum over the K taps (`product_sum`; claims.SHORTCONV_WINDOW: random taps CLT under
         `TAP_INDEPENDENCE`, zero-init taps grown, aligned) and its transpose over the next K output gradients
         (`backward_sum`); the taps' gradient over their uses (`weight_gradient`, P_eff the graph's positions)."""
-        taps, term = semantics.quantity(causal.TAPS, op), d.scales[op.param.name].trained + d.trained(op.inputs[0].name)
+        from ..defn import accumulate
+        from .base import backward_sums
+        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        (_, site), = forward
+        scale = d.scales[op.param.name].trained + d.trained(op.inputs[0].name)
         assumes = () if op.param.zero_init else (TAP_INDEPENDENCE,)
-        sums = (product_sum("window", term, op, d, assumes),)
-        if gradient_formed(op, d, 0):
-            sums += (backward_sum("window gradient", taps, d),)
-        if op.param.trainable:
-            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
-        return sums
+        return (product_sum(site, scale, op, d, assumes), *backward_sums(op, d, backward))
 
     @staticmethod
     def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
