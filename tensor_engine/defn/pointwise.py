@@ -1,13 +1,25 @@
 """Coordinates and fixed affine maps of individual entries."""
-from ..graph import exact_count, parameter_axes
+from dataclasses import replace
+
+from ..exponents import ONE, is_mono
+from ..graph import Dim, exact_count, parameter_axes
 from . import term
+
+
+def _unit_slice(start, stop, step):
+    start = 0 if start is None else start
+    return step in (None, 1) and isinstance(start, int) and start >= 0 and stop == start + 1
 
 
 def _singleton(tensor, axis):
     """A recorded singleton or a unit slice along this physical axis, checked by Drop at execution."""
     layout = tensor.physical_layout
-    if layout is not None and axis < len(layout) and exact_count(layout[axis]) == 1:
-        return True
+    if layout is not None and axis < len(layout):
+        extent = layout[axis]
+        if exact_count(extent) == 1:
+            return True
+        if isinstance(extent, tuple) and extent[0] == "slice":
+            return _unit_slice(*extent[2:])
     if tensor.producer is None:
         return False
     attrs = tensor.producer.attrs
@@ -22,9 +34,30 @@ def _singleton(tensor, axis):
         return False
     index = pick[1]
     if isinstance(index, slice):
-        start = 0 if index.start is None else index.start
-        return index.step in (None, 1) and isinstance(start, int) and start >= 0 and index.stop == start + 1
+        return _unit_slice(index.start, index.stop, index.step)
     return isinstance(index, (tuple, list)) and len(index) == 1
+
+
+def _peer(op, axis, graph=None):
+    """A proved scale of the executed broadcast axis, not the singleton that is copied onto it."""
+    from ..counts import count_scale
+    peers = [x.physical_layout for x in op.inputs if not _singleton(x, axis)]
+    sizes = set()
+    for layout in peers:
+        if layout is None or axis >= len(layout):
+            return None
+        extent = layout[axis]
+        if is_mono(extent):
+            sizes.add(extent)
+        elif isinstance(extent, Dim):
+            sizes.add(extent.size)
+        elif exact_count(extent) is not None:
+            sizes.add(ONE)
+        elif graph is not None and (scales := count_scale(graph, extent)):
+            sizes.update(scales)
+        else:
+            return None
+    return next(iter(sizes)) if len(sizes) == 1 else None
 
 
 def inputs(op) -> tuple[term.Term, ...]:
@@ -39,6 +72,8 @@ def inputs(op) -> tuple[term.Term, ...]:
     singles = [{k for k, lab in enumerate(labels) if lab.sort in (term.BATCH, term.POSITION)
                 and _singleton(tensor, k)} for tensor in op.inputs]
     common = set.intersection(*singles)
+    copies = set.union(*singles) - common
+    labels = tuple(replace(l, count=_peer(op, k)) if k in copies else l for k, l in enumerate(labels))
     args = []
     for i, axes in enumerate(singles):
         copy = axes - common
@@ -71,19 +106,8 @@ def broadcasts(defn):
 
 
 def copies(op, graph, axes):
-    from ..counts import count_scale
-    from ..exponents import ONE
-    count = ONE
-    for axis in axes:
-        peers = [x.physical_layout for x in op.inputs if not _singleton(x, axis)]
-        layout = next((p for p in peers if p is not None and axis < len(p)), None)
-        if layout is None:
-            return None
-        scales = count_scale(graph, layout[axis])
-        if not scales or len(scales) != 1:
-            return None
-        count += scales[0]
-    return count
+    sizes = [_peer(op, k, graph) for k in axes]
+    return None if None in sizes else sum(sizes, ONE)
 
 
 def weight(op) -> term.Param:

@@ -192,7 +192,8 @@ def test_fixed_spatial_axes_need_no_scaling_accumulation(recorded_at_use):
     assert of(pooled.producer).count_dims(pooled.producer) == ()
 
 
-def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity():
+@pytest.mark.parametrize("alias", [False, True])
+def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity(alias):
     from types import SimpleNamespace
     from tensor_engine import Assumptions, Graph, Mono
     from tensor_engine.defn import diff, term as t
@@ -201,16 +202,21 @@ def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity():
     d = graph.dim("d", base_size=1)
     source = graph.input("x", d, encoding="dense")
     first = graph.slice(source, (d,), "first", position_index=(1, slice(0, 1)))
+    if alias:
+        first = graph.act(first, "identity", "alias")
     op = graph.add(source, first, "broadcast").producer
     ctx = SimpleNamespace(dtype=torch.float64)
     x = torch.arange(3., dtype=ctx.dtype).reshape(1, 3, 1)
     y = x[:, :1].clone().requires_grad_()
     prim = of(op)
     assert prim.index_map(op).inputs[1].positions != "identity"
-    reading = SimpleNamespace(graph=graph, assumptions=Assumptions(), grad={"first": Mono(), "broadcast": Mono()})
+    reading = SimpleNamespace(graph=graph, assumptions=Assumptions(), grad={first.name: Mono(), "broadcast": Mono()})
     total, = prim.accumulations(op, reading)
     assert not total.forward and total.length == graph.seq
+    from tensor_engine.defn import accumulate
     dfn = prim.defn(op)
+    site, = accumulate.gradients(dfn, lambda i: True, False)
+    assert site.port == 1 and site.length == graph.seq and site.what == total.what
     u, v = t.Input(dfn.out.labels, 0), t.Input(dfn.out.labels, 1)
     for definition in (dfn, t.Defn(t.co("add", u, v)), t.Defn(t.ein(u.labels, u, v))):
         out = interpret(definition, op, [x, y], None, ctx)
