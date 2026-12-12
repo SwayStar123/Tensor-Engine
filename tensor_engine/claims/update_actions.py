@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from fractions import Fraction as F
 
-from .core import ADAM_BETAS, ADAM_UNIFORM_BETAS, BetaRange, Bounds, PROBABILITY, Claim, claim_exports
+from .core import ADAM_BETAS, ADAM_UNIFORM_BETAS, BetaRange, BetaUniformStep, Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
@@ -144,7 +144,7 @@ ADAM_DIRECTION_BOUND = Claim(
     terms=(),
     betas=ADAM_UNIFORM_BETAS,
     lean_identity=f"""
-(∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → (b1 ^ 2 < b2 ∨ b2 = 0) → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
+(∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → {BetaUniformStep().lean()} → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamBound b1 b2) ∧
 (∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t) ∧
@@ -218,8 +218,8 @@ ADAM_HORIZON_BOUND = Claim(
     discharges=("moving-beta step bound",),
     used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on the "
              "run's own step clock (1 - beta ~ B/D) from base betas in [1/2, 1) and base eps > 0, where "
-             "`adam_clock_bound` (e) does not apply (b1 > b2), and b1^2 < b2: at b2 <= b1^2 its constant grows with the "
-             "run's steps (its worst case e^((c2 - 2 c1)/2)) and `check_betas` refuses the group"),
+             "`adam_clock_bound` (e) does not apply (b1 > b2), and b1^2 < b2: at b2 <= b1^2 the worst case itself grows like e^((c2 - 2 c1)/2) and "
+             "`check_betas` refuses the group"),
     statement=("Adam's executed step (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
                "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
                "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1: the finite-horizon envelope (10), (11) "

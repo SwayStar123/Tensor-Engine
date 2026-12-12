@@ -409,7 +409,7 @@ class BetaUniformStep:
     """b1^2 < b2 or b2 = 0: Adam's step bounded uniformly in the step count (`adam_direction_bound` (a))."""
 
     def holds(self, betas: tuple[float, float]) -> bool:
-        return betas[0] ** 2 < betas[1] or betas[1] == 0
+        return Fraction(betas[0]) ** 2 < Fraction(betas[1]) or betas[1] == 0     # exact, as the core compares
 
     def lean(self) -> str:
         return "(b1 ^ 2 < b2 ∨ b2 = 0)"

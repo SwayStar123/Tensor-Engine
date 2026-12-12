@@ -145,6 +145,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         transform = (executed.transform_for(graph.params[name], geometry[name]) if executed is not None
+                     else rule.update[0] if rule.update is not None
                      else next((t for t in STOCK_TRANSFORMS if t.stock == rule.stock), None))
         if transform is not None:
             try:

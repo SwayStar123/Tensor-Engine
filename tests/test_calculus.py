@@ -738,7 +738,7 @@ def test_each_claim_states_its_declared_beta_hypotheses_jointly_in_the_statement
 
 BETAS_IN = [(0.9, 0.99), (0.0, 0.0), (0.0, 0.5), (0.7, 0.5), (0.0, 0.99)]
 BETAS_OUT = [(0.9, 0.0), (1.0, 0.5), (-0.1, 0.5), (0.5, 1.0), (0.5, -0.1)]
-BETAS_GROWING = [(0.9, 0.5), (0.9, 0.81), (0.5, 0.2)]     # b2 <= b1^2: the step's bound grows over the run
+BETAS_GROWING = [(0.9, 0.5), (0.75, 0.5625), (0.5, 0.2)]     # b2 <= b1^2: the step's bound grows over the run
 
 
 @pytest.mark.parametrize("transform, claim", [(Elementwise(), "adam_step_bound"), (SOAP.transform, "rotated_damping")])
@@ -768,6 +768,7 @@ def _lean_hypotheses_hold(claim, b1, b2):
     text = (beta_hypotheses(CLAIMS[claim].betas).replace("≤", "<=").replace("∨", " or ").replace("∧", " and ")
             .replace("^", "**"))
     text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
+    b1, b2 = Fraction(b1), Fraction(b2)     # exact, as the core compares
     return all(eval(part, {"b1": b1, "b2": b2, "b": b2}) for part in text.split(" → "))
 
 

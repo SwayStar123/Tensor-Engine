@@ -745,13 +745,14 @@ def equal_betas_record(betas: tuple[float, float]) -> Decided:
 
 def horizon_bound_record(betas: tuple[float, float]) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
-    `RUN_WITHIN_STEPS`; rendering requires matching base betas, positive eps and rendered betas in [1/2, 1), the
-    core's base b1^2 < b2."""
+    `RUN_WITHIN_STEPS`; the core requires base b1^2 < b2, rendering matching base betas, positive eps and rendered
+    betas in [1/2, 1)."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
                    f"{ADAM_HORIZON_BOUND.name}: Adam's step through the run's D/B steps, both betas on the step "
                    f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps > 0: |step| <= "
                    "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps, the same at every size whose rendered betas stay "
-                   ">= 1/2 with b1^2 < b2, under `run within its declared steps`")
+                   ">= 1/2 but possibly astronomical, at b1^2 < b2 (at b2 <= b1^2 the worst case itself grows like "
+                   "e^((c2 - 2 c1)/2) and `check_betas` refuses), under `run within its declared steps`")
 
 
 def _symbolic(data, orders, betas):
