@@ -120,7 +120,7 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     ∃ h0 hs, (∀ h, h ∈ h0 :: hs ↔ h ∈ hits ∧ Reaches t i h) ∧
       r.ctx = hs.foldl (fun c h => joinCtx c h.ctx) h0.ctx ∧
       r.lag = hs.foldl (fun n h => min n h.lag) h0.lag ∧
-      (r.realized = true → ∃ h ∈ h0 :: hs, h.realized = true ∧ sameCtx r.ctx h.ctx = true) ∧
+      (r.realized = true → ∃ h ∈ h0 :: hs, h.realized = true ∧ sameCtx r.ctx h.ctx = true ∧ h.sel = false ∧ h.lag = r.lag) ∧
       (r.live = false → ∀ h ∈ hits, Reaches t i h → h.sel = true) := by
   unfold reach at hr
   dsimp only at hr
@@ -134,7 +134,10 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     subst hr
     refine ⟨h, hs, hm, rfl, rfl, fun hz => ?_, fun hf x hx hx' => ?_⟩
     · obtain ⟨x, hx, hr⟩ := List.any_eq_true.1 hz
-      exact ⟨x, hx, Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 hr).1⟩
+      obtain ⟨ha,hb⟩ := Bool.and_eq_true_iff.1 hr
+      obtain ⟨hz,hc⟩ := Bool.and_eq_true_iff.1 ha
+      obtain ⟨hs,he⟩ := Bool.and_eq_true_iff.1 hb
+      exact ⟨x, hx, hz, hc, by simpa using hs, by simpa [merge] using he⟩
     · simpa using List.any_eq_false.1 hf x ((hm x).2 ⟨hx, hx'⟩)
 
 /-- Every path's reading of each label is below the joined one. -/
@@ -154,7 +157,7 @@ theorem reach_realized {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : 
     ∃ h ∈ hits, Reaches t i h ∧ r.lag ≤ h.lag ∧
       ∀ l m, (l, m) ∈ r.ctx → h.ctx.get l = m := by
   obtain ⟨h0, hs, hmem, -, hlag, hreal, -⟩ := reach_spec hr
-  obtain ⟨h, hm, -, hsame⟩ := hreal hz
+  obtain ⟨h, hm, -, hsame, -, -⟩ := hreal hz
   obtain ⟨hh, hi⟩ := (hmem h).1 hm
   refine ⟨h, hh, hi, ?_, fun l m hlm => ?_⟩
   · obtain ⟨f1, f2⟩ := fold_lag hs h0.lag
@@ -582,7 +585,7 @@ theorem analyse_certain (t : Term) (d : Dense t) (b : Build) {i : Nat} {r : Reac
     (hr : reach t (analyse t) i = some r) (hz : r.realized = true) (hx : Box r.ctx o x) :
     ∃ n ls, node t n = .input i ls ∧ Depends (Step t b) n x t.root o := by
   obtain ⟨_, _, hmem, -, -, hreal, -⟩ := reach_spec hr
-  obtain ⟨a, ha, har, hc⟩ := hreal hz
+  obtain ⟨a, ha, har, hc, _, _⟩ := hreal hz
   obtain ⟨hm, ls, hi⟩ := (hmem a).1 ha
   exact ⟨a.node, ls, hi, analyse_witness t d b o a hm har x (box_same hc hx)⟩
 
@@ -1125,5 +1128,163 @@ theorem certain_projection (t : Term) (d : Dense t) (b : Build) {i : Nat} {r : R
   refine ⟨n, ls, z, hi, ?_, hd⟩
   intro l hl
   rcases hx n ls hi l hl with e | e <;> simp [z, e]
+
+/-! ### The assembled reply -/
+
+theorem final_position (t : Term) (b : Build) (p : Nat) (o x : Coord) (r : Reach)
+    (hu : Contains r.ctx o x) (hi : Describes b o x r.indices) (rel : TensorEngine.Core.Reads.Rel) :
+    PositionMay t b p o x (positionAt t r p rel) := by
+  have he : PositionMay t b p o x ((positionExpr t p (lookup r.indices p)).getD .top) := by
+    cases eq : positionExpr t p (lookup r.indices p) with
+    | none => trivial
+    | some a => exact positionExpr_upper t b p o x (hi p) eq
+  cases rel <;> simp only [positionAt] <;> first | trivial | exact he | skip
+  · split
+    · rename_i h
+      simpa only [Mode.beq_iff.1 h, Mode.Up, PositionMay] using hu p
+    · trivial
+  · split
+    · rename_i h
+      obtain ⟨hp, hs⟩ := Bool.and_eq_true_iff.1 h
+      exact ⟨p, hs, by simpa only [Mode.beq_iff.1 hp, Mode.Up] using hu p⟩
+    · exact he
+
+def KeyMay (t : Term) (k : Nat) (o x : Coord) (ks : String) : Prop :=
+  (ks = "identity" → x k = o k) ∧ (ks = "prefix" → ∃ q, samePosition t q ∧ x k ≤ o q)
+
+theorem final_key (t : Term) (b : Build) (k : Nat) (o x : Coord) (r : Reach)
+    (hu : Contains r.ctx o x) (hi : Describes b o x r.indices) (ks : String) :
+    KeyMay t k o x (keysAt t r k ks) := by
+  unfold keysAt
+  split
+  · split
+    · rename_i h
+      simp only [KeyMay, true_implies, String.reduceEq, false_implies, and_true]
+      simpa only [Mode.beq_iff.1 h, Mode.Up] using hu k
+    · simp [KeyMay]
+  · have hm := hi k
+    split
+    · rename_i j w q eq
+      split
+      · rename_i he
+        obtain ⟨hj,hq⟩ := Bool.and_eq_true_iff.1 he
+        obtain rfl : j = k := by simpa using hj
+        rw [eq] at hm
+        obtain ⟨e,he,hv⟩ := hm
+        obtain rfl := List.mem_singleton.1 he
+        obtain ⟨y,z,hy,hz,hx⟩ := hv
+        change y w = o q at hy
+        change z j = y j ∧ z j ≤ y w at hz
+        exact ⟨by simp, fun _ => ⟨q,hq,hx ▸ hy ▸ hz.2⟩⟩
+      · simp [KeyMay]
+    · simp [KeyMay]
+  · simp_all [KeyMay]
+
+/-- Equal-length windows have the literal frame length n + (k-1) - (k-1) at unit stride. -/
+def SameFrame (r : Reach) (p : Nat) : Prop :=
+  ∃ w tap name, lookup r.indices p =
+    [.apply p (.affine w tap [⟨.add (.dim name) (.lit (-1)), .lit 0, .lit 1, .lit 1, .dim name⟩]) (.output w)]
+
+theorem same_frame (r : Reach) (p : Nat) (rel : TensorEngine.Core.Reads.Rel)
+    (hs : sameWindow r p rel) : rel = .window true ∧ SameFrame r p := by
+  unfold sameWindow at hs
+  split at hs <;> try contradiction
+  rename_i a w tap f j eq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hs
+  obtain ⟨⟨rfl,rfl⟩, hc⟩ := hs
+  obtain ⟨lo,hi,stride,dilation,k⟩ := f
+  simp only [causalFrame] at hc
+  split at hc <;> try contradiction
+  simp only [beq_iff_eq] at hc
+  subst_vars
+  exact ⟨rfl, _, _, _, eq⟩
+
+/-- An actual input entry must obey the transmitted position and key constraints.
+    The lower contract is an aligned, live path witness; for dense programs this
+    witnesses every point of the product, not just its individual projections. -/
+structure Reply (t : Term) (b : Build) (i : Nat) (ans : Reading) : Prop where
+  upper : ∀ n ls o x, node t n = .input i ls → Depends (Unroll t b (t.nodes.size+1)) n x t.root o →
+    ∃ r, reach t (analyse t) i = some r ∧ Contains r.ctx o x ∧ Describes b o x r.indices ∧
+      (∀ p, lead t (sourceLabels t i r) = some p → PositionMay t b p o x ans.map.rel) ∧
+      (ans.map.detached = false → ∀ k, key t (sourceLabels t i r) = some k → KeyMay t k o x ans.keys)
+  length : ans.same = true → ans.map.rel = .window true ∧
+    ∃ r p, reach t (analyse t) i = some r ∧ lead t (sourceLabels t i r) = some p ∧ SameFrame r p
+  lower : ans.through = false → ans.map.detached = false → ans.map.unsure = false →
+    ∃ r, reach t (analyse t) i = some r ∧
+      (∃ h ∈ analyse t, Reaches t i h ∧ h.sel = false ∧ h.lag = r.lag ∧ sameCtx r.ctx h.ctx) ∧
+      (Dense t → ∀ o x : Coord, (∀ n ls, node t n = .input i ls → ∀ l ∈ ls, x l = o l ∨ r.ctx.get l = .whole) →
+        ∃ n ls, ∃ z : Coord, node t n = .input i ls ∧ (∀ l ∈ ls, z l = x l) ∧ Depends (Step t b) n z t.root o)
+
+theorem reading_sound (t : Term) (b : Build) (i : Nat) (ds y : Dims) :
+    Reply t b i (reading t (analyse t) i ds y) := by
+  constructor
+  · intro n ls o x hn hd
+    obtain ⟨r, hr, hu, hi⟩ := analyse_upper t b hn hd
+    refine ⟨r, hr, hu, hi, ?_, ?_⟩
+    · intro p hp
+      simp only [reading, hr, finish, hp, Option.map_some, Option.getD_some]
+      exact final_position t b p o x r hu hi _
+    · intro hl k hk
+      simp only [reading, hr, finish] at hl
+      simp only [reading, hr, finish, hl, hk, Bool.false_eq_true, ite_false, Option.map_some, Option.getD_some]
+      exact final_key t b k o x r hu hi _
+  · intro hs
+    cases hr : reach t (analyse t) i with
+    | none =>
+      simp only [reading, hr] at hs
+      split at hs <;> contradiction
+    | some r =>
+      simp only [reading, hr, finish] at hs ⊢
+      cases hp : lead t (sourceLabels t i r) with
+      | none => rw [hp] at hs; contradiction
+      | some p =>
+        rw [hp] at hs
+        obtain ⟨he,hf⟩ := same_frame r p _ hs
+        exact ⟨he,r,p,rfl,hp,hf⟩
+  · intro ht hd hs
+    cases hr : reach t (analyse t) i with
+    | none =>
+      simp only [reading, hr] at ht hs
+      split at ht <;> simp_all
+    | some r =>
+      have hz : r.realized = true := by
+        simp only [reading, hr, finish] at hd hs
+        simp [hd] at hs
+        exact hs.2
+      refine ⟨r, rfl, ?_, fun d _ _ hx => certain_projection t d b hr hz hx⟩
+      obtain ⟨_, _, hmem, _, _, hreal, _⟩ := reach_spec hr
+      obtain ⟨a, ha, _, hc, hl, he⟩ := hreal hz
+      obtain ⟨hm, hi⟩ := (hmem a).1 ha
+      exact ⟨a, hm, hi, hl, he, hc⟩
+
+def RowsSound (t : Term) (rs : List Reading) (n : Nat) : Prop :=
+  (n = 1 ∧ ∀ a ∈ rs, a.map.detached = true) ∨
+    (tableRows t = some n ∧ movedRows t = false ∧
+      ∀ a ∈ rs, (a.map.rel == .identity) = true ∧ a.keys = "identity")
+
+/-- The list and row count serialized by reads.term, not an intermediate path set. -/
+theorem readings_sound (t : Term) (b : Build) (xs : List Dims) (y : Dims) :
+    (∀ i, i < xs.length → ∃ a, (readings t xs y).1[i]? = some a ∧ Reply t b i a) ∧
+    (∀ n, (readings t xs y).2 = some n → RowsSound t (readings t xs y).1 n) := by
+  constructor
+  · intro i hi
+    have pair : ((List.range xs.length).zip xs)[i]? = some (i, xs[i]) :=
+      List.getElem?_zip_eq_some.2 ⟨List.getElem?_range hi, List.getElem?_eq_getElem hi⟩
+    refine ⟨_, ?_, reading_sound t b i xs[i] y⟩
+    simp only [readings, List.getElem?_map, pair, Option.map_some]
+  · intro n hn
+    simp only [readings] at hn ⊢
+    split at hn
+    · rename_i h
+      cases hn
+      exact .inl ⟨rfl, List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2⟩
+    · split at hn
+      · rename_i h
+        obtain ⟨hp,hr⟩ := Bool.and_eq_true_iff.1 h
+        refine .inr ⟨hn, by simpa using (Bool.and_eq_true_iff.1 hp).2, ?_⟩
+        intro a ha
+        obtain ⟨he,hk⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 hr a ha)
+        exact ⟨he,by simpa using hk⟩
+      · contradiction
 
 end TensorEngine.Core.Term

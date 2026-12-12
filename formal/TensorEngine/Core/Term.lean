@@ -706,19 +706,28 @@ def locality (t : Term) (ls : List Nat) (r : Reach) (ctx : Ctx) (x y : Dims) (d 
   if (names y).contains d && x.any (fun (name,l) => name == d && r.ctx.get l == .top && partialAxis l)
   then none else localAlong t ls ctx x (some d)
 
-def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
-  let ls := match t.nodes.toList.find? (fun n => match n with | .input j _ => j == i | _ => false) with
-    | some n => n.labels | none => []
-  match reach t hits i with
-  | none =>
-    if through t i then
-      {map := {rel := .identity, passes := passes (onLabels ls fun _ => .point) x y}, keys := "identity",
-       keyConsumed := false, through := true, local_ := x.map fun _ => some true, absent := some true}
-    else
-      {map := {rel := .top, unsure := true}, keys := "top", keyConsumed := false,
-       local_ := x.map fun _ => none, absent := none}
-  | some r =>
-    let ls := ls.filter fun l => !squeezed t r.indices l
+/-- Only report a restrictive relation when the substitution justifies it. -/
+def positionAt (t : Term) (r : Reach) (p : Nat) : Rel → Rel
+  | .identity => if r.ctx.get p == .point then .identity else .top
+  | .pfx => if r.ctx.get p == .pfx && samePosition t p then .pfx
+            else (positionExpr t p (lookup r.indices p)).getD .top
+  | .pick .. | .slice .. | .part .. | .table .. => (positionExpr t p (lookup r.indices p)).getD .top
+  | rel => rel
+
+def keysAt (t : Term) (r : Reach) (k : Nat) : String → String
+  | "identity" => if r.ctx.get k == .point then "identity" else "top"
+  | "prefix" => match lookup r.indices k with
+    | [.apply j (.earlier _) (.output q)] => if j == k && samePosition t q then "prefix" else "top"
+    | _ => "top"
+  | s => s
+
+def sourceLabels (t : Term) (i : Nat) (r : Reach) : List Nat :=
+  match t.nodes.toList.find? (fun n => match n with | .input j _ => j == i | _ => false) with
+  | some n => n.labels.filter fun l => !squeezed t r.indices l
+  | none => []
+
+def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
+    let ls := sourceLabels t i r
     let (base, unsure) := relation t ls r.ctx
     let out := (node t t.root).labels
     let p := lead t ls
@@ -782,14 +791,36 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
       if m == .window && !fixed then .top else
       if keyOnly && p == some l || (labelOf t l).sort == .entries ||
       (m == .top && (labelOf t l).sort == .feature) then Mode.whole else m)
-    let same := match es with
-      | [.apply _ (.affine w _ [f]) (.output j)] => w == j && causalFrame f && rel == .window true
-      | _ => false
     {map := {rel, features := fs, passes := pass, detached := !r.live, lag := r.lag,
-             unsure := unsure || widened || (r.live && !r.realized)},
-     keys := if same then "identity" else ks, keyConsumed := consumed, block, kept, same,
+             unsure := unsure || widened},
+     keys := ks, keyConsumed := consumed, block, kept,
      local_ := x.map fun (d, _) => locality t ls r localCtx x y d,
      absent := localAlong t ls localCtx x none}
+
+def sameWindow (r : Reach) (p : Nat) (rel : Rel) : Bool :=
+  match lookup r.indices p, rel with
+  | [.apply a (.affine w _ [f]) (.output j)], .window true => a == p && w == j && causalFrame f
+  | _, _ => false
+
+def finish (t : Term) (i : Nat) (r : Reach) (ans : Reading) : Reading :=
+  let ls := sourceLabels t i r
+  let rel := ((lead t ls).map fun p => positionAt t r p ans.map.rel).getD ans.map.rel
+  let same := (lead t ls).any fun p => sameWindow r p rel
+  let ks := ((key t ls).map fun k => keysAt t r k ans.keys).getD (if same then "identity" else ans.keys)
+  let m := {ans.map with rel, unsure := ans.map.unsure || (!ans.map.detached && !r.realized)}
+  {ans with map := m, keys := if m.detached then ans.keys else ks, same}
+
+def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
+  match reach t hits i with
+  | none =>
+    if through t i then
+      let ls := (node t t.root).labels
+      {map := {rel := .identity, passes := passes (onLabels ls fun _ => .point) x y}, keys := "identity",
+       keyConsumed := false, through := true, local_ := x.map fun _ => some true, absent := some true}
+    else
+      {map := {rel := .top, unsure := true}, keys := "top", keyConsumed := false,
+       local_ := x.map fun _ => none, absent := none}
+  | some r => finish t i r (keyReading t i (project t i x y r))
 
 def rowFactor (t : Term) : Node → Option Nat
   | .draw _ => none
@@ -810,7 +841,6 @@ def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat
     | some r => r.ctx.all fun (l, m) =>
       let sort := (labelOf t l).sort
       sort == .feature || sort == .entries || m == .point || squeezed t r.indices l
-  let rs := rs.zipIdx.map fun (r,i) => keyReading t i r
   let constant := (keyRow t 0).isSome && rs.all (·.map.detached)
   let rows := if constant then some 1 else
     if pointwise && !movedRows t && rs.all (fun r => r.map.rel == .identity && r.keys == "identity")

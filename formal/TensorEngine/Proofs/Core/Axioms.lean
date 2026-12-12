@@ -325,6 +325,7 @@ namespace TensorEngine.Core.Term
 #print axioms TensorEngine.Core.Term.Member.covers_all
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
+#print axioms readings_sound
 #print axioms analyse_certain
 #print axioms analyse_position
 #print axioms certain_projection

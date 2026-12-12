@@ -535,3 +535,13 @@ def test_c2_refuses_a_mapped_generator_against_itself():
 def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
     """The core's refusals of malformed C2, `tie` and `separable` requests, and `separable`'s fixed point."""
     assert core.request(request_) == reply
+
+
+@pytest.mark.parametrize("request_", [
+    "0 0 1 in 0 1 77 0 1 0 0",
+    "1 p 0 0 _ 0 2 in 0 1 0 co 1 0 add 2 0 1 1 1 0 0",
+    "1 p 0 0 _ 0 3 in 0 1 0 co 1 0 add 2 0 2 stop 1 0 0 1 1 0 0",
+    "1 p 0 0 _ 0 3 in 0 1 0 in 0 1 0 co 1 0 add 2 0 1 2 1 0 0",
+], ids=["missing_label", "self_edge", "forward_edge", "duplicate_input"])
+def test_malformed_term_reads_never_return_a_map(request_):
+    assert core.request("reads.term " + request_) == "error malformed term DAG"

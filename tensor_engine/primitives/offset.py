@@ -252,25 +252,6 @@ def fixed_table(op, x):
     return term.Buf(x.labels, value)
 
 
-def table_rows(op) -> int | None:
-    """The rows of the op's fixed table over its input's slot (batch, position) axes: the frontend's count
-    (``table_rows``) of a table loaded per scale or selected at runtime extents, else the distinct rows of a recorded
-    one laid out like its input; None otherwise."""
-    if "table_rows" in op.attrs:
-        return op.attrs["table_rows"]
-    if "table_value" not in op.attrs or {"buffer", "table_selection"} & set(op.attrs):
-        return None
-    import torch
-    # its recorded entries, on the CPU whatever the default device (a meta one builds models without values)
-    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
-    layout = op.inputs[0].physical_layout
-    if table.ndim == 0:
-        return 1
-    if layout is None or len(layout) != table.ndim:
-        return None
-    return slot_rows(table.shape, [k for k, axis in enumerate(layout) if isinstance(axis, Dim)], table)
-
-
 def slot_rows(shape, features: list[int], values=None) -> int:
     """A table's rows over its axes not in ``features`` (sorted): the distinct ones of ``values``, else their number."""
     slots = [k for k in range(len(shape)) if k not in features]
