@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.RowControl
 import TensorEngine.Proofs.VardimRate.BorelTails.RefocusExecute
 import TensorEngine.Proofs.VardimRate.BorelTails.RefocusLimit
 import TensorEngine.Proofs.VardimRate.BorelTails.RefocusSelection
@@ -10,29 +11,6 @@ noncomputable section
 namespace TensorEngine.VardimReal.BorelTails
 
 open Forward VardimRate
-
-/-- Every polynomial growth envelope fits any positive exponential control power. -/
-private lemma Growth.control {k : ℕ} {f : (Fin k → ℝ) → ℝ} {q h : ℝ}
-    (hG : Growth q f) (hq : 0 ≤ q) (hh : 0 < h) : Control h f := by
-  obtain ⟨A, hA, hAf⟩ := hG
-  refine ⟨A, hA, q/h+1, by positivity, fun u => (hAf u).trans ?_⟩
-  let t := 1 + ‖u‖
-  have ht : 0 < t := by
-    dsimp [t]
-    positivity
-  have hv : 0 < t^h := Real.rpow_pos_of_pos ht _
-  have hlog : h * Real.log t ≤ t^h := by
-    have hh' := Real.log_le_sub_one_of_pos hv
-    rw [Real.log_rpow ht] at hh'
-    linarith
-  have hc : Real.log t * q ≤ (q/h+1) * t^h := by
-    have hu := mul_le_mul_of_nonneg_left hlog (div_nonneg hq hh.le)
-    rw [← mul_assoc, div_mul_cancel₀ q hh.ne'] at hu
-    nlinarith
-  apply mul_le_mul_of_nonneg_left _ hA.le
-  change t^q ≤ _
-  rw [Real.rpow_def_of_pos ht]
-  exact Real.exp_le_exp.2 hc
 
 /-- Each of the three raw gate maps has the claimed polynomial envelope. -/
 lemma refocus_gates (k : ℕ) :

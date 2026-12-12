@@ -11,7 +11,7 @@ namespace TensorEngine.VardimReal.BorelTails
 variable {Ω : Type} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
 
 /-- Convert the scale tail to an exponential moment, including a quadratic prefactor. -/
-private lemma scale_moment (H : TailScale) (hH : H.Valid) {Y : Ω → ℝ}
+lemma scale_moment (H : TailScale) (hH : H.Valid) {Y : Ω → ℝ}
     (hY : Measurable Y) (hY₀ : ∀ x, 0 ≤ Y x)
     {K a : ℝ} (hK : 0 < K) (ha : 0 < a)
     (ht : ∀ t ≥ 0, μ {x | t < Y x} ≤ ENNReal.ofReal (K * Real.exp (-(a * H.eval t)))) :
