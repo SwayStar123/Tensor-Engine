@@ -568,11 +568,47 @@ def _hidden_bias(g, x, q, k, d, b, mode):
     return g.linear(g.attend(probs, values, "attended"), d, "out")
 
 
+def _empty_keys(g, x, d, b, select):
+    inner = g.contract(g.linear(x, d, "iq"), g.linear(x, d, "ik"), d, "inner")
+    earlier = g.keymask(inner, "earlier", "blocks", block=g.dim("four", base_size=4))
+    zeros = g.attend(g.sink_softmax(earlier, "sink"), x, "empty")
+    heads = g.dim("heads", base_size=3, width=1)
+    q, k, v = (g.expand(t, (heads, d), name, new=(0,))
+               for t, name in ((g.linear(x, d, "Q"), "qh"), (zeros, "kh"), (x, "v")))
+    dot = g.contract(q, k, d, "dot")
+    m = g.keymask(dot, "mask", "blocks", block=b)
+    if select:
+        m = g.keymask(dot, "chosen", "topk", selector=m, count=2)
+    plain = g.contract(g.linear(v, v.dims, "P"), v, d, "plain")
+    joint = g.concat([plain, m], dot.dims, "joint", along="positions")
+    probs = g.softmax(joint, "probs", mask="none")
+    values = g.concat([v, g.linear(v, v.dims, "V")], v.dims, "values", along="positions")
+    return g.linear(g.attend(probs, values, "attended"), d, "head")
+
+
 def _masked_path(case):
     g = Graph()
     d, b = g.dim("d", base_size=4), g.dim("b", base_size=2)
     x = g.input("x", d, encoding="dense")
+    if case in ("empty", "empty_top"):
+        return g, _empty_keys(g, x, d, b, case == "empty_top"), "Q"
     q, k = g.linear(x, d, "Q"), g.linear(x, d, "K")
+    if case == "copies":
+        first = g.slice(k, (d,), "first", position_index=(1, slice(None, 1)))
+        tail = g.slice(k, (d,), "tail", position_index=(1, slice(2, 6)))
+        k = g.concat([first, first, tail], (d,), "duplicates", along="positions")
+    if case == "empty_queries":
+        inner = g.contract(q, x, d, "inner")
+        earlier = g.keymask(inner, "earlier", "blocks", block=g.dim("eight", base_size=8))
+        q = g.attend(g.sink_softmax(earlier, "sink"), x, "empty")
+    if case == "single_sibling":
+        first = g.slice(k, (d,), "first", position_index=(1, slice(None, 1)))
+        prefix = g.slice(q, (d,), "early", position_index=(1, slice(None, 2)))
+        tail = g.slice(x, (d,), "late", position_index=(1, slice(2, None)))
+        queries = g.concat([prefix, tail], (d,), "queries", along="positions")
+        plain = g.contract(queries, first, d, "plain")
+        part = g.keymask(g.contract(x, k, d, "dot"), "mask", "blocks", block=b)
+        return g, g.concat([plain, part], (), "joint", along="positions"), "Q"
     if case in ("bias", "tied", "selected"):
         out = _hidden_bias(g, x, q, k, d, b, case)
         g.return_inputs.append(out)
@@ -600,6 +636,10 @@ def _masked_path(case):
         m = g.keymask(dot, "rank", "topk", selector=sel, count=2)
     if case in ("window", "broadcast"):
         m = g.attend(g.sink_softmax(m, "p"), k, "attended")
+    if case == "bias_top1":
+        top = g.keymask(dot, "top", "topk", count=1, selector=m)
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        return g, g.score_bias(top, "W", g.dim("rows", base_size=2), table, zero_init=False), "W"
     if case in ("top1", "constant"):
         selector = g.keymask(dot, "eligible", "window", count=2) if case == "constant" else m
         m = g.keymask(dot, "top", "topk", count=1, selector=selector)
@@ -616,13 +656,14 @@ def _masked_path(case):
                 m = g.slice(m, (), "query", position_index=(1, -1))
             if case == "reshape":
                 m = g.reshape(m, (), "view", order=(0, 1, 2))
-    return g, m, "K" if case == "keys" else "Q"
+    return g, m, "K" if case in ("keys", "empty_queries") else "Q"
 
 
 @pytest.mark.parametrize("case", ["bias", "selected", "tied", "prefix", "short", "one_key", "keys", "top1",
                                   "constant", "softmax", "window", "intersection", "pick", "slice", "stride",
                                   "permute", "cotangent", "fractional", "broadcast", "zero_keys",
-                                  "last_query", "reshape", "raw_slice"])
+                                  "last_query", "reshape", "raw_slice", "empty", "empty_top", "copies",
+                                  "single_sibling", "bias_top1", "empty_queries"])
 def test_a_visible_row_does_not_certify_an_unreached_use(case):
     from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, EPS_DAMPED_ONSET, Decision
     from tensor_engine.errors import FrontendError
@@ -648,10 +689,13 @@ def test_a_visible_row_does_not_certify_an_unreached_use(case):
 
     g, out, name = _masked_path(case)
     g.loss(out, None if case == "cotangent" else CROSS_ENTROPY)
-    model, xs = executed(g, seq=8)
+    model, xs = executed(g, seq=6 if case == "copies" else 8)
     (y,), _ = model(None, inputs=xs)
-    if case in ("bias", "selected", "tied", "prefix", "short", "one_key", "top1", "keys"):
-        _objective(g, out, y, None, 2).backward()
+    if case in ("bias", "selected", "tied", "prefix", "short", "one_key", "top1", "keys", "empty", "empty_top",
+                "copies", "single_sibling", "bias_top1", "empty_queries"):
+        loss = _objective(g, out, y, None, 2)
+        assert loss.isfinite()
+        loss.backward()
     elif case == "cotangent":
         y[..., -1].sum().backward()
     elif case == "softmax":
@@ -668,7 +712,7 @@ def test_a_visible_row_does_not_certify_an_unreached_use(case):
     else:
         assert d.params[name].eps_gradient is None
         assert EPS_DAMPED_ONSET in d.param_stated[name]
-    if case in ("short", "one_key", "zero_keys", "top1"):
+    if case in ("short", "one_key", "zero_keys", "top1", "bias_top1"):
         assert any(p.name == AUXILIARY_SELECTOR_OBJECTIVE.name and p.outcome is Decision.FAILED for p in d.decided)
     if case in ("pick", "slice", "stride", "permute", "cotangent", "last_query", "reshape", "raw_slice"):
         read = solve.position_reads(g)[0][g.tensors["dot"]]
@@ -702,6 +746,36 @@ def test_masked_reads_size_the_pooled_selection_and_follow_stream_writes():
     g.return_inputs.append(head)
     assert "write" in copy_sum_readers(g, "scores")
     assert AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).param_stated["write"]
+
+
+@pytest.mark.parametrize("kind", ["bias", "scale", "dropout"])
+def test_a_whole_window_read_crosses_entrywise_maps(kind):
+    from tensor_engine.liveness import executed
+    from tensor_engine.validate import _objective
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(g.linear(x, d, "Q"), g.linear(x, d, "K"), d, "dot")
+    m = g.keymask(scores, "window", "window", count=3)
+    if kind == "bias":
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        m = g.score_bias(m, "W", g.dim("rows", base_size=2), table, zero_init=False)
+    if kind == "scale":
+        m = g.scale(m, name="scaled", base_factor=2)
+    p = g.softmax(m, "p", mask="none")
+    if kind == "dropout":
+        p = g.dropout(p, 0.2, "drop")
+    head = g.linear(g.attend(p, x, "attended"), d, "head")
+    g.loss(head, CROSS_ENTROPY)
+    g.return_inputs.append(head)
+    torch.manual_seed(343)
+    model, inputs = executed(g, seq=8)
+    (y,), _ = model(None, inputs=inputs)
+    _objective(g, head, y, None, 2).backward()
+    result = derive_for(g, ADAM)
+    for name in ("Q", "K"):
+        assert model.params[model.key(name, 0)].grad.norm() > 0
+        assert result.params[name].eps_gradient is not None
 
 
 def test_only_a_matching_window_selector_carries_its_support():

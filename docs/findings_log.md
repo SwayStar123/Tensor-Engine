@@ -8,8 +8,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 In reduced DeepSeek-V4.1 the unknown reads of earlier-block scores left 15 of 83 Adam eps unsized.
 Query q sees min(keys, floor(q/r)) slots. A positive top-k preserves a survivor, not its location.
 A whole-row read through a sink needs one survivor; the selector loss needs two competing classes
-(q ≥ 2r here), live branches and nondegenerate error. All 15 now size at init. The six selector weights
-and encoder pooled value projection keep their old orders. The aligned and lower staircase checks pass
+(q ≥ 2r here), live branches and nondegenerate error. Nine now size at init, including the encoder
+pooled value projection at its old order. The six selector weights retain the trained-gradient fallback:
+repeated token IDs need not give distinct directions. The aligned and lower staircase checks pass
 on these gradient readings; they do not prove attainment.
 
 The other eight eps, before the common batch factor. Old: trained-gradient fallback. Powers are
