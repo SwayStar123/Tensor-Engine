@@ -2,8 +2,8 @@
 - **Master reds after #750 (2026-12-12).** `setup_plan` raises a rule's own branch refusal instead of asking for
   `apply_multipliers` on a build past an underived crossover (from #733; fixes `test_depthmix`). A change's
   verification short of the whole suite now includes `tests/test_behaviour_dump.py` (the release replicas' goldens).
-  Demos predictions regenerated: no prediction moves; the dense Engine arm states 20 more premises (#714, #670, O1,
-  R0 floor bound). The frozen execution record holds `Rule.assumes` and `memory_class` (#749 reads them) and is
+  Demos predictions regenerated: no prediction moves; the dense Engine arm states 19 more premises (#670, O1, R0
+  floor bound). The frozen execution record holds `Rule.assumes` and `memory_class` (#749 reads them) and is
   re-frozen; the root import no longer loads scipy.optimize (#692).
 - **G9 Borel VarDim rates (2026-12-12).** Moment-free polynomial tails with transposes, forward controlled tails,
   sharp integer-label witnesses, exact a.s. schedule criteria and shared-innovation failure (`vardim_borel_*`).
