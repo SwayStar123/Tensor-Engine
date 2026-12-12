@@ -87,6 +87,7 @@ structure Hit where
   ctx : Ctx
   sel : Bool
   lag : Nat
+  realized : Bool := true
   deriving Repr, Inhabited
 
 def node (t : Term) (n : Nat) : Node := t.nodes.getD n (.opaque [] [])
@@ -105,20 +106,6 @@ def settle (grow : Ctx → Ctx) (seed : Ctx) (ls : List Nat) : Ctx :=
   let s := (List.range (3 * ls.length + 1)).foldl (fun s _ => grow s) seed
   if grow s = s then s else onLabels ls fun _ => .top
 
-/-- The slots a body reaches other than as a factor of the state in a product with it (`fuel` bounds the depth:
-    past it a slot counts as reached). -/
-def unannihilated (t : Term) (state : Nat) : Nat → Nat → Bool → List Nat
-  | 0, n, _ => [n]
-  | fuel + 1, n, factor =>
-    match node t n with
-    | .slot _ => if factor then [] else [n]
-    | .co _ true args =>
-        args.flatMap fun a => unannihilated t state fuel a (args.contains state && a != state)
-    | .input .. | .leaf _ | .draw _ => []
-    | .ein _ args | .co _ _ args | .opaque _ args | .recur _ args .. =>
-        args.flatMap fun a => unannihilated t state fuel a false
-    | .red _ _ a | .sel _ _ a | .aff _ _ _ _ a | .stop _ a => unannihilated t state fuel a false
-
 /-- A lag survives a step that reads each position label at its own reading (else every position may be read). -/
 def keepLag (t : Term) (ctx child : Ctx) (lag : Nat) : Nat :=
   if child.all fun (l, m) => (labelOf t l).sort != .position || m == ctx.get l then lag else 0
@@ -128,60 +115,86 @@ def Node.operands : Node → List Nat
   | .red _ _ a | .sel _ _ a | .aff _ _ _ _ a | .stop _ a => [a]
   | _ => []
 
-/-- Whether node `target` is below `n` (`fuel` bounds the depth: past it, not). -/
-def below (t : Term) : Nat → Nat → Nat → Bool
-  | 0, _, _ => false
-  | fuel + 1, n, target => n == target || (node t n).operands.any fun a => below t fuel a target
+/-- Nodes reachable from the roots, ignoring any edge blocked by a zero state. -/
+def below (t : Term) (roots : List Nat) (zero : Option Nat := none) : List Nat :=
+  (List.range t.nodes.size).foldr (fun n seen =>
+    if !seen.contains n then seen else
+    let args := match node t n, zero with
+      | .co _ true args, some z => if args.contains z then [z] else args
+      | nd, _ => nd.operands
+    args ++ seen) roots
 
-/-- The readings of the nodes below `n` read by `ctx` (`fuel` bounds the depth: past it every leaf reads top). -/
-def visit (t : Term) : Nat → Nat → Ctx → Bool → Nat → List Hit
-  | 0, n, _, sel, lag => [{node := n, ctx := onLabels (node t n).labels (fun _ => .top), sel, lag}]
-  | fuel + 1, n, ctx, sel, lag =>
-    match node t n with
-    | .input .. | .slot _ => [{node := n, ctx := onLabels (node t n).labels ctx.get, sel, lag}]
-    | .leaf _ | .draw _ => []
-    | .ein ls args => args.flatMap fun a =>
-        let c := onLabels (node t a).labels fun l => if ls.contains l then ctx.get l else .whole
-        visit t fuel a c sel (keepLag t ctx c lag)
-    | .co _ _ args => args.flatMap fun a => visit t fuel a (onLabels (node t a).labels ctx.get) sel lag
-    | .red _ over a =>
-        let c := onLabels (node t a).labels fun l => if over.contains l then .whole else ctx.get l
-        visit t fuel a c sel (keepLag t ctx c lag)
-    | .sel _ along a =>
-        let c := onLabels (node t a).labels fun l => if l == along then .whole else ctx.get l
-        visit t fuel a c true (keepLag t ctx c lag)
-    | .stop _ a => visit t fuel a ctx true lag
-    | .aff _ axis w frame a =>
-        let covers := !frame.isEmpty && frame.all fun (lo, hi, s, d, k) =>
-          0 ≤ lo && 0 ≤ hi && s == 1 && d == 1 && 0 < k
-        visit t fuel a (onLabels (node t a).labels fun l =>
-          if l == axis then (ctx.get w).then (if covers then .window else .top) else ctx.get l)
-          sel 0
-    | .opaque _ args => args.flatMap fun a => visit t fuel a (onLabels (node t a).labels fun _ => .top) sel 0
-    | .recur ls args state at_ next out =>
-        let p := ls.find? fun l => (labelOf t l).sort == .position
-        let inner : Ctx := ctx.filter fun (l, _) => some l != p
-        let fromOut := visit t fuel out inner false 0
-        let stateLs := (node t state).labels
-        let seed := (fromOut.filter (·.node == state)).foldl (fun c h => joinCtx c h.ctx)
-          (onLabels stateLs fun _ => .point)
-        let grow := fun (s : Ctx) => (visit t fuel next s false 0).filter (·.node == state) |>.foldl
-          (fun c h => joinCtx c h.ctx) s
-        let fix := settle grow seed stateLs
-        let later := visit t fuel next fix false 0
-        let free := unannihilated t state t.nodes.size next false ++ unannihilated t state t.nodes.size out false
-        -- every earlier position is certainly read only where the next state reads the state and the output it
-        let accumulates := later.any (·.node == state) && below t t.nodes.size out next
-        (args.zip at_).flatMap fun (a, sl) =>
-          let hits := (fromOut ++ later).filter (·.node == sl)
-          let own := hits.foldl (fun c h => joinCtx c h.ctx) (onLabels (node t sl).labels fun _ => .point)
-          let carried := later.any (·.node == sl)
-          let first := if free.contains sl then 0 else 1
-          let pm := (p.map ctx.get).getD .top
-          visit t fuel a (onLabels (node t a).labels fun l =>
-              if some l == p then pm.then (if !carried then .point else if accumulates then .pfx else .top)
-              else own.get l)
-            (sel || (!hits.isEmpty && hits.all (·.sel))) (if carried then first else max lag first)
+/-- All users' contributions to a node. A lower witness survives only if one contributor attained the join. -/
+def merge (h : Hit) (hs : List Hit) : Hit :=
+  let ctx := hs.foldl (fun c h => joinCtx c h.ctx) h.ctx
+  {node := h.node, ctx, sel := (h :: hs).all (·.sel), lag := hs.foldl (fun n h => min n h.lag) h.lag,
+   realized := (h :: hs).any fun x => x.realized && sameCtx ctx x.ctx}
+
+/-- Process a node once, after all its users. Keep the incoming edges for the final leaf queries. -/
+def distribute (send : Hit → List Hit) (n : Nat) (hits : List Hit) : List Hit :=
+  match hits.filter (·.node == n) with
+  | [] => hits
+  | h :: hs => send (merge h hs) ++ hits
+
+def sweep (send : Hit → List Hit) (n : Nat) (seed : Hit) : List Hit :=
+  (List.range n).foldr (distribute send) [seed]
+
+abbrev Body := Nat → Ctx → List Hit
+
+def send (t : Term) (body : Body) (h : Hit) : List Hit :=
+  let ctx := h.ctx
+  let sel := h.sel
+  let lag := h.lag
+  let emit := fun a c s d => {h with node := a, ctx := c, sel := s, lag := d}
+  match node t h.node with
+  | .input .. | .slot _ | .leaf _ | .draw _ => []
+  | .ein ls args => args.map fun a =>
+      let c := onLabels (node t a).labels fun l => if ls.contains l then ctx.get l else .whole
+      emit a c sel (keepLag t ctx c lag)
+  | .co _ _ args => args.map fun a => emit a (onLabels (node t a).labels ctx.get) sel lag
+  | .red _ over a =>
+      let c := onLabels (node t a).labels fun l => if over.contains l then .whole else ctx.get l
+      [emit a c sel (keepLag t ctx c lag)]
+  | .sel _ along a =>
+      let c := onLabels (node t a).labels fun l => if l == along then .whole else ctx.get l
+      [emit a c true (keepLag t ctx c lag)]
+  | .stop _ a => [emit a ctx true lag]
+  | .aff _ axis w frame a =>
+      let covers := !frame.isEmpty && frame.all fun (lo, hi, s, d, k) =>
+        0 ≤ lo && 0 ≤ hi && s == 1 && d == 1 && 0 < k
+      [emit a (onLabels (node t a).labels fun l =>
+        if l == axis then (ctx.get w).then (if covers then .window else .top) else ctx.get l)
+        sel 0]
+  | .opaque _ args => args.map fun a => emit a (onLabels (node t a).labels fun _ => .top) sel 0
+  | .recur ls args state at_ next out =>
+      let p := ls.find? fun l => (labelOf t l).sort == .position
+      let inner : Ctx := ctx.filter fun (l, _) => some l != p
+      let fromOut := body out inner
+      let stateLs := (node t state).labels
+      let seed := (fromOut.filter (·.node == state)).foldl (fun c h => joinCtx c h.ctx)
+        (onLabels stateLs fun _ => .point)
+      let grow := fun (s : Ctx) => (body next s).filter (·.node == state) |>.foldl
+        (fun c h => joinCtx c h.ctx) s
+      let fix := settle grow seed stateLs
+      let later := body next fix
+      let free := below t [next, out] (some state)
+      let accumulates := later.any (·.node == state) && (below t [out]).contains next
+      (args.zip at_).map fun (a, sl) =>
+        let hits := (fromOut ++ later).filter (·.node == sl)
+        let own := hits.foldl (fun c h => joinCtx c h.ctx) (onLabels (node t sl).labels fun _ => .point)
+        let carried := later.any (·.node == sl)
+        let first := if free.contains sl then 0 else 1
+        let pm := (p.map ctx.get).getD .top
+        emit a (onLabels (node t a).labels fun l =>
+            if some l == p then pm.then (if !carried then .point else if accumulates then .pfx else .top)
+            else own.get l)
+          (sel || (!hits.isEmpty && hits.all (·.sel))) (if carried then first else max lag first)
+
+/-- One reverse sweep per body. Only crossing into a nested recurrence spends fuel. -/
+def analyseFrom (t : Term) : Nat → Body
+  | 0 => fun n ctx => [{node := n, ctx, sel := false, lag := 0}]
+  | fuel + 1 => fun n ctx =>
+      sweep (send t (analyseFrom t fuel)) (n + 1) {node := n, ctx, sel := false, lag := 0}
 
 /-- What the paths from the root read of op input `i`: their joined readings, whether one path reads that join
     itself (else no read through it is certain), whether one is outside a `sel` (a gradient reads it), and their least
@@ -200,10 +213,10 @@ def reach (t : Term) (hits : List Hit) (i : Nat) : Option Reach :=
   | h :: hs =>
     let ctx := hs.foldl (fun c h => joinCtx c h.ctx) h.ctx
     some {ctx, live := mine.any (!·.sel), lag := hs.foldl (fun n h => min n h.lag) h.lag,
-          realized := (h :: hs).any fun h => sameCtx ctx h.ctx}
+          realized := (h :: hs).any fun h => h.realized && sameCtx ctx h.ctx}
 
 def analyse (t : Term) : List Hit :=
-  visit t t.nodes.size t.root (onLabels (node t t.root).labels fun _ => .point) false 0
+  analyseFrom t (t.nodes.size + 1) t.root (onLabels (node t t.root).labels fun _ => .point)
 
 /-- An input's own position label: its first position label, else its first key label. -/
 def lead (t : Term) (ls : List Nat) : Option Nat :=

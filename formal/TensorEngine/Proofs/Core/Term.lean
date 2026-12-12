@@ -148,7 +148,8 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     simp only [Option.some.injEq] at hr
     subst hr
     refine ⟨h, hs, hm, rfl, rfl, fun hz => ?_, fun hf x hx hx' => ?_⟩
-    · simpa [List.any_eq_true] using hz
+    · obtain ⟨x, hx, hr⟩ := List.any_eq_true.1 hz
+      exact ⟨x, hx, (Bool.and_eq_true_iff.1 hr).2⟩
     · simpa using List.any_eq_false.1 hf x ((hm x).2 ⟨hx, hx'⟩)
 
 /-- Every path's reading of each label is below the joined one. -/
@@ -189,6 +190,69 @@ theorem reach_live {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
   rcases List.mem_cons.1 ((hmem h).2 ⟨hh, hi⟩) with e | hm
   · rw [e]; exact f1
   · exact f2 h hm
+
+/-! ### Dependence through a shared subterm -/
+
+abbrev Coord := Nat → Nat
+
+/-- A path to an operand entry follows one instruction's index relation at each step. -/
+inductive Depends (edge : Nat → Coord → Nat → Coord → Prop) (i : Nat) (x : Coord) : Nat → Coord → Prop
+  | here : Depends edge i x i x
+  | via {n y a z} : a < n → edge n y a z → Depends edge i x a z → Depends edge i x n y
+
+def Hit.Allows (h : Hit) (o x : Coord) : Prop := ∀ l, (h.ctx.get l).Up (o l) (x l)
+
+theorem merge_upper (h : Hit) (hs : List Hit) {a : Hit} (ha : a ∈ h :: hs) (l : Nat) :
+    (a.ctx.get l).le ((merge h hs).ctx.get l) := by
+  obtain ⟨hl, hr⟩ := fold_ge hs h.ctx l
+  rcases List.mem_cons.1 ha with rfl | ha
+  · exact hl
+  · exact hr a ha
+
+theorem distribute_keeps (f : Hit → List Hit) (n : Nat) {h : Hit} {hs : List Hit} (hh : h ∈ hs) :
+    h ∈ distribute f n hs := by
+  unfold distribute
+  split
+  · exact hh
+  · exact List.mem_append_right _ hh
+
+/-- One step is sound if each indexed operand entry gets a message allowing it. -/
+def Transfers (f : Hit → List Hit) (edge : Nat → Coord → Nat → Coord → Prop) : Prop :=
+  ∀ (h : Hit) (o y : Coord) (a : Nat) (z : Coord), h.Allows o y → edge h.node y a z →
+    ∃ b ∈ f h, b.node = a ∧ b.Allows o z
+
+theorem sweep_upper {f : Hit → List Hit} {edge : Nat → Coord → Nat → Coord → Prop} (ht : Transfers f edge)
+    {i : Nat} {o x : Coord} (k : Nat) {hs : List Hit} {h : Hit} (hh : h ∈ hs) (hk : h.node < k)
+    {y : Coord} (hu : h.Allows o y) (hd : Depends edge i x h.node y) :
+    ∃ b ∈ (List.range k).foldr (distribute f) hs, b.node = i ∧ b.Allows o x := by
+  induction k generalizing h hs y with
+  | zero => omega
+  | succ k ih =>
+    rw [List.range_succ, List.foldr_append, List.foldr_cons, List.foldr_nil]
+    by_cases hn : h.node = k
+    · rw [hn] at hd
+      cases hd with
+      | here =>
+        have keep : ∀ ns : List Nat, h ∈ ns.foldr (distribute f) (distribute f i hs) := by
+          intro ns
+          induction ns with
+          | nil => exact distribute_keeps _ _ hh
+          | cons n ns hn => exact distribute_keeps _ _ hn
+        exact ⟨h, keep _, hn, hu⟩
+      | @via _ _ a z ha he hd =>
+        have mem : h ∈ hs.filter (·.node == k) := List.mem_filter.2 ⟨hh, by simp [hn]⟩
+        unfold distribute
+        generalize hlist : List.filter _ hs = ls at mem ⊢
+        cases ls with
+        | nil => simp at mem
+        | cons p ps =>
+          have hp := List.mem_filter.1 (show p ∈ hs.filter (·.node == k) by rw [hlist]; simp)
+          have eq : (merge p ps).node = k := by simpa [merge] using hp.2
+          have hm : (merge p ps).Allows o y := fun l => up_mono (merge_upper p ps mem l) (hu l)
+          rw [← eq] at he
+          obtain ⟨b, hb, eb, ub⟩ := ht _ o y a z hm he
+          exact ih (List.mem_append_left _ hb) (eb.symm ▸ ha) ub (eb.symm ▸ hd)
+    · exact ih (distribute_keeps _ _ hh) (by omega) hu hd
 
 /-! ### Recurrences -/
 
