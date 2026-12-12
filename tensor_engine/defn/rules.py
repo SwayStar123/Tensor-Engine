@@ -393,10 +393,10 @@ def _instruction(t, visit):
 
 
 def _peer_source(t):
-    """Only a bounded number of copies can use the unscaled pointwise pullback."""
+    """The local ports before expansion. The pullback sums the copies after the local derivative."""
     while isinstance(t, term.Move) and isinstance(t.ix, term.Bc) and t.ix.axis == t.ix.extent:
         axis = t.ix.axis
-        require(axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
+        require(axis.count is not None, t, "a bound extent for the peer broadcast")
         match t.args:
             case (term.Move(ix=term.Drop(axis=slot), args=(source,)) as dropped,) if (
                     slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION)
@@ -446,8 +446,8 @@ def instantiate(op, out, declared, *, requested=None):
     require(all(map(labelled, nodes)), out, "a claim for these labelled axes")
     if any(isinstance(t, term.Move) and isinstance(t.ix, term.Bc) for t in nodes):
         for axes in pointwise.broadcasts(term.Defn(out)).values():
-            require(pointwise.copies(op, None, axes) == ONE, out,
-                    "a copy-gradient law for a growing or unplaced peer broadcast")
+            require(pointwise.copies(op, op.counts, axes) is not None, out,
+                    "a bound extent for the peer broadcast")
     cell = read(out)
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
