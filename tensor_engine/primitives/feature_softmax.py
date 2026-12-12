@@ -471,9 +471,30 @@ def _taylor(n, sigma, rho, backward):
     return 1 - Fraction(high / (unit - uncertainty)), 1 - Fraction(max(0, low) / (unit + uncertainty))
 
 
+def _taylor_first(n, sigma, rho, backward):
+    """Short-circuit both the panel and direct grids when the Taylor bound alone meets the gate."""
+    if backward and n == 2:
+        rho = abs(rho)
+    if n <= 1 or not 0 < sigma <= SCORE_RMS_LIMIT or not -1 <= rho < 1 or not rho:
+        return None
+    # The remainder alone costs at least 16 delta²/6 times the lower gap bound (limit >= 16 slope).
+    if 16 * ((1 - rho) * sigma ** 2) ** 2 > 6 * MOMENT_TOLERANCE:
+        return None
+    unit, uncertainty = _unit(n, sigma, backward)
+    if unit <= uncertainty:
+        return None
+    low, high = _taylor(n, sigma, rho, backward)
+    if 0 < low <= high and high - low <= MOMENT_TOLERANCE * min(low, 1 - high):
+        return correlation_midpoint(f"softmax Taylor at rho {rho!r}", low, high)
+    return None
+
+
 @cache
 def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = False) -> float:
     """Normalise the overlap, combining the direct and small-gap enclosures before testing tolerance."""
+    early = _taylor_first(n, logit_rms, rho, backward)
+    if early is not None:
+        return early
     # For two logits reversing their signs swaps the weights but leaves J unchanged.
     if backward and n == 2:
         rho = abs(rho)
@@ -505,10 +526,14 @@ def correlation_map(n: int, logit_rms: float, backward: bool = False):
     def mapped(rhos):
         x = np.asarray(rhos, dtype=float)
         inputs, inverse = np.unique(x.ravel(), return_inverse=True)
-        estimates = (interpolated_pairs(n, logit_rms, inputs, backward)
+        early = {r: v for r in inputs if (v := _taylor_first(n, logit_rms, float(r), backward)) is not None}
+        pending = [r for r in inputs if r not in early]
+        estimates = (interpolated_pairs(n, logit_rms, pending, backward)
                      if n > 1 and 0 < logit_rms <= SCORE_RMS_LIMIT else {})
 
         def at(rho):
+            if rho in early:
+                return early[rho]
             if rho in estimates:
                 value, error = estimates[rho]
                 unit, bound = _unit(n, logit_rms, backward)

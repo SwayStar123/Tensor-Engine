@@ -1,5 +1,6 @@
 """`softmax_moments`: the Gamma-identity quadrature against independent references, inside its stated bound."""
 import math
+from unittest import mock
 
 import mpmath
 import numpy as np
@@ -8,6 +9,7 @@ from scipy.special import expit
 
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT, WEIGHTED_SUM_FOURTH_MOMENT
 from tensor_engine.errors import DerivationError
+from tensor_engine.primitives import feature_softmax
 from tensor_engine.primitives.feature_softmax import (_taylor, correlation_map, member_moments, pair_correlation,
                                                       pair_moments)
 from tensor_engine.softmax_moments import (KEY, SCORE_RMS_LIMIT, SINK_LIMIT, TOLERANCE, VARIANCE, expect,
@@ -237,15 +239,32 @@ def test_nearly_equal_jacobians_against_their_squared_difference():
 
 
 @pytest.mark.parametrize("backward", [False, True])
-def test_dense_correlation_panels_match_direct_quadrature(backward):
+@pytest.mark.parametrize("sigma", [0.5, 6.0])
+def test_dense_correlation_panels_match_direct_quadrature(backward, sigma):
     """Two panels, one near each end of the range, without coalescing neighbouring inputs."""
     inputs = np.linspace(0.76, 0.87, 32)
     rhos = np.r_[-inputs, inputs]
-    estimates = interpolated_pairs(8, 0.5, rhos, backward)
+    estimates = interpolated_pairs(8, sigma, rhos, backward)
     for rho in rhos:
         value, error = estimates[rho]
-        direct = pair_overlap(8, 0.5, rho)[int(backward)]
+        direct = pair_overlap(8, sigma, rho)[int(backward)]
         assert abs(value - direct) <= error + 1e-13 * direct + 1e-15 / 8
-    mapped = correlation_map(8, 0.5, backward)(rhos.reshape(8, 8))
-    reference = [pair_correlation(8, 0.5, r, backward) for r in rhos]
+    with mock.patch.object(feature_softmax, "correlation_midpoint", wraps=feature_softmax.correlation_midpoint) as gate:
+        mapped = correlation_map(8, sigma, backward)(rhos.reshape(8, 8))
+    unit, bound = feature_softmax._unit(8, sigma, backward)
+    intervals = [((v - e) / (unit + bound), (v + e) / (unit - bound)) for v, e in estimates.values()]
+    assert sorted(call.args[1:] for call in gate.call_args_list) == sorted(intervals)
+    reference = [pair_correlation(8, sigma, r, backward) for r in rhos]
     np.testing.assert_allclose(mapped.ravel(), reference, rtol=1e-12, atol=0)
+
+
+def test_small_gaps_need_no_pair_grid():
+    """Taylor resolves both maps for a dense set of nearly uniform rows before any panel or direct grid."""
+    from tensor_engine import softmax_moments
+
+    rhos = np.linspace(-0.99, 0.99, 200)
+    with mock.patch.object(softmax_moments, "pair_overlap", side_effect=AssertionError("unexpected quadrature")):
+        mapped = [correlation_map(8, 0.00025, b)(rhos) for b in (False, True)]
+    direct = np.array([pair_overlap(8, 0.00025, r) for r in rhos[::50]])
+    unit = pair_moments(8, 0.00025, 1.0)
+    np.testing.assert_allclose(np.array(mapped).T[::50], direct / unit, rtol=1e-12, atol=0)
