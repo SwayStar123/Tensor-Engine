@@ -276,6 +276,7 @@ def test_the_solver_finds_the_least_fixed_point_the_sweeps_reach_only_after_69(m
 def test_moves_halving_into_a_capping_piece_are_solved_at_its_fixed_point(monkeypatch):
     """x' = min(1 + x/2, 127/64): each move is half the last until the cap piece binds at 127/64 on the eighth sweep;
     the solver gives it at the fourth. Refused, no sweep count reaches it: unsettled, with the refusal named."""
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 3)     # seed, then three passes with unchanged support
     cap = n(width=Fraction(127, 64))
     halving = lambda x: (n(width=1) + (n() if x is None else x) / 2).min(cap)      # noqa: E731
     assert _swept(halving, monkeypatch) == (True, cap)
@@ -288,7 +289,7 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
     from tensor_engine.model_zoo.models import deep_transformer
     settled = derive_for(deep_transformer(), ADAM)
     assert settled.settled and settled.held_inits
-    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 0)
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     d = derive_for(deep_transformer(), ADAM)
     assert d.unsettled and not d.coupled and not d.held_inits
@@ -324,6 +325,7 @@ def test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lo
     """The held channel y is not monotone in x: the solver is tried and refuses (y's map, solved too, decreases in x),
     so the run is unsettled with that reason at its fourth iterate, never settled at x = 2 (no sweep goes on to the
     Kleene limit 11/5: the refusal is the result)."""
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 3)     # seed, then three passes with unchanged support
     solves = _spy_solver(monkeypatch)
     tried = []
     spied = solve._least_fixed_point
@@ -348,6 +350,7 @@ def test_an_iterate_above_its_sweep_is_refused_not_solved(monkeypatch):
     """Non-inflationary writes, with x kept or not: y falls along the iterates, so the solver refuses the falling
     iterate (no least fixed point above it in its class) at the fourth iterate (15/8, 9/8); neither run reads (3, 9/8)
     off it, nor sweeps on (with x kept the sweeps would settle at (3, 1): the refusal is the result)."""
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 3)     # seed, then three passes with unchanged support
     for keep_x in (True, False):
         ctx, state = _swept_channels(lambda x, y: _falling(x, y, keep_x), monkeypatch)
         assert not ctx.settled and ctx.unsettled[0].startswith(

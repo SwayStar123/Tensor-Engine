@@ -70,9 +70,9 @@ def test_the_slow_stream_reaches_its_fixed_point(slow_stream_evaluation):
 
 
 def test_the_slow_stream_needs_no_sweep_count(slow_stream_evaluation):
-    """Solved exactly after `solve.SOLVE_AFTER` sweeps, not swept its ~40."""
+    """Solved exactly after seeding and `solve.SOLVE_AFTER` sweeps, not swept its ~40."""
     d, sweeps = slow_stream_evaluation
-    assert d.settled and d.delta["stream"] == n(width="-1/8") and sweeps == solve.SOLVE_AFTER + 1
+    assert d.settled and d.delta["stream"] == n(width="-1/8") and sweeps == 1 + solve.SOLVE_AFTER + 1
 
 
 def diverging_stream() -> tuple[Graph, dict]:
@@ -118,13 +118,13 @@ def _sweeps(monkeypatch) -> list:
 
 
 def test_a_diverging_stream_is_derived_to_diverge_without_a_sweep_count(monkeypatch):
-    """W's random part multiplies the stream's change by n^(1/2) a sweep: after `solve.SOLVE_AFTER` sweeps the exact
+    """W's random part multiplies the stream's change by n^(1/2) a sweep: after seeding and `solve.SOLVE_AFTER` sweeps the exact
     solve derives that no finite fixed point exists (`fixpoint.Diverges`), naming the piece."""
     states = _sweeps(monkeypatch)
     d = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
     assert d.unsettled[0].startswith("residual stream changes diverge (derived): s[stream prop] = s[stream prop] "
                                      "n^(1/2) (after substituting 0 for s[stream prop_grown]) has no finite least ")
-    assert len(states) == solve.SOLVE_AFTER
+    assert len(states) == 1 + solve.SOLVE_AFTER
 
 
 CAP = n(width=10)
@@ -352,7 +352,7 @@ def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
     g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"), CROSS_ENTROPY)
     settled = derive(g)
     assert settled.settled and settled.delta["score"] is not None and ACTIVATION_ALIGNMENT in settled.stated
-    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 0)
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     cut = derive(g)
     assert not cut.settled and cut.delta["score"] is None and ACTIVATION_ALIGNMENT not in cut.stated
@@ -508,3 +508,18 @@ def test_the_engine_tells_mono_from_envelope_only_through_the_guarded_test():
     found = {(path.relative_to(root).as_posix(), read) for path in sorted(root.rglob("*.py"))
              if path != root / "exponents.py" for read in _form_reads(path.read_text(encoding="utf-8"))}
     assert not found
+
+
+def test_a_new_channel_can_cross_more_streams_than_the_plain_pass_count():
+    """Only W makes PROP. It reaches the next stream one pass later, including after SOLVE_AFTER."""
+    graph = Graph()
+    d = graph.dim("d", base_size=4, width=1)
+    x = graph.input("x", d, encoding="dense")
+    for i in range(6):
+        h = graph.stream(x, f"h{i}", depth=ONE)
+        branch = graph.linear(h, d, "W") if not i else graph.scale(h, ONE, f"id{i}")
+        x = graph.residual(h, branch, f"res{i}", scale=ONE)
+    graph.loss(x, CROSS_ENTROPY)
+    scales = {"W": ParamScales(n(width="-1/2"), n(width=-1))}
+    result = solve.evaluate(graph, scales, Assumptions(propagation=Propagation(), grown_starts=()))
+    assert result.settled and result.streams["h5"][Channel.PROP] == ONE

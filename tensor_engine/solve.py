@@ -8035,7 +8035,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                    like=None, checking: bool = True, weak: tuple | None = None, ceiling: dict | None = None,
                    held: dict | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their least fixed point. The sweeps reach
-    it within `SOLVE_AFTER` sweeps, or `_least_fixed_point` decides it exactly: the solution, or a derived divergence
+    it in plain passes or `_least_fixed_point` decides it after `SOLVE_AFTER` support-stable passes: a solution, divergence
     or jump (`fixpoint.Diverges`, `fixpoint.Jumps`), or a refusal (the sweep's map not extractable, the solve past the
     scale cap, a parameter's cell undecided). No sweep count bounds the result: `SOLVE_AFTER` only defers the solve's
     cost. A sweep outgrowing the scale cap raises `ScaleTooComplex` unless the solve settles the streams. Unsolved, the
@@ -8105,7 +8105,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             fixpoint.bounds().append(f"the streams read at the pre-fixed point {ceiling} ({why})")
         return results
 
-    for _ in range(SOLVE_AFTER):
+    count = 0
+    while True:
         try:
             ctx, fwd, change, updated = sweep(streams, checking)
         except ScaleTooComplex as error:
@@ -8116,7 +8117,11 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         like = ctx
         if updated == streams:
             return ctx, fwd, change, streams
+        # Each stream join can add either channel just once. Extraction needs a fixed set of live channels.
+        count = 0 if _support(streams) < _support(updated) else count + 1
         before, streams = streams, updated
+        if count >= SOLVE_AFTER:
+            break
     found = solved()
     if not isinstance(found, Exception):
         return found
@@ -8278,6 +8283,10 @@ def _leaves(state: dict, path: tuple = ()) -> dict:
     for key, value in state.items():
         out.update(_leaves(value, path + (key,)) if isinstance(value, dict) else {path + (key,): value})
     return out
+
+
+def _support(state: dict) -> set:
+    return {path for path, value in _leaves(state).items() if value is not None}
 
 
 def _below(state: dict, bound: dict) -> bool:

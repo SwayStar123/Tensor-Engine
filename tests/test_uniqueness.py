@@ -581,7 +581,7 @@ def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
     def refuse(*args):
         raise solve.Unsolved("test refusal")
 
-    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 0)
     monkeypatch.setattr(solve, "_least_fixed_point", refuse)
     assert uq.effects_at(d, call, {}) is None and uq.exact_at(d, call, {}) is None
     (problem,) = uq.symmetry_problems(d, call, {})
