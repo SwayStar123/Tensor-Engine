@@ -340,6 +340,7 @@ class Rec(Term):
     memory: Mono = None
     name: str | None = None
     grad: str | None = None     # the sum the state's gradient adds over the memory
+    reverse: bool = False
 
     @property
     def operands(self):
@@ -377,8 +378,8 @@ def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, g
     return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept), how, over, arg, name, groups, axes)
 
 
-def walk(t: Term):
-    """Every term below ``t`` (itself included, a `Rec`'s body too), each once, operands first."""
+def walk(t: Term, *, bodies: bool = True):
+    """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
     seen: dict[int, Term] = {}
 
     stack = [(t, False)]
@@ -390,7 +391,7 @@ def walk(t: Term):
             seen[id(x)] = x
             continue
         stack.append((x, True))
-        if isinstance(x, Rec):
+        if bodies and isinstance(x, Rec):
             stack.extend(((x.out, False), (x.next, False)))
         if isinstance(x, Const) and x.like is not None:
             stack.append((x.like, False))
