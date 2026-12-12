@@ -20,7 +20,7 @@ theorem lln_rows_I {I : (ℕ → ENNReal) → Prop} {s : ℕ} (hI : RateIdeal I 
     (hf : PseudoLipschitz f L p) :
     CvI I (fun n => Limits.weightLaw n k) (fun n E => (∑ i, f (E i)) / n) (∫ ξ, f ξ ∂(stdPi k)) := by
   intro ε hε
-  obtain ⟨D, hD, h⟩ := avg_tail_pow hf.continuous.measurable hf.growth s hε
+  obtain ⟨D, hD, h⟩ := avg_tail_pow hf.continuous.measurable hf.growth hε s
   exact hI.of_le_div_pow (fun _ => prob_le_one) hD h
 
 end TensorEngine.Rate

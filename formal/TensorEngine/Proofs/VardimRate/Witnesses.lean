@@ -58,7 +58,7 @@ theorem fixed_class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C) (f : (Fin k 
       (∫ ξ, f ξ ∂stdPi k) := by
   classical
   intro ε hε s
-  obtain ⟨D, hD, htail⟩ := Rate.avg_tail_pow hf.continuous.measurable hf.growth s hε
+  obtain ⟨D, hD, htail⟩ := Rate.avg_tail_pow hf.continuous.measurable hf.growth hε s
   refine ⟨D.toNNReal, fun n hn => ?_⟩
   let bad := {X : Fin (n c) → Fin k → ℝ | ε ≤ |(∑ i, f (X i)) / n c - ∫ ξ, f ξ ∂stdPi k|}
   have hm : Measurable (fun X : Fin (n c) → Fin k → ℝ => ∑ i, f (X i)) :=

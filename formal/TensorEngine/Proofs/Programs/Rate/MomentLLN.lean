@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.Programs.GaussianGrowth
 import TensorEngine.Proofs.Programs.NonSmooth.Reg
+import TensorEngine.Proofs.Programs.Rate.Fast
 import TensorEngine.Proofs.Programs.Rate.IID
 
 open MeasureTheory Finset Filter Topology
@@ -12,9 +13,9 @@ open Programs.GenX.NonSmooth (LocReg)
 
 /-- Averages of a Borel polynomially bounded function of iid Gaussian rows concentrate at every polynomial rate. -/
 theorem avg_tail_pow {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) {C : ℝ} {p : ℕ}
-    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ p) (s : ℕ) {ε : ℝ} (hε : 0 < ε) :
-    ∃ D : ℝ≥0∞, D ≠ ∞ ∧ ∀ n : ℕ, 1 ≤ n →
-      Limits.weightLaw n k {E | ε ≤ |(∑ i, f (E i)) / n - ∫ ξ, f ξ ∂(stdPi k)|} ≤ D / (n : ℝ≥0∞) ^ s := by
+    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ p) {ε : ℝ} (hε : 0 < ε) :
+    FastRate fun n => Limits.weightLaw n k {E | ε ≤ |(∑ i, f (E i)) / n - ∫ ξ, f ξ ∂(stdPi k)|} := by
+  intro s
   rcases Nat.eq_zero_or_pos s with rfl | hs
   · refine ⟨1, ENNReal.one_ne_top, fun n _ => ?_⟩
     rw [pow_zero, div_one]
@@ -26,10 +27,11 @@ theorem avg_tail_pow {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Measurable f)
   rw [← ofReal_div_pow _ (by omega), div_div]
   exact iid_average_tail_even (stdPi k) f hs hL hε hn
 
-/-- Uniform form: one radius δ and one constant serve every parameter sequence and every exceptional event. -/
+/-- One radius works for every polynomial order, parameter sequence and exceptional event. -/
 theorem lln_param_reg_tail {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ} {F : Θ → (Fin k → ℝ) → ℝ} {θ₀ : Θ}
-    (hF : LocReg F θ₀) (s : ℕ) {ε : ℝ} (hε : 0 < ε) :
-    ∃ δ > 0, ∃ D : ℝ≥0∞, D ≠ ∞ ∧ ∀ (θ : ∀ n, (Fin n → Fin k → ℝ) → Θ) (R : ∀ n, Set (Fin n → Fin k → ℝ)), ∀ n ≥ 1,
+    (hF : LocReg F θ₀) {ε : ℝ} (hε : 0 < ε) :
+    ∃ δ > 0, ∀ s : ℕ, ∃ D : ℝ≥0∞, D ≠ ∞ ∧
+      ∀ (θ : ∀ n, (Fin n → Fin k → ℝ) → Θ) (R : ∀ n, Set (Fin n → Fin k → ℝ)), ∀ n ≥ 1,
       Limits.weightLaw n k ({E | ε ≤ |(∑ i, F (θ n E) (E i)) / n - ∫ ξ, F θ₀ ξ ∂(stdPi k)|} \ R n) ≤
         Limits.weightLaw n k ({E | δ ≤ ‖θ n E - θ₀‖} \ R n) + D / (n : ℝ≥0∞) ^ s := by
   obtain ⟨hm, C, p, D, -, hgr, hDm, hDb, hD, hlim⟩ := hF
@@ -45,11 +47,12 @@ theorem lln_param_reg_tail {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ} {F
   obtain ⟨j, hj⟩ := (hint.eventually (gt_mem_nhds (by linarith : (0 : ℝ) < ε / 4))).exists
   set mD := ∫ e, |D j e| ∂(stdPi k)
   have hδ : (0 : ℝ) < 1 / ((j : ℝ) + 1) := by positivity
+  refine ⟨_, hδ, fun s => ?_⟩
   obtain ⟨A, hA, ha⟩ := avg_tail_pow (hDm j).abs (C := C) (p := p)
-    (fun e => by simpa using hDb j e) s (by positivity : 0 < ε / 4)
+    (fun e => by simpa using hDb j e) (by positivity : 0 < ε / 4) s
   obtain ⟨B, hB, hb⟩ := avg_tail_pow hm (C := C) (p := p)
-    (fun e => hgr θ₀ e (by simp)) s (half_pos hε)
-  refine ⟨_, hδ, A + B, ENNReal.add_ne_top.2 ⟨hA, hB⟩, fun θ R n hn => ?_⟩
+    (fun e => hgr θ₀ e (by simp)) (half_pos hε) s
+  refine ⟨A + B, ENNReal.add_ne_top.2 ⟨hA, hB⟩, fun θ R n hn => ?_⟩
   rw [ENNReal.add_div]
   refine le_trans ?_ (add_le_add le_rfl (add_le_add (ha n hn) (hb n hn)))
   refine (measure_mono ?_).trans ((measure_union_le _ _).trans
@@ -79,7 +82,8 @@ theorem lln_param_reg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : Rate
     (hθ : ∀ δ > 0, I fun n => Limits.weightLaw n k {E | δ ≤ ‖θ n E - θ₀‖}) :
     CvI I (fun n => Limits.weightLaw n k) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi k)) := by
   intro ε hε
-  obtain ⟨δ, hδ, D, hD, htail⟩ := lln_param_reg_tail hF s hε
+  obtain ⟨δ, hδ, h⟩ := lln_param_reg_tail hF hε
+  obtain ⟨D, hD, htail⟩ := h s
   have herr : I fun n => min 1 (D / (n : ℝ≥0∞) ^ s) :=
     hI.of_le_div_pow (fun _ => min_le_left _ _) hD fun _ _ => min_le_right _ _
   refine hI.mono_eventually (fun _ => prob_le_one) ?_ (hI.add (hθ δ hδ) herr)
