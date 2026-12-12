@@ -4106,6 +4106,7 @@ tensor_engine/input_set.py
 tensor_engine/intervals.py
 tensor_engine/jets.py
 tensor_engine/kernel_regularity.py
+tensor_engine/key_share.py
 tensor_engine/kinks.py
 tensor_engine/lag_enclosure.py
 tensor_engine/lineage.py
