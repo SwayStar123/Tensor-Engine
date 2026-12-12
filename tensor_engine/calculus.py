@@ -438,6 +438,18 @@ def _composed_memory_class(owner: str, *parts) -> MemoryClass:
     return classes[0]
 
 
+def checked_memory_class(owner: str, memory, keeps_second_moment: bool = True) -> MemoryClass:
+    """``memory`` as a class, refused if unknown or hybrid without a running second moment (the hybrid clock is the
+    second moment's)."""
+    try:
+        memory = MemoryClass(memory)
+    except ValueError:
+        raise ValueError(f"transform {owner}: unknown memory class {memory!r}") from None
+    if memory is MemoryClass.HYBRID and not keeps_second_moment:
+        raise ValueError(f"transform {owner} cannot use hybrid memory: it has no running second moment")
+    return memory
+
+
 # ----- transforms ------------------------------------------------------------------------------------------
 
 MOMENTUM = State("m", Grade(first=1))     # the filtered gradient (an EMA, heavy ball, Nesterov, Lion's argument)
@@ -854,7 +866,9 @@ class Transform:
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
         `AdEMAMix`). A transform without a rule says so."""
-        raise FirstStepRefused(f"first-step coefficients of transform {self}")
+        raise FirstStepRefused(
+            f"first-step coefficients of transform {self}: it defines no first-step rule, so none exists for an "
+            "optimizer containing it")
 
     def step_scale_filter(self, betas) -> Filter:
         """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
@@ -1124,12 +1138,7 @@ class Identity(Transform):
         return False        # linear in the gradient
 
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        if self.memory_class is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory: it has no running second moment")
+        object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
 
     @property
     def name(self):
@@ -1391,18 +1400,13 @@ class Elementwise(Transform):
         return self.damped
 
     def __post_init__(self):
-        memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
-        try:
-            memory = MemoryClass.FIXED if memory is None else MemoryClass(memory)
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {memory!r}") from None
-        object.__setattr__(self, "memory_class", memory)
-        if not self.damped and memory is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
         try:
             object.__setattr__(self, "moment", SecondMoment(self.moment))
         except ValueError:
             raise ValueError(f"Elementwise moment {self.moment!r}: one of {[m.value for m in SecondMoment]}") from None
+        memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
+        memory = checked_memory_class(self.name, MemoryClass.FIXED if memory is None else memory, self.damped)
+        object.__setattr__(self, "memory_class", memory)
         if self.power not in (1, 2):
             raise ValueError(f"Elementwise power {self.power}: eps is added to sqrt(V) (1) or to g^2 (2)")
         if not self.damped and (not self.moment.entrywise or self.power != 1):
@@ -2357,12 +2361,7 @@ class Orthogonal(Transform):
         return False        # normalised as a whole: the polar factor (P450: Muon reads no non-PL kernel)
 
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        if self.memory_class is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
+        object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
         if self.memory_class is not MemoryClass.FIXED and self.momentum != ORTHOGONAL_MOMENTUM:
             raise ValueError(f"transform {self.name}: momentum {self.momentum} with {self.memory_class.value} memory: "
                              "it runs the emitted beta1; momentum applies to fixed memory only")
@@ -2544,7 +2543,8 @@ class Orthogonal(Transform):
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
-            raise FirstStepRefused("first-step coefficients of Muon on a vector")
+            raise FirstStepRefused("first-step coefficients of Muon on a vector: it orthogonalises matrices (give "
+                                   "vector parameters another optimizer with an `Assignment`)")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
@@ -2661,11 +2661,7 @@ class Kronecker(Transform):
         return self.block is not None and eps_vanishing     # a block normalised by its own norm + eps (unblocked: whole)
 
     def __post_init__(self):
-        try:
-            memory = MemoryClass(self.memory_class)
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        object.__setattr__(self, "memory_class", memory)
+        object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class))
         object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank, self.block))
         for side in ("e_left", "e_right"):
             if isinstance(value := getattr(self, side), float):     # 0.3 + 0.2 is not 1/2: the spelling would decide
@@ -2904,10 +2900,7 @@ class Rotated(Transform):
         return eps_vanishing        # Adam in the rotated basis
 
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
+        object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class))
         if self.decay is not None and self.spread != 0:
             raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
@@ -3961,15 +3954,23 @@ class Assignment(Optimizer):
         # Raw retractions keep the inner step; normalised and tangent steps set their own size.
         return (manifold is None or manifold.step == ManifoldStep.RAW) and optimizer.second_moment_sized(param, geometry)
 
+    @staticmethod
+    def _fixes_memory(manifold) -> bool:
+        """Whether the manifold normalises the step after its filter, which fixes the memory."""
+        return manifold is not None and manifold.normalises_after_filter(False)
+
     def memory_class_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        if manifold is not None and manifold.normalises_after_filter(False):
-            return MemoryClass.FIXED
-        return optimizer.memory_class_for(param, geometry)
+        return MemoryClass.FIXED if self._fixes_memory(manifold) else optimizer.memory_class_for(param, geometry)
 
     def memory_clocks_for(self, param, geometry):
-        optimizer, _ = self._update(param, geometry)
-        return optimizer.memory_clocks_for(param, geometry)
+        optimizer, manifold = self._update(param, geometry)
+        clocks = optimizer.memory_clocks_for(param, geometry)
+        if clocks is not None and self._fixes_memory(manifold) and clocks != MemoryClocks.default(MemoryClass.FIXED):
+            raise ValueError(f"memory_clocks {clocks} declared for {param.name}, whose manifold normalises the step "
+                             "after its filter: the normalisation fixes the memory (fixed), so no scaling clock "
+                             "applies")
+        return clocks
 
     def gradient_coupled_l2_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
@@ -3983,7 +3984,7 @@ class Assignment(Optimizer):
     def rule_data_for(self, param, geometry):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
-        if manifold is not None and manifold.normalises_after_filter(False):
+        if self._fixes_memory(manifold):
             return dataclasses.replace(data, centred_response=False, entrywise=False,
                                        centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
         return data

@@ -24,7 +24,8 @@ from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
-from ..sde import B, D, TrainingScale, Undetermined, entrywise_batch_law, parameter_schedules, row_premises
+from ..sde import (B, TrainingScale, Undetermined, entrywise_batch_law, parameter_moments, parameter_schedules,
+                   row_premises, sums_batch)
 from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
@@ -190,8 +191,9 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     stated = [GAUSSIAN_ENTRIES, READOUT_ENTRIES]
     per_token, loss = Mono(), ()
     if training is not None:
-        stated.append(MEAN_LOSS)
-        per_token, loss = -B, (MEAN_LOSS,)
+        if not sums_batch(d.graph):
+            stated.append(MEAN_LOSS)
+            per_token, loss = -B, (MEAN_LOSS,)
     producers = {op.output.name: op.param.name for op in d.graph.ops if op.param is not None}
     out = []
     for name, scale in d.forward.items():
@@ -228,8 +230,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         if name in schedules:
             s = schedules[name]
             group = training[name] if isinstance(training, Mapping) else training
-            _, b, dominance, error = group.moments(batch=B + s.exposure.scale, tokens=D + s.exposure.scale,
-                                                   require_first=False)
+            _, b, dominance, error = parameter_moments(d.graph, group, s.exposure, require_first=False)
             batch, rows = entrywise_batch_law(d, name, b, error)
             step, axes = s.update, s.axes
             moments, schedule = (*loss, dominance), s.assumes
