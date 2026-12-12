@@ -389,14 +389,15 @@ class FaceReadings:
         """A missing diagonal is not evidence that the two axes have independent rules."""
         from .sde import Undetermined
         faces = tuple(atlas.axes for atlas in self.atlases)
-        skipped = [why.reason for pair, why in self.skipped_diagonals.items() if ray_domain.mixed(rates, (pair,), faces)]
+        skipped = [why.reason for pair, why in self.skipped_diagonals.items()
+                   if ray_domain.mixed(rates, (pair,), faces) is not False]
         if skipped:
             return Undetermined(f"joint reading undetermined along {ray_label(rates)}: "
                                 "coupling discovery skipped the excluded diagonal(s): " + "; ".join(skipped))
         return None
 
     def needs_reading(self, rates: Mapping[str, Fraction]) -> bool:
-        return ray_domain.mixed(rates, (*self.components, *self.skipped_diagonals))
+        return ray_domain.mixed(rates, (*self.components, *self.skipped_diagonals)) is not False
 
     def _on_admitted_ray(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
         from .sde import Undetermined
@@ -6097,12 +6098,14 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 def _sum_ray_limits(x: Tensor, length: Mono, out: str, what: str, kind: str, *,
                     builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | None]]:
     """The limit for each upstream sum; construction also checks along shrinking count axes."""
-    if ray_domain.intersection((length,), length.axes) is None:
+    if not length.powers:
         return
     if builder:
+        if ray_domain.intersection((length,), length.axes) is None:
+            return
         length = Mono(tuple((axis, abs(rate)) for axis, rate in length.powers))
     for op, source, growth in sum_growth_limits(x, length):
-        if ray_domain.intersection((growth,), growth.axes) is None:
+        if ray_domain.empty(growth):
             continue
         why = (f"{op.kind} {op.output.name} computes {x.name} without declared forward sums" if source is None
                else f"so does a sum computing {x.name} ({op.kind} {op.output.name}'s {source.what})")
@@ -6122,7 +6125,7 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
                 if count.fixed_sums_of is not None:
                     found.extend(limit for limit, _, _ in _sum_ray_limits(
                         count.fixed_sums_of, count.length, op.output.name, count.what, op.kind))
-        unique = {(limit.output, limit.growth): limit for limit in reversed(found)}
+        unique = {(limit.output, limit.groups): limit for limit in reversed(found)}
         return tuple(reversed(unique.values()))
     return rule_memo.once(("growth limits", graph), graph, limits)
 
@@ -7125,7 +7128,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                       f"{envelope}; {provenance}", v)
     for along, hold, (ray, w, solution, found) in records:
         if (bound is not None and not any(along <= comp and hold == h for comp, h in discarded)
-                and not (split and ray_domain.mixed(w, split))):
+                and (not split or ray_domain.mixed(w, split) is False)):
             if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
                 bound.append(RayBinding(ray, w, solution, kept))
     def read_point(rates):

@@ -44,12 +44,12 @@ CHANGE_SE_BOUND = 0.01  # the model slope's quadrature SE above which it is refu
 
 
 def joint_router(fan_experts: int | Fraction = 0, free: bool = False, *, graph: Graph | None = None,
-                 axis: str = "experts") -> Graph:
+                 axis: str = "experts", fan_width: int = 1) -> Graph:
     """A router whose fan-in grows with the width and members with the experts, read by a vocab readout: its softmax
     has no derived mixed-ray reading."""
     g = Graph() if graph is None else graph
     vocab, members = g.dim("vocab"), g.dim("members", **{axis: 1})
-    source = g.dim("source", width=1, **{axis: fan_experts})
+    source = g.dim("source", width=fan_width, **{axis: fan_experts})
     x = g.norm(g.linear(g.input("tokens", vocab), source, "embed"), "ln")
     p = g.feature_softmax(g.linear(x, members, "W_logits"), members, "p")
     g.loss(g.linear(g.scale(p, name="free") if free else p, vocab, "unembed"), CROSS_ENTROPY)

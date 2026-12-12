@@ -220,12 +220,13 @@ INIT_INDEPENDENT_OF = ("depth",)    # what the frozen rules were derived with
 
 
 def _limits_json(limits) -> list:
-    return [{"output": limit.output, "growth": _mono_json(limit.growth), "reason": limit.reason} for limit in limits]
+    from tensor_engine.rules_data import _ray_limit_data
+    return list(map(_ray_limit_data, limits))
 
 
 def _limits(raw) -> tuple:
-    from tensor_engine.solve import RayLimit
-    return tuple(RayLimit(limit["output"], _mono(limit["growth"]), limit["reason"]) for limit in raw)
+    from tensor_engine.rules_data import _load_ray_limit
+    return tuple(map(_load_ray_limit, raw))
 
 
 def _refusal_json(refusal) -> dict | None:

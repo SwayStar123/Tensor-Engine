@@ -13,10 +13,10 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize, ray_domain, rules, torch_ops
+from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, core, derive_for, parameterize, ray_domain, rules, torch_ops
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
 from tensor_engine.codegen import generate
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import CoreUnavailableWarning, DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_branch, require_factor_branch
@@ -645,6 +645,36 @@ def test_concrete_graph_model_and_loaded_rules_refuse_the_mixed_ray():
     ray = audit.EMPIRICAL_RAY
     assert d.unsound_along(ray) == d.rules_along(ray) == d.ray_refusal(ray)
     assert d.rules_along({"width": F(1)})["mu[W_logits]"] == d.exponent_at("mu", "W_logits", {"width": F(1)})
+
+
+@pytest.mark.parametrize("without_core", [False, True])
+def test_signed_router_growth_survives_projection_and_export(monkeypatch, without_core):
+    """The fan-in grows when width shrinks. Dropping its other row would wrongly refuse fixed experts too."""
+    if without_core:
+        monkeypatch.setattr(core, "_LIB", None)
+    graph = joint_router(fan_width=-1)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    loaded = load_rules(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 32}))
+    assert loaded.ray_limits == d.ray_limits
+    grows = {"width": F(-1), "experts": F(1)}
+    fixed = {"width": F(-1)}
+    assert isinstance(d.exponent_at("forward", "p", grows), Undetermined)
+    assert derive_for(graph.along(grows), ADAM).outside_domain is not None
+    assert d.ray_refusal(fixed) is None and derive_for(graph.along(fixed), ADAM).outside_domain is None
+    for branch in (rules, loaded.rules):
+        with pytest.raises(DerivationError, match="outside the rule domain"):
+            require_branch(branch["W_logits"], {"width": 0.5, "experts": 2}, ("lr",))
+        require_branch(branch["W_logits"], {"width": 0.5, "experts": 1}, ("lr",))
+
+
+def test_without_core_a_skipped_diagonal_only_blocks_readings_mixing_its_axes(monkeypatch):
+    graph = _with_depth(joint_router())
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning):
+        d = derive_for(graph, ADAM)
+    assert d.ray_refusal({"width": F(1), "depth": F(1)}) is None
+    assert d.face_readings.skipped_refusal({"width": F(1), "experts": F(1)}) is not None
 
 
 def test_certified_face_diagnostics_do_not_enter_exported_application_rules():
