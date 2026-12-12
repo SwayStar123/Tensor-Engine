@@ -469,11 +469,13 @@ def _sink(growing: bool) -> Graph:
 
 
 def _depth_read(features: bool, depth: bool) -> Graph:
-    """A depth read with query w over features (growing with width, or not) of a stack (growing with depth, or not)."""
+    """A depth read with query w over features (growing with width, or not) of a stack (growing with depth, or not) and
+    a partial: over the stack's start alone its weight is 1 and w has no gradient (`DepthRead.flat_at`)."""
     g = Graph()
-    x = g.input("x", g.dim("d", width=1) if features else g.dim("d"), encoding="dense")
-    stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1) if depth else Mono())
-    g.loss(g.linear(g.depth_read(stack, "read", query="w"), g.dim("out"), "W_out"))
+    d = g.dim("d", width=1) if features else g.dim("d")
+    stack = g.depth_stack(g.input("x", d, encoding="dense"), "stack", depth=Mono.of(depth=1) if depth else Mono())
+    read = g.depth_read(stack, "read", query="w", partial=g.input("partial", d, encoding="dense"))
+    g.loss(g.linear(read, g.dim("out"), "W_out"))
     return g
 
 

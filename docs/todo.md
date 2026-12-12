@@ -109,7 +109,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit
     Jacobian mixing and the finite-n term, so it is not the own-output 1/P_eff.
   - `step_constants` refuses the dense release model: `Expand.first_step` gates GQA's fixed-ratio kv-head repeat
-    conservatively (`GatedStatistic` at blocks.0.mlp_norm) although the head count grows.
+    conservatively (gated statistic at blocks.0.mlp_norm) although the head count grows.
   - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
     cannot carry it.
   - The damping u derived from the rule's eps (declared now; damped Adam has no default).
@@ -251,23 +251,34 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) One softmax row is exact (`softmax_moments`, bounded). Open: `pair_moments` (two correlated rows: two Gamma
-    variables, a 2-D per-key factor), `member_moments`' E Σ√w, pool's shared-Gram stream, score RMS > 48 (refused);
-    top-k `Visibility.mask` → hypergeometric weights.
+    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_mehler`, Mehler series
+    with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
+    where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
+    series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
+    way past), ρ near 1 at RMS ≥ 2. Refused until derived (astra prompts): pool's shared-Gram stream at logit RMS > 0
+    (P471), Sinkhorn's first step (P472), `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48
+    (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
+    midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP`: coloured and finite-product laws (including joint Stein projections), remaining
     matrix reads (balance, factored, sign, post-moment, action), #235's routed draw.
-    (c) Scalar constants: the derivative maps of the smooth activations without a closed kernel (tanh, silu, ...) still
-    take a 2-D correlation quadrature (their value maps read `act_corr_bound`); `gamma_root` 7 % high (exact via the
-    Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
+    (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
+    `Program.derivative` (certified; a kink in a derivative program refuses); `gamma_root` 7 % high (exact via the
+    Laplace transform); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined; the
     lifted-crossing rank decision (`lag_enclosure`, read by `RankReading.crossovers_at`) is Python: port to the core.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
-    (f) #280's RQMC: exact conditional expectation given the common draw. (h) Certified activation
+    (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
+    conditional expectation given the common draw is derived. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
     formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h (tanh at
-    r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); a tighter tail near rho = 1
-    (1 - rho^k <= k (1 - rho), derivative Parseval) needs E fn'(x)^2 certified.
+    r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); the derivative-Parseval lower
+    tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
+    derivative program).
+    Cost (2026-12-12): the derivation grid makes no core quadrature request; tests pay ~35 s per (fn, r) Hermite
+    request (`_energies`, degree 20), ~9.5 s per `act_abs_bound`, per process, and float-noise r (1 ± ulps) repeats
+    them (gate set: 3.1 ks of 16.3 ks). Next: certified enclosures on a fixed r grid, generated once and checked by
+    the core at build, with an enclosure over an r interval (the core taking an interval scale) for r off the grid.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
@@ -613,7 +624,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Read at the mean, stated: a stream sum's row law (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout: the step constants over-state the readout 2.7x
     (Adam) / 7x (SGD) measured.
-  - Refused: per-use factors that can cancel (`latent`, `noncancelling`: tanh, relu, linear gates; `parallel_block`'s
+  - Refused: per-use factors that can cancel (`Stat.gated`, `noncancelling`: tanh, relu, linear gates; `parallel_block`'s
     kv copies, then its contract on value-conditioned keys), a mix's weights under an oblique radial share; at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys
     or values correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several
     signal parts' joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix
@@ -627,9 +638,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its stream) with its own covariance, through sums, products, copies, norms and mixes. A gradient carried by an
     op's eps alone (annihilated at eps = 0) is refused, a Sinkhorn's at 20 iterations too (eps 1e-3). Over-refused: a
     final whole norm over (n, d) in place of the gated collapse (`Stat.row`), nonzero-init gate biases.
-  - Diagnose `_gated_mix`'s Adam miss (copied streams times copies of a second embedding; `tests/known_misses.py`
-    "first-step misses", findings 2026-11-18), and `written_shared`'s head under Adam (1.64x: read at the mean of a
-    normalised input of nonzero mean; SGD within budget).
   - "One source" is structural (a summed dim of exact extent 1): a dim of base size 1 without an exact extent takes
     the generic mix rule, which predicts nonzero read-gate gains the executed step annihilates.
   - Engine-wide, not mHC's: ln_f's first-step gain (`NORM_STATISTIC_AT_MEAN`) and small vocabularies (token

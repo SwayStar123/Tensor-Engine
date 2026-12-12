@@ -82,7 +82,7 @@
   op reshape (getitem_5) -> view_1[n2,f16] param=None 
   op reshape (getitem_6) -> view_2[n2,f16] param=None 
   op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -107,7 +107,7 @@
   op reshape (getitem_11) -> view_5[n2,f16] param=None 
   op reshape (getitem_12) -> view_6[n2,f16] param=None 
   op contract (view_4, view_5) -> scaled_dot_product_attention_1_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_1_probs, view_6) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
   op linear (view_7) -> h.1.c_proj.weight[n32] param=h.1.c_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -210,7 +210,7 @@
   op reshape (getitem_5) -> view_1[n2,f16] param=None 
   op reshape (getitem_6) -> view_2[n2,f16] param=None 
   op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -235,7 +235,7 @@
   op reshape (getitem_11) -> view_5[n2,f16] param=None 
   op reshape (getitem_12) -> view_6[n2,f16] param=None 
   op contract (view_4, view_5) -> scaled_dot_product_attention_1_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_1_probs, view_6) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
   op linear (view_7) -> h.1.c_proj.weight[n32] param=h.1.c_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -327,7 +327,7 @@
   op reshape (getitem_5) -> view_1[n2,f16] param=None 
   op reshape (getitem_6) -> view_2[n2,f16] param=None 
   op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -469,7 +469,7 @@
   op expand (add_1) -> repeat_interleave[n2,f16] param=None sources=(0, 1)
   op expand (view_2) -> repeat_interleave_1[n2,f16] param=None sources=(0, 1)
   op contract (add, repeat_interleave) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, repeat_interleave_1) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> blocks.0.wo.weight[n32] param=blocks.0.wo.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -505,7 +505,7 @@
   op expand (add_5) -> repeat_interleave_2[n2,f16] param=None sources=(0, 1)
   op expand (view_6) -> repeat_interleave_3[n2,f16] param=None sources=(0, 1)
   op contract (add_4, repeat_interleave_2) -> scaled_dot_product_attention_1_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_1_probs, repeat_interleave_3) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
   op linear (view_7) -> blocks.1.wo.weight[n32] param=blocks.1.wo.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -601,7 +601,7 @@
   op expand (add_1) -> repeat_interleave[n2,f16] param=None sources=(0, 1)
   op expand (view_2) -> repeat_interleave_1[n2,f16] param=None sources=(0, 1)
   op contract (add, repeat_interleave) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, repeat_interleave_1) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> blocks.0.wo.weight[n32] param=blocks.0.wo.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -637,7 +637,7 @@
   op expand (add_5) -> repeat_interleave_2[n2,f16] param=None sources=(0, 1)
   op expand (view_6) -> repeat_interleave_3[n2,f16] param=None sources=(0, 1)
   op contract (add_4, repeat_interleave_2) -> scaled_dot_product_attention_1_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_1_probs, repeat_interleave_3) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
   op linear (view_7) -> blocks.1.wo.weight[n32] param=blocks.1.wo.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -749,7 +749,7 @@
   op reshape (x) -> movedim[f3] param=None order=(0, 2, 3, 1)
   op reshape (movedim) -> reshape[f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), 2, ('floordiv', ('input', 'x', 3), 2), 2, Dim(name='f3', size=1, base_size=3)) source_batch_axis=0 source_shape=('batch', ('input', 'x', 2), ('input', 'x', 3), Dim(name='f3', size=1, base_size=3))
   op reshape (reshape) -> permute[f3] param=None order=(0, 1, 3, 2, 4, 5)
-  op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1, base_size=12)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), 2, 2, Dim(name='f3', size=1, base_size=3))
+  op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1, base_size=12)) source_batch_axis=0
   op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
   op norm (patch_in.proj.weight) -> rms_norm[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -788,7 +788,7 @@
   op add (mul_11, mul_12) -> add_3[n2,f8] param=None 
   op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None along=features axis=f16 joined=1
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
   op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -807,7 +807,7 @@
   op add (down.0.ff.down_proj.weight, add_4) -> add_6[n32] param=None 
   op reshape (add_6) -> reshape_6[n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, Dim(name='n32', size=n, base_size=32)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n, base_size=32))
   op reshape (reshape_6) -> permute_1[n32] param=None order=(0, 1, 3, 2, 4, 5)
-  op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=n, base_size=128)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, 2, Dim(name='n32', size=n, base_size=32))
+  op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=n, base_size=128)) source_batch_axis=0
   op linear (reshape_7) -> merge.proj.weight[n64] param=merge.proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
   op norm (merge.proj.weight) -> rms_norm_2[n64] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64)
   op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -846,7 +846,7 @@
   op add (mul_24, mul_25) -> add_9[n4,f8] param=None 
   op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None along=features axis=f16 joined=1
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n64', size=n, base_size=64)) source_batch_axis=0
   op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -905,7 +905,7 @@
   op add (mul_38, mul_39) -> add_15[n2,f8] param=None 
   op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None along=features axis=f16 joined=1
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
   op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -1038,7 +1038,7 @@
   op reshape (x) -> movedim[f3] param=None order=(0, 2, 3, 1)
   op reshape (movedim) -> reshape[f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), 2, ('floordiv', ('input', 'x', 3), 2), 2, Dim(name='f3', size=1, base_size=3)) source_batch_axis=0 source_shape=('batch', ('input', 'x', 2), ('input', 'x', 3), Dim(name='f3', size=1, base_size=3))
   op reshape (reshape) -> permute[f3] param=None order=(0, 1, 3, 2, 4, 5)
-  op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1, base_size=12)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), 2, 2, Dim(name='f3', size=1, base_size=3))
+  op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1, base_size=12)) source_batch_axis=0
   op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
   op stream (patch_in.proj.weight) -> down.stream[n32] param=None depth=depth_outer
   op norm (down.stream) -> rms_norm[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
@@ -1078,7 +1078,7 @@
   op add (mul_11, mul_12) -> add_3[n2,f8] param=None 
   op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None along=features axis=f16 joined=1
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
   op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -1097,7 +1097,7 @@
   op residual (add_4, down.0.ff.down_proj.weight) -> add_6[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=down.stream uses=None
   op reshape (add_6) -> reshape_6[n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, Dim(name='n32', size=n, base_size=32)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n, base_size=32))
   op reshape (reshape_6) -> permute_1[n32] param=None order=(0, 1, 3, 2, 4, 5)
-  op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=n, base_size=128)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, 2, Dim(name='n32', size=n, base_size=32))
+  op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=n, base_size=128)) source_batch_axis=0
   op linear (reshape_7) -> merge.proj.weight[n64] param=merge.proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
   op stream (merge.proj.weight) -> mid.stream[n64] param=None depth=depth_mid
   op norm (mid.stream) -> rms_norm_2[n64] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64)
@@ -1137,7 +1137,7 @@
   op add (mul_24, mul_25) -> add_9[n4,f8] param=None 
   op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None along=features axis=f16 joined=1
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n64', size=n, base_size=64)) source_batch_axis=0
   op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -1197,7 +1197,7 @@
   op add (mul_38, mul_39) -> add_15[n2,f8] param=None 
   op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None along=features axis=f16 joined=1
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
   op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -1332,7 +1332,7 @@
   op reshape (x) -> movedim[f3] param=None order=(0, 2, 3, 1)
   op reshape (movedim) -> reshape[f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), 2, ('floordiv', ('input', 'x', 3), 2), 2, Dim(name='f3', size=1, base_size=3)) source_batch_axis=0 source_shape=('batch', ('input', 'x', 2), ('input', 'x', 3), Dim(name='f3', size=1, base_size=3))
   op reshape (reshape) -> permute[f3] param=None order=(0, 1, 3, 2, 4, 5)
-  op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1, base_size=12)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), 2, 2, Dim(name='f3', size=1, base_size=3))
+  op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1, base_size=12)) source_batch_axis=0
   op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
   op norm (patch_in.proj.weight) -> rms_norm[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -1371,7 +1371,7 @@
   op add (mul_11, mul_12) -> add_3[n2,f8] param=None 
   op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None along=features axis=f16 joined=1
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=width_outer, base_size=32)) source_batch_axis=0
   op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -1390,7 +1390,7 @@
   op add (down.0.ff.down_proj.weight, add_4) -> add_6[n32] param=None 
   op reshape (add_6) -> reshape_6[n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, Dim(name='n32', size=width_outer, base_size=32)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=width_outer, base_size=32))
   op reshape (reshape_6) -> permute_1[n32] param=None order=(0, 1, 3, 2, 4, 5)
-  op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=width_outer, base_size=128)) source_batch_axis=0 source_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, 2, Dim(name='n32', size=width_outer, base_size=32))
+  op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=width_outer, base_size=128)) source_batch_axis=0
   op linear (reshape_7) -> merge.proj.weight[n64_2] param=merge.proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
   op norm (merge.proj.weight) -> rms_norm_2[n64_2] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64_2)
   op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64_2] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -1429,7 +1429,7 @@
   op add (mul_24, mul_25) -> add_9[n4,f8] param=None 
   op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None along=features axis=f16 joined=1
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64_2] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n64_2', size=width_mid, base_size=64)) source_batch_axis=0
   op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64_2] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -1488,7 +1488,7 @@
   op add (mul_38, mul_39) -> add_15[n2,f8] param=None 
   op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None along=features axis=f16 joined=1
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16) queries=1
-  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=width_outer, base_size=32)) source_batch_axis=0
   op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -1598,7 +1598,7 @@
   op reshape (getitem_8) -> view_1[n2,f32] param=None 
   op reshape (getitem_9) -> view_2[n2,f32] param=None 
   op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.17677669529663687 factor=1 free_axes=None keys=1 over=(f32) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f32] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> view_3[n64] param=None 
   op linear (view_3) -> blocks.0.proj.weight[n64] param=blocks.0.proj.weight factor=1 free_axes=None positions=1 positions_prefix=1 positions_stated=True transpose=False uses=1
@@ -1744,7 +1744,7 @@
   op reshape (getitem_5) -> view_1[n2,f32] param=None 
   op reshape (getitem_6) -> view_2[n2,f32] param=None 
   op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.17677669529663687 factor=1 free_axes=None keys=1 over=(f32) queries=1
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal queries=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f32] param=None keys=1 queries=1
   op reshape (scaled_dot_product_attention) -> view_3[n64] param=None 
   op linear (view_3) -> h.0.c_proj.base.weight[n64] param=h.0.c_proj.base.weight factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -1872,7 +1872,7 @@
   op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim position_axis=1
   op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim position_axis=1
   op contract (q_rope, k_rope) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim) queries=1
-  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal queries=1
+  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1 queries=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -2028,29 +2028,29 @@
   rec unembed sum=14.541103596100584 abs=290.34199763298966 head=[1.7237281799316406 0.20201876759529114 -0.514183521270752 0.004352282267063856 -0.17948825657367706 0.514625608921051]
   rms embed (1.0,0.03125)
   rms stream (1.0,0.03125)
-  rms ln_attn (0.9999999999995,0.03125) (0.9999999999996342,0.09987374016613423) (0.9999999999997143,0.15419262366686892)
-  rms W_q (0.9999999999995001,0.03125) (0.9999999999996343,0.09987374016613423) (0.9999999999997146,0.15419262366686892)
-  rms W_k (0.9999999999995001,0.03125) (0.9999999999996343,0.09987374016613423) (0.9999999999997146,0.15419262366686892)
-  rms W_v (0.9999999999995001,0.03125) (0.9999999999996343,0.09987374016613423) (0.9999999999997146,0.15419262366686892)
-  rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.09987374016613423) (0.9999999999995,0.15419262366686892)
-  rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.09987374016613423) (0.9999999999995,0.15419262366686892)
-  rms q_rope (0.9999999999995,0.0) (0.9999999999995,0.0) (0.9999999999995,0.0)
-  rms k_rope (0.9999999999995,0.0) (0.9999999999995,0.0) (0.9999999999995,0.0)
-  rms scores (0.999999999999,0.0) (0.999999999999,0.0) (0.999999999999,0.0)
+  rms ln_attn (0.9999999999995,0.03125) (0.9999999999996342,0.09987374016489725) (0.9999999999997143,0.15419262366253858)
+  rms W_q (0.9999999999995001,0.03125) (0.9999999999996343,0.09987374016489725) (0.9999999999997146,0.15419262366253858)
+  rms W_k (0.9999999999995001,0.03125) (0.9999999999996343,0.09987374016489725) (0.9999999999997146,0.15419262366253858)
+  rms W_v (0.9999999999995001,0.03125) (0.9999999999996343,0.09987374016489725) (0.9999999999997146,0.15419262366253858)
+  rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.09987374016489725) (0.9999999999995,0.15419262366253858)
+  rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.09987374016489725) (0.9999999999995,0.15419262366253858)
+  rms q_rope (0.9999999999995,0.0222052397287229) (0.9999999999995,0.07096705097490318) (0.9999999999995,0.10956429353047745)
+  rms k_rope (0.9999999999995,0.0222052397287229) (0.9999999999995,0.07096705097490318) (0.9999999999995,0.10956429353047745)
+  rms scores (0.999999999999,0.0222052397287229) (0.999999999999,0.07096705097490318) (0.999999999999,0.10956429353047745)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
-  rms attn (0.6855498840406155,0.4873942368512846) (0.7124071751636916,0.5634973939004028) (0.7329685304621935,0.6139995225227366)
-  rms merge (0.6855498840406155,0.4873942368512846) (0.7124071751636916,0.5634973939004028) (0.7329685304621935,0.6139995225227366)
-  rms W_o (0.6855498840406156,0.4873942368512846) (0.7124071751636917,0.5634973939004028) (0.7329685304621936,0.6139995225227366)
-  rms res_attn (1.0994905170644773,0.11006607827733163) (1.2619699145118801,0.16553990222139905) (1.4104840040865876,0.2093784172406169)
-  rms ln_mlp (0.9999999999995863,0.11006607827733163) (0.999999999999686,0.16553990222139905) (0.9999999999997486,0.2093784172406169)
-  rms W_gate (0.9999999999995864,0.11006607827733163) (0.9999999999996861,0.16553990222139905) (0.9999999999997488,0.2093784172406169)
-  rms gate (0.5964692111224242,0.19943631061864636) (0.596469211122494,0.24106451785240374) (0.5964692111225377,0.2747174076654669)
-  rms W_up (0.9999999999995864,0.11006607827733163) (0.9999999999996861,0.16553990222139905) (0.9999999999997488,0.2093784172406169)
-  rms act (0.5964692111221775,0.021951172575894157) (0.5964692111223068,0.03990579671433562) (0.5964692111223878,0.05751989600544077)
-  rms W_down (0.5964692111221777,0.021951172575894157) (0.5964692111223069,0.03990579671433562) (0.5964692111223879,0.05751989600544077)
-  rms res_mlp (1.1691885435491505,0.09987374016613423) (1.3231366212092623,0.15419262366686892) (1.4654649702521438,0.19819738687923727)
-  rms ln_f (0.9999999999997672,0.19819738687923727)
-  rms unembed (0.7071067811863829,0.19819738687923727)
+  rms attn (0.6855498840406155,0.4873942368512846) (0.7124071751632165,0.5634973938991664) (0.7329685304605773,0.6139995225189868)
+  rms merge (0.6855498840406155,0.4873942368512846) (0.7124071751632165,0.5634973938991664) (0.7329685304605773,0.6139995225189868)
+  rms W_o (0.6855498840406156,0.4873942368512846) (0.7124071751632165,0.5634973938991664) (0.7329685304605774,0.6139995225189868)
+  rms res_attn (1.0994905170644773,0.11006607827733163) (1.2619699145117609,0.165539902220087) (1.4104840040861077,0.20937841723615042)
+  rms ln_mlp (0.9999999999995863,0.11006607827733163) (0.999999999999686,0.165539902220087) (0.9999999999997486,0.20937841723615042)
+  rms W_gate (0.9999999999995864,0.11006607827733163) (0.9999999999996861,0.165539902220087) (0.9999999999997488,0.20937841723615042)
+  rms gate (0.5964692111224242,0.1994363105214866) (0.596469211122494,0.24106451764464792) (0.5964692111225377,0.27471740735455946)
+  rms W_up (0.9999999999995864,0.11006607827733163) (0.9999999999996861,0.165539902220087) (0.9999999999997488,0.20937841723615042)
+  rms act (0.5964692111221775,0.021951172565200162) (0.5964692111223068,0.03990579667962745) (0.5964692111223878,0.057519895939116446)
+  rms W_down (0.5964692111221777,0.021951172565200162) (0.5964692111223069,0.03990579667962745) (0.5964692111223879,0.057519895939116446)
+  rms res_mlp (1.1691885435491505,0.09987374016489725) (1.3231366212091487,0.15419262366253858) (1.465464970251682,0.1981973868702093)
+  rms ln_f (0.9999999999997672,0.1981973868702093)
+  rms unembed (0.7071067811863829,0.1981973868702093)
   train losses 3.379909038543701 2.4513497352600098 1.8312329053878784
   param embed__0 sum=32.84743313974468 abs=828.6397391183418
   param ln_attn__0 sum=31.83877819776535 abs=31.83877819776535
@@ -2127,9 +2127,9 @@
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4586830561563553
   op_scale gate@0 1.6765324703317717
-  op_scale attn@1 1.3734706447440586
+  op_scale attn@1 1.3734706447503533
   op_scale gate@1 1.6765324703315123
-  op_scale attn@2 1.3316172425710735
+  op_scale attn@2 1.3316172425846524
   op_scale gate@2 1.6765324703313962
   logits sum=12.528458349115681 abs=295.3342878809781 head=[1.7047572135925293 0.05601776763796806 -0.388877272605896 -0.1417803168296814 -0.2015407383441925 0.4564642012119293]
   rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
@@ -2159,29 +2159,29 @@
   rec unembed sum=12.528458349115681 abs=295.3342878809781 head=[1.7047572135925293 0.05601776763796806 -0.388877272605896 -0.1417803168296814 -0.2015407383441925 0.4564642012119293]
   rms embed (1.0,0.03125)
   rms stream (1.0,0.03125)
-  rms ln_attn (0.9999999999995,0.03125) (0.9999999999997352,0.14114486015094166) (0.9999999999998199,0.20300813539660367)
-  rms W_q (0.9999999999995001,0.03125) (0.9999999999997354,0.14114486015094166) (0.99999999999982,0.20300813539660367)
-  rms W_k (0.9999999999995001,0.03125) (0.9999999999997354,0.14114486015094166) (0.99999999999982,0.20300813539660367)
-  rms W_v (0.9999999999995001,0.03125) (0.9999999999997354,0.14114486015094166) (0.99999999999982,0.20300813539660367)
-  rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.14114486015094166) (0.9999999999995,0.20300813539660367)
-  rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.14114486015094166) (0.9999999999995,0.20300813539660367)
-  rms q_rope (0.9999999999995,0.0) (0.9999999999995,0.0) (0.9999999999995,0.0)
-  rms k_rope (0.9999999999995,0.0) (0.9999999999995,0.0) (0.9999999999995,0.0)
-  rms scores (0.999999999999,0.0) (0.999999999999,0.0) (0.999999999999,0.0)
+  rms ln_attn (0.9999999999995,0.03125) (0.9999999999997352,0.14114486014206018) (0.9999999999998199,0.20300813537558138)
+  rms W_q (0.9999999999995001,0.03125) (0.9999999999997354,0.14114486014206018) (0.99999999999982,0.20300813537558138)
+  rms W_k (0.9999999999995001,0.03125) (0.9999999999997354,0.14114486014206018) (0.99999999999982,0.20300813537558138)
+  rms W_v (0.9999999999995001,0.03125) (0.9999999999997354,0.14114486014206018) (0.99999999999982,0.20300813537558138)
+  rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.14114486014206018) (0.9999999999995,0.20300813537558138)
+  rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.14114486014206018) (0.9999999999995,0.20300813537558138)
+  rms q_rope (0.9999999999995,0.0222052397287229) (0.9999999999995,0.10029297458980839) (0.9999999999995,0.14425101801266613)
+  rms k_rope (0.9999999999995,0.0222052397287229) (0.9999999999995,0.10029297458980839) (0.9999999999995,0.14425101801266613)
+  rms scores (0.999999999999,0.0222052397287229) (0.999999999999,0.10029297458980839) (0.999999999999,0.14425101801266613)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
-  rms attn (0.9999999999999999,0.4873942368512846) (1.0,0.6025143381376683) (1.0,0.653883275418693)
-  rms merge (0.9999999999999999,0.4873942368512846) (1.0,0.6025143381376683) (1.0,0.653883275418693)
-  rms W_o (1.0,0.4873942368512846) (1.0000000000000002,0.6025143381376683) (1.0000000000000002,0.653883275418693)
-  rms res_attn (1.2018504251546631,0.17160207287731832) (1.527525231651846,0.2290247607198536) (1.7950549357113628,0.2651978098824187)
-  rms ln_mlp (0.9999999999996538,0.17160207287731832) (0.9999999999997856,0.2290247607198536) (0.9999999999998448,0.2651978098824187)
-  rms W_gate (0.9999999999996539,0.17160207287731832) (0.9999999999997858,0.2290247607198536) (0.9999999999998449,0.2651978098824187)
-  rms gate (1.0,0.2456783772087024) (1.0,0.2900160325055343) (1.0,0.3185360243615293)
-  rms W_up (0.9999999999996539,0.17160207287731832) (0.9999999999997858,0.2290247607198536) (0.9999999999998449,0.2651978098824187)
-  rms act (0.9999999999996539,0.04215891879014905) (0.9999999999997858,0.06642085244950127) (0.9999999999998449,0.08447505602933034)
-  rms W_down (0.9999999999996542,0.04215891879014905) (0.9999999999997861,0.06642085244950127) (0.9999999999998451,0.08447505602933034)
-  rms res_mlp (1.3743685418724416,0.14114486015094166) (1.6666666666665173,0.20300813539660367) (1.9148542155125103,0.24329202153659282)
-  rms ln_f (0.9999999999998636,0.24329202153659282)
-  rms unembed (0.7071067811864511,0.24329202153659282)
+  rms attn (0.9999999999999999,0.4873942368512846) (0.9999999999999999,0.6025143381297203) (1.0,0.6538832754024739)
+  rms merge (0.9999999999999999,0.4873942368512846) (0.9999999999999999,0.6025143381297203) (1.0,0.6538832754024739)
+  rms W_o (1.0,0.4873942368512846) (1.0,0.6025143381297203) (1.0000000000000002,0.6538832754024739)
+  rms res_attn (1.2018504251546631,0.17160207287731832) (1.527525231651846,0.22902476071114988) (1.7950549357113628,0.2651978098620589)
+  rms ln_mlp (0.9999999999996538,0.17160207287731832) (0.9999999999997856,0.22902476071114988) (0.9999999999998448,0.2651978098620589)
+  rms W_gate (0.9999999999996539,0.17160207287731832) (0.9999999999997858,0.22902476071114988) (0.9999999999998449,0.2651978098620589)
+  rms gate (1.0,0.24567837698873826) (1.0,0.2900160321423819) (1.0,0.3185360238932524)
+  rms W_up (0.9999999999996539,0.17160207287731832) (0.9999999999997858,0.22902476071114988) (0.9999999999998449,0.2651978098620589)
+  rms act (0.9999999999996539,0.04215891875240275) (0.9999999999997858,0.06642085236380617) (0.9999999999998449,0.084475055898659)
+  rms W_down (0.9999999999996542,0.04215891875240275) (0.9999999999997861,0.06642085236380617) (0.9999999999998451,0.084475055898659)
+  rms res_mlp (1.3743685418724416,0.14114486014206018) (1.6666666666665173,0.20300813537558138) (1.9148542155125103,0.2432920215028619)
+  rms ln_f (0.9999999999998636,0.2432920215028619)
+  rms unembed (0.7071067811864511,0.2432920215028619)
   train losses 3.351527690887451 2.976508140563965 2.6544501781463623
   param embed__0 sum=33.341080217418494 abs=829.2810501677741
   param ln_attn__0 sum=31.76199835538864 abs=31.76199835538864
@@ -2858,9 +2858,9 @@
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   op_scale attn@0 1.4586830561563553
   op_scale gate@0 1.6765324703317717
-  op_scale attn@1 1.3734706447440586
+  op_scale attn@1 1.3734706447503533
   op_scale gate@1 1.6765324703315123
-  op_scale attn@2 1.3316172425710735
+  op_scale attn@2 1.3316172425846524
   op_scale gate@2 1.6765324703313962
   logits sum=12.528458349115681 abs=295.3342878809781 head=[1.7047572135925293 0.05601776763796806 -0.388877272605896 -0.1417803168296814 -0.2015407383441925 0.4564642012119293]
   train losses 3.351527690887451 2.8615007400512695 2.4671688079833984
@@ -3089,9 +3089,9 @@
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   op_scale attn@0 1.4586830561563553
   op_scale gate@0 1.6765324703317717
-  op_scale attn@1 1.3734706447440586
+  op_scale attn@1 1.3734706447503533
   op_scale gate@1 1.6765324703315123
-  op_scale attn@2 1.3316172425710735
+  op_scale attn@2 1.3316172425846524
   op_scale gate@2 1.6765324703313962
   logits sum=12.528458349115681 abs=295.3342878809781 head=[1.7047572135925293 0.05601776763796806 -0.388877272605896 -0.1417803168296814 -0.2015407383441925 0.4564642012119293]
   train losses 3.351527690887451 2.843949794769287 2.439014434814453
@@ -3321,7 +3321,7 @@
   op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
   op bias (W_v) -> b_v[heads,head_dim] param=b_v param_slice=None uses=1
   op contract (b_q, b_k) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim) queries=1
-  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal queries=1
+  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (probs, b_v) -> attn[heads,head_dim] param=None keys=1 queries=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -3519,7 +3519,7 @@
   rms b_k (0.9999999999997502,0.015625) (0.9999999999997893,0.07320256336116528) (0.9999999999998189,0.12442813500239214)
   rms W_v (0.9999999999997502,0.015625) (0.9999999999997893,0.07320256336116528) (0.9999999999998189,0.12442813500239214)
   rms b_v (0.9999999999997502,0.015625) (0.9999999999997893,0.07320256336116528) (0.9999999999998189,0.12442813500239214)
-  rms scores (0.7071067811861943,0.0) (0.7071067811862496,0.0) (0.7071067811862914,0.0)
+  rms scores (0.7071067811861943,0.015625) (0.7071067811862496,0.07320256336116528) (0.7071067811862914,0.12442813500239214)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
   rms attn (0.6427986721143459,0.5457970137489061) (0.6689645118175103,0.6092225492719711) (0.6914118357337717,0.655386287154504)
   rms merge (0.6427986721143459,0.5457970137489061) (0.6689645118175103,0.6092225492719711) (0.6914118357337717,0.655386287154504)
@@ -3529,9 +3529,9 @@
   rms ln_mlp (0.999999999999771,0.06021147821102288) (0.9999999999998055,0.11466113465549957) (0.9999999999998318,0.16237360442399504)
   rms W_up (0.9999999999997711,0.06021147821102288) (0.9999999999998056,0.11466113465549957) (0.999999999999832,0.16237360442399504)
   rms b_up (0.9999999999997711,0.06021147821102288) (0.9999999999998056,0.11466113465549957) (0.999999999999832,0.16237360442399504)
-  rms act (0.6520900877716789,0.2233070947437264) (0.6520900877717046,0.2573262483445402) (0.6520900877717244,0.2881670548917867)
-  rms W_down (0.652090087771679,0.2233070947437264) (0.6520900877717047,0.2573262483445402) (0.6520900877717245,0.2881670548917867)
-  rms b_down (0.652090087771679,0.2233070947437264) (0.6520900877717047,0.2573262483445402) (0.6520900877717245,0.2881670548917867)
+  rms act (0.652090087771679,0.22330709474372637) (0.6520900877717046,0.2573262483445402) (0.6520900877717244,0.28816705489178673)
+  rms W_down (0.6520900877716791,0.22330709474372637) (0.6520900877717047,0.2573262483445402) (0.6520900877717245,0.28816705489178673)
+  rms b_down (0.6520900877716791,0.22330709474372637) (0.6520900877717047,0.2573262483445402) (0.6520900877717245,0.28816705489178673)
   rms res_mlp (1.5403335303241659,0.07320256336116528) (1.661478139232706,0.12442813500239214) (1.7781911439870293,0.1698921497650607)
   rms ln_f (0.9999999999998418,0.1698921497650607)
   rms unembed (0.7071067811864357,0.1698921497650607)
@@ -3630,11 +3630,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.5556970531857484
-  op_scale act@0 1.5335304411958937
+  op_scale act@0 1.5335304411958939
   op_scale attn@1 1.4376577627679783
-  op_scale act@1 1.5335304411957982
+  op_scale act@1 1.533530441195798
   op_scale attn@2 1.368815495864803
-  op_scale act@2 1.5335304411957427
+  op_scale act@2 1.5335304411957424
   logits sum=18.50035480922088 abs=275.96161614498124 head=[-0.6399497389793396 1.015939712524414 -0.4503726661205292 -0.3036917448043823 0.25483763217926025 0.2808970808982849]
   rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
   rec pos_embed sum=27.791147015988827 abs=430.5775102600455 head=[-1.0840824842453003 0.6288650035858154 -0.5619034767150879 -0.5914515256881714 -1.1229814291000366 -0.20580410957336426]
@@ -3667,29 +3667,29 @@
   rms pos_embed (1.0,0.0)
   rms embed+pos (1.4142135623730951,0.015625)
   rms stream (1.4142135623730951,0.015625)
-  rms ln_attn (0.99999999999975,0.015625) (0.9999999999998269,0.13411641097190216) (0.9999999999998677,0.2178073393129446)
-  rms W_q (0.9999999999997502,0.015625) (0.9999999999998271,0.13411641097190216) (0.9999999999998678,0.2178073393129446)
-  rms b_q (0.9999999999997502,0.015625) (0.9999999999998271,0.13411641097190216) (0.9999999999998678,0.2178073393129446)
-  rms W_k (0.9999999999997502,0.015625) (0.9999999999998271,0.13411641097190216) (0.9999999999998678,0.2178073393129446)
-  rms b_k (0.9999999999997502,0.015625) (0.9999999999998271,0.13411641097190216) (0.9999999999998678,0.2178073393129446)
-  rms W_v (0.9999999999997502,0.015625) (0.9999999999998271,0.13411641097190216) (0.9999999999998678,0.2178073393129446)
-  rms b_v (0.9999999999997502,0.015625) (0.9999999999998271,0.13411641097190216) (0.9999999999998678,0.2178073393129446)
-  rms scores (0.7071067811861943,0.0) (0.7071067811863031,0.0) (0.7071067811863606,0.0)
+  rms ln_attn (0.99999999999975,0.015625) (0.9999999999998269,0.1341164109719022) (0.9999999999998677,0.21780733931294466)
+  rms W_q (0.9999999999997502,0.015625) (0.9999999999998271,0.1341164109719022) (0.9999999999998678,0.21780733931294466)
+  rms b_q (0.9999999999997502,0.015625) (0.9999999999998271,0.1341164109719022) (0.9999999999998678,0.21780733931294466)
+  rms W_k (0.9999999999997502,0.015625) (0.9999999999998271,0.1341164109719022) (0.9999999999998678,0.21780733931294466)
+  rms b_k (0.9999999999997502,0.015625) (0.9999999999998271,0.1341164109719022) (0.9999999999998678,0.21780733931294466)
+  rms W_v (0.9999999999997502,0.015625) (0.9999999999998271,0.1341164109719022) (0.9999999999998678,0.21780733931294466)
+  rms b_v (0.9999999999997502,0.015625) (0.9999999999998271,0.1341164109719022) (0.9999999999998678,0.21780733931294466)
+  rms scores (0.7071067811861943,0.015625) (0.7071067811863031,0.1341164109719022) (0.7071067811863606,0.21780733931294466)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
-  rms attn (1.0,0.5457970137489061) (1.0,0.6632880965813283) (1.0,0.7231957707085763)
-  rms merge (1.0,0.5457970137489061) (1.0,0.6632880965813283) (1.0,0.7231957707085763)
-  rms W_o (1.0000000000000002,0.5457970137489061) (1.0000000000000002,0.6632880965813283) (1.0000000000000002,0.7231957707085763)
-  rms b_o (1.0000000000000002,0.5457970137489061) (1.0000000000000002,0.6632880965813283) (1.0000000000000002,0.7231957707085763)
-  rms res_attn (1.5634719199411433,0.11201991159071019) (1.8257418583505538,0.20467263571982564) (2.0548046676563256,0.27100612156511633)
-  rms ln_mlp (0.9999999999997954,0.11201991159071019) (0.99999999999985,0.20467263571982564) (0.9999999999998815,0.27100612156511633)
-  rms W_up (0.9999999999997956,0.11201991159071019) (0.9999999999998502,0.20467263571982564) (0.9999999999998818,0.27100612156511633)
-  rms b_up (0.9999999999997956,0.11201991159071019) (0.9999999999998502,0.20467263571982564) (0.9999999999998818,0.27100612156511633)
-  rms act (1.0,0.2556471575684581) (1.0,0.316317616261337) (0.9999999999999999,0.36200506580487846)
-  rms W_down (1.0000000000000002,0.2556471575684581) (1.0000000000000002,0.316317616261337) (1.0,0.36200506580487846)
-  rms b_down (1.0000000000000002,0.2556471575684581) (1.0000000000000002,0.316317616261337) (1.0,0.36200506580487846)
-  rms res_mlp (1.699673171197595,0.13411641097190216) (1.9436506316151003,0.2178073393129446) (2.160246899469287,0.2796726876831889)
-  rms ln_f (0.9999999999998929,0.2796726876831889)
-  rms unembed (0.7071067811864719,0.2796726876831889)
+  rms attn (1.0,0.5457970137489061) (1.0,0.6632880965813283) (1.0,0.7231957707085764)
+  rms merge (1.0,0.5457970137489061) (1.0,0.6632880965813283) (1.0,0.7231957707085764)
+  rms W_o (1.0000000000000002,0.5457970137489061) (1.0000000000000002,0.6632880965813283) (1.0000000000000002,0.7231957707085764)
+  rms b_o (1.0000000000000002,0.5457970137489061) (1.0000000000000002,0.6632880965813283) (1.0000000000000002,0.7231957707085764)
+  rms res_attn (1.5634719199411433,0.11201991159071019) (1.8257418583505538,0.2046726357198257) (2.0548046676563256,0.2710061215651164)
+  rms ln_mlp (0.9999999999997954,0.11201991159071019) (0.99999999999985,0.2046726357198257) (0.9999999999998815,0.2710061215651164)
+  rms W_up (0.9999999999997956,0.11201991159071019) (0.9999999999998502,0.2046726357198257) (0.9999999999998818,0.2710061215651164)
+  rms b_up (0.9999999999997956,0.11201991159071019) (0.9999999999998502,0.2046726357198257) (0.9999999999998818,0.2710061215651164)
+  rms act (1.0,0.2556471575684582) (1.0,0.316317616261337) (1.0,0.3620050658048786)
+  rms W_down (1.0000000000000002,0.2556471575684582) (1.0000000000000002,0.316317616261337) (1.0000000000000002,0.3620050658048786)
+  rms b_down (1.0000000000000002,0.2556471575684582) (1.0000000000000002,0.316317616261337) (1.0000000000000002,0.3620050658048786)
+  rms res_mlp (1.699673171197595,0.1341164109719022) (1.9436506316151003,0.21780733931294466) (2.160246899469287,0.279672687683189)
+  rms ln_f (0.9999999999998929,0.279672687683189)
+  rms unembed (0.7071067811864719,0.279672687683189)
   train losses 3.72397780418396 3.4248812198638916 3.1620566844940186
   param embed__0 sum=33.22794481320307 abs=829.8420723794261
   param pos_embed__0 sum=32.518318094778806 abs=417.43520620139316
@@ -4545,11 +4545,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   op_scale attn@0 1.5556970531857484
-  op_scale act@0 1.5335304411958937
+  op_scale act@0 1.5335304411958939
   op_scale attn@1 1.4376577627679783
-  op_scale act@1 1.5335304411957982
+  op_scale act@1 1.533530441195798
   op_scale attn@2 1.368815495864803
-  op_scale act@2 1.5335304411957427
+  op_scale act@2 1.5335304411957424
   logits sum=18.50035480922088 abs=275.96161614498124 head=[-0.6399497389793396 1.015939712524414 -0.4503726661205292 -0.3036917448043823 0.25483763217926025 0.2808970808982849]
   train losses 3.72397780418396 3.368448495864868 3.054062843322754
   param embed__0 sum=33.225050370558165 abs=829.8020402186085
@@ -4836,11 +4836,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   op_scale attn@0 1.5556970531857484
-  op_scale act@0 1.5335304411958937
+  op_scale act@0 1.5335304411958939
   op_scale attn@1 1.4376577627679783
-  op_scale act@1 1.5335304411957982
+  op_scale act@1 1.533530441195798
   op_scale attn@2 1.368815495864803
-  op_scale act@2 1.5335304411957427
+  op_scale act@2 1.5335304411957424
   logits sum=18.50035480922088 abs=275.96161614498124 head=[-0.6399497389793396 1.015939712524414 -0.4503726661205292 -0.3036917448043823 0.25483763217926025 0.2808970808982849]
   train losses 3.72397780418396 3.3506736755371094 3.0208940505981445
   param embed__0 sum=33.42433740361594 abs=830.1483977825847
@@ -5112,7 +5112,7 @@
   op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim position_axis=1
   op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim position_axis=1
   op contract (q_rope, k_rope) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim) queries=1
-  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal queries=1
+  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1 queries=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -5271,29 +5271,29 @@
   rms embed (1.0,0.03125)
   rms embed_norm (0.9999999999995,0.03125)
   rms stream (0.9999999999995,0.03125)
-  rms W_q (0.9999999999995001,0.03125) (1.0000000000000002,0.1703580833254589) (1.0000000000000002,0.28492465216284407)
-  rms W_k (0.9999999999995001,0.03125) (1.0000000000000002,0.1703580833254589) (1.0000000000000002,0.28492465216284407)
-  rms W_v (0.9999999999995001,0.03125) (1.0000000000000002,0.1703580833254589) (1.0000000000000002,0.28492465216284407)
-  rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.1703580833254589) (0.9999999999995,0.28492465216284407)
-  rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.1703580833254589) (0.9999999999995,0.28492465216284407)
-  rms q_rope (0.9999999999995,0.0) (0.9999999999995,0.0) (0.9999999999995,0.0)
-  rms k_rope (0.9999999999995,0.0) (0.9999999999995,0.0) (0.9999999999995,0.0)
-  rms scores (0.999999999999,0.0) (0.999999999999,0.0) (0.999999999999,0.0)
+  rms W_q (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808329186303) (1.0000000000000002,0.2849246520090449)
+  rms W_k (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808329186303) (1.0000000000000002,0.2849246520090449)
+  rms W_v (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808329186303) (1.0000000000000002,0.2849246520090449)
+  rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.17035808329186303) (0.9999999999995,0.2849246520090449)
+  rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.17035808329186303) (0.9999999999995,0.2849246520090449)
+  rms q_rope (0.9999999999995,0.0222052397287229) (0.9999999999995,0.12105094653508998) (0.9999999999995,0.2024582464794813)
+  rms k_rope (0.9999999999995,0.0222052397287229) (0.9999999999995,0.12105094653508998) (0.9999999999995,0.2024582464794813)
+  rms scores (0.999999999999,0.0222052397287229) (0.999999999999,0.12105094653508998) (0.999999999999,0.2024582464794813)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
-  rms attn (0.6855498840406155,0.4873942368512846) (0.7389771944079053,0.6277230230230201) (0.7802363871054567,0.7118488234055599)
-  rms merge (0.6855498840406155,0.4873942368512846) (0.7389771944079053,0.6277230230230201) (0.7802363871054567,0.7118488234055599)
-  rms W_o (0.6855498840406156,0.4873942368512846) (0.7389771944079054,0.6277230230230201) (0.7802363871054568,0.7118488234055599)
-  rms res_attn_norm (0.9999999999989361,0.4873942368512846) (0.9999999999990844,0.6277230230230201) (0.9999999999991787,0.7118488234055599)
-  rms res_attn (1.0,0.25932211842551367) (1.0,0.3990405531740301) (1.0,0.49838673778402665)
-  rms W_gate (1.0000000000000002,0.25932211842551367) (1.0000000000000002,0.3990405531740301) (1.0000000000000002,0.49838673778402665)
-  rms gate (0.5964692111227137,0.3138723712398381) (0.5964692111227137,0.4280486025610633) (0.5964692111227137,0.5134306044238712)
-  rms W_up (1.0000000000000002,0.25932211842551367) (1.0000000000000002,0.3990405531740301) (1.0000000000000002,0.49838673778402665)
-  rms act (0.5964692111227138,0.08139404822515409) (0.5964692111227138,0.17080875115133726) (0.5964692111227138,0.2558870040172942)
-  rms W_down (0.5964692111227139,0.08139404822515409) (0.5964692111227139,0.17080875115133726) (0.5964692111227139,0.2558870040172942)
-  rms res_mlp_norm (0.9999999999985946,0.08139404822515409) (0.9999999999985946,0.17080875115133726) (0.9999999999985946,0.2558870040172942)
-  rms res_mlp (1.0,0.1703580833254589) (1.0,0.28492465216284407) (1.0,0.3771368709008308)
-  rms unembed (0.7071067811865476,0.3771368709008308)
-  rms logit_scale (0.7071067811865476,0.3771368709008308)
+  rms attn (0.6855498840406155,0.4873942368512846) (0.7389771943954685,0.6277230229950556) (0.7802363870515331,0.7118488233055655)
+  rms merge (0.6855498840406155,0.4873942368512846) (0.7389771943954685,0.6277230229950556) (0.7802363870515331,0.7118488233055655)
+  rms W_o (0.6855498840406156,0.4873942368512846) (0.7389771943954686,0.6277230229950556) (0.7802363870515332,0.7118488233055655)
+  rms res_attn_norm (0.9999999999989361,0.4873942368512846) (0.9999999999990844,0.6277230229950556) (0.9999999999991787,0.7118488233055655)
+  rms res_attn (1.0,0.25932211842551367) (1.0,0.39904055314324993) (1.0,0.4983867376571298)
+  rms W_gate (1.0000000000000002,0.25932211842551367) (1.0000000000000002,0.39904055314324993) (1.0000000000000002,0.4983867376571298)
+  rms gate (0.5964692111227137,0.3138723709807326) (0.5964692111227137,0.4280486019003715) (0.5964692111227137,0.5134306033707516)
+  rms W_up (1.0000000000000002,0.25932211842551367) (1.0000000000000002,0.39904055314324993) (1.0000000000000002,0.4983867376571298)
+  rms act (0.5964692111227138,0.0813940481579623) (0.5964692111227138,0.17080875087451902) (0.5964692111227138,0.25588700342728066)
+  rms W_down (0.5964692111227139,0.0813940481579623) (0.5964692111227139,0.17080875087451902) (0.5964692111227139,0.25588700342728066)
+  rms res_mlp_norm (0.9999999999985946,0.0813940481579623) (0.9999999999985946,0.17080875087451902) (0.9999999999985946,0.25588700342728066)
+  rms res_mlp (1.0,0.17035808329186303) (1.0,0.2849246520090449) (1.0,0.37713687054237566)
+  rms unembed (0.7071067811865476,0.37713687054237566)
+  rms logit_scale (0.7071067811865476,0.37713687054237566)
   train losses 3.5236384868621826 2.753683090209961 2.162266731262207
   param embed__0 sum=33.12429221095226 abs=829.2100084929698
   param W_q__0 sum=-1.6669706804459565 abs=144.98384425036056
@@ -5370,9 +5370,9 @@
   group name='logit_scale__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4586830561563553
   op_scale gate@0 1.6765324703310907
-  op_scale attn@1 1.3532217334544767
+  op_scale attn@1 1.353221733477251
   op_scale gate@1 1.6765324703310907
-  op_scale attn@2 1.281662860802777
+  op_scale attn@2 1.2816628608913552
   op_scale gate@2 1.6765324703310907
   logits sum=21.370957243721932 abs=284.3217249629088 head=[1.711266279220581 0.3088890016078949 -0.6497355103492737 -0.14483726024627686 -0.09262891858816147 0.49652186036109924]
   rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
@@ -5404,29 +5404,29 @@
   rms embed (1.0,0.03125)
   rms embed_norm (0.9999999999995,0.03125)
   rms stream (0.9999999999995,0.03125)
-  rms W_q (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808332547606) (1.0000000000000002,0.2849246521628384)
-  rms W_k (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808332547606) (1.0000000000000002,0.2849246521628384)
-  rms W_v (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808332547606) (1.0000000000000002,0.2849246521628384)
-  rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.17035808332547606) (0.9999999999995,0.2849246521628384)
-  rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.17035808332547606) (0.9999999999995,0.2849246521628384)
-  rms q_rope (0.9999999999995,0.0) (0.9999999999995,0.0) (0.9999999999995,0.0)
-  rms k_rope (0.9999999999995,0.0) (0.9999999999995,0.0) (0.9999999999995,0.0)
-  rms scores (0.999999999999,0.0) (0.999999999999,0.0) (0.999999999999,0.0)
+  rms W_q (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808329188018) (1.0000000000000002,0.2849246520090392)
+  rms W_k (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808329188018) (1.0000000000000002,0.2849246520090392)
+  rms W_v (0.9999999999995001,0.03125) (1.0000000000000002,0.17035808329188018) (1.0000000000000002,0.2849246520090392)
+  rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.17035808329188018) (0.9999999999995,0.2849246520090392)
+  rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.17035808329188018) (0.9999999999995,0.2849246520090392)
+  rms q_rope (0.9999999999995,0.0222052397287229) (0.9999999999995,0.12105094653510216) (0.9999999999995,0.20245824647947727)
+  rms k_rope (0.9999999999995,0.0222052397287229) (0.9999999999995,0.12105094653510216) (0.9999999999995,0.20245824647947727)
+  rms scores (0.999999999999,0.0222052397287229) (0.999999999999,0.12105094653510216) (0.999999999999,0.20245824647947727)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
-  rms attn (0.9999999999999999,0.4873942368512846) (1.0,0.6277230230230343) (1.0,0.7118488234055563)
-  rms merge (0.9999999999999999,0.4873942368512846) (1.0,0.6277230230230343) (1.0,0.7118488234055563)
-  rms W_o (1.0,0.4873942368512846) (1.0000000000000002,0.6277230230230343) (1.0000000000000002,0.7118488234055563)
-  rms res_attn_norm (0.9999999999995,0.4873942368512846) (0.9999999999995,0.6277230230230343) (0.9999999999995,0.7118488234055563)
-  rms res_attn (1.0,0.2593221184256423) (1.0,0.39904055317414083) (1.0,0.49838673778409065)
-  rms W_gate (1.0000000000000002,0.2593221184256423) (1.0000000000000002,0.39904055317414083) (1.0000000000000002,0.49838673778409065)
-  rms gate (1.0,0.31387237123994005) (1.0,0.4280486025611565) (1.0,0.5134306044239273)
-  rms W_up (1.0000000000000002,0.2593221184256423) (1.0000000000000002,0.39904055317414083) (1.0000000000000002,0.49838673778409065)
-  rms act (1.0000000000000002,0.0813940482252209) (1.0000000000000002,0.17080875115142186) (1.0000000000000002,0.25588700401735504)
-  rms W_down (1.0000000000000004,0.0813940482252209) (1.0000000000000004,0.17080875115142186) (1.0000000000000004,0.25588700401735504)
-  rms res_mlp_norm (0.9999999999995,0.0813940482252209) (0.9999999999995,0.17080875115142186) (0.9999999999995,0.25588700401735504)
-  rms res_mlp (1.0,0.17035808332547606) (1.0,0.2849246521628384) (1.0,0.37713687090078346)
-  rms unembed (0.7071067811865476,0.37713687090078346)
-  rms logit_scale (0.7071067811865476,0.37713687090078346)
+  rms attn (0.9999999999999999,0.4873942368512846) (1.0,0.6277230229950698) (1.0,0.711848823305562)
+  rms merge (0.9999999999999999,0.4873942368512846) (1.0,0.6277230229950698) (1.0,0.711848823305562)
+  rms W_o (1.0,0.4873942368512846) (1.0000000000000002,0.6277230229950698) (1.0000000000000002,0.711848823305562)
+  rms res_attn_norm (0.9999999999995,0.4873942368512846) (0.9999999999995,0.6277230229950698) (0.9999999999995,0.711848823305562)
+  rms res_attn (1.0,0.2593221184256423) (1.0,0.3990405531433606) (1.0,0.4983867376571938)
+  rms W_gate (1.0000000000000002,0.2593221184256423) (1.0000000000000002,0.3990405531433606) (1.0000000000000002,0.4983867376571938)
+  rms gate (1.0,0.3138723709808346) (1.0,0.4280486019004647) (1.0,0.5134306033708077)
+  rms W_up (1.0000000000000002,0.2593221184256423) (1.0000000000000002,0.3990405531433606) (1.0000000000000002,0.4983867376571938)
+  rms act (1.0000000000000002,0.08139404815802911) (1.0000000000000002,0.1708087508746036) (1.0000000000000002,0.2558870034273415)
+  rms W_down (1.0000000000000004,0.08139404815802911) (1.0000000000000004,0.1708087508746036) (1.0000000000000004,0.2558870034273415)
+  rms res_mlp_norm (0.9999999999995,0.08139404815802911) (0.9999999999995,0.1708087508746036) (0.9999999999995,0.2558870034273415)
+  rms res_mlp (1.0,0.17035808329188018) (1.0,0.2849246520090392) (1.0,0.3771368705423283)
+  rms unembed (0.7071067811865476,0.3771368705423283)
+  rms logit_scale (0.7071067811865476,0.3771368705423283)
   train losses 3.5236384868621826 3.253587245941162 2.9952287673950195
   param embed__0 sum=33.00689363127458 abs=829.0612404520216
   param W_q__0 sum=-6.8352559538325295 abs=819.4153318594908
@@ -6103,9 +6103,9 @@
   group name='logit_scale__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=True, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4586830561563553
   op_scale gate@0 1.6765324703310907
-  op_scale attn@1 1.3532217334544767
+  op_scale attn@1 1.353221733477251
   op_scale gate@1 1.6765324703310907
-  op_scale attn@2 1.281662860802777
+  op_scale attn@2 1.2816628608913552
   op_scale gate@2 1.6765324703310907
   logits sum=21.370957243721932 abs=284.3217249629088 head=[1.711266279220581 0.3088890016078949 -0.6497355103492737 -0.14483726024627686 -0.09262891858816147 0.49652186036109924]
   train losses 3.5236384868621826 3.1861631870269775 2.870434045791626
@@ -6334,9 +6334,9 @@
   group name='logit_scale__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=True, memory_class='fixed', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4586830561563553
   op_scale gate@0 1.6765324703310907
-  op_scale attn@1 1.3532217334544767
+  op_scale attn@1 1.353221733477251
   op_scale gate@1 1.6765324703310907
-  op_scale attn@2 1.281662860802777
+  op_scale attn@2 1.2816628608913552
   op_scale gate@2 1.6765324703310907
   logits sum=21.370957243721932 abs=284.3217249629088 head=[1.711266279220581 0.3088890016078949 -0.6497355103492737 -0.14483726024627686 -0.09262891858816147 0.49652186036109924]
   train losses 3.5236384868621826 3.166799545288086 2.8341739177703857
@@ -6555,7 +6555,7 @@
   op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
   op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
   op contract (q_norm, k_norm) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim) queries=1
-  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal queries=1
+  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal nonempty_rows=True plain_rows=True queries=1
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1 queries=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
@@ -6699,7 +6699,7 @@
   rms W_v (0.9999999999995001,0.03125) (0.9999999999996425,0.12958052554206145) (0.9999999999997253,0.20750022645129132)
   rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.12958052554206145) (0.9999999999995,0.20750022645129132)
   rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.12958052554206145) (0.9999999999995,0.20750022645129132)
-  rms scores (0.999999999999,0.0) (0.999999999999,0.0) (0.999999999999,0.0)
+  rms scores (0.999999999999,0.03125) (0.999999999999,0.12958052554206145) (0.999999999999,0.20750022645129132)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
   rms attn (0.6855498840406155,0.4873942368512846) (0.723724481120969,0.5920100269007474) (0.7526011289914718,0.6573315907885221)
   rms merge (0.6855498840406155,0.4873942368512846) (0.723724481120969,0.5920100269007474) (0.7526011289914718,0.6573315907885221)
@@ -6707,8 +6707,8 @@
   rms res_attn (1.0994905170644773,0.11006607827733163) (1.2769716347066016,0.19559619639331194) (1.4392292987847584,0.2621687019347643)
   rms ln_mlp (0.9999999999995863,0.11006607827733163) (0.9999999999996934,0.19559619639331194) (0.9999999999997585,0.2621687019347643)
   rms W_up (0.9999999999995864,0.11006607827733163) (0.9999999999996935,0.19559619639331194) (0.9999999999997586,0.2621687019347643)
-  rms act (0.6520900877715412,0.2544069559451991) (0.652090087771621,0.3102128533153677) (0.6520900877716697,0.3558089740003426)
-  rms W_down (0.6520900877715413,0.2544069559451991) (0.6520900877716211,0.3102128533153677) (0.6520900877716698,0.3558089740003426)
+  rms act (0.6520900877715412,0.25440695594519913) (0.652090087771621,0.3102128533153677) (0.6520900877716697,0.3558089740003425)
+  rms W_down (0.6520900877715413,0.25440695594519913) (0.6520900877716211,0.3102128533153677) (0.6520900877716698,0.3558089740003425)
   rms res_mlp (1.182314138755573,0.12958052554206145) (1.3489417635435257,0.20750022645129132) (1.5034521276273356,0.2699978794118853)
   rms ln_f (0.9999999999997787,0.2699978794118853)
   rms unembed (3.4131873200556253,0.1951991852138117)
@@ -6815,7 +6815,7 @@
   rms W_v (0.9999999999995001,0.03125) (0.9999999999997354,0.2004589353407801) (0.99999999999982,0.30028404934907105)
   rms q_norm (0.9999999999995,0.03125) (0.9999999999995,0.2004589353407801) (0.9999999999995,0.30028404934907105)
   rms k_norm (0.9999999999995,0.03125) (0.9999999999995,0.2004589353407801) (0.9999999999995,0.30028404934907105)
-  rms scores (0.999999999999,0.0) (0.999999999999,0.0) (0.999999999999,0.0)
+  rms scores (0.999999999999,0.03125) (0.999999999999,0.2004589353407801) (0.999999999999,0.30028404934907105)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
   rms attn (0.9999999999999999,0.4873942368512846) (1.0,0.6519108576083716) (0.9999999999999999,0.7216887180751386)
   rms merge (0.9999999999999999,0.4873942368512846) (1.0,0.6519108576083716) (0.9999999999999999,0.7216887180751386)
@@ -6823,8 +6823,8 @@
   rms res_attn (1.2018504251546631,0.17160207287731832) (1.5275252316519468,0.2864497776774642) (1.7950549357115013,0.3584088312423217)
   rms ln_mlp (0.9999999999996538,0.17160207287731832) (0.9999999999997856,0.2864497776774642) (0.9999999999998448,0.3584088312423217)
   rms W_up (0.9999999999996539,0.17160207287731832) (0.9999999999997858,0.2864497776774642) (0.9999999999998449,0.3584088312423217)
-  rms act (1.0,0.29424373834703077) (1.0,0.37291397562500705) (1.0,0.4251122977215517)
-  rms W_down (1.0000000000000002,0.29424373834703077) (1.0000000000000002,0.37291397562500705) (1.0000000000000002,0.4251122977215517)
+  rms act (1.0,0.2942437383470308) (1.0,0.37291397562500717) (1.0,0.4251122977215517)
+  rms W_down (1.0000000000000002,0.2942437383470308) (1.0000000000000002,0.37291397562500717) (1.0000000000000002,0.4251122977215517)
   rms res_mlp (1.3743685418725535,0.2004589353407801) (1.6666666666666667,0.30028404934907105) (1.9148542155126762,0.3664940999064708)
   rms ln_f (0.9999999999998636,0.3664940999064708)
   rms unembed (0.7480329871576055,0.2929039316343187)
@@ -7868,12 +7868,12 @@
   rec b_out sum=-10.58365273848176 abs=42.82011982426047 head=[-0.37239712476730347 -0.6417294144630432 -0.5549343228340149 -0.13653254508972168 0.7409562468528748 0.20144686102867126]
   rms W_in (1.0,0.0625)
   rms b_in (1.0,0.0625)
-  rms h0 (0.7071067811865476,0.3501818773289427)
-  rms W_h1 (0.7071067811865477,0.3501818773289427)
-  rms b_h1 (0.7071067811865477,0.3501818773289427)
-  rms h1 (0.5000000000000001,0.5131243891758789)
-  rms W_out (0.35355339059327384,0.5131243891758789)
-  rms b_out (0.35355339059327384,0.5131243891758789)
+  rms h0 (0.7071067811865476,0.35018178779379255)
+  rms W_h1 (0.7071067811865477,0.35018178779379255)
+  rms b_h1 (0.7071067811865477,0.35018178779379255)
+  rms h1 (0.5000000000000001,0.5131247266803339)
+  rms W_out (0.35355339059327384,0.5131247266803339)
+  rms b_out (0.35355339059327384,0.5131247266803339)
   train losses 2.2029330730438232 2.0549068450927734 1.9162230491638184
   param W_in__0 sum=31.378550201945473 abs=409.73121145396726
   param b_in__0 sum=-0.21404477767646313 abs=0.8812092654407024
@@ -7901,12 +7901,12 @@
   rec b_out sum=-21.167306125164032 abs=85.64023718237877 head=[-0.7447941899299622 -1.283458948135376 -1.1098687648773193 -0.2730650007724762 1.481912612915039 0.40289366245269775]
   rms W_in (1.0,0.0625)
   rms b_in (1.0,0.0625)
-  rms h0 (1.0,0.3501818773289427)
-  rms W_h1 (1.0000000000000002,0.3501818773289427)
-  rms b_h1 (1.0000000000000002,0.3501818773289427)
-  rms h1 (1.0,0.513124529189446)
-  rms W_out (0.7071067811865476,0.513124529189446)
-  rms b_out (0.7071067811865476,0.513124529189446)
+  rms h0 (1.0,0.35018178779379255)
+  rms W_h1 (1.0000000000000002,0.35018178779379255)
+  rms b_h1 (1.0000000000000002,0.35018178779379255)
+  rms h1 (1.0,0.5131247266803339)
+  rms W_out (0.7071067811865476,0.5131247266803339)
+  rms b_out (0.7071067811865476,0.5131247266803339)
   train losses 2.4842288494110107 2.367086887359619 2.2553346157073975
   param W_in__0 sum=30.957529091567267 abs=409.31019035103964
   param b_in__0 sum=-0.25301065295934677 abs=0.9312033653259277
@@ -8149,7 +8149,7 @@
   op linear (ln) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
   op linear (ln) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 positions_prefix=1 transpose=False uses=1
   op contract (W_q, W_k) -> scores[heads] param=None factor=None free_axes=('width',) keys=seq over=(head_dim) queries=seq
-  op softmax (scores) -> probs[heads] param=None keys=seq mask=causal queries=seq
+  op softmax (scores) -> probs[heads] param=None keys=seq mask=causal nonempty_rows=True plain_rows=True queries=seq
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=seq queries=seq
   op reshape (attn) -> merge[d_model] param=None 
   op norm (merge) -> attn_norm[d_model] param=None eps=1e-12 norm_kind=rms over=(d_model)
@@ -8207,7 +8207,7 @@
   rms W_q (0.9999999999995001,0.03125)
   rms W_k (0.9999999999995001,0.03125)
   rms W_v (0.9999999999995001,0.03125)
-  rms scores (0.9999999999990004,0.0)
+  rms scores (0.9999999999990004,0.03125)
   rms probs (nan,0.0)
   rms attn (0.6855498840406155,0.48739423685128436)
   rms merge (0.6855498840406155,0.48739423685128436)
@@ -8255,7 +8255,7 @@
   rms W_q (0.9999999999995001,0.03125)
   rms W_k (0.9999999999995001,0.03125)
   rms W_v (0.9999999999995001,0.03125)
-  rms scores (0.9999999999990004,0.0)
+  rms scores (0.9999999999990004,0.03125)
   rms probs (nan,0.0)
   rms attn (0.9999999999999999,0.48739423685128436)
   rms merge (0.9999999999999999,0.48739423685128436)
@@ -9214,68 +9214,23 @@ engine soap settings ['e_left', 'e_right', 'every', 'momentum'] betas=(0.8, 0.95
   p1 -0.07468515634536743 -0.27693209052085876 0.38401222229003906 0.1754472404718399 -0.027399063110351562 -0.20351257920265198 0.4147469401359558 0.3139522075653076 -0.28456005454063416 0.47910141944885254 0.6223458647727966 0.6166760325431824 -0.7673241496086121 1.2609673738479614 -0.26417654752731323 0.1685655117034912 -0.9075320363044739 -0.2505526542663574 -0.31608879566192627 -0.229435995221138 -0.5244606137275696 0.5323500037193298 -0.12082989513874054 0.27708324790000916
   p2 0.06997685879468918 0.1279483288526535 0.08640329539775848 -0.07739904522895813 -0.20483966171741486
 filter sgd: 1.0 1.0 0.9 lag=1.0 0.9
-map sgd (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map sgd (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter adam: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map adam (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map adam (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter lion: 0.09999999999999998 0.0090909090909091 0.99 lag=0.3538961038961041 0.99
-map lion (16, 16): -0.33333333333333337 0.0 0.06376856085851985 0.33333333333333337 0.7128674137425876 0.9098931727111759
-map lion (8, 32): -0.33333333333333337 0.0 0.06376856085851985 0.33333333333333337 0.7128674137425876 0.9098931727111759
 filter adam_factored: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map adam_factored (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map adam_factored (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter adam_mini_rows: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map adam_mini_rows (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map adam_mini_rows (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter adam_mini_columns: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map adam_mini_columns (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map adam_mini_columns (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter muon: 1.95 0.95 0.95 lag=0.8395908036279265 0.95
-map muon (16, 16): -0.3929140526499285 0.0 0.07638825077322274 0.3929140526499285 0.8043470266538889 0.9673879417687112
-map muon (8, 32): -0.476240375348249 0.0 0.09476115855644877 0.476240375348249 0.8787770589907751 0.9849829643433733
 filter shampoo: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map shampoo (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map shampoo (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter soap: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map soap (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map soap (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter adam_trust: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map adam_trust (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map adam_trust (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter sgd_trust: 1.0 1.0 0.9 lag=1.0 0.9
-map sgd_trust (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map sgd_trust (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter adam_factored_clipped_relative: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map adam_factored_clipped_relative (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map adam_factored_clipped_relative (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter muon_rms: 1.95 0.95 0.95 lag=0.8395908036279265 0.95
-map muon_rms (16, 16): -0.3929140526499285 0.0 0.07638825077322274 0.3929140526499285 0.8043470266538889 0.9673879417687112
-map muon_rms (8, 32): -0.476240375348249 0.0 0.09476115855644877 0.476240375348249 0.8787770589907751 0.9849829643433733
 filter muon_rows_moment_rms: 0.050000000000000044 0.050000000000000044 0.95 lag=1.0 0.95
-map muon_rows_moment_rms (16, 16): -0.3929140526499285 0.0 0.07638825077322274 0.3929140526499285 0.8043470266538889 0.9673879417687112
-map muon_rows_moment_rms (8, 32): -0.476240375348249 0.0 0.09476115855644877 0.476240375348249 0.8787770589907751 0.9849829643433733
 filter sign_muon_entry_moment_rms: 1.0 1.0 0.95 lag=1.0 0.95
-map sign_muon_entry_moment_rms (16, 16): -0.2574440922869206 0.0 0.0487116881830813 0.2574440922869206 0.5868433372447255 0.8180706568650438
-map sign_muon_entry_moment_rms (8, 32): -0.3164954575243389 0.0 0.06042782706430753 0.3164954575243389 0.6849059040508981 0.8895201119588483
 filter adam_factored_clipped: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
-map adam_factored_clipped (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map adam_factored_clipped (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter balanced: 0.09750000000000003 0.04750000000000004 0.95 lag=0.8395908036279268 0.95
-map balanced (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map balanced (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter ademamix_adam: 0.10049999999999992 0.09999999999999998 0.9 0.0004999999999999449 0.9999 lag=0.9681197295131374 0.9 0.03188027048686254 0.9999
-map ademamix_adam (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map ademamix_adam (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter mars_adam: 0.14749999999999996 0.09472222222222221 0.9 lag=0.8702688545359305 0.9
-map mars_adam (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-map mars_adam (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
 filter mars_lion: 0.14749999999999996 -0.04318181818181817 0.009047291092745647 0.99 lag=-0.23696471022181406 0.18524254083816136 0.99
-map mars_lion (16, 16): -0.33333333333333337 0.0 0.06376856085851985 0.33333333333333337 0.7128674137425876 0.9098931727111759
-map mars_lion (8, 32): -0.33333333333333337 0.0 0.06376856085851985 0.33333333333333337 0.7128674137425876 0.9098931727111759
 filter mars_muon: 0.07375000000000007 0.04875000000000005 0.95 lag=0.9328018223234623 0.95
-map mars_muon (16, 16): -0.3929140526499285 0.0 0.07638825077322274 0.3929140526499285 0.8043470266538889 0.9673879417687112
-map mars_muon (8, 32): -0.476240375348249 0.0 0.09476115855644877 0.476240375348249 0.8787770589907751 0.9849829643433733
-linear fraction (16, 16): 0.7619783344074873
-linear fraction (8, 32): 0.947189098351298
-linear fraction (64, 16): 0.940039172531484

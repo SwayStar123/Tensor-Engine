@@ -83,7 +83,8 @@ def test_torch_exports_rms_norm_is_the_functional():
 def test_a_fused_projection_split_into_blocks_of_different_growth_is_refused_naming_its_blocks():
     with pytest.raises(FrontendError, match=r"in_proj: \(68, 132, 260\) is not a power law along width .*read split "
                                             r"into blocks \[\(32, 64, 128\), \(32, 64, 128\), \(4, 4, 4\)\], each a "
-                                            "power law: .* need a dim of their sum"):
+                                            r"power law\. Use separate tensors for blocks of different growth, "
+                                            "for example separate projections"):
         derived(FusedProjection)
 
 
