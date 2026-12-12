@@ -88,10 +88,24 @@ namespace TensorEngine.Core.Time
 #print axioms Clocks.polyLead_reads
 #print axioms Clocks.polyLead_zero
 #print axioms Clocks.lead_reads
+#print axioms Clocks.den_ne
+#print axioms clock_average
+#print axioms clock_class
+#print axioms clock_growing
+#print axioms clock_batch
+#print axioms clock_crossing
+#print axioms clock_crossing_moves
+#print axioms clock_no_average
+#print axioms geometric_fixed
+#print axioms Memory.exponential
+#print axioms Memory.residual
+#print axioms Filter.report_defined
 #print axioms Filter.report_total
 #print axioms Filter.report_ratio
 #print axioms Filter.report_nonneg
+#print axioms Filter.report_negative
 #print axioms Filter.report_moves
+#print axioms Filter.report_carried
 #print axioms Filter.ema_ratio
 
 end TensorEngine.Core.Time

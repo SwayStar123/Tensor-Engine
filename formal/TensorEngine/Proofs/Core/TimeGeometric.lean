@@ -183,36 +183,44 @@ private theorem decay {ρ : ℝ} (h : 0 ≤ ρ) (hr : ρ < 1) (p : ℝ) :
   have l := (mul_le_mul_of_nonneg_right le (pow_nonneg h m)).trans (hn m (by omega)).le
   rwa [inv_mul_le_iff₀ (by positivity), mul_one] at l
 
-/-- Uniform in the batch: discarding from n onwards saves any step power, not any batch power. -/
-theorem Memory.residual {f : ℝ → ℝ → ℝ} {a : Lead} (hr : Memory r .zero) (hf : Reads f a) (p : ℚ) :
-    ReadsRun (fun B n => -f B n * (r B n ^ n / (1 - r B n))) ⟨⟨a.order.batch,p⟩,.unknown⟩ := by
+/-- The exponential factor is uniform even if the coefficient grows with the batch. -/
+theorem Memory.exponential {f : ℝ → ℝ → ℝ} {a : Lead} (hr : Memory r .zero) (hf : Reads f a) :
+    ∃ b > 0, ∃ ρ : ℝ, 0 ≤ ρ ∧ ρ < 1 ∧ Late fun B K => ∀ n : ℕ,
+      |f B K * (r B K ^ n / (1 - r B K))| ≤ b * a.order.val B K * ρ ^ n := by
   obtain ⟨b,hb,hs⟩ := hf.upper
   obtain ⟨d,hd,_,hg⟩ := hr.gap
   let ρ := max 0 (1-d)
-  obtain ⟨n, hn⟩ := decay (show 0 ≤ ρ from le_max_left ..)
-    (max_lt zero_lt_one (by linarith)) ((p : ℝ) - a.order.steps)
+  refine ⟨b/d, div_pos hb hd, ρ, le_max_left .., max_lt one_pos (by linarith), ?_⟩
+  refine ((hs.and hg).and hr.ratio.positive).mono ?_
+  rintro B hB K hK ⟨⟨hf,hg⟩,hp⟩ n
+  have hgap : d ≤ 1 - r B K := by simpa using hg.1
+  have hpow : r B K ^ n ≤ ρ ^ n := pow_le_pow_left₀ hp.le (le_max_of_le_right (by linarith)) _
+  rw [abs_mul, abs_div, abs_of_pos (pow_pos hp _), abs_of_pos (hd.trans_le hgap)]
+  refine (mul_le_mul hf (div_le_div₀ ((pow_pos hp n).le.trans hpow) hpow hd hgap)
+    (div_pos (pow_pos hp _) (hd.trans_le hgap)).le (mul_pos hb (a.order.val_pos hB hK)).le).trans_eq ?_
+  ring
+
+/-- Discarding from n onwards saves any step power, not any batch power. -/
+theorem Memory.residual {f : ℝ → ℝ → ℝ} {a : Lead} (hr : Memory r .zero) (hf : Reads f a) (p : ℚ) :
+    ReadsRun (fun B n => -f B n * (r B n ^ n / (1 - r B n))) ⟨⟨a.order.batch,p⟩,.unknown⟩ := by
+  obtain ⟨b,hb,ρ,hρ,hρ',hs⟩ := hr.exponential hf
+  obtain ⟨n, hn⟩ := decay hρ hρ' ((p : ℝ) - a.order.steps)
   let F := fun B K => if (⌊K⌋₊ : ℝ) = K then -f B K * (r B K ^ ⌊K⌋₊ / (1 - r B K)) else 0
   have len : Late fun _ K => (n : ℝ) ≤ K := ⟨max 1 n, le_max_left .., fun _ _ _ h => (le_max_right ..).trans h⟩
-  refine ⟨F, ⟨b/d, (((len.and hs).and hg).and hr.ratio.positive).mono ?_⟩,
-    0, fun B _ m _ => by simp [F]⟩
-  rintro B hB K hK ⟨⟨⟨hm,hf⟩,hg⟩,hp⟩
-  have hgap : d ≤ 1 - r B K := by simpa using hg.1
-  have hpow : r B K ^ ⌊K⌋₊ ≤ (⌊K⌋₊ : ℝ) ^ ((p : ℝ) - a.order.steps) :=
-    (pow_le_pow_left₀ hp.le (le_max_of_le_right (by linarith)) _).trans (hn _ (Nat.le_floor hm))
+  refine ⟨F, ⟨b, (len.and hs).mono ?_⟩, 0, fun B _ m _ => by simp [F]⟩
+  rintro B hB K hK ⟨hm,hf⟩
   dsimp only [F]
   split
   · rename_i e
-    rw [e, Real.rpow_sub (zero_lt_one.trans_le hK)] at hpow
-    rw [abs_mul, abs_neg, abs_div, abs_of_pos (pow_pos hp _), abs_of_pos (hd.trans_le hgap)]
-    refine (mul_le_mul hf (div_le_div₀ (by positivity) hpow hd hgap)
-      (div_pos (pow_pos hp _) (hd.trans_le hgap)).le (by
-      exact (mul_pos hb (a.order.val_pos hB hK)).le)).trans ?_
+    have hk := zero_lt_one.trans_le hK
+    have hpow := hn _ (Nat.le_floor hm)
+    rw [e, Real.rpow_sub hk] at hpow
+    rw [neg_mul, abs_neg]
+    refine (hf _).trans ((mul_le_mul_of_nonneg_left hpow (mul_pos hb (a.order.val_pos hB hK)).le).trans_eq ?_)
     unfold Order.val
-    have hk : 0 < K := zero_lt_one.trans_le hK
     field_simp
-    exact le_rfl
   · rw [abs_zero]
-    exact (mul_pos (div_pos hb hd) (Order.val_pos _ hB hK)).le
+    exact (mul_pos hb (Order.val_pos _ hB hK)).le
 
 section Clocks
 
