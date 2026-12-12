@@ -340,16 +340,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
     LP's exact minimum (`_LPContext.minimum`, one stability case split per deviation tensor, most proved away by
     `saturate`'s rows), then the evaluation's `mono_min`, together.
-  - **O29 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
-    a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
-    rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
-    such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
-    (docs/research/feature_softmax_joint_growth.md).
   - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width and the mixed ray
     with a conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
-    propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
-    miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
+    propagated part (the logits' input changing); until then `joint_router`'s width-alone change keeps its bound, the mixed ray
+    is undetermined, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of the rows its rule reads
     (`solve._premises_by_rule`: `rests_on` at the training gradient scale over its uses' rows and gradient row, plus
     the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
