@@ -2619,6 +2619,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`signLog_sound`) decides Σ q ln r exactly, ties included, for every comparison `certified` made (`sign_of_log`,
   `product_is_one` and their helpers deleted; 14x faster cold); `unit-shift` (`sval_unitShift`) is the one op reading a
   routed parameter's batch and tokens. Without the core these comparisons refuse. Release rules unchanged (182).
+- **Batch / duration schedules decided in the verified core (2026-12-12, time calculus Gaps and Program).** Filter
+  orders on any clock B^b K^s (b, s ≤ 0; K steps) come from one proved report (`time.filter`, `time.clock`: sum,
+  squared-weight ratio, signs, memory, run-long carrier; crossing orders refused with their witness), and
+  `sde.schedule` (375 lines, 21 memory-class branches) is a marshaller over one program (`time.schedule`) whose emitted
+  lr, eps, decays, RMS, diffusion and premises are proved from the reply itself; 32 mutations of it fail the proofs.
+  Readings that hold only at the given base betas are bound to them at render. Release rules unchanged (182).
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **DeepSeek-V4.1's Adam eps all sized, its derivation in the staircase class (2026-12-12).** A key mask's visible keys
+  are a proved lag (`maskLag_sound`) and a masked score places its operands only through whole-row readers with live,
+  separate operands (`flow_sound`, `demand_sound`): 83 of 83 eps sized (was 68), eight of them smaller (findings
+  2026-12-12, orders derived twice and measured), `core.time_class` true on both brackets. No eps master sized is lost
+  (1,472 parameter readings over the zoo, grid, community and release models).
