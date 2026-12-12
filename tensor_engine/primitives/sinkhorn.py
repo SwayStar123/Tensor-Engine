@@ -326,8 +326,6 @@ class Sinkhorn(Primitive):
         def backward(g):
             s = _cotangent(op, g)
             ms_g, g_along = of_second(moments.backward(iters, eps, sigma, s), 0.0)
-            if ms_g <= 0.0:                             # S = 0: E[J^T S J] is exactly 0
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),)
             abs_mean, kurt = None, 3.0                  # unread (`StepContext.reads`)
             if sc.reads(op.inputs[0], g):
                 _centred_cotangent(op, g)

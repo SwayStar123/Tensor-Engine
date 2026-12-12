@@ -546,13 +546,15 @@ class Forward:
 
 
 def forward(iters: int, eps: float, sigma: float) -> Forward:
-    """B's moments at logit RMS ``sigma``, each its accepted enclosure's midpoint: E B and E B^4 relative to
-    themselves, E[B (x) B] relative to its centred part b^2 Var(v) (what the covariance along the entries reads)."""
+    """B's moments at logit RMS ``sigma``, each its accepted enclosure's midpoint: E[B (x) B] relative to its centred
+    part b^2 Var(v) (what the covariance along the entries reads), E B relative to that part over 2 E B (its effect on
+    it), E B^4 relative to itself."""
     with _arb():
         e = _entries(iters, eps, sigma)
         b = _coefficients(iters, eps, 0).b
-        mean = _scalar("E B", b * (1 + e.mean))
         centred = max(float((b * b * (e.square - e.mean ** 2)).lower()), 0.0)
+        # E B moves the covariance read (E[B (x) B] - (E B)^2) by ~2 E B dB: bound dB by that part's tolerance
+        mean = float(accepted("E B", *_bounds_of([b * (1 + e.mean)]), centred / (2 * float(b.upper())))[0])
         second = accepted("E[B (x) B]", *_bounds_of([[b * b * (1 + 2 * e.mean + x) for x in row] for row in e.pairs]),
                           centred)
         fourth = _scalar("E B^4", b ** 4 * e.fourth)
@@ -567,6 +569,8 @@ def _correlation_map(what: str, whole: arb, chaos0: arb, explained: arb, rest: a
     c = 1. Accepted against the centred part (whole - chaos0) / whole that a fluctuation correlation reads; the
     affine bounds are evaluated in float from the arb parts."""
     (el, eh), (rl, rh), (wl, wh) = ((max(float(x.lower()), 0.0), float(x.upper())) for x in (explained, rest, whole))
+    if not wl > 0:
+        raise FirstStepRefused(f"sinkhorn {what}: E F^2 is not enclosed away from 0 (in [{wl:.9g}, {wh:.9g}])")
     centred = max(float((whole - chaos0).lower()), 0.0) / wh if wh > 0 else 0.0
 
     def correlation(c):
@@ -574,8 +578,6 @@ def _correlation_map(what: str, whole: arb, chaos0: arb, explained: arb, rest: a
         kept = c < 1.0
         lost_low = np.where(kept, (1 - c) * el + (1 - np.abs(c)) * rl, 0.0)
         lost_high = np.where(kept, (1 - c) * eh + (1 - np.minimum(c, 0.0)) * rh, 0.0)
-        if wl <= 0:                         # a zero functional: correlated as its uses are
-            return np.ones_like(c)
         return accepted(what, 1 - lost_high / wl, 1 - lost_low / wh, centred)
     return correlation
 
@@ -616,10 +618,10 @@ def _cotangent(c: _Coefficients, s: tuple) -> _Cotangent:
 
 
 def _form(c: _Coefficients, bound: _Bounds | None, cot: _Cotangent, sigma: float) -> list:
-    """E[G^T S G] (16 x 16 arb); exactly 0 for S = 0."""
+    """E[G^T S G] (16 x 16 arb)."""
     values = [c.phi[k] * cot.vec for k in range(c.order + 1)]
     spread = arb(0)
-    if bound is not None and cot.norm > 0:
+    if bound is not None:
         spread = _plusminus(cot.norm * sum(bound.u_power(1, cot.linear / cot.norm, None), arb(0)))
     return [[_at([v[a * CELLS + b, 0] for v in values], sigma) + spread for b in range(CELLS)] for a in range(CELLS)]
 

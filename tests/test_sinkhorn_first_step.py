@@ -51,11 +51,15 @@ def test_the_moments_match_the_referee_s_coefficients_and_remainders():
 
 
 def test_the_correlation_maps_end_at_their_moments():
-    """c = 0: two independent draws, E[B] ^ 2 / E[B^2]; c = 1: one draw."""
+    """c = 0: two independent draws, E[B] ^ 2 / E[B^2] and |E J|_S^2 / E tr(J^T S J); c = 1: one draw."""
     f = moments.forward(T, EPS, 0.05)
     assert moments.forward_correlation(T, EPS, 0.05)(0.0) == pytest.approx(f.mean ** 2 / f.second[0, 0], abs=1e-12)
     assert moments.forward_correlation(T, EPS, 0.05)(1.0) == 1.0
     assert moments.backward_correlation(T, EPS, 0.05, I)(1.0) == 1.0
+    with moments._arb():
+        whole, chaos0, _, _ = moments._gradient_parts(T, EPS, 0.05, moments._key(I))
+        independent = float((chaos0 / whole).mid())
+    assert moments.backward_correlation(T, EPS, 0.05, I)(0.0) == pytest.approx(independent, abs=1e-9)
 
 
 def test_a_cotangent_direction_the_jacobian_annihilates_leaves_the_roots_enclosure_unchanged():
