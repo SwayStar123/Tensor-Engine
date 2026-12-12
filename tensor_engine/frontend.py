@@ -961,10 +961,8 @@ class Traced:
         builder consumes continuing the probes' power laws on the target folded to one block per stack
         (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
         the scale changes, not when only a global its forward reads does, nor for another model of a passed state and
-        scale (`passed`; hooks and parameter sharing checked on each). ``scale`` names every traced axis.
-
-        `passed` rests on the check reading no parameter value: the builder reads module settings, literals, grad flags
-        and sharing, and a fold's records only to match a fixed table (`_rotary_candidates`: a buffer's or literal's)."""
+        scale (`passed`: the check reads no parameter value; hooks and sharing checked on each). ``scale`` names every
+        traced axis."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
@@ -980,6 +978,8 @@ class Traced:
         def refuse(problem: str):
             raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
 
+        # the builder reads module settings, literals, grad flags and sharing, and a fold's records only to match a
+        # fixed table (`_rotary_candidates`: a buffer's or literal's): another model of this state passes alike
         if key not in self.passed:
             self.passed[key] = self._checked_blocks(model, scale, refuse)
         try:       # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target
@@ -2486,10 +2486,11 @@ def _data_dependent_branch(error: Exception) -> str | None:
 
 
 def _global_generators() -> list[tuple[Callable, Callable]]:
-    """The (get, set) state functions of the global generators a forward may draw from: torch's CPU and CUDA generators,
-    Python's ``random`` and numpy's if imported."""
+    """The (get, set) state functions of the global generators a forward may draw from: torch's CPU generator, CUDA's
+    once initialised (reading them would initialise it), Python's ``random`` and numpy's if imported; no other
+    device's."""
     generators = [(torch.get_rng_state, torch.set_rng_state), (random.getstate, random.setstate)]
-    if torch.cuda.is_available():
+    if torch.cuda.is_initialized():
         generators.append((torch.cuda.get_rng_state_all, torch.cuda.set_rng_state_all))
     if "numpy" in sys.modules:
         generators.append((sys.modules["numpy"].random.get_state, sys.modules["numpy"].random.set_state))
@@ -2497,9 +2498,12 @@ def _global_generators() -> list[tuple[Callable, Callable]]:
 
 
 def _fingerprint(states: list) -> bytes:
-    """Bytes equal for equal generator states (a tensor's pickle depends on its storage)."""
-    return pickle.dumps([[s.tolist() for s in state] if isinstance(state, list) else
-                         state.tolist() if isinstance(state, torch.Tensor) else state for state in states])
+    """Bytes equal for equal generator states (a tensor's pickle depends on its storage; CUDA's is one per device)."""
+    def listed(state):
+        if isinstance(state, list):
+            return [listed(item) for item in state]
+        return state.tolist() if isinstance(state, torch.Tensor) else state
+    return pickle.dumps([listed(state) for state in states])
 
 
 def generator_fingerprint() -> bytes:
@@ -2714,35 +2718,87 @@ def _forward_state(model: nn.Module) -> bytes | None:
     return hashlib.sha256(structure + repr(contents).encode()).digest()
 
 
+def _attached(module: nn.Module) -> dict:
+    """``module``'s forward hooks and pre-hooks, and its parametrizations' steps by parameter name."""
+    return {"_forward_hooks": list(module._forward_hooks.values()),
+            "_forward_pre_hooks": list(module._forward_pre_hooks.values()),
+            "parametrizations": {name: list(chain) for name, chain in
+                                 (module.parametrizations.items() if parametrize.is_parametrized(module) else ())}}
+
+
 def _setup_state(model: nn.Module) -> tuple:
     """What `_forward_state` leaves out: setup's own objects (`setup_runtime.is_setup`) with their attributes."""
     found = []
     for path, module in model.named_modules(remove_duplicate=False):
-        steps = [step for chain in (module.parametrizations.values() if parametrize.is_parametrized(module) else ())
-                 for step in chain]
-        hooks = [*module._forward_hooks.values(), *module._forward_pre_hooks.values()]
+        attached = _attached(module)
+        steps = [step for chain in attached["parametrizations"].values() for step in chain]
         found.extend((path, qualified(type(value)), {key: item for key, item in vars(value).items()
                                                      if key not in _MODULE_REGISTRIES})
-                     for value in (*steps, *hooks, vars(module).get(APPLIED)) if is_setup(value))
+                     for value in (*steps, *attached["_forward_hooks"], *attached["_forward_pre_hooks"],
+                                   vars(module).get(APPLIED)) if is_setup(value))
     return _state_of(found)
 
 
+class _Same:
+    """An object compared by identity (held, so its id is not reused)."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __eq__(self, other):
+        return isinstance(other, _Same) and other.value is self.value
+
+    __hash__ = None
+
+
+_BY_VALUE = (str, bytes, type(None), type(Ellipsis), torch.dtype, torch.device, torch.layout, torch.memory_format)
+
+
+def _form_leaf(value):
+    """A trace's argument or target as `trace_form` compares it: a node by name, a number by type and bits (-0.0 is
+    not 0.0, nor 1 1.0 or True; a NaN by its payload), a tensor or array by `_state_of`, a string or torch enum by
+    value, any other object by identity."""
+    if isinstance(value, fx.Node):
+        return "node", value.name
+    if isinstance(value, (bool, int)):
+        return type(value).__qualname__, int(value)
+    if isinstance(value, float):
+        return type(value).__qualname__, struct.pack("<d", value)
+    if isinstance(value, complex):
+        return type(value).__qualname__, struct.pack("<dd", value.real, value.imag)
+    if isinstance(value, (torch.Tensor, np.ndarray)):
+        return _state_of(value)
+    return value if type(value) in _BY_VALUE else _Same(value)
+
+
 def trace_form(gm: fx.GraphModule) -> list:
-    """``gm``'s nodes as two traces compare: each one's op, name, target and arguments (nodes by name, tensors and
-    arrays by `_state_of`; other values by equality: a fresh build's bound method or plain object equals no other)."""
-    def leaf(value):
-        if isinstance(value, fx.Node):
-            return "node", value.name
-        return _state_of(value) if isinstance(value, (torch.Tensor, np.ndarray)) else value
-    return [(n.op, n.name, n.target, fx.node.map_aggregate(n.args, leaf), fx.node.map_aggregate(n.kwargs, leaf))
-            for n in gm.graph.nodes]
+    """``gm``'s nodes as two traces compare (`_form_leaf`): each one's op, name, target and arguments."""
+    return [(n.op, n.name, _form_leaf(n.target), fx.node.map_aggregate(n.args, _form_leaf),
+             fx.node.map_aggregate(n.kwargs, _form_leaf)) for n in gm.graph.nodes]
+
+
+def tensor_layout(root: nn.Module) -> tuple:
+    """Each parameter's and buffer's name, type, dtype, shape, strides, offset, device and grad flag, and which name the
+    same tensor or storage (`_IDENTITIES`): what loading another build's tensors into ``root`` must find alike."""
+    tensors = [*root.named_parameters(remove_duplicate=False), *root.named_buffers(remove_duplicate=False)]
+    return (tuple((name, type(x), x.dtype, tuple(x.shape), x.stride(), x.storage_offset(), str(x.device),
+                   x.requires_grad) for name, x in tensors),
+            tuple(tuple(sorted(groups.values())) for identity, _ in _IDENTITIES
+                  for groups in [_groups(tensors, identity)]))
+
+
+def _groups(tensors: list, identity: Callable) -> dict:
+    groups: dict = {}
+    for name, tensor in tensors:
+        groups.setdefault(identity(tensor), []).append(name)
+    return {key: tuple(names) for key, names in groups.items()}
 
 
 def graph_reads(root: nn.Module, targets) -> tuple | None:
     """What graphs whose nodes have ``targets`` ((op, target) pairs) read of ``root`` beyond their nodes (`trace_form`):
-    each fetched value (a parameter by type, layout and grad flag, its entries aside) and each called module's state
-    (`_forward_state`, `_setup_state`). None where one is missing or unreadable."""
-    found = []
+    its tensors' layout and sharing (`tensor_layout`), each fetched value (a parameter's entries aside) and each called
+    module's state (`_forward_state`, `_setup_state`). None where one is missing or unreadable."""
+    found = [tensor_layout(root)]
     for op, target in sorted((op, target) for op, target in targets if op in ("get_attr", "call_module")):
         value = functools.reduce(lambda owner, atom: getattr(owner, atom, _UNSET_SLOT), target.split("."), root)
         if value is _UNSET_SLOT:
@@ -2755,9 +2811,8 @@ def graph_reads(root: nn.Module, targets) -> tuple | None:
             if state[0] is None:
                 return None
             found.append((target, state))
-        elif isinstance(value, nn.Parameter):
-            found.append((target, type(value), value.dtype, tuple(value.shape), value.stride(), value.storage_offset(),
-                          str(value.device), value.requires_grad))
+        elif isinstance(value, nn.Parameter):       # laid out in `tensor_layout`
+            found.append((target, "parameter"))
         else:
             found.append((target, _state_of(value), getattr(value, "requires_grad", None)))
     return tuple(found)
@@ -2788,10 +2843,11 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
             continue
         state = {key: written.get((path, key), value) for key, value in vars(module).items()   # setup's writes: traced
                  if key not in _MODULE_REGISTRIES and not is_setup(value)}
+        attached = _attached(module)
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
-            state[hooks] = [hook for hook in state[hooks].values() if not is_setup(hook)]
+            state[hooks] = [hook for hook in attached[hooks] if not is_setup(hook)]
         foreign = {name: [encode(step) for step in chain if not is_setup(step)]
-                   for name, chain in (module.parametrizations.items() if parametrize.is_parametrized(module) else ())}
+                   for name, chain in attached["parametrizations"].items()}
         if any(foreign.values()):     # setup's own `Scale` leaves the state as it was
             state["parametrizations"] = foreign
         kind = parametrize.type_before_parametrizations(module)

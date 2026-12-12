@@ -55,9 +55,9 @@ VARYING_READS = "tensor_engine_varying_reads"     # a graph's ``meta`` key: the 
 
 
 def decided_on(node: fx.Node, record):
-    """``node``'s recorded value, read to decide a rewrite: its name noted in its graph module's
-    ``meta[VARYING_READS]`` where an input or a parameter (a module's too) computes it beyond a shape read: the graph
-    rewritten on it holds for these values alone (`validate._Carrier`)."""
+    """``node``'s recorded value, read to decide a rewrite. Where an input or a parameter (a module's too) computes it
+    beyond a shape read, its name is noted in its graph module's ``meta[VARYING_READS]``: the graph rewritten on it
+    holds for these values alone (`validate._Carrier`)."""
     gm, seen, stack = node.graph.owning_module, set(), [node]
     parameters = dict(gm.named_parameters(remove_duplicate=False))
     while stack:

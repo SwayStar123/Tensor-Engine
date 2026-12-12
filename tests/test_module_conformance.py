@@ -19,6 +19,7 @@ from tests import bands
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.setup_runtime import FactorHook
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
@@ -657,7 +658,8 @@ class ParameterLiteral(nn.Module):
 
 
 LITERALS = {"float": lambda h, w: h * float(w.abs().sum()), "item": lambda h, w: h * w.abs().sum().item(),
-            "argmax slice": lambda h, w: h[..., :int(w.abs().argmax()) % 16 + 1]}
+            "argmax slice": lambda h, w: h[..., :int(w.abs().argmax()) % 16 + 1],
+            "signed zero": lambda h, w: (h.abs() + 1) / float(w.detach().sum() * 0)}     # -0.0 at seed 0, 0.0 at 1
 
 
 class Stateful(nn.Module):
@@ -687,6 +689,84 @@ def test_a_trace_baking_in_a_parameter_value_is_not_carried(name):
         torch.manual_seed(seed)
         assert torch.equal(graph(*inputs), canonical_graph(build().eval(), inputs)[0](*inputs))
     assert (model is fresh) == (name in LITERALS)
+
+
+class Direct(nn.Module):
+    """Two maps, the first with a setup hook, a weight fetched directly (`F.linear`), a gain read in training mode only
+    and an unused parameter."""
+
+    def __init__(self):
+        super().__init__()
+        self.a, self.b = nn.Linear(16, 16, bias=False), nn.Linear(16, 16, bias=False)
+        self.w, self.unused, self.boost = nn.Parameter(torch.randn(16, 16)), nn.Parameter(torch.zeros(4)), 1.0
+        self.a.register_forward_hook(FactorHook(1.0))
+
+    def forward(self, x):
+        h = F.linear(self.b(self.a(x)), self.w)
+        return h * (self.boost if self.training else 1.0)
+
+
+def _tie(model):
+    model.b.weight = model.a.weight
+
+
+def _restride(model):
+    model.w = nn.Parameter(model.w.detach().t().contiguous().t())
+
+
+def _hook(model):
+    next(iter(model.a._forward_hooks.values())).value = 2.0
+
+
+DIRECT_EDITS = {"tie": _tie, "requires_grad": lambda model: model.w.requires_grad_(False), "stride": _restride,
+                "training trace": lambda model: setattr(model, "boost", 2.0), "setup hook": _hook,
+                "none": lambda model: None}
+
+
+@pytest.mark.parametrize("edit", [*DIRECT_EDITS, "carrier layout"])
+def test_a_build_shared_laid_out_set_up_or_trained_otherwise_is_not_carried(edit):
+    """Planted: seed 1 edited after seed 0 set the carrier up (two modules' weights tied, a directly fetched weight's
+    grad flag or strides, a literal of the training trace, a setup hook's factor on a called module), or the carrier's
+    unused parameter reshaped since, traces and runs its own graphs; clean: an unedited seed is carried. Either way
+    each seed's graphs run as its fresh traces."""
+    from tensor_engine import validate
+    carrier = validate._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
+                                _node_layout(canonical_graph(Direct(), (torch.randn(3, 16),))[0], {})[1])
+    for seed in (0, 1):
+        torch.manual_seed(seed)
+        fresh, alone, inputs = Direct(), Direct(), (torch.randn(3, 16),)
+        alone.load_state_dict(fresh.state_dict())
+        if seed == 1:
+            for build in (fresh, alone):
+                DIRECT_EDITS.get(edit, DIRECT_EDITS["none"])(build)
+            if edit == "carrier layout":
+                carrier.held.model.unused = nn.Parameter(torch.zeros(5))
+        model, *graphs = carrier.graphs(fresh, inputs, f"seed {seed}")
+        for graph, training in zip(graphs, (False, True)):
+            alone.train(training)
+            assert torch.equal(graph(*inputs), canonical_graph(alone, inputs)[0](*inputs))
+    assert (model is fresh) == (edit != "none")
+
+
+def test_a_non_tensor_input_holds_no_carrier():
+    """Planted: inputs without a signature (`frontend.input_signature`: a number, which a trace may bake in) hold no
+    carrier; each seed traces its own."""
+    from tensor_engine import validate
+    carrier = validate._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
+                                _node_layout(canonical_graph(Scaled(), (torch.randn(3, 16), 2.0))[0], {})[1])
+    for seed in (0, 1):
+        fresh = Scaled()
+        assert carrier.graphs(fresh, (torch.randn(3, 16), 2.0), f"seed {seed}")[0] is fresh
+        assert carrier.held is None
+
+
+class Scaled(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x, scale):
+        return self.lin(x) * scale
 
 
 class CastMLP(BiaslessMLP):

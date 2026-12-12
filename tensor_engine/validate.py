@@ -107,7 +107,7 @@ from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
 from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, generator_fingerprint,
                        graph_reads, input_signature, node_block, original_parameter_name, stack_member, stack_stream,
-                       stream_inputs, trace, trace_form)
+                       stream_inputs, tensor_layout, trace, trace_form)
 from .fused_reference import module_call, module_parameters, reference
 from .fx_ops import VARYING_READS
 
@@ -3335,54 +3335,52 @@ class _Carrier:
     def graphs(self, model, inputs: tuple, what: str) -> tuple:
         """(the build to measure, its canonical eval graph, its training graph) for ``model`` set up and initialised,
         each graph's nodes checked to be the traced build's (`_corresponds`)."""
-        traced, held = self.traced, self.held
-        signature, drawn = input_signature(inputs), generator_fingerprint()
-        hit = held is not None and signature is not None and signature == held.signature
-        raws, forms, graphs = [], [], []
-
-        def canonical(k):       # a forward reading ``self.training`` is traced and rewritten per mode
-            traced.hold_modes(model.train(k == 1))
-            _canonical(raws[k], model, inputs)
-            _corresponds(_node_layout(raws[k], traced.stack_outside)[1], self.base_structure,
-                         f"{what}, {('eval', 'training')[k]} mode")
-            graphs.append(raws[k])
-
-        for k in (0, 1):
-            traced.hold_modes(model.train(k == 1))
-            raws.append(_symbolic_trace(model, inputs, use_export=traced.use_export))
-            forms.append(trace_form(raws[k]))
-            hit = hit and forms[k] == held.forms[k]
-            while not hit and len(graphs) <= k:
-                canonical(len(graphs))
-        traced.hold_modes(model.eval())     # the state read in eval mode, as each build is returned
-        if hit and graph_reads(model, held.targets) == held.reads and self._loaded(model):
+        held, signature, drawn = self.held, input_signature(inputs), generator_fingerprint()
+        raws = []
+        for training in (False, True):      # a forward reading ``self.training`` traces per mode
+            self._mode(model, training)
+            raws.append(_symbolic_trace(model, inputs, use_export=self.traced.use_export))
+        forms = tuple(map(trace_form, raws))
+        self._mode(model, False)            # read, and returned, in eval mode
+        if held is not None and signature is not None and (signature, forms) == (held.signature, held.forms) \
+                and graph_reads(model, held.targets) == held.reads and self._loaded(model):
             return held.model, *held.graphs
-        while len(graphs) < 2:
-            canonical(len(graphs))
-        traced.hold_modes(model.eval())
-        targets = frozenset({(op, target) for form in forms for op, _, target, *_ in form}
-                            | {(node.op, node.target) for graph in graphs for node in graph.graph.nodes})
+        traced_targets = _fetched(raws)
+        for training, raw in zip((False, True), raws):     # rewritten in place in its mode, eval first as traced
+            self._mode(model, training)
+            _canonical(raw, model, inputs)
+            _corresponds(_node_layout(raw, self.traced.stack_outside)[1], self.base_structure,
+                         f"{what}, {'training' if training else 'eval'} mode")
+        self._mode(model, False)
+        targets = traced_targets | _fetched(raws)
         reads = graph_reads(model, targets)
-        self.held = _Carried(model, tuple(graphs), tuple(forms), targets, reads, signature) if (
+        self.held = _Carried(model, tuple(raws), forms, targets, reads, signature) if (
             signature is not None and reads is not None and drawn == generator_fingerprint()
-            and not any(VARYING_READS in graph.meta for graph in graphs)) else None
-        return model, *graphs
+            and not any(VARYING_READS in raw.meta for raw in raws)) else None
+        return model, *raws
+
+    def _mode(self, model, training: bool) -> None:
+        self.traced.hold_modes(model.train(training))
 
     def _loaded(self, model) -> bool:
-        """Load ``model``'s parameters and buffers into the carrier, gradients cleared, in eval mode: whether its
-        graphs then read of it what they read at its trace (a constant or a module's state a run changed: not)."""
+        """Load ``model``'s parameters and buffers into the carrier (refused unless named, laid out and shared alike:
+        `tensor_layout`), gradients cleared: whether its graphs then read of it what they read at its trace (a constant
+        or a module's state a run changed: not)."""
         carrier = self.held.model
-        self.traced.hold_modes(carrier.eval())
+        self._mode(carrier, False)
+        if tensor_layout(carrier) != tensor_layout(model):
+            return False
         with torch.no_grad():
-            for named in ("named_parameters", "named_buffers"):
-                own = dict(getattr(carrier, named)(remove_duplicate=False))
-                fresh = dict(getattr(model, named)(remove_duplicate=False))
-                if fresh.keys() != own.keys():
-                    return False
-                for name, tensor in fresh.items():
-                    own[name].copy_(tensor)
-                    own[name].grad = None
+            for own, fresh in zip([*carrier.parameters(), *carrier.buffers()], [*model.parameters(), *model.buffers()]):
+                own.copy_(fresh)
+                own.grad = None
         return graph_reads(carrier, self.held.targets) == self.held.reads
+
+
+def _fetched(graphs) -> frozenset:
+    """The (op, target) of every attribute ``graphs`` fetch or module they call."""
+    return frozenset((node.op, node.target) for graph in graphs for node in graph.graph.nodes
+                     if node.op in ("get_attr", "call_module"))
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str, ratios,
