@@ -1232,7 +1232,11 @@ def test_a_gain_whose_sign_the_base_betas_set_is_read_at_the_given_betas():
             def step_scale_filter(self, betas):
                 return Filter.geometric(1.0, (betas[1] - betas[0]) / (1 - betas[0]), betas[0])
     data = transform_rule_data(Constructed())
-    assert schedule(data, WEAK, betas=(0.9, 0.99)).gain == -DRIFT
+    bound = schedule(data, WEAK, betas=[0.9, 0.99])
+    assert bound.gain == -DRIFT
+    (decision,) = bound.decided
+    assert decision.reason == f"filter read at base betas ({Fraction(0.9)}, {Fraction(0.99)})"
+    assert schedule(Identity(), WEAK, betas=[0.9, 0.99]).decided == ()
     gain = schedule(data, WEAK, betas=(0.99, 0.9)).gain
     assert isinstance(gain, Undetermined) and "not positive" in gain.reason
     assert schedule(data, WEAK).gain == Undetermined(
