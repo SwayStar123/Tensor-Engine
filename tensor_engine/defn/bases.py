@@ -7,9 +7,9 @@ import math
 from ..crossover import BaseCount
 from ..exponents import ONE
 from ..graph import Dim, _Unfixed, count_value
-from . import diff, structure
+from . import counts, diff
 from .contractions import fold_sum, summed, tap_counts
-from .term import FEATURE, KEY, Ein, Fold, Input, Rec, Sel, walk
+from .term import FEATURE, KEY, Co, Ein, Fold, Rec, Red, Sel, walk
 
 
 def _extent(graph, expr):
@@ -25,7 +25,7 @@ def _extent(graph, expr):
         return None
 
 
-def _count(graph, name, labels, groups=1, what=""):
+def label_count(graph, name, labels, groups=1, what=""):
     values = [_extent(graph, lab.dim or lab.extent) for lab in labels]
     base = None if None in values else math.prod(values) // groups
     description = what + " x ".join(l.dim.name if l.dim else l.name for l in labels)
@@ -33,7 +33,6 @@ def _count(graph, name, labels, groups=1, what=""):
 
 
 def base_counts(op, graph, defn):
-    from ..primitives import linear, route
     out = defn.out
     nodes = walk(out)
     if isinstance(out, Fold) and fold_sum(out) and out.step is not out.stream:
@@ -41,35 +40,29 @@ def base_counts(op, graph, defn):
         yield BaseCount("depth", f"blocks of stream {start}", out.count, graph.base_depths.get(start))
     yield from tap_counts(defn)
     if op.param is not None:
-        if mat := structure.matrix(out):
-            roles = structure.roles(out)
-            sides = {role: tuple(d for d, r in zip(op.param.shape, roles) if r == role) for role in ("in", "out")}
-            lookup = any(isinstance(a, Input) and a.one_hot for a in mat.args)
-            yield from linear.fan_counts(op, graph, sides["in"], sides["out"], lookup)
         grad = diff.adjoint(defn).get(None)
         if isinstance(grad, Ein):
             prefix = tuple(l for l in summed(grad) if l.sort == FEATURE)
             if prefix:
-                yield _count(graph, "copies", prefix, what="broadcast over ")
-    if isinstance(out, Rec) and isinstance(out.out, Ein):
-        # The effective memory need not be the sequence extent. Channel sums in the claims are gains, not counts.
-        yield BaseCount("size", "effective memory", op.attrs["memory"], None)
-        yield _count(graph, "key", summed(out.out))
-        return
-    if stat := structure.projection(out):
-        yield _count(graph, "size", stat.over, stat.groups)
-        return
+                yield label_count(graph, "copies", prefix, what="broadcast over ")
     for t in nodes:
-        if isinstance(t, Sel) and t.along.dim is not None and "exposure_constant" in op.attrs:
-            k = route.top_base(op)
-            top = int(k) if k.denominator == 1 else None
+        if isinstance(t, Rec):
+            yield BaseCount("size", "memory", t.memory, None)
+        elif isinstance(t, Red) and isinstance(t.arg, Co) and t.arg.fn == "sq":
+            yield label_count(graph, "size", t.over, t.groups)
+        elif isinstance(t, Sel) and t.along.dim is not None:
+            k = t.executed_k
+            top = k if isinstance(k, int) else k.base_size
             yield BaseCount("top", f"members selected of {t.along.dim.name}", t.k, top)
-            features = tuple(l for l in out.labels if l.sort == FEATURE)
-            yield _count(graph, "size", features, what="value coordinates ")
-            yield _count(graph, "over", (t.along,))
-        if isinstance(t, Ein) and any(l.sort == KEY for l in summed(t)):
-            yield _count(graph, "size", summed(t))
-            for grad in diff.adjoint(defn).values():
-                if isinstance(grad, Ein) and (over := summed(grad)):
-                    if all(l.dim is not None or l.count is not None for l in over):
-                        yield _count(graph, "count", over)
+            yield label_count(graph, "over", (t.along,))
+        elif isinstance(t, Ein):
+            over = summed(t)
+            if any(l.sort == KEY for l in over):
+                yield label_count(graph, "size", over)
+                for a in t.args:
+                    axes = tuple(l for l in t.labels if l not in a.labels)
+                    if axes and all(l.dim is not None or l.count is not None for l in axes):
+                        yield label_count(graph, "count", axes)
+            elif set(over).intersection(counts.selection_masks(t)):
+                features = tuple(l for l in t.labels if l.sort == FEATURE)
+                yield label_count(graph, "size", features, what="value coordinates ")

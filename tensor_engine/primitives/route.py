@@ -397,6 +397,29 @@ class Route(Primitive):
     rule_set, assumes, own_stated = derive(kind, {k: _expression(k, *selection.operands()) for k in (False, True)})
     claims = rule_set.claims()
 
+    def sum_rule(self, op, d):
+        from ..assumptions import TRAINED_GAIN_READING
+        from ..defn import accumulate
+        from .base import Accumulation, backward_sum, derived_factor, gradient_formed
+
+        scores, values = (x.name for x in op.inputs)
+        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        sums = []
+        for t, site in forward:
+            if isinstance(t, term.Red):
+                # The spread premise bounds the selected sum relative to one score.
+                gain = semantics.quantity(selection.NORMALIZER, op, [d.forward[scores]]) - d.forward[scores]
+                assumes = spreads(op)
+            else:
+                weight = semantics.quantity(selection.WEIGHT, op, [d.trained(scores)])
+                gain = d.trained(op.output.name) - derived_factor(op, d) - weight - d.trained(values)
+                trained = (TRAINED_GAIN_READING,) if d.delta.get(op.output.name) is not None else ()
+                assumes = (UNCORRELATED_MEMBERS,) + trained
+            sums.append(Accumulation(site.what, site.length, gain, assumes, forward=True))
+        for site in backward:
+            sums.append(backward_sum(site.what if site.statistic else "score gradient", site.length, d))
+        return tuple(sums)
+
     builders = ("route",)
 
 
