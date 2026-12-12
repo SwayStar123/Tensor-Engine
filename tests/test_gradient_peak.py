@@ -22,7 +22,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated, Sphere)
 from tensor_engine.dual import Dual
-from tensor_engine.relative import LAMB, LARS
+from tensor_engine.relative import LAMB, LARS, started_matrices
 from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
 from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, PEAK_STEP_ONSET, SGD_PEAK,
                                        SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, Assumptions, GradientScale,
@@ -304,10 +304,17 @@ def test_adam_caps_the_scalar_temperature_of_a_growing_class_head():
     assert parameterize(d, ADAM)["temp"].lr == Mono()
 
 
-def test_a_dense_auxiliary_gradient_joins_the_ce_peak_not_its_ratio():
-    d = derive_for(_ce_readout(auxiliary=True), SGD)
+GRADIENT_RMS = UnitRMS(Identity(memory_class="fixed"), by="actual")
+SIGN = Elementwise(damped=False)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, Chain(GRADIENT_RMS)], ids=lambda opt: opt.name)
+def test_a_dense_auxiliary_gradient_joins_the_ce_peak_not_its_ratio(optimizer):
+    d = derive_for(_ce_readout(auxiliary=True), optimizer)
     r = d.params["p"]
-    assert r.grad == r.grad_peak == parameterize(d, SGD)["p"].lr == Mono()
+    assert r.grad == parameterize(d, optimizer)["p"].lr == Mono()
+    if optimizer is SGD:
+        assert r.grad_peak == r.grad
 
 
 def _label_action(transform, d, transposed):
@@ -328,10 +335,6 @@ def _label_action(transform, d, transposed):
     u = u.T if transposed else u
     dense = step(torch.ones_like(g) * g.square().mean().sqrt())
     return ((u[:2] * x).mean(1).abs().mean() / dense.square().mean().sqrt()).item()
-
-
-GRADIENT_RMS = UnitRMS(Identity(memory_class="fixed"), by="actual")
-SIGN = Elementwise(damped=False)
 
 
 @pytest.mark.parametrize("transform", [
@@ -379,37 +382,58 @@ def test_readout_lr_is_sized_to_the_executed_label_step(optimizer):
     assert any(isinstance(i, NotMaximal) and "p" in i.params for i in d.issues) == concentrated
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, LAMB, Chain(UnitRMS(Elementwise(memory_class="fixed"), by="actual"))],
-                         ids=lambda opt: opt.name)
-def test_adam_label_step_is_flat_at_the_rendered_lr_and_eps(optimizer):
+@pytest.mark.parametrize("optimizer", [ADAM, started_matrices(LAMB),
+                                      Chain(UnitRMS(Elementwise(memory_class="fixed"), by="actual")),
+                                      Chain(GRADIENT_RMS), SGD], ids=lambda opt: opt.name)
+@pytest.mark.parametrize("dormant", [False, True])
+def test_label_step_is_flat_at_the_rendered_lr_and_eps(optimizer, dormant):
+    """The auxiliary VJP through h*q is q: zero on step one, though the training gradient is dense."""
+    from tensor_engine import EngineOptimizer, validate
     from tensor_engine.step_damping import damping
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
 
-    d = derive_for(_ce_readout(), optimizer)
-    rule = parameterize(d, optimizer)["p"]
-    r = d.params["p"]
-    transform = optimizer.transform_for(r.param, r.geometry)
+    graph = _ce_readout()
+    if dormant:
+        q = graph.linear(graph.tensors["x"], graph.dims["classes"], "q", zero_init=True)
+        graph.loss(graph.mul(graph.tensors["p"], q, "aux"), Objective("value", "sum", "mean", "mean"))
+    d = derive_for(graph, optimizer)
+    rules = parameterize(d, optimizer)
+    rule = rules["p"]
+    rms = Mono.of(width="-1/2")
+    assert orders(d, optimizer).grad[0]["p"] == rms
+    assert d.params["p"].grad == (Mono() if dormant else rms)
 
     def label_step(classes):
-        ratios = {"width": classes / 64}
-        g = torch.full((classes, 32), 1 / classes, dtype=torch.float64)
-        g[0] -= 1
-        step = transform.execute(g, {}, 1, (.9, .99), .125 * rule.eps.value(ratios),
-                                 weight=torch.full_like(g, 1 / 32))
-        return .01 * rule.lr.value(ratios) * abs(step[0].sum().item())
+        shape = Shape({"features": 32, "classes": 64}, {"width": classes / 64}, {})
+        model = GraphModel(graph, d, rules, shape).double()
+        with torch.no_grad():
+            model.params["p__0"].fill_(1 / 32)
+        opt = EngineOptimizer(param_groups(model, .01, .125, optimizer=optimizer, base_betas=(.9, .99)))
+        x = {"x": torch.ones(1, 1, 32, dtype=torch.float64)}
+        before, _ = model(None, inputs=x)
+        validate.mean_loss(graph, before, torch.zeros(1, 1, dtype=torch.long), 1, shape.ratios).backward()
+        opt.step()
+        after, _ = model(None, inputs=x)
+        return (after[0] - before[0])[0, 0, 0].item()
 
     def expected(classes):
         # Uniform scores. For a normalized step the LR's 1/sqrt(d) cancels the RMS divisor's 1/sqrt(d).
-        eps = 1 / math.sqrt(classes)
-        label = (classes - 1) / (classes - 1 + classes * eps)
-        other = 1 / (1 + classes * eps)
-        return label if optimizer is ADAM else label / math.sqrt(label ** 2 + (classes - 1) * other ** 2)
+        if rule.eps is None:
+            label, other = 1 - 1 / classes, 1 / classes
+        else:
+            eps = 1 / math.sqrt(classes)
+            label = (classes - 1) / (classes - 1 + classes * eps)
+            other = 1 / (1 + classes * eps)
+        return label if optimizer in (ADAM, SGD) else label / math.sqrt(label ** 2 + (classes - 1) * other ** 2)
 
-    assert rule.eps == Mono.of(width="-1/2")
-    assert rule.lr == (Mono() if optimizer is ADAM else rule.eps)
+    p = d.params["p"]
+    direction = optimizer.transform_for(p.param, p.geometry)
+    assert rule.eps == (None if optimizer is SGD or direction == GRADIENT_RMS else rms)
+    assert rule.lr == (Mono() if optimizer in (ADAM, SGD) else rms)
     assert label_step(16384) / label_step(64) == pytest.approx(expected(16384) / expected(64))
     if optimizer is ADAM:
         assert damping(d, optimizer, steps=1).update("p", 1).status == "upper_bound"
-    else:
+    elif optimizer is not SGD:
         assert any(isinstance(i, NotMaximal) and "p" in i.params for i in d.issues)
 
 

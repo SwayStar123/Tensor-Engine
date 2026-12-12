@@ -77,7 +77,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
 from .ray_domain import RayLimit
 from .core import UNKNOWN, UNAVAILABLE, Unknown, available as core_available
 from .crossover import BaseCount, Crossover, Rise
-from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
+from .primitives.base import (AT_LEAST, AT_MOST, EXACT, PARAM, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
@@ -330,6 +330,7 @@ class ParamResult:
     eps_support: tuple[tuple[Stated, Scale | None], ...] = ()
     # Absolute peak orders by stored matrix axis (-1: group); join with grad only after summing uses.
     entry_peaks: tuple[tuple[int, Scale], ...] = ()
+    transient_excess: Scale = ONE   # run's peak/RMS for a normalized direction, joined after division
     stream_side: str = "in"
 
 
@@ -4075,6 +4076,39 @@ def _other_scale(d: Derivation) -> GradientScale:
 
 
 def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError | None) -> list[str]:
+    """Size eps and normalized steps together: an lr reduction can change the next gradient reading."""
+    from .onset import orders
+    normalized = {p: r for p, r in d.params.items() if r.mu is not None and r.entry_peaks
+                  and optimizer.noise_powers(r.param, r.geometry)[0] == 0}
+    if not normalized:
+        return _size_eps(d, optimizer, names, other)
+    for _ in range(len(d.graph.tensors) + 1):
+        damped = _size_eps(d, optimizer, names, other)
+        try:
+            runs = [orders(d, optimizer, damping=enabled) for enabled in (False, True)]
+        except DerivationError:
+            break
+        if not all(run.bracketed for run in runs):
+            break
+        changed = False
+        for p, r in normalized.items():
+            current = optimizer.step_peak_excess(r)
+            required = mono_max([current, *(b.coordinate_excess.get(p, ONE) for run in runs for b in (run, run.lower))])
+            if required != current:
+                r.transient_excess = required
+                changed = True
+        if not changed:
+            return damped
+        d.orders_memo.clear()
+    # No complete run: retain the full concentration bound wherever the step can carry it.
+    bound = mono_max(s.peak - s.rms for s in (seed_orders(d.graph, t) for t in d.graph.loss_inputs))
+    for r in normalized.values():
+        r.transient_excess = optimizer.coordinate_peak(r, ONE, [(i, bound) for i, _ in r.entry_peaks])
+    d.orders_memo.clear()
+    return _size_eps(d, optimizer, names, other)
+
+
+def _size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError | None) -> list[str]:
     """Sizes each of ``names``' eps (`ParamResult.eps_gradient`) at `eps_readings`', for ``optimizer``
     (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
     damped recurrence those change, or with a reading below its size (a falling step's) or one not certified attained
@@ -4187,7 +4221,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     if d.eps_sized == optimizer:
         return d
     out = copy.copy(d)
-    out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
+    out.params = {name: replace(r, eps_gradient=None, transient_excess=ONE) for name, r in d.params.items()}
     out.param_stated = d.param_stated.copy()
     out.unsettled = tuple(u for u in d.unsettled if u not in d.eps_unsettled)
     out.issues = [i for i in d.issues if not (isinstance(i, str) and i in d.eps_unsettled)]
@@ -4390,6 +4424,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
+    _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     for name, r in d.params.items():
         if r.mu is None or not r.entry_peaks:
             continue
@@ -4401,7 +4436,6 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 f"{name}'s step is below its RMS update by a factor {excess} to bound its class-coordinate peak",
                 (name,), "a direction normalizing each class coordinate"))
             d.param_stated[name] = (*d.param_stated.get(name, ()), CLASS_PEAK_BOUND)
-    _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     if not d.unsettled:
         _steps_hold(d, optimizer)
     from .onset import alignment_params, gradient_rests, interval_params, onset
@@ -7499,6 +7533,7 @@ class _EvalContext(_Channels):
         self.violations: list[Violation] = []      # failed requirements attributed to a row (`Derivation.violations`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
+        self.cuts = frozenset() if like is None else like.cuts
         self.use_peaks: dict[Tensor, dict[int, Scale]] = {}
         self.param_peaks: dict[str, dict[int, Scale]] = {}
         self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
@@ -8691,7 +8726,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
             continue
         g = grad[op.output]
-        if g is not None:
+        if g is not None and (id(op), PARAM) not in ctx.cuts:
             xs = [seen.get((id(op), i), acts[t]) for i, t in enumerate(op.inputs)]
 
             def run(op=op, xs=xs):
@@ -8724,7 +8759,8 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
           layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None,
           low: dict[str, Scale] | None = None,
-          fell: dict[str, set[bool]] | None = None, peaks: dict | None = None) -> tuple[dict, dict, dict, dict]:
+          fell: dict[str, set[bool]] | None = None, peaks: dict | None = None,
+          cuts: frozenset = frozenset()) -> tuple[dict, dict, dict, dict]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
     parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
@@ -8740,6 +8776,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
     seed.fell = fell
+    seed.cuts = cuts
     # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward, like=seed)
     acts = _activations(a, fwd, change)
@@ -10466,6 +10503,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     what its own history reads send (`_earliest`), swept once more, and a tensor's gradient is at least its ``floor``
     (the representative's sum over the later copies, for the tensors the earliest layer holds)."""
     from .onset import loss_ignored           # cycle: onset imports solve
+    drop = drop | ctx.cuts
     repeated = _repeated_reads(graph, ctx.assumptions)
     # the loss's seeds only: other seeds read other positions
     unread = None if seeds is not None else (position_reads(graph),

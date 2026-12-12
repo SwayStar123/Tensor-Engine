@@ -198,7 +198,7 @@ class Optimizer:
         if degree >= 1:
             return ONE
         peak = self.coordinate_peak(r, r.grad, r.entry_peaks)
-        return (peak - r.grad) * (1 - max(0, degree))
+        return (peak - r.grad).max(r.transient_excess) * (1 - max(0, degree))
 
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
