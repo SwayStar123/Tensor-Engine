@@ -13,13 +13,13 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified, core
-from .calculus import STOCK_CLASSES, STOCK_UPDATES, check_betas, stock_class, stock_of
+from .calculus import H, STOCK_CLASSES, STOCK_UPDATES, check_betas, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
-from .sde import H, Undetermined, clock_bound_record, equal_betas_record, horizon_bound_record
+from .sde import Undetermined, clock_bound_record, equal_betas_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run

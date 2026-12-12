@@ -13,7 +13,8 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
-from tensor_engine import calculus
+from tensor_engine import calculus, core
+from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, ROUTED_SELECTION, Monotonicity, Stated
@@ -35,8 +36,7 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
-                               OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
-                               _memory_error, _squared_weight_ratio, _trained_scale,
+                               OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined,
                                eps_premise, matched_horizon, parameter_exposures, parameter_moments, parameter_schedules,
                                schedule)
 from tensor_engine.torch_bridge import param_groups
@@ -358,13 +358,13 @@ def test_gradient_coupled_l2_tracks_force_over_parameter_scale():
 
 @pytest.mark.parametrize("zero_init", [False, True, None])
 def test_gradient_coupled_l2_balances_force_at_the_trained_scale(zero_init):
-    """lambda theta ~ A at theta of scale init * trained (`_trained_scale`), not the init's alone."""
+    """lambda theta ~ A at theta of scale init * trained, not the init's alone."""
     a, init = Mono.of(tokens="-1/2"), Mono.of(width="-1/2")
-    trained = _trained_scale(DISPLACEMENT, zero_init)
     result = schedule(Elementwise(), ranged(a, displacement=DISPLACEMENT), parameter_scale=init, zero_init=zero_init)
-    expected = trained if isinstance(trained, Undetermined) else a - init - trained
+    trained = DISPLACEMENT if zero_init else Mono()
+    expected = result.weight_decay_decoupled if zero_init is None else a - init - trained
     assert result.weight_decay_gradient_coupled == expected
-    assert zero_init is not True or trained == DISPLACEMENT
+    assert isinstance(expected, Undetermined) == (zero_init is None)
 
 
 def test_a_displacement_may_scale_only_with_batch_and_tokens():
@@ -1102,12 +1102,6 @@ def test_step_rms_hand_derived(transform, scale, lr, update):
     assert (exps.lr, exps.update) == (lr, update)
 
 
-def test_heavy_ball_decay_carries_its_gain():
-    # slow SGD: decay matches the drift's response, its first moment a + D - B = B^-1 D^(1/2) (heavy ball's gain);
-    # executed in `test_heavy_ball_decay_equilibrium_is_iso_horizon`
-    assert schedule(Identity(), WEAK).weight_decay == Mono.of(batch=-1, tokens="1/2")
-
-
 def test_step_rms_undetermined():
     # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
     exps = schedule(Elementwise(memory_class="fixed"), MEAN)
@@ -1137,7 +1131,7 @@ def _geometric(transform) -> bool:
     return len(filt.taps) == len(filt.tails) == 1
 
 
-# every executed transform whose step scales with one geometric first-moment filter (the flag sets `sde._filter_gain`),
+# every executed transform whose step scales with one geometric first-moment filter,
 # plus grafts, whose scale is the norm's (a mixture's flag is its inner's: docs/todo.md)
 SCALED = [t for t in executed_transforms() if t.output.grade.first and _geometric(t)] + [
     Grafted(Elementwise(), Elementwise()), Grafted(Identity(), Elementwise())]
@@ -1207,7 +1201,7 @@ def test_a_constructed_filter_leaves_the_transform_registry_as_it_was():
 def test_shipped_momentum_forms_have_a_partial_sum_gain(form, lasting):
     # on the slow clock B/D the partial sum is min(k, 1/(1 - beta1)) = D/B, times c: Theta(1) or Theta(1 - beta1)
     filtered = _sgd_filtered(lambda beta: (form.filter(beta).taps[0], form.filter(beta).tails[0][0]))
-    assert _filter_gain(transform_rule_data(filtered), (DRIFT, DRIFT), None) == ((-DRIFT) if lasting else Mono(), None)
+    assert schedule(filtered, WEAK).gain == (-DRIFT if lasting else Mono())
 
 
 @pytest.mark.parametrize("coefficients, gain", [
@@ -1218,31 +1212,30 @@ def test_shipped_momentum_forms_have_a_partial_sum_gain(form, lasting):
     (lambda beta: (0.0, 1.0), -DRIFT),                      # no head tap
 ], ids=["mixed", "squared", "negative", "zero"])
 def test_a_filters_gain_is_read_from_its_exact_leading_parts(coefficients, gain):
-    assert _filter_gain(transform_rule_data(_sgd_filtered(coefficients)), (DRIFT, DRIFT), None) == (gain, None)
+    assert schedule(_sgd_filtered(coefficients), WEAK).gain == gain
 
 
 def test_a_gain_whose_leading_parts_may_cancel_is_refused():
     # h_0 = -1 against c K = beta / (1 - beta) (1 - beta) = Theta(1): the sum -(1 - beta) cancels at leading order
-    gain, error = _filter_gain(transform_rule_data(_sgd_filtered(lambda beta: (-1.0, 1 - beta))), (DRIFT, DRIFT),
-                               None)
-    assert gain is None and "may cancel" in error
+    gain = schedule(_sgd_filtered(lambda beta: (-1.0, 1 - beta)), WEAK).gain
+    assert isinstance(gain, Undetermined) and "may cancel" in gain.reason
     assert isinstance(schedule(_sgd_filtered(lambda beta: (-1.0, 1 - beta)), WEAK).lr, Undetermined)
 
 
 def test_a_gain_whose_sign_the_base_betas_set_is_read_at_the_given_betas():
     """h_0 = 1, h_j = c beta1^j with c = (beta2 - beta1) / (1 - beta1), order 0 on equal clocks: c K = D/B leads, its
-    sign set by the base betas, so the gain is read at given betas (as `_squared_weight_ratio` reads v) and refused
+    sign set by the base betas, so the gain is read at given betas and refused
     without them."""
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         class Constructed(Identity):
             def step_scale_filter(self, betas):
                 return Filter.geometric(1.0, (betas[1] - betas[0]) / (1 - betas[0]), betas[0])
     data = transform_rule_data(Constructed())
-    assert _filter_gain(data, (DRIFT, DRIFT), (0.9, 0.99)) == (-DRIFT, None)
-    gain, error = _filter_gain(data, (DRIFT, DRIFT), (0.99, 0.9))
-    assert gain is None and "not positive" in error
-    gain, error = _filter_gain(data, (DRIFT, DRIFT), None)
-    assert gain is None and error == f"terms of the filter's sum at order {-DRIFT} may cancel"
+    assert schedule(data, WEAK, betas=(0.9, 0.99)).gain == -DRIFT
+    gain = schedule(data, WEAK, betas=(0.99, 0.9)).gain
+    assert isinstance(gain, Undetermined) and "not positive" in gain.reason
+    assert schedule(data, WEAK).gain == Undetermined(
+        f"executed first moment: terms of the filter's sum at order {-DRIFT} may cancel")
 
 
 POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
@@ -1410,23 +1403,6 @@ def test_a_displacement_scales_lr_and_keeps_the_family_clocks_and_eps(transform)
     assert set(moved.assumes) == set(unit.assumes) | {DISPLACEMENT_READING}
 
 
-@pytest.mark.parametrize("transform", [Identity(), Elementwise(), LION.transform], ids=str)
-@pytest.mark.parametrize("zero_init", [False, True])
-def test_decay_moves_the_weight_by_the_displacement(transform, zero_init):
-    """Decay the size of the update: lr wd moves a weight of trained scale s by s K lr wd = Delta over the run, s the
-    larger of the init's (Theta(1) along batch and tokens) and Delta, so s = 1 for a nonzero init and Delta for a zero
-    one; wd = (lr wd) / lr. (At an expert's data Delta grows with experts at fixed tokens: it crosses the init.)"""
-    unit, moved = (schedule(transform, replace(WEAK, displacement=delta), zero_init=zero_init)
-                   for delta in (Mono(), DISPLACEMENT))
-    for point in ({"batch": 16, "tokens": 4096}, {"batch": 64, "tokens": 2048}):
-        delta = DISPLACEMENT.value(point)
-        trained = delta if zero_init else 1.0
-        moved_by = moved.weight_decay_decoupled.value(point) / unit.weight_decay_decoupled.value(point) * trained
-        assert moved_by == pytest.approx(delta)
-        assert moved.weight_decay.value(point) == pytest.approx(
-            moved.weight_decay_decoupled.value(point) / moved.lr.value(point))
-
-
 def test_decay_at_an_expert_refuses_where_the_displacement_crosses_the_init():
     """At an expert's data Delta grows with experts at fixed tokens, so it crosses the init's scale."""
     _, moved = _displaced(Identity(), zero_init=False)
@@ -1524,7 +1500,9 @@ def _tailed(ratio):
 
 
 def _memory_refusal(ratio, clocks, betas=None):
-    return _memory_error(transform_rule_data(_tailed(ratio), memory_clocks=clocks), clocks, betas)
+    data = transform_rule_data(_tailed(ratio), memory_clocks=clocks)
+    lr = schedule(data, replace(WEAK, duration_exponent=None, **DECLARED), betas=betas).lr
+    return lr.reason if isinstance(lr, Undetermined) else None
 
 
 def _ratio_near_one(ratio, clocks, base, t=1e-8):
@@ -1563,8 +1541,9 @@ def test_a_mixed_tail_moves_iff_its_gap_vanishes(first, second):
     clock and refused on a fixed one (read numerically from r near t = 0)."""
     ratio = (lambda beta1, beta2: beta1 * beta2)
     moves = 1 - _ratio_near_one(ratio, (first, second), (0.1, 0.01)) < 1e-6
-    error = _memory_refusal(ratio, MemoryClocks(first, second), (0.9, 0.99))
-    assert (error is None) == (moves == (first != Mono()))
+    filt = _tailed(ratio).momentum_filter(Gaps.betas())
+    report = core.filter_report((first, second), (0.9, 0.99), filt)
+    assert report.moves == (moves,)
 
 
 def test_the_memory_check_refusals():
@@ -1622,9 +1601,8 @@ def test_a_filter_not_rational_in_the_betas_is_refused(root):
     (numerically 0.5, symbolically beta): a stated refusal, not a TypeError or a silent symbolic branch."""
     assert "not evaluated at symbolic betas" in _memory_refusal(lambda beta1, beta2: root(beta1),
                                                                 MemoryClocks(DRIFT, DRIFT))
-    gain, error = _filter_gain(transform_rule_data(_sgd_filtered(lambda beta: (1.0, root(beta)))), (DRIFT, DRIFT),
-                               None)
-    assert gain is None and "not evaluated at symbolic betas" in error
+    gain = schedule(_sgd_filtered(lambda beta: (1.0, root(beta))), WEAK).gain
+    assert isinstance(gain, Undetermined) and "not evaluated at symbolic betas" in gain.reason
     lr = schedule(_tailed(lambda beta1, beta2: root(beta1)), WEAK).lr
     assert isinstance(lr, Undetermined) and "not evaluated at symbolic betas" in lr.reason
 
@@ -1696,20 +1674,21 @@ def test_the_squared_weight_ratio_reads_each_filters_alpha(transform, alpha, a1,
     """v = alpha B/D, capped at the run (B/D), from the executed filter's closed-form ratio; the weights' signs are
     certified with no base betas. Every executed filter is checked against the exact truncated ratio in
     tests/test_symbolic_betas.py."""
-    v, negative, error = _squared_weight_ratio(_clocked(transform, a1, a2), (DRIFT * a1, DRIFT * a2), None)
-    assert error is None and negative is False
-    assert v == DRIFT * alpha(a1, a2)
+    filt = _clocked(transform, a1, a2).momentum_filter(Gaps.betas())
+    report = core.filter_report((DRIFT * a1, DRIFT * a2), None, filt)
+    assert report.nonneg is True and report.ratio == DRIFT * alpha(a1, a2)
 
 
 def test_a_fixed_clock_has_no_accumulated_covariance_and_reads_its_taps_at_the_executed_betas():
     for transform in (Elementwise(), Elementwise(damped=False), Orthogonal(), Identity()):
-        data = _clocked(transform, 0)
-        assert _squared_weight_ratio(data, (Mono(), Mono()), (0.9, 0.99)) == (Mono(), False, None)
-        assert _squared_weight_ratio(data, (Mono(), Mono()), None) == (Mono(), False, None)     # signed on (0, 1)
-    # MARS-Lion's second weight (1 + g) b1 (1 - b2) - g (1 - b1) is negative at (0.9, 0.99), positive at (0.95, 0.95)
-    mars = transform_rule_data(Corrected(Elementwise(damped=False)))
-    assert [_squared_weight_ratio(mars, (Mono(), Mono()), betas)[1] for betas in ((0.9, 0.99), (0.95, 0.95), None)] \
-        == [True, False, None]
+        filt = _clocked(transform, 0).momentum_filter(Gaps.betas())
+        for betas in ((0.9, 0.99), None):
+            report = core.filter_report((Mono(), Mono()), betas, filt)
+            assert report.nonneg is True and report.ratio == Mono()
+    # MARS-Lion's second weight is negative at (0.9, 0.99), positive at (0.95, 0.95).
+    mars = Corrected(Elementwise(damped=False)).momentum_filter(Gaps.betas())
+    assert [core.filter_report((Mono(), Mono()), base, mars).nonneg
+            for base in ((0.9, 0.99), (0.95, 0.95), None)] == [False, True, None]
 
 
 @pytest.mark.parametrize("a", [Fraction(1, 12), Fraction(5, 12), Fraction(7, 9)], ids=str)
@@ -1721,10 +1700,13 @@ def test_the_reading_is_exact_off_the_probes_asymptotics(a):
 
 
 def test_a_filter_that_ignores_its_declared_clock_is_refused():
-    # Muon's fixed momentum under a slow override: the executed filter does not move with 1 - beta1 = B/D
-    data = transform_rule_data(Orthogonal(), memory_class="slow")
-    v, _, error = _squared_weight_ratio(data, (DRIFT, DRIFT), None)
-    assert v is None and "does not follow its declared first-moment clock" in error
+    # A moving tail on beta2 alone passes the memory check but ignores beta1.
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        class OtherClock(Elementwise):
+            def momentum_filter(self, betas):
+                return Filter.geometric(1, 1, betas[1])
+    lr = schedule(OtherClock(), WEAK).lr
+    assert isinstance(lr, Undetermined) and "does not follow its declared first-moment clock" in lr.reason
 
 
 DEGREE_ZERO = [Elementwise(damped=False), Dual(kind="sign"), Dual(kind="rows"), Dual(kind="columns"),

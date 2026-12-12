@@ -107,14 +107,14 @@ def _calculus_dump() -> str:
         buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force).lr}")
     # the weak force, where the readout's filter sets alpha: fixed and intermediate certificates, hybrid readouts
     from tensor_engine import ADAMUON, NORMUON
-    from tensor_engine.calculus import MemoryClocks, transform_rule_data
+    from tensor_engine.calculus import H, MemoryClocks, transform_rule_data
     from tensor_engine.dual import Dual
     from tensor_engine.filter_transforms import Corrected
     weak_transforms = {
         "lion": Elementwise(damped=False), "mars_lion": Corrected(Elementwise(damped=False)),
         "muon_polar": Orthogonal(orthogonaliser="exact_polar"), "muon": Orthogonal(), "dual_rows": Dual(kind="rows"),
         "sign_ema_half": transform_rule_data(Elementwise(damped=False, memory_class="slow"),
-                                             memory_clocks=MemoryClocks(sde.H / 2, sde.H / 2)),
+                                             memory_clocks=MemoryClocks(H / 2, H / 2)),
         "normuon_hybrid": transform_rule_data(NORMUON.transform, memory_class="hybrid"),
         "adamuon_hybrid": transform_rule_data(ADAMUON.transform, memory_class="hybrid")}
     weak = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))

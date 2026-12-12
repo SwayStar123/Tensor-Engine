@@ -36,9 +36,8 @@ from experiments.fuzz.optimum import FAMILY, FUZZ_STEPS, SCALE_UP, SEEDS, Band, 
 from experiments.fuzz.quadratic import Condition, Quadratic, engine_exponent, path_exponent
 from experiments.fuzz.sign_sde import predicted_slope
 from tensor_engine import Mono
-from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal
+from tensor_engine.calculus import H, Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal
 from tensor_engine.errors import REFUSALS
-from tensor_engine.sde import H
 from tests.references import P16_LR
 
 

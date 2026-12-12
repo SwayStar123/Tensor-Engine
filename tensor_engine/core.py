@@ -409,7 +409,7 @@ def _gaps(x) -> str:
     return f"{_poly(x.num)} {_poly(x.den)}"
 
 
-def _filter_reply(tokens, clocks) -> FilterReport | str:
+def filter_reply(tokens, clocks) -> FilterReport | str:
     def result(read):
         match next(tokens):
             case "ok":
@@ -446,26 +446,91 @@ def _filter_reply(tokens, clocks) -> FilterReport | str:
     return result(report)
 
 
+def _base_gaps(betas) -> str:
+    return " ".join(_fraction(1 - Fraction(b)) for b in betas)
+
+
+@lru_cache(maxsize=1024)
+def _filter(filt) -> str:
+    from .symbolic_betas import as_gaps
+    tails = [(as_gaps(c), as_gaps(r)) for c, r in filt.tails]
+    heads = [as_gaps(tap) + sum(c * r ** k for c, r in tails) if k else as_gaps(tap)
+             for k, tap in enumerate(filt.taps)]
+    return " ".join([str(len(heads)), *map(_gaps, heads), str(len(tails)),
+                     *(f"{_gaps(c)} {_gaps(r)}" for c, r in tails)])
+
+
 @verified(lambda clocks, betas, filt: UNAVAILABLE.name)
 @lru_cache(maxsize=4096)
 def filter_report(clocks: tuple[Mono, Mono], betas, filt) -> FilterReport | str:
     """Read the symbolic filter over a whole run. Its geometric tails first contribute at lag one."""
-    from .symbolic_betas import as_gaps
-    base = "_"
-    if betas is not None:
-        if len(betas) != 2 or not all(0 <= b < 1 for b in betas):
-            return f"base betas {betas} are not in [0, 1)"
-        base = " ".join(_fraction(1 - Fraction(b)) for b in betas)
-    tails = [(as_gaps(c), as_gaps(r)) for c, r in filt.tails]
-    heads = [as_gaps(tap) + sum(c * r ** k for c, r in tails) if k else as_gaps(tap)
-             for k, tap in enumerate(filt.taps)]
-    text = " ".join(["time.filter", *map(_mono, clocks), base, str(len(heads)), *map(_gaps, heads),
-                     str(len(tails)), *(f"{_gaps(c)} {_gaps(r)}" for c, r in tails)])
+    if betas is not None and (len(betas) != 2 or not all(0 <= b < 1 for b in betas)):
+        return f"base betas {betas} are not in [0, 1)"
+    text = " ".join(["time.filter", *map(_mono, clocks), _optional(betas, _base_gaps), _filter(filt)])
     tokens = iter(ask(text).split())
-    answer = _filter_reply(tokens, clocks)
+    answer = filter_reply(tokens, clocks)
     if next(tokens, None) is not None:
         raise CoreError("time.filter: trailing reply")
     return answer
+
+
+def _number(x) -> str:
+    return _fraction(Fraction(x))
+
+
+def _demand(scale) -> str:
+    ranges = [f"{_name(a)} {_number(lo)} {_number(hi)}" for a, lo, hi in scale.axis_ranges]
+    return " ".join([_mono(scale.mean_gradient), _optional(scale.mean_noise_ratio, _number), str(len(ranges)), *ranges])
+
+
+def read_names(tokens) -> str:
+    return ", ".join(_unname(next(tokens)) for _ in range(int(next(tokens))))
+
+
+def _time_reply(text):
+    if not available():
+        raise DerivationError(f"training scales are decided {NOT_BUILT}")
+    return iter(ask(text).split())
+
+
+def dominant(scale, noise: Mono, axis: Mono):
+    return _time_reply(f"time.dominant {_demand(scale)} {_mono(noise)} {_mono(axis)}")
+
+
+def schedule(data, scale, batch, tokens, exposure, clocks, betas, eps, parameter, zero_init, output, filters,
+             follows, dominant_eps, stationary, entries, gaussian, window, sums):
+    """The schedule instruction stream's reply, including the premises in order (Core/TimeProgramApi.lean)."""
+    from .calculus import StepForm
+
+    def pair(values):
+        return " ".join(_number(v) for v in values)
+
+    def flags(*values):
+        return " ".join("_" if v is None else str(int(v)) for v in values)
+
+    def grade(g):
+        return pair((g.first, g.second))
+
+    t = data.transform
+    damped = frozenset(g for quantity in data.damping or () for g in quantity.grades)
+    skew = (scale.rho3, scale.eps_bias)
+    text = " ".join([
+        "time.schedule", _demand(scale), _mono(scale.token_noise), _mono(scale.displacement), _mono(batch),
+        _mono(tokens), _mono(exposure.scale), str(data.memory_class), _mono(clocks.first), _mono(clocks.second),
+        _optional(betas, _base_gaps), *("_" if isinstance(f, str) else _filter(f) for f in filters),
+        flags(follows, data.bias_corrected, t.executable, data.second_moment_sized, t.step_form is StepForm.ADAM,
+              eps is not None and eps > 0, data.uncorrected_damped_moment),
+        grade(output.grade) if output.homogeneous else "_", str(len(damped)), *map(grade, damped),
+        flags(dominant_eps), stationary or "_", _optional(scale.stationary_mean_response, _mono),
+        _optional(scale.integrated_covariance, _mono),
+        flags(data.centred_response, None if data.monotonicity is None else data.monotonicity.monotone,
+              entries, gaussian, window, scale.regime_change, t.weight_relative,
+              None if t.clip_premise is None else t.gradient_free_step),
+        _optional(scale.duration_exponent, _fraction), _optional(parameter, _mono),
+        flags(zero_init, bool(data.centring_claims), data.entrywise), _fraction(exposure.constant),
+        "_" if None in skew else pair(skew), _optional(sums, pair),
+    ])
+    return _time_reply(text)
 
 
 def _step(d: TimeStep) -> str:

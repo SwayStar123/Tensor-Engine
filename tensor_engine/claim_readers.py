@@ -843,6 +843,10 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
             out.setdefault(getattr(claims, attr).name, []).extend(found_labels)
         return {claim: tuple(dict.fromkeys(found_labels)) for claim, found_labels in out.items()}
     reads = by_name(read)
+    # The schedule executes the linear forms generated from the claims, not Python Claim.exponent calls.
+    from .claims.schedules import PROGRAM_FORMS
+    for claim in PROGRAM_FORMS:
+        reads[claim.name] = (*reads.get(claim.name, ()), "core.schedule")
 
     def besides_reads(found: dict[str, list[str]]) -> dict[str, tuple[str, ...]]:
         return {claim: only for claim, found_labels in by_name(found).items()

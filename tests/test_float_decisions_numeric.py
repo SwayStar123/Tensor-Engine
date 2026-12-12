@@ -8,13 +8,14 @@ import math
 import random
 from fractions import Fraction
 from types import SimpleNamespace
+from unittest import mock
 
 import mpmath as mp
 import numpy as np
 import pytest
 
 from tensor_engine import lipschitz as L, lipschitz_growth as G
-from tensor_engine.calculus import MomentStatistic, _meeting
+from tensor_engine.calculus import Identity, MomentStatistic, _meeting
 from tensor_engine.compounding import Base, GroupExponents, flush_gradient, onsets
 from tensor_engine.crossover import BaseCount
 from tensor_engine.exponents import Mono
@@ -26,7 +27,7 @@ from tensor_engine.min_width import _residual_shape
 from tensor_engine.netsor import MatMul, Nonlin
 from tensor_engine.param_geometry import ParamNorm
 from tensor_engine.precision.stagnation import StepLaw, stall_ratio, unchanged_fraction
-from tensor_engine.sde import CertificateStatus, Exposure, TrainingScale, Undetermined, _fixed_offset_assumption
+from tensor_engine.sde import CertificateStatus, Exposure, TrainingScale, Undetermined, schedule
 from tensor_engine.seeded import EscapeScaling, momentum_log_growth
 from tensor_engine.step_constants import chi_mean, gamma_ratio, gamma_root_var
 from tensor_engine.unit_ball import UnitBall
@@ -65,10 +66,12 @@ def test_offset_verdict_is_exact():
         constant, root_constant = rng.choice([(Fraction(1), 1), (Fraction(4), 2), (Fraction(1, 4), Fraction(1, 2))])
         lhs = 2 * Fraction(rho3) * tau * root_constant * k / (constant * batch)
         eps = _nearest_float(lhs, rng.choice([-1, 0, 0, 1]))
-        scale = TrainingScale(innovations=None, rho3=rho3, eps_bias=eps,
+        scale = TrainingScale(Mono.of(batch="-1/2"), innovations=None, rho3=rho3, eps_bias=eps,
                               axis_ranges=(("batch", batch, batch), ("tokens", k * k, k * k)))
-        data = SimpleNamespace(entrywise=True, centring_claims=(), momentum_filter=lambda betas: Filter((a, b)))
-        _, status = _fixed_offset_assumption(data, scale, (0.9, 0.99), Exposure(Mono(), constant))
+        with mock.patch.object(Identity, "momentum_filter", return_value=Filter((a, b))):
+            result = schedule(Identity(memory_class="fixed"), scale, betas=(0.9, 0.99),
+                              exposure=Exposure(Mono(), constant))
+        status = result.offset_certificate_status
         expected = CertificateStatus.PASSED if lhs <= Fraction(eps) else CertificateStatus.FAILED
         assert status is expected, (a, b, rho3, batch, k, constant, eps)
 

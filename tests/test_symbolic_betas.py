@@ -1,4 +1,4 @@
-"""`symbolic_betas`: exact orders of filter coefficients on beta clocks, and `sde._squared_weight_ratio` built on them."""
+"""`symbolic_betas`: exact orders of filter coefficients on beta clocks, and `core.filter_report` built on them."""
 import dataclasses
 import itertools
 from fractions import Fraction
@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 
 from tensor_engine import calculus, core
-from tensor_engine.calculus import Elementwise, MemoryClocks, executed_transforms, transform_rule_data, with_settings
+from tensor_engine.calculus import H, Elementwise, MemoryClocks, executed_transforms, transform_rule_data, with_settings
 from tensor_engine.symbolic_betas import Gaps, NotRational, ZeroGap, as_gaps
 from tensor_engine.linear_filter import Filter
-from tensor_engine.sde import H, _squared_weight_ratio
+from tensor_engine.sde import TrainingScale, Undetermined, schedule
 
 B1, B2 = Gaps.betas()
 G1, G2 = 1 - B1, 1 - B2
@@ -74,15 +74,14 @@ def test_a_mixed_head_reads_its_least_order():
     over the run, so v = min(2 min(2/8, 1), 1) = 1/2."""
     transform = _constructed(lambda b: Filter(((1 - b[0]) ** 2 + (1 - b[1]),), ((1 - b[1], b[1]),)))
     clocks = (H / 8, H)
-    v, negative, error = _squared_weight_ratio(transform_rule_data(transform, memory_clocks=MemoryClocks(*clocks)),
-                                               clocks, None)
-    assert (v, negative, error) == (H / 2, False, None)
+    report = core.filter_report(clocks, None, transform.momentum_filter(Gaps.betas()))
+    assert report.ratio == H / 2 and report.nonneg is True
 
 
 def test_a_filter_too_large_to_expand_is_refused():
     transform = _constructed(lambda b: Filter((b[0] ** 46500,), ((1 - b[0], b[0]),)))
-    v, _, error = _squared_weight_ratio(transform_rule_data(transform, memory_clocks=MemoryClocks(H, H)), (H, H), None)
-    assert v is None and "not evaluated at symbolic betas" in error
+    lr = schedule(transform, TrainingScale.noise_dominated(duration_exponent=None)).lr
+    assert isinstance(lr, Undetermined) and "not evaluated at symbolic betas" in lr.reason
 
 
 def test_a_constant_hashes_as_its_value_and_a_negative_power_of_zero_raises():
@@ -107,11 +106,11 @@ def _x(b):
 ], ids=["head", "heads_only", "denominator"])
 def test_a_vanishing_part_at_the_given_betas_exposes_the_next_order(momentum_filter, clocks, betas):
     data = transform_rule_data(_constructed(momentum_filter), memory_clocks=MemoryClocks(*clocks))
-    v, _, error = _squared_weight_ratio(data, clocks, betas)
+    v = core.filter_report(clocks, betas, data.momentum_filter(Gaps.betas())).ratio
     if clocks[0] == clocks[1]:     # heads of order H/2, sum of order 3H/4
-        assert v is None and error == f"the squared-weight ratio {-H / 2} grows on some ray"
+        assert v == f"the squared-weight ratio {-H / 2} grows on some ray"
     else:                          # denominator g1² leaves an EMA tail
-        assert (v, error) == (H / 4, None)
+        assert v == H / 4
 
 
 DIGITS = 120
@@ -139,16 +138,11 @@ def _exact_exponent(filt, betas, powers):
     return (logs[0] - logs[1]) / (mpmath.log(PROBES[0]) - mpmath.log(PROBES[1]))
 
 
-# why the reader may refuse a clock pair: a fixed-momentum filter on a moving first clock, or (betas not given) a tie
-# whose sign the base betas set (MARS's second weight at a1 = a2)
-FIXED_MOMENTUM, OPEN_TIE = "its executed filter does not follow its declared first-moment clock", "may cancel"
-
-
 @pytest.mark.parametrize("transform", executed_transforms(), ids=lambda t: t.name)
 def test_the_read_alpha_is_the_exact_truncated_ratios_exponent(transform):
     """Against the exact quantity: log max(sum f^2 / (sum f)^2, B/D) between two tiny B/D, f the executed filter at the
     gaps (1 - base) (B/D)^p, its sums truncated at K = D/B steps, for every clock pair the reader derives (each
-    transform at slow memory where it runs its group's beta1, at least one pair, every refusal one of the two expected)."""
+    transform at slow memory where it runs its group's beta1, at least one pair, refusals only at an open tie)."""
     try:
         transform = with_settings(transform, memory_class="slow")
     except ValueError as reason:        # a composite with a fixed-memory part keeps its class
@@ -159,9 +153,9 @@ def test_the_read_alpha_is_the_exact_truncated_ratios_exponent(transform):
             if a1 == a2 == 0:
                 continue
             data = transform_rule_data(transform, memory_clocks=MemoryClocks(H * a1, H * a2))
-            v, _, error = _squared_weight_ratio(data, (H * a1, H * a2), betas)
-            if error:
-                assert FIXED_MOMENTUM in error or (OPEN_TIE in error and betas is None), error
+            v = core.filter_report((H * a1, H * a2), betas, data.momentum_filter(Gaps.betas())).ratio
+            if isinstance(v, str):
+                assert "may cancel" in v and betas is None, v
                 continue
             derived += 1
             exact = _exact_exponent(data.momentum_filter(Gaps.betas()), betas or (0.9, 0.99), (a1, a2))
@@ -177,8 +171,8 @@ def test_a_sum_of_squares_set_only_by_squares_of_open_sign_terms_is_refused():
                                        (((1 - b[1]) ** 2, b[1]),))
     a = Fraction(1, 2)
     data = transform_rule_data(_constructed(momentum_filter), memory_clocks=MemoryClocks(H * a, H * a))
-    v, _, error = _squared_weight_ratio(data, (H * a, H * a), None)
-    assert v is None and error == f"terms at order {H} may cancel or vanish"
+    v = core.filter_report((H * a, H * a), None, data.momentum_filter(Gaps.betas())).ratio
+    assert v == f"terms at order {H} may cancel or vanish"
     with mpmath.workdps(DIGITS):
         assert abs(_exact_exponent(data.momentum_filter(Gaps.betas()), (0.9, 0.9), (a, a)) - a) < 1e-3
 
@@ -189,8 +183,8 @@ def test_mars_lions_open_sign_head_ties_a_certain_square_so_its_alpha_holds_at_e
     ties it at the least order, so the read alpha holds there too (the differential reads unequal betas only)."""
     transform = with_settings(next(t for t in executed_transforms() if t.name == "mars_lion"), memory_class="slow")
     data = transform_rule_data(transform, memory_clocks=MemoryClocks(H * a, H * a))
-    v, _, error = _squared_weight_ratio(data, (H * a, H * a), None)
-    assert error is None
+    v = core.filter_report((H * a, H * a), None, data.momentum_filter(Gaps.betas())).ratio
+    assert not isinstance(v, str)
     with mpmath.workdps(DIGITS):
         exact = _exact_exponent(data.momentum_filter(Gaps.betas()), (0.9, 0.9), (a, a))
     assert abs(exact - v.get("batch")) < 1e-3, (a, v, exact)

@@ -18,11 +18,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, Sphere, derive_for, parameterize
-from tensor_engine import assumptions as A, calculus, rules, sde
+from tensor_engine import assumptions as A, calculus, rules
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
-from tensor_engine.calculus import (Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
+from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
                                     with_settings)
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
@@ -59,8 +59,6 @@ NOT_CHECKS = {
     for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")} | {
     "tensor_engine.primitives.feature_reduce:FeatureReduce.first_step": "unplantable: the primitive refuses "
                                                                          "unconditionally, so no clean case returns"}
-
-H = sde.H
 
 
 # ----- assumptions ----------------------------------------------------------------------------------------------------

@@ -854,7 +854,7 @@ class Transform:
             "optimizer containing it")
 
     def step_scale_filter(self, betas) -> Filter:
-        """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
+        """The filter of the first moment that sets the step's scale (`core.schedule`): its own by default."""
         return self.momentum_filter(betas)
 
     def momentum_filter(self, betas) -> Filter:

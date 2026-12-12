@@ -1,12 +1,8 @@
 """Schedules (`sde.py`, `calculus.py`): the iso-horizon exponent algebra of the batch / duration rules, the
 gradient noise scale and the weight-decay equilibrium.
 
-The ``terms`` of the `sde_*` claims are the linear forms `sde.schedule` evaluates (Monomial exponents over the
-axes batch B and tokens D). Where a rule is bilinear in an optimizer parameter (the update's gradient degree e,
-the damping's degree p) the engine passes the product as its own input (``update_gain`` = e * (gradient
-exponent), ``damped`` = p * (gradient exponent)), so that the claim stays a linear form in exponents. The Lean
-``scaling`` statements hold for ARBITRARY exponent inputs, so any composition of the claims (as `schedule`
-does) is covered.
+The schedule compiles its linear forms directly from the claims' terms. A grade times an exponent
+is supplied as one input so the forms remain linear.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; proofs in
 `formal/TensorEngine/Proofs/Schedules.lean`."""
@@ -77,7 +73,7 @@ SDE_MOMENT_CANDIDATE = Claim(
 SDE_TRANSFORM_RESPONSE = Claim(
     name="sde_transform_response",
     used_by=("sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first "
-             "moment's scale: times its filter's gain, heavy ball's partial sum, `sde._filter_gain`)"),
+             "moment's scale: times its filter's gain, heavy ball's partial sum)"),
     statement=("A transform's declared homogeneity is evaluated by adding its already-multiplied first- and "
                "second-moment contributions. Exponent reading: response = first_contribution + "
                "second_contribution. Passing the products as inputs keeps this claim linear in exponents."),
@@ -92,7 +88,7 @@ SDE_TRANSFORM_RESPONSE = Claim(
 
 SDE_FIXED_MEAN_RESPONSE = Claim(
     name="sde_fixed_mean_response",
-    used_by=("sde._readout_response (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state "
+    used_by=("core.schedule (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state "
              "of scale f, of DC-gain exponent gamma, and p_b in states concentrated at b)"),
     statement=("Algebra of the stated linear-response law: the mean A passes the filter (its DC gain, exponent gamma) "
                "and meets the readout's slope f^(p_a - 1) b^(p_b), f the filtered state's scale (b + gamma + v/2 where "
@@ -176,9 +172,9 @@ SDE_DECAY_DISPLACEMENT = Claim(
 
 SDE_FILTERED_NOISE = Claim(
     name="sde_filtered_noise",
-    used_by=("sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and "
-             "sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio "
-             "exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's)"),
+    used_by=("core.schedule (the bias-corrected first moment's noise: noise + averaging / 2) and "
+             "(the readout's filtered state, averaging = its filter's squared-weight ratio "
+             "exponent; the Lean statement covers the EMA's)"),
     statement=("Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and "
                "their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. "
                "Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, "
@@ -200,16 +196,15 @@ SDE_FILTERED_NOISE = Claim(
 
 SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     name="sde_fixed_integrated_covariance",
-    used_by=("sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, "
-             "`sde._squared_weight_ratio`)"),
+    used_by=("core.schedule (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio)"),
     statement=("Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, "
                "squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v "
                "shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain "
                "squared times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich "
                "gives it for nonnegative taps (both stated, not proved here). The product r is passed already "
                "multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with "
-               "f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain as "
-               "sde._filtered_state adds it), 2 (1 + p_b) b + 2 gamma: v cancels."),
+               "f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain), "
+               "2 (1 + p_b) b + 2 gamma: v cancels."),
     terms=((("readout", F(2)), ("averaging", F(-1))),),
     constants=(("filtered_noise", dict(SDE_FILTERED_NOISE.terms[0])["noise"]),
                ("filtered_averaging", dict(SDE_FILTERED_NOISE.terms[0])["averaging"])),
@@ -500,6 +495,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("weight_decay_equilibrium_nonvacuous",)
 __all__ = claim_exports(globals())
 
 
+PROGRAM_FORMS = tuple(c for c in CLAIMS if c.terms and c.name.startswith("sde_") and c is not SDE_GRADIENT_NOISE)
+
+
 def extra_generated_files():
     """Compile the schedule's linear forms directly from the claim terms."""
     from pathlib import Path
@@ -507,9 +505,7 @@ def extra_generated_files():
     lines = ["/- GENERATED by `python -m tensor_engine.claims --write` from the schedule claims. -/",
              "import TensorEngine.Rules.Exp", "", "namespace TensorEngine.Core.Time.Forms", "",
              "open TensorEngine.Rules", ""]
-    for claim in CLAIMS:
-        if not claim.name.startswith("sde_") or not claim.terms or claim is SDE_GRADIENT_NOISE:
-            continue
+    for claim in PROGRAM_FORMS:
         (terms,) = claim.terms
         args = " ".join(name for name, _ in terms)
         lines.append(f"def {claim.name[4:]} ({args} : Exp) : Exp :=")

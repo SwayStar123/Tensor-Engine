@@ -256,6 +256,7 @@ structure Reading where
   v : Option Exp
   nonneg : Option Bool
   f : Exp
+  fault : Option Reason
   baseline : Result
   cov : Option Exp
   rests : List Premise
@@ -268,6 +269,7 @@ def Reading.check (r : Reading) (i : Input) :=
   gate i r.g r.v r.nonneg (i.fixed && gaussian i && regime i r.b == .weak)
 
 def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Output := Id.run do
+  if let some e := r.fault then return refuse e source ps
   let x ← match r.baseline with
     | .ok x => pure x
     | .error e => return refuse e source ps
@@ -315,7 +317,7 @@ def issue (i : Input) (r : Reading) : Output :=
     let (answer, proof) := r.check i
     let ps := ps ++ whenP r.v.isSome .fast ++ proof
     match answer with
-    | .refuse e => refuse e .underived ps
+    | .refuse e => refuse (r.fault.getD e) .underived ps
     | _ =>
       let src := if i.stationary == .centred then Source.stated else
         match answer with | .derived => .derived | _ => .transform_declared
@@ -368,14 +370,12 @@ def prepare (i : Input) : Except (Reason × Source × List Premise) Reading := d
   let m := if i.declared then i.meanResponse.getD [] else if joint then fixed_mean_response i.mean k f u else u
   let cov := if i.declared then i.covariance else
     if joint then some (fixed_integrated_covariance u (v.getD [])) else none
+  let fault := failure gainResult <|> ((failure ratioResult <|> failure carrier).map .readout)
   let baseline : Result := do
-    let _ ← gainResult
-    let _ ← ratioResult.mapError .readout
-    let _ ← carrier.mapError .readout
     if mode == .off then throw .off
     if i.declared && (i.meanResponse.isNone || cov.isNone) then throw .incomplete
     rows m cov i.delta
-  return ⟨g, root, k, v, measured.bind (·.2), f, baseline, cov, ps⟩
+  return ⟨g, root, k, v, measured.bind (·.2), f, fault, baseline, cov, ps⟩
 
 def schedule (i : Input) : Output :=
   match prepare i with
