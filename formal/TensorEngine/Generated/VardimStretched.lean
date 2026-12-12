@@ -5,6 +5,8 @@ import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
 import TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample
 import TensorEngine.Proofs.VardimRate.BorelTails.Sharp
 import TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose
+import TensorEngine.Proofs.VardimRate.BorelTails.ScheduleCore
+import TensorEngine.Proofs.VardimRate.BorelTails.DistinctProfiles
 open MeasureTheory
 open ProbabilityTheory
 open Filter
@@ -203,5 +205,42 @@ def vardim_controlled_transpose_finite_as_failure_identity : Prop :=
     ∀ᵐ W ∂Measure.infinitePi (fun n : ℕ => law (refocusSpec 2) (fun _ => n + 1)),
       ¬ Tendsto (fun n : ℕ => BorelTails.average finiteCenterWitness (fun _ => n+1) (W n))
         atTop (𝓝 (BorelTails.center finiteCenterWitness (fun _ => 1)))
+
+/-- Complete convergence of the actual marginal deviations is equivalent both to almost-sure convergence for every coupling and to almost-sure convergence for fresh independent occurrences.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_actual_tail_iff_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ {C : Type} [DecidableEq C] (P : BorelTails.Observable C) (n : ℕ → C → ℕ) (r : C → ℝ)
+      (_hX : ∀ m, Measurable (BorelTails.average P (n m))),
+    (AllAS P n r ↔ CompleteOn P n r) ∧ (ProductAS P n r ↔ CompleteOn P n r)
+
+/-- Summable scale envelopes imply almost-sure convergence to a moving centre on balanced boxes, with a single draw per profile.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_distinct_profiles_box_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (R : ℝ)
+      (H : TailScale) (_hH : H.Valid) (z : (C → ℕ) → ℝ)
+      (_hU : ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
+      {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
+      (X : (C → ℕ) → Ω → ℝ)
+      (_hX : ∀ n ∈ box R, Measurable (X n))
+      (_hlaw : ∀ n ∈ box R, μ.map (X n) = (law P.spec n).map (BorelTails.average P n))
+      (_hm : ∀ n ∈ box R, Measurable (BorelTails.average P n)),
+    ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - z n)
+      (profileAtTop C ⊓ 𝓟 (box R)) (𝓝 0)
+
+/-- With one draw per distinct profile, a box bound at either scale and convergence of the centres suffice along any ratio schedule.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_distinct_ratio_as_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C)
+      {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r)
+      (H : TailScale) (_hH : H.Valid) (z : (C → ℕ) → ℝ)
+      (_hU : ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
+      (_hz : Tendsto (fun m => z (n m)) atTop (𝓝 (BorelTails.center P r)))
+      {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : (C → ℕ) → Ω → ℝ)
+      (_hm : ∀ n, Measurable (BorelTails.average P n)) (_hX : ∀ n, Measurable (X n))
+      (_hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
+    ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
 
 end TensorEngine

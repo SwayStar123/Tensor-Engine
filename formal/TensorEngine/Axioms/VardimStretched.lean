@@ -24,6 +24,9 @@ namespace TensorEngine
 #print axioms vardim_controlled_transpose_diverges_identity_holds
 #print axioms vardim_controlled_transpose_finite_lower_identity_holds
 #print axioms vardim_controlled_transpose_finite_as_failure_identity_holds
+#print axioms vardim_borel_actual_tail_iff_identity_holds
+#print axioms vardim_borel_distinct_profiles_box_identity_holds
+#print axioms vardim_borel_distinct_ratio_as_identity_holds
 #print axioms Poincare.hasSubgaussianMGF_of_euclLip
 #print axioms VardimReal.Forward.iid_average_stretched_tail
 

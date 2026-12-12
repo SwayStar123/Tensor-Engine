@@ -58,4 +58,13 @@ theorem vardim_controlled_transpose_finite_lower_identity_holds : vardim_control
 theorem vardim_controlled_transpose_finite_as_failure_identity_holds : vardim_controlled_transpose_finite_as_failure_identity :=
   VardimReal.BorelTails.vardim_controlled_transpose_finite_as_failure
 
+theorem vardim_borel_actual_tail_iff_identity_holds : vardim_borel_actual_tail_iff_identity :=
+  VardimReal.BorelTails.vardim_borel_actual_tail_iff
+
+theorem vardim_borel_distinct_profiles_box_identity_holds : vardim_borel_distinct_profiles_box_identity :=
+  VardimReal.BorelTails.vardim_borel_distinct_profiles_box
+
+theorem vardim_borel_distinct_ratio_as_identity_holds : vardim_borel_distinct_ratio_as_identity :=
+  VardimReal.BorelTails.vardim_borel_distinct_ratio_as
+
 end TensorEngine
