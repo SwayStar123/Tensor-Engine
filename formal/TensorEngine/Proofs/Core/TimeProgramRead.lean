@@ -24,8 +24,76 @@ theorem map_error_ok {α β ε : Type} {v : Except ε α} {f : ε → β} {y : �
 def selected (i : Input) (bound : Bool) : Clocks :=
   if bound then i.clocks else {i.clocks with base := none}
 
+theorem seen_order (i : Input) (o : Order) (a : String) :
+    (i.seen o).get a =
+      (if a = "batch" then o.batch - o.steps else 0) +
+      (if a = "tokens" then o.steps else 0) + o.batch * i.exposure.get a := by
+  have coord (k : String) : (ofOrder o).get k =
+      (if k = "batch" then o.batch - o.steps else 0) + (if k = "tokens" then o.steps else 0) := by
+    unfold ofOrder
+    rw [show ∀ x y : Exp, (x + y).get k = x.get k + y.get k from fun x y => get_add x y k]
+    by_cases b : k = "batch"
+    · simp [b, get_cons,get_nil]
+    by_cases t : k = "tokens"
+    · simp [t,get_cons,get_nil]
+    simp [get_cons,get_nil,b,t,Ne.symm b,Ne.symm t]
+  have deg : unitDegree (ofOrder o) = o.batch := by simp [unitDegree,coord]
+  unfold Input.seen shiftMono
+  simp only [deg]
+  split <;> simp_all
+
+private def checkFlag (i : Input) (m : Option Bool) (_ : Unit) : Except Reason (ForInStep Unit) := do
+  let some moves := m | throw .movement
+  if moves == (i.clocks.first == .zero) then throw .mismatch
+  return .yield ()
+
+theorem memory_checked {p} (h : checkMemory i p = .ok ()) :
+    (p.moves = [] → i.clocks.first = .zero) ∧ ∀ m ∈ p.moves, m = some (i.clocks.first != .zero) := by
+  let xs := if p.moves.isEmpty then [some false] else p.moves
+  have he : forIn xs () (checkFlag i) = .ok () := by
+    change (forIn xs () (checkFlag i) >>= fun _ => Except.ok ()) = .ok () at h
+    obtain ⟨_,h,_⟩ := bind_success h
+    exact h
+  have spec : ∀ m ∈ xs, m = some (i.clocks.first != .zero) := by
+    clear h
+    generalize xs = flags at he ⊢
+    induction flags with
+    | nil => simp
+    | cons m ms ih =>
+      rw [List.forIn_cons] at he
+      obtain ⟨v,hv,he'⟩ := bind_success he
+      cases m with
+      | none => contradiction
+      | some b =>
+        simp only [checkFlag] at hv
+        split at hv
+        · contradiction
+        rename_i e
+        cases hv
+        rw [List.forall_mem_cons]
+        exact ⟨by cases b <;> simp_all,ih he'⟩
+  cases hm : p.moves <;> simp [xs,hm] at spec ⊢ <;> exact spec
+
+private theorem report_base {step useSum signs : Bool} {c : ℝ × ℝ} (hc : i.clocks.Base c) :
+    (selected i (report i step useSum signs).2).Base c := by
+  simp only [report]
+  split_ifs with h
+  · exact hc
+  change 0 < c.1 ∧ c.1 < 1 ∧ 0 < c.2 ∧ c.2 < 1
+  unfold Clocks.Base at hc
+  cases he : i.clocks.base with
+  | none => rwa [he] at hc
+  | some p =>
+    rw [he] at hc h
+    simp at h
+    rw [hc.1]
+    dsimp only
+    obtain ⟨⟨⟨a,b⟩,c⟩,d⟩ := h.2
+    exact_mod_cast And.intro a (And.intro b (And.intro c d))
+
 structure CheckedFilter (i : Input) (step useSum bound : Bool) (out : Option Filter.Report) : Prop where
   shape : out.isSome = useSum
+  base : (!i.fixed || useSum) → ∀ c, i.clocks.Base c → (selected i bound).Base c
   checked : (!i.fixed || useSum) → ∃ f p,
     (if step then i.step else i.momentum) = some f ∧ Filter.report (selected i bound) f = .ok p ∧
     (¬i.fixed → checkMemory i p = .ok ()) ∧
@@ -72,7 +140,7 @@ private theorem needed_ok {step useSum signs b : Bool} {src : Source} {ps : List
   · rename_i e
     cases h
     simp at e
-    exact ⟨by simp [e], by simp [e]⟩
+    exact ⟨by simp [e], by simp [e], by simp [e]⟩
   obtain ⟨p,hp,e⟩ := bind_success h
   cases e
   have ho := map_error_ok hp
@@ -80,7 +148,7 @@ private theorem needed_ok {step useSum signs b : Bool} {src : Source} {ps : List
     simp only [report] at ho ⊢
     split_ifs at ho ⊢ <;> exact ho
   obtain ⟨f,hf,hr,hm,hu⟩ := inspect_ok he
-  refine ⟨by cases useSum <;> rfl, fun _ => ⟨f,p,hf,hr,hm,?_⟩⟩
+  refine ⟨by cases useSum <;> rfl, fun _ _ hc => report_base hc, fun _ => ⟨f,p,hf,hr,hm,?_⟩⟩
   intro huse
   refine ⟨by simp [huse], (hu huse).1, ?_⟩
   intro hstep hfirst
@@ -299,14 +367,15 @@ theorem ReadingSpec.early_size (h : ReadingSpec i r) {e} (he : r.size = .error e
 
 /-- A consumed report certifies its actual sum and every ratio it returns, on the selected base domain. -/
 theorem CheckedFilter.weights {step bound : Bool} {p : Filter.Report}
-    (h : CheckedFilter i step true bound (some p)) {c} (hc : (selected i bound).Base c) :
+    (h : CheckedFilter i step true bound (some p)) {c} (hc : i.clocks.Base c) :
     ∃ f s, (if step then i.step else i.momentum) = some f ∧ p.total = .ok s ∧ s.sign.exact ∧
       ReadsRun (fun B n => f.run ((selected i bound).gaps c B n) 1 n) s ∧
       ∀ o, p.ratio = .ok o → ReadsRun (fun B n =>
         f.run ((selected i bound).gaps c B n) 2 n / f.run ((selected i bound).gaps c B n) 1 n ^ 2) ⟨o,.pos⟩ := by
   obtain ⟨f,q,hf,hq,_,hs⟩ := h.checked (by simp)
   obtain ⟨e,⟨s,ht,hex⟩,_⟩ := hs rfl
+  have hb := h.base (by simp) c hc
   cases e
-  exact ⟨f,s,hf,ht,hex,Filter.report_total hc hq ht,fun _ => Filter.report_ratio hc hq⟩
+  exact ⟨f,s,hf,ht,hex,Filter.report_total hb hq ht,fun _ => Filter.report_ratio hb hq⟩
 
 end TensorEngine.Core.Time.Program
