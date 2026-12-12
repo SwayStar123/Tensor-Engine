@@ -326,6 +326,13 @@ class Tensor:
         return f"Tensor({self.name}: {' x '.join(map(str, self.dims))})"
 
 
+@dataclass
+class CountContext:
+    """The graph's extent leaves, shared by its ops without keeping the whole graph alive."""
+    seq: Mono
+    position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)
+
+
 @dataclass(eq=False)
 class Op:
     kind: str
@@ -334,6 +341,7 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
+    counts: CountContext | None = field(default=None, repr=False)
 
     @property
     def has_copies(self) -> bool:
@@ -431,7 +439,7 @@ class Graph:
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
         # first, so a copy or pickle reaches each op in order before a `Param.init_use` names it (no producer recursion)
         self.ops: list[Op] = []
-        self.seq = seq
+        self.counts = CountContext(seq)
         self.positions = positions
         self.uses = uses
         self.batch = Mono.of(batch=1)       # the batch's scale in the graph's axes (`along` maps it)
@@ -449,8 +457,6 @@ class Graph:
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.stated: list[Stated] = []
-        # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
-        self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
         # count leaf (("input", name, axis), a growing dim's name, "batch") -> its least size over the traced builds
         # (base, probes, targets), checked against `index_maps.uncertified_builds`
         self.least_built: dict[object, int] = {}
@@ -460,6 +466,23 @@ class Graph:
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's entry value
+
+    @property
+    def seq(self):
+        return self.counts.seq
+
+    @seq.setter
+    def seq(self, seq):
+        self.counts.seq = seq
+
+    @property
+    def position_extents(self):
+        """Per input axis, the traced base extent and how it scales."""
+        return self.counts.position_extents
+
+    @position_extents.setter
+    def position_extents(self, extents):
+        self.counts.position_extents = extents
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
@@ -667,7 +690,7 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
+        op = Op(kind, inputs, None, param, attrs, counts=self.counts)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)

@@ -26,6 +26,10 @@ def output_layout(op, defn):
             return layouts[0]
     nodes = term.walk(defn.out)
     if any(isinstance(t, term.Move) for t in nodes):
+        if len(layouts) > 1:
+            peer = pointwise.broadcast_layout(defn, layouts)
+            if peer is not None:
+                return peer
         layout = _move(op, defn)
         if layout is not None:
             return layout

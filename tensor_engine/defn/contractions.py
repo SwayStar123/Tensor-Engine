@@ -121,8 +121,8 @@ def window(weights, values):
     return None
 
 
-def scaled_sum(out):
-    """A sum with the fused multiplier and optional base-count conversion, restoring singleton axes."""
+def scaled_reduction(out):
+    """A reduction with a fused multiplier and optional base-count conversion, restoring singleton axes."""
     match out:
         case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())),
                                     term.Const(labels=(), value=term.CountRatio() as ratio))):
@@ -137,14 +137,22 @@ def scaled_sum(out):
     kept = isinstance(x, term.Move)
     while isinstance(x, term.Move) and isinstance(x.ix, term.Bc) and x.ix.extent == 1:
         x = x.args[0]
-    if isinstance(x, term.Red) and isinstance(x.arg, term.Input):
+    if isinstance(x, term.Red):
         if ratio is not None:
             axes = tuple(l.dim for l in x.over) if x.how == "sum" else ()
             if (x.how not in ("sum", "mean") or ratio.axes != axes
                     or any(l.dim is None and l.count is None for l in x.over)
                     or sum((l.terms for l in x.over), ONE) != ratio.growth):
                 return None
-        return x, kept, ratio is not None
+        return x, kept, ratio
+    return None
+
+
+def scaled_sum(out):
+    """The direct input form used by the bound and series readers."""
+    parts = scaled_reduction(out)
+    if parts and isinstance(parts[0].arg, term.Input):
+        return parts[0], parts[1], parts[2] is not None
     return None
 
 
