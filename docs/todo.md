@@ -73,9 +73,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
   update attained are the core's, 9 of 355 strict; 2026-12-12: floor bound and norm's saturate are the core's
   (over-stated reads, per-op floor premises), still 9; later: the nondegenerate desideratum at exact scales and attend's
-  prune over unknowns; next: init coherence on `Core/Dependence.lean` (177), a nondegenerate read without an exact
-  scale (llama's silu: the engine's lowered forward terms), a partial input's attained change (`mul`'s `Ashared`), the premise bugs E1/E2 holding mlp's
-  sigmas, a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
+  prune over unknowns; the rule model's prune is the engine's; route's and feature reduction's upper-only readings rest
+  on no premise; next: init coherence on `Core/Dependence.lean` (178), a partial input's attained change (`mul`'s
+  `Ashared`), a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
   update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
