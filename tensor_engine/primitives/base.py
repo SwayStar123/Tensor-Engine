@@ -1717,7 +1717,8 @@ class Primitive:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse.
         Top: a correlated-entries record refuses."""
-        return frozenset()
+        from ..defn import step_weighted
+        return step_weighted.reads(self.defn(op).out, op, xs)
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):

@@ -30,7 +30,8 @@ from tensor_engine.primitives import reshape as reshape_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.depth_push import DepthPush
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.primitives.mix import Mix, mix, mixed_stream
+from tensor_engine.primitives.mix import Mix, mix
+from tensor_engine.defn.step_weighted import mixed_stream
 from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
@@ -528,10 +529,10 @@ def _mixed_stream_backward(gradient):
 
 
 MIX = {
-    "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
+    "tensor_engine.defn.step_weighted:mixed_stream.<locals>.backward": guards(
         _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.mix:Mix.first_step": guards(
+    "tensor_engine.defn.step_weighted:weighted": guards(
         lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
                                                        ({"width": 0, "copies": False},)], FirstStepRefused),
     "tensor_engine.primitives.mix:Mix.mix": guards(_mix_built, ("n", "nd", "n"), [

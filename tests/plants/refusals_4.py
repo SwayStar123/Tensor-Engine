@@ -768,7 +768,7 @@ def _spatial(attrs):
 
 
 PRIMITIVES = {
-    "tensor_engine.primitives.hyper_residual:HyperResidual.first_step": Plant(
+    "tensor_engine.defn.step_weighted:write": Plant(
         lambda: _hyper_first_step(True), lambda: _hyper_first_step(False), raises=FirstStepRefused),
     "tensor_engine.primitives.hyper_residual:HyperResidual.hyper_residual": tuple(
         Plant(lambda f=f: _hyper(f), _hyper, raises=raises)

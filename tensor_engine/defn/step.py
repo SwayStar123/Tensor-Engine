@@ -100,8 +100,13 @@ def rule(definition, op, xs, y, sc):
         return step_projection.projection(d)
     if isinstance(out, t.Ein) and isinstance(out.args[1], t.Param):
         return step_projection.causal_window(op, xs[0], sc, out.args[0].ix)
+    from . import step_weighted
     if isinstance(out, t.Fold):
+        if isinstance(out.step.args[0], t.Ein):
+            return step_weighted.write(d, out.step.args[0], out.step.args[1].args[1])
         return step_pointwise.residual(d)
+    if isinstance(out, t.Co) and isinstance(out.args[0], t.Ein):
+        return step_weighted.weighted(d, out.args[0])
     from . import step_moves
     if axis := step_moves.rotated_axis(out):
         return step_moves.rotation(op, sc, axis)
