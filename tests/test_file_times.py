@@ -13,7 +13,7 @@ from _pytest.reports import TestReport
 from tests import schedule
 from tests.child_process import cores
 from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, READERS, REFERENCE_GIB, ROOT, SUITE_SECONDS,
-                            WORKERS, projected_run, read, unit_of, weights)
+                            WORKERS, projected_run, read, suite_files, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
@@ -50,8 +50,6 @@ SYNTHETIC_TEST = """
 import os
 import subprocess
 import sys
-
-import pytest
 import time
 
 import pytest
@@ -85,18 +83,24 @@ def test_the_full_suite_fits_one_box_in_an_hour():
     assert seconds <= SUITE_SECONDS
 
 
+def _suite_items(request):
+    """The session's items, which must be the whole suite's: these gates read every unit."""
+    items = request.session.items
+    if not {item.nodeid.split("::")[0] for item in items} >= set(suite_files()):
+        pytest.skip("reads the whole suite's collection: run with the suite")
+    return items
+
+
 def test_every_collected_unit_has_a_time_and_a_memory_row(request):
-    units = {unit_of(item.nodeid) for item in request.session.items}
+    units = {unit_of(item.nodeid) for item in _suite_items(request)}
     times, memory = read(FILE_TIMES)["seconds"], read(FILE_MEMORY)["units"]
     assert not {unit: (unit in times, unit in memory) for unit in units if unit not in times or unit not in memory}
 
 
-
 def test_the_readers_are_the_units_requesting_the_corpus(request):
-    """`READERS`, held back by the scheduler, are exactly the collected units with an item requesting the corpus."""
-    items = request.session.items
-    reading = {unit_of(item.nodeid) for item in items if "rulecheck_corpus" in item.fixturenames}
-    assert reading == READERS & {unit_of(item.nodeid) for item in items}
+    """`READERS`, held back by the scheduler, are exactly the units with an item requesting the corpus."""
+    assert {unit_of(item.nodeid) for item in _suite_items(request) if "rulecheck_corpus" in item.fixturenames} \
+        == READERS
 
 
 SHORT_LIVED = """
@@ -364,12 +368,18 @@ def _replay(units, workers, budget, monkeypatch, readers=()):
 
 
 def test_a_reader_waits_until_every_unit_building_an_entry_it_reads_has_started(monkeypatch):
-    """`READERS`: a reader is not handed out while a shard has not started (here alone on its worker, whose last item
-    waits for another), so it never builds one outside its own row; the other units still go."""
+    """`READERS`: a reader starts only once every shard has (here one waits alone on its worker, whose last item
+    waits for another), so it never builds one outside its own row."""
     units = {0: (1.0, 0.5, 0.0), 1: (4.0, 0.5, 0.0), "u0": (2.0, 1.0, 0.0), "u1": (8.0, 1.0, 0.0),
              "u2": (3.0, 2.0, 0.0), "u3": (1.0, 2.0, 0.0)}
     starts = _replay(units, 4, 4.0, monkeypatch, readers=["u1"])
-    assert starts["u1"] >= max(starts[0], starts[1]) and min(starts[key] for key in ("u0", "u2", "u3")) < starts["u1"]
+    assert starts["u1"] >= max(starts[0], starts[1])
+
+
+def test_a_reader_goes_to_the_worker_holding_every_unstarted_shard(monkeypatch):
+    """There it runs after them, so the last worker takes it rather than being shut down with the reader queued."""
+    starts = _replay({0: (1.0, 0.5, 0.0), "reader": (1.0, 0.1, 0.0)}, 1, 4.0, monkeypatch, readers=["reader"])
+    assert starts["reader"] >= starts[0]
 
 
 def test_a_stuck_run_shuts_down_the_worker_whose_unstarted_shard_holds_the_readers_back(monkeypatch):

@@ -739,8 +739,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects ~9,500 s (the 2026-12-12 run
-  stopped at 1 h with 13 % of items done). Interim time rows until a complete reference run: unfinished units are
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,591 s, 6,947 s without the
+  memory budget (the 2026-12-12 run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units'
+  retained memory, so the high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only
+  fit once others shut down and run last on one worker; a memory-first order helps only at a hand-picked threshold.
+  Units whose item count changed in the 2026-12-12 merge keep their earlier seconds. Interim time rows until a complete reference run: unfinished units are
   their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
   share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
   readers' rows now lack). Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d (`lean_cache`

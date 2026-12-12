@@ -32,7 +32,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
   the same change.
 - **Generated results live outside the source tree** (gitignored).
 
-## Test tiers and experiment protocol
+## Tests and experiment protocol
 
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API,
   generated Lean/claims currency); a test that cannot is deleted.

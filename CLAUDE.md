@@ -171,9 +171,9 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 
 ## Tests and experiment protocol
 
-- One suite, one command, no tiers, projected to fit 1 h on one xlarge box at `-n 14` (`tests/schedule.py`; replayed
-  against a measured `-n 4` run it came in 16% short) until a run on that box measures it; `tests/test_file_times.py`
-  fails a scheduling unit above 1,200 s and a projected `-n 14` run above 1 h. Splitting
+- One suite, one command, no tiers, which must fit 1 h on one xlarge box at `-n 14` (`tests/schedule.py`'s projection;
+  the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
+  projected `-n 14` run above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
