@@ -56,29 +56,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
-  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
-  checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
-  2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond mlp and
-  lookup_mlp). Checker order from the per-family what-if (findings 2026-12-10, `tools/cert_whatif.py`): init coherence,
-  desideratum coverage (in the core), update attained / rank / structure and propagation share together (9), then
-  floor bound and norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
-  each a structured family). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads
-  unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
-  against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
-  `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
-  for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
-  update attained are the core's, 9 of 355 strict; 2026-12-12: floor bound and norm's saturate are the core's
-  (over-stated reads, per-op floor premises), still 9; later: the nondegenerate desideratum at exact scales and attend's
-  prune over unknowns; next: init coherence on `Core/Dependence.lean` (177), a nondegenerate read without an exact
-  scale (llama's silu: the engine's lowered forward terms), a partial input's attained change (`mul`'s `Ashared`), the premise bugs E1/E2 holding mlp's
-  sigmas, a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
-  update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
-  the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
-  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
-  for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
-  then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
-  call). → `research/derivation_certificates.md`
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 9 of 355 (`tools/cert_whatif.py --strict`).
+  Remaining gaps in the recipe rebuild: deep_transformer's shared
+  delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
+  logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
+  desideratum terms; nondegenerate reads without an exact scale (llama's silu: lowered forward terms) and partial
+  inputs' attained changes (`mul`'s `Ashared`). Remaining decisions: init coherence beyond parameter-side sums
+  (attention scores' `contract`), the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
+  upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
+  reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
+  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
+  beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
+  → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
   proved on paper and refereed (P445–P454); G10, G5b, G9 (β* and Borel rates), and G5's square

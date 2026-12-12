@@ -1,16 +1,17 @@
 /- Soundness of the derivation certificate checker (`Core/Cert.lean`), its LP layer: a coefficient the report certifies
-   is lexicographically maximal, in its closure's bound order and without pins, over the certificate's listed rows
+   is lexicographically maximal, in closure order holding the pins read, over the listed rows
    together with the checker's rebuild of the rows the recipe imposes on the bound graph (`Imposed`: each capped
    variable's bound and every row of each owning op's recipe calls in every channel its rows are built from, none of
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
-   the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses it trusts; a rebuilt row's
-   premises and fragment are not reported (a row only narrows what x* may be). Not proved: that a checked replay is
-   the rule model's term at every point
+   the op lines' `reads`, `budget`, `unit`, `zero`, `mapped` and `split` are Python analyses it trusts.
+   `certified_maximal` also compares against points satisfying the recipe at arbitrary capped divisor scales.
+   Not proved: that a checked replay is the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
 import TensorEngine.Core.Cert
+import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.Verdict
 
 namespace TensorEngine.Core.Cert
@@ -58,18 +59,17 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
   (∀ (i : Nat) (kind o : String), c.vars[i]? = some (kind, o) → capped kind = true →
     ⟨[(i, 1)], 0⟩ ∈ rows ∧ ∀ j g, c.ops[j]? = some g → ownedBy c g i = true →
       ∀ channel ∈ callChannels kind,
-      recipeCalls c kind j channel ≠ [] ∧ ∀ k ∈ recipeCalls c kind j channel, ∀ e ∈ callRows c rs i kind k,
-        ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
+      recipeCalls c kind j channel ≠ [] ∧ ∀ k ∈ recipeCalls c kind j channel,
+        ∀ e ∈ callRows (lowerCall c) c rs (scales c rs) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
 /-- `rows` meets the non-laziness desideratum where the derivation enables it: at each op outside a stream the core
-    shows covered (`uncovered` none), each forward term's alternatives (`lazyRows`, all along the axis) have one in
-    `rows`. -/
+    shows covered (`uncovered` none), each forward term has one complete alternative in `rows`. -/
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
   "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
-    ∀ j g l, c.ops[j]? = some g → g.stream.isEmpty = true →
+    ∀ j g l, c.ops[j]? = some g → g.stream.isNone = true →
     lazyOf c rs (exacts c) j g = .ok l → uncovered c rs g l = none →
-    ∀ alts ∈ lazyRows c g l, ∀ ys, alts.mapM id = some ys → ys ≠ [] → ∃ r ∈ ys, r ∈ rows
+    ∀ alts, some alts ∈ lazyRows c g l → alts ≠ [] → ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows
 
 /-- The row families the recipe's rebuild refuses are absent, unless the what-if accepts them (`Cert.accepts`,
     `Cert.acceptsDecided`; the strict check accepts none): every desideratum refusal (`desideratumEntries`: a row x*
@@ -77,13 +77,14 @@ def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
     come only from regime reads of logged calls), no op it refuses (`refusedOp`: an exactly unit tensor,
     split forward reads, a copy axis), and every variable of a kind whose rows are rebuilt or of a free one. -/
 def Rebuilt (c : Cert) (rs : List Replay) : Prop :=
-  (∀ m, Except.error m ∈ desideratumEntries c rs → c.accepts (familyOf m) = true) ∧
+  (∀ m, Except.error m ∈ desideratumEntries c rs → c.accepts m.family = true) ∧
     (∀ g ∈ c.ops, refusedOp c g = none) ∧
       ∀ (i : Nat) (kind o : String), c.vars[i]? = some (kind, o) →
         capped kind = true ∨ free kind = true ∨ c.accepts s!"kind {kind}" = true
 
 theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String} {e : Entry}
-    (hv : c.vars[i]? = some (kind, o)) (hc : capped kind = true) (he : e ∈ varEntries c rs i kind) :
+    (hv : c.vars[i]? = some (kind, o)) (hc : capped kind = true)
+    (he : e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind) :
     e ∈ entries c rs := by
   have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
   simp only [entries, List.mem_append]
@@ -92,31 +93,35 @@ theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String
 
 theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : String} {j : Nat} {g : GOp}
     {channel : String} {e : Entry} (hg : c.ops[j]? = some g) (ho : ownedBy c g i = true)
-    (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries c rs i kind j channel) :
-    e ∈ varEntries c rs i kind := by
+    (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries (lowerCall c) c rs (scales c rs) i kind j channel) :
+    e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩)
   simp only [hg, Option.any_some, ho, ite_true]
   exact List.mem_flatMap.mpr ⟨channel, hch, he⟩
 
-/-- At an op shown covered, each forward term's alternatives give a `lazyEntries` entry holding one of them. -/
+/-- The selected alternative contributes every row of its conjunction. -/
 theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × Exact)} {j : Nat} {g : GOp}
-    {l : Lazy} (hl : lazyOf c rs ex j g = .ok l) (hu : uncovered c rs g l = none) {alts : List (Option Row)}
-    (ha : alts ∈ lazyRows c g l) {ys : List Row} (hy : alts.mapM id = some ys) (hne : ys ≠ []) :
-    ∃ w, ∃ r ∈ ys, Except.ok (w, r) ∈ lazyEntries c rs ex j g := by
+    {l : Lazy} (hl : lazyOf c rs ex j g = .ok l) (hu : uncovered c rs g l = none) {alts : List (List Row)}
+    (ha : some alts ∈ lazyRows c g l) (hne : alts ≠ []) :
+    ∃ choice ∈ alts, ∀ r ∈ choice, ∃ w, Except.ok (w, r) ∈ lazyEntries c rs ex j g := by
   obtain ⟨first, rest, rfl⟩ := List.exists_cons_of_ne_nil hne
-  simp only [lazyEntries, hl]
-  cases hf : (first :: rest).find? fun r => decide (Solver.eval r.form c.lp.at ≤ r.bound) with
-  | some r =>
-    exact ⟨s!"the non-lazy row of {g.out}", r, List.mem_of_find?_eq_some hf,
-      List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf]⟩⟩
-  | none =>
-    exact ⟨s!"the non-lazy row of {g.out}", first, List.mem_cons_self ..,
-      List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf, hu]⟩⟩
+  simp only [lazyEntries, hl, hu]
+  suffices ∃ choice ∈ first :: rest, ∀ r ∈ choice, ∃ w, Except.ok (w, r) ∈
+      lazyChoice c g none (some (first :: rest)) by
+    obtain ⟨ys, hy, he⟩ := this
+    refine ⟨ys, hy, fun r hr => ?_⟩
+    obtain ⟨w, hw⟩ := he r hr
+    exact ⟨w, List.mem_flatMap.mpr ⟨_, ha, hw⟩⟩
+  simp only [lazyChoice]
+  split
+  · rename_i ys hf
+    exact ⟨ys, List.mem_of_find?_eq_some hf, fun r hr => ⟨_, List.mem_map.mpr ⟨r, hr, rfl⟩⟩⟩
+  · exact ⟨first, by simp, fun r hr => ⟨_, List.mem_map.mpr ⟨r, hr, rfl⟩⟩⟩
 
 theorem mem_desideratumEntries {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {e : Entry}
     (hn : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|") (hg : c.ops[j]? = some g)
-    (hs : g.stream.isEmpty = true) (he : e ∈ lazyEntries c rs (exacts c) j g) : e ∈ desideratumEntries c rs := by
+    (hs : g.stream.isNone = true) (he : e ∈ lazyEntries c rs (exacts c) j g) : e ∈ desideratumEntries c rs := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_flatMap.mpr ⟨"non_lazy", hn, ?_⟩
   simp only [show ("non_lazy" == "-") = false from rfl, show ("non_lazy" == "non_lazy") = true from rfl,
@@ -137,15 +142,16 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
     obtain ⟨w, r, rfl⟩ := hok
     simp only [entries, List.mem_append]
     exact Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨he, rfl⟩)))
-  refine ⟨⟨fun i kind o hv hc => ?_, fun g hg hm e he => held e ?_⟩, fun hn j g l hg hs hl hu alts ha ys hy hne => ?_,
+  refine ⟨⟨fun i kind o hv hc => ?_, fun g hg hm e he => held e ?_⟩, fun hn j g l hg hs hl hu alts ha hne => ?_,
     ⟨fun m hm => ?_, fun g hg => ?_, fun i kind o hv => ?_⟩⟩
-  · have hvar : ∀ e ∈ varEntries c rs i kind, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
+  · have hvar : ∀ e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
       fun e he => held e (mem_entries_var hv hc he)
     refine ⟨?_, fun j g hg ho channel hch => ?_⟩
     · obtain ⟨w, r, he, hr⟩ := hvar _ (List.mem_cons_self ..)
       cases he
       exact hr
-    · have hslot : ∀ e ∈ slotEntries c rs i kind j channel, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
+    · have hslot : ∀ e ∈ slotEntries (lowerCall c) c rs (scales c rs) i kind j channel,
+        ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
         fun e he => hvar e (mem_varEntries_slot hg ho hch he)
       cases hks : recipeCalls c kind j channel with
       | nil =>
@@ -158,10 +164,12 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
         exact List.mem_flatMap.mpr ⟨k', hk', he⟩
   · simp only [entries, List.mem_append]
     exact Or.inr (List.mem_flatMap.mpr ⟨g, hg, by simpa [hm] using he⟩)
-  · obtain ⟨w, r, hr, he⟩ := lazyEntries_covered hl hu ha hy hne
+  · obtain ⟨choice, hc, he⟩ := lazyEntries_covered hl hu ha hne
+    refine ⟨choice, hc, fun r hr => ?_⟩
+    obtain ⟨w, he⟩ := he r hr
     obtain ⟨_, _, hok, hr'⟩ := held _ (desired _ (mem_desideratumEntries hn hg hs he) ⟨w, r, rfl⟩)
     cases hok
-    exact ⟨r, hr, hr'⟩
+    exact hr'
   · by_contra hne
     apply noError m
     simp only [entries, List.mem_append]
@@ -201,30 +209,101 @@ theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
     c.accepts family = false ∧ c.acceptsDecided family = false := by
   simp [Cert.accepts, Cert.acceptsDecided, h]
 
+/-- What the two LP checks establish with `pins` held at the reported point. -/
+def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
+    let lp := sub c (masked c.lp.rows (errors c)) k
+    (∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order) ∧
+    ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
+      Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) ∧
+      LexMax (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMax lp.rows pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
+        (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none)
+
 /-- The headline: a coefficient the report certifies (`verdict` none over `errors` and `unmet`) is lexicographically
-    maximal, in its closure's order and without pins, over the listed rows together with the checker's rebuild of the
+    maximal, in closure order holding the pins read, over the listed rows together with the checker's rebuild of the
     rows the recipe imposes on the bound graph (`required`, holding every `Imposed` row, none of the families it
     refuses present: `Rebuilt`); and the LP its bound rests on has only `0 ≤ 0` rows and listed rows whose
     justification checked (`accepts_strict`: in the strict check). In a what-if (`whatIf ≠ []`) the rows, recipe rows,
     refusals, decided reads and call fields of the families it accepts are taken as given unchecked: a what-if, never
     a verdict. -/
-theorem certified (c : Cert) (k : Nat) (h : verdict c (errors c) (unmet c) k = none) :
-    let lp := sub c (masked c.lp.rows (errors c)) k
-    ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
-      Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) ∧ LexMax (c.lp.rows ++ rows.map (·.2)) [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
-        (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none) := by
+theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
+    (h : verdict c (errors c) (unmet c) why k = none) :
+    (∀ p ∈ pinReads c k, why p = none) ∧ Certified c k (pinReads c k) := by
+  obtain ⟨hall, hmask, hunmet, hp, ht⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
+  refine ⟨hp, ?_⟩
+  unfold Certified
   intro lp
-  obtain ⟨hall, hmask, hunmet⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
   obtain ⟨rows, hreq, hfeas⟩ := unmet_none c hunmet
   obtain ⟨himp, hdes, hreb⟩ := imposed c (replays c) rows (required_ok c (replays c) rows hreq)
-  refine ⟨rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
+  refine ⟨ht, rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
   rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
   · exact Or.inl h0
   · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he
     rw [hr''] at hr'
     cases hr'
     exact Or.inr ⟨hr'', w, hw, hok⟩
+
+/-- Recipe feasibility with actual divisor reads: the calls (lower replay for attained changes),
+    each capped bound, and one alternative of each covered non-lazy row. -/
+def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
+  Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
+
+theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : Row} {w : Why}
+    (hcap : CappedScales c s) (hy : Holds c rs s y) (h : rowError c rs r w = none)
+    (hstrict : c.whatIf = []) : evalR r.form y ≤ r.bound := by
+  unfold rowError at h
+  split at h
+  · rename_i read he
+    exact rowCheck_implied hcap hy he
+  · rename_i e _
+    simp [(accepts_strict hstrict e.family).1] at h
+
+/-- At the solved point every recipe entry is checked, in particular both operands have exact
+    divisors even if just one operand supplies the row. -/
+theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict : c.whatIf = [])
+    (hi : Imposed c rs rows) (hd : Desired c rs rows) (hf : Feasible rows (solved c)) :
+    Holds c rs (exactPoint c (scales c rs)) (solved c) := by
+  refine ⟨fun i k o hv hc => ?_, fun i kind o hv hc j g hg ho ch hch k hk d hm => ?_,
+    fun hn j g l hg hs hl hu alts ha hne => ?_⟩
+  · simpa [evalR] using hf _ (hi.1 i k o hv hc).1
+  · have he : entry c (scales c rs) d ∈ callRows (lowerCall c) c rs (scales c rs) i kind k := by
+      apply List.mem_filter.mpr
+      refine ⟨List.mem_map.mpr ⟨.ok d, hm, rfl⟩, ?_⟩
+      split
+      · rename_i e _
+        simp [(accepts_strict hstrict e.family).1]
+      · rfl
+    obtain ⟨w, r, hr, hmem⟩ := ((hi.1 i kind o hv hc).2 j g hg ho ch hch).2 k hk _ he
+    exact (entry_spec hr).mp (hf r hmem)
+  · obtain ⟨r, hr, hr'⟩ := hd hn j g l hg hs hl hu alts ha hne
+    exact ⟨r, hr, fun t ht => hf t (hr' t ht)⟩
+
+/-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
+    its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults
+    unavailable scales to 0; `entry_scales` shows every divisor read by a checked entry is available. -/
+theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]? = some step)
+    {why : Nat → Option Rejection} (h : verdict c (errors c) (unmet c) why k = none) (hstrict : c.whatIf = []) :
+    let rs := replays c
+    let lp := sub c (masked c.lp.rows (errors c)) k
+    Holds c rs (exactPoint c (scales c rs)) (solved c) ∧ CappedScales c (exactPoint c (scales c rs)) ∧
+      ∀ s y, CappedScales c s → Holds c rs s y →
+        (∀ j ∈ lp.pins ++ lp.order.take (lp.order.idxOf step.target), y j = solved c j) →
+        y step.target ≤ solved c step.target := by
+  intro rs lp
+  obtain ⟨_, ⟨t, ht, hm⟩, rows, _, hi, hd, _, hfull, hmax, hrows⟩ := certified c k h
+  have hstar := imposed_holds hstrict hi hd (fun r hr => hfull.1 r (List.mem_append_right _ hr))
+  refine ⟨hstar, scales_capped hstar, ?_⟩
+  intro s y hs hy hfix
+  have feasible : Feasible lp.rows y := by
+    intro r hr
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hr
+    rcases hrows i r hi with rfl | ⟨_, w, _, hw⟩
+    · simp [evalR]
+    · exact justified_holds hs hy hw hstrict
+  have eq := Option.some.inj (ht.symm.trans hk)
+  subst t
+  have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible hfix
+  simpa only [List.getElem_idxOf] using! hb
 
 end TensorEngine.Core.Cert
