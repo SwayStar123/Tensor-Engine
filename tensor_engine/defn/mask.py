@@ -10,11 +10,11 @@ from ..rulelang import K, NOTHING, And, Cat, Do, Flag, If, Or, Require, Str, Str
 
 @dataclass(frozen=True)
 class Inverted:
-    rate: Callable | None = None
+    rate: Callable | float = 0.
     attention_layout: bool = False
 
     def __call__(self, ctx, like):
-        p = self.rate(ctx) if ctx.training else 0.0
+        p = (self.rate(ctx) if callable(self.rate) else self.rate) if ctx.training else 0.0
         if not p:
             return like.fill_(1)
         if self.attention_layout and like.ndim >= 4:
@@ -49,10 +49,10 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 
 def masked(x):
-    from .rules import Reading
+    from .rules import Transfer
     budget = Require(K, "{name}: the mask's noise is at most its signal (r = O(1))")
     value = Do(If(Flag("factor_unknown"), budget, NOTHING), claim("DROPOUT_FORWARD", x=x.value, ratio=K))
     injected = If(OWN_CHANNEL, claim("DROPOUT_NOISE", x=x.value, ratio=K), NOTHING)
     change = If(NOISE, Cat(present("DROPOUT_FORWARD", x=x.change, ratio=K), injected), x.change)
-    return Reading(value, change, lambda g: x.pull(claim("DROPOUT_FORWARD", x=g, ratio=K)),
+    return Transfer(value, change, lambda g: x.pull(claim("DROPOUT_FORWARD", x=g, ratio=K)),
                    (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT))

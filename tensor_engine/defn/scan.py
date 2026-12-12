@@ -8,12 +8,12 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from . import term
-from .rules import Reading
+from .rules import Transfer
 
 
 def rank_one(t):
     """S' = A S + w vᵀ, y = qᵀ S'. An erasure uses the same write w and the same decayed state."""
-    if len(t.at) < 3 or not all(isinstance(a, term.Input) and a.index == i for i, a in enumerate(t.args)):
+    if len(t.at) < 3 or len(t.args) != len(t.at):
         return False
     q, k, v, *gates = t.at
     if (q.labels != k.labels or q.labels[:-1] != v.labels[:-1] or t.state.labels != (*k.labels, v.labels[-1])
@@ -185,5 +185,5 @@ def _stated(self, op, assumptions=None):
 
 def unroll():
     """The write has one path per factor. The transition adds the erasure and decay paths."""
-    return Reading(FORWARD, DELTA, lambda g: Each(GRADIENT),
+    return Transfer(FORWARD, DELTA, lambda g: Each(GRADIENT),
                    (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ), stated=_stated)

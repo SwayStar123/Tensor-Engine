@@ -347,7 +347,7 @@ class Rec(Term):
 @dataclass(frozen=True)
 class Defn:
     out: Term
-    executes_as: Callable       # (xs, w, ctx) -> the output
+    executes_as: Callable | None = None       # kernel for a primitive; absent for Graph.define
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

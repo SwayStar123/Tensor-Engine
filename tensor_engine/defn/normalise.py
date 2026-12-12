@@ -8,39 +8,43 @@ from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import term
-from .rules import Reading, broadcast
+from .rules import Transfer, broadcast
 from .structure import projection
 
 
-def matches(variant, t):
-    """Centring and the square must have the same group partition."""
+def parts(t):
+    """Cut the projection at its numerator, not at the leaves of the surrounding program."""
+    constant, gain = 1., None
     match t:
-        case term.Co(fn="mul", args=(y, term.Const(labels=()))):
+        case term.Co(fn="mul", args=(y, term.Const(labels=(), value=constant))):
             t = y
     match t:
-        case term.Co(fn="mul", args=(y, term.Param() as gain)) if set(gain.labels) <= set(y.labels):
-            t = y
-    # The divisor regime needs a scalar floor, even if its value is zero.
+        case term.Co(fn="mul", args=(y, term.Param() as weight)) if set(weight.labels) <= set(y.labels):
+            gain, t = weight, y
     match t:
         case term.Co(fn="mul", args=(_, term.Co(fn="rsqrt", args=(
-                term.Co(fn="add", args=(_, term.Const(labels=()))),)))):
-            pass
-        case term.Co(fn="div", args=(_, term.Co(fn="clamp"))):
-            pass
+                term.Co(fn="add", args=(_, term.Const(labels=(), value=eps))),)))):
+            clamp = False
+        case term.Co(fn="div", args=(_, term.Co(fn="clamp", attr=eps))):
+            clamp = True
         case _:
-            return False
+            return None
     square = projection(t)
     if not square or square.how not in ("sum", "mean"):
-        return False
-    if variant is not None and (square.how == "sum") != (variant in L2.values):
-        return False
-    match square.arg.args[0]:
-        case term.Input(index=0):
-            return variant not in CENTRED.values
-        case term.Co(fn="sub", args=(term.Input(index=0) as a, term.Red(how="mean") as mean)) if (
-                mean.arg is a and mean.over == square.over and mean.groups == square.groups):
-            return square.how == "mean" and (variant is None or variant in CENTRED.values)
-    return False
+        return None
+    x = square.arg.args[0]
+    kind = "l2" if square.how == "sum" else "rms"
+    match x:
+        case term.Co(fn="sub", args=(a, term.Red(how="mean") as mean)) if (
+                mean.arg is a and mean.over == square.over and mean.groups == square.groups and kind == "rms"):
+            x, kind = a, "layer"
+    return x, kind, square, gain, constant, eps, clamp
+
+
+def matches(variant, t):
+    parts_ = parts(t)
+    return (parts_ is not None and isinstance(parts_[0], term.Input)
+            and (variant is None or variant == parts_[1]))
 
 
 HAS_GAIN, ZERO_GAIN, FLOOR_BOUND = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound")
@@ -85,4 +89,4 @@ def normalise(x):
         grad = If(L2, claim("L2_NORM_BACKWARD", g=g, gain=GAIN, size=Var("over_size"), x=x.value),
                   If(CENTRED, claim("LAYER_NORM_BACKWARD", **args), claim("RMS_NORM_BACKWARD", **args)))
         return x.pull(through_floor(grad))
-    return Reading(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)
+    return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)
