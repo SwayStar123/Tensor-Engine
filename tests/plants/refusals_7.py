@@ -45,7 +45,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.tp import series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
-from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
+from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict_past_gated as mhc_predict
 from tests.plants import Plant, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT

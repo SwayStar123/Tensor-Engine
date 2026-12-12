@@ -104,7 +104,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit
     Jacobian mixing and the finite-n term, so it is not the own-output 1/P_eff.
   - `step_constants` refuses the dense release model: `Expand.first_step` gates GQA's fixed-ratio kv-head repeat
-    conservatively (`GatedStatistic` at blocks.0.mlp_norm) although the head count grows.
+    conservatively (gated statistic at blocks.0.mlp_norm) although the head count grows.
   - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
     cannot carry it.
   - The damping u derived from the rule's eps (declared now; damped Adam has no default).
@@ -251,7 +251,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
-    (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
+    (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
+    conditional expectation given the common draw is derived. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
@@ -599,7 +600,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Read at the mean, stated: a stream sum's row law (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout: the step constants over-state the readout 2.7x
     (Adam) / 7x (SGD) measured.
-  - Refused: per-use factors that can cancel (`latent`, `noncancelling`: tanh, relu, linear gates; `parallel_block`'s
+  - Refused: per-use factors that can cancel (`Stat.gated`, `noncancelling`: tanh, relu, linear gates; `parallel_block`'s
     kv copies, then its contract on value-conditioned keys), a mix's weights under an oblique radial share; at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys
     or values correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several
     signal parts' joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix

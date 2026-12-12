@@ -10,10 +10,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, Graph, derive_for, parameterize
-from tensor_engine import latent as latent_module
 from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import mix as mix_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -25,9 +23,8 @@ from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests import bands
-from tests.first_step_mhc_cases import (BASE, BATCH, CASES, PREDICTED_ZERO, SEED_BLOCK, SEQ, _assert_listed_misses,
-                                        _copies, _measured, _misses, _mixed_biased_written, _mixed_copies, _model,
-                                        _predict, directed)
+from tests.first_step_mhc_cases import (BASE, BATCH, PREDICTED_ZERO, SEED_BLOCK, SEQ, _assert_listed_misses,
+                                        _copies, _measured, _misses, _mixed_copies, _model, _predict)
 from tests.step_constants_cases import hashed_seeds
 
 
@@ -39,7 +36,6 @@ def test_a_sinkhorn_mixing_of_copies_matches_the_executed_step(name):
     measured = _measured("mixed_copies", name)
     assert _misses("mixed_copies", name, predicted, measured=measured) == []
     assert {"sinkhorn first-step quadrature", "stream second moments"} <= {s.name for s in predicted.stated}
-    assert all(step.quadrature_error is None for step in predicted.params.values())     # no latent
     total = sum(gains.mean() for gains in measured.values())
     assert all(predicted.params[key].gain <= PREDICTED_ZERO * total for key in (("W_res", 0), ("S_res", 0)))
 
@@ -51,34 +47,15 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
     assert _misses("mixed_copies", "adam", _predict("mixed_copies", "adam"))
 
 
-@pytest.mark.parametrize(("case", "kind"), [("multi_stream", "mix"), ("multi_stream_3", "mix"),
-                                            ("hyper", "hyper_residual")])
-@pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_mhc_stacks_refuse_a_directed_read_of_a_normalised_read_of_streams(case, kind, name):
-    """A normalised read y = sum_o w_o x_o of several streams hands each stream w_o g, g orthogonal to y: dx loses
-    W y^, not x's own direction, so a read of dx along V (the next block's Sinkhorn weights, a gate's copies) loses
-    (2a - a^2) cos^2(y^, V) of its mean square, which no share bounds (`mix.mixed_stream`: radial None). mHC's stacks
-    read their streams so (they derived within budget at 48 seeds, an omission the break-it round inflated 400x on
-    near copies): refused where a directed read meets it, the next block's stream mix's weights. A read whose dx meets
-    no directed read derives (`bias_before_norm`, `DERIVED_GATED`)."""
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{STREAM_UNDERIVED}"):
-        _predict(case, name)
-
-
-# `mix.mixed_stream`'s backward refusals, each by its own text
+# `mix.mixed_stream`'s backward refusal text
 STREAM_ALONG = r"output gradient's correlation along fixed axes is not derived"
-STREAM_UNDERIVED = r"orthogonality to the weighted sum \(.*\) is not derived"
-STREAM_OBLIQUE = r"orthogonality was lost along another direction than the weighted sum"
 
 
-@pytest.mark.parametrize(("case", "refusal"), [("gated_mix_reshaped", STREAM_ALONG),
-                                               ("gated_mix_normalised", STREAM_OBLIQUE)])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refusal, name):
-    """A gate through a reshape hands the stream mix a gradient of no along; a norm after the gate a share lost along
-    the product (`Stat.oblique`): both are refused at the mix."""
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
-        _predict(case, name)
+def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(name):
+    """A gate through a reshape hands the stream mix a gradient of no along: refused at the mix."""
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{STREAM_ALONG}"):
+        _predict("gated_mix_reshaped", name)
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -86,42 +63,6 @@ def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
     """The refusals' control, the gate alone: derived, every gain within budget of the executed step but the listed
     misses."""
     _assert_listed_misses("gated_mix", name, _predict("gated_mix", name))
-
-
-def _over_one(monkeypatch, mutant=False):
-    """Records g's share at every `mix.mixed_stream` backward over one source; ``mutant``: dx's share not derived
-    instead (the rule over several sources)."""
-    rule, seen = mix_module.mixed_stream, []
-
-    def recorded(sc, op, w, x, over, targets, rest, scale):
-        out, backward = rule(sc, op, w, x, over, targets, rest, scale)
-
-        def back(g):
-            dw, dx = backward(g)
-            if over == 1:
-                seen.append(g.radial)
-                if mutant and g.projected:
-                    dx = dataclasses.replace(dx, radial=None)
-            return dw, dx
-        return out, back
-    monkeypatch.setattr(mix_module, "mixed_stream", recorded)
-    return seen
-
-
-@pytest.mark.parametrize("case", ["multi_stream_1", "hyper_1"])
-@pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_one_stream_hands_its_values_the_output_gradient_s_share(monkeypatch, case, name):
-    """mHC over one stream (n of extent 1; unrolled, and as `hyper_residual`) reaches a one-source stream mix under a
-    share strictly between 0 and 1 and derives within budget of the executed step; a mutant that does not derive dx's
-    share is refused at the previous block's stream mix."""
-    seen = _over_one(monkeypatch)
-    predicted = _predict(case, name)
-    assert any(0.0 < q < 1.0 for q in seen)
-    assert _misses(case, name, predicted) == []
-    monkeypatch.undo()
-    _over_one(monkeypatch, mutant=True)
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '(mix|hyper_residual)'.*{STREAM_UNDERIVED}"):
-        _predict(case, name)
 
 
 def _executed_share(a, cov, mean, draws=4096, rest=256):
@@ -358,98 +299,8 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
         PRIMITIVES["sinkhorn"].first_step(op, [Stat(1.0, along=Along())], None, None)
 
 
-def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():
-    """A cotangent constant along a Sinkhorn's sources (copies' readout) through its executed Jacobian leaves a
-    rounding of order eps^2 of its terms' energy: exactly 0 (`latent._vanishing`), as a cotangent off that null space is
-    kept down to energies far below its terms'."""
-    jacobian = _sinkhorn_jacobian(20, 1e-6)
-    constant = np.kron(np.eye(4), np.ones((4, 4)))      # each row's cotangent alike along its sources
-    g = Stat(1.0, along=Along(0.0, constant))
-
-    def through(cotangent):
-        zero = latent_module._vanishing(SINKHORN_OP, cotangent, jacobian, _sinkhorn_jacobian(20, 0.0))
-        return latent_module._through(g, cotangent, jacobian, zero)
-    assert through(constant).rms == 0.0
-    noise = np.random.default_rng(1).standard_normal((16, 16))
-    perturbed = constant * (1.0 + 3.0 * np.finfo(float).eps * (noise + noise.T) / 2)     # its own rounding
-    assert through(perturbed).rms == 0.0
-    near = constant + 1e-6 * np.eye(16)
-    assert through(near).rms > 0.0
-
-
-SINKHORN_OP = SimpleNamespace(kind="sinkhorn", attrs={})
-
-
-def _sinkhorn_jacobian(iters, eps):
-    logits = torch.tensor(np.random.default_rng(0).standard_normal((4, 4)))
-    jacobian = torch.autograd.functional.jacobian(lambda z: sinkhorn(z, iters, eps).reshape(-1), logits)
-    return jacobian.reshape(16, 16).numpy()
-
-
-@pytest.mark.parametrize(("iters", "eps", "carried"), [(1, 1e-3, True), (1, 1e-6, True), (1, 1e-7, True),
-                                                       (1, 1e-8, False), (1, 1e-9, False), (20, 1e-3, False),
-                                                       (20, 5e-2, False)])
-def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding(iters, eps, carried):
-    """One Sinkhorn iteration's last (column) normalisation annihilates a cotangent constant along each column's rows
-    exactly at eps = 0 and up to an O(eps) gradient at eps (~2 eps^2 of its terms' energy at this draw): a gradient of
-    eps alone, refused wherever it exceeds the rounding bound gamma_n, at every eps above ~6e-8, not only where it
-    straddles it; below, a rounding (exactly 0); so is the reverse. Twenty iterations annihilate it to rounding at any
-    of these eps."""
-    constant = np.kron(np.ones((4, 4)), np.eye(4))
-    run = lambda: latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps),
-                                           _sinkhorn_jacobian(iters, 0.0))
-    if carried:
-        with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
-            run()
-    else:
-        assert run().all()
-    if carried:     # the reverse: annihilated with eps only
-        with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
-            latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, 0.0),
-                                     _sinkhorn_jacobian(iters, eps))
-    with pytest.raises(UnsupportedFirstStepError, match="not finite"):       # eps = 0 undefined: undecided
-        latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps), np.full((16, 16), np.nan))
-    off = constant + np.eye(16)         # a cotangent off the null space: read whatever its size, no rounding test
-    assert not latent_module._vanishing(SINKHORN_OP, off, _sinkhorn_jacobian(iters, eps),
-                                        _sinkhorn_jacobian(iters, 0.0)).any()
-
-
-@pytest.mark.parametrize("eps", [1e-3, 1e-6])
-def test_a_sinkhorn_gradient_carried_by_eps_alone_is_refused_in_a_stack(monkeypatch, eps):
-    """A one-iteration Sinkhorn mixing copies beside a gated write, normalised whole: its cotangent, constant along the
-    copies, is annihilated at eps = 0 and kept only by its eps (W_res0 2.38x / S_res0 2.65x of executed at eps 1e-3
-    in `multi_stream` when read; at eps 1e-6 it straddled the rounding bound): refused at every eps above rounding."""
-    case = f"mixed_biased_written_iters1_{eps:g}"
-    monkeypatch.setitem(CASES, case, (lambda: _mixed_biased_written(iters=1, eps=eps), BASE, {}))
-    with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
-        _predict(case, "adam")
-
-
-def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch):
-    """`mix.mixed_stream` mixes the fluctuations' use correlations of its weights and values (`along.fluctuation`). On
-    `multi_stream` a gate value conditioned on the latent (`latent.valued`) carries its source's use correlation (1/64,
-    token collisions) beside its entries' mean ratio (~0.9997, sigmoid values near 0.5), so (u - m^2) / (1 - m^2)
-    reached -1500; at vocab 2 the mix exceeded 1 by 0.30, which `_correlation` refuses (`FirstStepRefused`). Each
-    fluctuation correlation the mix reads, before the stack's refusal, is now within [-1, 1]."""
-    seen, original = [], mix_module.fluctuation
-
-    def recorded(u, mean):
-        out = original(u, mean)
-        seen.append(float(np.max(np.abs(out))))
-        return out
-    monkeypatch.setattr(mix_module, "fluctuation", recorded)
-    with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):     # after the forward reads
-        _predict("multi_stream", "adam")
-    assert seen and max(seen) <= 1.0 + 1e-12
-
-
-def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
-    """Token collisions make every use share half its embedding: the latent reading of `multi_stream` raised
-    `ValueError` (a mixed use correlation of 1.30, from the rounding guard). It now reaches its backward's refusal; a
-    Sinkhorn stack read whole derives within the quadrature's tolerance, its gains against the listed misses."""
-    with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):
-        _predict("multi_stream_vocab2", "adam")
-    predicted = _predict("mixed_biased_written_vocab2", "adam")
-    assert LATENT_QUADRATURE in predicted.stated
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
-    _assert_listed_misses("mixed_biased_written_vocab2", "adam", predicted)
+def test_a_normalisation_of_gated_streams_is_refused_as_an_expectation_over_the_per_use_latent():
+    """Gates weighing a fixed number of streams make the normalisation's statistic vary per use: the step is an
+    expectation over the gates' latent, with no closed form or certified enclosure derived (todo O17(f))."""
+    with pytest.raises(UnsupportedFirstStepError, match=r"expectation over the per-use latent"):
+        _predict("mixed_biased_written", "adam")
