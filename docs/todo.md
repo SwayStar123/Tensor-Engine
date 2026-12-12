@@ -1231,6 +1231,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Onset recurrence in the core (time-calculus stage 1).** `staircase_feedback` (`Proofs/Core/TimeStep.lean`):
+  - prove `hN`, that the engine's decode and re-encode of a state between rounds leaves every state `round` produces
+    unchanged (stated, not proved);
+  - extend `staircase_collapse`'s closure conjunct (grown, history, update) to the upper / attained / bounded marks,
+    which the engine's full-state convergence test reads.
 - **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;
   the operator-norm bound ≤ B on any gradients (L^ ⪰ u G Gᵀ, operator monotonicity of the square root, push-through, triangle over the momentum lags) is
   checked on the executed step only.
