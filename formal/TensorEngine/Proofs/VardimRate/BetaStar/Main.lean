@@ -48,7 +48,7 @@ theorem approx_mono (P : Program C) {ρ : C → ℝ} {θ : P.Params} {a b : ℝ}
     (h : P.ApproxEquations ρ θ a) (hab : a ≤ b) : P.ApproxEquations ρ θ b :=
   ⟨fun t r hr s hs => (h.1 t r hr s hs).trans hab, fun j hj => (h.2 j hj).trans hab⟩
 
-/-- P445b T2(1), using zero-vector slots for extra moments and the repo's moving center. -/
+/-- Balanced-width concentration around the moving Gaussian center, including programs with moment feedback. -/
 theorem vardim_beta_star_rate (P : Program C) {p q : ℕ} (hp : P.Valid p q)
     (hD : 1 ≤ P.depth) {R ε : ℝ} (hR : 1 ≤ R) (hε : 0 < ε) (_hε₁ : ε ≤ 1) :
     Upper P R (exponent P.depth p (P.outDegree p q)) ε := by
@@ -97,7 +97,7 @@ theorem local_sharp (c : C) (D p q out : ℕ) (hD : 1 ≤ D)
   · obtain ⟨T, _, hv, hd, ho, hl⟩ := power_lower c D p q out hD hout ha h
     exact ⟨powerWitness c D p out T (out != q), rfl, hv, hd, ho, 1, zero_lt_one, le_rfl, hl⟩
 
-/-- P445b T2(2), with explicit admissibility of the output label. -/
+/-- The width exponent is attained by admissible programs and output classes. -/
 theorem vardim_beta_star_sharp (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputLabel p q out)
     {R a : ℝ} (hR : 1 ≤ R) (ha : 0 < a) :
     ∃ P : Program C, P.Valid p q ∧ P.depth = D ∧ P.outDegree p q = out ∧

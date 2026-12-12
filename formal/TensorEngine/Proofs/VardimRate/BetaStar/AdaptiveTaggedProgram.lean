@@ -13,7 +13,7 @@ open Gaussian.AdaptiveQueries
 
 variable {C : Type} [Fintype C] [DecidableEq C] (P : Program C) (n : C → ℕ)
 
-/-- P445's rectangular blocks are diagonal subblocks of one standard tagged matrix. -/
+/-- The independent rectangular weights are diagonal blocks of one standard Gaussian matrix. -/
 abbrev TaggedMatrix := Matrix (P.TagCoord n) (P.TagCoord n) ℝ
 
 /-- Pull back the tagged matrix to the shipped array of raw weights. -/

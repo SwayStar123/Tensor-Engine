@@ -18,7 +18,7 @@ def AllCouplings (P : Program C) (n : ℕ → C → ℕ) : Prop :=
     (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = law P.spec (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => P.deviation (n m) (W m ω)) atTop (𝓝 0)
 
-/-- P445b T3; the equivalence is for the moving deviation, using the existing product-coupling criterion. -/
+/-- Exact summability criterion for almost-sure convergence of the moving deviation under every coupling. -/
 theorem vardim_beta_star_stretched_iff (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputLabel p q out)
     {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) :
