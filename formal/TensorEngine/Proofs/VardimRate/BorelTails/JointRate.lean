@@ -30,6 +30,16 @@ lemma twoScale_shrink {x y t s : ℝ} (hx : 0 ≤ x) (hy : x ≤ y) (ht : 0 ≤ 
     refine (mul_le_mul (min_le_right _ _) ((min_le_right _ _).trans hl) hn (by positivity)).trans_eq ?_
     rw [← Real.mul_rpow hs.le (by positivity),mul_left_comm]
 
+lemma fixed_cost_lower (hβ : β ≤ 1) {x t : ℝ} (hm : 1 ≤ x) (ht : 0 < t) :
+    min (t^2) (t^β) * x^β ≤ twoScale β x t := by
+  have hm₀ := zero_le_one.trans hm
+  have hl := Real.rpow_le_rpow_of_exponent_le hm hβ
+  rw [Real.rpow_one] at hl
+  refine le_min ((mul_le_mul (min_le_left _ _) hl (by positivity) (sq_nonneg t)).trans_eq
+      (mul_comm _ _)) ?_
+  rw [Real.mul_rpow hm₀ ht.le,mul_comm]
+  exact mul_le_mul_of_nonneg_left (min_le_right _ _) (by positivity)
+
 /-- Joint exceptional probability, with constants and the profile neighborhood outside the tolerance. -/
 def JointRate (A : Design mat tr σ φ θ) (β : ℝ) (bad : A.ι → ℝ → ℝ≥0∞) : Prop :=
   ∃ K > (0:ℝ), ∃ a > (0:ℝ), ∀ᶠ z in A.F, ∀ t : ℝ, 0 < t → t ≤ 1 →
@@ -86,14 +96,7 @@ lemma fixed (hβ : β ≤ 1) (hf : JointRate A β f) {t : ℝ} (ht : 0 < t) (hu 
   refine ⟨K,hK,a*min (t^2) (t^β),by positivity,he.mono fun z hz => ?_⟩
   refine (hz t ht hu).trans (ENNReal.ofReal_le_ofReal ?_)
   have hm : 1 ≤ (A.m z:ℝ) := by exact_mod_cast A.m_pos z
-  have hm₀ := zero_le_one.trans hm
-  have hl := Real.rpow_le_rpow_of_exponent_le hm hβ
-  rw [Real.rpow_one] at hl
-  have h : min (t^2) (t^β) * (A.m z:ℝ)^β ≤ twoScale β (A.m z) t := by
-    refine le_min ((mul_le_mul (min_le_left _ _) hl (by positivity) (sq_nonneg t)).trans_eq
-      (mul_comm _ _)) ?_
-    rw [Real.mul_rpow hm₀ ht.le,mul_comm]
-    exact mul_le_mul_of_nonneg_left (min_le_right _ _) (by positivity)
+  have h := fixed_cost_lower hβ hm ht
   rw [mul_assoc]
   exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (neg_le_neg
     (mul_le_mul_of_nonneg_left h ha.le))) hK.le
