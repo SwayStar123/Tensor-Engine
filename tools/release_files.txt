@@ -2111,6 +2111,7 @@ formal/TensorEngine/Proofs/Programs/PL.lean
 formal/TensorEngine/Proofs/Programs/Plumbing.lean
 formal/TensorEngine/Proofs/Programs/Rate/CvI.lean
 formal/TensorEngine/Proofs/Programs/Rate/Defs.lean
+formal/TensorEngine/Proofs/Programs/Rate/DominatedEnvelope.lean
 formal/TensorEngine/Proofs/Programs/Rate/Envelope.lean
 formal/TensorEngine/Proofs/Programs/Rate/Fast.lean
 formal/TensorEngine/Proofs/Programs/Rate/Fourth.lean
