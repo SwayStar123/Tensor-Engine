@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — The fixed-grid attention test's moved eps reading matches execution
+
+`test_fixed_grid_queries_attend_fixed_gathered_keys` executed with the engine's Adam parameterization (widths 16-256,
+3 seeds, 99.7% t bands over seeds). Every gradient carries the cross-entropy seed's width^-0.49 (2026-11-08; output
+gradient -0.490 +- 0.001, k likewise), so slopes are read relative to it. q init -1.09 +- 0.35 (claim -1), q step 20
+-0.57 +- 0.13 (claim -1/2); conv init -0.54 +- 0.48, step 30 -0.29 +- 0.22 (claim -1/2 at both; its eps n^-1 is the
+run's smallest reading, stated). Raw q init is -1.58 +- 0.36: the seed, not the reading.
+
 ## 2026-12-12 — Channels-first index maps fixed at the root: positions are the layout's grid, row-major
 
 Cause: `spatial_pool` and `spatial_transform` read physical axis 1 (the channels) as positions; counts and the oracle
