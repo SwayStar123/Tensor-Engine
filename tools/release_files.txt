@@ -1132,6 +1132,7 @@ formal/TensorEngine/Proofs/Blocks/UniversalRegularity.lean
 formal/TensorEngine/Proofs/Blocks/UniversalWitness.lean
 formal/TensorEngine/Proofs/Blocks/Witness.lean
 formal/TensorEngine/Proofs/BorelFeedback/BaireSelector.lean
+formal/TensorEngine/Proofs/BorelFeedback/C3Decoder.lean
 formal/TensorEngine/Proofs/BorelFeedback/CodeDecode.lean
 formal/TensorEngine/Proofs/BorelFeedback/ConditionalGaussianMoment.lean
 formal/TensorEngine/Proofs/BorelFeedback/ConditionalParameterBound.lean
