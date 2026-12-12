@@ -40,7 +40,7 @@ lemma truncated_pairing (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encode
         (u * x^2 * (1 - r) - a * x) *
           iteratedDeriv 2 (meanTest (goodTest P c L φ e) z.1 (a • z.2) b e) (r * x)
         ∂drawLaw E V n := by
-  sorry
+  exact truncated_pairing_from_frame P hs c E n θ L hb φ hφ
 
 set_option maxHeartbeats 2400000 in
 /-- Bound the cubic term through the projected likelihood; keep all vectors at the same base draw. -/
