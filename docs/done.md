@@ -2563,3 +2563,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
   (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
   fields are `Fld.adj`.
+- **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
+  branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
+  `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
