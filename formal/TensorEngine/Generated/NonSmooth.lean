@@ -2,8 +2,9 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NonSmooth.lean. -/
 import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import TensorEngine.Proofs.ParamControlled.ModesRank
+import TensorEngine.Proofs.ParamControlled.ParameterRates
 import TensorEngine.Proofs.Programs.NoRank.Zdot
-import TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs
+import TensorEngine.Proofs.Programs.NonSmooth.StepPivotWitnessDefs
 import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs
 open MeasureTheory
 open ProbabilityTheory

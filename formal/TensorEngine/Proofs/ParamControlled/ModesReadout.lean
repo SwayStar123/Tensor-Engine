@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.DrivenSplit
-import TensorEngine.Proofs.Programs.Resampling.External
+import TensorEngine.Proofs.Programs.Resampling.OffRank
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open Filter MeasureTheory ProbabilityTheory Topology

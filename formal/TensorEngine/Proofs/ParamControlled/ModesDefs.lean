@@ -1,6 +1,6 @@
 /- Coupled convergence modes and rank events for externally parameterized programs. -/
 import TensorEngine.Proofs.Programs.Resampling.ExtSpec
-import TensorEngine.Proofs.TPCor.RMT.Moments
+import TensorEngine.Proofs.Programs.Resampling.External
 
 open Filter MeasureTheory Topology
 open scoped ENNReal
@@ -12,16 +12,6 @@ namespace TensorEngine.Programs.GenX.ParamControlled
 open Rate
 
 variable {M l : ℕ} (e : ExtSpec M l)
-
-/-- A.s. convergence to a constant on the given space. -/
-abbrev ConvergesAS {Ω A : Type*} [MeasurableSpace Ω] [TopologicalSpace A]
-    (P : Measure Ω) (X : ℕ → Ω → A) (c : A) : Prop :=
-  TPCor.RMT.ASLimit P X c
-
-/-- Norm deviations whose probability tails belong to the rate ideal. -/
-def ParamCvI {Ω A : Type*} [MeasurableSpace Ω] [NormedAddCommGroup A]
-    (I : (ℕ → ℝ≥0∞) → Prop) (P : Measure Ω) (X : ℕ → Ω → A) (c : A) : Prop :=
-  ∀ ε > 0, I (fun n => P {ω | ε ≤ ‖X n ω - c‖})
 
 variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
 

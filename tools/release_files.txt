@@ -1842,6 +1842,7 @@ formal/TensorEngine/Proofs/ParamControlled/ModesReadout.lean
 formal/TensorEngine/Proofs/ParamControlled/NoRank.lean
 formal/TensorEngine/Proofs/ParamControlled/NoRankMoment.lean
 formal/TensorEngine/Proofs/ParamControlled/NoRankZdot.lean
+formal/TensorEngine/Proofs/ParamControlled/ParameterRates.lean
 formal/TensorEngine/Proofs/ParamControlled/Regularity.lean
 formal/TensorEngine/Proofs/ParamControlled/Witness.lean
 formal/TensorEngine/Proofs/ParamControlled/WitnessFixed.lean
@@ -2144,12 +2145,12 @@ formal/TensorEngine/Proofs/Programs/NonSmooth/Osc.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PB.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PivPW.lean
-formal/TensorEngine/Proofs/Programs/NonSmooth/RankPWExample.lean
-formal/TensorEngine/Proofs/Programs/NonSmooth/RankPWExampleDefs.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Reg.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/RegLLN.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Scalar.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/StagePW.lean
+formal/TensorEngine/Proofs/Programs/NonSmooth/StepPivotWitness.lean
+formal/TensorEngine/Proofs/Programs/NonSmooth/StepPivotWitnessDefs.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Tent.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Thm.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/ThmA.lean

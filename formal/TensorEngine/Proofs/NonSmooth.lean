@@ -1,11 +1,11 @@
 /- Proofs of the generated claim statements of area NonSmooth (`TensorEngine/Generated/NonSmooth.lean`, generated
    from `tensor_engine/claims/nonsmooth.py`). One `<claim>_identity_holds` per claim; the work is in
-   `Proofs/Programs/NonSmooth/` `Proofs/Programs/Resampling/` and `Proofs/ParamControlled/`. -/
+   `Proofs/Programs/NonSmooth/`, `Proofs/Programs/Resampling/`, and `Proofs/ParamControlled/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
 import TensorEngine.Proofs.ParamControlled.NoRank
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
-import TensorEngine.Proofs.Programs.NonSmooth.RankPWExample
+import TensorEngine.Proofs.Programs.NonSmooth.StepPivotWitness
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 

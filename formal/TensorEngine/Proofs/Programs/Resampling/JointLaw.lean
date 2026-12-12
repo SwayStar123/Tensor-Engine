@@ -1,5 +1,5 @@
-import TensorEngine.OpsReal
 /- Joint measurability and integration against an independent covariate. -/
+import TensorEngine.OpsReal
 import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.General.X.MMom

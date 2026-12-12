@@ -12,8 +12,9 @@ AREA = "NonSmooth"
 LEAN_IMPORTS: tuple[str, ...] = (
     "Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
     "TensorEngine.Proofs.ParamControlled.ModesRank",
+    "TensorEngine.Proofs.ParamControlled.ParameterRates",
     "TensorEngine.Proofs.Programs.NoRank.Zdot",
-    "TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs",
+    "TensorEngine.Proofs.Programs.NonSmooth.StepPivotWitnessDefs",
     "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "TensorEngine.Programs", "TensorEngine.Programs.GenX",

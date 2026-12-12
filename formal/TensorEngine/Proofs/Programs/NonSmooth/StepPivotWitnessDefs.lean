@@ -1,4 +1,4 @@
-/- The program of the degenerate witness of `rankStableG_pw` (`RankPWExample.lean`): g0 = A 1, g1 = W 1[g0 > 0],
+/- The program of the degenerate witness of `rankStableG_pw` (`StepPivotWitness.lean`): g0 = A 1, g1 = W 1[g0 > 0],
    g2 = W 1[g0 ≥ 0], g3 = W 1 (definitions only). -/
 import TensorEngine.Proofs.Programs.NonSmooth.MlpDefs
 

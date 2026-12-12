@@ -1,3 +1,4 @@
+/- Continuous envelopes for the oscillation of an external test near its limiting parameter. -/
 import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
 import TensorEngine.Proofs.Programs.NonSmooth.Osc
 import TensorEngine.Proofs.Programs.NonSmooth.PB
