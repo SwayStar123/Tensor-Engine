@@ -1,5 +1,4 @@
 /- Transfer of row averages to tests that depend on a possibly correlated external parameter. -/
-import TensorEngine.Proofs.Programs.Rate.Envelope
 import TensorEngine.Proofs.Programs.Resampling.ExternalOsc
 import TensorEngine.Proofs.TPCor.RMT.Moments
 
