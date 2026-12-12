@@ -692,7 +692,7 @@ theorem eval_commutes (env : Env) (hf : env.Fixed) : âˆ€ e : Expr, e.substFrag â
   | .fail what, _ => by
     simp only [eval]
     exact Commutes.throw _
-  | .regime operand gain saturates, h => by
+  | .regime operand gain saturates _, h => by
     simp only [Expr.substFrag, Bool.and_eq_true] at h
     simp only [eval]
     refine Commutes.bind (eval_commutes env hf operand h.1) fun os => Commutes.bind (Commutes.oneTerm os) fun o => ?_
@@ -835,13 +835,26 @@ private def orElseRefused (a : Expr) : Bool :=
 #guard orElseRefused (.maxOf (.var .sigma))
 #guard !orElseRefused (.var .sigma)
 
--- Replaying effects under a prune is a model error, not a symbolic comparison.
-#guard
-  let env : Env := { op := { kind := "" }, xs := [], p := Option.none, ctx := {} }
-  let e := Expr.prune (.seq (.require .unit .unit) (.var .sigma))
+-- Replaying effects under a prune is a model error, even if an empty alternative hides them.
+private def effectRefused (e : Expr) (why : String) : Bool :=
+  let env : Env := { op := { kind := "" }, xs := [[("$0", 1)]], p := Option.none, ctx := {} }
   match ((e.specialize env {} []).run ([], [])).run.run' {} with
-  | .error m => m == "a prune over effects"
+  | .error m => m == why
   | .ok _ => false
+
+#guard effectRefused (.prune (.seq (.require .unit .unit) (.var .sigma))) "a prune over effects"
+#guard effectRefused (.prune (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0))) "a prune over effects"
+#guard
+  let env : Env := { op := { kind := "" }, xs := [[("$0", 1)]], p := Option.none, ctx := { channel := "prop" } }
+  let c : Claim := { name := "copy", terms := [[("x", 1)]] }
+  let e := Expr.prune (.actingClaim c (.cons "x" (.input 0) .nil) [] [0] false)
+  match (eval env e).run {}, ((e.specialize env {} []).run ([], [])).run.run' {} with
+  | .ok ([], eff), .error m => eff.emits == [("prop_grown", [("$0", 1)])] && m == "a prune over effects"
+  | _, _ => false
+#guard effectRefused (.orElse (.require .unit (.input 0)) (.prune (.cat .unit (.input 0))))
+    "an effect in an empty orElse arm"
+#guard effectRefused (.ite (.absent (.emit "shared" .unit)) (.prune (.cat .unit (.input 0))) .none)
+    "an effect in a branch condition"
 
 /-! ### Minima at the result -/
 
