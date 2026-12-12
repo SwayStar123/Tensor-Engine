@@ -223,9 +223,8 @@ SDE_STEP_RMS = Claim(
     name="sde_step_rms",
     used_by="sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS)",
     statement=("One step is the learning rate times the transform output, which its homogeneity evaluates at the "
-               "filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a clock "
-               "(B/D)^p with p >= 1; the noise averaged over 1/(1 - beta) for p < 1, b for a fixed clock (fixed or "
-               "hybrid memory); times the filter's partial sum when it is not bias-corrected) and the root second "
+               "filtered states' RMS scales: the first moment's (its filter sum times the larger of the mean and "
+               "the noise at its squared-weight ratio, the sum divided out for bias correction) and the root second "
                "moment b. "
                "Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed "
                "already multiplied (composition only; the content is in sde_filtered_noise)."),
@@ -254,7 +253,7 @@ SDE_STEP_DIFFUSION = Claim(
                "a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
                "(a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime "
                "displacement of one step's batch noise is lr times the update's response to it times that weight "
-               "(truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response "
+               "(truncated at the run's end). Exponent reading: step_diffusion = lr + response "
                "+ gain."),
     terms=((("lr", F(1)), ("response", F(1)), ("gain", F(1))),),
     evaluator=_filter_dc_gain,
@@ -265,20 +264,6 @@ SDE_STEP_DIFFUSION = Claim(
 """,
     lean_scaling="""
 ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ({c0_lr} * l + {c0_response} * r + {c0_gain} * g)
-""",
-)
-
-SDE_FILTER_PARTIAL_SUM = Claim(
-    name="sde_filter_partial_sum",
-    bounds=Bounds.EXACT,
-    used_by="sde.FILTERED_RMS (the partial sum of an uncorrected geometric filter)",
-    statement=("For h = (a, cr, cr², ...), a,c ≥ 0, 0 ≤ r < 1, the k-tap sum lies in "
-               "[min(a,c)/2, max(a,c)]·min(k,1/(1-r))."),
-    terms=(),
-    lean_identity="""
-∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →
-  min a c * min (k : ℝ) (1 / (1 - r)) / 2 ≤ a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ∧
-  a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ≤ max a c * min (k : ℝ) (1 / (1 - r))
 """,
 )
 
@@ -482,7 +467,7 @@ CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
     SDE_HORIZON_RESPONSE, SDE_DECAY_DISPLACEMENT, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION,
-    SDE_FILTER_PARTIAL_SUM, SDE_BETA_CLOCK,
+    SDE_BETA_CLOCK,
     GRADIENT_NOISE_SCALE,
     WEIGHT_DECAY_EQUILIBRIUM,
 )

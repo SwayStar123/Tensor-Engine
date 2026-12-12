@@ -132,7 +132,7 @@ def sde_filtered_noise_identity : Prop :=
 def sde_filtered_noise_scaling : Prop :=
   ∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ((1 : ℝ) * n + ((1 : ℝ) / 2) * v)
 
-/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a clock (B/D)^p with p >= 1; the noise averaged over 1/(1 - beta) for p < 1, b for a fixed clock (fixed or hybrid memory); times the filter's partial sum when it is not bias-corrected) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied (composition only; the content is in sde_filtered_noise).
+/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (its filter sum times the larger of the mean and the noise at its squared-weight ratio, the sum divided out for bias correction) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied (composition only; the content is in sde_filtered_noise).
     Used by: sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS).
     Read by (generated): core.schedule. -/
 def sde_step_rms_identity : Prop :=
@@ -143,7 +143,7 @@ def sde_step_rms_scaling : Prop :=
   ∀ (N l x y : ℝ), 0 < N →
     N ^ l * (N ^ x * N ^ y) = N ^ ((1 : ℝ) * l + (1 : ℝ) * x + (1 : ℝ) * y)
 
-/-- Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball (a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime displacement of one step's batch noise is lr times the update's response to it times that weight (truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response + gain.
+/-- Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball (a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime displacement of one step's batch noise is lr times the update's response to it times that weight (truncated at the run's end). Exponent reading: step_diffusion = lr + response + gain.
     Used by: sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its lifetime).
     Read by (generated): core.schedule. -/
 def sde_step_diffusion_identity : Prop :=
@@ -154,13 +154,6 @@ def sde_step_diffusion_identity : Prop :=
 /-- Exponent reading of `sde_step_diffusion_identity` (coefficients generated from the engine). -/
 def sde_step_diffusion_scaling : Prop :=
   ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ((1 : ℝ) * l + (1 : ℝ) * r + (1 : ℝ) * g)
-
-/-- For h = (a, cr, cr², ...), a,c ≥ 0, 0 ≤ r < 1, the k-tap sum lies in [min(a,c)/2, max(a,c)]·min(k,1/(1-r)).
-    Used by: sde.FILTERED_RMS (the partial sum of an uncorrected geometric filter). -/
-def sde_filter_partial_sum_identity : Prop :=
-  ∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →
-    min a c * min (k : ℝ) (1 / (1 - r)) / 2 ≤ a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ∧
-    a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ≤ max a c * min (k : ℝ) (1 / (1 - r))
 
 /-- Lean: (1) for beta > 0, 1 - beta <= -log beta <= (1 - beta) / beta. (2) Rate = clock in exponents: for betas beta_K in (0, 1) with 1 - beta_K = Theta(K^-a), -log beta_K = Theta(K^-a) when a > 0 (then beta_K -> 1) or beta_K stays above some beta0 > 0. (3) At a = 0 the bound is exact: -log beta_K = Theta(1) iff beta_K stays above some beta0 > 0; (4) it can fail: beta_K = exp(-(K + 1)) has 1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock.
     Used by: sde.BETA_CLOCK_KEPT (a beta's memory rate -log beta follows its clock 1 - beta, which torch_bridge.param_groups transfers). -/

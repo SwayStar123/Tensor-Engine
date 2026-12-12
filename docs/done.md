@@ -607,8 +607,8 @@
   diffusion, accumulation under an lr schedule), `range` (stored-tensor exponents per gauge and regime, format windows,
   fp16 loss-scale windows, fixed-scale fp8 drift, MX), `accumulation` (`Primitive.accumulations`; u sqrt(K), u K and
   round-to-nearest swamping). New claims `sde_filtered_noise` (Lean: the EMA's squared-weight bounds; the dominance
-  pick stated), `sde_step_diffusion` (Lean: the DC gain), `sde_filter_partial_sum` (Lean: the partial-sum gain within
-  2 max(a, c) / min(a, c); a factor 2 for a = c), `sde_step_rms` (an exp-composition identity); SGD's batch /
+  pick stated), `sde_step_diffusion` (Lean: the DC gain),
+  `sde_step_rms` (an exp-composition identity); SGD's batch /
   duration lr and decay fixed (heavy-ball gain). CPU validation in `experiments/precision_*.py` (3 seeds); paper notes
   Higham-Mary, Connolly-Higham-Mary, MX. In `lint(..., precision=Precision(...))` as base-free findings
   (stagnation, range, accumulation, rounding; unchecked where an analysis cannot run). Every primitive but sinkhorn

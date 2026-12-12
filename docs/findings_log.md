@@ -7319,7 +7319,7 @@ B^2 D^-3/2 and weight decay times D/B; the displacement is then 0.300, 0.303, 0.
 mean weight is 0.272, 0.266, 0.274 at the first three points; without the gain in wd it is -0.022 and 0.657, as the
 relaxation (1 - lr wd)^k with lr wd k moved by B/D predicts (`test_heavy_ball_decay_equilibrium_is_iso_horizon`).
 Lean bounds the truncated gain a + c r + ... + c r^(k-1) between min(a, c) min(k, 1/(1 - r)) / 2 and
-max(a, c) min(k, 1/(1 - r)) (`sde_filter_partial_sum`; a factor 2 for heavy ball, a = c = 1). A fixed-beta1 SGD keeps
+max(a, c) min(k, 1/(1 - r)) (a factor 2 for heavy ball, a = c = 1). A fixed-beta1 SGD keeps
 the linear rule (lr ~ B).
 
 ## 2026-10-27 — A bias-corrected EMA's step RMS scales with max(1 - beta, B/D)
