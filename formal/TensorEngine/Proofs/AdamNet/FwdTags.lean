@@ -48,6 +48,27 @@ lemma vjpRow_readsV {v : Vec} (a : Tag) :
 
 end FE
 
+namespace Net
+
+variable [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Net Tag Mat Vec} {T : ℕ} {Of : net.OuterFns}
+
+lemma momR_zStar {b : Tag} {e e' : RE Tag Vec} (h : net.ins b = .mom e e') (ξ : Fin (net.K T) → ℝ) :
+    net.momR (net.zStar T Of ξ) 0 b = net.mStar T Of (net.slot b 0) := by
+  unfold momR
+  rw [h]
+  exact zStar_mom h 0 ξ
+
+omit [Fintype Mat] in
+lemma reR_bmul (u z : ℕ → ℝ) (t : ℕ) (g : ℝ → ℝ) (e e' : RE Tag Vec) :
+    net.reR u z t (.bmul g e e') = g (net.reR u z t e) * net.reR u z t e' := rfl
+
+omit [Fintype Mat] in
+lemma reR_ite (u z : ℕ → ℝ) (t : ℕ) (P : Prop) [Decidable P] (e e' : RE Tag Vec) :
+    net.reR u z t (if P then e else e') = if P then net.reR u z t e else net.reR u z t e' :=
+  apply_ite (net.reR u z t) P e e'
+
+end Net
+
 namespace FNet
 
 variable [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] {F : FNet Tag Mat Vec}
@@ -99,14 +120,32 @@ lemma ins_row_eq {b : F.GTag} {e : RE F.GTag Vec} (h : F.net.ins b = .row e) :
   · cases h
 
 
+omit [DecidableEq Mat] in
+/-- No moment term targets a tag that no instruction reads. -/
+lemma term_b_ne {b : Tag} (h : ∀ c, (F.ins c).Reads (· ≠ b)) (c : Tag) (j : Fin (F.nmt c)) : (F.term c j).b ≠ b := by
+  obtain ⟨p, hp, ht⟩ := mem_momTerms (List.get_mem (F.momTerms c) j)
+  exact FE.vjpMom_tag p.1 p.2 (cots_reads (fun _ => id) (h c) p hp) _ ht
+
 omit [DecidableEq Vec] [DecidableEq Mat] in
-/-- The adjoint row of a reads P and no vector parameter but v if every push to it does: the pushed expression does
-    not read a, or it does not read v and its cotangent reads P and not v. -/
-lemma adRow_closed {P : F.GTag → Prop} {v : Vec} (hf : ∀ a, P (F.fw a)) (a : Tag)
-    (h : ∀ c, ∀ p ∈ F.cots c, p.1.Reads (· ≠ a) ∨
+/-- The adjoint row of a row that no row or moment reads reads P and no vector parameter but v, if the forward tags
+    and transposed uses are in P and the forward uses read no v. -/
+lemma adRow_closed {P : F.GTag → Prop} {v : Vec} (hf : ∀ a, P (F.fw a)) (htu : ∀ a, P (.inl (.tu a))) (a : Tag)
+    (hr : ∀ c e, F.ins c = .row e → e.Reads (· ≠ a))
+    (hm : ∀ c e e', F.ins c = .mom e e' → e.Reads (· ≠ a) ∧ e'.Reads (· ≠ a))
+    (hN : ∀ c k e, F.ins c = .fwd k e → e.NoVpar v) : (F.adRow a).Reads P ∧ (F.adRow a).ReadsV (· ≠ v) := by
+  have h : ∀ c, ∀ p ∈ F.cots c, p.1.Reads (· ≠ a) ∨
       (p.1.NoVpar v ∧ (p.2.map (Sum.inl : BTag Tag → F.GTag)).Reads P ∧
-        (p.2.map (Sum.inl : BTag Tag → F.GTag)).ReadsV (· ≠ v))) :
-    (F.adRow a).Reads P ∧ (F.adRow a).ReadsV (· ≠ v) := by
+        (p.2.map (Sum.inl : BTag Tag → F.GTag)).ReadsV (· ≠ v)) := by
+    intro c p hp
+    rcases hi : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩
+    · obtain rfl := List.mem_singleton.1 (cots_fwd hi ▸ hp)
+      exact Or.inr ⟨hN c k e hi, htu c, trivial⟩
+    · obtain rfl := List.mem_singleton.1 (cots_row hi ▸ hp)
+      exact Or.inl (hr c e hi)
+    · rcases List.mem_cons.1 (cots_mom hi ▸ hp) with rfl | hp
+      · exact Or.inl (hm c e e' hi).1
+      · obtain rfl := List.mem_singleton.1 hp
+        exact Or.inl (hm c e e' hi).2
   refine ⟨fun c i => ?_, fun c i => ?_⟩ <;> have := h _ _ (List.get_mem _ i)
   · exact this.elim (FE.vjpRow_reads_of_not _ _ _) fun h => FE.vjpRow_reads hf a _ _ h.2.1
   · exact FE.vjpRow_readsV a _ _ (this.imp id fun h => ⟨h.1, h.2.2⟩)
@@ -158,6 +197,16 @@ lemma reR_adRow (u z : ℕ → ℝ) (t : ℕ) (a : Tag) :
   exact Fin.sum_univ_fun_getElem (F.cots _) (fun p => F.net.reR u z t (p.1.vjpRow F.fw a (p.2.map Sum.inl)))
 
 omit [Fintype Mat] in
+/-- The limit adjoint row of a non-moment instruction: the pushes of every instruction's cotangents to it. -/
+lemma reR_ad (hwf : F.WF) {a : Tag} (h : ∀ e e', F.ins a ≠ .mom e e') (u z : ℕ → ℝ) (t : ℕ) :
+    F.net.reR u z t (.row (.inl (.ad a))) =
+      ∑ c, ((F.cots c).map fun p => F.net.reR u z t (p.1.vjpRow F.fw a (p.2.map Sum.inl))).sum := by
+  rcases h' : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩
+  · rw [Net.reR_row_row _ _ _ (net_wf hwf) (ins_ad_fwd h'), reR_adRow]
+  · rw [Net.reR_row_row _ _ _ (net_wf hwf) (ins_ad_row h'), reR_adRow]
+  · exact absurd h' (h e e')
+
+omit [Fintype Mat] in
 /-- The limit adjoint of a moment no moment term targets is its loss partial. -/
 lemma reR_adMom (u z : ℕ → ℝ) (t : ℕ) {b : Tag} (hb : ∀ c j, (F.term c j).b ≠ b) :
     F.net.reR u z t (F.adMom b) =
@@ -173,9 +222,7 @@ lemma mStar_ad (hreg : F.net.Reg) (hwf : F.WF) (T : ℕ) {b : Tag} {e e' : FE Ta
   have hm : ∀ ξ r, F.net.momR (F.net.zStar T (F.net.Ostar T) ξ) 0 (F.fw (F.loss r)) =
       F.net.mStar T (F.net.Ostar T) (F.net.slot (F.fw (F.loss r)) 0) := fun ξ r => by
     obtain ⟨e, e', h⟩ := hl r
-    unfold Net.momR
-    rw [ins_fw_mom h]
-    exact Net.zStar_mom (ins_fw_mom h) 0 ξ
+    exact Net.momR_zStar (ins_fw_mom h) ξ
   rw [Net.mStar_int F.net hreg (net_wf hwf) T (Net.outerPL_star T hreg) (Net.slot_lt_K (Nat.zero_le T) _)]
   simp_rw [Net.psiR_mom (ins_ad_mom h), Net.reR_cst, one_mul, reR_adMom _ _ _ hb, hm]
   simp

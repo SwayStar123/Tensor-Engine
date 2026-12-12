@@ -67,6 +67,27 @@ lemma toTag_inj : Function.Injective (toTag (L := L) (H := H) (S := S) (O := O))
 /-- The dependency rank of `Tag`. -/
 def rk (a : FTag L H S O) : ℕ := a.toTag.rk
 
+
+/-- A sum over all tags is the sum over the constructors. -/
+lemma sum_univ {M : Type} [AddCommMonoid M] (g : FTag L H S O → M) : ∑ t, g t =
+    (∑ l, ∑ p, g (x l p)) + ((∑ l, ∑ p, g (msx l p)) + ((∑ l, ∑ p, g (a l p)) +
+    ((∑ l, ∑ h, ∑ p, g (q l h p)) + ((∑ l, ∑ h, ∑ p, g (k l h p)) + ((∑ l, ∑ h, ∑ p, g (v l h p)) +
+    ((∑ l, ∑ h, ∑ p, ∑ r, g (s l h p r)) + ((∑ l, ∑ h, ∑ p, g (A l h p)) + ((∑ l, ∑ h, ∑ p, g (o l h p)) +
+    ((∑ l, ∑ p, g (y l p)) + ((∑ l, ∑ p, g (msy l p)) + ((∑ l, ∑ p, g (b l p)) + ((∑ l, ∑ p, g (hid l p)) +
+    ((∑ l, ∑ p, g (dn l p)) + ((∑ p, g (z p)) + ∑ p, ∑ u, g (f p u))))))))))))))) := by
+  simp only [Finset.univ, Fintype.elems, Finset.sum_map, Finset.sum_disjSum, Finset.sum_sigma']
+  rfl
+
+/-- `sum_univ` with the stream x split into its input x 0 and its block outputs x (l + 1). -/
+lemma sum_univ_succ {M : Type} [AddCommMonoid M] (g : FTag L H S O → M) : ∑ t, g t =
+    (∑ p, g (x 0 p)) + ((∑ l : Fin L, ∑ p, g (x l.succ p)) + ((∑ l, ∑ p, g (msx l p)) + ((∑ l, ∑ p, g (a l p)) +
+    ((∑ l, ∑ h, ∑ p, g (q l h p)) + ((∑ l, ∑ h, ∑ p, g (k l h p)) + ((∑ l, ∑ h, ∑ p, g (v l h p)) +
+    ((∑ l, ∑ h, ∑ p, ∑ r, g (s l h p r)) + ((∑ l, ∑ h, ∑ p, g (A l h p)) + ((∑ l, ∑ h, ∑ p, g (o l h p)) +
+    ((∑ l, ∑ p, g (y l p)) + ((∑ l, ∑ p, g (msy l p)) + ((∑ l, ∑ p, g (b l p)) + ((∑ l, ∑ p, g (hid l p)) +
+    ((∑ l, ∑ p, g (dn l p)) + ((∑ p, g (z p)) + ∑ p, ∑ u, g (f p u)))))))))))))))) := by
+  rw [sum_univ, Fin.sum_univ_succ (f := fun l => ∑ p, g (x l p))]
+  simp only [add_assoc]
+
 end FTag
 
 /-- The numbering of the forward instructions: the ranks of `Tag`. -/
@@ -156,6 +177,14 @@ def tfF : FNet (FTag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O) where
 
 variable {c}
 
+lemma tfF_ins_eq : (tfF c).ins = tfFins c := rfl
+
+lemma tfF_loss (q : Fin (tfF c).K) :
+    (tfF c).loss q = .f ((lossIdx c).symm q).1 ((lossIdx c).symm q).2 := rfl
+
+lemma tfF_dℓ (q : Fin (tfF c).K) (m : Fin (tfF c).K → ℝ) : (tfF c).dℓ q m =
+    c.dl ((lossIdx c).symm q).1 (fun o => m (lossIdx c (((lossIdx c).symm q).1, o))) ((lossIdx c).symm q).2 := rfl
+
 /-! ### The gauge: the IR's width-n rates are `Cfg.lrN` / `Cfg.epsN` -/
 
 lemma tfF_mlr_gauge (n : ℕ) (k : Mat c.L c.H) : (tfF c).mlr k / Real.sqrt n = c.lrN n (.mat k) := rfl
@@ -219,6 +248,10 @@ theorem tfF_reg (hc : Reg c) : (tfF c).Reg where
     obtain ⟨L, q, h⟩ := pl_dl hc ((lossIdx c).symm i).1 ((lossIdx c).symm i).2
     exact Plx.pl (LocPL.comp_pl h (F := fun o (_ : ℝ) (m : Fin (c.S * c.O) → ℝ) =>
       m (lossIdx c (((lossIdx c).symm i).1, o))) fun o => plx_coord _)
+
+theorem tfF_netWf : (tfF c).net.WF := FNet.net_wf tfF_wf
+
+theorem tfF_netReg (hc : Reg c) : (tfF c).net.Reg := FNet.net_reg (tfF_reg hc)
 
 /-! ### Agreement with `tfNet` -/
 
