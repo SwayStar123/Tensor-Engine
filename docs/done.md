@@ -1,4 +1,6 @@
 # Done
+- **G5b parameter-controlled NETSOR⊤⁺ (2026-12-12).** The corrected theorem needs growth only near the limit moments and
+  gains a.s. and complete modes, external parameters, and rank-free forms under linear / quadratic and mixed growth.
 - **G10 non-Gaussian vector rate (2026-12-12).** The stopped transcript likelihood, marked transport, and replay give the unrestricted Setup 2.6.4 tensor W_q rate and a checked matrix-reuse witness.
 - **Half-line Gaussian moment decider in the core (PR 2 of the moment calculus; 2026-12-12).** `Core/Moment.lean` decides
   E t(Z) for terms built from relu, abs, leaky relu, sign and the step by sums, products, powers (op `moment`,
