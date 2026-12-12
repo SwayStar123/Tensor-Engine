@@ -312,7 +312,7 @@ class _Bound(pickle.Unpickler):
 
     def persistent_load(self, path):
         if path and path[0] == "global":
-            return getattr(sys.modules[path[1]], path[2])
+            return getattr(importlib.import_module(path[1]), path[2])     # a worker may not have imported it yet
         return follow(self.root, path)
 
 
