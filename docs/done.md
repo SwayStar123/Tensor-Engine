@@ -2606,3 +2606,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   printed decider value. One Python encoder check and the torch spot checks remain.
 - **Moment (2026-12-12, R10).** Gram expands both linear forms and squares; one centred-independence rule and
   one Gaussian second moment replace the local proofs.
+- **Feature softmax (O17a, 2026-12-12).** Log-Gamma quadrature with relative tails, Taylor gaps and shared Chebyshev
+  panels replaces the two-row Mehler series; a leave-one-out expansion resolves E Σ√w. Score RMS > 48 and enclosures
+  exceeding the existing tolerances still refuse.
