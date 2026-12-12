@@ -46,8 +46,8 @@ VARDIM_FORWARD_STRETCHED_RATE = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
-  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε),
+  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (_P : VardimReal.PLProgram S T L p) (_hf : S.Forward T) (c : C)
+  (ψ : (Fin T → ℝ) → ℝ) (_hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (_hε : 0 < ε),
   ∃ a > (0 : ℝ), ∃ K : ℝ≥0, ∀ n : C → ℕ, (∀ b, 0 < n b) →
     VardimReal.law S n {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ -
       S.realLimit (fun _ => 1) c ψ|} ≤
@@ -100,7 +100,7 @@ VARDIM_LIPSCHITZ_BALANCED_RATE = Claim(
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T : ℕ} {L R Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
-  (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hR : 1 ≤ R) (c : C),
+  (_P : VardimReal.FeedbackPLProgram S T L 0) (_hf : Limits.PseudoLipschitz f Lf 0) (_hR : 1 ≤ R) (c : C),
   ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ∃ N₀ : ℕ, ∀ n : C → ℕ,
     VardimReal.Balanced n R (VardimReal.minDim n) → N₀ ≤ VardimReal.minDim n →
     VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
@@ -155,7 +155,7 @@ VARDIM_BOREL_G6 = Claim(
     statement="P453. Both shared-innovation counterexamples: one fixed bounded Borel test fails on the full unbalanced lattice.",
     terms=(),
     lean_identity="""
-∀ (f : ℝ → ℝ) (hf : f = BorelTails.clippedGate ∨ f = BorelTails.tanhGate),
+∀ (f : ℝ → ℝ) (_hf : f = BorelTails.clippedGate ∨ f = BorelTails.tanhGate),
   ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (BorelTails.sharedVariance f) A ≤ 1 / 4 ∧
       ∀ᵐ E ∂Forward.sharedLaw 2,
         ¬ Tendsto (fun n => empiricalAverage (BorelTails.sharedSpec f) n (Forward.sharedHistory (BorelTails.sharedSpec f) n E)
@@ -170,7 +170,7 @@ VARDIM_BOREL_POWER_LOWER = Claim(
     statement="P453. Single Gaussian row lower bound of stretched order 2/b for power readout.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (b : ℝ) (hb : 2 < b),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (b : ℝ) (_hb : 2 < b),
   ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
       ENNReal.ofReal (k * Real.exp (-(a * (n c : ℝ) ^ (2 / b)))) ≤
         BorelTails.tail (BorelTails.oneRow c (BorelTails.powerTest b)) n (BorelTails.center (BorelTails.oneRow c (BorelTails.powerTest b)) (fun _ => 1)) 1
@@ -183,8 +183,8 @@ VARDIM_BOREL_CONTROLLED_LOWER = Claim(
     statement="P453. Single Gaussian row lower bound at log power 2/h with arbitrarily small cost.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (h B a : ℝ) (hh : 0 < h) (hh₂ : h < 2)
-    (hB : 0 < B) (ha : 1 / (2 * B ^ (2 / h)) < a),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (h B a : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+    (_hB : 0 < B) (_ha : 1 / (2 * B ^ (2 / h)) < a),
   ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
       ENNReal.ofReal (Real.exp (-(a * BorelTails.logScale (2 / h) (n c)))) ≤
         BorelTails.tail (BorelTails.oneRow c (BorelTails.expPowerTest h B)) n (BorelTails.center (BorelTails.oneRow c (BorelTails.expPowerTest h B)) (fun _ => 1)) 1
@@ -197,7 +197,7 @@ VARDIM_BOREL_NO_UNIFORM_EXPONENT = Claim(
     statement="P453. No class-wide positive width exponent for moment-free polynomial Borel programs.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (β : ℝ) (hβ : 0 < β),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (β : ℝ) (_hβ : 0 < β),
   ∃ b : ℝ, 2 < b ∧ BorelTails.Polynomial (BorelTails.oneRow c (BorelTails.powerTest b)) 1 b ∧
       ¬ BorelTails.Upper (BorelTails.oneRow c (BorelTails.powerTest b)) (BorelTails.box 1) (fun _ => BorelTails.center (BorelTails.oneRow c (BorelTails.powerTest b)) (fun _ => 1))
         (fun x => x ^ β) 1
@@ -211,7 +211,7 @@ VARDIM_CONTROLLED_TRANSPOSE_DIVERGES = Claim(
     terms=(),
     lean_identity="""
 ∀ (k : ℕ) (h : ℝ)
-    (hcase : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
+    (_hcase : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
   (∫⁻ x, ENNReal.ofReal (BorelTails.expPowerTest h 1 x) ∂BorelTails.refocusRowLaw k) = ∞ ∧
     ∀ L : ℝ, Tendsto (fun n : ℕ => law (BorelTails.refocusSpec k) (fun _ => n)
       {W | L ≤ BorelTails.average (BorelTails.refocus k (BorelTails.expPowerTest h 1)) (fun _ => n) W}) atTop (𝓝 1)
@@ -249,8 +249,8 @@ VARDIM_BOREL_STRETCHED_BALANCED = Claim(
     statement="P453. Moment-free polynomial Borel tails with transposes on the balanced box, with beta-star exponent and moving centres.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
-    (hP : BorelTails.Polynomial P q b) (hD : 1 ≤ P.D) (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
   BorelTails.Upper P (BorelTails.box R) (fun n => BorelTails.center P (minimumRatios n)) (fun x => x ^ BorelTails.exponent P.D q b) ε
 """,
 )
@@ -261,8 +261,8 @@ VARDIM_BOREL_STRETCHED_FORWARD = Claim(
     statement="P453. Moment-free polynomial Borel forward tails at every positive profile with the sharp forward exponent.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
-    (hP : BorelTails.Polynomial P q b) (hD : 1 ≤ P.D) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
   BorelTails.Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1))
       (fun x => x ^ BorelTails.forwardExponent P.D q b) ε
 """,
@@ -274,8 +274,8 @@ VARDIM_BOREL_CONTROLLED_LOG_RATE = Claim(
     statement="P453. Controlled Borel forward tail at log power 2/h on every positive profile.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
-    (hP : BorelTails.ControlledAt P h) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+    (_hP : BorelTails.ControlledAt P h) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
   BorelTails.Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1)) (BorelTails.logScale (2 / h)) ε
 """,
 )
@@ -286,8 +286,8 @@ VARDIM_BOREL_BOUNDED_RATE = Claim(
     statement="P453. Bounded Borel gates and readout preserve exponential concentration with transpose reuse.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (hP : BorelTails.Polynomial P 0 0)
-    (hD : 1 ≤ P.D) (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (_hP : BorelTails.Polynomial P 0 0)
+    (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
   BorelTails.Upper P (BorelTails.box R) (fun n => BorelTails.center P (minimumRatios n)) id ε
 """,
 )
@@ -298,8 +298,8 @@ NETSOR_BOREL_STRETCHED_RATE = Claim(
     statement="P453. Square instance of the balanced polynomial Borel rate.",
     terms=(),
     lean_identity="""
-∀ (P : BorelTails.Observable Unit) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
-    (hP : BorelTails.Polynomial P q b) (hD : 1 ≤ P.D) (ε : ℝ) (hε : 0 < ε),
+∀ (P : BorelTails.Observable Unit) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (ε : ℝ) (_hε : 0 < ε),
   ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ m : ℕ, 0 < m →
       BorelTails.tail P (fun _ => m) (BorelTails.center P (fun _ => 1)) ε ≤
         ENNReal.ofReal (K * Real.exp (-(a * (m : ℝ) ^ BorelTails.exponent P.D q b)))
@@ -312,8 +312,8 @@ VARDIM_BOREL_DEPTH_SHARP = Claim(
     statement="P453. Integer-label sharpness at the square reference ratio with tunable witness constants.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)
-    (a : ℝ) (ha : 0 < a),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+    (a : ℝ) (_ha : 0 < a),
   ∃ P : BorelTails.Observable C, BorelTails.DepthClass forward D q b P ∧ ∃ ε > (0 : ℝ),
       BorelTails.LocalLower P (fun _ => 1) (fun x => x ^ BorelTails.orientedExponent forward D q b) a ε
 """,
@@ -326,7 +326,7 @@ VARDIM_BOREL_ACTUAL_TAIL_IFF = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (n : ℕ → C → ℕ) (r : C → ℝ)
-    (hX : ∀ m, Measurable (BorelTails.average P (n m))),
+    (_hX : ∀ m, Measurable (BorelTails.average P (n m))),
   (BorelTails.AllAS P n r ↔ BorelTails.CompleteOn P n r) ∧ (BorelTails.ProductAS P n r ↔ BorelTails.CompleteOn P n r)
 """,
 )
@@ -337,8 +337,8 @@ VARDIM_BOREL_DEPTH_SCHEDULE_IFF = Claim(
     statement="P453. Exact polynomial Borel class schedule criterion at integer growth labels.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool) (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)
-    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : BorelTails.RatioSchedule n w r),
   BorelTails.ScheduleIffs (BorelTails.DepthClass f D q b) n r
     (BorelTails.CostSum (fun x => x ^ BorelTails.orientedExponent f D q b) w)
 """,
@@ -350,8 +350,8 @@ VARDIM_BOREL_CONTROLLED_SCHEDULE_IFF = Claim(
     statement="P453. Exact controlled forward class schedule criterion for a common power h.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
-    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : BorelTails.RatioSchedule n w r),
   BorelTails.ScheduleIffs (BorelTails.ForwardControl h) n r (BorelTails.CostSum (BorelTails.logScale (2/h)) w)
 """,
 )
@@ -363,7 +363,7 @@ VARDIM_BOREL_FULL_POLYNOMIAL_SCHEDULE_IFF = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool)
-    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r),
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : BorelTails.RatioSchedule n w r),
   BorelTails.ScheduleIffs (BorelTails.FullPolynomial f) n r
     (∀ β > (0 : ℝ), BorelTails.CostSum (fun x => x ^ β) w)
 """,
@@ -375,7 +375,7 @@ VARDIM_BOREL_FULL_CONTROLLED_SCHEDULE_IFF = Claim(
     statement="P453. Full controlled forward schedule condition requires every log power greater than one.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : BorelTails.RatioSchedule n w r),
   BorelTails.ScheduleIffs BorelTails.FullControlled n r
     (∀ γ > (1 : ℝ), BorelTails.CostSum (BorelTails.logScale γ) w)
 """,
@@ -388,14 +388,14 @@ VARDIM_BOREL_DISTINCT_PROFILES_BOX = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (R : ℝ)
-    (H : BorelTails.TailScale) (hH : H.Valid) (z : (C → ℕ) → ℝ)
-    (hU : ∀ ε > (0 : ℝ), BorelTails.Upper P (BorelTails.box R) z H.eval ε)
+    (H : BorelTails.TailScale) (_hH : H.Valid) (z : (C → ℕ) → ℝ)
+    (_hU : ∀ ε > (0 : ℝ), BorelTails.Upper P (BorelTails.box R) z H.eval ε)
     {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
-    (X : ∀ n : C → ℕ, Ω → ℝ)
-    (hX : ∀ n ∈ BorelTails.box R, Measurable (X n))
-    (hlaw : ∀ n ∈ BorelTails.box R, μ.map (X n) = (law P.spec n).map (BorelTails.average P n))
-    (hm : ∀ n ∈ BorelTails.box R, Measurable (BorelTails.average P n)),
-  ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - z n)
+    (X : ∀ _n : C → ℕ, Ω → ℝ)
+    (_hX : ∀ _n ∈ BorelTails.box R, Measurable (X _n))
+    (_hlaw : ∀ _n ∈ BorelTails.box R, μ.map (X _n) = (law P.spec _n).map (BorelTails.average P _n))
+    (_hm : ∀ _n ∈ BorelTails.box R, Measurable (BorelTails.average P _n)),
+  ∀ᵐ ω ∂μ, Tendsto (fun _n => X _n ω - z _n)
       (profileAtTop C ⊓ 𝓟 (BorelTails.box R)) (𝓝 0)
 """,
 )
@@ -406,8 +406,8 @@ VARDIM_BOREL_GRAPH_RATE = Claim(
     statement="P453. Safe heterogeneous graph exponent from Gram seeds, cross seeds and test growth.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (L : BorelTails.GraphLabels P) (hL : BorelTails.GraphLabels.Valid P L)
-    (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (L : BorelTails.GraphLabels P) (_hL : BorelTails.GraphLabels.Valid P L)
+    (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
   BorelTails.Upper P (BorelTails.box R) (fun n => BorelTails.center P (minimumRatios n)) (fun x => x ^ (2 / BorelTails.GraphLabels.budget P L)) ε
 """,
 )
@@ -442,14 +442,14 @@ VARDIM_BOREL_DISTINCT_RATIO_AS = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C)
-    {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r)
-    (H : BorelTails.TailScale) (hH : H.Valid) (z : (C → ℕ) → ℝ)
-    (hU : ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ), BorelTails.Upper P (BorelTails.box R) z H.eval ε)
-    (hz : Tendsto (fun m => z (n m)) atTop (𝓝 (BorelTails.center P r)))
-    {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : ∀ n : C → ℕ, Ω → ℝ)
-    (hm : ∀ n, Measurable (BorelTails.average P n)) (hX : ∀ n, Measurable (X n))
-    (hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
-  ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
+    {_n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : BorelTails.RatioSchedule _n w r)
+    (H : BorelTails.TailScale) (_hH : H.Valid) (z : (C → ℕ) → ℝ)
+    (_hU : ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ), BorelTails.Upper P (BorelTails.box R) z H.eval ε)
+    (_hz : Tendsto (fun m => z (_n m)) atTop (𝓝 (BorelTails.center P r)))
+    {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : ∀ _n : C → ℕ, Ω → ℝ)
+    (_hm : ∀ _n, Measurable (BorelTails.average P _n)) (_hX : ∀ _n, Measurable (X _n))
+    (_hlaw : ∀ _n, μ.map (X _n) = (law P.spec _n).map (BorelTails.average P _n)),
+  ∀ᵐ ω ∂μ, Tendsto (fun m => X (_n m) ω) atTop (𝓝 (BorelTails.center P r))
 """,
 )
 
@@ -461,8 +461,8 @@ VARDIM_BOREL_BOX_SHARP = Claim(
     statement="P453. Integer-label sharpness with moving centres on the balanced box.",
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)
-    (R a : ℝ) (hR : 1 ≤ R) (ha : 0 < a),
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+    (R a : ℝ) (_hR : 1 ≤ R) (_ha : 0 < a),
   ∃ P : BorelTails.Observable C, BorelTails.DepthClass false D q b P ∧ ∃ ε > (0 : ℝ),
       ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n ∈ BorelTails.box R, N ≤ minDim n →
         ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
@@ -479,8 +479,8 @@ VARDIM_BOREL_TWO_SCALE = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C)
-  (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b) (hP : BorelTails.Polynomial P q b)
-  (hD : 1 ≤ P.D) (R : ℝ) (hR : 1 ≤ R),
+  (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b) (_hP : BorelTails.Polynomial P q b)
+  (_hD : 1 ≤ P.D) (R : ℝ) (_hR : 1 ≤ R),
   ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ BorelTails.box R, ∀ t : ℝ, 0 < t → t ≤ 1 →
     BorelTails.tail P n (BorelTails.center P (minimumRatios n)) t ≤
       ENNReal.ofReal (K * Real.exp (-(c * BorelTails.twoScale (BorelTails.exponent P.D q b) (minDim n) t)))

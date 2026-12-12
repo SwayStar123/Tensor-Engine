@@ -26,12 +26,14 @@ theorem vardim_lipschitz_stretched_iff_identity_holds : vardim_lipschitz_stretch
 theorem vardim_borel_g6_identity_holds : vardim_borel_g6_identity := by
   unfold vardim_borel_g6_identity
   intros
-  apply VardimReal.BorelTails.vardim_borel_g6 <;> assumption
+  apply VardimReal.BorelTails.vardim_borel_g6
+  assumption
 
 theorem vardim_borel_power_lower_identity_holds : vardim_borel_power_lower_identity := by
   unfold vardim_borel_power_lower_identity
   intros
-  apply VardimReal.BorelTails.vardim_borel_power_lower <;> assumption
+  apply VardimReal.BorelTails.vardim_borel_power_lower
+  assumption
 
 theorem vardim_borel_controlled_lower_identity_holds : vardim_borel_controlled_lower_identity := by
   unfold vardim_borel_controlled_lower_identity
@@ -41,22 +43,20 @@ theorem vardim_borel_controlled_lower_identity_holds : vardim_borel_controlled_l
 theorem vardim_borel_no_uniform_exponent_identity_holds : vardim_borel_no_uniform_exponent_identity := by
   unfold vardim_borel_no_uniform_exponent_identity
   intros
-  apply VardimReal.BorelTails.vardim_borel_no_uniform_exponent <;> assumption
+  apply VardimReal.BorelTails.vardim_borel_no_uniform_exponent
+  assumption
 
 theorem vardim_controlled_transpose_diverges_identity_holds : vardim_controlled_transpose_diverges_identity := by
   unfold vardim_controlled_transpose_diverges_identity
   intros
-  apply VardimReal.BorelTails.vardim_controlled_transpose_diverges <;> assumption
+  apply VardimReal.BorelTails.vardim_controlled_transpose_diverges
+  assumption
 
-theorem vardim_controlled_transpose_finite_lower_identity_holds : vardim_controlled_transpose_finite_lower_identity := by
-  unfold vardim_controlled_transpose_finite_lower_identity
-  intros
-  apply VardimReal.BorelTails.vardim_controlled_transpose_finite_lower <;> assumption
+theorem vardim_controlled_transpose_finite_lower_identity_holds : vardim_controlled_transpose_finite_lower_identity :=
+  VardimReal.BorelTails.vardim_controlled_transpose_finite_lower
 
-theorem vardim_controlled_transpose_finite_as_failure_identity_holds : vardim_controlled_transpose_finite_as_failure_identity := by
-  unfold vardim_controlled_transpose_finite_as_failure_identity
-  intros
-  apply VardimReal.BorelTails.vardim_controlled_transpose_finite_as_failure <;> assumption
+theorem vardim_controlled_transpose_finite_as_failure_identity_holds : vardim_controlled_transpose_finite_as_failure_identity :=
+  VardimReal.BorelTails.vardim_controlled_transpose_finite_as_failure
 
 theorem vardim_borel_stretched_balanced_identity_holds : vardim_borel_stretched_balanced_identity := by
   unfold vardim_borel_stretched_balanced_identity
@@ -91,7 +91,8 @@ theorem vardim_borel_depth_sharp_identity_holds : vardim_borel_depth_sharp_ident
 theorem vardim_borel_actual_tail_iff_identity_holds : vardim_borel_actual_tail_iff_identity := by
   unfold vardim_borel_actual_tail_iff_identity
   intros
-  apply VardimReal.BorelTails.vardim_borel_actual_tail_iff <;> assumption
+  apply VardimReal.BorelTails.vardim_borel_actual_tail_iff
+  assumption
 
 theorem vardim_borel_depth_schedule_iff_identity_holds : vardim_borel_depth_schedule_iff_identity := by
   unfold vardim_borel_depth_schedule_iff_identity
@@ -106,12 +107,14 @@ theorem vardim_borel_controlled_schedule_iff_identity_holds : vardim_borel_contr
 theorem vardim_borel_full_polynomial_schedule_iff_identity_holds : vardim_borel_full_polynomial_schedule_iff_identity := by
   unfold vardim_borel_full_polynomial_schedule_iff_identity
   intros
-  apply VardimReal.BorelTails.vardim_borel_full_polynomial_schedule_iff <;> assumption
+  apply VardimReal.BorelTails.vardim_borel_full_polynomial_schedule_iff
+  assumption
 
 theorem vardim_borel_full_controlled_schedule_iff_identity_holds : vardim_borel_full_controlled_schedule_iff_identity := by
   unfold vardim_borel_full_controlled_schedule_iff_identity
   intros
-  apply VardimReal.BorelTails.vardim_borel_full_controlled_schedule_iff <;> assumption
+  apply VardimReal.BorelTails.vardim_borel_full_controlled_schedule_iff
+  assumption
 
 theorem vardim_borel_distinct_profiles_box_identity_holds : vardim_borel_distinct_profiles_box_identity := by
   unfold vardim_borel_distinct_profiles_box_identity
