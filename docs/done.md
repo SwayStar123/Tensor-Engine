@@ -2540,3 +2540,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
   are countable when K is (`FNet.badTimes_subset_hit`). `transformer_adam_gradient` drops `NormPos`: relu-type act and
   zero RMS mean squares are covered again.
+- **Transformer on the generated net (2026-12-12, R10).** Every Transformer limit theorem and claim runs on
+  `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, the hand backward tags and rows are deleted (`FwdReg` gives the
+  generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward fields are `Fld.adj`.

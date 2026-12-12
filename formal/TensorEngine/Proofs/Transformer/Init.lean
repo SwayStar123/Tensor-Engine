@@ -70,8 +70,8 @@ lemma reads_free {a : FTag c.L c.H c.S c.O} (ha : a.Free) (b : FTag c.L c.H c.S 
   cases a <;> try exact ha.elim
   all_goals
     cases b
-    case x l p => cases l using Fin.cases <;> refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;> simp [tfZ_ins_eq, tfFins] at
-      h <;>
+    case x l p => cases l using Fin.cases <;> refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;>
+      simp [tfZ_ins_eq, tfFins] at h <;>
       (try obtain ⟨rfl, rfl⟩ := h) <;> ins_tac
     all_goals refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;> simp [tfZ_ins_eq, tfFins] at h <;>
       (try obtain ⟨rfl, rfl⟩ := h) <;> ins_tac
