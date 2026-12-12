@@ -199,6 +199,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     G0 = {p: first[p] for p in trained}
     # the gradient each lr is sized by (`Optimizer.step_gradient`): the run's peak only for a step growing with it
     ref = {p: optimizer.step_gradient(derivation.params[p]) for p in trained}
+    excess = {p: optimizer.step_peak_excess(derivation.params[p]) for p in trained}
     degree = {p: _response_degree(optimizer, graph.params[p], geometry[p]) for p in trained}
     damped = {p: optimizer.below_damping_degree(graph.params[p], geometry[p]) for p in trained}
     # the gradient each damped step's eps damps below: its size (`ParamResult.eps_gradient`), else the sizing one
@@ -233,7 +234,10 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             deficit = (ref[p] - peak[p].value).max(ONE) * degree[p]
             if damped[p] is not None:
                 deficit = deficit.max((eps_at[p] - peak[p].value).max(ONE) * damped[p])
-            history[p].append(Step(g.value, leads, deficit, peak[p].status))
+            deficit += excess[p]      # lr reduction after the direction's response, once
+            # A coordinate cap does not certify the RMS of a direction damped on the nonlabel rows.
+            bounded = d.params[p].entry_peaks and degree[p] == 0 and (damped[p] or 0) > 0
+            history[p].append(Step(g.value, leads, deficit, "upper_bound" if bounded else peak[p].status))
             least[p] = least[p].min(deficit) if p in least else deficit
         scales = dict(d.scales)
         for p in trained:

@@ -595,7 +595,7 @@ def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
 
 
 def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),
-                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+                    ignored: frozenset[str] = frozenset(), cuts: set | None = None) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
@@ -615,6 +615,10 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
         flats, param_flat = of(op).flat_at(op, [values[t.name] for t in op.inputs], graph)
         flags = [f or flat for f, flat in zip(flags, flats)]
         param_zero = param_zero or (param_flat if param_zero is not None else None)
+        if cuts is not None:
+            cuts.update((id(op), i) for i, flag in enumerate(flags) if flag)
+            if param_zero or op.output.name in null:
+                cuts.add((id(op), PARAM))
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
         if gets_gradient(op, param_zero) and op.output.name not in null:
@@ -654,6 +658,8 @@ class Onset:
     # some query (`_init_blocks`, any block's; e.g. one score broadcast to every member), with that dim: it ties there
     copied: dict[str, str] = field(default_factory=dict)
     moved: dict[str, int | None] = field(default_factory=dict)
+    # VJPs which vanish before a join with another live gradient (the tensor's own onset cannot tell).
+    cuts: list[frozenset] = field(default_factory=list)
 
     @property
     def never(self) -> list[str]:
@@ -709,6 +715,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
     null, ignored = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses, loss_ignored(graph, zero)
+    cuts = []
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -717,7 +724,9 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
         z = _zero_flags(values)
         states.append((pzero, z))
         new = False
-        live, gzero = _live_gradients(graph, values, pzero, null, ignored)
+        blocked = set()
+        live, gzero = _live_gradients(graph, values, pzero, null, ignored, blocked)
+        cuts.append(frozenset(blocked))
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
@@ -751,7 +760,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
-                   copied, moved)
+                   copied, moved, cuts)
     return result.check() if strict else result
 
 
@@ -804,6 +813,10 @@ class Orders:
     upper: list[dict[str, frozenset[str]]] = field(default_factory=list)
     # each trained parameter's step as the core's `round` reads it (`_time_step`), with its onsets
     time: dict[str, core.TimeParam] = field(default_factory=dict)
+    # Largest absolute coordinate order reached on class-indexed paths, joined with that step's other uses.
+    coordinate_peaks: dict[str, Scale] = field(default_factory=dict)
+    # For normalized steps divide at each reading, before joining across time.
+    coordinate_excess: dict[str, Scale] = field(default_factory=dict)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -1066,8 +1079,9 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: 
     ``live`` tensor (nonzero at the state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's
     comparison is read on every ray, the zetas' included; requirements are read in that limit too). A tensor still zero
     keeps its forward at the steady grown parts (zeta at rate 0), the bound the steady forward reads it at, where its
-    requirements must hold as well: its own gradient and change rows are masked by its onset; a rule multiplying by it
-    over-reads the step (orders stay above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`.
+    requirements must hold as well. A concentrated gradient joins only live VJPs (`Onset.cuts`); otherwise its own
+    gradient and change rows are masked by its onset, and a rule multiplying by it over-reads the step.
+    A norm of a zero input is `Onset.eps_dominated`.
     ``held``: tensors read at a given scale (`solve.forward_scales`); without ``checked`` a failed requirement is not
     refused (an earliest layer's, which the derivation reports, `solve.earliest_layer`)."""
     at, axes = _zeroed(derivation, now, zero)
@@ -1183,11 +1197,11 @@ class Overstep(DerivationError):
 
 def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
     """Each gradient-linear step's peak P (`Optimizer.sized_by_peak`, `ParamResult.grad_peak`), lr = mu - P: from its
-    training-scale gradient, each undamped recurrence (both brackets) where a step over-steps raises P to that step's
-    gradient, until none does. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
+    training-scale entry peak, each undamped recurrence (both brackets) raises P to cover the entry peaks propagated
+    at each step. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
     gradients need not be monotone in P: open, P59 Q5). Raises the recurrence's refusal, and refuses where a
     recurrence is cut before its fixed point (later steps unread) or no stable peak is found."""
-    peak = {p: r.grad for p, r in derivation.params.items()
+    peak = {p: optimizer.coordinate_peak(r, r.grad, r.entry_peaks) for p, r in derivation.params.items()
             if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
     rounds = len(derivation.graph.tensors) + len(peak) + 1
     for _ in range(rounds):
@@ -1201,7 +1215,13 @@ def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
         if not run.bracketed:
             raise DerivationError("peak_gradients: a recurrence is refused or cut before its fixed point, so a later "
                                   "step may over-step its peak")
-        return peak
+        # A step can fit in RMS while a class entry still exceeds the bound.
+        raised = {p: mono_max([peak[p], run.coordinate_peaks.get(p, peak[p]),
+                              run.lower.coordinate_peaks.get(p, peak[p])])
+                  for p in peak if p in run.coordinate_peaks or p in run.lower.coordinate_peaks}
+        if all(g == peak[p] for p, g in raised.items()):
+            return peak
+        peak.update(raised)
     raise DerivationError(f"peak_gradients: no stable peak within {rounds} rounds: {peak}")
 
 
@@ -1244,7 +1264,7 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
 
 def _start(derivation, reading) -> tuple:
     """(the assumptions the steps are read under, their built-share statements, the training state's change, tensor
-    gradient and parameter gradient): what `_recurrence` starts from."""
+    gradient, parameter gradient and coordinate peaks): what `_recurrence` starts from."""
     scales, a = derivation.scales, derivation.assumptions
     shares = ()
     if reading is None:
@@ -1259,7 +1279,9 @@ def _start(derivation, reading) -> tuple:
                   *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
                   *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
-    return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
+    peaks = {}
+    steady = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False, peaks=peaks)
+    return read, shares, *steady[:3], peaks
 
 
 def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
@@ -1378,7 +1400,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                 out.interval_inputs[t] = tuple(dict.fromkeys((*out.interval_inputs.get(t, ()), *rests)))
                 out.stated = tuple(dict.fromkeys((*out.stated, *rests)))
         return found
-    read, shares, change, tensor_grad, training = start()
+    read, shares, change, tensor_grad, training, training_peaks = start()
     eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
     sized = {p: training[p].max(peak[p]) if p in peak else training[p] for p in trained}
     prop = read.propagation or Propagation()
@@ -1390,10 +1412,24 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
-    time = {p: core.TimeParam(_time_step(optimizer, graph.params[p], geometry[p], scales[p].mu, sized[p], eps_at[p]),
+    time = {p: core.TimeParam(_time_step(optimizer, graph.params[p], geometry[p],
+                                         scales[p].mu - optimizer.step_peak_excess(derivation.params[p]),
+                                         sized[p], eps_at[p]),
                               on.update[p], p in stepping, on.moved[p] if p in stepping else None)
             for p in trained}
     out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares), time=time)
+
+    def record_peaks(grads, peaks):
+        coordinates = {}
+        for p, axes in peaks.items():
+            if p in time and grads.get(p) is not None:
+                value = optimizer.coordinate_peak(derivation.params[p], grads[p], axes.items())
+                coordinates[p] = value
+                out.coordinate_peaks[p] = value.max(out.coordinate_peaks.get(p, value))
+                out.coordinate_excess[p] = (value - grads[p]).max(out.coordinate_excess.get(p, ONE))
+        return coordinates
+
+    record_peaks(training, training_peaks)
     if aligned and (kinks := _singular_kinks(graph)):
         out.interval_inputs.update((t, (INIT_KINK_DENSITY,)) for t in kinks)
         out.stated = (*out.stated, INIT_KINK_DENSITY)
@@ -1407,6 +1443,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     fixed_start = max(1, last)
     round_limit = len(graph.tensors) + len(trained)
     prev = core.TimeState()         # after the step before; copy 0 the representative's, 1 the earliest layer's
+    concentrated = any(derivation.params[p].entry_peaks for p in trained)
     k = 1
     zero_init = [p for p in trained if p in zero]
 
@@ -1430,15 +1467,18 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early,
+        step_peaks = {}
+        cuts = on.cuts[min(k, len(on.cuts)) - 1] if concentrated else frozenset()
+        _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early, peaks=step_peaks, cuts=cuts,
                                                     forward_at=None if plain and early == grown else forward_at)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
+        coordinates = record_peaks(grads, step_peaks)
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)
         try:
             after = core.time_round(time, k, _copy_readings(grads, layers), upper["grad"], prev)
         except core.TimeOverstep as error:      # before the state it would step to, which the rules may refuse
-            raise _overstep(error.updates, grads, steady["update"]) from None
+            raise _overstep(error.updates, grads | coordinates, steady["update"]) from None
         except core.CoreError as error:
             raise DerivationError(f"orders: the verified core refused the onset recurrence at step {k}: {error}") from None
         if after is core.UNKNOWN:

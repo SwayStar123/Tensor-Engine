@@ -143,7 +143,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     over-reading. The derived CE seed (classes^-1/2 under SPREAD_CE_TARGETS) merged as d4656082d1 and was reverted
     (bb58d78160: six tests outside its verified set; fix-forward on o/o1-broadcast-mean-impl incl. a routed-eps
     t^-3/2 change to referee). Open: the Stein reading needs a verified-core decider (a Python one gave wrong
-    first-step constants at a tie); SPREAD_CE_TARGETS needs a legend line in the printed report.
+    first-step constants at a tie).
+    R10: type CE caps, windows and broadcasts; projected bin bias shifts all keys equally but is read live.
+    Zero or sub-nonlabel ε keeps the conservative CE peak charge; an undamped contract: `Elementwise(damped=False)`.
+    Port class-peak transport across declared contractions to the verified core; unplaced axes need a cap on both sides.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251;
     not the monotone stream solve in O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP

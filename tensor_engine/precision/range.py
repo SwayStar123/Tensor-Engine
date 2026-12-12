@@ -276,8 +276,8 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
 
 def _transient(name: str, trained: Scale, run: Orders | Undetermined) -> dict[Regime, Scale | Undetermined]:
     """A parameter's gradient rows beside its trained one: at init (onset's step 1) where it differs, and the largest
-    and smallest reading of every step of both brackets where neither of those two is it (the peak a gradient-linear
-    lr is sized at, `ParamResult.grad_peak`, among them); all undetermined where the recurrence is."""
+    and smallest reading of every step of both brackets where neither of those two is it. Entry RMS only,
+    not the coordinate peak which can size an lr. All undetermined where the recurrence is."""
     if isinstance(run, Undetermined):
         return dict.fromkeys((Regime.INIT, Regime.PEAK, Regime.LOW), run)
     first = run.grad[0].get(name)

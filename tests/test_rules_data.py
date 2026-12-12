@@ -894,7 +894,9 @@ def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
     # No coefficient lists the grown-map assumption in `depends_on` (derived and Stated, not an `Assumptions` field):
     # eps rests on no ablatable assumption, not on the tie, and carries the grown map in `derivation_rests_on` only.
     assert dependencies["eps"] == set()
-    assert data["parameters"]["block"]["entries"]["eps"]["expression"]["exponents"] == {"depth": "-1"}
+    # The residual sees the width-class CE RMS as well as the coherent depth factor.
+    assert data["parameters"]["block"]["entries"]["eps"]["expression"]["exponents"] == {
+        "depth": "-1", "width": "-1/2"}
     assert GROWN_MAP_NEAR_IDENTITY.name in {item["name"] for item in data["derivation_rests_on"]}
 
 
@@ -987,7 +989,7 @@ def test_depth_coherence_is_a_stated_item_of_the_export():
     graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=None), CROSS_ENTROPY)
     derivation = derive(graph, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
-    assert rules["block"].eps == Mono.of(depth=-1)
+    assert rules["block"].eps == Mono.of(depth=-1) - width.size / 2
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "depth": 4}, include_provenance=True)
     assert DEPTH_COHERENCE.name in {item["name"] for item in data["derivation_rests_on"]}
 

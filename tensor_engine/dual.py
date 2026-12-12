@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from . import max_norm
 from .newton_schulz import Orthogonaliser
-from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, MemoryClass, Orthogonal,
+from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, MemoryClass, Orthogonal, PeakAxes,
                        Transform, _frobenius,
                        _spectral_entry, counted_rank, descriptor_cap)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
@@ -143,6 +143,12 @@ class Dual(Transform):
     @property
     def cap(self) -> Mono | None:
         return self._orthogonal.cap if self._matrix else ONE     # a vector block has rank one
+
+    @property
+    def peak_axes(self):
+        if self.uses or self.kind == "auto":
+            return PeakAxes()  # a max of norms can couple the lines
+        return PeakAxes.for_blocks(UnitBall.of(self.kind, self.flipped).blocks)
 
     @property
     def descriptor(self):

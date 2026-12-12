@@ -38,8 +38,8 @@ from dataclasses import dataclass
 from . import core
 from .assumptions import NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
-                       MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
+                       MemoryClass, Momentum, OneUseDirection, Orthogonal, PeakAxes, RowBlocks, SecondMoment, Transform,
+                       Wrapper, _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .crossover import BaseCount, Crossover
 from .damped import consumed
@@ -325,6 +325,13 @@ class Balanced(Transform):
 
     def below_damping_degree(self):
         return None
+
+    @property
+    def peak_axes(self):
+        # Both directions normalized after a full alternation, on the spread-support reading.
+        if self.iterations > 1:
+            return PeakAxes(0, 0)
+        return PeakAxes.for_blocks("rows" if self.side == "in" else "columns")
 
     def sign_type(self, eps_vanishing):
         return True         # unit-RMS rows from a row-norm threshold: a CLT-scale row moves a full step
@@ -637,6 +644,11 @@ class PostSecondMoment(Wrapper):
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T
+
+    @property
+    def peak_axes(self):
+        block = self.block.transposed() if self.flipped else self.block
+        return block.peak_axes.after(self.inner.normalized_peak_axes)
 
     def sign_type(self, eps_vanishing):
         return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS

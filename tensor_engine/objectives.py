@@ -1,23 +1,23 @@
-"""The objective at a loss boundary (`Graph.loss`): the law of its derivative per entry and its reduction over the
-boundary's feature entries, its positions per example and the batch. Readers bind the law (`law`) and the backward seed
-the reductions give (`seed`); a field a coefficient reads but nobody declared raises, never a default."""
+"""A loss boundary's cotangent law, its seed order, and reductions over features, positions and batch.
+A field a coefficient reads but nobody declared raises, never a default."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from .checks import Passed
 from .exponents import ONE, Mono
 
 LAWS = ("cross_entropy", "mse", "value")
-ATTAINED_SEED_LAWS = ("cross_entropy", "value")      # derivative Theta(1) per entry at init (`seed_attained`)
+ATTAINED_SEED_LAWS = ("cross_entropy", "value")      # fixed-count seed attained at init (`seed_attained`)
 REDUCTIONS = ("sum", "mean")
 
 
 @dataclass(frozen=True)
 class Objective:
-    """``law``: "cross_entropy" (over the boundary's one class dim, against class targets), "mse" (the squared error
-    against real targets), "value" (the boundary's entries are the loss terms, a traced objective: derivative one) or a
+    """``law``: "cross_entropy" (class targets; RMS under uniform independent targets), "mse" (squared error
+    against real targets), "value" (the boundary's entries are the loss terms, derivative one), or a
     supplied cotangent law ``law(y, targets)`` -> the derivative per entry. ``features``, ``positions``, ``batch``:
     "sum" or "mean" over each. None: undeclared. A weighted or sparse reduction is not declarable."""
     law: str | Callable | None = None
@@ -46,28 +46,162 @@ def law(graph, t) -> str | Callable:
     return found
 
 
+def ce_axis(t) -> int | None:
+    """CE class axis in the physical layout, or None if the executor does not support it."""
+    from .lipschitz import layout_of
+    from .primitives.base import key_axis, laid_out_pairwise
+    keys = key_axis(t)
+    layout = layout_of(t)
+    if layout is not None and t.dims and layout[-len(t.dims):] != t.dims:
+        return None
+    if keys is True and laid_out_pairwise(t):
+        return 2 if layout is None or len(layout) == 3 + len(t.dims) else None
+    # A traced fixed head may lack a positional proof. The canonical layout is checked at execution;
+    # do not infer a growing class count on that evidence alone.
+    if len(t.dims) == 1 and (keys is False or keys is None and not t.dims[0].size.powers):
+        return -1 if layout is None or len(layout) in (2, 3) else None
+    return None
+
+
+def _score_classes(boundary) -> Mono | None:
+    """Growing keys require an uncapped pointwise score grid. Fixed grids retain the nondegeneracy premise;
+    use only a single fixed restriction declared on the grid, never infer a composed support count."""
+    from .graph import exact_count
+    from .primitives import of
+    from .primitives.base import loss_key_count, own_counts
+    t, pointwise, restriction = boundary, True, None
+    while (op := t.producer) is not None:
+        prim = of(op)
+        cap = prim.visible_key_extent(op)
+        if exact_count(cap) == 1:
+            return None
+        if prim.contracts_pairs:
+            keys = own_counts(op).keys
+            if keys == ONE:
+                return ONE
+            if not pointwise or cap is not None or (restriction is not None and restriction is not boundary):
+                return None
+            return keys if restriction is None else ONE
+        if prim.pair_restriction(op) is not None:
+            _, counts = loss_key_count(t)
+            if restriction is not None or counts != (ONE,):
+                return None
+            restriction = t
+            t = op.inputs[0]
+            continue
+        # A fixed grid can be the sole key-carrying operand, even when other inputs supply weights.
+        carried = prim.pairwise_key_inputs(op)
+        if len(carried) != 1:
+            return None
+        (i,) = carried
+        m = prim.index_map(op)
+        pointwise &= (len(op.inputs) == 1 and m.rows == 1 and m.inputs[i].kind == m.inputs[i].keys == "identity"
+                      and (prim.elementwise and op.param is None or prim.applies_matrix(op)))
+        t = op.inputs[i]
+    return None
+
+
+def _ce_count(t) -> Mono | None:
+    """Class count for the RMS law; no extrapolation of restricted key support."""
+    from .errors import DerivationError
+    from .primitives.base import key_axis
+    axis = ce_axis(t)
+    if axis == 2 and (keys := _score_classes(t)) is not None:
+        return keys
+    if key_axis(t) is True:
+        raise DerivationError(f"{t.name}: non-singleton visible class count not established for pairwise "
+                              "cross-entropy; the key grid or its visible support is uncertified")
+    if all(dim.extent == 1 for dim in t.dims):
+        raise DerivationError(f"{t.name}: one-class cross-entropy has an identically zero cotangent")
+    return t.dims[0].size if axis == -1 else None
+
+
+def seed_premise(graph, t):
+    """The premise of a growing boundary's per-entry RMS, if any."""
+    from .assumptions import SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT
+    kind = graph.objectives[t].law
+    if kind != "cross_entropy":
+        return UNIT_LOSS_GRADIENT if any(dim.size.powers for dim in t.dims) or not seed_attained(graph, t) else None
+    count = _ce_count(t)
+    if count is not None:
+        return SPREAD_CE_TARGETS if count.powers else None
+    return UNIT_LOSS_GRADIENT if any(dim.size.powers for dim in t.dims) else None
+
+
 def seed_attained(graph, t) -> Passed:
-    """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: a traced value's one, and
-    cross-entropy's p - onehot over more than one class, its keys where it reads keys (`loss_key_count`: a count not
-    capped at one that does not grow, as `solve._auxiliary_loss_premises` reads it), else its dims; mse's vanishes as
-    the output nears its target (P452 Ex Z), an undeclared or supplied law's is not known."""
-    from .graph import Dim
-    from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
+    """Whether the seed's RMS is attained without a target-error premise at fixed counts. Growing classes also
+    require target spread (`seed_premise`); a regression may vanish as the output nears its target (P452 Ex Z)."""
+    from .errors import DerivationError
     law = graph.objectives[t].law
     if law != "cross_entropy":
         return law in ATTAINED_SEED_LAWS
-    count, keys = loss_key_count(t)
-    if keys or count is not None or pairwise_contractions(t):
-        return (count.extent if isinstance(count, Dim) else count) != 1 and bool(keys) and all(k.le(ONE) for k in keys)
-    return not all(dim.base_size == 1 and not dim.size.powers for dim in t.dims)
+    try:
+        count = _ce_count(t)
+    except DerivationError:
+        return False
+    return count == ONE or count is None and not any(d.size.powers for d in t.dims)
+
+
+class Seed(NamedTuple):
+    """Orders per active coordinate: the backward reads RMS, stability also reads the largest entry."""
+    rms: Mono
+    peak: Mono
+
+
+def seed_orders(graph, t) -> Seed:
+    """Uniform independent labels: E||p-e_y||² ∈ [1-1/d, 2-2/d] but E|1-p_y| = 1-1/d."""
+    count = _ce_count(t) if graph.objectives[t].law == "cross_entropy" else None
+    scale = reduction(graph, t)
+    return Seed(scale if count is None else scale - count / 2, scale)
 
 
 def seed(graph, t) -> Mono:
-    """Loss input ``t``'s backward seed per entry, one at the base, relative to the solver's convention (a sum over its
-    feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
-    times the position count under a position sum. Exponents and transfer ratios read it relative to the base (base
-    constants absorb the base counts); first-step constants read absolute counts (`at_shape`). The batch's reduction
-    is read by `sde` and the executors (`batch_scale`), not here (a fixed batch)."""
+    """Per-entry cotangent RMS relative to the base, including the declared reductions."""
+    return seed_orders(graph, t).rms
+
+
+# An unplaced axis needs a cap valid for every placement. A group is stepped per member.
+UNPLACED = -2
+GROUP = -1
+
+
+def carry_peaks(op, peaks, parameter, sent):
+    """Transport absolute peaks by VJP gains. Only an explicit matrix contraction removes a class index.
+    Parameter slots are stored axes: a transposed readout writes its in_dims."""
+    from .errors import UnlinkedAxes
+    from .primitives import of
+    from .primitives.base import linked_slots
+    prim = of(op)
+    try:
+        linked = linked_slots(op, prim.axis_links(op))
+    except UnlinkedAxes:
+        linked = {}
+    for axis, value in peaks[op.output].items():
+        slots = linked.get(("out", axis), ())
+        weight = [s[1:] for s in slots if s[0] == "param"]
+        if op.param is not None:
+            for side, j in weight:
+                k = GROUP if side == "group_dims" else j + (len(op.param.out_dims) if side == "in_dims" else 0)
+                join_peak(parameter, op.output, k, value)
+            if not weight:
+                join_peak(parameter, op.output, UNPLACED, value)
+        for i, gain in sent.items():
+            kept = [s[2] for s in slots if s[:2] == ("in", i)]
+            if not kept and weight and prim.applies_matrix(op):
+                output = "in_dims" if prim.param_transposed(op) else "out_dims"
+                if any(side == output for side, _ in weight):
+                    continue
+            for j in kept or [UNPLACED]:
+                join_peak(peaks, op.inputs[i], j, value + gain)
+
+
+def join_peak(table, key, axis, value):
+    by_axis = table.setdefault(key, {})
+    by_axis[axis] = value if axis not in by_axis else by_axis[axis].max(value)
+
+
+def reduction(graph, t) -> Mono:
+    """The reduction alone: finite executors already evaluate the law's derivative."""
     from .counts import absolute, position_counts
     objective = graph.objectives[t]
     features = _count(objective.features, sum((dim.size for dim in t.dims), ONE), t, "feature entries")
@@ -77,10 +211,8 @@ def seed(graph, t) -> Mono:
     return (-features if objective.features == "mean" else ONE) + (positions if objective.positions == "sum" else ONE)
 
 
-def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
-    """Loss input ``t``'s seed per entry in absolute counts at a concrete shape (a finite prediction compared with
-    measurement): over its ``features`` entries under a feature mean, times its ``positions`` under a position sum and
-    its ``batch`` under a batch sum. Every reduction it has entries for must be declared."""
+def reduction_at_shape(graph, t, features: int, positions: int, batch: int) -> float:
+    """The reduction multiplier in absolute counts; the finite law supplies the cotangent's mean square."""
     objective = graph.objectives[t]
     for axis in ("features", "positions", "batch") if t.dims else ("positions", "batch"):
         if getattr(objective, axis) is None:
