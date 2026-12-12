@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderDrift
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
+import TensorEngine.Proofs.ElementwiseBasic
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -233,7 +234,10 @@ lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :
     let P := program76 D
     ExactHyp P (P.edgeScales 0) 3 1 (fun x => x.1 2) ∧
       (∀ k < 3, 0 < P.pivot (P.edgeScales 0) k) ∧
-      P.realLimit (P.edgeScales 0) 1 (fun x : Row 3 × Row 4 => x.1 2) = 0 := by
+      P.realLimit (P.edgeScales 0) 1 (fun x : Row 3 × Row 4 => x.1 2) = 0 ∧
+      ExactHyp P (P.edgeScales 0) 3 1 (fun x => Real.tanh (x.1 2)) ∧
+      (∀ x : Row 3 × Row 4, |Real.tanh (x.1 2)| ≤ 1) ∧
+      P.realLimit (P.edgeScales 0) 1 (fun x : Row 3 × Row 4 => Real.tanh (x.1 2)) = 0 := by
   let P := program76 D
   let p := P.edgeScales 0
   let N := gaussianReal 0 1
@@ -301,18 +305,28 @@ lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :
         exact h1_parameterFree (measurable_pi_apply 0) (by simpa [eg] using (polyBounded_eg (k := 2) 0)) _ _
       · trivial
       · trivial
-  refine ⟨constant_to_exact hc ?_, hpos, ?_⟩
-  · change H1 (P.pop p 3).law (P.pop p 3).θ (fun x => x.1 2)
-    exact h1_parameterFree (measurable_pi_apply 2) (by simpa [eg] using (polyBounded_eg (k := 3) 2)) _ _
-  · change (∫ u : Row 3, u (Fin.last 2) ∂(P.pop p 3).law) = 0
-    rw [hl3, integral_map (measurable_snoc 2).aemeasurable (measurable_pi_apply (Fin.last 2)).aestronglyMeasurable]
+  have last (g : ℝ → ℝ) (hm : Measurable g) :
+      P.realLimit p 1 (fun x : Row 3 × Row 4 => g (x.1 2)) = ∫ z, g z ∂N := by
+    change (∫ u : Row 3, g (u (Fin.last 2)) ∂(P.pop p 3).law) = _
+    rw [hl3, integral_map (f := fun u : Row 3 => g (u (Fin.last 2)))
+      (measurable_snoc 2).aemeasurable
+      (hm.comp (measurable_pi_apply (Fin.last 2))).aestronglyMeasurable]
     simp only [Fin.snoc_last]
     have he := integral_map (μ := (P.pop p 2).law.prod N) (φ := Prod.snd) measurable_snd.aemeasurable
-      (measurable_id (α := ℝ)).aestronglyMeasurable
+      hm.aestronglyMeasurable
     rw [Measure.map_snd_prod, measure_univ, one_smul] at he
-    exact he.symm.trans integral_id_gaussianReal
+    exact he.symm
+  have ht := continuous_tanh'.measurable
+  refine ⟨constant_to_exact hc ?_, hpos, (last id measurable_id).trans integral_id_gaussianReal,
+    constant_to_exact hc ?_, fun _ => (Real.abs_tanh_lt_one _).le,
+    (last _ ht).trans (integral_odd_gaussian 1 _ ht Real.tanh_neg)⟩
+  · change H1 (P.pop p 3).law (P.pop p 3).θ (fun x => x.1 2)
+    exact h1_parameterFree (measurable_pi_apply 2) (by simpa [eg] using (polyBounded_eg (k := 3) 2)) _ _
+  · change H1 (P.pop p 3).law (P.pop p 3).θ (fun x => Real.tanh (x.1 2))
+    exact h1_parameterFree (ht.comp (measurable_pi_apply 2))
+      ⟨1,0,fun u => by simpa using (Real.abs_tanh_lt_one (u 2)).le⟩ _ _
 
-/-- CE 7.6: feedback can hide the opposite read in moment scalars although it is absent from the G-only graph. -/
+/-- Scalar feedback can hide the opposite read in moment scalars although it is absent from the G-only graph. -/
 theorem vardim_counterexample_76 :
     ∃ (P : Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),
       U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
@@ -324,6 +338,9 @@ theorem vardim_counterexample_76 :
       ExactHyp P (P.edgeScales 0) 3 1 (fun x => x.1 2) ∧
       (∀ k < 3, 0 < P.pivot (P.edgeScales 0) k) ∧
       P.realLimit (P.edgeScales 0) 1 (fun x : Row 3 × Row 4 => x.1 2) = 0 ∧
+      ExactHyp P (P.edgeScales 0) 3 1 (fun x => Real.tanh (x.1 2)) ∧
+      (∀ x : Row 3 × Row 4, |Real.tanh (x.1 2)| ≤ 1) ∧
+      P.realLimit (P.edgeScales 0) 1 (fun x : Row 3 × Row 4 => Real.tanh (x.1 2)) = 0 ∧
       (∀ B : ℝ, Tendsto (fun j => let n := profile76 j
         matsLaw 2 (Width n) {W | P.average .input n 1 (fun x : Row 3 × Row 4 => x.1 2) W ≤ B}) atTop (𝓝 0)) ∧
       (∀ ε > (0 : ℝ), Tendsto (fun j => let n := profile76 j
@@ -331,9 +348,10 @@ theorem vardim_counterexample_76 :
           |P.average .input n 1 (fun x : Row 3 × Row 4 => Real.tanh (x.1 2)) W - 1|}) atTop (𝓝 0)) := by
   obtain ⟨D, hD⟩ := decoder76_exists
   obtain ⟨U, hm, ht, hs, hd, hg₀, hg₁, hg₂, hopp, hread⟩ := decoder76_usage D
-  obtain ⟨hpop, hpos, hz⟩ := decoder76_population D hD
+  obtain ⟨hpop, hpos, hz, htanh, hbound, hzt⟩ := decoder76_population D hD
   obtain ⟨hr, hb⟩ := decoder76_drift D hD
-  exact ⟨program76 D, U, hm, ht, hs, hd, hg₀, hg₁, hg₂, hopp, hread, hpop, hpos, hz, hr, hb⟩
+  exact ⟨program76 D, U, hm, ht, hs, hd, hg₀, hg₁, hg₂, hopp, hread, hpop, hpos, hz,
+    htanh, hbound, hzt, hr, hb⟩
 
 #print axioms vardim_counterexample_76
 
