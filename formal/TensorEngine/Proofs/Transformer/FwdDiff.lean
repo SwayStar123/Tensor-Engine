@@ -101,13 +101,9 @@ lemma momW_ms_nonneg {n : ℕ} (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w 
       ∀ l p, 0 ≤ (tfF c).net.momW W w ((tfF c).fw (.msy l p)) := by
   have hF := fwd (agree_ofIR W w)
   refine ⟨fun l p => ?_, fun l p => ?_⟩
-  · rw [tfF_momW W w (.msx l p)]
-    show 0 ≤ (tfNet c).momW W w (.msx l p)
-    rw [hF.msx l p]
+  · rw [hF.msx l p]
     exact meanSquare_nonneg _ _
-  · rw [tfF_momW W w (.msy l p)]
-    show 0 ≤ (tfNet c).momW W w (.msy l p)
-    rw [(hF.block l).msy p]
+  · rw [(hF.block l).msy p]
     exact meanSquare_nonneg _ _
 
 lemma kinks_fsmul (r : ℝ) {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (he : e.Kinks (tfF c) K) :
@@ -197,7 +193,7 @@ lemma tfF_hit {n : ℕ} {W : Mat c.L c.H → Fin n → Fin n → ℝ} {w : Vec c
     simp only [FNet.exprs, tfF, tfFins, List.mem_singleton] at he
     subst he
     rcases hh with ⟨i, hi, _⟩ | hh
-    · exact ⟨l, p, i, ((tfF_pass W w (.hid l p)).2 i).trans (((fwd (agree_ofIR W w)).block l).hid p i) ▸ hi⟩
+    · exact ⟨l, p, i, (((fwd (agree_ofIR W w)).block l).hid p i) ▸ hi⟩
     · exact hh.elim
   case x l p =>
     cases l using Fin.cases <;> simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, Fin.cases_zero, Fin.cases_succ]

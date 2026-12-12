@@ -13,7 +13,6 @@ Lean: statements generated into `formal/TensorEngine/Generated/Composition.lean`
 from __future__ import annotations
 
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
-from .elementwise import ACT_RELU_FORWARD
 
 AREA = "Composition"
 # the executable ops the statements use: relu / reluVjp / residualStack / residualAdd (Elementwise); linear,
@@ -46,7 +45,7 @@ MLP_INIT_FORWARD = Claim(
                "`act_relu_forward` ([x]) -> `linear_init_forward` composed."),
     terms=((("sigma2", F(1)), ("fan_mid", F(1, 2)), ("sigma1", F(1)), ("fan_in", F(1, 2)), ("x", F(1)),
             ("factor1", F(1)), ("factor2", F(1))),),
-    constants=(("relu_second_moment", ACT_RELU_FORWARD.value("second_moment")),),
+    constants=(("relu_second_moment", F(1, 2)),),     # E relu(z)^2 = v / 2: the Lean identity below is proved with `Core.Moment.relu_second`
     lean_identity=PROBABILITY + """
   (n m p : ℕ) (k1 k2 s1 s2 : ℝ) (W1 : Fin m → Fin n → Ω → ℝ) (W2 : Fin p → Fin m → Ω → ℝ)
   (x : Fin n → ℝ) (i : Fin p),

@@ -3041,7 +3041,7 @@ private theorem gelu_unit_variance :
     (hp.mono fun σ h => ((continuous_iff_continuousAt.mpr fun x =>
       (hasDerivAt_sigmaGelu h x).continuousAt).pow 2).aestronglyMeasurable) hbound
     (Limits.integrable_one_add_abs_pow 2 1) hpt
-  simpa only [Limits.gaussAvg, gaussian_relu_sq, NNReal.coe_one, one_mul] using h
+  simpa only [Limits.gaussAvg, Core.Moment.relu_second, NNReal.coe_one, one_mul] using h
 
 /-- The next Gaussian variance scales quadratically with the current standard deviation. -/
 private theorem gelu_next_variance (q : ℝ → ℝ) {v : ℝ} (hv : 0 < v)
