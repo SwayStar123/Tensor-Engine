@@ -9,7 +9,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Abs
                         Else, Emit, Expr, Flag, If, Le, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale,
                         Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
                         str_eq)
-from . import structure
+from . import structure, term
 from .rules import Transfer
 
 
@@ -23,11 +23,38 @@ def contracts(product):
             and len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels))
 
 
+def window(x, tap):
+    """Peel exactly the affine gathers of a tap, which may pack several spatial axes."""
+    node, taps = x, (tap,)
+    match node:
+        case term.Move(args=(arg,), ix=term.Radix(axes=axes, outs=(out,))) if out == tap and axes:
+            node, taps = arg, axes
+    frames = []
+    for lab in reversed(taps):
+        match node:
+            case term.Move(args=(arg,), ix=term.Aff() as ix) if ix.tap == lab and node.labels == (*arg.labels, lab):
+                frames.append(ix)
+                node = arg
+            case _:
+                return x, ()
+    return node, tuple(reversed(frames))
+
+
 def applies(op, product, source):
     from ..param_geometry import is_lookup_input
+    x, w = product.args
     slots = tuple((side, i) for side in ("out_dims", "in_dims") for i in range(len(getattr(op.param, side))))
-    return (product.args[1].slots == slots and structure.transposed(product) == bool(op.attrs.get("transpose"))
-            and source.one_hot == is_lookup_input(op.inputs[0]))
+    if (w.slots != slots or structure.transposed(product) != bool(op.attrs.get("transpose"))
+            or source.one_hot != is_lookup_input(op.inputs[0])):
+        return False
+    if "kernel" not in op.attrs:
+        return x is source
+    expected = term.patches(source, w.labels[-1], op.attrs.get("spatial"))
+    while isinstance(expected, term.Move):
+        if not isinstance(x, term.Move) or expected.ix != x.ix or expected.labels != x.labels:
+            return False
+        expected, x = expected.args[0], x.args[0]
+    return x is source
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)

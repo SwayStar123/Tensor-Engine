@@ -255,9 +255,9 @@ def _contraction(t, product, visit):
         port = term.Input(a.labels, 0)
         local = replace(product, args=(port, weight))
         require(matrix.contracts(local), t, "a full input and output side for the matrix action")
-        source = a.args[0] if isinstance(a, term.Move) and isinstance(a.ix, term.Aff) else a
-        return Reading(t, (visit(source),), program.matmul(product, scaled), summary(matrix.contraction, 1), b,
-                       domain=lambda op: matrix.applies(op, local, source))
+        source, frames = matrix.window(a, b.labels[-1])
+        return Reading(t, (visit(source),), program.matmul(product, scaled, frames), summary(matrix.contraction, 1), b,
+                       domain=lambda op: matrix.applies(op, product, source))
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
