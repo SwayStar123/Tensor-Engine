@@ -15,7 +15,6 @@ LEAN_IMPORTS = (
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = (
     "Poincare.hasSubgaussianMGF_of_euclLip",
-    "VardimReal.Forward.iid_average_stretched_tail",
     "VardimReal.BorelTails.conditional_trials_two_scale",
     "VardimReal.BorelTails.step_tail_instances",
     "VardimReal.BorelTails.transpose_tail_instance",

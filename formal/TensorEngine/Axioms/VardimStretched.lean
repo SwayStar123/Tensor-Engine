@@ -39,7 +39,6 @@ namespace TensorEngine
 #print axioms vardim_borel_full_polynomial_schedule_iff_identity_holds
 #print axioms vardim_borel_full_controlled_schedule_iff_identity_holds
 #print axioms Poincare.hasSubgaussianMGF_of_euclLip
-#print axioms VardimReal.Forward.iid_average_stretched_tail
 #print axioms VardimReal.BorelTails.conditional_trials_two_scale
 #print axioms VardimReal.BorelTails.step_tail_instances
 #print axioms VardimReal.BorelTails.transpose_tail_instance

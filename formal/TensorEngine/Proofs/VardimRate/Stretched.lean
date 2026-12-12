@@ -22,12 +22,6 @@ theorem forwardExponent_pos (T p pψ : ℕ) : 0 < forwardExponent T p pψ := by
   · exact lt_min one_pos (by positivity)
   · exact lt_min one_pos (lt_min (by positivity) (by positivity))
 
-theorem forwardExponent_le_one (T p pψ : ℕ) : forwardExponent T p pψ ≤ 1 := by
-  unfold forwardExponent
-  split_ifs
-  · exact min_le_left _ _
-  · exact min_le_left _ _
-
 /-- More MatMuls never raise the exponent. -/
 theorem forwardExponent_anti {T D : ℕ} (h : T ≤ D) (p pψ : ℕ) : forwardExponent D p pψ ≤ forwardExponent T p pψ := by
   unfold forwardExponent

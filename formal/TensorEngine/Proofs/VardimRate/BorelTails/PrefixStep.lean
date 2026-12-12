@@ -219,8 +219,8 @@ lemma borel_tail_remove_clip (hall : A.F = ⊤) (hH : H.Valid) {k : ℕ}
     obtain ⟨_,_⟩ := abs_le.1 h₃
     constructor <;> linarith))
 
-/-- The sole prefix induction. Structural stops use the fixed-reference consequence of the
-tracking clause; only the update of test errors depends on the scale. -/
+/-- One stopped prefix induction serves both tail scales. Centre identification separately
+uses the measurable master's polynomial-rate induction `prefixInvariant_all`. -/
 theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
     {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
     (hT : TestClass mat tr σ φ θ Tc) (D : ℕ)

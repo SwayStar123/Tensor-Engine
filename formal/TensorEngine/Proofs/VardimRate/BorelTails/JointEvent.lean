@@ -43,20 +43,6 @@ lemma coarse {R : ∀ z, (Fin (A.N z) → Fin k → ℝ) → Prop}
     JointEvent A β k (fun z _ => R z) :=
   JointRate.of_fixed hβ h
 
-lemma scale (hp : JointEvent A β k P) (hβ : 0 ≤ β) {s : ℝ} (hs : 0 < s) (hu : s ≤ 1) :
-    JointEvent A β k (fun z t => P z (s*t)) :=
-  JointRate.scale hβ hp hs hu
-
-lemma all_finset {ι : Type} (s : Finset ι)
-    {P : ι → ∀ z, ℝ → (Fin (A.N z) → Fin k → ℝ) → Prop}
-    (h : ∀ i ∈ s, JointEvent A β k (P i)) : JointEvent A β k (fun z t e => ∀ i ∈ s, P i z t e) := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => exact of_eventually (Eventually.of_forall fun _ _ _ _ _ => by simp)
-  | @insert i s hi ih =>
-    exact ((h i (Finset.mem_insert_self _ _)).and
-      (ih (fun l hl => h l (Finset.mem_insert_of_mem hl)))).mono fun _ _ _ _ _ h => by simpa using h
-
 end JointEvent
 
 end TensorEngine.Programs.Measurable

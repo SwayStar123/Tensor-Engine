@@ -201,7 +201,7 @@ private lemma control_of_bounded {k : ℕ} {f : (Fin k → ℝ) → ℝ} (h : �
   rw [Real.rpow_zero]
   exact mul_le_mul_of_nonneg_left (Real.one_le_exp (by positivity)) hA.le
 
-/-- Existing non-PL step gates give a nonconstant instance of the forward, bounded and controlled assumptions. -/
+/-- Non-PL step gates give a nonconstant instance of the forward, bounded and controlled assumptions. -/
 lemma step_tail_instances (h : ℝ) (_hh : 0 < h) (_hh₂ : h < 2) :
     let P : Observable Bool := ⟨stepSpec, 2, false, stepTest⟩
     Polynomial P 0 0 ∧ Polynomial P 1 0 ∧ ControlledAt P h ∧ P.spec.Forward P.D := by
