@@ -100,7 +100,6 @@ def test_the_additive_control_fires_when_frozen_parameters_move(monkeypatch):
     assert _additive_null(coord.STEPS) > 0.5
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("steps", [1, coord.STEPS])
 def test_every_pair_of_llamas_stream_reaches_is_non_additive_at_width_128(steps):
     widths = list(coord.WIDTHS["llama"])

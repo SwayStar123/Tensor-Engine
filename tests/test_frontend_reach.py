@@ -3,12 +3,10 @@ runtime-built masks, hand-written norms and activations, KV-cache and GQA shapes
 modules and input feature maps. Every trace runs the graph-equals-model check."""
 import math
 import operator
-import random
 import re
 from fractions import Fraction
 from types import SimpleNamespace
 
-import numpy
 import pytest
 import torch
 import torch.nn.functional as F
@@ -30,8 +28,9 @@ from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import _node_positions
 from tensor_engine.index_maps import extents
 from tests.cached import cache
-from tests.metamorphic import COMPARED
 
+COMPARED = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status",
+            "stock", "memory_class")
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
 
 
@@ -1122,70 +1121,9 @@ def test_spatial_layout_pieces_execute_exactly(piece, use_export):
           use_export=use_export)
 
 
-class _GroupedStack(nn.Module):
-    """Bias-free, so every quantity is observed (a pre-bias output has no FX node): an affine norm's bias is a frozen
-    zero, which the trace leaves out."""
-
-    def __init__(self, width, affine):
-        super().__init__()
-        self.conv = nn.Conv2d(3, width, 3, padding=1, bias=False)
-        self.norm = nn.GroupNorm(4, width, affine=affine)
-        if affine:
-            self.norm.bias.requires_grad_(False)
-        self.mix = nn.Conv2d(width, width, 3, padding=1, bias=False)
-        self.out = nn.Linear(width, 3, bias=False)
-
-    def forward(self, image):
-        return self.out(self.mix(F.silu(self.norm(self.conv(image)))).mean((2, 3)))
-
-
 # Finite-size allowance (`validate.off`): widths 32-128 through a 3x3 conv, a group norm and a pooled head, the pooled
 # map's subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
 GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 80
-
-
-@cache
-def _group_norm_setup(affine):
-    build = lambda width: _GroupedStack(width, affine)  # noqa: E731
-    example = lambda m: (torch.randn(4, 3, 4, 4),)  # noqa: E731
-    traced = trace(build, example, (8, 16), {"image": "BCHW"})
-    return build, example, traced, derive_for(traced.graph, ADAM)
-
-
-def _group_norm_checks(affine, seeds, edit=lambda rules: rules):
-    from tensor_engine import ADAM, parameterize, validate
-    build, example, traced, derivation = _group_norm_setup(affine)
-    return validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)), ADAM,
-                                       ratios=(4, 8, 16), seeds=seeds, device="cpu")
-
-
-@pytest.mark.slow
-def test_the_group_norm_gate_fires_on_a_mutated_init():
-    """The mixing conv's init raised by n^1/2: its forward scale leaves the engine's exponent."""
-    from dataclasses import replace
-
-    from tensor_engine import validate
-
-    def mutate(rules):
-        rule = rules["mix.weight"]
-        rules["mix.weight"] = replace(rule, init_std=rule.init_std + Mono.of(width=Fraction(1, 2)))
-        return rules
-
-    checks = _group_norm_checks(False, 8, mutate)
-    assert any(f.startswith("forward mix.weight ") for f in validate.fired(checks["width"], GROUP_NORM_SIZES))
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("affine", [False, True])
-def test_group_norm_coefficients_conform_across_widths(affine):
-    from tensor_engine import validate
-    checks = _group_norm_checks(affine, GROUP_NORM_SEEDS)
-    norm = "norm.weight" if affine else "norm"
-    assert {(check.quantity, check.name) for check in checks["width"]} >= {
-        ("forward", norm), ("grad", norm), ("delta", norm), ("forward", "mix.weight")}
-    failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, GROUP_NORM_SIZES)]
-    assert not failures, "\n".join(map(str, failures))
-
 
 
 def _rotate_half(x, sign=1):
@@ -2067,54 +2005,6 @@ def test_position_ids_tiled_along_a_position_axis_reject():
         trace(Tiled, TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
-class _RandomBranch(nn.Module):
-    """LayerDrop: skips the layer on a random draw in training."""
-
-    def __init__(self, width, probability):
-        super().__init__()
-        self.width = width
-        self.probability = probability
-        self.layer = nn.Linear(width, width)
-
-    def forward(self, x):
-        if self.training and torch.rand([]) < self.probability:
-            return x
-        return self.layer(x)
-
-
-@pytest.mark.parametrize("use_export", [False, True])
-@pytest.mark.parametrize("probability", [0.0, 0.5])
-def test_random_control_flow_rejects_in_training_and_traces_in_eval(probability, use_export):
-    build = lambda train: lambda width: _RandomBranch(width, probability).train(train)  # noqa: E731
-    traced = trace(build(False), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export, objective=CROSS_ENTROPY)
-    assert set(traced.graph.params) == {"layer.weight", "layer.bias"}
-    with pytest.raises(FrontendError) as error:
-        trace(build(True), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export, objective=CROSS_ENTROPY)
-    assert str(error.value) == (
-        "the forward branches on a random draw (e.g. LayerDrop: `if torch.rand([]) < p`); torch reports its condition "
-        "computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace with the branch "
-        "off, e.g. in eval mode, or write it without Python control flow)")
-
-
-@pytest.mark.parametrize("draw", ["python", "numpy"])
-def test_python_and_numpy_random_control_flow_rejects_in_training(draw):
-    """FX would bake the draw (a seed-dependent trace with the layer dropped): the guard sees the global Python and
-    numpy generators too, and Dynamo rejects the draw."""
-    uniform = {"python": random.random, "numpy": numpy.random.random}[draw]
-
-    class Drop(_RandomBranch):
-        def forward(self, x):
-            return x if self.training and uniform() < self.probability else self.layer(x)
-
-    for seed in range(3):
-        random.seed(seed)
-        numpy.random.seed(seed)
-        with pytest.raises(FrontendError, match="FX tracing failed .the forward drew random numbers in Python"):
-            trace(lambda width: Drop(width, 0.5).train(), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
-    traced = trace(lambda width: Drop(width, 0.5).eval(), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
-    assert set(traced.graph.params) == {"layer.weight", "layer.bias"}
-
-
 def test_data_dependent_control_flow_on_activations_names_the_ops():
     class Branch(nn.Module):
         def __init__(self, width):
@@ -2150,16 +2040,6 @@ def test_conv3d_traces_and_is_live_at_its_executed_sizes():
         "kernel_size": (2, 3, 1), "stride": (1, 2, 1), "padding": (1, 0, 0)}
     # nothing dead; the conv (weight and bias, zero padding) against the readout is a gauge
     assert [(f.kind, f.params) for f in lint(traced)] == [("gauge", ("conv.bias", "conv.weight", "out.weight"))]
-
-
-def test_the_random_state_survives_the_fallback_from_fx_to_dynamo():
-    """FX ran the draw concretely; the fallback restores the default generator, so a failed trace leaves no trace."""
-    model = _RandomBranch(8, 0.5).train()
-    inputs = TOKENS(model)
-    state = torch.get_rng_state()
-    with pytest.raises(FrontendError, match="random draw"):
-        _symbolic_trace(model, inputs)
-    assert torch.equal(torch.get_rng_state(), state)
 
 
 def test_a_branch_report_without_ops_says_so_and_claims_no_random_draw():

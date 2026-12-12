@@ -739,7 +739,6 @@ def test_limit_exact_matches_monte_carlo():
     assert err < 0.02 and max(abs(a) for a in exact) > 2, err
 
 
-@pytest.mark.slow
 def test_step2_executed():
     """The executed network (autograd SGD, both heads, trained embedding) after two steps: its scores approach the
     closed form `Step2H.score2` as the width grows (mean over seeds; the fluctuations are O(n^-1/2))."""

@@ -85,7 +85,7 @@ GROWN_STEP_CERTIFICATE = Claim(
                "sandwiched gate term W2 (D - D0) W1) is <= B / L, a K / L bound on kappa J_full forces kappa times the "
                "gate term <= (K + B) / L. These budgets are sufficient, not necessary (with unchanged gates a 1/L "
                "update operator suffices); a 1/L budget on the first layer alone does not suffice (tanh counterexample, "
-               "`tests/test_grown_map.py`)."),
+               "docs/findings_log.md 2026-11-10)."),
     terms=(),
     lean_identity="""
 (∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
