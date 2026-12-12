@@ -6,6 +6,8 @@
    `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the parity (`parity`):
    `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   the clock class, averaging order and filter report (`time.clock`, `time.filter`): `Core/TimeFilterApi.lean`;
+   the schedule, dominance and clip (`time.schedule`, `time.dominant`, `time.clip`): `Core/TimeProgramApi.lean`;
    the product comparison (`sign-log`): `Core/SignLogApi.lean`;
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
@@ -21,14 +23,13 @@ import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
-import TensorEngine.Core.TimeApi
+import TensorEngine.Core.TimeProgramApi
 import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
 
-/-- Each op whose replies are proved sound, with its soundness theorems (`Proofs/Core`, each axiom-checked in
-    `Proofs/Core/Axioms.lean`); `proved` answers one line per op. Not `cert`: a checked rule replay is not proved the
-    rule model's term (`Proofs/Core/Replay.lean`). -/
+/-- Each theorem guarantees only its stated property of a typed reply, not the entire op or its codec.
+    Checked in `Proofs/Core/Axioms.lean`. Not `cert`: rule replay need not be the rule model's term. -/
 def proved : List (String × List String) :=
   let scale := fun (ts : List String) => ts.map ("TensorEngine.Core.Scale." ++ ·)
   let reads := fun (t : String) => ["TensorEngine.Core.Reads." ++ t]
@@ -48,7 +49,18 @@ def proved : List (String × List String) :=
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
+   ("time.dominant", time ["Program.dominant_sound"]),
+   ("time.schedule", time ["Program.schedule_class", "Program.schedule_guards", "Program.schedule_certified",
+     "Program.schedule_weights", "Program.schedule_follows", "Program.schedule_units", "Program.schedule_lr",
+     "Program.schedule_regime", "Program.schedule_rows", "Program.schedule_unasserted", "Program.schedule_gain",
+     "Program.schedule_size", "Program.schedule_readout", "Program.schedule_decay", "Program.schedule_per_step",
+     "Program.schedule_coupled", "Program.schedule_update", "Program.schedule_diffusion", "Program.schedule_eps",
+     "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
+   ("time.clock", time ["clock_average", "clock_class", "clock_growing", "clock_batch", "clock_crossing",
+     "clock_crossing_moves", "clock_no_average"]),
+   ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
+     "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
 
@@ -56,6 +68,7 @@ def proved : List (String × List String) :=
 def call (request : String) : String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   let other := fun (_ : Unit) => match tokens.head? with
+    | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens

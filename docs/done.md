@@ -2613,10 +2613,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Nondegenerate desideratum and attend's prune in the core (2026-12-12, R0).** Its rows rebuilt per op at exact
+  scales (`Cert.nondegenerateRows`); a prune over unknowns where none decides a comparison (`pruneKept`).
 - **Exact sign of a log-linear form and data exposure in the verified core (2026-12-12, time calculus Units).** `sign-log`
   (`signLog_sound`) decides Σ q ln r exactly, ties included, for every comparison `certified` made (`sign_of_log`,
   `product_is_one` and their helpers deleted; 14x faster cold); `unit-shift` (`sval_unitShift`) is the one op reading a
   routed parameter's batch and tokens. Without the core these comparisons refuse. Release rules unchanged (182).
+- **Batch / duration schedules decided in the verified core (2026-12-12, time calculus Gaps and Program).** Filter
+  orders on any clock B^b K^s (b, s ≤ 0; K steps) come from one proved report (`time.filter`, `time.clock`: sum,
+  squared-weight ratio, signs, memory, run-long carrier; crossing orders refused with their witness), and
+  `sde.schedule` (375 lines, 21 memory-class branches) is a marshaller over one program (`time.schedule`) whose emitted
+  lr, eps, decays, RMS, diffusion and premises are proved from the reply itself; 32 mutations of it fail the proofs.
+  Readings that hold only at the given base betas are bound to them at render. Release rules unchanged (182).
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
