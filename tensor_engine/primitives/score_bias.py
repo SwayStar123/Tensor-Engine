@@ -13,7 +13,7 @@ from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError
 from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
-from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
+from .base import (ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
 from .bias import AddedParameter, shifted_parameter
 
 
@@ -25,8 +25,6 @@ SEQ = 5                                     # the conformance graph's (query, ke
 
 class ScoreBias(AddedParameter):
     kind = "score_bias"
-    sums_operands = False
-    gradient_order = first_order
     builders = ("score_bias",)
 
     def defn(self, op):

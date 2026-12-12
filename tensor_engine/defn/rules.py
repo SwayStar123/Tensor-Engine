@@ -226,6 +226,70 @@ def identity():
     return _port(0)
 
 
+def _spread_stated(self, op, assumptions=None):
+    from ..primitives.base import Primitive, coupled_examples
+    if "groups" in op.attrs:
+        return coupled_examples(op)
+    return Primitive.own_stated(self, op, assumptions)
+
+
+@cache
+def probabilities(axis):
+    """For p = exp(s) / sum(exp(s)), the same centred product p (v - <p,v>) acts on ds and dp."""
+    if axis == term.KEY:
+        from ..assumptions import SPREAD_ATTENTION
+        from ..primitives.softmax import VISIBLE
+        mass, gradient, size = "SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE", dict(keys=VISIBLE)
+        assumes, stated = (SPREAD_ATTENTION,), None
+    else:
+        from ..assumptions import SPREAD_MEMBERS
+        from ..primitives.feature_softmax import OVER
+        mass, gradient, size = "BLOCK_SOFTMAX_WEIGHTS", "BLOCK_SOFTMAX_DERIVATIVE", dict(size=OVER)
+        assumes, stated = (SPREAD_MEMBERS,), _spread_stated
+    x = _port(0)
+    value = r.Do(r.Regime(x.value.index, "input"), claim(mass, **size))
+    change = r.If(r.Absent(x.change), r.NOTHING,
+                  r.Do(r.Require(x.change, r.BOUNDED_CHANGE), claim(gradient, v=x.change, **size)))
+    return Transfer(value, change, lambda g: x.pull(claim(gradient, v=g, **size)), assumes, stated=stated)
+
+
+def _row(t, x, axis, visit):
+    if axis.sort == term.FEATURE:
+        require(x.labels[-1] == axis, t, "a softmax along a trailing feature")
+        return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n),
+                       probabilities(term.FEATURE), domain=lambda op: op.attrs["over"] == axis.dim)
+    require(axis.sort == term.KEY and len(x.labels) >= 3 and x.labels[2] == axis
+            and x.labels[1].sort == term.POSITION, t, "a row on a labelled key axis")
+    query, mask = x.labels[1], "none"
+    match x:
+        case term.Co(fn="where", args=(term.Pred(pred=("<=", key, q)), scores, term.Const(labels=()) as fill)) if (
+                (key, q) == (axis, query) and scores.labels == x.labels and fill.value == float("-inf")):
+            x, mask = scores, "causal"
+    return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask=mask), probabilities(term.KEY),
+                   domain=lambda op: (op.attrs["mask"] == mask and op.attrs["keys"] == axis.count
+                                      and op.attrs["queries"] == query.count))
+
+
+def _blocks(t, weights, restriction, visit):
+    """A fixed equivalence relation partitions a position axis into nonempty rows; retain each diagonal."""
+    row = contractions.normalized(weights)
+    if row is None or row[2] is not None:
+        return None
+    x, axis, _ = row
+    match x, restriction:
+        case (term.Co(fn="where", args=(term.Pred(pred=("=", ("table", ids, src), ("table", ids_, dst))),
+                                        scores, term.Const(labels=()) as fill)), term.Pred(pred=("=", row, col))) if (
+                src == row == axis and dst == col and dst.extent == axis and ids == ids_
+                and axis.count == ONE and axis.extent == len(ids)
+                and axis.sort == term.POSITION and fill.value == float("-inf") and t.labels == scores.labels
+                and axis in t.labels and dst not in t.labels):
+            pos = scores.labels.index(axis)
+            return Reading(t, (visit(scores),), lambda g, n, k, a: g.group_softmax(a, pos, ids, n),
+                           probabilities(term.FEATURE), domain=lambda op: (
+                               op.attrs["over"] == () and op.attrs["groups"] == ids and op.attrs["axis"] == pos))
+    return None
+
+
 def _contraction(t, product, visit):
     from . import key_sum, matrix
     a, b = product.args
@@ -247,6 +311,8 @@ def _contraction(t, product, visit):
         source, frames = matrix.window(a, b.labels[-1])
         return Reading(t, (visit(source),), program.matmul(product, scaled, frames), summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
+    if isinstance(b, term.Pred) and (block := _blocks(t, a, b, visit)):
+        return block
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
@@ -298,11 +364,7 @@ def _coordinate(t, visit):
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
     if (row := contractions.normalized(t)) and row[2] is None:
-        x, axis, _ = row
-        if axis.sort == term.KEY:
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
-        require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
-        return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
+        return _row(t, *row[:2], visit)
     match t.fn, t.args:
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
             from ..primitives.act import executed
@@ -330,6 +392,8 @@ def _coordinate(t, visit):
             return Reading(t, (visit(x),), program.shift(t, w), shift(), w)
         case "add", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), offset())
+        case "mul", (term.Const() as c, x):
+            return Reading(t, (visit(x),), program.constant(t, c, t.fn), summary(fixed, 1))
         case "mul" | "div", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), summary(fixed, 1))
         case "add" | "mul" as fn, (a, b) if a.labels == b.labels:
@@ -381,13 +445,29 @@ def _instruction(t, visit):
     require(False, t, "a value and finite-change bound outside a supported arithmetic instruction")
 
 
+def _peer_source(t):
+    """Only a bounded number of copies can use the unscaled pointwise pullback."""
+    while isinstance(t, term.Move) and isinstance(t.ix, term.Bc) and t.ix.axis == t.ix.extent:
+        axis = t.ix.axis
+        require(axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
+        match t.args:
+            case (term.Move(ix=term.Drop(axis=slot), args=(source,)) as dropped,) if (
+                    slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION)
+                    and axis in t.labels and dropped.labels == tuple(l for l in t.labels if l != axis)
+                    and source.labels == tuple(slot if l == axis else l for l in t.labels)):
+                t = source
+            case _:
+                break
+    return t
+
+
 def read(t: term.Term) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known = {}
 
     def visit(node):
         if node not in known:
-            cell = _instruction(node, visit)
+            cell = _instruction(node, lambda x: visit(_peer_source(x)))
             known[node] = cell if cell.node is node else replace(cell, original=node)
         return known[node]
     return visit(t)
@@ -413,8 +493,14 @@ def instantiate(op, out, declared, *, requested=None):
         if requested is not None:
             require(requested.transfer is None, out, "the declared hand rule, not an instruction transfer")
         return declared
+    from . import pointwise
     from .correspondence import labelled
-    require(all(map(labelled, term.walk(out))), out, "a claim for these labelled axes")
+    nodes = term.walk(out)
+    require(all(map(labelled, nodes)), out, "a claim for these labelled axes")
+    if any(isinstance(t, term.Move) and isinstance(t.ix, term.Bc) for t in nodes):
+        for axes in pointwise.broadcasts(term.Defn(out)).values():
+            require(pointwise.copies(op, None, axes) == ONE, out,
+                    "a copy-gradient law for a growing or unplaced peer broadcast")
     cell = read(out)
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),

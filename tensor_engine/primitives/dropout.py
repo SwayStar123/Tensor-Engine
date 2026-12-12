@@ -27,8 +27,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
-                   weights_logits)
+from .base import (NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, weights_logits)
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -41,9 +40,6 @@ def _expression(x, law, per_example):
 
 class Dropout(Primitive):
     kind = "dropout"
-    sums_operands = False
-    gradient_order = first_order
-
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
 
@@ -95,17 +91,8 @@ class Dropout(Primitive):
     def noise_channel(self, op):
         return NOISE_CHANNEL[op.attrs["per"]]
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})  # m x / q
-
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN
-
-    def linear_inputs(self, op):
-        return (0,)
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
@@ -122,9 +109,6 @@ class Dropout(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # odd in x; the mask is independent of every source
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only

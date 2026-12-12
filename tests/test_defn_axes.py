@@ -132,3 +132,43 @@ def test_pairwise_contractions_keep_the_axes_after_the_keys():
     probs = _compare(sink.producer, [logits], torch.tensor([.1, .2], dtype=data.dtype))
     result = g.attend(sink, x, "result", queries=Mono())
     _compare(result.producer, [probs, data])
+
+
+@pytest.mark.parametrize("positions", [2, 3])
+@pytest.mark.parametrize("kind", ["gain", "bias", "lerp"])
+def test_a_trailing_broadcast_cannot_silently_read_positions(kind, positions):
+    """Equal sizes would run on the wrong axis, unequal ones would fail only at execution."""
+    from tensor_engine.defn import diff, term
+    from tensor_engine.errors import DerivationError
+
+    g = Graph()
+    d = g.dim("d", base_size=2, width=1)
+    x, y = (g.input(name, d, encoding=DENSE) for name in ("x", "y"))
+    x.layout = y.layout = ("batch", d, positions)
+    data = torch.arange(1., 1 + 2 * positions, dtype=torch.float64).reshape(1, 2, positions)
+    weight = torch.tensor([10., 20.], dtype=data.dtype, requires_grad=True)
+    ops = {"gain": lambda **kw: g.gain(x, "out", (d,), **kw),
+           "bias": lambda **kw: g.bias(x, "out", (d,), **kw),
+           "lerp": lambda: g.lerp(x, y, "out", "w", (d,))}
+    with pytest.raises(DerivationError, match="parameter broadcast"):
+        ops[kind]()
+    assert not g.params and not g.ops
+
+    if kind == "lerp":
+        x.layout = y.layout = ("batch", positions, d)
+        op = ops[kind]().producer
+        a = data.transpose(1, 2)
+        xs = [a, a.square()]
+        expected = a + weight * (xs[1] - a)
+    else:
+        op = ops[kind](channel_axis=1).producer
+        xs = [data]
+        channel = weight[:, None]
+        expected = data * channel if kind == "gain" else data + channel
+    actual = _compare(op, xs, weight)
+    torch.testing.assert_close(actual, expected)
+    seed = torch.zeros_like(actual)
+    seed[0, 0, 1] = 1.
+    grad, = torch.autograd.grad(actual, weight, seed)
+    adjoint = diff.adjoint(of(op).defn(op))[None]
+    torch.testing.assert_close(interpret(term.Defn(adjoint), op, xs, weight, _context(data.dtype), seed=seed), grad)

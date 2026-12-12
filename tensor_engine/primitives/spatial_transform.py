@@ -3,14 +3,15 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
-from .. import lineage, provenance, rulelang
+from ..defn.layout import source_layout
+from .. import lineage, rulelang
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -68,9 +69,6 @@ def _nearest(x, i, scale):
 class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     assumes = ()
-    sums_operands = False
-    gradient_order = first_order
-    affine = True
     builders = ("spatial_transform",)
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
@@ -85,7 +83,7 @@ class SpatialTransform(Gather, Primitive):
 
     def index_map(self, op):
         # a roll is a bijection of entries: of features within a position, or of positions, or of keys
-        transform, shape = op.attrs["transform"], op.attrs["input_shape"] or op.inputs[0].physical_layout
+        transform, shape = op.attrs["transform"], source_layout(op)
         if not shape:
             return unknown(op)
         positions, keys = lead_axes(op.inputs[0], shape)
@@ -106,15 +104,6 @@ class SpatialTransform(Gather, Primitive):
 
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
-
-    def rescaling(self, op):
-        return rescaled(op, {} if inserts_constant(op.attrs["transform"]) else {0: 1})   # zeros or a crop: linear
-
-    def coordinate_scale_input(self, op, dims):
-        return 0 if self.rescaling(op).homogeneous else None
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged
@@ -138,13 +127,6 @@ class SpatialTransform(Gather, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
-
-    def flip_parity(self, op, xs, w):
-        generic = inserts_constant(op.attrs["transform"])
-        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -170,7 +152,7 @@ class SpatialTransform(Gather, Primitive):
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
 
         x = op.inputs[0]
-        shape = op.attrs["input_shape"] or x.physical_layout or ("batch", *x.dims, "height", "width")
+        shape = source_layout(op) or ("batch", *x.dims, "height", "width")
         out = term.Input(movement.axes(shape), 0)
         transform = op.attrs["transform"]
         if transform[0] == "roll":

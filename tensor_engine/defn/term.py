@@ -173,6 +173,16 @@ class Fac(Term):
 
 
 @dataclass(frozen=True, eq=False)
+class Numeric:
+    """A traced scalar coefficient evaluated at the target build."""
+    op: object
+    attribute: str
+
+    def __call__(self, ctx):
+        return ctx.numeric(self.op, self.attribute)
+
+
+@dataclass(frozen=True, eq=False)
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
@@ -220,6 +230,16 @@ class Red(Term):
     @property
     def operands(self):
         return (self.arg,)
+
+
+@dataclass(frozen=True)
+class CountRatio:
+    """Relative growth divided by the current extent of zero or more feature axes."""
+    growth: Mono
+    axes: tuple[Dim, ...] = ()
+
+    def __call__(self, ctx):
+        return self.growth.value(ctx.ratios) / (ctx.numel(self.axes) if self.axes else 1)
 
 
 @dataclass(frozen=True)

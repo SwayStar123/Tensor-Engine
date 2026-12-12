@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Equiv
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
@@ -12,9 +13,11 @@ import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.ScalarTerm
 import TensorEngine.Proofs.Core.ScalarEntry
 import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarSignals
 import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.ScalarKeys
 import TensorEngine.Proofs.Core.ScalarProject
+import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
@@ -49,6 +52,8 @@ namespace TensorEngine.Core
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
+#print axioms Scalar.signals_sound
+#print axioms Scalar.analyze_sound
 #print axioms Scalar.keeps_sound
 
 end TensorEngine.Core
@@ -360,3 +365,27 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.Equiv
+
+#print axioms Sign.sign_sound
+#print axioms Sign.scan_sound
+#print axioms Weight.input_sound
+#print axioms Weight.prod_sound
+#print axioms Weight.add_sound
+#print axioms Weight.power_sound
+#print axioms Weight.pin_sound
+#print axioms Weight.quotient_invariant
+#print axioms Shift.plus_sound
+#print axioms Shift.centered
+#print axioms Shift.normalized
+#print axioms fixed_of_equivariant
+#print axioms Shift.reduce_sound
+#print axioms degree_add
+#print axioms degree_mul
+#print axioms coordinate_order
+#print axioms fixed_sum
+#print axioms contract_permutation
+#print axioms joint
+
+end TensorEngine.Core.Equiv

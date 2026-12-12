@@ -14,13 +14,13 @@ single gradient).
 """
 from __future__ import annotations
 
-from .. import provenance, rules, rulelang
+from .. import rules, rulelang
 from ..assumptions import Stated
 from ..graph import Graph, Tensor
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..defn import term
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
+from .base import MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
@@ -42,9 +42,6 @@ UNCORRELATED = Stated(
 class DepthPush(Gather, Primitive):
     kind = "depth_push"
     assumes = ()
-    sums_operands = False
-    gradient_order = first_order
-    affine = True
     stream_role = "update"
 
     builders = ("depth_push",)
@@ -90,9 +87,6 @@ class DepthPush(Gather, Primitive):
         tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
         return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross
         # moment; the executed concatenation's RMS (`predict`) needs none, so `GraphModel` skipping it is exact
@@ -102,14 +96,6 @@ class DepthPush(Gather, Primitive):
         return own_sum(MOVES_COORDINATES)
 
     # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] and z[1]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def defn(self, op):
         stack, step = appended(op)

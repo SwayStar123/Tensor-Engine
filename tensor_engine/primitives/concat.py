@@ -7,15 +7,15 @@ from typing import Literal, get_args
 import numpy as np
 
 from ..defn import movement, term
-from .. import lineage, provenance, rulelang
+from .. import lineage, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (first_order, HELD, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
-                   Primitive, Sums, attr_axes, contracted_pairs, equal, own_sum,
-                   pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
+from .base import (HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
+                   Primitive, Sums, attr_axes, contracted_pairs, own_sum,
+                   pairwise_contractions, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -117,10 +117,6 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
 
 class Concat(Gather, Primitive):
     kind = "concat"
-    sums_operands = False
-    gradient_order = first_order
-    carries_copies = True                   # the parts' slices along each kept axis are joined alike
-    affine = True
     joins_operands = True
 
     rule_set = rulelang.RuleSet(
@@ -176,15 +172,6 @@ class Concat(Gather, Primitive):
             return ()
         return self.assumes
 
-    def exchangeable_inputs(self, op):
-        """Feature parts of equal dims: permuting them permutes the output's features, which its rules read alike."""
-        alike = op.attrs["along"] == "features" and len({x.dims for x in op.inputs}) == 1
-        return tuple(range(len(op.inputs))) if alike else ()
-
-    def invariance(self, op, out, copies):
-        # along features a shift of one part, the same at every position, is one of the output; along positions not
-        return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
-
     def pair_inputs(self, op):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
 
@@ -215,13 +202,6 @@ class Concat(Gather, Primitive):
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
         return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
                                             f"{along}")
-
-    def rescaling(self, op):
-        parts = range(len(op.inputs))
-        return rescaled(op, {i: int(i == 0) for i in parts}, equal(*parts))
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its inputs side by side: the mean of their second moments
@@ -263,12 +243,6 @@ class Concat(Gather, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        out = xs[0]
-        for p in xs[1:]:
-            out = provenance.par_merge(out, p)
-        return out
 
     def defn(self, op):
         def execute(xs, w, ctx):

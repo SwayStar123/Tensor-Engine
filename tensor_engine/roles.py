@@ -467,9 +467,9 @@ def _jacobian_mean(op: Op, path: list[tuple[_Mean, frozenset[str]]], means: dict
     summand = p is not None and of(op).rescaling(op).param_summand
     # a trained depth-tied factor on the path is a source too, wherever it sits (`provenance.depth_copy_sums`)
     tracked = odd | ({p.name} if p is not None and p.trainable and not summand else set())
-    if of(op).affine and fixed and (p is None or summand or _same_in_every_block(op, graph)):
+    if of(op).affine(op) and fixed and (p is None or summand or _same_in_every_block(op, graph)):
         return mean, tracked
-    if of(op).affine and fixed and p.name in draws:
+    if of(op).affine(op) and fixed and p.name in draws:
         return ZERO_MEAN, odd | {p.name}
     if _same_in_every_block(op, graph) and all(means.get(id(t), WHOLE) == WHOLE for t in op.inputs):
         return mean, tracked
@@ -741,7 +741,7 @@ def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
     of which is used to compute the other (the skip); else ``None``."""
     if of(op).stream_role == "update":
         return op.inputs[0], op.inputs[1]
-    if of(op).sums_operands:
+    if of(op).sums_operands(op):
         a, b = op.inputs
         for skip, branch in ((a, b), (b, a)):
             if skip is not branch and depends_on(branch, skip):

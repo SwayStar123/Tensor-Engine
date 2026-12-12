@@ -11,7 +11,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, liveness, parameterize, soundness
+from tensor_engine import Graph, liveness, parameterize, rule_memo, soundness
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.index_maps import IndexMap, Map, exactly, pulled
@@ -554,7 +554,11 @@ def _all_sites():
 @functools.cache
 def results() -> list:
     """(site, fact -> refutations or `Skipped`) for every site: the one corpus pass the tests read."""
-    return [(site, soundness.check(site)) for site in _all_sites()]
+    found = []
+    for group in sites().values():
+        with rule_memo.scope(fresh=True):
+            found.extend((site, soundness.check(site)) for site in group)
+    return found
 
 
 def _skipped(found) -> bool:
@@ -731,15 +735,15 @@ PLANTED = [
     ("applies_matrix", "linear", "applies_matrix", _plant(False)),
     ("bilinear_score", "residual", "bilinear_score", True),
     ("odd_slots", "act", "odd_slots", _plant((0,))),
-    ("affine", "norm", "affine", True),
+    ("affine", "norm", "affine", _plant(True)),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
-    ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
+    ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
-    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
+    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", _plant(())),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
-    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
+    ("dead_entries", "act", "dead_entries", _plant(False)),                 # relu's off piece
     ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
@@ -750,6 +754,8 @@ PLANTED = [
     ("fact_producers", "delta_rule", "fact_producers", _plant(())),                    # the decay's gap read
     ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
     ("order_preserving", "linear", "order_preserving", _plant(True)),
+    ("order_preserving", "stop_gradient", "run", lambda self, op, xs, w, ctx:
+     xs[0].argsort(-1).argsort(-1).to(xs[0])),     # ranks breaking ties in a detached ReLU
     ("order_preserving", "act", "order_preserving", _plant(True)),                             # relu's ties at 0
     ("value_preserving_inputs", "linear", "value_preserving_inputs", _plant((0,))),
     ("forward_zero", "act", "forward_zero", _plant(True)),
@@ -761,10 +767,10 @@ PLANTED = [
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
-    ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
+    ("copy_axes", "expand", "copy_axes", _plant(())),    # hides the executed broadcast
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
-    ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
+    ("eps_moment", "norm", "eps_moment", _plant(None)),    # hiding the normalizer floor
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
     ("constant_param", "linear", "constant_param", True),
     ("constant_param", "gain", "constant_param", False),                                      # the default's claim
@@ -869,11 +875,13 @@ def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
 def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
     """Executed: queries past a window's keys show none, their values reached by none; a key restriction calling every
     window row nonempty lets attend's values be read certain there, which the probe refutes."""
-    from tensor_engine.primitives.base import KeyRestriction, PairCounts
     (attend,) = [site for site in sites()["window rows"] if site.op.kind == "attend"]
     assert soundness.check(attend, ("index_map",))["index_map"] == []
-    monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
-        PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
+    reads = of(attend.op).index_map(attend.op)
+    weights, values = reads.inputs
+    assert values.unsure
+    planted = replace(reads, inputs=(weights, replace(values, unsure=False)))
+    monkeypatch.setattr(type(PRIMITIVES["attend"]), "index_map", _plant(planted))
     assert soundness.check(attend, ("index_map",))["index_map"]
 
 
@@ -971,6 +979,7 @@ NONVANISHING = {
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
     "act": "registry activations: only sigmoid-like denominators, 1 + e^-x >= 1",
     "spatial_pool": "an average's window count",
+    "spatial_transform": "nearest resize inverts only a non-integer scale, never zero",
     "delta_rule": "only the executed-rounding check's constant 2 (`_rounds_to_unit`)",
 }
 
@@ -1077,15 +1086,14 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
 
 def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monkeypatch):
     """A fixed table under a stop-gradient (its input, detached: it keeps every entry): the frontend's walk reaches the
-    table; with the stop-gradient's declaration taken away (the base `keeps_entries`, unknown), the walk refuses
+    table; with the stop-gradient's declaration taken away (`keeps_entries` unknown), the walk refuses
     instead of reporting no table."""
     from tensor_engine.frontend import _Builder
-    from tensor_engine.primitives.base import Primitive
     graph = _tabled_offset()
     shifted = next(op.output for op in graph.ops if op.kind == "offset")
     detached = graph.stop_gradient(shifted, "detached")
     assert _Builder.added_table(detached) == "feature_table"
-    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
+    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", _plant(None))
     assert "undeclared" in _Builder.added_table(detached)
 
 
@@ -1102,8 +1110,7 @@ def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypat
     values = Map(("block", pool.op.attrs["block"]), "all")
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((values, values), None)))
     assert soundness.check_index_map(pool)
-    from tensor_engine.primitives.base import first_order
-    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", first_order)       # the uniform case
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", _plant(1))       # the uniform case
     assert _gradient_reads(graph)[1]["pooled_bias"] is None
 
 
@@ -1159,3 +1166,24 @@ def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, ki
     assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
     monkeypatch.setattr(*old(module, visible_keys(site.op.output)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)
+
+
+@pytest.mark.parametrize("name", ["reductions", "feature_reduce_axes", "grouped_conv", "sink_empty", "head_selection"])
+def test_reads_probe_the_executed_axes(name):
+    """The first position remains one axis; packed and permuted features keep their own coordinates."""
+    from tensor_engine.primitives import KINDS
+    from tests.defn_corpus import corpus, graph
+    from tests.lipschitz_harness import build
+
+    make, base, inputs = corpus(KINDS)[name]
+    g = graph(make)
+    own = {key: d.base_size for key, d in g.dims.items() if d.base_size is not None}
+    model = build(g, base=own if base is None else base)
+    model.tape = []
+    torch.manual_seed(1)
+    model(None, inputs=inputs(model))
+    executed = soundness.sites(model, model.tape)
+    assert executed
+    for site in executed:
+        assert not soundness.check_index_map(site)
+        assert not soundness.check_local_along(site)

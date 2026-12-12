@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 
-from .. import provenance, rules
+from .. import rules
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, rescaled)
+from .base import (NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums)
 
 
 def _expression(a, b):
@@ -18,10 +18,6 @@ class Mul(Primitive):
     kind = "mul"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("mul"))
     claims = rule_set.claims()
-    sums_operands = False
-    gradient_order = first_order
-    equivariant = True
-
     builders = ("mul",)
 
     def defn(self, op):
@@ -29,12 +25,6 @@ class Mul(Primitive):
         return term.Defn(out, lambda xs, w, ctx: xs[0] * xs[1])
 
     sums = Sums.NONE  # elementwise
-
-    def multiplicative_inputs(self, op):
-        return ((0, 1), (1, 0))
-
-    def exchangeable_inputs(self, op):
-        return (0, 1)           # a b = b a
 
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
@@ -58,17 +48,8 @@ class Mul(Primitive):
                 centered[i][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})
-
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign
-
-    def linear_inputs(self, op):
-        return (0, 1)
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
@@ -76,18 +57,12 @@ class Mul(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (xs[1], xs[0]), "times the other operand, a random factor")
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
-
     def constants(self, op, step):
         a, b = step.constants
         return (a * b).where((a != 0) & (b != 0), 0.0)
 
     def scalar_function(self, op):
         return ()
-
-    def jet(self, op, xs):
-        return xs[0] * xs[1]
 
     def predict(self, op, xs, ctx):
         (x, rho), (y, sigma) = xs

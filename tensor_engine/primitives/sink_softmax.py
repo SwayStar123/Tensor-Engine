@@ -26,7 +26,7 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 
 
-from .. import provenance, rulelang, rules
+from .. import rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono, mono_max
 from ..defn import term
@@ -34,8 +34,8 @@ from ..graph import DENSE, Graph, Tensor
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from . import softmax
-from .base import (first_order, MASKED, Dependence, Primitive,
-                   gradient_formed, per_entry_support, visible_counts,
+from .base import (MASKED, Dependence, Primitive,
+                   gradient_formed, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
@@ -45,10 +45,6 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
-    sums_operands = False
-    gradient_order = first_order
-    carries_copies = True                   # normalises over key positions, alike for every slice
-
     def defn(self, op):
         dims = term.features(op.param.out_dims)
         sink = term.Param(dims, tuple(("out_dims", k) for k in range(len(dims))))
@@ -124,23 +120,11 @@ class SinkSoftmax(Primitive):
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
-
-    def gradient_support(self, op):
-        return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
-
-    def carried(self, op):
-        return ()                           # weights over positions, not the scores' coordinates
-
     def dependence(self, op):
         return Dependence()     # as softmax
 
     def logits(self, op):
         return op.inputs[0]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def constants(self, op, step):
         from .dependence import softmax_constants

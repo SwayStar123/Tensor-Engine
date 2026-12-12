@@ -158,21 +158,20 @@ class Obligation:
 
 
 def identity_kinds(stage: str) -> tuple[str, ...]:
-    """The kinds whose generated rule is the input's (forward `input 0` at init; change `change 0` at step) and that
-    have an op returning its input's values (`Primitive.value_preserving_inputs`, probed on an op of the kind without
-    attributes: the rule filter runs first, and an identity kind's declaration must not depend on attributes); at step
-    not a stream op (`stream_role`: the engine gives it the stream's change, not its rule's)."""
-    from ..graph import Graph, Op
-    from ..primitives import PRIMITIVES
+    """A direct input rule with a value-preserving witness. Use concrete graph definitions,
+    not an attribute-less op: even an identity scale rule can pool or move entries."""
+    from ..primitives import PRIMITIVES, conformance_cases
     from ..rulelang import Change, Input
     from ..rulelang.lean import dispatch
     direction, leaf = ("forward", Input) if stage == "init" else ("delta", Change)
-    graph = Graph()
-    x = graph.input("x", graph.dim("d", width=1))
+    witnesses = {}
+    for case in conformance_cases().values():
+        for op in case.graph().ops:
+            witnesses.setdefault(op.kind, []).append(op)
     return tuple(kind for kind, rs in dispatch()[direction].items()
                  if isinstance(rule := getattr(rs, direction), leaf) and rule.index == 0
-                 and PRIMITIVES[kind].value_preserving_inputs(Op(kind, (x,), x)) == (0,)
-                 and (stage == "init" or PRIMITIVES[kind].stream_role is None))
+                 and (stage == "init" or PRIMITIVES[kind].stream_role is None)
+                 and any(PRIMITIVES[kind].value_preserving_inputs(op) == (0,) for op in witnesses[kind]))
 
 
 def _o(stage: str, id: str, kinds: str | Callable[[str], tuple[str, ...]], module: str, hyp: str, concl: str,

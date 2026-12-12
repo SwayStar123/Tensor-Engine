@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+from .base import KEPT, BaseValue, Dependence, Primitive, Sums, own_first
 
 
 def _expression(x):
@@ -25,13 +25,8 @@ def _expression(x):
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
-    gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
-    sums_operands = False
-    carries_copies = True                   # the identity forward
-    affine = True
-
     builders = ("stop_gradient",)
 
     def defn(self, op):
@@ -49,15 +44,6 @@ class StopGradient(BaseValue, Primitive):
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
 
-    def carried(self, op):
-        return op.inputs
-
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input, detached
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
     def overlap_carry(self, op, i):
         return Carry(Role.SAME)
 
@@ -67,20 +53,11 @@ class StopGradient(BaseValue, Primitive):
     def own_gains(self, op):
         return own_first()
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def constants(self, op, step):
         return step.constants[0]
 
     def scalar_function(self, op):
         return ()
-
-    def jet(self, op, xs):
-        return xs[0].detached()
 
     def predict(self, op, xs, ctx):
         return xs[0]

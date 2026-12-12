@@ -22,15 +22,14 @@ from functools import cache, lru_cache
 
 import numpy as np
 
-from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused
 from ..exponents import ONE, is_mono
-from ..defn import term
+from ..defn import rules as exponents, term
 from ..graph import Dim, Graph, Tensor
-from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from .base import (first_order, ANY, FEATURES, POSITION, SCALE, Dependence, Primitive,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes)
+from ..rulelang import Var
+from .base import (ANY, SCALE, Dependence, Primitive,
+                   attr_axes, gradient_formed, own_first)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
@@ -45,10 +44,6 @@ ROOT_DEGREES = (1, 3, 5)            # odd binomial-series degrees tried (`_root`
 
 class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
-    sums_operands = False
-    gradient_order = first_order
-    equivariant = True                  # equal logits along any dim give equal weights along it
-    assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
     def defn(self, op):
@@ -61,7 +56,7 @@ class FeatureSoftmax(Primitive):
         else:
             axis, ids = op.attrs["axis"], op.attrs["groups"]
             labels = list(term.laid_out(x, features))
-            pos = labels[axis] = replace(labels[axis], count=ONE)
+            pos = labels[axis] = replace(labels[axis], count=ONE, extent=len(ids))
             scores = term.Input(tuple(labels), 0)
             target = term.Label("target", term.POSITION, extent=pos)
             same = term.pred(("=", ("table", ids, pos), ("table", ids, target)))
@@ -82,12 +77,6 @@ class FeatureSoftmax(Primitive):
         return term.Defn(out, execute)
 
     builders = ("feature_softmax", "group_softmax")
-
-    def own_stated(self, op, assumptions=None):
-        # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
-        if "groups" in op.attrs:
-            return coupled_examples(op)
-        return super().own_stated(op, assumptions)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
@@ -125,11 +114,10 @@ class FeatureSoftmax(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
-        # softmax(x + c) = softmax(x) for c constant along ``over`` (one entry: always 1); over a group of positions,
-        # for c the same at every position (a bias)
-        if "groups" in op.attrs:
-            return [passes(out) | {POSITION}]
-        return [passes(out) | {FEATURES} | ({ANY} if op.attrs["over"].extent == 1 else set())]
+        result = super().invariance(op, out, copies)
+        if "groups" not in op.attrs and op.attrs["over"].extent == 1:
+            result[0] |= {ANY}
+        return result
 
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
@@ -140,33 +128,17 @@ class FeatureSoftmax(Primitive):
             return SCALE
         return super().local_along(op, dim, index)
 
-    def order_preserving(self, op, dim):
-        return dim == op.attrs["over"]          # e^x_e over one normaliser per position
-
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
 
-    rule_set = rulelang.RuleSet(
-        "feature_softmax",
-        # N weights summing to 1, each within e^{+-2M}/N for a logit range <= 2M (spread: assumed)
-        forward=Do(rulelang.Regime(0, "input"), claim("BLOCK_SOFTMAX_WEIGHTS", size=OVER)),
-        # dp = p (ds - <p, ds>), and the logits' gradient the same map of the weights' gradient
-        delta=If(Absent(DX), NOTHING, Do(Require(DX, BOUNDED_CHANGE), claim("BLOCK_SOFTMAX_DERIVATIVE", v=DX,
-                                                                              size=OVER))),
-        backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=OVER),))
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.FEATURE))
     claims = rule_set.claims()
-
-    def carried(self, op):
-        return ()                           # weights over the entries, not the logits' coordinates
 
     def dependence(self, op):
         # `predict` reads the N logits along ``over`` as i.i.d. (`mean_sum_p2`, `correlation_map`)
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):

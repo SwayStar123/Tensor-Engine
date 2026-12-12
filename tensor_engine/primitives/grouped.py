@@ -54,7 +54,6 @@ class Grouped(MatrixUse):
     kind = "grouped"
     assumes = ()
     own_stated = matrix.stated
-    sums_operands = False
     builders = ("grouped", "grouped_conv")
 
     @staticmethod

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from ..errors import FirstStepRefused
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
@@ -11,9 +10,9 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (first_order, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
+from .base import (KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
                    InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
-                   multiplied_ceiling, passes, rescaled)
+                   multiplied_ceiling, passes)
 from .offset import _constant, fixed_table
 
 
@@ -58,10 +57,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
-    sums_operands = False
-    gradient_order = first_order
-    equivariant = True
-    affine = True
     output_factor = True
 
     builders = ("scale",)
@@ -129,16 +124,10 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
             return KEPT if every(lambda c: c > 0) else None
         return KEPT if every(lambda c: math.isfinite(c) and c != 0) else NARROWED if every(math.isfinite) else None
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # times (or over) fixed values
-
     def noncancelling(self, op):
         from . import of
         producer = op.inputs[0].producer
         return producer is not None and of(producer).noncancelling(producer)
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input times a fixed factor
@@ -159,12 +148,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def constants(self, op, step):
         c = step.constants[0]
         out = self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
@@ -172,18 +155,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def scalar_multiplier(self, op):
-        coef = op.attrs.get("base_factor", 1.0)
-        if self.scalar_function(op) != () or not math.isfinite(coef):
-            return None
-        if not coef:
-            return Fraction(0), Mono()     # zero at every shape, regardless of the free multiplier's power
-        return None if op.factor is None else (Fraction(coef), op.factor)
-
-    def jet(self, op, xs):
-        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
-        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:

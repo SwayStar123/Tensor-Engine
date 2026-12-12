@@ -11,7 +11,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import first_order, Dependence, Primitive, Sums, own_first, rescaled
+from .base import Dependence, Primitive, Sums, own_first
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -27,9 +27,6 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 class Rope(Primitive):
     kind = "rope"
     assumes = ()
-    sums_operands = False
-    gradient_order = first_order
-
     builders = ("rope",)
 
     def vanishing_order(self, op, orders, n):
@@ -119,18 +116,6 @@ class Rope(Primitive):
                     op, xs, part, p, factor, a)[0]
         return grads, centered
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})  # a rotation
-
-    def linear_inputs(self, op):
-        return (0,)
-
-    def coordinate_scale_input(self, op, dims):
-        return 0 if op.attrs["over"] not in dims else None
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # an orthogonal map of its one input at each position
 
@@ -145,9 +130,6 @@ class Rope(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
         # a fixed rotation of feature pairs at each position: linear and orthogonal per slot (an entry is at most its

@@ -14,7 +14,7 @@ from functools import cached_property
 from ..errors import FirstStepRefused
 from ..primitives.base import UnsupportedFirstStepError
 from ..step_constants import StepRule
-from . import contractions, diff, laws, structure, term as t
+from . import contractions, diff, laws, movement, structure, term as t
 
 
 @dataclass
@@ -117,8 +117,7 @@ def _ein(d, product):
     if isinstance(a, t.Input) and isinstance(b, t.Input):
         if over_keys(product, a, b):
             return step_rows.average(d)
-        if any(l.sort == t.KEY and l not in a.labels for l in b.labels) and not any(
-                l.sort == t.POSITION for l in b.labels):
+        if contractions.pairwise(product):
             return step_rows.pairs(d)
         return step_weighted.weighted(d, product)
     return None
@@ -129,8 +128,8 @@ def _read(d):
     out = d.out
     if projection := laws.radial(out):
         return step_projection.radial(d, projection)
-    if row := contractions.normalized(out):
-        logits, axis, extra = row
+    if row := contractions.row(out):
+        axis, logits, extra = row
         if isinstance(_source(logits), t.Input):
             if axis.sort == t.KEY and (extra is None or isinstance(extra, t.Param)):
                 return step_rows.key_rows(d, extra)
@@ -163,10 +162,10 @@ def _read(d):
         case t.Input(index=i):
             return transport(d, d.xs[i], inherit=True)
         case t.Move():
-            path = t.walk(out)
-            if any(isinstance(m, t.Move) and isinstance(m.ix, t.Bc) for m in path):
-                return step_moves.broadcast(d)
-            return step_moves.gather(d)
+            if (pairs := movement.copies(out)) is not None:
+                return step_moves.broadcast(d, pairs)
+            if movement.view(d.op, out):
+                return step_moves.gather(d)
         case t.Co():
             return step_pointwise.coordinate(d)
     return None
@@ -195,18 +194,15 @@ def excluded(out):
                 'scores')
     if any(isinstance(n, t.Param) and any(slot and slot[0] == "group_dims" for slot in n.slots) for n in nodes):
         return 'a stack of member matrices: its first-step law is not derived'
-    for n in nodes:
-        if isinstance(n, t.Ein) and any(isinstance(a, t.Pred) for a in n.args):
-            if any(isinstance(a, t.Param) for a in n.args):
-                return ('its rows are read by unequal numbers of (query, key) pairs, and a random table makes the '
-                "scores of a query's row dependent, against the i.i.d. score rows the softmax's law "
-                'assumes')
-            if any(contractions.normalized(a) for a in n.args):
-                return ("a softmax over the groups of a position axis mixes positions: the weights' law over each "
-                'group and their covariance across positions are not derived')
-    if isinstance(out, t.Co) and out.fn == "div" and contractions.normalized(out) is None:
-        if any(contractions.normalized(n) for n in nodes):
-            return ("the executed map's moments over the logits' Gaussian law have no closed form or "
+    if any(isinstance(n, t.Ein) and any(isinstance(a, t.Pred) for a in n.args)
+           and any(isinstance(a, t.Param) for a in n.args) for n in nodes):
+        return ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
+                "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
+    if (row := contractions.row(out)) and row[0].sort == t.POSITION:
+        return ("a softmax over the groups of a position axis mixes positions: the weights' law over each "
+                "group and their covariance across positions are not derived")
+    if contractions.balancing(out):
+        return ("the executed map's moments over the logits' Gaussian law have no closed form or "
                 'certified enclosure: their sigma^2 coefficients are exact (results/pro_answers/P472, '
                 'refereed) but the proved remainder grows like 2^(4 x iterations), vacuous at any logit '
                 'RMS in use; a remainder uniform in the iterations is open (results/pro_prompts/P474)')
@@ -244,8 +240,7 @@ def rule(definition, op, xs, y, sc):
     out = definition.out
     if reason := excluded(out):
         raise UnsupportedFirstStepError(op.kind, op, reason)
-    if isinstance(out, t.Co) and out.fn == "mul" and any(
-            isinstance(a, t.Red) and a.how == "sum" and isinstance(a.arg, t.Input) for a in t.walk(out)):
+    if (reduction := contractions.scaled_sum(out)) and all(l.sort == t.FEATURE for l in reduction[0].over):
         raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
     return _read(Direction(definition, op, xs, y, sc)) or _missing(op)
 

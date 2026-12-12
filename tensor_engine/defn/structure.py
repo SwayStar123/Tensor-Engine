@@ -7,8 +7,9 @@ from .. import provenance
 from ..activations import ACTIVATIONS
 from ..exponents import ONE
 from ..primitives import base
-from . import diff
-from .term import (FEATURE, Co, Const, Ein, Fold, Input, Move, Param, Rec, Red, Stop, walk)
+from ..graph import exact_count
+from . import contractions, diff
+from .term import ENTRIES, FEATURE, Co, Const, Ein, Fac, Fold, Input, Move, Param, Rec, Red, Sel, Stop, walk
 
 
 def _is(t, *fns):
@@ -45,18 +46,21 @@ def scalar(out):
     return ()
 
 
-def jet(out, xs):
+def jet(op, out, xs):
+    from ..jets import Jet
     if act := activation(out):
         return xs[out.args[0].index].composed(act.taylor)
-    if scalar(out) is None:
-        return None
     values = {}
     for t in walk(out):
         if isinstance(t, Input):
             values[t] = xs[t.index]
         elif isinstance(t, Stop):
             values[t] = values[t.arg].detached()
-        else:
+        elif isinstance(t, Const) and not t.labels and isinstance(t.value, (int, float)):
+            values[t] = Jet.constant(t.value)
+        elif isinstance(t, Fac) and op.attrs.get("factor") == ONE:
+            values[t] = Jet.constant(op.attrs.get("base_factor", 1.))
+        elif _is(t, "add", "sub", "mul", "sq", "neg"):
             x, *rest = (values[a] for a in t.args)
             if t.fn in ("mul", "sq"):
                 values[t] = x * (rest[0] if rest else x)
@@ -64,6 +68,8 @@ def jet(out, xs):
                 values[t] = x.scaled(-1)
             else:
                 values[t] = x + (rest[0] if t.fn == "add" else rest[0].scaled(-1))
+        else:
+            return None
     return values[out]
 
 
@@ -79,8 +85,11 @@ def _degree(out, env):
         elif _is(t, "add", "sub", "identity", "neg") or isinstance(t, Move) and not getattr(t.ix, "fill", 0):
             if len(set(ds)) == 1:
                 d = ds[0]
-        elif _is(t, "where") and not ds[0] and isinstance(t.args[1], Const) and t.args[1].value == 0:
-            d = ds[2]
+        elif _is(t, "where") and not ds[0]:
+            degrees = {degree for x, degree in zip(t.args[1:], ds[1:])
+                       if not (isinstance(x, Const) and not x.labels and x.value == 0)}
+            if len(degrees) == 1:
+                d, = degrees
         elif _is(t, "div") and ds[1] == 0:
             d = ds[0]
         elif isinstance(t, Red) and t.how in ("mean", "sum") or isinstance(t, (Fold, Stop)):
@@ -96,40 +105,122 @@ def _degree(out, env):
     return env[out]
 
 
-def linear_inputs(out):
+def linear_inputs(op, out):
     leaves = {t: t.index if isinstance(t, Input) else base.PARAM for t in walk(out) if isinstance(t, (Input, Param))}
     return tuple(i for i in sorted(set(leaves.values()), key=lambda i: (i == base.PARAM, i))
-                 if _degree(out, {t: int(j == i) for t, j in leaves.items()}) == 1)
+                 if not (i == base.PARAM and op.value_mapped)
+                 and _degree(out, {t: int(j == i) for t, j in leaves.items()}) == 1)
 
 
 def _inputs(out):
     return sorted({x.index for x in walk(out) if isinstance(x, Input)})
 
 
-def multiplicative_inputs(out):
-    """A weighted sum carries the values' features. In a scan they are written into the state before readout."""
-    for t in reversed(walk(out)):
-        if isinstance(t, Rec):
-            values = [a for a, slot in zip(t.args, t.at) if slot in walk(t.next) and slot.labels == t.out.labels]
-            factors = _inputs(t)
-        elif isinstance(t, Ein) and len(t.args) == 2:
-            values = [a for a in t.args if all(l in a.labels for l in t.labels if l.sort == FEATURE)]
-            factors = _inputs(t)
+def _value_ports(out):
+    """Finite changes, not executed pullbacks: Stop passes a change, and Fold also reads its incoming stream."""
+    ports = {}
+    for t in walk(out, bodies=False):
+        if isinstance(t, Input):
+            value = {t.index}
+        elif isinstance(t, Param):
+            value = {base.PARAM}
+        elif isinstance(t, Fold):
+            value = ports[t.step] | ports[t.stream]
+        elif (weights := contractions.normalized(t)) and weights[2] is None and _singleton(weights[1]):
+            value = set()
         else:
+            value = set().union(*(ports[x] for x in t.operands))
+        ports[t] = value
+    return ports
+
+
+def _singleton(lab):
+    return exact_count(lab.dim if lab.dim is not None else lab.extent) == 1
+
+
+def gradient_order(out, i):
+    return 1 if (base.PARAM if i is None else i) in _value_ports(out)[out] else None
+
+
+def sums_operands(out):
+    """Additive paths from distinct inputs, allowing coefficients independent of both operands."""
+    additive = {}
+    for t in walk(out, bodies=False):
+        if isinstance(t, Input):
+            ports = {t.index}
+        elif isinstance(t, (Param, Fac, Const)):
+            ports = set()
+        elif _is(t, "add", "sub", "mul"):
+            a, b = (additive[x] for x in t.args)
+            ports = None if a is None or b is None or t.fn == "mul" and a and b else a | b
+        else:
+            ports = None
+        additive[t] = ports
+    return bool(additive[out] and len(additive[out]) == 2)
+
+
+def _jump(t):
+    return (isinstance(t, Sel) and (t.finite or not t.every)
+            or isinstance(t, Red) and t.how == "max" and t.first is not None)
+
+
+def kinked(out):
+    return any(_jump(t) or _is(t, "clamp") for t in walk(out))
+
+
+def dead_entries(out):
+    act = activation(out)
+    return bool(act and act.flat) or any(_jump(t) for t in walk(out))
+
+
+def multiplicative_inputs(out, carried):
+    """The differential on a value port reads the other factors of a product, including detached gates."""
+    ports = _value_ports(out)
+    pairs = {}
+    for t in ports:
+        if isinstance(t, Rec):
+            for i in carried:
+                for j in sorted(ports[t] - {i}):
+                    pairs[i, j] = None
             continue
-        if len(values) == 1 and isinstance(values[0], Input):
-            i = values[0].index
-            return tuple((i, j) for j in factors if i != j)
-    return ()
+        if _is(t, "where") and any(isinstance(n, Sel) for n in walk(t.args[0])):
+            for i in ports[t.args[1]]:
+                for j in ports[t.args[0]] - {i}:
+                    pairs[i, j] = None
+        if not (isinstance(t, Ein) or _is(t, "mul")):
+            continue
+        for a in t.args:
+            if len(ports[a]) != 1 or base.PARAM in ports[a] or contractions.normalized(a):
+                continue
+            i, = ports[a]
+            for b in t.args:
+                if b is a or i in ports[b]:
+                    continue
+                weights = contractions.normalized(b)
+                if i not in carried and not weights:
+                    continue
+                for j in sorted(ports[b], key=lambda j: (j == base.PARAM, j)):
+                    if j != base.PARAM or weights:
+                        pairs[i, j] = None
+    return tuple(pairs)
 
 
 def multiplied(out):
-    return tuple(dict.fromkeys(i for t in walk(out) if _is(t, "mul") for a, b in (t.args, t.args[::-1])
-                               if isinstance(b, Param) for i in _inputs(a)))
+    """An entrywise parameter gate on the varying branch, excluding the stream it updates."""
+    ports = _value_ports(out)
+    stream = ports[out.stream] if isinstance(out, Fold) else set()
+    result = set()
+    for t in ports:
+        if _is(t, "mul"):
+            for a, b in (t.args, t.args[::-1]):
+                if ports[b] == {base.PARAM}:
+                    result.update(ports[a] - {base.PARAM} - stream)
+    return tuple(sorted(result))
 
 
 def _parameter_contraction(out):
-    return next((t for t in walk(out) if isinstance(t, Ein) and any(isinstance(a, Param) for a in walk(t))), None)
+    return next((t for t in walk(out) if isinstance(t, Ein) and _inputs(t)
+                 and any(isinstance(a, Param) for a in walk(t))), None)
 
 
 def matrix(out):
@@ -151,7 +242,11 @@ def roles(out):
     mat = _parameter_contraction(out)
     w = next(t for t in walk(out) if isinstance(t, Param))
     if mat is None:
-        return tuple("diag" for _ in w.labels)
+        ports = _value_ports(out)
+        added = any(_is(t, "add") and any(ports[a] == {base.PARAM} for a in t.args) for t in ports)
+        # A logit shift indexes separate maps on the kept axes; a pure shift only writes.
+        normalized = any(contractions.normalized(t) for t in ports)
+        return tuple("out" if added and (not normalized or l.sort == ENTRIES) else "diag" for l in w.labels)
     read = {l for a in mat.args if w not in walk(a) for l in a.labels}
     return tuple("in" if l not in mat.labels else "diag" if l in read or slot and slot[0] == "group_dims"
                  else "out" for l, slot in zip(w.labels, w.slots))
@@ -166,9 +261,20 @@ def support(op, out):
         if any(isinstance(t, Input) and t.one_hot for t in walk(out)):
             return None if transposed(out) else "columns"
         return "full"
-    if projection(out):
-        return base.per_entry_support(op, {"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"})
-    return None
+    nodes = walk(out)
+    if op.param is None or any(isinstance(t, Move) and any(isinstance(x, Param) for x in walk(t)) for t in nodes):
+        return None
+    known = set()
+    for t in nodes:
+        if isinstance(t, Fold):
+            known.update(("factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"))
+        if isinstance(t, Red) and _is(t.arg, "sq"):
+            known.update(("eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"))
+        if contractions.normalized(t):
+            known.update(("keys", "queries", "mask"))
+        if _is(t, "add"):
+            known.add("param_slice")
+    return base.per_entry_support(op, known)
 
 
 def transposed(out):

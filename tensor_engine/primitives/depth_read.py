@@ -50,7 +50,7 @@ from ..rulelang import semantics
 from . import linear
 from ..defn import matrix
 from ..defn import term
-from .base import (first_order, Dependence, Primitive, backward_sum, floor_read,
+from .base import (Dependence, Primitive, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
@@ -181,8 +181,6 @@ def _partial(op) -> bool:
 
 class DepthRead(Primitive):
     kind = "depth_read"
-    sums_operands = False
-    gradient_order = first_order
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
@@ -293,12 +291,6 @@ class DepthRead(Primitive):
                          **declared_positions(graph, stack, positions),
                          uses=graph._parameter_uses(stack, stack.dims, uses, name, base_uses))
 
-    def param_roles(self, op):
-        return ("in",) * len(op.param.shape)                # the query is summed against every source's unit key
-
-    def carried(self, op):
-        return op.inputs                    # mixes the sources' coordinates
-
     def dependence(self, op):
         return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
 
@@ -318,9 +310,7 @@ class DepthRead(Primitive):
             reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, (), (), reason,
                                                                  of_output=False))
-        if zero:                                # uniform weights: a fixed linear combination of the sources
-            return functools.reduce(provenance.par_merge, xs)
-        return provenance.par_generic(*xs)
+        return self.flip_parity(op, xs, None if zero else {})
 
     def constants(self, op, step):
         import torch

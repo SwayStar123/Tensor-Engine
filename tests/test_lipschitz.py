@@ -207,8 +207,7 @@ def conv_net():
     spatial.producer.attrs.update(physical_shape=("batch", c, 2, 2), source_batch_axis=0)
     y = g.conv(spatial, out, g.dim("kernel"), "conv")
     y.producer.attrs["spatial"] = {"kernel_size": (3, 3), "padding": (1, 1)}
-    y = g.bias(y, "conv_b", zero_init=False)
-    y.producer.attrs["channel_axis"] = 1
+    y = g.bias(y, "conv_b", zero_init=False, channel_axis=1)
     pooled = g.spatial_pool(g.act(y, "relu", "relu"), "pool", {"kind": "max", "kernel_size": 2},
                             input_shape=("batch", out, 2, 2))
     tokens = g.reshape(pooled, pooled.dims, "tokens")

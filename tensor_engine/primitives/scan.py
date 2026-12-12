@@ -2,15 +2,15 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import (first_order, Dependence, Primitive, Sums, coupled_examples,
-                   feature_axis, own_first, passes, rescaled)
+from .base import (Dependence, Primitive, Sums, coupled_examples,
+                   own_first)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -42,19 +42,8 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
-    sums_operands = False
-    gradient_order = first_order
-
     builders = ("scan",)
-    carries_copies = True                   # every slice of the other axes is scanned alike
 
-    def copy_flow(self, op, copies, shared):
-        """Copies along every axis but a scanned feature axis (prefix sums or products of equal slices differ)."""
-        keep = super().copy_flow(op, copies, shared)
-        if op.attrs["over"] is None:                    # along positions: no feature axis is scanned
-            return keep
-        x = op.inputs[0]
-        return keep - {feature_axis(x.physical_layout, x.dims, op.attrs["axis"])}
     assumes = (PREFIX_PRODUCT_ROWS,)
     rule_set = RULE_SET
 
@@ -89,30 +78,17 @@ class Scan(Primitive):
     def variant(self, op):
         return op.attrs["fn"]
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1} if op.attrs["fn"] == "sum" else {})       # a sum is linear, a product is not
-
-    def carried(self, op):
-        return op.inputs if op.attrs["over"] is None else ()
-
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises)
 
     def own_gains(self, op):
         return own_first("it mixes the entries along its axis, which hold other rows")
 
-    def invariance(self, op, out, copies):
-        return [passes(out)]
-
     def forward_zero(self, op, z, pz):
         return z[0]
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        # a product of q + 1 entries is odd or even by its row
-        return provenance.par_generic(xs[0]) if op.attrs["fn"] == "prod" else xs[0]
 
     def constants(self, op, step):
         # a prefix of constants is constant (NaN, varying, propagates); a product is an exact zero after a zero factor

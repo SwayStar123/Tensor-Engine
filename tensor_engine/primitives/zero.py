@@ -6,7 +6,7 @@ from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Dependence, OwnGains, Primitive, Sums, rescaled
+from .base import Dependence, OwnGains, Primitive, Sums
 
 
 def _expression(x):
@@ -16,8 +16,6 @@ def _expression(x):
 class Zero(Primitive):
     kind = "zero"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.zero())
-    sums_operands = False
-    affine = True
     builders = ("zero",)
 
     def defn(self, op):
@@ -31,12 +29,6 @@ class Zero(Primitive):
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
         return graph._op(Zero.kind, (x,), x.dims, name or f"zero({x.name})")
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 0})        # zeros whatever x
-
-    def carried(self, op):
-        return ()
-
     def dependence(self, op):
         return Dependence()     # an exact zero
 
@@ -45,9 +37,6 @@ class Zero(Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None,) * len(xs))
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def constants(self, op, step):
         import torch

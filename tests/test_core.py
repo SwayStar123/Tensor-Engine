@@ -43,10 +43,11 @@ def test_soundness_rests_on_the_standard_axioms_only():
         done = lake("env", "lean", str(module.relative_to(FORMAL)))
         assert done.returncode == 0, done.stdout + done.stderr
         own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
+        own.update({n: "" for n in re.findall(r"'([^']+)' does not depend on any axioms", done.stdout)})
         expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
         assert sorted(n.rsplit(".", 1)[-1] for n in own) == sorted(n.rsplit(".", 1)[-1] for n in expected), name
         printed |= own
-    assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
+    assert all(not axioms or set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
     proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 
@@ -208,7 +209,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "clock_reading", "filter_report", "reads", "normalizers", "scalar",
+        "half_line_moments", "clock_reading", "filter_report", "reads", "normalizers", "scalar", "covers_members",
+        "signs", "scaling", "shape", "odd", "copies", "identical", "shifts", "symmetric", "inherit", "coordinate",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -258,6 +260,14 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
+    assert not defn_reads.covers_members(op, of(op).defn(op), 0, op.inputs[0].dims[0])
+    assert of(op).odd_slots(op) == () and not of(op).affine(op)
+    assert of(op).flip_parity(op, [{"source": -1}], None) == {"source": 0}
+    assert not of(op).equivariant_at(op, "d") and not of(op).copy_axes(op)
+    assert not of(op).copy_flow(op, [frozenset({0})], True)
+    assert of(op).coordinate_scale_input(op, set()) is None
+    assert not of(op).rescaling(op).degrees
+    assert of(op).invariance(op, frozenset({"features"}), [frozenset()]) == [frozenset()]
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None

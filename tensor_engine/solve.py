@@ -80,7 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
-from .primitives.base import ForwardSum, UndeclaredSums, refresh_use_attrs
+from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, refresh_use_attrs
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -6127,7 +6127,7 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 
 
 def _sum_ray_limits(x: Tensor, length: Mono, out: str, what: str, kind: str, *,
-                    builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | None]]:
+                    builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | StreamHorizon | None]]:
     """The limit for each upstream sum; construction also checks along shrinking count axes."""
     if length.le(ONE):
         return
@@ -10816,7 +10816,7 @@ def _history_reads(graph: Graph):
         for i, t in enumerate(op.inputs):
             if not _in_stream(op) and t.producer is not None and _in_stream(t.producer):
                 start = graph.stream_of(t).producer
-                if primitives.of(start).keeps_writes:
+                if primitives.of(start).keeps_writes(start):
                     yield op, i, start
 
 
@@ -10982,7 +10982,7 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
     from .roles import blocks
     out = []
     for block in blocks(graph).values():
-        history = primitives.of(block.stream.producer).keeps_writes
+        history = primitives.of(block.stream.producer).keeps_writes(block.stream.producer)
         inside = {op.output for op in block.ops}
         reads: dict[tuple[int, int], bool] = {}
         out.append((block, reads))

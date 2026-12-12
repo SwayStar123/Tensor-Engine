@@ -34,9 +34,9 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, at_least, broadcast_extent, extents
-from .base import (first_order, ALL, SCALE, BaseValue, Dependence, OwnGains, Primitive,
+from .base import (ALL, SCALE, BaseValue, Dependence, OwnGains, Primitive,
                    attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled)
+                   passes, product_sum)
 from .base import coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -100,9 +100,6 @@ def mix(weights, values):
 
 class Mix(BaseValue, Primitive):
     kind = "mix"
-    sums_operands = False
-    gradient_order = first_order
-    equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     output_factor = True
 
@@ -165,12 +162,6 @@ class Mix(BaseValue, Primitive):
         if op.attrs["targets"] and gradient_formed(op, d, 1):
             sums += (backward_sum("values gradient", semantics.quantity(Var("targets_size"), op), d),)
         return sums
-
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
-    def linear_inputs(self, op):
-        return (0, 1)  # sum_i w_i x_i: bilinear in the weights and values
 
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
@@ -261,9 +252,6 @@ class Mix(BaseValue, Primitive):
         scaled = not op.attrs.get("targets") and SCALE in found.kinds[op.output.name]
         return tuple(found.relies[op.output.name]) if scaled else ()
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
-
     def carried(self, op):
         return op.inputs[1:]                # the values' other coordinates
 
@@ -278,7 +266,7 @@ class Mix(BaseValue, Primitive):
 
     # ----- parities and coherence --------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
-        out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
+        out = super().init_parity(op, xs, sweep)                  # each term's parity
         axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
         if axes[0]:
             w, v = op.inputs

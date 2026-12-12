@@ -4,9 +4,8 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, NARROWED, PARAM, POSITION, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, constant_start, init_value, passes, per_entry_support, rescaled,
-                   use_positions, weight_gradient, NONNEGATIVE,
+from .base import (NARROWED, ZERO, BaseValue, Dependence, OwnGains,
+                   Primitive, constant_start, init_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
 
@@ -37,11 +36,6 @@ class Gain(BaseValue, Primitive):
     kind = "gain"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
-    keeps_span = True         # a diagonal map (`linear.span_rank`)
-    sums_operands = False
-    gradient_order = first_order
-    equivariant = True
-    affine = True
     constant_param = True                   # starts at ones
 
     builders = ("gain",)
@@ -60,12 +54,16 @@ class Gain(BaseValue, Primitive):
         return term.Defn(out, execute)
 
     @staticmethod
-    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
+    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None,
+             *, channel_axis: int | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
-        are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
+        are the dims of x the parameter varies along (any subset, possibly empty for a scalar).
+        ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
+        pointwise.parameter_labels(x, dims, channel_axis)
+        attrs = {} if channel_axis is None else {"channel_axis": channel_axis}
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
-                         uses=graph._parameter_uses(x, dims, name=name))
+                         uses=graph._parameter_uses(x, dims, name=name), **attrs)
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
@@ -79,26 +77,8 @@ class Gain(BaseValue, Primitive):
         # x f(w) <= 0 through a parameter map of one sign at every parameter value (-exp(w) <= 0)
         return multiplied_ceiling(_map_sign(op), floors[0], ceilings[0])
 
-    def parameter_multiplied_inputs(self, op):
-        return (0,)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # x * w
-
-    def linear_inputs(self, op):
-        return (0,) if op.value_mapped else (0, "param")    # x * f(w): linear in w only for the identity map
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
-
-    def gradient_support(self, op):
-        return per_entry_support(op)
-
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
@@ -107,12 +87,6 @@ class Gain(BaseValue, Primitive):
         return OwnGains(lambda xs, y, a: (a.param(op),))
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w multiplies, independent of x: x's oddness holds
-
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
 

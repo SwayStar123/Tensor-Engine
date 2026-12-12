@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
-from .. import provenance, rulelang
+from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes
 from ..graph import Dim
 from ..index_maps import IndexMap, Map
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
 from .dependence import Gather
 from .spatial_pool import _pair, covers
 
@@ -20,20 +20,10 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 class Unfold(Gather, Primitive):
     kind = "unfold"
     assumes = ()
-    sums_operands = False
-    gradient_order = first_order
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
-    affine = True                           # a gather (padding adds zeros)
-    carries_copies = True                   # its linked channel axis takes identical slices to identical slices
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
-
-    def carried(self, op):
-        return op.inputs                    # its channel coordinates, regrouped with the taps
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
@@ -65,9 +55,6 @@ class Unfold(Gather, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def defn(self, op):
         def execute(xs, w, ctx):
