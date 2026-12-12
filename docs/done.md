@@ -1,4 +1,5 @@
 # Done
+- **G10 non-Gaussian vector rate (2026-12-12).** The stopped transcript likelihood, marked transport, and replay give the unrestricted Setup 2.6.4 tensor W_q rate and a checked matrix-reuse witness.
 - **Half-line Gaussian moment decider in the core (PR 2 of the moment calculus; 2026-12-12).** `Core/Moment.lean` decides
   E t(Z) for terms built from relu, abs, leaky relu, sign and the step by sums, products, powers (op `moment`,
   `Moment.sound`; bridges `relu_second`, `abs_second`, `leaky_second`). The engine reads the relu / abs / leaky second
