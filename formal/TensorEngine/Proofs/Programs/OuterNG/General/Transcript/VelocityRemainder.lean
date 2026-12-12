@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PathRegularity
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.VelocityDual
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Frame
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.SynthesisNorm
 
 open MeasureTheory ProbabilityTheory Filter Set
 open scoped ENNReal RealInnerProductSpace

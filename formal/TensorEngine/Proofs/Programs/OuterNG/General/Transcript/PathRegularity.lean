@@ -1,12 +1,12 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Fibre
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Interpolator
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Mesh
-import TensorEngine.Proofs.Programs.Univ.PolyComp
 import Mathlib.Analysis.Calculus.ContDiff.Bounds
 import Mathlib.Analysis.Calculus.IteratedDeriv.Defs
 import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.MeasureTheory.Function.LpSeminorm.Prod
 import Mathlib.MeasureTheory.SpecificCodomains.Pi
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Fibre
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Interpolator
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Mesh
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Truncation
 
 open MeasureTheory ProbabilityTheory Filter Set
 open scoped ENNReal RealInnerProductSpace ContDiff

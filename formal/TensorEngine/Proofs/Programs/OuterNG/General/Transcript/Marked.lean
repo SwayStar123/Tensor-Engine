@@ -1,5 +1,4 @@
 import Mathlib.Probability.Kernel.CondDistrib
-import Mathlib.MeasureTheory.Function.LpSeminorm.Basic
 
 /-! Couplings of two output laws with the same initial input. -/
 

@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Geometry
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
+import TensorEngine.Proofs.Programs.OuterNG.Setup
 
 /-! Transcript invariance and program tangents along residual fibre shifts. -/
 

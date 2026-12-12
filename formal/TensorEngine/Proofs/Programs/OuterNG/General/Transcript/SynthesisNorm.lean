@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Leverage
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Likelihood
-import TensorEngine.Proofs.Programs.OuterNG.OTilde
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Truncation
 
 open MeasureTheory Filter Set
 open scoped Matrix RealInnerProductSpace

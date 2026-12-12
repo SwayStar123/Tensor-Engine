@@ -1,4 +1,7 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FramePolynomial
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameAlgebra
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameCalculus
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameStack
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Geometry
 
 /-! Local tangent maps and residual columns for forward and transposed MatMul. -/
 

@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Assembly
 import Mathlib.Probability.Kernel.Disintegration.Integral
 import Mathlib.Probability.Kernel.Composition.Lemmas
 import Mathlib.Probability.Kernel.CompProdEqIff
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Assembly
 
 open MeasureTheory ProbabilityTheory Filter
 open scoped ENNReal ProbabilityTheory

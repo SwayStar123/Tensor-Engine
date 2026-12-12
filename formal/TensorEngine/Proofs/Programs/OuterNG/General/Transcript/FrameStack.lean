@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameCalculus
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameAlgebra
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Fibre
 
 /-! Isometric insertion of new register and MatMul slots into row coordinates. -/
 

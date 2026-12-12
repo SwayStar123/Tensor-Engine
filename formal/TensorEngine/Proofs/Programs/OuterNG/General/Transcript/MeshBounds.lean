@@ -1,5 +1,4 @@
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.CondexpL2
-import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
 
 /-! Orthogonality estimates and moment interpolation for mesh increments. -/
 

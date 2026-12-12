@@ -1,7 +1,8 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Likelihood
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
 import Mathlib.Analysis.Calculus.ContDiff.Deriv
 import Mathlib.Analysis.Calculus.ParametricIntegral
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.GaussianTilt
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.LikelihoodBounds
 
 /-! Derivatives of Gaussian tests when one mean coordinate varies about a fixed base. -/
 

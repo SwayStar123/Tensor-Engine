@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Velocity
-import TensorEngine.Proofs.Programs.OuterNG.Gluing
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Velocity
 
 open MeasureTheory Filter Set
 open scoped ENNReal

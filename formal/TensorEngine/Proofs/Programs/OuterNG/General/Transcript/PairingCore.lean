@@ -1,9 +1,10 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameAlgebra
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Fibre
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PairingDominator
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Leverage
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.CoordinateMean
 import Mathlib.MeasureTheory.Function.SpecialFunctions.Inner
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.CoordinateMean
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Fibre
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameAlgebra
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Leverage
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Likelihood
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PairingDominator
 
 /-! Common-base frame tests and the likelihood derivative on a residual fibre. -/
 

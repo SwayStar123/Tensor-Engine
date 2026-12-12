@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.CoordinateMean
-import TensorEngine.Proofs.Programs.OuterNG.RowGrowth
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.EndpointComparison
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.LikelihoodBounds
 
 /-! Integrable majorants for differentiation and pairing with the frame. -/
 

@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
-import TensorEngine.Proofs.Programs.OuterNG.General.Reduce
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
+import TensorEngine.Proofs.Programs.OuterNG.Setup
 
 /-! Clipping and restandardization of individual entry distributions. -/
 

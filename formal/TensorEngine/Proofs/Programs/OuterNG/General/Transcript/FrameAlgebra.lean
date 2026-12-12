@@ -1,5 +1,7 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Geometry
 import Mathlib.Analysis.InnerProductSpace.PiL2
+import Mathlib.Algebra.Order.Star.Real
+import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Innovations
+import TensorEngine.Proofs.Programs.Defs
 
 /-! Euclidean synthesis bounds for projected and labelled frame columns. -/
 
@@ -116,8 +118,6 @@ lemma projected_row_synthesis {n : ℕ} (hn : 0 < n) (P : Matrix (Fin n) (Fin n)
     rw [norm_smul,Real.norm_eq_abs,abs_div,abs_of_pos hroot]
     exact (mul_le_mul (div_le_div_of_nonneg_right (hc e) hroot.le) (hproj.trans_eq hunit)
       (norm_nonneg _) (by positivity)).trans_eq (mul_one _)
-
-open OuterAS
 
 def labelColumn {M : ℕ} (w : Fin M) (t : Bool) (Q : Matrix (Fin n) (Fin n) ℝ)
     (u : Idx M n → ℝ) (e : Idx M n) : EuclideanSpace ℝ (Fin n) :=

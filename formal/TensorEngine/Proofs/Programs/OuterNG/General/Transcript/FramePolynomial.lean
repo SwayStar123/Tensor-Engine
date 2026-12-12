@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameStack
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.MeasureTheory.MeasurableSpace.Defs
 
 /-! Polynomial majorants for frame coefficients under shifts and extensions. -/
 

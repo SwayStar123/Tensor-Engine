@@ -1,8 +1,3 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Interpolator
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Fibre
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameAlgebra
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameCalculus
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameStack
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FramePolynomial
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.StepFrame
 

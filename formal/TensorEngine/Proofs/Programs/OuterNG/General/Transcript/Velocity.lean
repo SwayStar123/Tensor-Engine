@@ -1,5 +1,6 @@
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Pairing
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Synthesis
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Mesh
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.VelocityDual
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.VelocityRemainder
 
 open MeasureTheory ProbabilityTheory Filter Set

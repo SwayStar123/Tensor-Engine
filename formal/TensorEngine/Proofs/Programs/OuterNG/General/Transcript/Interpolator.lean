@@ -1,6 +1,6 @@
 import Mathlib.Probability.Distributions.Gaussian.Fernique
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Truncation
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.EndpointComparison
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
 
 open MeasureTheory ProbabilityTheory Filter
 open scoped Matrix

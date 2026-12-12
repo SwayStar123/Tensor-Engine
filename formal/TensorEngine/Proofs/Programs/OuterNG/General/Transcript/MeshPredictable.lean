@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshChain
-import Mathlib.MeasureTheory.Function.ConditionalExpectation.Real
 import Mathlib.Probability.Kernel.Condexp
 
 /-! Predictable means and centered increments of the resampling chain. -/

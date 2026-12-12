@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Pairing
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PairingCore
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.SynthesisNorm
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 

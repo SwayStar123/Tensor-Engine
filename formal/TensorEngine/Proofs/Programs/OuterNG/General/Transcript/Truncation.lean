@@ -1,8 +1,7 @@
+import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.EndpointComparison
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.EntryClip
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.EndpointComparison
-import TensorEngine.Proofs.Programs.OuterNG.General.Reduce
-import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 
 /-! Truncated product draws and common-input transport back to the original laws. -/
 

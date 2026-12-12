@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.SynthesisNorm
 import Mathlib.Probability.Kernel.CondDistrib
-import Mathlib.MeasureTheory.Function.ConditionalExpectation.CondexpL2
 import Mathlib.MeasureTheory.Function.SpecialFunctions.Inner
+import Mathlib.Algebra.Order.Star.Real
 
 open MeasureTheory ProbabilityTheory Filter Set
 open scoped ENNReal RealInnerProductSpace
@@ -45,7 +44,7 @@ lemma eLpNorm_le_of_bounded_inner {Ω H : Type*} [MeasurableSpace Ω]
     have hfb (z : Ω) : ‖f z‖ ≤ (k : ℝ) := by
       by_cases hz : z ∈ s k
       · have hz' : ‖m z‖ ≤ (k : ℝ) := hz
-        simpa only [f, F, Set.indicator_of_mem hz] using hz' 
+        simpa only [f, F, Set.indicator_of_mem hz] using hz'
       · simp only [f, F, Set.indicator_of_notMem hz, norm_zero, Nat.cast_nonneg]
     have hφ : Measurable φ := (hf.norm.pow_const _).smul hf
     have hφnorm (z : Ω) : ‖φ z‖ = ‖f z‖^(p-1) := by

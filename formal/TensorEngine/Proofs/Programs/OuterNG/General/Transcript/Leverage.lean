@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.LeverageGram
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Geometry
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Interpolator
-import TensorEngine.Proofs.Programs.OuterNG.Wasserstein
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.LeverageGram
 
 open MeasureTheory ProbabilityTheory Filter
 open scoped ProbabilityTheory
