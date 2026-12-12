@@ -43,11 +43,6 @@ lemma entry_memLp (E : EntryLaws M) {r : ℝ} (hr : 1 ≤ r) (e : Idx M n) :
   obtain ⟨C,_,hC⟩ := entry_lp E hr
   exact (hC n e).trans_lt ENNReal.ofReal_lt_top
 
-private lemma clip_memLp {q : ℝ≥0∞} {ν : Measure ℝ} (h : MemLp (id : ℝ → ℝ) q ν) (cap : ℝ) :
-    MemLp (clip cap) q ν :=
-  h.of_le (measurable_clip cap).aestronglyMeasurable (ae_of_all _ fun x => by
-    simpa only [Real.norm_eq_abs,id_eq] using abs_clip_le cap x)
-
 private lemma tail_bound (E : EntryLaws M) {ρ r : ℝ} (hρ : 0 < ρ) (hr : 1 ≤ r) (A : ℝ) :
     ∃ C : ℝ, 0 ≤ C ∧ ∀ᶠ n : ℕ in atTop, ∀ e : Idx M n,
       eLpNorm (id - clip ((n : ℝ)^ρ/4)) (ENNReal.ofReal r) (E.law n e) ≤

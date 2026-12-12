@@ -534,23 +534,4 @@ theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
           rw [pow_add]
           ring
 
-/-- MatMul outputs are columns of the rows, so their sup norm is at most the rows'. -/
-lemma norm_matMulOutputs_le (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
-    (x : PrimitiveDraw M V n) : ‖matMulOutputs P K c x‖ ≤ ‖P.rows K c x‖ := by
-  refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun α =>
-    (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun k => ?_
-  dsimp only [matMulOutputs]
-  cases P.step k with
-  | register =>
-    dsimp only
-    rw [norm_zero]
-    exact norm_nonneg _
-  | input _ =>
-    dsimp only
-    rw [norm_zero]
-    exact norm_nonneg _
-  | matMul _ _ _ =>
-    dsimp only
-    exact (norm_le_pi_norm (P.rows K c x α) (Fin.castAdd K k)).trans (norm_le_pi_norm (P.rows K c x) α)
-
 end TensorEngine.Programs.OuterNG

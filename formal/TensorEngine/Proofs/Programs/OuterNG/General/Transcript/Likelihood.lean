@@ -88,27 +88,6 @@ private lemma measurable_scores (q : Queries A X) (x : X) (m : A → ℝ) (b : �
   exact ⟨hs,(measurable_pi_apply e).comp (measurable_mv hP measurable_id),
     measurable_dot (measurable_mv hP measurable_const) (measurable_mv hP measurable_const)⟩
 
-lemma observed_score_mgf (q : Queries A X) (x : X) (m : A → ℝ) {b : ℝ} (hb : 0 < b)
-    (k : ℕ) (e : A) (t : ℝ) :
-    (∫ G, let P := projection q x k (observe q x (m + b • G) k)
-          Real.exp (t * observedScore P G e - t^2 * leverageOf P e / 2)
-      ∂stdG A) = 1 := by
-  let s := fun G => observe q x (m+b • G) k
-  let F := fun G => Real.exp (t * observedScore (projection q x k (s G)) G e -
-    t^2 * leverageOf (projection q x k (s G)) e / 2)
-  obtain ⟨_,hz,hl⟩ := measurable_scores q x m b k e
-  have hf : Measurable F := (((hz.const_mul t).sub ((hl.const_mul (t^2)).div_const _)).exp)
-  have hlint : (∫⁻ G, ENNReal.ofReal (F G) ∂stdG A) = 1 := observed_score_mgf_lintegral q x m hb k e t
-  have hi : Integrable F (stdG A) := by
-    refine ⟨hf.aestronglyMeasurable, ?_⟩
-    rw [hasFiniteIntegral_iff_enorm]
-    have hF0 (G : A → ℝ) : 0 ≤ F G := Real.exp_nonneg _
-    simp_rw [Real.enorm_of_nonneg (hF0 _),hlint]
-    exact ENNReal.one_lt_top
-  have h := ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun _ => Real.exp_nonneg _)
-  rw [hlint] at h
-  exact (ENNReal.ofReal_eq_ofReal_iff (integral_nonneg (fun _ => Real.exp_nonneg _)) zero_le_one).1 (by simpa using h)
-
 /-- Translation of the coordinate mean at fixed mark and base mean; the test uses (x₀,Y) only. -/
 lemma integral_fibre_shift (q : Queries A X) (x : X) (m : A → ℝ) {b : ℝ} (hb : 0 < b)
     (k : ℕ) (e : A) (v : ℝ) {F : X × (A → ℝ) → ℝ} (hF : Measurable F)
@@ -384,19 +363,5 @@ lemma likelihood_derivative_lp_uniform (q : Queries A X) (x : X) (m : A → ℝ)
   rw [hM, likelihoodMomentConstant]
   dsimp only [C₀, a]
   ring
-
-/-- At fixed mark and base mean, the restricted scores have all moments on bounded displacements. -/
-lemma likelihood_derivative_lp (q : Queries A X) (x : X) (m : A → ℝ) {b B L : ℝ}
-    (hb : 0 < b) (hL : 0 < L) (k : ℕ) (e : A) (D : Set (Fin k → ℝ)) (hD : MeasurableSet D)
-    (hl : ∀ s ∈ D, leverageOf (projection q x k s) e ≤ L)
-    {r : ℝ} (hr : 1 ≤ r) (hB : 0 ≤ B) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ j : ℕ, j ≤ 2 → ∀ v : ℝ, |v| * (Real.sqrt L / b) ≤ B →
-      eLpNorm (fun G =>
-        let s := observe q x (m + b • G) k
-        let P := projection q x k s
-        D.indicator (fun _ => iteratedDeriv j (likelihood b (observedScore P G e) (leverageOf P e)) v) s)
-        (ENNReal.ofReal r) (stdG A) ≤ ENNReal.ofReal (C * (Real.sqrt L / b)^j) := by
-  exact ⟨likelihoodMomentConstant B r, likelihoodMomentConstant_nonneg B r,
-    likelihood_derivative_lp_uniform q x m hb hL k e D hD hl hr hB⟩
 
 end TensorEngine.Programs.OuterNG.Transcript
