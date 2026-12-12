@@ -2862,10 +2862,11 @@ def test_aligned_routed_product_is_stated_where_the_product_is_read():
 def _route_reading(monkeypatch, held) -> None:
     """Patch `Route`'s change at the selection held to ``held`` (the flip term kept)."""
     from tensor_engine import rulelang
-    from tensor_engine.primitives import route as module
-    monkeypatch.setattr(module.Route, "rule_set", rulelang.RuleSet(
-        "route", forward=module.FORWARD, delta=rulelang.Cat(rulelang.Sum(held, module.K), module.FLIP),
-        backward=(module.D_SCORES, module.D_VALUES), ranks=0))
+    from tensor_engine.defn import selection
+    from tensor_engine.primitives.route import Route
+    monkeypatch.setattr(Route, "rule_set", rulelang.RuleSet(
+        "route", forward=selection.FORWARD, delta=rulelang.Cat(rulelang.Sum(held, selection.K), selection.FLIP),
+        backward=(selection.D_SCORES, selection.D_VALUES), ranks=0))
 
 
 def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch):
@@ -2874,12 +2875,12 @@ def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch
     SGD; both readings) at the shipped rule's, which each member's own update sets. Only the routed change row moves,
     so the patch bites."""
     from tensor_engine import rulelang
-    from tensor_engine.primitives import route as module
+    from tensor_engine.defn import selection
 
     def uncorrelated(weight, value):
-        return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=weight, top=module.TOP, value=value)
-    reading = rulelang.Cat(uncorrelated(module.DWEIGHT, module.VALUES), uncorrelated(module.WEIGHT, module.DVALUES),
-                           uncorrelated(module.DWEIGHT, module.DVALUES))
+        return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=weight, top=selection.TOP, value=value)
+    reading = rulelang.Cat(uncorrelated(selection.DWEIGHT, selection.VALUES), uncorrelated(selection.WEIGHT, selection.DVALUES),
+                           uncorrelated(selection.DWEIGHT, selection.DVALUES))
 
     def derived(ray: str, optimizer, gradient: str):
         graph = moe_block(shared_act=None).along({axis: Fraction(1) for axis in ray.split("+")}, axis="t")

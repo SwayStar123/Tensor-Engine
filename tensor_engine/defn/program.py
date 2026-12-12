@@ -69,7 +69,7 @@ class Reading:
                 layout = x.physical_layout
                 require(layout is not None and len(layout) == len(t.labels)
                         and len(set(t.labels)) == len(t.labels)
-                        and term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE), split=True) == t.labels,
+                        and term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE)) == t.labels,
                         t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
