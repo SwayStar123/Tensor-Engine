@@ -114,8 +114,14 @@ def multiplied(out):
                                if isinstance(b, Param) for i in _inputs(a)))
 
 
-def matrix(out):
+def _parameter_contraction(out):
     return next((t for t in walk(out) if isinstance(t, Ein) and any(isinstance(a, Param) for a in walk(t))), None)
+
+
+def matrix(out):
+    """A diagonal filter can contract a tap without writing a new axis."""
+    mat = _parameter_contraction(out)
+    return mat if mat and {"in", "out"} <= set(roles(out)) else None
 
 
 def outer_product(defn):
@@ -128,7 +134,7 @@ def outer_product(defn):
 
 
 def roles(out):
-    mat = matrix(out)
+    mat = _parameter_contraction(out)
     w = next(t for t in walk(out) if isinstance(t, Param))
     if mat is None:
         return tuple("diag" for _ in w.labels)

@@ -8,7 +8,7 @@ from ..crossover import BaseCount
 from ..exponents import ONE
 from ..graph import Dim, _Unfixed, count_value
 from . import diff, structure
-from .accumulate import summed
+from .contractions import summed
 from .term import FEATURE, KEY, Ein, Input, Rec, Sel, walk
 
 

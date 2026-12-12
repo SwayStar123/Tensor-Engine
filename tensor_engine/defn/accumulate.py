@@ -6,15 +6,11 @@ from dataclasses import replace
 from .. import claims, rules
 from ..assumptions import Coherence, SHARED_BATCH_MEAN, TRAINED_GAIN_READING
 from ..exponents import ONE
-from ..graph import AVERAGED, SUMMED, Dim
 from ..primitives import base
 from ..rulelang import semantics
 from . import diff, structure
+from .contractions import summed
 from .term import BATCH, KEY, POSITION, Co, Ein, Input, Rec, Red, Sel, walk
-
-
-def summed(t):
-    return tuple(dict.fromkeys(l for a in t.args for l in a.labels if l not in t.labels))
 
 
 def _length(labels):
@@ -23,19 +19,6 @@ def _length(labels):
 
 def _slots(stat):
     return [l for l in stat.over if l.sort in (POSITION, BATCH)]
-
-
-def count_dims(out):
-    if isinstance(out, Rec):
-        return (Dim(SUMMED, next(l.terms for l in out.labels if l.sort == POSITION)),)
-    if stat := structure.projection(out):
-        return (Dim(SUMMED, _length(_slots(stat))),) if _slots(stat) else ()
-    for t in walk(out):
-        if isinstance(t, Sel):
-            return (Dim(AVERAGED, t.k),)
-        if isinstance(t, Ein) and (keys := [l for l in summed(t) if l.sort == KEY]):
-            return (Dim(AVERAGED, _length(keys)),)
-    return ()
 
 
 def _channels(scan, labels):

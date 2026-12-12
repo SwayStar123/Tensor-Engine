@@ -9,7 +9,7 @@ from __future__ import annotations
 from ..exponents import ONE
 from ..graph import Dim, Op
 from ..primitives.base import ForwardSum, feature_sum_axis
-from . import reads, term
+from . import contractions, reads, term
 
 
 def _support(t: term.Term, known: dict) -> dict:
@@ -60,7 +60,7 @@ def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[Forw
         if not isinstance(t, (term.Ein, term.Red, term.Rec, term.Fold)) or t.name is None:
             continue
         if isinstance(t, term.Ein):
-            summed = tuple(dict.fromkeys(lab for a in t.args for lab in a.labels if lab not in t.labels))
+            summed = contractions.summed(t)
             if not any(isinstance(a, term.Input) and a.one_hot and set(summed) & set(a.labels) for a in t.args):
                 sums.append(total(t.name, summed, t.args, {}))
         elif isinstance(t, term.Red):

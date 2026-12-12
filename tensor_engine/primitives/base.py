@@ -75,7 +75,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim
+from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -663,7 +663,8 @@ class Primitive:
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         if defn := self.defn(op):
             from ..defn.bases import base_counts
-            return tuple(base_counts(op, graph, defn))
+            from ..defn import contractions
+            return tuple(contractions.tap_counts(defn)) or tuple(base_counts(op, graph, defn))
         return ()
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
@@ -1206,11 +1207,21 @@ class Primitive:
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
-        if defn := self.defn(op):
-            from ..defn.accumulate import count_dims
-            return count_dims(defn.out)
+        from ..defn import contractions, term
+        defn = self.defn(op)
+        if defn is not None and isinstance(defn.out, term.Rec):
+            span = next(l.terms for l in defn.out.labels if l.sort == term.POSITION)
+            return (Dim(SUMMED, span),)
         averaged = self.dependence(op).averaged
-        return () if averaged is None else (Dim(AVERAGED, averaged),)
+        if averaged is not None:
+            return (Dim(AVERAGED, averaged),)
+        if defn is None:
+            return ()
+        # A reduction's explicit features already have dims. Name its implicit axes once.
+        axes = {lab for t in term.walk(defn.out) if isinstance(t, (term.Red, term.Ein)) and t.name
+                for lab in contractions.summed(t)
+                if lab.sort in (term.BATCH, term.POSITION, term.KEY) and lab.count is not None}
+        return (Dim(SUMMED, sum((lab.count for lab in axes), ONE)),) if axes else ()
 
     def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
