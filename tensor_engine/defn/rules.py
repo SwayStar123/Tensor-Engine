@@ -252,11 +252,11 @@ def _coordinate(t, visit, variant):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
-        require(variant is None or normalise.matches(variant, t), t, "matching divisor regimes")
+        require(variant is None or normalise.matches(variant, parts), t, "matching divisor regimes")
         return Reading(t, (visit(x),), program.projection(t, parts), normalise.normalise(_port(0)), gain)
     if parts := selection.parts(t):
         s, v, *_ = parts
-        require(variant is None or selection.matches(variant, t), t, "matching selection regimes")
+        require(variant is None or selection.matches(variant, parts), t, "matching selection regimes")
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), selection.selected(_port(0), _port(1)))
     require(variant is None, t, "a common claim for all variants")
     if pair := _softmax(t):

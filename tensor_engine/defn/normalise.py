@@ -14,16 +14,16 @@ from .structure import projection
 
 def parts(t):
     """Cut the projection at its numerator, not at the leaves of the surrounding program."""
-    constant, gain = 1., None
+    constant = gain = None
     match t:
-        case term.Co(fn="mul", args=(y, term.Const(labels=(), value=constant))):
+        case term.Co(fn="mul", args=(y, term.Const(labels=()) as constant)):
             t = y
     match t:
         case term.Co(fn="mul", args=(y, term.Param() as weight)) if set(weight.labels) <= set(y.labels):
             gain, t = weight, y
     match t:
         case term.Co(fn="mul", args=(_, term.Co(fn="rsqrt", args=(
-                term.Co(fn="add", args=(_, term.Const(labels=(), value=eps))),)))):
+                term.Co(fn="add", args=(_, term.Const(labels=()) as eps)),)))):
             clamp = False
         case term.Co(fn="div", args=(_, term.Co(fn="clamp", attr=eps))):
             clamp = True
@@ -41,9 +41,8 @@ def parts(t):
     return x, kind, square, gain, constant, eps, clamp
 
 
-def matches(variant, t):
-    parts_ = parts(t)
-    return (parts_ is not None and isinstance(parts_[0], term.Input)
+def matches(variant, parts_):
+    return (isinstance(parts_[0], term.Input)
             and (variant is None or variant == parts_[1]))
 
 

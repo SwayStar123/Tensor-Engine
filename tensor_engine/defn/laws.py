@@ -158,19 +158,13 @@ class Radial:
 
 
 def radial(y) -> Radial | None:
-    from .normalise import matches
-    from .structure import projection
-    if not matches(None, y):
+    from . import normalise
+    parts = normalise.parts(y)
+    if parts is None or not normalise.matches(None, parts):
         return None
-    gains = []
-    while isinstance(y.args[1], (t.Param, t.Const)):
-        y, gain = y.args
-        gains.append(gain)
-    square = projection(y)
-    x, root = y.args
-    floor = root.attr if root.fn == "clamp" else root.args[0].args[1]
-    centred = isinstance(x, t.Co)
-    return Radial(x.args[0] if centred else x, square, centred, floor, tuple(reversed(gains)))
+    source, kind, square, gain, constant, floor, _ = parts
+    gains = tuple(g for g in (gain, constant) if g is not None)
+    return Radial(source, square, kind == "layer", floor, gains)
 
 
 def _gain(g, op, ctx):
@@ -300,17 +294,11 @@ class Selected:
         return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
-def _selected(y, op, read, ctx):
-    """selection.matches checks the ranking, numerator and denominator share their scores."""
-    product, scale = y.args
-    weights, v = product.args
-    eps = None
-    if weights.fn == "div":
-        weights, denominator = weights.args
-        eps = denominator.args[1].resolve(ctx)
-    score, mask = weights.args
+def _selected(parts, op, read, ctx):
+    score, v, mask, normalize, floor, scale = parts
+    eps = floor.resolve(ctx) if normalize else None
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
-    return w.contract(read(v), scale.args[0].resolve(ctx) * ctx.factor(op), ctx)
+    return w.contract(read(v), scale.resolve(ctx) * ctx.factor(op), ctx)
 
 
 def _average(queries, keys, score, mask, values):
@@ -366,8 +354,8 @@ def evaluate(out, op, xs, ctx) -> Law:
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
-            if selection.matches(None, y):
-                return _selected(y, op, read, ctx)
+            if (parts := selection.parts(y)) and selection.matches(None, parts):
+                return _selected(parts, op, read, ctx)
             if y.fn == "mul" and isinstance(y.args[1], t.Fac):
                 return read(y.args[0]).scaled(ctx.factor(op))
         if isinstance(y, t.Rec) and scan.rank_one(y):
