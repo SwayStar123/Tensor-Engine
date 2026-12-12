@@ -159,6 +159,11 @@ def piv (u : ℕ) : Prop :=
   cholRec (cls (net.pMat T) net.pTr)
     (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u)) u u ≠ 0
 
+/-- The limit input of slot s at stage u on the stage's Gaussian row. -/
+abbrev pInp (u s : ℕ) (ξ : Fin u → ℝ) : ℝ :=
+  GenX.inpM (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.pTh T u) u s
+    (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u) ξ)
+
 variable {net T}
 
 /-- The limit input of a slot at a later stage is the net's input on the stage's row. -/
@@ -180,6 +185,16 @@ lemma stage_piv (hφ : JointPL (net.idealPhi (net.Ostar T))) {s u : ℕ} (hsu : 
       = cholRec (cls (net.pMat T) net.pTr)
         (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) s (net.pTh T s)) s s :=
   cholRec_congr _ s (fun _ _ ha hb => gramGM_stage _ _ _ hφ hsu.le ha hb) s
+
+/-- **A slot whose limit input, at its own or a later stage u, is a fixed combination of the inputs of earlier slots of
+    its class has a zero pivot at its own stage.** -/
+lemma not_piv_of_comb (hφ : JointPL (net.idealPhi (net.Ostar T))) {s u m : ℕ} (hsu : s ≤ u) (F : Fin m → ℕ)
+    (hF : ∀ i, F i < s) (hcl : ∀ i, cls (net.pMat T) net.pTr (F i) = cls (net.pMat T) net.pTr s) (γ : Fin m → ℝ)
+    (h : ∀ ξ : Fin u → ℝ, net.pInp T u s ξ = ∑ i, γ i * net.pInp T u (F i) ξ) : ¬ net.piv T s := by
+  have h0 := GenX.pivot_zero_of_comb (net.pMat T) net.pTr (fun _ => 1) hφ (net.pTh T u) F hF hcl γ h
+  rcases hsu.eq_or_lt with rfl | hlt
+  · exact fun hp => hp h0
+  · exact fun hp => hp ((stage_piv hφ hlt).symm.trans h0)
 
 /-- **A use of a frozen row expression repeats at every step**: the use of a at step t of an expression that is the
     same at steps t and 0 has the limit G-var of its step-0 use (zero pivot, same input). -/

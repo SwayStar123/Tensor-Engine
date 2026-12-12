@@ -180,6 +180,76 @@ lemma Ostar_prop (hc : Reg c) (κ : Fin S → ℝ) (q : Fin S) (y : ℝ) :
       exact kTok_perp κ q
   simpa [gStep, cLim, tokLim] using this
 
+/-! ### The limit inputs of the W_O uses at a stage -/
+
+section Stage
+
+variable {T} {u : ℕ} (ξ : Fin u → ℝ)
+
+lemma momR_stage (M U : ℕ → ℝ) (t : ℕ) (p q : Fin S) :
+    (net c).momR ((net c).idealZ ((net c).Ostar T) U M) t (.s p q) = M ((net c).slot (.s p q) t) := by
+  rw [Net.momR_idealZ]
+  rfl
+
+lemma rk_v_Y (r q : Fin S) : (net c).N.rk (.v r) < (net c).N.rk (.Y q) := by
+  simp [net, AttnNet.Numbering.ofKey, Tg.rk]
+
+/-- The limit input of the step-0 W_O use at q at stage u: A_0q = Σ_r P_0qr V_0r. -/
+lemma inp_Y0 (q : Fin S) (hs : (net c).slot (.Y q) 0 ≤ u) :
+    (net c).pInp T u ((net c).slot (.Y q) 0) ξ = ∑ r, causalSoftmaxRow q
+      (fun k => (net c).pMom T u ((net c).slot (.s q k) 0)) r * (net c).pRow T u ξ ((net c).slot (.v r) 0) := by
+  rw [Net.pInp, Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl, reR_A]
+  refine sum_congr rfl fun r _ => ?_
+  rw [Net.reR_row_fwd _ _ 0 (b := .v r) (k := 2) (e := Hs c r) rfl,
+    Net.idealZ_use_zero net_wf _ _ (b := .v r) (k := 2) (e := Hs c r) (Or.inl rfl), mul_zero, sub_zero]
+  simp only [momR_stage]
+
+/-- The limit input of the step-1 W_O use at q at stage u: A_1q = Σ_r P_1qr (V_0r − η λ_r g(y)), the W_V events
+    G_r(κ y) = λ_r g(y) of the step-0 backward signal. -/
+lemma inp_Y1 (hc : Reg c) (hφ : JointPL ((net c).idealPhi ((net c).Ostar T))) (q : Fin S)
+    (hs : (net c).slot (.Y q) 1 ≤ u) (huK : u ≤ (net c).K T) :
+    (net c).pInp T u ((net c).slot (.Y q) 1) ξ = ∑ r, causalSoftmaxRow q
+      (fun k => (net c).pMom T u ((net c).slot (.s q k) 1)) r *
+        ((net c).pRow T u ξ ((net c).slot (.v r) 0) - c.adam.η * (lam c (kap c ((net c).pMom T u)) r *
+          gStep c T (kap c ((net c).pMom T u)) ((net c).pRow T u ξ ((net c).slot .bO 0)))) := by
+  rw [Net.pInp, Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl, reR_A]
+  refine sum_congr rfl fun r _ => ?_
+  have hv : (net c).slot (.v r) 1 < u := lt_of_lt_of_le (Net.slot_lt_slot_rk (rk_v_Y r q) 1) hs
+  rw [Net.reR_row_fwd _ _ 1 (b := .v r) (k := 2) (e := Hs c r) rfl,
+    Net.idealZ_fwd _ _ _ 1 (b := .v r) (k := 2) (e := Hs c r) rfl,
+    Net.pRow_repeat net_wf hφ (a := .v r) (k := 2) (e := Hs c r) rfl (fun u z => reR_Hs_static u z 1 r) hv huK ξ]
+  simp only [momR_stage]
+  rw [show (net c).ownRow 2 false (Hs c r) 1 _ _ = fun cc => kap c _ (finProdFinEquiv.symm cc).2 * _ from
+    funext (ownRow_v1 T r _ _)]
+  exact congrArg (fun x => causalSoftmaxRow q (fun k => (net c).pMom T u ((net c).slot (.s q k) 1)) r *
+    ((net c).pRow T u ξ ((net c).slot (.v r) 0) - (net c).mlr 2 * x))
+    (Ostar_prop T hc (kap c ((net c).pMom T u)) r ((net c).pRow T u ξ ((net c).slot .bO 0)))
+
+end Stage
+
 end Limit
+
+/-! ### Classes of the W_O uses -/
+
+lemma cls_Y (T : ℕ) (q q' : Fin S) (t t' : ℕ) :
+    cls ((net c).pMat T) (net c).pTr ((net c).slot (.Y q) t) = cls ((net c).pMat T) (net c).pTr ((net c).slot (.Y q') t') :=
+  (cls_eq_iff _ _).2 ⟨by rw [Net.pMat_fwd T (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
+      Net.pMat_fwd T (net := net c) (a := .Y q') (k := 3) (e := .row (.A q')) rfl],
+    by rw [Net.pTr_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
+      Net.pTr_fwd (net := net c) (a := .Y q') (k := 3) (e := .row (.A q')) rfl]⟩
+
+/-- The instructions of the class opposite to a W_O forward use are its transposed uses: W_Oᵀ on the readout. -/
+lemma opp_Y (T : ℕ) (p : Fin S) (t : ℕ) {s : ℕ}
+    (h : cls ((net c).pMat T) (net c).pTr s = oppClass ((net c).pMat T) (net c).pTr ((net c).slot (.Y p) t)) :
+    ∃ r, s = (net c).slot .bO r := by
+  obtain ⟨-, htr⟩ := (cls_eq_opp_iff _ _).1 h
+  rw [Net.pTr_fwd (net := net c) (a := .Y p) (k := 3) (e := .row (.A p)) rfl] at htr
+  rcases hl : (net c).lab s with _ | ⟨a, r⟩
+  · simp [Net.pTr, hl] at htr
+  · cases a
+    case bO => exact ⟨r, (Net.slot_of_lab hl).symm⟩
+    all_goals
+      simp only [Net.pTr, hl] at htr
+      simp [net, ins] at htr
 
 end TensorEngine.Programs.AttentionAdam.AsNet
