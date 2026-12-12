@@ -14,6 +14,7 @@ from ..capture import Law
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
+from ..index_maps import IndexMap, Map
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
@@ -66,6 +67,12 @@ def row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
 def _check_features(t, layout: tuple):
     if tuple(d for d in layout if isinstance(d, Dim)) != t.dims:
         raise UnlinkedAxes(f"{t.name}: layout {layout} does not hold its dims {t.dims} in order")
+
+
+def _unspecified(op):
+    """A slice without coordinates can fold positions into features. The kernel refuses a changed feature count."""
+    return op.attrs.get("slice") and not (op.attrs.get("select") or {
+        "position_index", "physical_identity", "physical_shape", "order", "physical_index"} & op.attrs.keys())
 
 
 def _keeps_positions(op) -> bool:
@@ -255,9 +262,17 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
+    def index_map(self, op):
+        if _unspecified(op):
+            return IndexMap((Map(("window", True), "top"),), None)
+        return super().index_map(op)
+
+    def local_along(self, op, dim, index):
+        return None if _unspecified(op) else super().local_along(op, dim, index)
+
     def output_layout(self, op):
         # The builder can leave the selection unspecified until the traced physical index is installed.
-        if op.attrs.get("slice") and not op.attrs.get("select"):
+        if _unspecified(op):
             return None
         return super().output_layout(op)
 
@@ -302,8 +317,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return rows.of(x, x.dims) if not op.attrs and over == op.output.dims else None
 
     def keeps_entries(self, op):
-        # A slice without a recorded selection can change the number of entries and refuse execution.
-        return not op.attrs.get("slice") and super().keeps_entries(op)
+        return not _unspecified(op) and super().keeps_entries(op)
 
     def entry_tail(self, op, tails):
         # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
