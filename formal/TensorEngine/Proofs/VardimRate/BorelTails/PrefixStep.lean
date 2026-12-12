@@ -39,7 +39,7 @@ lemma borel_tail_prefix_zero (hbase : SeedEnvelope σ φ X) : PrefixGood A H R X
     simpa only [hrow, hnorm, add_zero] using hseed
 
 /-- For each common cap, one concentration modulus applies to every admissible bounded test. -/
-lemma borel_tail_bounded_succ (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+lemma borel_tail_bounded_succ (h1 : OneOrientation mat tr) (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
     {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
     (hT : TestClass mat tr σ φ θ Tc) {k : ℕ}
     (hI : LocalControl A H G R X k) (hB : StageBudget A H G R X k)
@@ -97,11 +97,9 @@ lemma borel_tail_bounded_succ (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Me
   have hq : 0 < q := by
     refine lt_of_le_of_ne (integral_nonneg fun _ => sq_nonneg _) fun hz => hd ?_
     exact (hgood.zero_rows hφ (hT.integrable_resStar_sq hφ) hz.symm).mono fun _ _ h f _ => h f
-  let SU := retained mat tr σ φ ν (oppClass mat tr k)
   have hc := bounded_center hφ hT hI hB hq hb ht
-  have hw := Typical.large A k hH (4*B*SU.card/η)
-  obtain ⟨S,_,hs,hS⟩ := (((hpast hq).and hc).and hw).measurable
-  let b := η^2/(4*B^2)
+  obtain ⟨S,_,hs,hS⟩ := ((hpast hq).and hc).measurable
+  let b := η^2/(2*B^2)
   have hcost := Cheap.exponential A hH (by
     unfold b
     positivity : 0 < b)
@@ -115,9 +113,9 @@ lemma borel_tail_bounded_succ (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Me
       ((measure_union_le _ _).trans (add_le_add le_rfl (old z f hf had hl))) (by simp [U]))
   refine ae_of_all _ fun e hn => ?_
   obtain ⟨h₁,h₂⟩ := not_or.mp hn
-  obtain ⟨⟨hP,hc⟩,hw⟩ := hS z e (not_not.mp h₁)
+  obtain ⟨hP,hc⟩ := hS z e (not_not.mp h₁)
   simpa only [η,U,b,show 6*(ε/6) = ε by ring] using
-    bounded_section hP hf hb (hfb f hl) ht hw (hc hP f hf (hfb f hl) h₂)
+    forward_section h1 hP hf hb (hfb f hl) ht (hc hP f hf (hfb f hl) h₂)
 
 /-- Unbounded tests reduce to bounded tests and an unconditional i.i.d. clipping cost. -/
 lemma borel_tail_remove_clip (hall : A.F = ⊤) (hH : H.Valid) {k : ℕ}
@@ -243,7 +241,7 @@ theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
     exact ⟨he,step k (Nat.lt_of_succ_le hk) hi.tests hI hp he⟩
 
 /-- The logarithmic instance keeps the whole envelope ball and all positive tolerances in the invariant. -/
-theorem forward_prefix (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+theorem forward_prefix (h1 : OneOrientation mat tr) (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
     (hT : TestClass mat tr σ φ θ (fun _ => Controlled)) (D : ℕ)
     (hbase : SeedEnvelope σ φ X) (hB : ∀ k < D, StageBudget A H (LinearTest H) (fun _ => id) X k) :
     BorelTailInvariant A H (fun _ => id) X (EnvelopeTracking A H (LinearTest H)) D := by
@@ -260,7 +258,7 @@ theorem forward_prefix (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Measurabl
     ⟨fun _ => he _,fun _ _ _ => he _⟩ (fun _ h => h.fixed) ?_ D le_rfl
   intro k hk hprev hI hp hgood
   have hb := hB k hk
-  have ht := borel_tail_bounded_succ A H (LinearTest H) (fun _ => id) X hall hH hφ hT hI hb hp hgood hprev.bounded
+  have ht := borel_tail_bounded_succ A H (LinearTest H) (fun _ => id) X h1 hall hH hφ hT hI hb hp hgood hprev.bounded
   exact ⟨ht,borel_tail_remove_clip A H X hall hH hT hgood ht⟩
 
 end TensorEngine.Programs.Measurable

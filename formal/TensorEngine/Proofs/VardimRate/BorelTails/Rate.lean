@@ -165,7 +165,7 @@ theorem vardim_borel_controlled_log_rate (P : Observable C) (h : ℝ) (hh : 0 < 
     (hP : ControlledAt P h) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1)) (logScale (2 / h)) ε := by
   obtain ⟨hH, hpop, X, hbase, hB, hT⟩ := controlled_forward_budget P h hh hh₂ hP hf
-  have hi := forward_prefix (allPositiveDesign P hP.1 hf) _ X rfl hH
+  have hi := forward_prefix (allPositiveDesign P hP.1 hf) _ X (fun _ _ _ => rfl) rfl hH
     (measurable_rowGate P.spec hP.1) hpop P.D hbase hB
   exact forward_transfer P hP.1 hf hpop hP.2.2.1 _ (LinearTest _) (fun _ => id) X
     ⟨hi.good,hi.tests.fixed⟩ hT ε hε

@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.ProjectedTail
+import TensorEngine.Proofs.Programs.Measurable.GaussShift
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.Programs.Measurable.Limit
 
@@ -10,6 +10,28 @@ noncomputable section
 namespace TensorEngine.VardimReal.BorelTails
 
 open Programs.Measurable
+
+/-- The two Gaussian scores share one quadratic envelope at any scale bounded below. -/
+private lemma gaussian_score_le {σ v : ℝ} (hσ : 0 < σ) (hv : σ ≤ v) (dm ds x : ℝ) :
+    |x*dm+(x^2-1)*ds| / v ≤ (|dm| + |ds|) / σ * (1+x^2) := by
+  let C := (|dm| + |ds|) / σ
+  have hx : |x| ≤ 1+x^2 := abs_le.2 ⟨by nlinarith [sq_nonneg (x+1/2)], by nlinarith [sq_nonneg (x-1/2)]⟩
+  have hxx : |x^2-1| ≤ 1+x^2 := by
+    exact abs_le.2 ⟨by linarith [sq_nonneg x], by linarith⟩
+  calc |x*dm+(x^2-1)*ds| / (v) ≤ |x*dm+(x^2-1)*ds| / σ :=
+        div_le_div_of_nonneg_left (abs_nonneg _) hσ hv
+    _ ≤ (|x| * |dm| + |x^2-1| * |ds|) / σ := by
+        apply div_le_div_of_nonneg_right _ hσ.le
+        calc
+          _ ≤ |x*dm| + |((x^2-1)*ds)| := abs_add_le _ _
+          _ = _ := by rw [abs_mul, abs_mul]
+    _ ≤ C * (1+x^2) := by
+      dsimp [C]
+      apply (div_le_iff₀ hσ).2
+      have h := add_le_add (mul_le_mul_of_nonneg_right hx (abs_nonneg dm))
+        (mul_le_mul_of_nonneg_right hxx (abs_nonneg ds))
+      calc _ ≤ _ := h
+           _ = _ := by field_simp
 
 /-- Weighted kernel comparison takes the minimum of the size envelope and its derivative envelope. -/
 lemma weighted_kernel_min (B d A σ M : ℝ) (hB : 0 ≤ B) (hd : 1 ≤ d)

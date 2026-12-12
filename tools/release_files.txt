@@ -3689,7 +3689,6 @@ formal/TensorEngine/Proofs/VardimRate/BorelTails/Prefix.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/PrefixStep.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/ProductTilt.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/ProjectedCost.lean
-formal/TensorEngine/Proofs/VardimRate/BorelTails/ProjectedTail.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/ProjectedTrial.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/ProjectedWindow.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/Propagation.lean

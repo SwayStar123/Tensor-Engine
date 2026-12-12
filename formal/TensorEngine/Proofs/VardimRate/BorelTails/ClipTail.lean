@@ -1,4 +1,4 @@
-import Mathlib.Probability.Independence.InfinitePi
+import TensorEngine.Proofs.VardimRate.BorelTails.TrialAverage
 import TensorEngine.Proofs.VardimRate.BorelTails.Concentration
 import TensorEngine.Proofs.VardimRate.BorelTails.Prefix
 
@@ -69,10 +69,7 @@ lemma cheap_window_tail (hH : H.Valid) {k : ℕ} (w : A.ι → ℕ)
   let r := w z
   let ι := Fin.castLE (hn z)
   let F := fun E : Fin (A.N z) → Fin k → ℝ => fun i => E (ι i)
-  have hm : Measurable F := measurable_pi_iff.2 fun _ => measurable_pi_apply _
-  have hmap : (Limits.weightLaw (A.N z) k).map F = Limits.weightLaw r k := by
-    simpa only [Measure.infinitePi_eq_pi, Fin.castLEEmb_apply, F, ι, r, Limits.weightLaw, stdPi] using Measure.map_infinitePi_infinitePi_of_inj
-      (P := fun _ : Fin (A.N z) => stdPi k) (Fin.castLEEmb (hn z)).injective
+  have hwF := trial_window (stdPi k) (hn z)
   let S := {v : Fin r → Fin k → ℝ | (∫ e, X e ∂stdPi k) + δ < (∑ i, X (v i)) / r}
   have hS : MeasurableSet S := measurableSet_lt measurable_const
     ((Finset.measurable_sum _ fun i _ => hX.comp (measurable_pi_apply i)).div_const _)
@@ -82,7 +79,8 @@ lemma cheap_window_tail (hH : H.Valid) {k : ℕ} (w : A.ι → ℕ)
     simp only [Set.mem_ofPred, Set.mem_preimage, S, winAvg_eq (hn z), div_eq_inv_mul]
     rfl
   dsimp only
-  rw [he, ← Measure.map_apply hm hS, hmap]
+  rw [he]
+  refine (hwF.measure_preimage hS.nullMeasurableSet).le.trans ?_
   exact (hs X hX hXY r ((A.m_pos z).trans_le (hw z)) δ hδ hδ').trans (ENNReal.ofReal_le_ofReal
     (mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (neg_le_neg (mul_le_mul_of_nonneg_left
       (H.eval_mono hH (Nat.cast_nonneg _) (Nat.cast_le.2 (hw z))) (by positivity)))) hL.le))
