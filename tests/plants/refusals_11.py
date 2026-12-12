@@ -323,12 +323,6 @@ def _fixed_point(hop=None):
         return solve._fixed_point(provenance.along_ray(_head()[1], {"width": Fraction(1)}))
 
 
-@cache
-def _recorded(name: str):
-    """The first call's arguments of solve's ``name`` in the stack's derivation under Adam."""
-    return calls(solve, name, lambda: derive_for(prenorm_mlp_stack(), ADAM))[0][0]
-
-
 def _in_solve(call, patches):
     """``call()`` with ``patches`` ((attribute, value) of solve) planted."""
     with contextlib.ExitStack() as stack:
@@ -337,14 +331,28 @@ def _in_solve(call, patches):
         return call()
 
 
-def _in_proof(name: str, *patches, proof: bool = True):
-    """Solve's ``name`` at its recorded arguments, ``patches`` planted, inside a swept ``proof`` (whose map the solve
-    does not certify)."""
-    with exponents.swept({"planted"}) if proof else contextlib.nullcontext():
-        return _in_solve(lambda: getattr(solve, name)(*_recorded(name)), patches)
+def _feedback(fault=None):
+    from tests.sweep_context import SweepContext
+
+    def step(state):
+        if fault == "initial" or fault == "later" and state and not exponents.freed():
+            raise solve.ScaleTooComplex("planted")
+        if exponents.freed():
+            if fault == "budget":
+                exponents._spend(1)
+            if fault == "read":
+                raise NotUniform("planted")
+            if fault == "later":
+                raise fixpoint.Unsolved("planted")
+        ctx = SweepContext(unsettled=[], issues=[], certified_map=True)
+        return ctx, {"s": (state.get("s", ONE) / 2 + N)}
+
+    with exponents.search_budget(0) if fault == "budget" else contextlib.nullcontext():
+        return solve._feedback(step, {}, "stream")
 
 
-AT_ONCE = ("SOLVE_AFTER", 0)
+def _joint(term):
+    return solve._joint_map({("x",): term}, {("x",): "s"}, {("x",): ONE}, "t", [{"x": None}, {"x": ONE}])
 
 
 @cache
@@ -375,15 +383,14 @@ SOLVER = {
     "tensor_engine.solve:_reach": guards(_reach, (False,), [(True,)], RuntimeError),
     "tensor_engine.solve:_fixed_point": guards(_fixed_point, (), [(lambda along, start, ctx: (None, None, None),)],
                                                RuntimeError),
-    "tensor_engine.solve:_backward": (
-        Plant(lambda: _in_proof("_backward", ("_backward_sweep", raiser(solve.ScaleTooComplex("planted"))),
-                                proof=False),
-              lambda: _in_proof("_backward", proof=False), raises=solve.ScaleTooComplex),
-        Plant(lambda: _in_proof("_backward", AT_ONCE, ("_least_fixed_point", raiser(fixpoint.Unsolved("planted")))),
-              lambda: _in_proof("_backward", AT_ONCE), raises=NotUniform)),
-    "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(
-        lambda: _in_proof("_sweep_changes", AT_ONCE), lambda: _in_proof("_sweep_changes", AT_ONCE, proof=False),
-        raises=NotUniform),
+    "tensor_engine.solve:_feedback": (
+        *guards(_feedback, (), [("initial",), ("later",), ("budget",)],
+                (solve.ScaleTooComplex, solve.ScaleTooComplex, SearchExhausted)),
+        Plant(lambda: _feedback("read"), _feedback,
+              fired=lambda result: isinstance(result[0].unsettled[0].error, NotUniform),
+              silent=lambda result: result[0].settled)),
+    "tensor_engine.solve:_joint_map": guards(_joint, (ONE,), [(Mono.of(s=-1, t=1),), (Mono.of(s=1, t=-1),)],
+                                             fixpoint.Unsolved),
     "tensor_engine.solve:derive_uncertified": guards(_uncertified, (), [
         (("evaluate_resolved", _training_refused(solve.evaluate_resolved)),)], DerivationError),
 }

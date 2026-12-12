@@ -3900,8 +3900,8 @@ def test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in():
 
 @requires_lean
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
-    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
-    while the query keeps the real cap."""
+    """The fuel comparison sees a one-pass prefix paired with a full-fuel query, but accepts that
+    same prefix against a one-pass query."""
     args = _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions())
     cap = SWEEP_FUEL
     q, real = _sweep_query(args)

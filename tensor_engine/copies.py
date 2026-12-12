@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
-from .exponents import Mono, mono_max
+from .exponents import Mono, mono_max, term_key
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
@@ -496,21 +496,26 @@ def init_meets_own(op: Op, xs: list, inits: list, trains: list, changes: dict, p
     if not deviation_rule(op, flow.axis):
         return []
     on = [t.name in flow.tensors for t in rules.operands(op)]
-    terms, seen = [], set()
+    terms, seen = {}, set()
     for c, moved in changes.items():
         q = _live(c, p)
         met = [t if flowing else dx for t, dx, flowing in zip(trains, moved, on)]
         for i, d in enumerate(inits):
             others = [None if j == i else m for j, m in enumerate(met)]
-            if d is None or all(m is None for m in others) or (i, tuple(others), q) in seen:
+            key = i, tuple(map(term_key, others)), q
+            if d is None or all(m is None for m in others) or key in seen:
                 continue
-            seen.add((i, tuple(others), q))
+            seen.add(key)
             alone = [d if j == i else None for j in range(len(xs))]
-            products = Counter(run(xs, [d if j == i else m for j, m in enumerate(met)], q, centered=True))
-            products.subtract(run(xs, alone, q, discard=True, centered=True)
-                              + run(xs, others, q, discard=True, centered=True))
-            terms += [t for t, k in products.items() if k > 0 and t not in terms]
-    return terms
+            # Termwise inclusion: equal terms coalescing on a slice add their multiplicities on both sides.
+            joint = run(xs, [d if j == i else m for j, m in enumerate(met)], q, centered=True)
+            separate = (run(xs, alone, q, discard=True, centered=True)
+                        + run(xs, others, q, discard=True, centered=True))
+            products = Counter(map(term_key, joint)) - Counter(map(term_key, separate))
+            for t in joint:
+                if term_key(t) in products:
+                    terms.setdefault(term_key(t), t)
+    return list(terms.values())
 
 
 def update_meets_curved(op: Op, xs: list, inits: list, p: ParamScales | None, flow: Flow, run) -> list:
@@ -550,8 +555,8 @@ def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, 
     from .solve import _feedback, _feedback_context
     updates_in_flow = [r for rs in stream_updates(graph).values() for r in rs if r.name in flow.tensors]
 
-    def sweep(state, checking):
-        target = _feedback_context(ctx, checking)
+    def sweep(state):
+        target = _feedback_context(ctx)
         previous = {t: (pair[0], pair[1]) for t, pair in state.items()}
         parts = deviation_pass(graph, flow, fwd, change, scales, updates, target, previous)
         # A finite crossover probe asks whether all rows have stopped moving at the horizon.

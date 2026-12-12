@@ -1709,7 +1709,7 @@ def _size(channels: dict) -> Mono | None:
 # past the scale cap is: a tractability bound, not derived, that like `exponents.MAX_MONOMIALS` decides which uses are
 # derived and which read coarser or capped (so DeepSeek-V4.1's rules depend on it; sizes: findings 2026-11-16). A
 # replayed or cached search charges its steps, so the outcome is the computation's alone.
-BUILT_SEARCH_STEPS = 1_000_000
+BUILT_SEARCH_STEPS = exponents.SEARCH_STEPS
 
 
 # (graph, the assumptions a built sweep reads but the shares) -> use -> (the largest ratio budget to try, the refusal

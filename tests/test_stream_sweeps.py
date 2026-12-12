@@ -459,11 +459,52 @@ def test_gain_cycles_are_decided_without_a_sweep_cap(kind):
              "joint": "joint changes and copy deviations", "gradient": "residual stream gradients"}[kind]
     assert not d.settled and d.unsettled[0].startswith(f"{label} diverge (derived):")
     assert "width=1" in d.unsettled[0]
+    cycle = d.unsettled[0].error.witness.edges
+    assert cycle[0][0] == cycle[-1][1] and sum(gain for _, _, gain in cycle) == 1
 
 
 def test_deviation_feedback_capped_after_many_equal_increments():
-    def step(state, checking):
+    def step(state):
         value = mono_min([state["x"] + GROWTH, CAP])
         return SweepContext(issues=[], unsettled=[], certified_map=True), {"x": value}
     ctx, found = solve._feedback(step, {"x": ONE}, "copy deviations")
     assert ctx.settled and found == {"x": CAP}
+
+
+def test_copy_products_can_be_extracted_from_a_noncopy_mhc_start(monkeypatch):
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+
+    d = derive_for(conformance_graph(copied=False), ADAM, init_independent_of=("depth",))
+    assert d.settled
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 0)
+    extracted = solve.evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    assert extracted.streams == d.streams and extracted.deviation == d.deviation
+
+
+def test_a_falling_copy_part_cannot_leave_its_earlier_writes_in_the_stream():
+    """The trained norm's divisor lowers the copy part when h grows: h=1 and h=n are successive
+    nested readings, and replay at h=n alone would merely keep a stale write."""
+    graph = Graph()
+    d = graph.dim("d", base_size=4, width=1)
+    j, k = graph.dim("j", base_size=2), graph.dim("k", base_size=2)
+    h = graph.stream(graph.input("x", (k, d), encoding="dense"), "h", depth=ONE)
+    v = graph.linear(h, d, "V")
+    graph.freeze("V")
+    copies = graph.expand(v, (j, d), "expanded", new=(0,))
+    z = graph.add(copies, graph.input("v", (j, d), encoding="dense"), "z")
+    values = graph.norm(z, "norm", over=(d,), gain=False, eps=0)
+    a = graph.input("a", k, encoding="dense")
+    logits = graph.bias(graph.expand(a, (j, k), "dup", new=(0,)), "logits")
+    p = graph.sinkhorn(logits, j, k, "P", eps=0)
+    graph.loss(graph.residual(h, graph.mix(p, values, j, "mixed"), "res", scale=ONE), CROSS_ENTROPY)
+    assumptions = Assumptions(propagation=Propagation(), grown_starts=())
+
+    def at(update):
+        scales = {"V": ParamScales(n(width="-1/2"), None), "logits": ParamScales(None, update, update)}
+        return solve.evaluate(graph, scales, assumptions, unsettled=True)
+
+    assert at(ONE).settled
+    refused = at(GROWTH)
+    assert not refused.settled and isinstance(refused.unsettled[0].error, solve.Unsolved)
+    assert "not certified monotone" in refused.unsettled[0]

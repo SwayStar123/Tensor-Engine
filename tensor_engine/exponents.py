@@ -100,12 +100,17 @@ def free(axes: Iterable[str]):
 _EQUATIONS: ContextVar[bool] = ContextVar("equations", default=False)
 
 
+# Share the normal-form work limit with built sweeps. Never enlarge an enclosing budget.
+SEARCH_STEPS = 1_000_000
+
+
 @contextmanager
 def equations():
-    """Intermediate stream equations over free axes are not concrete scales. Limit the latter on replay."""
+    """Limit equation work, not the number of pieces in the result. Concrete replay keeps its size limit."""
     token = _EQUATIONS.set(True)
     try:
-        yield
+        with search_budget(SEARCH_STEPS):
+            yield
     finally:
         _EQUATIONS.reset(token)
 
@@ -632,8 +637,12 @@ def mono_min(items: Iterable[Scale]) -> Scale | None:
     items = list(items)
     if not items:
         return None
-    return reduce(lambda x, y: normal([[*g, *h] for g in _groups(x) for h in _groups(y)]), items[1:],
-                  normal([list(g) for g in _groups(items[0])]))
+    def meet(x, y):
+        left, right = _groups(x), _groups(y)
+        if _EQUATIONS.get():
+            _spend(len(left) * sum(map(len, right)) + len(right) * sum(map(len, left)))
+        return normal([*g, *h] for g in left for h in right)
+    return reduce(meet, items[1:], normal(_groups(items[0])))
 
 
 def ray_label(rates: Mapping[str, Fraction]) -> str:
@@ -760,6 +769,14 @@ def representation(x: Scale) -> tuple[tuple[Mono, ...], ...]:
     return _groups(x)
 
 
+def term_key(x):
+    """Match occurrences in a termwise multiset, never branch on the value on a slice.
+    Even representation's monomials guard their hash: use the literal powers here."""
+    if x is None or not _FREE.get():
+        return x
+    return tuple(tuple(m._powers for m in g) for g in representation(x))
+
+
 @_exact
 def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
     """Each group's distinct monomials sorted, and the distinct groups sorted: a form independent of input order."""
@@ -776,6 +793,8 @@ def normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one.
     Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`), read at each call: the cached form carries no cap."""
     groups = _sorted(groups)
+    if _EQUATIONS.get():
+        _spend(sum(map(len, groups)))
     result, size = _reduced(groups)
     limit = MAX_MONOMIALS
     if _BUDGET.get() is not None:

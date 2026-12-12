@@ -344,3 +344,23 @@ def test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_wh
                 assert all(iterate[v] <= star[v] for v in system)
         bound += 1
     assert exact and bound      # both outcomes occur
+
+
+def test_divergence_witness_is_a_cycle_of_the_input_system_or_the_failed_scalar_solve():
+    from tensor_engine.fixpoint import NoCandidate, PositiveCycle
+    a, b, step = n(a=1), n(b=1), n(width=1)
+    for system, cycle in [
+        ({"unrelated": ONE, "a": b, "b": a + step}, {("a", "b", 1), ("b", "a", 0)}),
+        ({"unrelated": ONE, "a": ONE, "b": b + step}, {("b", "b", 1)}),
+    ]:
+        with pytest.raises(Diverges) as result:
+            least_fixed_point(system)
+        witness = result.value.witness
+        assert isinstance(witness, PositiveCycle) and set(witness.edges) == cycle
+        assert all(t == u for (_, t, _), (u, _, _) in zip(witness.edges, witness.edges[1:] + witness.edges[:1]))
+    affine = {"a": (a + b) / 2 + step, "b": (a + b) / 2 + step}
+    with pytest.raises(Diverges) as result:
+        least_fixed_point(affine)
+    witness = result.value.witness
+    assert isinstance(witness, NoCandidate)
+    assert dict(witness.system) == affine and witness.scalar == b + step * 2

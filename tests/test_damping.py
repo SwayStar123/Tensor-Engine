@@ -76,7 +76,7 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
 
 def _exact_stream(writes):
     """Solve one certified channel from the same iterate with the given write rule."""
-    def sweep(state, checking):
+    def sweep(state):
         x = state["stream"]["prop"]
         return SimpleNamespace(certified_map=True), None, None, {"stream": {"prop": x.max(writes(x))}}
 
