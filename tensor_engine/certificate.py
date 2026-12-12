@@ -29,7 +29,7 @@ from .claims import solver_certificates as sc
 from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
-from .onset import gradient_reach
+from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import backward_cuts, sign_symmetric_draw
 from .roles import stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token
@@ -106,11 +106,11 @@ def _param_sums(op) -> bool:
             and not primitives.of(op).count_dims(op))
 
 
-def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
+def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[str, bool]) -> list[str]:
     """The graph IR the certificate binds (`Core/CertData.lean`'s `op` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
     declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
-    own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter is mapped
+    own-change budget (`solve._own_budget`), whether its output is exactly zero or unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
     its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
     core's init-coherence decision, `Core/Coherence.lean`), and what the core's update-attainment decision reads
@@ -134,6 +134,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]
                 "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
+                "zero": "1" if zeros[op.output.name] else "0",
                 "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
                 "psum": "1" if op.param is not None and _param_sums(op) else "0",
                 "loss": "1" if op.output.name in losses else "0",
@@ -192,9 +193,7 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     whys = []
     for (_, reason), (op, _, source) in zip(rows, sources):
         candidates = ",".join(map(str, sorted(set(by_op.get(id(op), ()))))) or "-"
-        if isinstance(reason, solve.Frozen):
-            whys.append("none " + _token("reads the previous solve's exact scale (frozen_reads), not replayed"))
-        elif source is not None and source.kind == "bound":
+        if source is not None and source.kind == "bound":
             whys.append(f"bound {index[source.var]}")
         elif source is not None:
             whys.append(f"rule {index[source.var]} {candidates}")
@@ -234,6 +233,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     graph = derivation.graph
     stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
     decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
+    _, zeros = zero_at_init(graph, zero_init_params(derivation))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
     for k, lex in enumerate(lexes):
@@ -246,7 +246,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         axis = lex.axis if isinstance(lex.axis, str) else "ray"
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
+        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zeros)
         lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                   f"assume {_assume(derivation.assumptions, enc)}",
                   *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),

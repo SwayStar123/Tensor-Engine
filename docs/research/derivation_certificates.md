@@ -35,13 +35,14 @@ every row; the steps follow the bound order.
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
 are built from; each mapped parameter's step bound. Every coefficient is uncertified on a missing recipe call, a
-replay error, a rebuilt row reading a forward scale negatively, a unit tensor, split forward reads, a variable kind
+replay error, a missing divisor scale, a unit tensor, split forward reads, a variable kind
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and `live` are Python analyses.
+`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
+`live` are Python analyses.
 
-Desideratum coverage (`Cert.uncovered`, spec `Desired`): an op is covered when outside a stream, with own change
+Desideratum coverage (`Cert.uncovered`, `Desired`): an op is covered when outside a stream, with own change
 terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
 reading: `Generated/Readings.lean`), and its own change reads no update unless the attained update is accepted. Each
 covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
@@ -52,20 +53,37 @@ lowers them (a weaker disjunction, met by `x*` or refused).
 
 ## Rows
 
+A replayed term is a minimum of two affine forms, equal for an ordinary term (`Core/Divisor.lean`). At the result,
+through `cat` and `let` bodies, replay projects `saturate` each way and pairs the terms. Thus a norm can contribute
+`min(g + dx - x, g)` even in a lower replay. A non-lazy row never takes one arm as a lower bound: it drops the whole
+minimum from the own change and refuses coverage. Its other negative forward reads remain refused.
+
+For a listed rule or require, only a recipe call counts. `relax` reads negative forward coefficients (except the
+variable bounded) at the cap 0: a forward variable can exceed the exact scale. Only the relaxation of an operand
+below both at all capped points justifies a row (`belowOther`). At `x*` the recipe instead substitutes exact divisors
+in both and checks the smaller. `scales` takes each output's greatest forward term, recursively reading inputs at
+their scales; missing or over-stated readings fail where needed. A call not shown attained, an exactly zero output
+or a parameter without a `sigma` variable needs `attained divisors`, reported for every coefficient when stated.
+
 | `why` | checked |
 |---|---|
-| `rule var calls` | `var` is owned by the calls' op (its stream for stream kinds); the row is a replayed term in `var`'s channel minus `var`; a `D` row's calls are complete and read no attained change |
-| `rule A<c> calls` | as above, from calls reading each input at its attained part (`solve._attained_change`), their terms replayed at share none (requires at the call's own replay); a live update the core does not show attained is a decided read (`solve.unattained_gradients`) |
-| `require calls` | the row is a replayed require of complete calls |
+| `rule var calls` | a relaxed term in the owned variable's channels minus `var` |
+| `rule A<c> calls` | as above, inputs at attained parts, share none, live update shown attained |
+| `require calls` | a relaxed require at the call's own replay |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
-| `desideratum non_lazy` | enabled (`assume ds`), on `non-lazy tensors` stated; rebuilt as `1 + f - budget - o` from the op's forward term (its exact term where its inputs are exact) and single own-change term (complete shared and local calls at exact inputs), outside a stream |
+| `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
 | `none reason` | masked |
 
 A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns not of the op's own tensors, noise
 channels, a read the engine decided, an `orElse` whose first operand compares an unknown, and any claim (untaken `ite`
 conditions and an empty `orElse` first operand included) whose premise is unstated or decided.
 
-## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Verdict.lean`, `Proofs/Core/Replay.lean`)
+## Proved (`Proofs/Core`)
+
+`certified_maximal`: `x*` meets the recipe (`Holds`) at its own capped divisor scales (`scales_capped`). No point
+meeting it at **any** capped divisor scales improves the target while agreeing on earlier closure targets.
+`justified_holds` shows why no additional listed rows are needed. Relative to replayed terms, `Divisor.lean` proves
+the cap relaxation (`relax_implied`), recursive maximum (`scales_sound`) and minimum test (`entry_spec`).
 
 `certified`: a coefficient the report certifies is `LexMax` over the listed rows plus the rows `required` rebuilds
 (holding every `Imposed` row, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row

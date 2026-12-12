@@ -147,6 +147,13 @@ def saturateExact (env : Env) (a b : Expr) : Bool :=
   | .ok xs, .ok ys => termsBelow xs ys || termsBelow ys xs
   | _, _ => false
 
+/-- Project minima whose terms reach the result unchanged. For read analysis keep both operands. -/
+def Expr.projectMin (pick : Expr → Expr → Expr) : Expr → Expr
+  | .letE n a b => .letE n a (b.projectMin pick)
+  | .cat a b => .cat (a.projectMin pick) (b.projectMin pick)
+  | .saturate a b => pick a b
+  | e => e
+
 /-! ### Decided reads
 
 A vocabulary item whose value the engine's Python decided (an analysis of the graph, or an assumption the engine

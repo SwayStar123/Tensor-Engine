@@ -32,6 +32,7 @@ structure GOp where
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
+  zero : Bool                             -- its output is exactly zero at init (onset.zero_at_init)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
@@ -69,7 +70,7 @@ structure Cert where
 def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
 /-- Whether a what-if (`cert-whatif`) names blocker `family` (`familyOf`); none does in the strict check. A refusal
-    family accepts the rows it refuses unchecked (a row no rule justifies: `frozen`, `unemitted`, `union piece`,
+    family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `union piece`,
     `relaxed desideratum`; a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
 def Cert.accepts (c : Cert) (family : String) : Bool := !refusedFamilies.contains family && c.whatIf.contains family
 
@@ -87,7 +88,7 @@ def between (s pre post : String) : Option String :=
 /-- The blocker family of a rejection, as a what-if names it: a decided read or call field by its decider label or
     key, a kind the rebuild refuses by its kind, else by what the checker refuses. -/
 def familyOf (why : String) : String :=
-  let table := [("frozen_reads", "frozen"), ("union piece", "union piece"), ("no rule emitted", "unemitted"),
+  let table := [("union piece", "union piece"), ("no rule emitted", "unemitted"),
     ("desideratum relaxed", "relaxed desideratum"), ("pinned", "pinned"), ("compares an unknown", "symbolic branch"),
     ("update as attained", "update attained"),
     ("desideratum covers", "desideratum coverage"), ("copy deviations are decided", "copy deviations"),
@@ -258,7 +259,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol
 structure Replayed where
   op : Nat
   channel : String
-  terms : List Exp
+  terms : List (Exp × Exp)               -- the minimum of each pair (equal operands for an ordinary term)
   effects : Effects
   claims : List String
   frag : Bool
@@ -337,8 +338,9 @@ def ownedBy (c : Cert) (g : GOp) (var : Nat) : Bool :=
   | Option.none => false
 
 /-- The terms a replay puts in `channels`: its own when its channel is one, and what it emits to one. -/
-def inChannels (channels : List String) (r : Replayed) : List Exp :=
-  (if channels.contains r.channel then r.terms else []) ++ (r.effects.emits.filter (channels.contains ·.1)).map (·.2)
+def inChannels (channels : List String) (r : Replayed) : List (Exp × Exp) :=
+  (if channels.contains r.channel then r.terms else []) ++
+    (r.effects.emits.filter (channels.contains ·.1)).map fun (_, t) => (t, t)
 
 /-- Call `k`'s input changes, each `none` or a variable index. -/
 def changeVars (c : Cert) (k : Nat) : List (Option Nat) :=
@@ -365,17 +367,6 @@ def incomplete (c : Cert) (k : Nat) : Option String := do
   let channel := Protocol.str call.fields "channel" "shared"
   let left := ((changeVars c k).zip g.ins).find? fun (d, t) => d.isNone && (varOf c ("D" ++ channel) t).isSome
   left.map fun (_, t) => s!"call {k} leaves out the change of {t} in channel {channel}"
-
-/-- Call `k` reads each input's change as `solve._attained_change` does: at its attained part (`A<channel>`) where it
-    has one, else at its change bound (`D<channel>`, `_` where none). -/
-def attainedInputs (c : Cert) (channel : String) (k : Nat) : Bool :=
-  match c.calls[k]? with
-  | some call => match c.ops[call.op]? with
-    | some g => Protocol.str call.fields "channel" "shared" == channel && (changeVars c k).length == g.ins.length &&
-      ((changeVars c k).zip g.ins).all fun (d, t) =>
-        d == (varOf c ("A" ++ channel) t).orElse fun _ => varOf c ("D" ++ channel) t
-    | Option.none => false
-  | Option.none => false
 
 /-- Call `k` runs its parameter's update live (`mu` set) where the core does not show it attained (`updated`): in an
     attained-change row, it reads the update as attained, which `solve.unattained_gradients` decides. -/
@@ -448,7 +439,7 @@ def why : List String → Except String Why
   | ts => throw s!"bad justification {ts}"
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
     fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
@@ -468,11 +459,12 @@ def gop (tokens : List String) : Except String GOp := do
            | s => Protocol.pctDecode s,
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
+         zero := Protocol.str f "zero" "1" != "0",
          psum := Protocol.str f "psum" "0" == "1", loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
+           "split", "zero", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

@@ -1,10 +1,5 @@
-"""Derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`): a clean
-certificate's what-if (the engine's decisions accepted: the strict check certifies none of mlp's exponents, each
-first rejection a decided read) certifies exponents equal to the derivation's, accepting a blocker's family moves it
-on, no what-if accepts a refutation, its report echoes the premises and names what each certified exponent read,
-emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step reading no decided fact is
-held back only by the recipe's rows; the core's desideratum coverage is within the engine's; a certificate leaving rows out is not certified (the core rebuilds the recipe's
-rows); every premise's claims are in the core's table. The planted holes are in `tests/plants/certificate.py`."""
+"""Derivation certificates: emission, premise tables, strict and what-if verdicts, recipe completeness and
+desideratum coverage. The planted holes are in `tests/plants/certificate.py`."""
 from __future__ import annotations
 
 import re
@@ -17,8 +12,8 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, MUON, certificate, core, derive_for, param_geometry, rules
-from tensor_engine.assumptions import Assumptions, Structure
+from tensor_engine import ADAM, MUON, certificate, core, derive_for, param_geometry, rules, solve
+from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -146,6 +141,22 @@ def test_the_core_knows_what_each_premise_reached_on_the_grid_rests_on(graph, de
 
 def test_every_premise_with_a_consequence_is_in_the_cores_table():
     assert rests.computed() == []
+
+
+@needs_core
+def test_the_emitted_norm_rows_replay():
+    """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate."""
+    lex = sc.capture(lambda: derive_for(M.attention_block(), ADAM))[0]
+    frozen = {i for i, (_, why) in enumerate(lex.rows) if isinstance(why, solve.Frozen)}
+    emitted = plants._attention()
+    whys = [line.split()[1] for line in emitted.text.splitlines() if line.startswith("why ")]
+    assert {whys[i] for i in frozen} == {"rule", "bound"}
+    assert frozen.isdisjoint(certificate.check(emitted).rejected)
+
+
+def test_the_cores_divisor_premise_is_the_engines():
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Divisor.lean").read_text(encoding="utf-8")
+    assert f'def divisorPremise : String := "{attained_divisors(["x"]).name}"' in source
 
 
 def test_the_cores_noise_channels_are_the_engines():

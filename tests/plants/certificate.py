@@ -34,8 +34,8 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
 
 
 OK = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 certified 0 fragment - -"
-FROZEN = frozenset({"frozen"})
-BLOCKED = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 uncertified: planted\nblocker 0 frozen open"
+UNEMITTED = frozenset({"unemitted"})
+BLOCKED = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
 
 
 def _head(accept: frozenset) -> str:
@@ -405,8 +405,8 @@ def _attention() -> certificate.Emitted:
 
 def _attend_reads(drop: bool):
     """attention_block's first certificate in a what-if, as a derivation whose bound lines these are; ``drop``: each op
-    line binding operands past its inputs (attend's scores) binds none. The what-if also accepts ln's symbolic norm
-    branch, whose non-lazy row the checker does not rebuild."""
+    line binding operands past its inputs (attend's scores) binds none. The what-if also accepts the symbolic branch
+    in attend's forward rule."""
     lines = [re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
              for line in _attention().text.split("\n")]
     return _checked(lines, certificate.DECIDED | {"symbolic branch"}, rebound=True, of=_attention)
@@ -510,17 +510,17 @@ PLANTS = {
         Plant(lambda: _stand_in(OK + "\n1 0 uncertified: planted"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
         # M5: a report is of the mode asked
-        Plant(lambda: _stand_in(_head(FROZEN)), lambda: _stand_in(OK), raises=core.CoreError,
+        Plant(lambda: _stand_in(_head(UNEMITTED)), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: not r.accepted),
-        Plant(lambda: _stand_in(OK, FROZEN), lambda: _stand_in(_head(FROZEN), FROZEN), raises=core.CoreError,
-              silent=lambda r: r.accepted == FROZEN),
-        Plant(lambda: _stand_in(_head(certificate.DECIDED), FROZEN), lambda: _stand_in(_head(FROZEN), FROZEN),
-              raises=core.CoreError, silent=lambda r: r.accepted == FROZEN),
+        Plant(lambda: _stand_in(OK, UNEMITTED), lambda: _stand_in(_head(UNEMITTED), UNEMITTED), raises=core.CoreError,
+              silent=lambda r: r.accepted == UNEMITTED),
+        Plant(lambda: _stand_in(_head(certificate.DECIDED), UNEMITTED), lambda: _stand_in(_head(UNEMITTED), UNEMITTED),
+              raises=core.CoreError, silent=lambda r: r.accepted == UNEMITTED),
         # a blocker line per uncertified exponent, once
-        Plant(lambda: _stand_in(BLOCKED.rsplit("\n", 1)[0]), lambda: _stand_in(BLOCKED), raises=core.CoreError,
-              silent=lambda r: r.blockers == {"x": ("frozen", True)}),
-        Plant(lambda: _stand_in(BLOCKED + "\nblocker 0 frozen open"), lambda: _stand_in(BLOCKED), raises=core.CoreError,
-              silent=lambda r: r.blockers == {"x": ("frozen", True)}),
+        Plant(lambda: _stand_in(BLOCKED.rsplit("\n", 1)[0]), lambda: _stand_in(BLOCKED),
+              raises=core.CoreError, silent=lambda r: r.blockers == {"x": ("unemitted", True)}),
+        Plant(lambda: _stand_in(BLOCKED + "\nblocker 0 unemitted open"), lambda: _stand_in(BLOCKED),
+              raises=core.CoreError, silent=lambda r: r.blockers == {"x": ("unemitted", True)}),
         # pinned exponents keep a verdict: one per exponent the solve solved or pinned
         Plant(lambda: _stand_in(OK, solution={0: Fraction(0), 1: Fraction(1)}),
               lambda: _stand_in(OK + "\npin 1 uncertified: pinned\nblocker 1 pinned refused",
