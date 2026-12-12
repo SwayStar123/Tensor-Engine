@@ -20,9 +20,9 @@ from .fx_ops import IDENTITY_METHODS, REDUCTIONS as FX_REDUCTIONS, node_argument
 from .graph import Dim
 
 
-
 def shadow() -> bool:
     return os.environ.get("TE_AXES_SHADOW") == "1"
+
 
 EQV_CAP = 1 << 20    # residue classes `Ext.eqv` may enumerate
 
@@ -31,7 +31,9 @@ NOT_DERIVED = Stated("axis extents not derived",
 # what `Ext.eqv`'s proofs of the shipped extents rest on (`Proofs/Core/Ext.lean`, `eqv_sound`)
 EQV_PREMISES = (Stated("reshapes run", "a reshape runs only where its segments' products agree (each equation is "
                        "certified at every traced build and is a premise beyond them)"),
-                Stated("counts are positive", "every extent and count a trace reads is at least 1"))
+                Stated("counts are positive", "every extent and count a trace reads is at least 1"),
+                Stated("constant counts stay constant", "a count equal at every traced build (an argument, an input "
+                       "size, a reshape's inferred size) is that constant beyond them"))
 
 SORTS = {"B": "B", "F": "F", "C": "F", **dict.fromkeys("THWSD", "P")}       # input layout letters
 ROLES = {"batch": "B", "pos": "P", "feat": "F"}
@@ -241,19 +243,20 @@ class AxisProg:
         """A traced `torch.Size` as extent trees, where every entry is a count AX derives: a tensor's shape, a `Size`
         of counts, a slice or an int of one, or two concatenated."""
         key, args = op_key(n), n.args
+        known = all(a.name in self.sizes for a in args if isinstance(a, fx.Node))
         try:
             if _shape_of(n) is not None:
                 like = _shape_of(n)
                 self.sizes[n.name] = [("s", like.name, k) for k in range(self.rank(like))]
             elif key == "Size":
                 self.sizes[n.name] = [self.scalar(n, (0, k), a) for k, a in enumerate(args[0])]
-            elif key == "getitem" and isinstance(args[1], slice) and args[0].name in self.sizes:
+            elif key == "getitem" and isinstance(args[1], slice) and known:
                 self.sizes[n.name] = self.sizes[args[0].name][args[1]]
-            elif key == "add":
+            elif key == "add" and known:
                 self.sizes[n.name] = [tree for k, a in enumerate(args) for tree in (
                     self.sizes[a.name] if isinstance(a, fx.Node) else
                     [self.scalar(n, (k, j), b) for j, b in enumerate(a)])]
-        except (Unbound, KeyError, AttributeError):
+        except Unbound:
             pass
 
     def extents(self, n, first: int = 1, count: int | None = None) -> list:
@@ -462,7 +465,6 @@ class AxisProg:
         if sum(i is Ellipsis for i in index) > 1:
             raise Unbound("an index with two ellipses")
         kinds = [self.index_kind(i) for i in index]
-        tensors = bool({"tensor", "mask", "list"} & set(kinds))
         width = {"int": 1, "slice": 1, "tensor": 1, "list": 1, "none": 0, "ellipsis": 0}
         consumed = sum(self.records[0][i.name].dim() if kind == "mask" else width[kind] for i, kind in zip(index, kinds))
         axis, read, instructions, advanced = 0, 0, [], []     # output axis so far, source axis read so far
@@ -481,10 +483,10 @@ class AxisProg:
                 hi = 0 if i.stop is None else sub(("m", self.bound(n, p, "stop", i.stop, frame), frame), frame)
                 instructions += [f"aff {axis} {ext(('*', -1, start))} {ext(hi)} {step} 1 1", f"drop {axis + 1}"]
                 axis, read = axis + 1, read + 1
-            elif kind == "int" and not tensors:
+            elif kind == "int":         # a basic select, beside tensor indices too (torch, unlike numpy)
                 instructions += [f"gat {axis} c 1", f"drop {axis}"]
                 read += 1
-            else:       # an advanced index (with a tensor index, ints are advanced too): kept for the joint gather
+            else:       # an advanced index, kept for the joint gather
                 span = self.records[0][i.name].dim() if kind == "mask" else 1
                 advanced.append((p, kind, i, list(range(axis, axis + span))))
                 axis, read = axis + span, read + span
@@ -494,7 +496,7 @@ class AxisProg:
         if instructions:
             basic = f"{n.name}#basic"
             self.ix(basic, source.name, instructions)
-        self.gathered(n, values, basic, axis + rank - read, advanced)       # trailing axes the index leaves
+        self.gathered(n, values, basic, axis + rank - read, advanced, index)     # trailing axes the index leaves
 
     def index_kind(self, i) -> str:
         if i is None or i is Ellipsis:
@@ -509,7 +511,7 @@ class AxisProg:
             return "list"
         raise Unbound(f"an index item {type(i).__name__}")
 
-    def gathered(self, n, values, basic: str, rank: int, advanced: list) -> None:
+    def gathered(self, n, values, basic: str, rank: int, advanced: list, index: tuple) -> None:
         """Advanced indexing: the indexed axes moved first and merged (`perm`, `radix`), gathered jointly at the
         index tensors' broadcast extents (`gat`, a boolean mask at its per-build count), split to them (`radix`) and
         placed where the first indexed axis was when the indices are adjacent, else first (torch's rule)."""
@@ -522,16 +524,19 @@ class AxisProg:
         tensors = [i for _, kind, i, _ in advanced if kind == "tensor"]
         masks = [i for _, kind, i, _ in advanced if kind == "mask"]
         lists = [i for _, kind, i, _ in advanced if kind == "list"]
-        adjacent = [p for p, *_ in advanced] == list(range(advanced[0][0], advanced[-1][0] + 1))
+        between = range(advanced[0][0], advanced[-1][0] + 1)        # ints between advanced indices keep them adjacent
+        adjacent = all(any(p == q for q, *_ in advanced) or self.index_kind(index[p]) == "int" for p in between)
         first = indexed[0] if adjacent else 0
         if masks:
             if len(advanced) > 1:
                 raise Unbound("a boolean mask beside other advanced indices")
-            dims = [self.literal(f"lt:{n.name}:mask", [v.shape[first] for v in values])]
+            dims = [self.var(f"lt:{n.name}:mask", [v.shape[first] for v in values])]
         elif lists:         # a list of ints indexes as the tensor of them
             if tensors or len(lists) > 1:
                 raise Unbound("a list index beside other tensor indices")
-            dims = [len(lists[0])]
+            p = next(p for p, kind, *_ in advanced if kind == "list")
+            dims = [self.literal(f"lt:{n.name}:list", [len(_at(m, (1, p)) if isinstance(m.args[1], tuple)
+                                                            else m.args[1]) for m in self.groups[n.name]])]
         elif len(tensors) == 1:
             dims = [("s", tensors[0].name, k) for k in range(self.rank(tensors[0]))]
         else:
@@ -567,7 +572,7 @@ class AxisProg:
         dim = node_argument(n, "dim", 2, 0) % rank
         offset, pieces = 0, []
         for k, sizes in enumerate(zip(*([piece.shape[dim] for piece in v] for v in values))):
-            size = self.literal(f"pc:{n.name}:{k}", sizes)
+            size = self.var(f"pc:{n.name}:{k}", sizes)
             pieces.append((offset, ("+", offset, size)))
             offset = ("+", offset, size)
         self.pieces[n.name] = (source.name, dim, pieces)
@@ -593,7 +598,7 @@ class AxisProg:
             name, verdict = tokens[k], tokens[k + 1]
             k += 2
             if verdict == "no":
-                out[name] = _unescape(tokens[k])
+                out[name] = core._unname(tokens[k])
                 k += 1
                 continue
             slots = []
@@ -624,8 +629,10 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
     dim_sizes = {d.name: sizes for sizes, d in dims.items()}
     verdicts, disagreements, untyped = Counter(), [], Counter()
     for name, value in values.items():
-        if not isinstance(value, Value) or value.tensor is None or name not in prog.shapes \
-                or len(value.axes) != len(prog.shapes[name][0]):     # an objective folding its reduced axes
+        if not isinstance(value, Value) or value.tensor is None or name not in prog.shapes:
+            continue
+        if len(value.axes) != len(prog.shapes[name][0]):     # e.g. an objective folding its reduced axes
+            verdicts["rank-differs"] += len(value.axes)
             continue
         slots = typed.get(name)
         for k, axis in enumerate(value.axes):
@@ -746,10 +753,6 @@ def _read_ext(tokens: list[str], k: int):
     return (t, a, b), k
 
 
-def _unescape(token: str) -> str:
-    return core._unname(token)
-
-
 def _at(node, path: tuple):
     """The argument of ``node`` at ``path``: a position or keyword, then indices into tuples."""
     head, *rest = path or (0,)
@@ -757,11 +760,6 @@ def _at(node, path: tuple):
     for i in rest:
         out = out[i]
     return out
-
-
-def _dim_path(n, k: int) -> tuple:
-    """`_at` path of `trailing_args(n)`'s ``k``-th entry."""
-    return (1, k) if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else (1 + k,)
 
 
 def _each(v, spatial: int) -> tuple:
@@ -866,8 +864,12 @@ def _reshape(prog: AxisProg, n, values):
 
 
 def _attribute(prog: AxisProg, n, values):
-    """A tensor attribute: `.T` / `.H` reverse the axes, `.mT` / `.mH` swap the last two (`perm`)."""
+    """A tensor attribute: `.T` / `.H` reverse the axes, `.mT` / `.mH` swap the last two (`perm`); a tuple op's
+    `.values` / `.indices` read its elements."""
     source, name = n.args
+    if source.name in prog.tuples and name in ("values", "indices"):
+        element = prog.tuples[source.name]
+        return prog.ix(n.name, element, [_identity(values[0].dim())], values)
     rank = prog.rank(source)
     order = list(range(rank))
     if name in ("T", "H"):
@@ -884,7 +886,7 @@ def _one_hot(prog: AxisProg, n, values):
     ids = n.args[0]
     rank = prog.rank(ids)
     classes = node_argument(n, "num_classes", 1, -1)
-    count = prog.literal(f"lt:{n.name}", [v.shape[-1] for v in values]) if classes == -1 else \
+    count = prog.var(f"lt:{n.name}", [v.shape[-1] for v in values]) if classes == -1 else \
         prog.scalar(n, (1,) if len(n.args) > 1 else ("num_classes",), classes)
     prog.ix(n.name, ids.name, [f"bc {rank} {ext(count)}"], values)
 
@@ -904,7 +906,12 @@ def _squeeze(prog: AxisProg, n, values):
 
 
 def _expand(prog: AxisProg, n, values):
-    source, sizes = n.args[0], prog.extents(n)
+    _expanded(prog, n, values, prog.extents(n))
+
+
+def _expanded(prog: AxisProg, n, values, sizes: list) -> None:
+    """A broadcast to ``sizes`` ("?" keeps an axis): new leading axes (`bc`), each grown axis re-broadcast."""
+    source = n.args[0]
     rank = prog.rank(source)
     new = len(sizes) - rank
     instructions = [f"bc 0 {ext(s)}" for s in reversed(sizes[:new])]
@@ -967,15 +974,8 @@ def _repeat(prog: AxisProg, n, values):
 
 
 def _expand_as(prog: AxisProg, n, values):
-    """`expand(other.shape)`: the `expand` row with the other operand's extents."""
-    source, like = n.args[:2]
-    rank, sizes = prog.rank(source), [("s", like.name, k) for k in range(prog.rank(like))]
-    new = len(sizes) - rank
-    instructions = [f"bc 0 {ext(s)}" for s in reversed(sizes[:new])]
-    for k, s in enumerate(sizes[new:]):
-        if any(v.shape[new + k] != r[source.name].shape[k] for v, r in zip(values, prog.records)):
-            instructions += [f"drop {new + k}", f"bc {new + k} {ext(s)}"]
-    prog.ix(n.name, source.name, instructions or [_identity(rank)], values)
+    like = n.args[1]
+    _expanded(prog, n, values, [("s", like.name, k) for k in range(prog.rank(like))])
 
 
 def _outer(prog: AxisProg, n, values):
@@ -1006,10 +1006,10 @@ def _arange(prog: AxisProg, n, values):
 
 
 def _created(prog: AxisProg, n, values):
-    """A tensor made from sizes (`zeros(2, 3)`, `x.new_ones(size)`) or from data (`tensor`): fresh `U` atoms of
-    those extents (data: its per-build sizes)."""
-    if op_key(n) == "tensor":
-        sizes = [prog.literal(f"lt:{n.name}:{k}", [v.shape[k] for v in values]) for k in range(values[0].dim())]
+    """A tensor made from sizes (`zeros(2, 3)`, `x.new_ones(size)`) or from data (`tensor`, `new_tensor`): fresh `U`
+    atoms of those extents (data: per-build leaves of its sizes)."""
+    if op_key(n) in ("tensor", "new_tensor"):
+        sizes = [prog.var(f"lt:{n.name}:{k}", [v.shape[k] for v in values]) for k in range(values[0].dim())]
     else:
         full = op_key(n) in ("full", "new_full")         # its size argument, then the fill value
         sizes = prog.extents(n, 1 if n.op == "call_method" else 0, 1 if full else None)
@@ -1020,7 +1020,7 @@ def _created(prog: AxisProg, n, values):
 
 def _flip(prog: AxisProg, n, values):
     """Each flipped axis reads c ↦ v - 1 - c (`gat` of its own extent)."""
-    source, dims = n.args[0], prog.extents(n) if n.op == "call_method" else node_argument(n, "dims", 1)
+    source, dims = n.args[0], trailing_args(n) if n.op == "call_method" else node_argument(n, "dims", 1)
     rank = prog.rank(source)
     dims = [d for d in (dims if isinstance(dims, (tuple, list)) else [dims])]
     if not all(type(d) is int for d in dims):
