@@ -522,7 +522,7 @@ class TapeLowering:
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
         """The output's tape node from the inputs' (which series operation the op is)."""
         from ..defn.limit import lower
-        return lower(self.defn(op).out, op, model, xs, layer, name)
+        return lower(pointwise.implicit(self.defn(op).out), op, model, xs, layer, name)
 
     def tp_layout_transform(self, op: Op) -> bool:
         """Whether the tape converts to and from physical storage itself."""
@@ -1732,7 +1732,7 @@ class Primitive(TapeLowering):
         the norm `weight_norm` measures). ``ctx``: the execution context at the shape (with ``seq_len``). A variant
         without a finite bound returns `lipschitz.no_rule` with its reason."""
         from ..defn.bounds import bound
-        return bound(self.defn(op).out, op, xs, weight, ctx)
+        return bound(pointwise.implicit(self.defn(op).out), op, xs, weight, ctx)
 
     def weight_norm(self, op: Op, w, ctx) -> float:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64): the use's
@@ -1763,14 +1763,14 @@ class Primitive(TapeLowering):
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound.
         Top: no bound off trailing layouts."""
         from ..defn.bounds import layouts
-        return layouts(op, self.defn(op).out)
+        return layouts(op, pointwise.implicit(self.defn(op).out))
 
     # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
     def netsor(self, op: Op, ctx):
         """The op at init as a `netsor` instruction (``ctx``: the execution context at the shape), or `netsor.Outside`
         with the reason it is none (the default: only the ops a width theorem is stated for override it)."""
         from ..netsor import instruction
-        return instruction(self.defn(op).out, op, ctx)
+        return instruction(pointwise.implicit(self.defn(op).out), op, ctx)
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:

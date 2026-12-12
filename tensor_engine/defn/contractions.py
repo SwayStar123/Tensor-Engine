@@ -122,6 +122,9 @@ def pairwise(dot):
 def row(out):
     """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
     t = out
+    match out:
+        case term.Ein(args=(weights, term.Pred(pred=("=", _, _)))):
+            t = weights
     parts = normalized(t)
     if parts is None:
         return None

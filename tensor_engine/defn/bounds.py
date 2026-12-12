@@ -7,7 +7,7 @@ from ..lipschitz import (UNIT_BOUND, OpBound, const, extent, factor, feature_axe
 from . import contractions, fold, laws, movement, scan, selection, structure
 from .mask import Inverted
 from .term import (ENTRIES, FEATURE, KEY, POSITION, Mod, Aff, Bc, Buf, Cat, Co, Const, Draw, Ein, Fac, Fold, Input, Move, Param,
-                   Pred, Rec, Red, Sel, Stop, walk)
+                   Pred, Radix, Rec, Red, Sel, Stop, walk)
 
 
 def layouts(op, out):
@@ -502,8 +502,9 @@ def _physical(out, op, x):
     if window := movement.window(out):
         source = op.inputs[0]
         fx = feature_axes(source)
-        if isinstance(window.kernel, tuple):
-            expected = (-3, -2) if fx == (-3,) and window.tap in out.labels else None
+        if isinstance(out.ix, Radix):
+            features = tuple(l for l in out.labels if l.sort == FEATURE)
+            expected = (-3, -2) if fx == (-3,) and len(features) == 2 and not any(l.packed for l in features) else None
         else:
             positions = source.physical_layout is not None and window.axis.sort == POSITION
             expected = (*(f - 1 for f in fx), -1) if positions else None
