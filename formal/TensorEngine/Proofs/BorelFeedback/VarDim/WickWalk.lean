@@ -55,7 +55,9 @@ private lemma covers_step {x y : WalkRow M n} {d e : ℕ}
     Covers n (U.skeleton.outputClass a) (walkStep U n x a) p (walkStep U n y a) := by
   intro i _ k f hf
   rw [step_integral U n hx hf,step_integral U n hy hf,mul_left_comm p]
-  conv_lhs => rhs; rw [Finset.mul_sum]
+  conv_lhs =>
+    rhs
+    rw [Finset.mul_sum]
   exact mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun j _ =>
     h (Fin.castLE (le_outerWidth n.1 _) j) j.isLt (PosPoly.step _ hf)) (Real.sqrt_nonneg _)
 
@@ -86,7 +88,10 @@ private lemma covers_pair {x : WalkRow M n} {d : ℕ} (hx : ∀ i, PosPoly d (x 
       let k := Fin.castLE (le_outerWidth n.1 (U.skeleton.inputClass t)) b
       ∫ W, (W (walkIndex U n t j k) * F W) * x k W ∂law M n
     have hg (b) : 0 ≤ g b := ((PosPoly.step _ hF).mul (hx _)).integral_nonneg
-    let b : Fin m := ⟨i.val,by unfold m; rw [hclass]; exact hi⟩
+    let b : Fin m := ⟨i.val,by
+      unfold m
+      rw [hclass]
+      exact hi⟩
     rw [step_integral U n hx hF]
     refine mul_le_mul_of_nonneg_left (le_trans ?_ (Finset.single_le_sum (f := g) (fun b _ => hg b)
       (Finset.mem_univ b))) (Real.sqrt_nonneg _)
@@ -100,7 +105,9 @@ private lemma covers_pair {x : WalkRow M n} {d : ℕ} (hx : ∀ i, PosPoly d (x 
   rw [Finset.sum_const,Finset.card_univ,Fintype.card_fin,nsmul_eq_mul] at hsum
   refine le_trans (le_of_eq ?_) (mul_le_mul_of_nonneg_left hsum (Real.sqrt_nonneg _))
   have hl : 0 < (l:ℝ) := Nat.cast_pos.2 (n.2 _)
-  have he : factorAt U n s = √((l:ℝ)/m) := by unfold factorAt m; rw [hclass]
+  have he : factorAt U n s = √((l:ℝ)/m) := by
+    unfold factorAt m
+    rw [hclass]
   rw [he,Real.sqrt_div hl.le]
   change √(l:ℝ)/√(m:ℝ)*E = √((l:ℝ)⁻¹)*((l:ℝ)*(√((m:ℝ)⁻¹)*E))
   rw [Real.sqrt_inv,Real.sqrt_inv,div_eq_mul_inv]
@@ -126,8 +133,12 @@ private lemma covers_derivation {k r : ℕ} (D : Derivation U k r)
     have hclass := (U.causal _ _ hs).2
     have hin := (opp_inputs U n ho).1
     intro i hi e f hf
-    have hi' : i.val < n.1 (U.skeleton.outputClass s) := by rw [hclass]; exact hi
-    have hi'' : i.val < n.1 (U.skeleton.inputClass t) := by rw [hin]; exact hi'
+    have hi' : i.val < n.1 (U.skeleton.outputClass s) := by
+      rw [hclass]
+      exact hi
+    have hi'' : i.val < n.1 (U.skeleton.inputClass t) := by
+      rw [hin]
+      exact hi'
     have hpos : 0 ≤ (D₁.right.map (factorAt U n)).prod :=
       List.prod_nonneg (fun a ha => by
         obtain ⟨j,_,rfl⟩ := List.mem_map.1 ha
@@ -140,6 +151,7 @@ private lemma covers_derivation {k r : ℕ} (D : Derivation U k r)
       (mul_le_mul_of_nonneg_left (h₃ i hi'' hf) (factor_pos U n s).le) hpos)
     exact le_of_eq (by ring)
 
+/-- The selected nested pairing contributes the full product of closing ratios. -/
 lemma refocusing_wick {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C) :
     Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n) := by
   let x : WalkRow M n := fun _ _ => 1

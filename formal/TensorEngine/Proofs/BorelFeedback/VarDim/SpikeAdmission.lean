@@ -106,7 +106,9 @@ lemma population_avoids_null {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
   have hlast (z : ℝ) : f (u,z) (Fin.last k) = m + Real.sqrt (P.pivot p k) * z := by
     simp [f,m,Program.pivot,μ,stepRow]
   rw [show {z | ¬ f (u,z) (Fin.last k) ∉ T} =
-    (fun z => m + Real.sqrt (P.pivot p k) * z) ⁻¹' T by ext z; simp [hlast]]
+    (fun z => m + Real.sqrt (P.pivot p k) * z) ⁻¹' T by
+      ext z
+      simp [hlast]]
   exact gaussian_affine_preimage_null (Real.sqrt_pos.2 hp).ne' hn
 
 lemma spike_first_return {α : ℝ} {r : Fin 2 → ℝ} (hr : r ∈ ratioBox 2) :
@@ -150,7 +152,9 @@ lemma spike_admissible (q : ℝ) (hq : 2 < q) : SpikeAdmissible ((q-2)/(2*q)) q 
   have ha : α ≤ 1 := (div_le_iff₀ (by linarith : 0 < 2*q)).2 (by linarith)
   have hq' : 0 ≤ q := by linarith
   let F (x : Row 2 × Row 1) := |x.2 0 - 3/2| * x.1 1
-  have hc : Continuous F := by unfold F; fun_prop
+  have hc : Continuous F := by
+    unfold F
+    fun_prop
   have he : (fun x : Row 2 × Row 1 => P.gate 2 x.1 x.2) =
       fun x => if 1 < F x then 1 else 0 :=
     funext fun x => critical_gate_eq (x.1 1) (x.2 0)
@@ -177,8 +181,8 @@ lemma spike_admissible (q : ℝ) (hq : 2 < q) : SpikeAdmissible ((q-2)/(2*q)) q 
       unfold criticalGate
       split <;> simp
     · exact ⟨1,1,fun u => (signed_bound u 2 hα ha).trans_eq (one_mul _).symm⟩
-  haveI : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 4)
-  haveI : IsProbabilityMeasure (P.pop p 2).law := population_probability hB (by decide : 2 ≤ 4)
+  have : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 4)
+  have : IsProbabilityMeasure (P.pop p 2).law := population_probability hB (by decide : 2 ≤ 4)
   have hi (k : ℕ) (hk : k < 4) :
       HCont 1 (P.pop p k).law (P.pop p k).θ (fun x => P.gate k x.1 x.2) := by
     interval_cases k

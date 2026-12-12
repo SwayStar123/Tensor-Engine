@@ -37,7 +37,9 @@ private lemma boundary_profile (j : ℕ) :
   have hr : minimumRatios n.1 ∈ ratioBox 2 := by
     refine ⟨fun i => ?_,1,h1⟩
     rw [minimumRatios]
-    have hm : 0 < (minDim n.1 : ℝ) := by rw [hmin]; exact hp
+    have hm : 0 < (minDim n.1 : ℝ) := by
+      rw [hmin]
+      exact hp
     exact ⟨(one_le_div hm).2 (Nat.cast_le.2 (minDim_le _ _)),(div_le_iff₀ hm).2 (hb _)⟩
   refine ⟨hb,hr,?_⟩
   rw [boundaryRatio,h1,lt_div_iff₀ (zero_lt_one.trans_le (hr.1 0).1)]
@@ -85,7 +87,9 @@ private lemma continuous_boundaryScalars :
   have hr : ContinuousOn boundaryRatio (ratioBox 2) :=
     (continuous_apply _).continuousOn.div (continuous_apply _).continuousOn
       fun _ h => (zero_lt_one.trans_le (h.1 0).1).ne'
-  have hf : Continuous fifthScale := by unfold fifthScale; fun_prop
+  have hf : Continuous fifthScale := by
+    unfold fifthScale
+    fun_prop
   have hc : Continuous boundaryScalars := by
     apply continuous_pi
     intro i

@@ -57,10 +57,10 @@ private lemma rect_admission (p : Scales) (hs : ClassScales rectWitness p)
       simp only [zero_add] at hh
       exact hh
   have hm : HCont 2 (P.pop p 1).law (P.pop p 1).θ (fun x => x.1 0) := by
-    haveI : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
+    have : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
     exact hcont_coord _ _ _ (by decide)
   have ht : HCont 2 (P.pop p 3).law (P.pop p 3).θ (P.classTest 0 rectTest) := by
-    haveI : IsProbabilityMeasure (P.pop p 3).law := population_probability hB le_rfl
+    have : IsProbabilityMeasure (P.pop p 3).law := population_probability hB le_rfl
     exact hcont_coord _ _ (2 : Fin 3) (by decide : 1 ≤ 2)
   obtain ⟨hp0,hp1,hp2,hkeep,hcoef⟩ := rect_pivots p h0 h1 h2
   have hc : ConstantHyp P p 3 := by

@@ -17,7 +17,6 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim
 
-
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
 /-- Freeze the rectangular exact witness to get an explicitly nonzero moment-free instance. -/
@@ -94,13 +93,11 @@ lemma instance_momentfree :
   have hf_meas (k : ℕ) : Measurable (f k) := by rw [hf]; exact hm k
   have hν : ν = limLaw P.mat P.tr unitScales.σ f unitScales.γ 1 :=
     pop_law_of_frozen P _ f (fun _ _ => rfl)
-  haveI : IsProbabilityMeasure ν := by
+  have : IsProbabilityMeasure ν := by
     rw [hν]
     exact isProbabilityMeasure_limLaw hf_meas 1
   obtain ⟨hp0,hp1,_,_⟩ := repeat_unit P unitScales rfl rfl rfl h0 h1
   exact ⟨⟨hm, hb⟩, hp0, hp1⟩
-
-
 
 /-- A seeded Gaussian column whose scale actually uses the deterministic initial scalar. -/
 def seededWitness : Program (Fin 2) 1 1 :=
@@ -238,6 +235,5 @@ theorem refocusing_self_loop_erratum :
     field_simp [Real.sqrt_ne_zero'.2 hx]
   · intro j
     exact div_self (by exact_mod_cast ((wideClass (0 : Fin 2) j).2 0).ne')
-
 
 end TensorEngine.BorelFeedback.VarDim

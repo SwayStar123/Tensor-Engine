@@ -1,15 +1,14 @@
 /- Checked CDC-network claims for commensurate, real-ratio and varying profiles. -/
 import TensorEngine.Generated.Vardim
-import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
-import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
-import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
-import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
-import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
 import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
+import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
+import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
+import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 import TensorEngine.Proofs.VardimRate.BorelInitial
 import TensorEngine.Proofs.VardimRate.ForwardFeedback
 import TensorEngine.Proofs.VardimRate.SharedRate

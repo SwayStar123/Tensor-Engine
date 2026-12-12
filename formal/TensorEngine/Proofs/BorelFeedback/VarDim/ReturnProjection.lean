@@ -1,6 +1,8 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
-import TensorEngine.Proofs.Programs.Stability.Tail
+import Mathlib.Algebra.Order.Star.Real
+import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.Stability.Tail
+import TensorEngine.Proofs.Programs.Univ.Layered.Interp
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -53,7 +55,9 @@ lemma paired_rows_residual (v : Row N) (hv : ∑ j, v j ^ 2 = 1) :
     change ((rowMap 1 v W,rowMap 0 v W),R W) =
       ((rowMap 1 v W,rowMap 0 v (restMap 1 v W)), R (restMap 1 v W))
     rfl
-  have h3 : Y ∘ restMap 1 v = Y := by funext W; rfl
+  have h3 : Y ∘ restMap 1 v = Y := by
+    funext W
+    rfl
   have hr : Measurable (restMap (M := 2) 1 v) :=
     (LinearMap.continuous_of_finiteDimensional _).measurable
   rw [h2,← Measure.map_map MeasurableEquiv.prodAssoc.symm.measurable
@@ -67,7 +71,7 @@ lemma paired_rows_law (v : Row N) (hv : ∑ j, v j ^ 2 = 1) :
   let R := fun W : PairedDraw N => blk (restMap 0 v W) 0
   have hr : Measurable R := (measurable_blk _).comp
     (LinearMap.continuous_of_finiteDimensional (restMap 0 v)).measurable
-  haveI : IsProbabilityMeasure ((matsLaw 2 N).map R) :=
+  have : IsProbabilityMeasure ((matsLaw 2 N).map R) :=
     (Measure.isProbabilityMeasure_map_iff hr.aemeasurable).2 inferInstance
   have h := paired_rows_residual v hv
   change (matsLaw 2 N).map (Prod.fst ∘ fun W => (pairedRows v W,R W)) = _
@@ -128,7 +132,9 @@ lemma residual_tail (v : Row N) (hv : ∑ j, v j ^ 2 = 1)
     (LinearMap.continuous_of_finiteDimensional (restMap 0 v)).measurable
   let T := {x | residualRead g j x ≤ -(2*s)}
   have hT : MeasurableSet T :=
-    measurableSet_le (by unfold residualRead; fun_prop) measurable_const
+    measurableSet_le (by
+      unfold residualRead
+      fun_prop) measurable_const
   have h := paired_rows_residual v hv
   refine (Measure.le_map_apply ((measurable_pairedRows v).prodMk hr).aemeasurable T).trans ?_
   rw [h,Measure.prod_apply hT]

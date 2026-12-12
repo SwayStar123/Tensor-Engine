@@ -19,7 +19,6 @@ def controlledWitness : Program (Fin 2) 1 1 :=
         change 1 ≤ k
         omega⟩ else 1}}
 
-
 lemma ExactHyp.ctrl {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {M L K : ℕ}
     {P : Program C M L} {p : Scales} {c : C} {f : Row K × Row L → ℝ}
     (h : ExactHyp P p K c f) : CtrlHyp P c f p := by
@@ -72,10 +71,10 @@ lemma instance_controlled :
     · exact PolyBounded.const 1
     · exact PolyBounded.const (1+(P.pop p 2).θ 0)
   have hprob (k : ℕ) (hk : k ≤ 3) : IsProbabilityMeasure (P.reducedLaw p k) := by
-    haveI : IsProbabilityMeasure (P.pop p k).law := population_probability hB hk
+    have : IsProbabilityMeasure (P.pop p k).law := population_probability hB hk
     have hm : Measurable (pick (P.pos p k)) := measurable_pi_iff.2 fun _ => measurable_pi_apply _
     exact (Measure.isProbabilityMeasure_map_iff hm.aemeasurable).2 inferInstance
-  haveI : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
+  have : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
   obtain ⟨h0,h1,hs,_⟩ := repeat_unit P p rfl rfl rfl (fun _ => rfl) (fun _ => rfl)
   have hs₂ : P.keep p 2 (cls P.mat P.tr 2) = {0} := by
     ext j
@@ -114,7 +113,7 @@ lemma instance_controlled :
     · interval_cases k
       · exact h1_const _ _ 1
       · exact h1_const _ _ 1
-      · letI := hprob 2 (by decide)
+      · have := hprob 2 (by decide)
         exact h1_one_add _ _
     · intro j
       change P.compHyp p b (fun x : Row 1 × Row 1 => x.1 0)
@@ -134,7 +133,7 @@ lemma instance_controlled :
       intro j
       change P.osc p ∅ b (fun x : Row 1 × Row 1 => x.1 0)
       exact compHyp_to_osc (hi.2 j)
-    letI := hprob 3 le_rfl
+    have := hprob 3 le_rfl
     simp only [Program.embed,h,hd,ite_false,show (2 : Fin 3).val = 2 by rfl,hs₂,Finset.sum_singleton]
     exact h1_product (valid_reduced_moments hv le_rfl) (h1_one_add _ _) (h1_picked _ _ _ _)
   refine ⟨ExactHyp.ctrl (P := P) (c := 1) (p := p) (f := rectTest) ⟨b,he,hi,ht⟩,

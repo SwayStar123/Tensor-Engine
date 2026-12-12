@@ -1,9 +1,7 @@
-import TensorEngine.Proofs.Programs.General.X.Umat
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
-import TensorEngine.Proofs.BorelFeedback.VarDim.SineDecoder
 import TensorEngine.Proofs.BorelFeedback.VarDim.ReturnProjection
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
+import TensorEngine.Proofs.BorelFeedback.VarDim.SineDecoder
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -94,7 +92,9 @@ lemma profile76_dims (j : ℕ) :
   intro n
   have h0 : n.1 0 = (j+1)^2 := Nat.sub_add_cancel (by exact Nat.one_le_pow _ _ (by omega))
   have h1 : n.1 1 = j+1 := rfl
-  have hle : n.1 1 ≤ n.1 0 := by rw [h0,h1]; nlinarith
+  have hle : n.1 1 ≤ n.1 0 := by
+    rw [h0,h1]
+    nlinarith
   have he : n.1 0 = Width n := by
     refine le_antisymm (le_outerWidth n.1 0) (Finset.sup_le fun i _ => ?_)
     fin_cases i

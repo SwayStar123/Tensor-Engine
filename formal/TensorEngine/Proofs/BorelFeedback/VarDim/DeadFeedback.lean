@@ -33,7 +33,9 @@ private lemma hcont_sum (μ : Measure (Row 2)) (hμ : PolyMoments μ) (θ : Row 
     rw [pow_one]
     exact (abs_add_le _ _).trans (by linarith [hb u 0,hb u 1])
   · intro r hr _ u v _ hv _
-    rw [show v 0 + v 1 - (u 0 + u 1) = (v-u) 0 + (v-u) 1 by simp only [Pi.sub_apply]; ring,pow_one]
+    rw [show v 0 + v 1 - (u 0 + u 1) = (v-u) 0 + (v-u) 1 by
+      simp only [Pi.sub_apply]
+      ring,pow_one]
     exact (abs_add_le _ _).trans (by nlinarith [hb (v-u) 0,hb (v-u) 1,norm_nonneg u])
 
 /-- Feedback vanishing at zero repeats the first column in population only. -/
@@ -76,8 +78,8 @@ lemma dead_admission {g : ℝ → ℝ} (hm : Measurable g) (h0 : g 0 = 0)
     · rw [show P.freeze p 1 = fun _ => 1 from funext hf]
       exact PolyBounded.const 1
     · exact (polyBounded_eg 0).add (polyBounded_eg 1)
-  haveI : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
-  haveI : IsProbabilityMeasure (P.pop p 3).law := population_probability hB le_rfl
+  have : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
+  have : IsProbabilityMeasure (P.pop p 3).law := population_probability hB le_rfl
   obtain ⟨hp0,hp1,hk,hc⟩ := repeat_unit P p rfl hs hs (fun _ => rfl) hf
   have hp2 : 0 < P.pivot p 2 := by
     have hempty : P.keep p 2 (cls P.mat P.tr 2) = ∅ := by
@@ -87,7 +89,9 @@ lemma dead_admission {g : ℝ → ℝ} (hm : Measurable g) (h0 : g 0 = 0)
       have hh := ((cls_eq_iff P.mat P.tr).1 hcls).1
       interval_cases i <;> exact (by decide : (0 : Fin 2) ≠ 1) hh
     apply positive_third P p hB (by decide : 2 ≤ 3) (fun _ => rfl) hs
-      (show 0 < p.σ 2 by rw [show p.σ 2 = 1 from hs]; exact one_pos) hempty two_pos
+      (show 0 < p.σ 2 by
+        rw [show p.σ 2 = 1 from hs]
+        exact one_pos) hempty two_pos
     have hn : (1 : Fin 2) ∉ P.pos p 2 := by simp [Program.pos,hp1]
     have hd : (1 : Fin 2) ∉ P.deadAt p ∅ 2 := by simp [Program.deadAt]
     have hm : (0 : Fin 2) ∈ P.pos p 2 := Finset.mem_filter.2 ⟨Finset.mem_univ _,hp0⟩

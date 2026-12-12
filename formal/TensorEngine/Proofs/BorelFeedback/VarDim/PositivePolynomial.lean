@@ -1,5 +1,4 @@
 import Mathlib.MeasureTheory.Integral.Pi
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stein
 import TensorEngine.Proofs.UniformInTime.Gaussian
 
@@ -24,7 +23,9 @@ variable {ι : Type} {d e : ℕ} {f g : (ι → ℝ) → ℝ}
 lemma PosPoly.mul (hf : PosPoly d f) (hg : PosPoly e g) :
     PosPoly (d+e) (fun x => f x * g x) := by
   induction hf with
-  | zero => simp only [zero_mul]; exact .zero _
+  | zero =>
+    simp only [zero_mul]
+    exact .zero _
   | one => simpa only [zero_add,one_mul] using hg
   | step i _ ih =>
     rw [Nat.succ_add]
@@ -90,7 +91,7 @@ lemma powerProduct_integral (a : ι → ℕ) :
 lemma powerProduct_step [DecidableEq ι] (a : ι → ℕ) (i : ι) (k : ℕ) (x : ι → ℝ) :
     powerProduct (fun j => a j + if j = i then k else 0) x = powerProduct a x * x i ^ k := by
   simp only [powerProduct,pow_add,Finset.prod_mul_distrib]
-  simp [apply_ite (fun b => x _ ^ b)]
+  simp
 
 /-- Eliminate a chain polynomial into any cone containing the monomials. -/
 lemma PosPoly.cone (hf : PosPoly d f) (P : ((ι → ℝ) → ℝ) → Prop)
@@ -122,9 +123,13 @@ lemma PosPoly.integral_nonneg (hf : PosPoly d f) : 0 ≤ ∫ x, f x ∂stdG ι :
     exact ⟨powerProduct_integrable a,(Finset.prod_nonneg (fun _ _ => normalMoment_nonneg _)).trans_eq
       (powerProduct_integral a).symm⟩
   · intro u v hu hv
-    exact ⟨hu.1.add hv.1,by rw [integral_add hu.1 hv.1]; exact add_nonneg hu.2 hv.2⟩
+    exact ⟨hu.1.add hv.1,by
+      rw [integral_add hu.1 hv.1]
+      exact add_nonneg hu.2 hv.2⟩
   · intro c u hc hu
-    exact ⟨hu.1.const_mul _,by rw [integral_const_mul]; exact mul_nonneg hc hu.2⟩
+    exact ⟨hu.1.const_mul _,by
+      rw [integral_const_mul]
+      exact mul_nonneg hc hu.2⟩
 
 lemma PosPoly.pair (hf : PosPoly d f) (i : ι) :
     (∫ x, f x ∂stdG ι) ≤ ∫ x, x i * (x i * f x) ∂stdG ι := by
@@ -152,13 +157,18 @@ lemma PosPoly.pair (hf : PosPoly d f) (i : ι) :
       exact le_mul_of_one_le_left (normalMoment_nonneg _) (by simp)
     · simp [b,h]
   · intro u v hu hv
-    have he : Q (fun x => u x + v x) = fun x => Q u x + Q v x := by funext x; simp [Q,mul_add]
+    have he : Q (fun x => u x + v x) = fun x => Q u x + Q v x := by
+      funext x
+      simp [Q,mul_add]
     rw [he]
     exact ⟨hu.1.add hv.1,hu.2.1.add hv.2.1,by
       rw [integral_add hu.1 hv.1,integral_add hu.2.1 hv.2.1]
       exact add_le_add hu.2.2 hv.2.2⟩
   · intro c u hc hu
-    have he : Q (fun x => c*u x) = fun x => c*Q u x := by funext x; unfold Q; ring
+    have he : Q (fun x => c*u x) = fun x => c*Q u x := by
+      funext x
+      unfold Q
+      ring
     rw [he]
     exact ⟨hu.1.const_mul _,hu.2.1.const_mul _,by
       rw [integral_const_mul,integral_const_mul]

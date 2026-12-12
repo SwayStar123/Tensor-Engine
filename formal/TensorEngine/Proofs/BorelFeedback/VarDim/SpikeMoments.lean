@@ -97,7 +97,9 @@ private lemma returnSpec_execution (n : PosProfile (Fin 2)) (W : Draw 2 n) :
   rfl
 
 lemma spike_width : Tendsto (fun j => (profile6B j).1 0) atTop atTop :=
-  tendsto_atTop_mono (fun j => by change j ≤ 2*j+1+1; omega) tendsto_id
+  tendsto_atTop_mono (fun j => by
+    change j ≤ 2*j+1+1
+    omega) tendsto_id
 
 lemma spike_ratio (j : ℕ) : ((profile6B j).1 1 : ℝ) / (profile6B j).1 0 =
     3/2 + 1 / ((profile6B j).1 0 : ℝ) := by
@@ -178,7 +180,9 @@ private lemma score_tail {B : ℝ} (hB : 0 < B) (n : PosProfile (Fin 2)) :
     Integrable.of_integral_ne_zero (he.symm ▸ (by positivity : 2*(d:ℝ)/(m:ℝ)^2 ≠ 0))
   have hi' : Integrable (score B) μ :=
     ((hi.const_mul 2).add (integrable_const (2*(1/(m:ℝ))^2))).mul_const _
-  refine (Programs.Univ.meas_ge_le_ofReal_integral hi' (fun W => by unfold score; positivity)
+  refine (Programs.Univ.meas_ge_le_ofReal_integral hi' (fun W => by
+    unfold score
+    positivity)
     one_pos).trans_eq ?_
   congr 1
   change (∫ W, score B W ∂Limits.weightLaw d m) / 1 =

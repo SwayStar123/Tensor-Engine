@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.PositivePolynomial
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
+import TensorEngine.Proofs.BorelFeedback.VarDim.PositivePolynomial
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 
 open Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

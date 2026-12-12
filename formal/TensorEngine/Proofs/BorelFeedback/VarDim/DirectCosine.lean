@@ -73,9 +73,13 @@ private lemma wave_error (hd : 0 < d) {γ a : ℝ} (hγ : 0 ≤ γ) (ha : a ∈ 
     √(∫ x, |second x - 1| ^ 2 ∂stdPi d) * √(∫ _ : Row d, (1 : ℝ)^2 ∂stdPi d) at hI
   simp only [mul_one,sq_abs,hv,one_pow,integral_const,probReal_univ,one_smul,Real.sqrt_one] at hI
   have hW : Integrable (fun x => wave γ a (second x)) (stdPi d) := by
-    apply Integrable.of_bound (by unfold wave second; fun_prop) 1
+    apply Integrable.of_bound (by
+      unfold wave second
+      fun_prop) 1
     refine ae_of_all _ fun x => ?_
-    have hn : 0 ≤ a * second x := mul_nonneg ha.1 (by unfold second; positivity)
+    have hn : 0 ≤ a * second x := mul_nonneg ha.1 (by
+      unfold second
+      positivity)
     rw [Real.norm_eq_abs,wave,abs_mul,abs_of_pos (Real.exp_pos _)]
     exact (mul_le_of_le_one_right (abs_nonneg _) (Real.exp_le_one_iff.2 (by linarith))).trans
       (Real.abs_cos_le_one _)
@@ -83,7 +87,9 @@ private lemma wave_error (hd : 0 < d) {γ a : ℝ} (hγ : 0 ≤ γ) (ha : a ∈ 
   have hw : (∫ _ : Row d, wave γ a 1 ∂stdPi d) = wave γ a 1 := by simp
   rw [← hw,← integral_sub hW (integrable_const _)]
   refine abs_integral_le_integral_abs.trans ((integral_mono (hW.sub (integrable_const _)).abs
-    (hi.abs.const_mul (γ+1)) (fun x => wave_bound hγ ha (by unfold second; positivity))).trans ?_)
+    (hi.abs.const_mul (γ+1)) (fun x => wave_bound hγ ha (by
+      unfold second
+      positivity))).trans ?_)
   rw [integral_const_mul]
   exact mul_le_mul_of_nonneg_left hI (by positivity)
 
@@ -138,7 +144,9 @@ private lemma conditional_wave (hd : 0 < d) (hm : 0 < m) (j : Fin m) (x : Row d)
     refine Finset.sum_congr rfl fun i _ => ?_
     have hsplit : (∑ l, replaceColumn j (x,w) i l) = x i + ∑ l : Fin m, if l = j then 0 else w (i,l) := by
       have hdiag : (∑ l : Fin m, if l = j then x i else 0) = x i := by simp
-      conv_rhs => lhs; rw [← hdiag]
+      conv_rhs =>
+        lhs
+        rw [← hdiag]
       rw [← Finset.sum_add_distrib]
       apply Finset.sum_congr rfl
       intro l _
@@ -188,7 +196,9 @@ lemma integral_return_cos (hd : 0 < d) (hm : 0 < m) (j : Fin m) :
   have hi : Integrable (fun z => Real.cos (returnColumn j (replaceColumn j z)))
       ((stdPi d).prod (stdG (Fin d × Fin m))) :=
     Integrable.of_bound (h.comp hr).aestronglyMeasurable 1
-      (ae_of_all _ fun _ => by rw [Real.norm_eq_abs]; exact Real.abs_cos_le_one _)
+      (ae_of_all _ fun _ => by
+        rw [Real.norm_eq_abs]
+        exact Real.abs_cos_le_one _)
   rw [← replacement_law j,integral_map hr.aemeasurable h.aestronglyMeasurable,integral_prod _ hi]
   exact integral_congr_ae (ae_of_all _ (conditional_wave hd hm j))
 
@@ -199,7 +209,9 @@ lemma return_cos_error (hd : 0 < d) (hm : 0 < m) :
   have hm' : 0 < (m:ℝ) := by exact_mod_cast hm
   have hi (j : Fin m) : Integrable (fun W => Real.cos (returnColumn j W)) (Limits.weightLaw d m) :=
     Integrable.of_bound (Real.continuous_cos.measurable.comp (measurable_returnColumn j)).aestronglyMeasurable
-      1 (ae_of_all _ fun _ => by rw [Real.norm_eq_abs]; exact Real.abs_cos_le_one _)
+      1 (ae_of_all _ fun _ => by
+        rw [Real.norm_eq_abs]
+        exact Real.abs_cos_le_one _)
   have ha : 1-1/(m:ℝ) ∈ Set.Icc (0:ℝ) 1 :=
     ⟨sub_nonneg.2 (div_le_one_of_le₀ (by exact_mod_cast hm) hm'.le),sub_le_self _ (by positivity)⟩
   have h := wave_error hd (Real.sqrt_nonneg ((d:ℝ)/m)) ha

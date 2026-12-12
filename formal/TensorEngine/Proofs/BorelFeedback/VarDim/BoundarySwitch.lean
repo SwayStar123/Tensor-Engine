@@ -1,7 +1,6 @@
 import Mathlib.MeasureTheory.Measure.Portmanteau
-import TensorEngine.Proofs.CLT.Iid
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments
-import TensorEngine.Proofs.GaussMoments
+import TensorEngine.Proofs.CLT.Iid
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -52,10 +51,14 @@ private lemma chi_lower :
       stdPi n {y | (∑ i, y i ^ 2) < (n:ℝ) - 1/2} := by
   let ν := gaussianReal 0 1
   let f (z : ℝ) := z ^ 2
-  have h := CLT.iid_clt ν (ψ := f) (by unfold f; fun_prop) (Limits.memLp_sq_gaussianReal 1)
+  have h := CLT.iid_clt ν (ψ := f) (by
+    unfold f
+    fun_prop) (Limits.memLp_sq_gaussianReal 1)
   have hv : variance f ν = 2 := by simp [f,ν,Limits.variance_sq_gaussianReal]
   have hμ : ∫ z, f z ∂ν = 1 := integral_sq_std
-  obtain ⟨b,hb,hp⟩ := lower_quantile (s := (variance f ν).toNNReal) (by rw [hv]; norm_num)
+  obtain ⟨b,hb,hp⟩ := lower_quantile (s := (variance f ν).toNNReal) (by
+    rw [hv]
+    norm_num)
   have ht := ProbabilityMeasure.le_liminf_measure_open_of_tendsto h.tendsto (isOpen_Iio (a := b))
   change ((gaussianReal 0 (variance f ν).toNNReal).map id) (Set.Iio b) ≤
     liminf (fun n => ((stdPi n).map (CLT.fluctuation ν f n)) (Set.Iio b)) atTop at ht
@@ -84,7 +87,9 @@ lemma boundary_switch :
     ∀ᶠ j in atTop, let n := profile6A j
       (1/3 : ℝ≥0∞) ≤ matsLaw 3 (Width n) {W | boundaryMean n W < 1/2} := by
   have htop : Tendsto (fun j => (profile6A j).1 1) atTop atTop :=
-    tendsto_atTop_mono (fun j => by change j ≤ j+1+1; omega) tendsto_id
+    tendsto_atTop_mono (fun j => by
+      change j ≤ j+1+1
+      omega) tendsto_id
   filter_upwards [htop.eventually chi_lower] with j hj
   let n := profile6A j
   let m := n.1 0

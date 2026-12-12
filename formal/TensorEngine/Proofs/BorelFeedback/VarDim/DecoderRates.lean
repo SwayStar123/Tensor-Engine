@@ -1,7 +1,7 @@
 import Mathlib.Analysis.Complex.ExponentialBounds
-import TensorEngine.Proofs.UpdatesBasic
-import TensorEngine.Proofs.BorelFeedback.VarDim.SineDecoder
+import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.Programs.Measurable.Design
+import TensorEngine.Proofs.UpdatesBasic
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -70,7 +70,9 @@ lemma decoder_switch :
   filter_upwards [eventually_ge_atTop 1,hz.eventually (gt_mem_nhds hr)] with n hn hs
   have hp := Nat.cast_pos (α := ℝ) |>.2 (show 0 < n from hn)
   let Y (u : Row n) := (∑ i, u i * 1) * (1/√(n:ℝ))
-  have hm : Measurable Y := by unfold Y; fun_prop
+  have hm : Measurable Y := by
+    unfold Y
+    fun_prop
   have hl : (stdPi n).map Y = Z := by
     have h := Limits.map_row_gaussian (1/√(n:ℝ)) (fun _ : Fin n => (1:ℝ))
     have he : (1/√(n:ℝ))^2 * (∑ _ : Fin n, (1:ℝ)^2) = 1 := by
@@ -94,7 +96,9 @@ lemma decoder_switch :
 
 def driftBase := √(2/Real.pi)/4
 
-lemma driftBase_pos : 0 < driftBase := by unfold driftBase; positivity
+lemma driftBase_pos : 0 < driftBase := by
+  unfold driftBase
+  positivity
 
 lemma decoder_abs_lln :
     Tendsto (fun n : ℕ => stdPi n {u | winAvg n (fun i => |u i|) < 4*driftBase/2})
@@ -137,7 +141,7 @@ lemma decoder_mean_lln :
   have hs := logScale_pos n
   have h := Limits.lln_pi Z hm hn (show 0 < (driftBase/2) / logScale n by positivity)
   rw [hμ] at h
-  simp only [winAvg_self,← div_eq_inv_mul,sub_zero]
+  simp only [winAvg_self,← div_eq_inv_mul]
   simp only [sub_zero] at h
   refine h.trans_eq (congrArg ENNReal.ofReal ?_)
   rw [div_pow,← mul_div_assoc,div_div_eq_mul_div]
