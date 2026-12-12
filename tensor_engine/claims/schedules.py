@@ -276,22 +276,14 @@ SDE_STEP_DIFFUSION = Claim(
 SDE_FILTER_PARTIAL_SUM = Claim(
     name="sde_filter_partial_sum",
     bounds=Bounds.EXACT,
-    used_by=("sde._run_sum (each geometric tail's sum over the run: the executed first moment's weight in "
-             "sde._filter_gain, the readout's sums in sde._squared_weight_ratio)"),
-    statement=("Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to "
-               "between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). The engine applies it to "
-               "each tail, its coefficient's and 1 - r's leading orders read exactly at symbolic betas "
-               "(tensor_engine.symbolic_betas). Stated: the clock's constant is dropped when 1 - r is compared with "
-               "1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = "
-               "max(clock, -steps)."),
-    terms=((("coefficient", F(1)), ("averaging", F(-1))),),
+    used_by="sde.FILTERED_RMS (the partial sum of an uncorrected geometric filter)",
+    statement=("A filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to "
+               "between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r))."),
+    terms=(),
     lean_identity="""
 ∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →
   min a c * min (k : ℝ) (1 / (1 - r)) / 2 ≤ a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ∧
   a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ≤ max a c * min (k : ℝ) (1 / (1 - r))
-""",
-    lean_scaling="""
-∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ({c0_coefficient} * c + {c0_averaging} * v)
 """,
 )
 

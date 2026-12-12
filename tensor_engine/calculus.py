@@ -370,13 +370,12 @@ class MemoryClass(Choice):
 
 
 class GapOrder(Choice):
-    """A beta's gap order a in the horizon K = D/B, 1 - beta ~ K^-a: how long its state remembers relative to the run
-    (pro answer p15 §4.1, unverified). It classifies a declared clock; the memory class stays the declared choice."""
-    FIXED = "fixed"                             # a = 0: O(1) steps
-    FAST = "fast relative to the horizon"       # 0 < a < 1: K^a steps
-    SLOW = "slow"                               # a = 1: K steps, retained in the t = k/K limit
-    BEYOND = "beyond the horizon"               # a > 1: longer than the run; init and bias correction set its state
-    OFF_HORIZON = "off the horizon"             # not a power of D/B (e.g. memory kept in examples, B^p)
+    """The gap against 1/K, uniformly in the parameter's batch. The memory class stays declared."""
+    FIXED = "fixed"
+    FAST = "fast relative to the horizon"
+    SLOW = "slow"
+    BEYOND = "beyond the horizon"
+    CROSSING = "crosses the horizon"
 
 
 def scaled_l2(u, dim=None, *, mean: bool = False):
@@ -391,20 +390,11 @@ def scaled_l2(u, dim=None, *, mean: bool = False):
     return (scaled / size.masked_fill(size == 0, 1)).to(u.dtype), (top * size).to(u.dtype)
 
 
-def horizon_power(clock: Mono) -> Fraction | None:
-    """a in clock = (B/D)^a; None where the clock is not a power of B/D."""
-    a = clock.get("batch")
-    return a if clock == Mono.of(batch=1, tokens=-1) * a else None
-
-
 def gap_order(clock: Mono) -> GapOrder:
-    a = horizon_power(clock)
-    if a is None:
-        return GapOrder.OFF_HORIZON
-    if a < 0:
-        raise ValueError(f"memory_clocks: clock {clock} grows its gap 1 - beta along the run's path D/B, so the gap "
-                         "saturates at O(1) instead of following its power (a gap must not grow along the run's path)")
-    return GapOrder.FIXED if a == 0 else GapOrder.FAST if a < 1 else GapOrder.SLOW if a == 1 else GapOrder.BEYOND
+    kind, reading = core.clock_reading(clock)
+    if kind in ("growing", "unavailable"):
+        raise ValueError(f"memory_clocks: {reading}")
+    return GapOrder[kind.upper()]
 
 
 @dataclass(frozen=True)

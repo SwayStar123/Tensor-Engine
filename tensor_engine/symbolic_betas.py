@@ -1,30 +1,15 @@
-"""Exact orders of a momentum filter's coefficients on beta clocks.
-
-A transform's declared filter (`linear_filter.Filter`) is evaluated at symbolic betas beta_i = 1 - g_i: every
-coefficient comes out an exact rational function of the gaps g_i with rational coefficients (`Gaps`), kept in lowest
-terms (a multivariate gcd cancels common factors, so an order is never that of a removable pole). On clocks
-g_i = c_i t^p_i (t = B/D, the base constants c_i = 1 - beta_i in (0, 1]) a polynomial's order is the least k . p over
-its monomials, and its leading part the polynomial in the c_i of the monomials tying there: never identically zero (the
-monomials differ), so the order holds for every base constant off the zero set of that polynomial. Its sign is read
-exactly: at the executed base constants where they are given (a leading part vanishing there is refused,
-`VanishingLead`), else certified on all of (0, 1)^n by its Bernstein coefficients, else left open (`lead`).
-"""
+"""Exact rational functions of the gaps g_i = 1 - beta_i for evaluating declared momentum filters."""
 from __future__ import annotations
 
 import itertools
 import math
 import numbers
 import operator
-from dataclasses import dataclass
 from fractions import Fraction
 
 import numpy as np
 
 MAX_DEGREE = 64     # a gap power above this is refused (its expansion is not worth certifying)
-
-
-class VanishingLead(ValueError):
-    """A leading part vanishing at the given base betas: the order there is higher and is not read."""
 
 
 class NotEvaluated(ValueError):
@@ -247,52 +232,6 @@ class Gaps:
 
     def __repr__(self):
         return f"Gaps({self.num} / {self.den})"
-
-
-@dataclass(frozen=True)
-class Lead:
-    """A quantity's leading order in t = B/D and the sign of its leading part: +1, -1 or None (it depends on base
-    constants that were not given)."""
-    order: Fraction
-    sign: int | None
-
-
-def _bernstein_sign(group: dict) -> int | None:
-    """+1 / -1 where the polynomial is positive / negative on the open unit box (all Bernstein coefficients of one
-    sign, not all zero), else None."""
-    degrees = [max(k[i] for k in group) for i in range(len(next(iter(group))))]
-    coefficients = []
-    for j in itertools.product(*(range(d + 1) for d in degrees)):
-        coefficients.append(sum(a * math.prod(Fraction(math.comb(ji, ki), math.comb(di, ki))
-                                              for ji, ki, di in zip(j, k, degrees))
-                                for k, a in group.items() if all(ki <= ji for ki, ji in zip(k, j))))
-    if all(c >= 0 for c in coefficients):
-        return 1
-    if all(c <= 0 for c in coefficients):
-        return -1
-    return None
-
-
-def _poly_lead(p: dict, powers, constants) -> Lead:
-    orders = {k: sum(Fraction(x) * q for x, q in zip(k, powers)) for k in p}
-    least = min(orders.values())
-    group = {k: a for k, a in p.items() if orders[k] == least}
-    if constants is None:
-        return Lead(least, _bernstein_sign(group))
-    value = sum(a * math.prod(c ** x for c, x in zip(constants, k)) for k, a in group.items())
-    return Lead(least, (value > 0) - (value < 0))
-
-
-def lead(x: Gaps, powers, constants=None) -> Lead | None:
-    """``x``'s leading order and sign on clocks g_i = c_i t^powers_i, the c_i the ``constants`` if given; None: zero.
-    Raises `VanishingLead` where its numerator's or denominator's leading part vanishes at the given constants."""
-    if not x.num:
-        return None
-    top, bottom = _poly_lead(x.num, powers, constants), _poly_lead(x.den, powers, constants)
-    if 0 in (top.sign, bottom.sign):
-        raise VanishingLead(f"the leading part of {x} vanishes at the given betas")
-    sign = None if None in (top.sign, bottom.sign) else top.sign * bottom.sign
-    return Lead(top.order - bottom.order, sign)
 
 
 def as_gaps(x, size: int = 2) -> Gaps:

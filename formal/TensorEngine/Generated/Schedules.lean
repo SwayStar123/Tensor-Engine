@@ -155,17 +155,12 @@ def sde_step_diffusion_identity : Prop :=
 def sde_step_diffusion_scaling : Prop :=
   ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ((1 : ℝ) * l + (1 : ℝ) * r + (1 : ℝ) * g)
 
-/-- Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). The engine applies it to each tail, its coefficient's and 1 - r's leading orders read exactly at symbolic betas (tensor_engine.symbolic_betas). Stated: the clock's constant is dropped when 1 - r is compared with 1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = max(clock, -steps).
-    Used by: sde._run_sum (each geometric tail's sum over the run: the executed first moment's weight in sde._filter_gain, the readout's sums in sde._squared_weight_ratio).
-    Read by (generated): sde._run_sum. -/
+/-- A filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)).
+    Used by: sde.FILTERED_RMS (the partial sum of an uncorrected geometric filter). -/
 def sde_filter_partial_sum_identity : Prop :=
   ∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →
     min a c * min (k : ℝ) (1 / (1 - r)) / 2 ≤ a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ∧
     a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ≤ max a c * min (k : ℝ) (1 / (1 - r))
-
-/-- Exponent reading of `sde_filter_partial_sum_identity` (coefficients generated from the engine). -/
-def sde_filter_partial_sum_scaling : Prop :=
-  ∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ((1 : ℝ) * c + (-1 : ℝ) * v)
 
 /-- Lean: (1) for beta > 0, 1 - beta <= -log beta <= (1 - beta) / beta. (2) Rate = clock in exponents: for betas beta_K in (0, 1) with 1 - beta_K = Theta(K^-a), -log beta_K = Theta(K^-a) when a > 0 (then beta_K -> 1) or beta_K stays above some beta0 > 0. (3) At a = 0 the bound is exact: -log beta_K = Theta(1) iff beta_K stays above some beta0 > 0; (4) it can fail: beta_K = exp(-(K + 1)) has 1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock.
     Used by: sde.BETA_CLOCK_KEPT (a beta's memory rate -log beta follows its clock 1 - beta, which torch_bridge.param_groups transfers). -/

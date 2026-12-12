@@ -164,7 +164,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "unit_shift",
+        "half_line_moments", "unit_shift", "clock_reading", "filter_report",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -174,6 +174,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert Exposure().seen(batch) is batch
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         Exposure(Mono.of(experts=-1)).seen(batch)
+    assert core.clock_reading(Mono()) == ("unavailable", core.UNAVAILABLE.name)
+    assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):

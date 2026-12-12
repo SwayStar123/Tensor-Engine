@@ -349,6 +349,100 @@ def _fraction(q: Fraction) -> str:
     return f"{q.numerator} {q.denominator}"
 
 
+@dataclass(frozen=True)
+class FilterReport:
+    """Orders in the parameter's units. A string in place of a result is its refusal."""
+    total: tuple[str, Mono] | str
+    ratio: Mono | str
+    nonneg: bool | None
+    carried: bool | str
+    moves: tuple[bool | None, ...]
+
+
+def _crossing(tokens) -> str:
+    return f"orders {read_mono(tokens)} and {read_mono(tokens)} cross at batch K^{next(tokens)} (K = steps)"
+
+
+@verified(lambda clock: ("unavailable", UNAVAILABLE.name))
+@lru_cache(maxsize=256)
+def clock_reading(clock: Mono) -> tuple[str, Mono | str]:
+    """The gap's class and the order of max(gap, 1/steps), or why it has none."""
+    tokens = iter(ask(f"time.clock {_mono(clock)}").split())
+    kind = next(tokens)
+    if kind == "growing":
+        return kind, f"clock {clock}: a gap must not grow along the run's path (batch and steps >= 1)"
+    if kind == "crossing":
+        return kind, _crossing(tokens)
+    return kind, read_mono(tokens)
+
+
+def _poly(p: dict) -> str:
+    return " ".join([str(len(p)), *(f"{i} {j} {_fraction(a)}" for (i, j), a in p.items())])
+
+
+def _gaps(x) -> str:
+    return f"{_poly(x.num)} {_poly(x.den)}"
+
+
+def _filter_reply(tokens, clocks) -> FilterReport | str:
+    def result(read):
+        match next(tokens):
+            case "ok":
+                return read()
+            case "crossing":
+                return _crossing(tokens)
+            case "growing":
+                i = int(next(tokens))
+                return f"gap 1 - beta{i} grows on clock {clocks[i - 1]}"
+            case "pole":
+                return "a denominator vanishes or its sign is unknown"
+            case "ratio":
+                return f"tail ratio {next(tokens)} is not certified in (0, 1) near beta = 1"
+            case "cancels":
+                return f"terms at order {read_mono(tokens)} may cancel or vanish"
+            case "empty":
+                return "the sum vanishes identically"
+            case tag:
+                raise CoreError(f"time.filter: unexpected reply {tag!r}")
+
+    def flag():
+        value = next(tokens)
+        return None if value == "_" else _truth(value)
+
+    def ratio():
+        v = read_mono(tokens)
+        return v if _truth(next(tokens)) else f"the squared-weight ratio {v} grows on some ray"
+
+    def report():
+        total = result(lambda: (next(tokens), read_mono(tokens)))
+        return FilterReport(total, result(ratio), flag(), result(lambda: _truth(next(tokens))),
+                            tuple(flag() for _ in range(int(next(tokens)))))
+
+    return result(report)
+
+
+@verified(lambda clocks, betas, filt: UNAVAILABLE.name)
+@lru_cache(maxsize=4096)
+def filter_report(clocks: tuple[Mono, Mono], betas, filt) -> FilterReport | str:
+    """Read the symbolic filter over a whole run. Its geometric tails first contribute at lag one."""
+    from .symbolic_betas import as_gaps
+    base = "_"
+    if betas is not None:
+        if len(betas) != 2 or not all(0 <= b < 1 for b in betas):
+            return f"base betas {betas} are not in [0, 1)"
+        base = " ".join(_fraction(1 - Fraction(b)) for b in betas)
+    tails = [(as_gaps(c), as_gaps(r)) for c, r in filt.tails]
+    heads = [as_gaps(tap) + sum(c * r ** k for c, r in tails) if k else as_gaps(tap)
+             for k, tap in enumerate(filt.taps)]
+    text = " ".join(["time.filter", *map(_mono, clocks), base, str(len(heads)), *map(_gaps, heads),
+                     str(len(tails)), *(f"{_gaps(c)} {_gaps(r)}" for c, r in tails)])
+    tokens = iter(ask(text).split())
+    answer = _filter_reply(tokens, clocks)
+    if next(tokens, None) is not None:
+        raise CoreError("time.filter: trailing reply")
+    return answer
+
+
 def _step(d: TimeStep) -> str:
     return " ".join([_fraction(d.degree), _optional(d.damped, _fraction), str(int(d.matched)), _scale(d.mu),
                      _scale(d.sized), _optional(d.eps, _scale)])

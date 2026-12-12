@@ -246,12 +246,6 @@ theorem sde_filter_partial_sum_identity_holds : sde_filter_partial_sum_identity 
   · calc a + c * (S - 1) ≤ max a c * S := by nlinarith [le_max_left a c, le_max_right a c]
       _ ≤ max a c * min K (1 / (1 - r)) := mul_le_mul_of_nonneg_left hup (ha.trans (le_max_left a c))
 
-theorem sde_filter_partial_sum_scaling_holds : sde_filter_partial_sum_scaling := by
-  intro N c v hN
-  rw [← Real.rpow_sub hN]
-  congr 1
-  ring
-
 theorem beta_rate_bounds {β : ℝ} (h0 : 0 < β) :
     1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β := by
   have hdiv : (1 - β) / β = β⁻¹ - 1 := by
