@@ -2657,6 +2657,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **Adam's betas refused at b2 <= b1^2 (2026-12-12, todo B1 C4).** `check_betas` refuses
+  0 < b2 <= b1^2 (exactly) for the Adam family (AdEMAMix and Graft through their inner step), Shampoo (total
+  exponent 1/2) and SOAP (`adam_direction_bound` (a), `BetaUniformStep`), also on stock groups (their rule's
+  transform): there the step's bound grows with the run's steps.
+  The core's horizon route (`clockBound`) decides only at b1^2 < b2. Plant on (0.9, 0.5); release rules unchanged.
 - **The rule model's prune is the engine's (2026-12-13, R0).** `Gains.prune` drops a term only below another by a
   difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
   terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
