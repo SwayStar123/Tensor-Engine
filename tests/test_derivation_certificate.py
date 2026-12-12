@@ -240,6 +240,8 @@ def test_a_regime_needs_its_own_premise_only_without_an_attained_forward_witness
 @needs_core
 @pytest.mark.parametrize("crop", [True, False])
 def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
+    from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
+
     g = Graph()
     d, w = g.dim("d", base_size=4), g.dim("w", width=1)
     a = g.linear(g.input("x", d, encoding="dense"), w, "a")
@@ -248,11 +250,10 @@ def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
     member = assumptions.nondegenerate_read("z", "n", 0, "input").name
     accept = certificate.DECIDED | {"kind M"}
-    missing = _members(e, accept, drop=(member,))
+    missing = _members(e, accept, drop=(member, INDEPENDENT_POSITIONS.name))
     assert not missing.reads and any(f"needs {member}," in w for w in missing.verdicts.values())
-    sums = {p for c, p in rests.pairs() if c == "equicorrelated_sum"}
-    report = _members(e, accept, add=(*sums, member))
-    required = {member} if crop else sums | {"unbuilt change independence"}
+    report = _members(e, accept, add=(member,))
+    required = {member} if crop else {INDEPENDENT_POSITIONS.name, "unbuilt change independence"}
     assert report.reads and all(required <= set(ps) and (member in ps) == crop for _, ps in report.reads.values())
     if crop:
         lazy = _members(plants._norm(True), accept)
