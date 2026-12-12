@@ -1,4 +1,4 @@
-"""Planted faults of the seeded escape's, the routing rules', the pool, sinkhorn, feature-softmax,
+"""Planted faults of the seeded escape's, the routing rules', the pool, sinkhorn (and its moments), feature-softmax,
 contract and act primitives', the bounds', the depth law's, the solver certificates' and a few other refusals."""
 from __future__ import annotations
 
@@ -15,12 +15,15 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
+from tensor_engine import sinkhorn_moments as moments
+from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
 from tensor_engine.claims import solver_certificates as SC
 from tensor_engine.claims.lipschitz import _growth
-from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
+from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
+                                  UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
@@ -43,6 +46,7 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
 from tensor_engine.solve import _excluded_cone, _growth_limits, check_ray_domain, excluded_axis, require_ray_domain
+from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine.tp.nulltest import particle_t
@@ -328,6 +332,51 @@ def _trace_projected(square: bool):
     return trace(lambda width: _Projected(width, square), lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"},
                  check=False)
 
+
+def _first_step_op():
+    """A 4 x 4 Sinkhorn of 20 iterations at eps 1e-6 and a step context sizing its rows ``n``."""
+    g = Graph()
+    rows = g.dim("rows")
+    return g.sinkhorn(g.input("z", (rows, rows), encoding="dense"), rows, rows, "s", iters=20, eps=1e-6).producer
+
+
+def _step_context(n: int = 4) -> StepContext:
+    ctx = SimpleNamespace(size=lambda dim: n, numel=lambda dims: n ** len(dims), numeric=lambda op, key: op.attrs[key])
+    return StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
+
+
+def _logit_rms(n: int = 4, along: Along | None = INDEPENDENT):
+    return sinkhorn_module._logit_rms(_first_step_op(), Stat(0.0, along=along), _step_context(n))
+
+
+def _cotangent(along: Along | None):
+    return sinkhorn_module._cotangent(_first_step_op(), Stat(1.0, along=along))
+
+
+def _centred(mean: float):
+    return sinkhorn_module._centred_cotangent(_first_step_op(), Stat(1.0, along=Along(mean)))
+
+
+CELL = np.arange(16)
+SAME_COLUMN = (CELL[:, None] % 4 == CELL[None, :] % 4).astype(float)
+SINKHORN_MOMENTS = {
+    "tensor_engine.sinkhorn_moments:premises": guards(moments.premises, (20, 1e-6, 0.05), [
+        (19, 1e-6, 0.05), (20, 2e-6, 0.05), (20, 1e-6, 0.06)], FirstStepRefused),
+    "tensor_engine.sinkhorn_moments:accepted": guards(moments.accepted, ("m", np.ones(1), np.full(1, 1.05)), [
+        ("m", np.ones(1), np.full(1, 1.2)), ("m", np.zeros(1), np.zeros(1))], FirstStepRefused),
+    "tensor_engine.sinkhorn_moments:backward_correlation": guards(moments.backward_correlation,
+                                                                  (20, 1e-6, 0.0, np.eye(16)),
+                                                                  [(20, 1e-6, 0.0, -np.eye(16))], FirstStepRefused),
+    "tensor_engine.sinkhorn_moments:backward_roots": guards(moments.backward_roots, (20, 0.0, 0.0, np.eye(16)), [
+        (20, 0.0, 0.0, np.diag(np.arange(16.0))), (20, 0.0, 0.0, -np.eye(16)), (20, 0.0, 0.0, SAME_COLUMN)],
+                                                            FirstStepRefused),
+    "tensor_engine.primitives.sinkhorn:_logit_rms": guards(_logit_rms, (), [(2,), (4, None)],
+                                                           UnsupportedFirstStepError),
+    "tensor_engine.primitives.sinkhorn:_cotangent": guards(_cotangent, (Along(0.0),), [(None,)],
+                                                           UnsupportedFirstStepError),
+    "tensor_engine.primitives.sinkhorn:_centred_cotangent": guards(_centred, (0.0,), [(0.5,)],
+                                                                   UnsupportedFirstStepError),
+}
 
 SINKHORN = {
     "tensor_engine.primitives.sinkhorn:_copy_defect": guards(_copy_defect, (True,), [(False,)], raises=DerivationError),
@@ -1026,5 +1075,5 @@ NOT_CHECKS = {
     "tensor_engine.primitives.pool:_shared_input.<locals>.refuse": "unplantable: refuses unconditionally (called only "
                                                                    "to refuse), so no clean case returns",
 }
-PLANTS = (SEEDED | POOL | SINKHORN | BOUNDS | DEPTH_LAW | FEATURE_SOFTMAX | CONTRACT | SPLIT | RESCALING
+PLANTS = (SEEDED | POOL | SINKHORN | SINKHORN_MOMENTS | BOUNDS | DEPTH_LAW | FEATURE_SOFTMAX | CONTRACT | SPLIT | RESCALING
           | SMALL | SOLVER_CERTIFICATES | ROUTING)

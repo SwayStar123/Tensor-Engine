@@ -2637,3 +2637,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   evaluated by P475's certificate (C1-C3) encloses W_z's E tr(JCJC) to ≤ 2e-4 in 1-2 s and passes execution (branch
   worktree-agent-a89d8e7d7632107b0 @ 4e00843), but SGD's W_v / W_out / W_in gains read 0.85-0.87 at logit RMS ≥ 1:
   they need E pᵀCp and mixed-level Gram moments (P476). Not shipped.
+- **Sinkhorn's first step certified (2026-12-12, O17(a)).** `sinkhorn_moments` encloses the executed map's
+  moments over Gaussian logits (n = 4, T ≥ 20, eps ≤ 1e-6, RMS ≤ 0.05): exact σ^2k (k ≤ 5) by P474's integer-node
+  cubature plus its majorant and Gaussian-complement remainder, in arb; E[J^T S J] for any cotangent S, E√q and E q²
+  for invariant S. Matches execution (Adam: W_res 0.98, E_r 1.03, embed 0.99; SGD within 3 %); 11 s per (T, eps),
+  cached. Muon still refuses there: the logits' gradient is correlated along the streams (`_law_entries`).
