@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
+import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -31,20 +31,6 @@ def transposeScales (K : ℕ) (n : PosProfile C) : Fin M → ℝ :=
 def sigmaBox (K : ℕ) (R : ℝ) : Set (Fin M → ℝ) :=
   closure (transposeScales P K '' directedBox (conventionIEdges P K) R)
 
-/-- Convention-I population factors expressed in the transpose scales. -/
-def sourceScales (σ : Fin M → ℝ) : Scales :=
-  ⟨fun k => if P.tr k then σ (P.mat k) else 1,
-   fun k => if P.tr k then σ (P.mat k) else (σ (P.mat k))⁻¹⟩
-
-/-- The hybrid rescales only transposes whose reference scales vanish. -/
-def diagonal (σ₀ σ : Fin M → ℝ) {k : ℕ} (u : Row k) : Row k :=
-  fun j => if P.tr j = true ∧ σ₀ (P.mat j) = 0 then σ (P.mat j) * u j else u j
-
-/-- Hybrid scales vary with the evaluation ratios but not the choice of vanishing matrices. -/
-def companionScales (σ₀ σ : Fin M → ℝ) : Scales :=
-  ⟨fun k => if P.tr k = true ∧ σ₀ (P.mat k) = 0 then 1 else (sourceScales P σ).σ k,
-    (sourceScales P σ).γ⟩
-
 /-- Replace a designated scalar instruction by a constant map. -/
 def Program.seededScalar (seed : Fin L → Option ℝ) (j : Fin L) : Scalar (P.time j) j.val :=
   match seed j with
@@ -62,14 +48,6 @@ def InitialScalars (η : PosProfile C → Fin L → Option ℝ) (η₀ : Fin L �
   (∀ n j, (η n j).isSome = (η₀ j).isSome) ∧
   ∀ j, Tendsto (fun n => (η n j).getD 0) F (𝓝 ((η₀ j).getD 0))
 
-/-- Substitute the vanishing transpose multipliers before evaluating the original row kernels. -/
-def Program.companion (σ₀ σ : Fin M → ℝ) : Program C M L :=
-  {P with toProgram := {P.toProgram with
-    φ := fun k x => P.φ k (diagonal P σ₀ σ x.1, x.2)
-    scalar := fun j => match P.scalar j with
-      | .map Φ => .map Φ
-      | .moment ψ => .moment fun x => ψ (diagonal P σ₀ σ x.1, x.2)}}
-
 /-- The boundary reference is the correctly rescaled companion at its frozen initial scales. -/
 def companionCenter (σ₀ : Fin M → ℝ) : Row L × ℝ :=
   let Q := P.companion σ₀ σ₀
@@ -86,46 +64,6 @@ def companionDecode (t : Row (M+L)) : Row L := fun j => t (Fin.natAdd M j)
 def companionSeed (σ : Fin M → ℝ) : Fin (M+L) → Option ℝ :=
   Fin.addCases (fun j => some (σ j)) (fun _ => none)
 
-lemma diagonal_mask (σ₀ σ : Fin M → ℝ) {k : ℕ} (u : Row k) :
-    diagonal P σ₀ σ (P.mask c u) = P.mask c (diagonal P σ₀ σ u) := by
-  funext i
-  simp only [diagonal, Program.mask]
-  split_ifs <;> simp
-
-/-- Evaluate a scalar instruction with either an empirical or population averaging operator. -/
-def readScalar {a k d : ℕ} (s : Scalar a d) (h : a ≤ k) (t : Row d)
-    (E : (Row k → ℝ) → ℝ) : ℝ :=
-  match s with
-  | .map Φ => Φ t
-  | .moment ψ => E fun u => ψ (GenX.restrRow h u, t)
-
-lemma population_read (p : Scales) {k : ℕ} (j : Fin L) (h : P.time j = k) :
-    (P.pop p k).θ j = readScalar (P.scalar j) h.le (prior j (P.pop p k).θ)
-      (fun g => ∫ u, g (P.mask (P.momentClass j) u) ∂(P.pop p k).law) := by
-  refine (windowPopulation_instruction (P := P) p j h).trans ?_
-  cases P.scalar j <;> rfl
-
-def multiplier (σ₀ σ : Fin M → ℝ) (k : ℕ) :=
-  if P.tr k = true ∧ σ₀ (P.mat k) = 0 then σ (P.mat k) else 1
-
-lemma diagonal_apply (σ₀ σ : Fin M → ℝ) {k : ℕ} (u : Row k) (i : Fin k) :
-    diagonal P σ₀ σ u i = multiplier P σ₀ σ i * u i := by
-  simp only [multiplier, diagonal]
-  split <;> simp
-
-lemma companion_read (σ₀ σ : Fin M → ℝ) (j : Fin L) {k : ℕ} (h : P.time j ≤ k)
-    (z : Row L) (E : (Row k → ℝ) → ℝ) :
-    readScalar ((P.companion σ₀ σ).scalar j) h (prior j z) E =
-      readScalar (P.scalar j) h (prior j z) (fun g => E fun u => g (diagonal P σ₀ σ u)) := by
-  simp only [Program.companion]
-  cases P.scalar j <;> rfl
-
-lemma companion_gate (σ₀ σ : Fin M → ℝ) {k : ℕ} (u : Row k) (t : Row L) :
-    (P.companion σ₀ σ).gate k u t = P.gate k (diagonal P σ₀ σ u) t := by
-  change P.toProgram.input k (diagonal P σ₀ σ (P.mask (P.inputClass k) u)) t = _
-  rw [diagonal_mask]
-  rfl
-
 /-- At a positive reference the companion is the original unscaled program. -/
 lemma companion_center_positive (σ : Fin M → ℝ) (hσ : ∀ m, 0 < σ m) :
     companionCenter P c f σ = ((P.pop (sourceScales P σ) K).θ, P.realLimit (sourceScales P σ) c f) := by
@@ -136,13 +74,13 @@ lemma companion_center_positive (σ : Fin M → ℝ) (hσ : ∀ m, 0 < σ m) :
       P.φ k (diagonal P σ σ x.1, x.2)) = P.φ := by
     funext k x
     rw [hd]
-  have hs : (fun j => match P.scalar j with
-      | .map Φ => .map Φ
-      | .moment ψ => .moment fun x => ψ (diagonal P σ σ x.1, x.2)) = P.scalar := by
+  have hs : (P.companion σ σ).scalar = P.scalar := by
     funext j
+    simp only [Program.companion]
     cases P.scalar j <;> simp [hd]
   have hP : P.companion σ σ = P := by
-    simp only [Program.companion, hφ, hs]
+    simp only [Program.companion, hφ]
+    exact congrArg (fun s => {P with toProgram := {P.toProgram with scalar := s}}) hs
   have hp : companionScales P σ σ = sourceScales P σ := by
     unfold companionScales
     rw [show (fun k => if P.tr k = true ∧ σ (P.mat k) = 0 then 1 else (sourceScales P σ).σ k) =

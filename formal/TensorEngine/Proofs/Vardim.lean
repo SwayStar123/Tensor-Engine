@@ -1,5 +1,6 @@
 /- Checked CDC-network claims for commensurate, real-ratio and varying profiles. -/
 import TensorEngine.Generated.Vardim
+import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
 import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
@@ -341,6 +342,10 @@ theorem vardim_borel_witness_identity_holds : vardim_borel_witness_identity :=
     VardimRate.transpose_hyps.1.momentFree, VardimRate.transpose_hyps.1.measurable, VardimRate.transpose_hyps.2.1,
     VardimRate.transpose_hyps.2.2.1, VardimRate.transpose_hyps.2.2.2, VardimRate.transpose_profile_balanced,
     fun _ hρ => VardimRate.transpose_realLimit hρ, fun _ _ hε s => VardimRate.transpose_balanced_rate hε s⟩
+
+theorem vardim_companion_identify_identity_holds : vardim_companion_identify_identity := by
+  intro C _ _ _ M L K P σ₀ σ hσ h
+  exact BorelFeedback.VarDim.vardim_companion_identify P σ₀ σ hσ h
 
 theorem vardim_transpose_spike_degree_identity_holds : vardim_transpose_spike_degree_identity :=
   VardimRate.spikeDegree_le
