@@ -2,9 +2,9 @@
 import Std.Data.String.ToInt
 import TensorEngine.Core.MomentApi
 
-namespace TensorEngine.Core.Moment
+namespace TensorEngine.Core.MomentApi
 
-open Protocol MomentApi
+open Protocol Moment
 
 private theorem token_cons (op : String) (ts : List String) : token.run (op :: ts) = pure (op, ts) := rfl
 
@@ -49,15 +49,10 @@ theorem term_encode (t : Term) (rest : List String) (fuel : Nat)
       rw [term]
       simp [emit, token_cons, parseRat, -Int.toString_eq_repr, -Nat.toString_eq_repr]
 
-/-- The reply format read by Python, applied to the decider's results. -/
-def printed (mid : Bool) (m : List Rat) : String :=
-  " ".intercalate ((if mid then "1" else "0") :: toString m.length ::
-    m.flatMap fun q => [toString q.num, toString q.den])
-
 /-- Exact graph of the shipped op at the token boundary: every encoding succeeds with the printed
     decider value and no other input succeeds. `run` supplies its own fuel from the request length. -/
-theorem run_agrees (ts : List String) (answer : String) :
-    MomentApi.run.run' ts = .ok answer ↔
+theorem run_ok_iff (ts : List String) (answer : String) :
+    run.run' ts = .ok answer ↔
       ∃ t : Term, ts = encode t ∧ answer = printed t.norm.mid (moments t) := by
   constructor
   · intro h
@@ -66,7 +61,7 @@ theorem run_agrees (ts : List String) (answer : String) :
     | cons op ts =>
       by_cases hop : op = "moment"
       · subst op
-        simp [MomentApi.run, token_cons] at h
+        simp [run, token_cons] at h
         cases ht : (term ts.length.succ).run ts with
         | error e =>
           rw [ht] at h
@@ -77,13 +72,13 @@ theorem run_agrees (ts : List String) (answer : String) :
           rw [ht, pure_bind] at h
           by_cases he : "moment" :: ts = encode t
           · refine ⟨t, he, ?_⟩
-            cases rest <;> simp [he, printed] at h ⊢ <;> cases h <;> rfl
+            cases rest <;> simp [he] at h <;> cases h <;> rfl
           · simp [he] at h
             cases rest <;> cases h
-      · simp [MomentApi.run, token_cons, hop] at h
+      · simp [run, token_cons, hop] at h
         cases h
   · rintro ⟨t, rfl, rfl⟩
-    simp [MomentApi.run, encode, token_cons, term_encode t [] _ (Nat.le_succ _), printed]
+    simp [run, encode, token_cons, term_encode t [] _ (Nat.le_succ _)]
     rfl
 
-end TensorEngine.Core.Moment
+end TensorEngine.Core.MomentApi

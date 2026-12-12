@@ -187,7 +187,7 @@ namespace TensorEngine.Core.Separable
 
 #print axioms of_certifies
 #print axioms step_agrees
-#print axioms TensorEngine.Core.Separable.run_agrees
+#print axioms run_agrees
 #print axioms chain_witness
 #print axioms mixing_witness
 
@@ -206,7 +206,7 @@ end TensorEngine.Core.Interval
 namespace TensorEngine.Core.Moment
 
 #print axioms sound
-#print axioms TensorEngine.Core.Moment.run_agrees
+#print axioms TensorEngine.Core.MomentApi.run_ok_iff
 #print axioms sem_eq
 #print axioms integral_denote
 #print axioms relu_second

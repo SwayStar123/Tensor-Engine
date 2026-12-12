@@ -2585,5 +2585,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
-- **Moment protocol (2026-12-12, R10).** `Moment.run_agrees`: exactly the canonical requests succeed, with the
+- **Moment protocol (2026-12-12, R10).** `MomentApi.run_ok_iff`: exactly the canonical requests succeed, with the
   printed decider value. One Python encoder check and the torch spot checks remain.

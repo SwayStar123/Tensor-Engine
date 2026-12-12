@@ -239,7 +239,7 @@ def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
 
 @requires_lean
 def test_moment_request_matches_lean_encoding(tmp_path, monkeypatch):
-    """The request from the activation family through `exact_second_moment` matches `run_agrees`'s input."""
+    """The request from the activation family through `exact_second_moment` matches `MomentApi.encode`."""
     log = tmp_path / "core.log"
     monkeypatch.setenv("TE_CORE_LOG", str(log))
     core.half_line_moments.__wrapped__.cache_clear()

@@ -4,7 +4,7 @@
    is the mean of its one-sided limits (its moments then hold at variance 0 too), then the moment list `m` of
    E t(Z) = Σ m_j τ^j κ_j, Z ~ N(0, τ²). A term is prefix: `var`, `const <num> <den>`, `relu`, `abs`,
    `leaky <num> <den>`, `reluD`, `sign`, `add <t> <t>`, `mul <t> <t>`, `neg <t>` or `pow <t> <n>`. Numbers are
-   canonical decimal, fractions reduced with positive denominator (`Proofs/Core/MomentApi.lean`, `run_agrees`). -/
+   canonical decimal, fractions reduced with positive denominator (`Proofs/Core/MomentApi.lean`, `run_ok_iff`). -/
 import TensorEngine.Core.Moment
 import TensorEngine.Core.Protocol
 
@@ -47,6 +47,11 @@ def term : Nat → Parser Term
     | "pow" => .pow <$> term fuel <*> nat
     | t => throw s!"expected a term, got '{t}'"
 
+/-- The reply format read by Python, applied to the decider's results. -/
+def printed (mid : Bool) (m : List Rat) : String :=
+  " ".intercalate ((if mid then "1" else "0") :: toString m.length ::
+    m.flatMap fun q => [toString q.num, toString q.den])
+
 def run : Parser String := do
   let ts ← get
   let op ← token
@@ -55,8 +60,6 @@ def run : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   -- `rat` and `nat` alone also read e.g. 2/4 and 01.
   if ts != encode t then throw "noncanonical number"
-  let m := moments t
-  pure (" ".intercalate ((if t.norm.mid then "1" else "0") :: toString m.length ::
-    m.flatMap fun q => [toString q.num, toString q.den]))
+  pure (printed t.norm.mid (moments t))
 
 end TensorEngine.Core.MomentApi
