@@ -4152,6 +4152,11 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     out.issues = [i for i in d.issues if not (isinstance(i, str) and i in d.eps_unsettled)]
     out.eps_unsettled = ()
     _size_all_eps(out, optimizer)
+    # A re-established onset keeps its position among the rule's premises, even under another descriptor.
+    for name, previous in d.param_stated.items():
+        current = out.param_stated[name]
+        if EPS_DAMPED_ONSET in previous and EPS_DAMPED_ONSET in current:
+            out.param_stated[name] = _union(previous, current)
     if not out.unsettled:
         _steps_hold(out, optimizer)
     if added := frozenset(s.name for s in out.stated) - {s.name for s in d.stated}:
