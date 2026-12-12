@@ -1016,7 +1016,10 @@ class Traced:
         """Build the probes again with each distinct fold of the target appended (`_fold`: fold k runs each stack's
         k-th block, or its last), so that every reading of the builder is checked at the target's scale
         (`_Builder.law`). A fold whose blocks hold an earlier fold's literals and state (`_forward_state`) is skipped.
-        Parameters are the target's, constant-initialised ones at the trace's constant as setup gives them."""
+        Parameters are the target's, constant-initialised ones at the trace's constant as setup gives them. `passed`
+        rests on the builder reading no random-init parameter entry: its readings (`Reads`) are module settings,
+        literal arguments and parameters' grad flags and sharing, and the folds' records only where a fixed table is
+        matched (`_rotary_candidates`: a buffer's or literal's)."""
         probes = self.forward.probes
         nodes = list(gm.graph.nodes)
         digests = {block: (tuple((type(v).__qualname__, v) for k in indices for v in target[k].numbers),

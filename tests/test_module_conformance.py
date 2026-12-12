@@ -497,28 +497,52 @@ def test_the_steps_execute_the_forward_traced_in_training_mode(monkeypatch):
     assert True in modes and False in modes
 
 
-def _carrier(cls):
+class NormedMLP(BiaslessMLP):
+    """A BatchNorm between the layers: running statistics a step moves, which a carrier loads as buffers."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.norm = nn.BatchNorm1d(width)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.norm(self.up(x))))
+
+
+class ShiftedMLP(BiaslessMLP):
+    """A plain tensor attribute the forward adds: torch.export stores it on the traced model as a constant buffer."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.shift = torch.linspace(-1, 1, 8)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x))) + self.shift
+
+
+def _carrier(build, example=EXAMPLE, layouts=(("x", "BF"),), width=16, **options):
+    """A `validate._Carrier` over ``build`` traced at ``width`` and twice it, with what `_fresh` sets a seed up from."""
     from tensor_engine import validate
-    traced = trace(cls, EXAMPLE, (16, 32), {"x": "BF"})
+    traced = trace(build, example, (width, 2 * width), dict(layouts), **options)
     d = derive_for(traced.graph, ADAM)
-    base = cls(16)
-    carrier = validate._Carrier(traced, _node_layout(canonical_graph(base, EXAMPLE(base))[0], traced.stack_outside)[1])
-    carrier.setup = (d, parameterize(d, ADAM))
-    return carrier
+    base = build(width)
+    layout = _node_layout(canonical_graph(base, example(base), use_export=traced.use_export)[0], traced.stack_outside)
+    return SimpleNamespace(carrier=validate._Carrier(traced, layout[1]), build=build, example=example,
+                           setup=(d, parameterize(d, ADAM)), width=2 * width)
 
 
-def _fresh(cls, seed, carrier) -> tuple:
-    """Seed ``seed``'s build of ``cls`` at width 32 and its inputs, set up as `_module_measured` sets it up."""
+def _fresh(case, seed) -> tuple:
+    """Seed ``seed``'s build at the case's larger width and its inputs, set up as `_module_measured` sets it up."""
     from tensor_engine import validate
     torch.manual_seed(seed)
-    return validate._initialised(cls(32), EXAMPLE, carrier.traced, *carrier.setup, {"width": 32}, "cpu", "gaussian")
+    return validate._initialised(case.build(case.width), case.example, case.carrier.traced, *case.setup,
+                                 {"width": case.width}, "cpu", "gaussian")
 
 
-def _carried(cls, seed, carrier, edit=lambda model: None) -> tuple:
-    """(the fresh build, the build measured, its eval graph, the inputs) of seed ``seed`` through ``carrier``."""
-    fresh, inputs = _fresh(cls, seed, carrier)
+def _carried(case, seed, edit=lambda model: None) -> tuple:
+    """(the fresh build, the build measured, its eval graph, the inputs) of seed ``seed`` through the case's carrier."""
+    fresh, inputs = _fresh(case, seed)
     edit(fresh)
-    return (fresh, *carrier.graphs(fresh, inputs, f"seed {seed}")[:2], inputs)
+    return (fresh, *case.carrier.graphs(fresh, inputs, f"seed {seed}")[:2], inputs)
 
 
 def _run(graph, traced, inputs) -> list:
@@ -531,37 +555,85 @@ def _run(graph, traced, inputs) -> list:
             *((name, p.grad) for name, p in graph.named_parameters())]
 
 
-def test_a_carried_seed_runs_as_its_fresh_trace():
-    """`validate._Carrier`: a later seed runs on the first seed's build and graphs with its own parameters loaded (the
-    first seed's gradients cleared), every node value and gradient and every parameter gradient equal to the bit to
-    its fresh build's own trace's."""
-    carrier = _carrier(BiaslessMLP)
+@pytest.mark.parametrize("build, use_export", [(NormedMLP, False), (ShiftedMLP, True)], ids=["batch_norm", "export"])
+def test_a_carried_seed_runs_as_its_fresh_trace(build, use_export):
+    """`validate._Carrier`: a later seed runs on the first seed's build and graphs with its own parameters and buffers
+    loaded over a step and a training pass (moved weights and running statistics, gradients left), every node value
+    and gradient and every parameter gradient equal to the bit to its fresh build's own trace's; under torch.export the
+    carrier also holds the constant buffers its trace stored."""
+    case = _carrier(build, use_export=use_export)
     for seed in (0, 1):
-        fresh, model, graph, inputs = _carried(BiaslessMLP, seed, carrier)
+        fresh, model, graph, inputs = _carried(case, seed)
         assert (model is fresh) == (seed == 0)
-        alone, own_inputs = _fresh(BiaslessMLP, seed, carrier)
-        found = _run(graph, carrier.traced, inputs)
-        expected = _run(canonical_graph(alone.eval(), own_inputs)[0], carrier.traced, own_inputs)
+        alone, own_inputs = _fresh(case, seed)
+        found = _run(graph, case.carrier.traced, inputs)
+        case.carrier.traced.hold_modes(alone.eval())
+        expected = _run(canonical_graph(alone, own_inputs, use_export=use_export)[0], case.carrier.traced, own_inputs)
         assert [entry[0] for entry in found] == [entry[0] for entry in expected]
         assert all((x is None and y is None) or torch.equal(x, y)
                    for a, b in zip(found, expected) for x, y in zip(a[1:], b[1:]))
+        torch.optim.SGD(model.parameters(), lr=0.1).step()
+        model.train()(*inputs)
+        case.carrier.traced.hold_modes(model.eval())     # as a measured seed leaves it
 
 
-@pytest.mark.parametrize("planted", ["attribute", "dropout"])
-def test_a_carrier_is_not_reused_for_another_state_or_a_trace_that_draws(planted):
+class CountingMLP(BiaslessMLP):
+    """A forward recording each call in its state: a trace's side effect beyond its stored constants."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.calls = []
+
+    def forward(self, x):
+        self.calls.append(len(self.calls))
+        return super().forward(x)
+
+
+@pytest.mark.parametrize("planted", ["attribute", "dropout", "side effect"])
+def test_a_carrier_is_not_reused_for_another_state_or_a_trace_that_draws_or_writes(planted):
     """Planted: a fresh build whose state differs (an attribute its forward could read) is traced itself, and a
-    forward whose tracing draws random numbers (dropout in the training graph) holds no carrier; clean: a seed of the
-    carrier's state is carried."""
-    cls = TrainingDropout if planted == "dropout" else BiaslessMLP
-    carrier = _carrier(cls)
-    _carried(cls, 0, carrier)
-    assert (carrier.held is None) == (planted == "dropout")
+    forward whose tracing draws random numbers (dropout in the training graph) or changes its state holds no carrier;
+    clean: a seed of the carrier's state is carried."""
+    case = _carrier({"dropout": TrainingDropout, "side effect": CountingMLP}.get(planted, BiaslessMLP))
+    _carried(case, 0)
+    assert (case.carrier.held is None) == (planted != "attribute")
     edit = (lambda model: setattr(model, "gain", 2.0)) if planted == "attribute" else lambda model: None
-    fresh, model = _carried(cls, 1, carrier, edit)[:2]
+    fresh, model = _carried(case, 1, edit)[:2]
     assert model is fresh
     if planted == "attribute":      # the changed build carries on
-        fresh, model = _carried(cls, 2, carrier, edit)[:2]
+        fresh, model = _carried(case, 2, edit)[:2]
         assert model is not fresh
+
+
+def test_a_carrier_is_reused_only_for_inputs_of_its_signature():
+    """An example drawing its input's layout per seed (contiguous or a transpose's view): a seed is carried only at the
+    carrier's traced inputs' signature (planted: other strides, which a trace may read), and some seed is (clean)."""
+    from tensor_engine.validate import _input_signature
+
+    def example(model):
+        x = torch.randn(16, 8)
+        return (x.t() if torch.randint(2, ()) else x.t().contiguous(),)
+
+    case = _carrier(BiaslessMLP, example)
+    carried = []
+    for seed in range(8):
+        held = case.carrier.held
+        fresh, model, _, inputs = _carried(case, seed)
+        carried.append(model is not fresh)
+        assert (model is not fresh) == (held is not None and held[0][1] == _input_signature(inputs))
+    assert True in carried and False in carried[1:]
+
+
+def test_a_top_k_dispatch_decided_on_its_scores_is_not_carried():
+    """DeepSeek-V3's grouped selection: the dispatch rewrite drops the group mask on its recorded value, which the
+    router computes, so the graph is noted (`fx_ops.decided_on`) and each seed traces its own."""
+    from tensor_engine.fx_ops import VARYING_READS
+    from tests.test_frontend_moe import TOKENS, _MoE
+    case = _carrier(partial(_MoE, variant="grouped"), TOKENS, (("tokens", "BT"),), width=8)
+    fresh, model, graph, _ = _carried(case, 0)
+    assert graph.meta[VARYING_READS] and case.carrier.held is None
+    fresh, model = _carried(case, 1)[:2]
+    assert model is fresh
 
 
 class _Decided(nn.Module):
