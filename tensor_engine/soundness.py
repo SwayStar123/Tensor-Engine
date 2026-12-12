@@ -18,11 +18,11 @@ import numpy as np
 import torch
 
 from . import kinks
+from .counts import position_axes
 from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
 from .lipschitz import feature_axes, feature_entries
-from .counts import position_axes
 from .physical_layout import holds_features
 from .primitives import of
 from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, entry_ceiling, entry_floor,

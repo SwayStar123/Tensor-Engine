@@ -62,7 +62,7 @@ class Unfold(Gather, Primitive):
     def index_map(self, op):
         # each output position (window) reads its taps' input positions; a spatial unfold's windows may cover them all
         config, layout = op.attrs["unfold"], op.inputs[0].physical_layout
-        spatial = config["kind"] == "spatial" and layout is not None
+        spatial = config["kind"] == "spatial" and layout is not None and len(layout) == 4
         return IndexMap((Map(("window", spatial and covers(config, layout[2:])), "top"),), None)
 
     def axis_links(self, op):

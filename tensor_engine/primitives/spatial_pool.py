@@ -144,9 +144,11 @@ class SpatialPool(Primitive):
     builders = ("spatial_pool",)
 
     def index_map(self, op):
-        # each output position (row-major over the spatial axes) pools a window of input positions per channel
-        return IndexMap((Map(("window", covers(op.attrs["spatial_pool"], op.attrs["input_shape"][2:])), "top"),),
-                        None)
+        # each output position (row-major over the spatial axes) pools a window of input positions per channel; a max's
+        # backward reaches only each window's argmax, so only an average's windows cover
+        config = op.attrs["spatial_pool"]
+        covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
+        return IndexMap((Map(("window", covered), "top"),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])

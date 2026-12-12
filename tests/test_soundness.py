@@ -579,27 +579,35 @@ def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
     assert refuted == REFUTED, "\n".join(sorted(set().union(*refuted.values()) ^ set().union(*REFUTED.values())))
 
 
-def test_a_window_cover_claim_holds_on_every_executed_pool():
-    """`spatial_pool.covers` (a pool's or spatial unfold's every-read reaching every input position), at a fixed extent
-    and at any, against the positions an executed average pool's (dilated: a ones conv's) backward reaches, over
-    kernels, strides, paddings, dilations and ceil mode; it claims cover somewhere (no vacuous pass)."""
-    claimed = 0
+def test_a_window_cover_claim_holds_on_executed_average_pools():
+    """`spatial_pool.covers` (an every-read reaching every input position), at a fixed extent and at any, against the
+    positions an executed 1-D average pool's backward reaches, over kernels, strides, paddings, dilations (a single
+    tap's) and ceil mode; each path (a fixed extent, any extent, ceil mode) claims cover somewhere."""
+    claimed = set()
     for k, s, p, d, ceil in itertools.product(range(1, 5), range(1, 6), range(3), range(1, 3), (False, True)):
         if 2 * p > k:
             continue
         config = {"kind": "avg", "kernel_size": k, "stride": s, "padding": p, "dilation": d, "ceil_mode": ceil}
-        for n in range(d * (k - 1) + 1, 24):
-            claims = [covers(config, (n, n)), covers(config, (("input", "x", 2),) * 2)]
-            if not any(claims):
+        for n in range(k, 24):
+            fixed, any_extent = covers(config, (n, n)), covers(config, (("input", "x", 2),) * 2)
+            if not (fixed or any_extent):
                 continue
             x = torch.ones(1, 1, n, requires_grad=True)
-            assert d == 1 or k == 1 or not ceil     # no ceil-mode cover claimed through dilated taps
-            out = torch.nn.functional.avg_pool1d(x, k, s, p, ceil) if d == 1 or k == 1 else \
-                torch.nn.functional.conv1d(x, torch.ones(1, 1, k), stride=s, padding=p, dilation=d)
-            out.sum().backward()
-            assert bool((x.grad != 0).all()), (config, n, claims)
-            claimed += 1
-    assert claimed
+            torch.nn.functional.avg_pool1d(x, k, s, p, ceil).sum().backward()     # covers claims no dilated taps
+            assert bool((x.grad != 0).all()), (config, n)
+            claimed |= {path for path, on in (("fixed", fixed), ("any", any_extent), ("ceil", ceil)) if on}
+    assert claimed == {"fixed", "any", "ceil"}
+
+
+def test_a_max_pool_declares_no_cover():
+    """A max pool's backward reaches each window's argmax only (one channel, a 4x4 input: 4 of 16 positions), so its
+    window claims no cover (an every-read through a covering window is every position, `index_maps.Map`)."""
+    x = torch.randn(1, 1, 4, 4, generator=torch.Generator().manual_seed(0), requires_grad=True)
+    torch.nn.functional.max_pool2d(x, 2).sum().backward()
+    assert int((x.grad != 0).sum()) == 4
+    pools = [op for op in PRIMITIVES["spatial_pool"].conformance_case().graph().ops if op.kind == "spatial_pool"]
+    assert {op.attrs["spatial_pool"]["kind"]: of(op).index_map(op).inputs[0].positions for op in pools} == {
+        "avg": ("window", True), "max": ("window", False)}
 
 
 def test_a_unit_norm_declared_under_its_eps_premise_passes_the_oracle():

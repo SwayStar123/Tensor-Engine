@@ -28,8 +28,8 @@ def _relation(transform, rank: int, positions: tuple[int, ...]):
     if not moved:
         return "identity"
     if transform[0] == "interpolate":
-        factors = transform[1] if isinstance(transform[1], (tuple, list)) else (transform[1],)
-        return "window", all(type(f) is int and f >= 1 for f in factors)
+        scales = transform[1] if isinstance(transform[1], (tuple, list)) else (transform[1],)
+        return "window", all(type(f) is int and f >= 1 for f in scales)
     amounts = [transform[1][2 * (rank - 1 - a) + k] for a in moved for k in (0, 1)]
     return ("window", False) if all(isinstance(amount, int) and amount <= 0 for amount in amounts) else "top"
 

@@ -200,8 +200,8 @@ def layout_lead(t) -> tuple | None:
 
 
 def position_axes(layout) -> tuple[int, ...]:
-    """The axes of a physical layout holding positions, read row-major as one (`layout_lead`'s entries): those neither
-    the example axis nor a feature (`physical_layout.holds_features`)."""
+    """The axes of a physical layout holding positions, read row-major as one: those neither an example axis nor a
+    feature (`physical_layout.holds_features`)."""
     return tuple(a for a, entry in enumerate(layout) if not _example_axis(entry) and not holds_features(entry))
 
 
