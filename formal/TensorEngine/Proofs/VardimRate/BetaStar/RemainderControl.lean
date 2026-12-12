@@ -59,13 +59,9 @@ theorem normalized_fit_cutoff (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth
       (B*Y^((d:ℝ)/2)) / Real.sqrt (n b) ≤ δ := by
     rw [div_eq_mul_inv, mul_comm, Real.sqrt_eq_rpow, ← Real.rpow_neg (Nat.cast_nonneg _)]
     exact small d hd 2 two_pos hexp b
-  have hRank (t : Fin P.T) (ht : t.val ∈ P.steps) : P.rank t < P.depth := by
-    have h := P.rank_lt t P.T ht t.isLt
-    simpa only [rank, Program.depth,
-      Finset.filter_true_of_mem (fun _ h' => hp.steps_lt _ h')] using h
   have hpow (t : Fin P.T) (ht : t.val ∈ P.steps) :
       β*(((p+1:ℕ)^((P.rank t+1)/2):ℝ)/2) ≤ 1/2 := by
-    have h := hRank t ht
+    have h := P.rank_lt_depth p q hp ht
     have hle : (p+1)^((P.rank t+1)/2) ≤ (p+1)^(P.depth/2) :=
       Nat.pow_le_pow_right (Nat.succ_pos p) (by omega)
     have hcast : (((p+1:ℕ)^((P.rank t+1)/2):ℝ)) ≤ ((p:ℝ)+1)^(P.depth/2) := by exact_mod_cast hle
