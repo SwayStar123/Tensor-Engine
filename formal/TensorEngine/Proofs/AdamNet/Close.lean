@@ -123,14 +123,14 @@ lemma rowsLLN_pw (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : 
     RowsLLN (NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T)
         (net.idealZ Of))
       (fun _ Ws => net.idA T Of Ws) (fun _ Ws => net.idZ T Of Ws) (net.uStar T Of) (net.zStar T Of) :=
-  NonSmooth.frozen_rows_lln_pw (progPW hwf hreg hO hno) (net.idealZ Of)
+  frozenRowsLLN hwf hreg hO hno (net.idealZ Of)
 
 /-- **The stored limit moment of a slot is its summand's expectation over the limit rows.** -/
-lemma mStar_int (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : net.NoAtom T Of) {j : ℕ}
+lemma mStar_int (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) {j : ℕ}
     (hj : j < net.K T) :
     net.mStar T Of j = ∫ ξ, net.psiR (net.uStar T Of ξ) (net.zStar T Of ξ) j ∂(stdPi (net.K T)) := by
   have h := GenX.momStar_full (net.pMat T) net.pTr (fun _ => 1) (φ := net.idealPhi Of) (ψ := net.idealPsi Of) hj
-    ((progPW hwf hreg hO hno).measurable_psi _ _ _)
+    ((pw0_prog hreg hO).measurable_psi _ _ _)
   rw [show net.mStar T Of j = GenX.momStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of)
     (net.K T) j from GenX.pg_star4_eq _ _ _ _ _ hj, h]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
@@ -147,11 +147,11 @@ lemma mStar_int (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : n
 /-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
 lemma toConst_avgI (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : net.NoAtom T Of) {j : ℕ}
     (hj : j < net.K T) : ToConst (net.avgI T Of j) (net.mStar T Of j) := by
-  rw [mStar_int hwf hreg hO hno hj]
+  rw [mStar_int hwf hreg hO hj]
   have hpw : NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T)
       (net.idealZ Of) fun u z => net.psiR u z j :=
     PW.congr (fun v => psiR_congr hwf (fun _ _ => rfl) fun i hi => zLt_eq _ _ hi) (pwA_psiR hwf hreg hO hno le_rfl
-        hj.le)
+        hj.le hj)
   exact (rowsLLN_pw hwf hreg hO hno).toConst_avg hpw
 
 omit [Fintype Vec] [Fintype Mat] in

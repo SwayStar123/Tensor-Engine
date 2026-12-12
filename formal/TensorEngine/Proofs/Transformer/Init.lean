@@ -325,7 +325,7 @@ theorem fStar_zero (p : Fin c.S) (o : Fin c.O) : ms0 c T ((tfZ c).fw (.f p o)) =
   have h : (tfZ c).net.ins ((tfZ c).fw (.f p o)) = .mom (.vpar (.rd o)) (.row ((tfZ c).fw (.z p))) :=
     FNet.ins_fw_mom (F := tfZ c) (a := .f p o) rfl
   rw [ms0, Net.mStar_int tfZ_netWf (tfZ_netReg hc).pw (Net.outerPL_star T (tfZ_netReg hc).pw)
-    (Net.NoAtom.of_reg (tfZ_netReg hc) T _) (Net.slot_lt_K (Nat.zero_le T) _)]
+    (Net.slot_lt_K (Nat.zero_le T) _)]
   simp_rw [Net.psiR_mom h]
   rw [← integral_rd_mul_row0 T hc o (e := .row ((tfZ c).fw (.z p))) (by simp [RE.Reads, GBack]) trivial trivial]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)

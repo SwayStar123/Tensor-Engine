@@ -174,8 +174,7 @@ abbrev FrzK : PExpr 1 → RowFn → Prop :=
 theorem rowsLLN_frz (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) :
     RowsLLN (net.FrzC T η₀) (net.frzA T η₀) (net.frzZ T η₀) ((net.scaleLr η₀).uStar T (net.Of0 T η₀))
       (net.frzZs T η₀) :=
-  frozen_rows_lln_pw (progPW (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀) (outerPL_star T (scaleLr_reg hreg η₀)) hno)
-    (net.frzEv T η₀)
+  frozenRowsLLN (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀) (outerPL_star T (scaleLr_reg hreg η₀)) hno (net.frzEv T η₀)
 
 /-- Every event is piecewise there: those below K from the ideal program, the learning rate at K, 0 past it. -/
 lemma frz_ev (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) (e : ℕ) :
@@ -202,8 +201,8 @@ theorem frzCls (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAt
   cls := pwClass _ _ _
   ev := frz_ev hwf hreg hno
   lln := rowsLLN_frz hwf hreg hno
-  expr hq hqP hp hk := rowClose_expr (progPW (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀)
-    (outerPL_star T (scaleLr_reg hreg η₀)) hno) (net.frzEv T η₀) hq hqP hp (frzK_noKink hk)
+  expr hq hqP hp hk := rowCloseExpr (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀)
+    (outerPL_star T (scaleLr_reg hreg η₀)) hno (net.frzEv T η₀) hq hqP hp (frzK_noKink hk)
 
 /-- The learning rate read from the events is in the class. -/
 lemma rdLr_c (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) :
@@ -224,17 +223,13 @@ lemma siteAt_frz (hΛ₀ : |η₀| ≤ Λ) {r : ℕ} (hr : r ≤ T) {p : PExpr 1
 /-- **The kernel sites of the steps up to T are fine in the frozen class.** -/
 lemma prevSites_frz (hwf : net.WF) (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) :
     net.PrevSites (net.FrzK T η₀) (net.rdLr T Λ) (T + 1) :=
-  PrevSites.of_lift hwf (S := (net.scaleLr η₀).SiteNA T (net.Of0 T η₀)) (fun r hr => hno.1 r (by omega))
+  PrevSites.of_lift hwf (S := (net.scaleLr η₀).SiteNA T (net.Of0 T η₀)) (fun r hr => hno r (by omega))
     fun r hr _ _ h => siteAt_frz hΛ₀ (by omega) h
 
 /-- The kernel sites of the expressions of an instruction at step t ≤ T. -/
 lemma ins_sites_frz (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) {t : ℕ} (ht : t ≤ T) (a : Tag) :
     (net.ins a).Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t) :=
-  Ins.Sites.mono (fun _ _ h => siteAt_frz hΛ₀ ht h) _ ((hno.1 t ht).1 a)
-
-/-- A kernel without steps is fine in the frozen class. -/
-lemma frzK_of_stepFree {p : PExpr 1} (hs : p.StepFree) (q : RowFn) : net.FrzK T η₀ p q :=
-  PExpr.noKinkAtom_of_stepFree _ _ p hs
+  Ins.Sites.mono (fun _ _ h => siteAt_frz hΛ₀ ht h) _ ((hno t ht).1 a)
 
 /-- The kernel sites of a regular expression (kernels without steps), at any step. -/
 lemma reg_sites_frz {t : ℕ} {e : RE Tag Vec} (he : e.Reg net.Bdd) :
@@ -242,7 +237,7 @@ lemma reg_sites_frz {t : ℕ} {e : RE Tag Vec} (he : e.Reg net.Bdd) :
   RE.RegWith.sites (S := net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t)
     (fun _ _ _ hs => by
       unfold Net.SiteAt
-      exact frzK_of_stepFree hs _) e he
+      exact PExpr.noKinkAtom_of_stepFree _ _ _ hs) e he
 
 /-- A row expression at step t ≤ T of the net or of the user (kernel sites fine) is in the frozen class. -/
 lemma frz_reR (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) (hΛ₀ : |η₀| ≤ Λ)
