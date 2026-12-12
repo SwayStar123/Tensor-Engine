@@ -112,7 +112,7 @@ lemma centered_envelope_moments {ι : Type*} (n : ι → PosProfile C) (p : ι �
   refine ⟨hZ',(integral_mono hZ' hI hb).trans ?_⟩
   rw [integral_const_mul,integral_add (hY.const_mul _) (integrable_const _),
     integral_const,probReal_univ,one_smul,integral_const_mul]
-  have hh : (∫ W, Y W^q ∂μ) ≤ max 0 H := (hH j).trans (le_max_right _ _)
+  have hh : (∫ W, Y W^q ∂μ) ≤ max 0 H := (hH j).2.trans (le_max_right _ _)
   exact mul_le_mul_of_nonneg_left (add_le_add (mul_le_mul_of_nonneg_left hh (pow_nonneg hC₀ _)) le_rfl) (by positivity)
 
 /-- All marginal modes share the same first mean and conditional contraction. -/
@@ -140,8 +140,10 @@ lemma polynomial_marginal_of_tails {ι : Type*} (F : Filter ι)
   have hA' (j : ι) : Integrable (P.average v (n j) c f) (μ j) :=
     ((hZ' j).add (integrable_const (P.realLimit (p j) c f))).congr
       (ae_of_all _ fun _ => sub_add_cancel _ _)
-  exact marginal_modes_of_moments F n p hp hm
-    (fun j l => polynomial_active_row_integrable hp h hf hm (n j) l) hA' hP
+  refine marginal_modes_of_moments F n p hp hm
+    (fun j l => polynomial_active_row_integrable hp h hf hm (n j) l) hA' (fun r hr => ⟨?_,hP r hr⟩)
+  obtain ⟨_,_,hi⟩ := moments_real_of_nat hZ hMom (zero_le_one.trans hr)
+  exact Eventually.of_forall fun j => (hi j).1
 
 /-- Conditional tail truncation uses a selectable cutoff and just one second moment. -/
 lemma conditional_tail_second {Ω : Type*} [mΩ : MeasurableSpace Ω] {μ : Measure Ω}
@@ -304,7 +306,7 @@ lemma polynomial_envelope_moments (hp : P.jointBorel K) (h : P.globalPoly K)
     (empiricalEnvelope_measurable (v := v) (c := c) hp d)
     (global_average_width_budget h (mode_envelope_global d))
     (empiricalEnvelope_nonneg d) (add_nonneg (abs_nonneg _) zero_le_one) hTail hC₀ D hw q
-  exact ⟨H,fun j => (hH j.val j.property).2⟩
+  exact ⟨H,fun j => hH j.val j.property⟩
 
 /-- Only the Lʳ estimate needs the restricted profile index; row integrability holds everywhere. -/
 lemma polynomial_marginal_on_box (hp : P.jointBorel K) (hm : Measurable (P.classTest c f))
@@ -332,7 +334,7 @@ lemma polynomial_marginal_on_box (hp : P.jointBorel K) (hm : Measurable (P.class
     have hMap : Filter.map N (comap N G) = G :=
       map_comap_of_mem (by simpa only [N,Subtype.range_coe] using hB)
     rw [← hMap]
-    exact tendsto_map'_iff.2 (hMean.1 r hr)
+    exact ⟨eventually_map.2 (hMean.1 r hr).1,tendsto_map'_iff.2 (hMean.1 r hr).2⟩
 
 /-- Uniform centre bounds come from the closed parameter box, not the empirical tail estimate. -/
 lemma balanced_center_bound {R : ℝ} (hc : CentersContinuous P (ratioBox R) P.balanced c f) :

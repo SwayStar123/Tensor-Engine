@@ -65,12 +65,17 @@ def empiricalEnvelope (K p : ℕ) (n : PosProfile C) (W : Draw M n) : ℝ :=
 /-- All polynomial moments of the empirical envelope are uniformly bounded on the family. -/
 def EnvelopeMoments {ι : Type*} (n : ι → PosProfile C) : Prop :=
   ∀ p q : ℕ, ∃ H : ℝ, ∀ j,
+    Integrable (fun W => empiricalEnvelope P v c K p (n j) W ^ q) (matsLaw M (Width (n j))) ∧
     ∫ W, empiricalEnvelope P v c K p (n j) W ^ q ∂matsLaw M (Width (n j)) ≤ H
 
 /-- Empirical Lʳ, uniform row-mean and conditional L¹ convergence on profile-indexed spaces. -/
 def MarginalModes {ι : Type*} (B : Filter ι) (n : ι → PosProfile C) (p : ι → Scales) : Prop :=
-  (∀ r : ℝ, 1 ≤ r → Tendsto (fun j =>
+  (∀ r : ℝ, 1 ≤ r →
+    (∀ᶠ j in B, Integrable (fun W => |P.average v (n j) c f W - P.realLimit (p j) c f| ^ r)
+      (matsLaw M (Width (n j)))) ∧ Tendsto (fun j =>
     ∫ W, |P.average v (n j) c f W - P.realLimit (p j) c f| ^ r ∂matsLaw M (Width (n j))) B (𝓝 0)) ∧
+  (∀ j, ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
+    Integrable (fun W => f (Program.observe P v c (n j) W i)) (matsLaw M (Width (n j)))) ∧
   (∀ ε > (0 : ℝ), ∀ᶠ j in B, ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
     |(∫ W, f (Program.observe P v c (n j) W i) ∂matsLaw M (Width (n j))) - P.realLimit (p j) c f| ≤ ε) ∧
   ∀ (A : ∀ j, MeasurableSpace (Draw M (n j))), (∀ j, A j ≤ MeasurableSpace.pi) →

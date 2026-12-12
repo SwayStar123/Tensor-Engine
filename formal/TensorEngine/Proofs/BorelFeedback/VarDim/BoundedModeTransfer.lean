@@ -35,7 +35,7 @@ lemma bounded_marginal_modes_of_tails {ι : Type*} (B : Filter ι) (n : ι → P
   letI (j : ι) : IsProbabilityMeasure (μ j) := hμ j
   have hPow (r : ℝ) (hr : 1 ≤ r) := bounded_moments_of_tails B μ X hX
     (mul_nonneg (by norm_num) hM) hXB ht (zero_lt_one.trans_le hr)
-  apply marginal_modes_of_moments B n p hp hm _ _ hPow
+  refine marginal_modes_of_moments B n p hp hm ?_ ?_ (fun r hr => ⟨?_,hPow r hr⟩)
   · intro j i
     let l := Fin.castLE (le_outerWidth (n j).1 c) i
     exact (integrable_const M₀).mono'
@@ -49,6 +49,11 @@ lemma bounded_marginal_modes_of_tails {ι : Type*} (B : Filter ι) (n : ι → P
       (ae_of_all _ fun W => by
         rw [Real.norm_eq_abs]
         exact bounded_active_average hM₀ _ W)
+  · exact Eventually.of_forall fun j => (integrable_const ((2*M₀)^r)).mono'
+      ((hX j).abs.pow_const r).aestronglyMeasurable (ae_of_all _ fun W => by
+        rw [Real.norm_of_nonneg (Real.rpow_nonneg (abs_nonneg _) _)]
+        exact Real.rpow_le_rpow (abs_nonneg _) (hXB j W) (zero_le_one.trans hr))
+
 
 /-- Conditional Borel–Cantelli for a bounded error and arbitrary fields on the coupling. -/
 lemma bounded_conditional_of_summable (hp : P.jointBorel K) (hm : Measurable (P.classTest c f))

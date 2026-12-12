@@ -58,7 +58,7 @@ lemma ratio_setwise_rows {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ConstantH
     rw [← integral_map (μ := (P.pop p K).law) (measurable_mask (P := P) c).aemeasurable hg.aestronglyMeasurable]
     change (∫ u, N.indicator (fun _ => (1 : ℝ)) u ∂P.classLaw p K c) = _
     exact integral_indicator_one hN
-  filter_upwards [hModes.2.1 (ε/2) (half_pos hε)] with j hj i hi
+  filter_upwards [hModes.2.2.1 (ε/2) (half_pos hε)] with j hj i hi
   let E := {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}
   have hEm : MeasurableSet E := hN.preimage
     ((measurable_mask (P := P) c).comp ((measurable_pi_apply i).comp

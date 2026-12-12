@@ -100,7 +100,9 @@ lemma marginal_modes_of_moments {ι : Type*} (F : Filter ι)
       (fun W => f (Program.observe P v c (n j) W (Fin.castLE (le_outerWidth (n j).1 c) i)))
       (matsLaw M (Width (n j))))
     (hInt : ∀ j, Integrable (P.average v (n j) c f) (matsLaw M (Width (n j))))
-    (hP : ∀ r : ℝ, 1 ≤ r → Tendsto (fun j => ∫ W,
+    (hP : ∀ r : ℝ, 1 ≤ r →
+      (∀ᶠ j in F, Integrable (fun W => |P.average v (n j) c f W - P.realLimit (p j) c f| ^ r)
+        (matsLaw M (Width (n j)))) ∧ Tendsto (fun j => ∫ W,
       |P.average v (n j) c f W - P.realLimit (p j) c f| ^ r ∂matsLaw M (Width (n j))) F (𝓝 0)) :
     MarginalModes P v c f F n p := by
   let μ (j : ι) := matsLaw M (Width (n j))
@@ -108,8 +110,8 @@ lemma marginal_modes_of_moments {ι : Type*} (F : Filter ι)
   letI (j : ι) : IsProbabilityMeasure (μ j) := inferInstanceAs (IsProbabilityMeasure
     (matsLaw M (Width (n j))))
   have hL : Tendsto (fun j => ∫ W, |Z j W| ∂μ j) F (𝓝 0) := by
-    simpa only [Real.rpow_one] using hP 1 le_rfl
-  refine ⟨hP,?_,?_⟩
+    simpa only [Real.rpow_one] using (hP 1 le_rfl).2
+  refine ⟨hP,fun j i hi => hRowInt j ⟨i.val,hi⟩,?_,?_⟩
   · intro ε hε
     filter_upwards [(tendsto_order.1 hL).2 ε hε] with j hj i hi
     let k : Fin ((n j).1 c) := ⟨i.val,hi⟩
