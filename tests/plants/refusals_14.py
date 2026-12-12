@@ -183,9 +183,9 @@ def _range(reading=DecayReading.HORIZON, ratios=None, lr=1e-2):
 
 DEPTH_READS = {
     "tensor_engine.key_share:key_share": guards(key_share, ([1.0, 1.0], 16), [([1.0, 1.0], 8)], DerivationError),
-    "tensor_engine.key_share:enclosure": guards(enclosure.__wrapped__, ((1.0, 1.0), 16),  # uncached: the call is seen
-                                                [((1.0, 1.0), 1), ((1.0, -1.0), 16), ((math.nan, 1.0), 16)],
-                                                DerivationError),
+    "tensor_engine.key_share:enclosure": guards(  # uncached: the call is seen
+        enclosure.__wrapped__, ((1.0, 1.0), 16),
+        [((1.0, 1.0), 1), ((1.0, -1.0), 16), ((math.nan, 1.0), 16), ((1.0, 1e-320), 16)], DerivationError),
     "tensor_engine.key_share:_quadrature": guards(_quadrature, ((((1.0, 20), (1.0, 16)),), 1e-13),
                                                   [((((1.0, 7), (1.0, 3)),), 1e-13), ((((1.0, 11), (1.0, 7)),), 1e-13)],
                                                   DerivationError),

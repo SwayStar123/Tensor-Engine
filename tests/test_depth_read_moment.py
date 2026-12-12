@@ -71,9 +71,9 @@ def test_unequal_keys_cross_the_orthogonal_value():
                                                    ((1.0, 0.3, 0.7, 0.2), 12, 0.588173536760972156)])
 def test_unequal_sources_match_their_high_precision_values(rms, features, share):
     """Formulas (2) and (4) evaluated by mpmath at 30 digits with its Bessel J (the review's probe, independent of the
-    certified quadrature): the enclosure holds them."""
+    certified quadrature): a narrow enclosure holds them."""
     low, high = enclosure(rms, features)
-    assert low <= share <= high
+    assert low <= share <= high and high - low <= 1e-8
 
 
 @pytest.mark.parametrize("rms", [(1.0, 2.0, 3.0), (1.0, 0.31, 0.31, 0.31, 0.15), (1.0,) * 6])

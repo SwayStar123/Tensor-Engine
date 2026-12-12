@@ -114,8 +114,8 @@ def _integrals(sets, budget: float) -> list[tuple[float, float]]:
     """Each of ``sets``' integrals (`_quadrature`) and a bound on its error. Each factor is tabulated once at the nodes
     in decimal (its argument r t rounded three times: |phi_D'(s)| <= s / D adds s^2 3 eps / D), then held in float
     with its error; products carry their errors exactly (err' = err (|f| + e) + |value| e) and (n + m + 4) u of the
-    weighted absolute sum covers the float products and the sum, cut^2 (n + 1) 2^-1074 their underflow. Float bounds
-    are rounded up by 1 + 1e-12."""
+    weighted absolute sum covers the float products and the sum. Float bounds are rounded up by 1 + 1e-12, which also
+    covers underflow (`rule` >= ~1e-56 through the defects' floor; underflow is ~1e-320)."""
     cut, nodes, weights, rule = _quadrature(sets, budget)
     half, u = cut / 2, 2.0 ** -53
     digits = 30 + int(max(r for rates in sets for r, _ in rates) * cut / math.log(10))
@@ -141,8 +141,7 @@ def _integrals(sets, budget: float) -> list[tuple[float, float]]:
             f, e = table[factor]
             value, err = value * f, err * (np.abs(f) + e) + np.abs(value) * e
         total = half * float(np.asarray(weights) @ value)
-        bound = half * (w @ err + (len(rates) + len(nodes) + 4) * u * (w @ np.abs(value))) \
-            + cut * cut * (len(rates) + 1) * 2.0 ** -1074
+        bound = half * (w @ err + (len(rates) + len(nodes) + 4) * u * (w @ np.abs(value)))
         out.append((total, (bound + rule + _tail(rates, cut) + abs(total) * u) * (1 + 1e-12)))
     return out
 
@@ -159,8 +158,9 @@ def enclosure(rms: tuple[float, ...], features: int) -> tuple[float, float]:
     n = len(present)
     if n <= 1:
         return 0.0, 0.0                 # the projection removes the one source
-    top = 2.0 ** math.ceil(math.log2(max(present)))
-    r = [x / top for x in present]      # scale-free; a power of two divides exactly
+    r = [math.ldexp(x, -math.frexp(max(present))[1]) for x in present]     # scale-free: exact unless subnormal
+    if min(r) < 2.0 ** -1022:
+        raise DerivationError(f"key_share: weights {rms} span more than float's normal range")
     N = features
     A, B = sum(x * x for x in r), sum(r)
     total = A + (B * B - A) / N
@@ -178,15 +178,15 @@ def enclosure(rms: tuple[float, ...], features: int) -> tuple[float, float]:
         c = a * d * r[i] ** 3 * r[j] / (N + 2)
         q, err, size = q - c * k, err + c * e, size + abs(c * k)
     share = (total - q) / A
-    slack = err / A + 8 * n * n * 2.0 ** -52 * size / A       # float arithmetic above
+    slack = (err / A + 8 * n * n * 2.0 ** -52 * size / A) * (1 + 1e-12)      # float arithmetic above
     return share - slack, share + slack
 
 
 def key_share(rms, features: int) -> float:
     """The share (module docstring) of weights ``rms`` over ``features`` independent uniform keys: its certified
     enclosure's midpoint, refused where wider than `TOLERANCE` of it (in practice below about 9 features, where the
-    Bessel tail decays slowly, or with weights spread over more than ~1e4, where a small one's integrals need more
-    nodes)."""
+    Bessel tail decays slowly, or beside a much smaller weight, whose integrals need more nodes: (1, 0.1) at 16
+    features, (1, 1e-3) at 256)."""
     low, high = enclosure(tuple(float(x) for x in rms), int(features))
     if not high - low <= TOLERANCE * abs(high + low) / 2:
         raise DerivationError(f"key_share: enclosed only in [{low:.12g}, {high:.12g}]")
