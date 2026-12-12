@@ -7,7 +7,7 @@ from ..assumptions import Coherence
 from ..exponents import ONE, Mono
 from . import counts, diff
 from .contractions import summed
-from .term import BATCH, POSITION, Co, Const, Defn, Label, Rec, Red, Sel, Term
+from .term import BATCH, POSITION, Bc, Co, Const, Defn, Label, Move, Rec, Red, Sel, Term
 
 
 def _positive(t):
@@ -60,7 +60,13 @@ class Gradient:
     statistic: Red | None = None
 
     @property
+    def peer(self):
+        return isinstance(self.target, Move) and isinstance(self.target.ix, Bc) and self.target.ix.extent == self.target.ix.axis
+
+    @property
     def what(self):
+        if self.peer:
+            return f"broadcast gradient of input {self.port}"
         if isinstance(self.target, Rec):
             return "state gradient"
         if self.statistic:
@@ -82,12 +88,17 @@ def gradients(defn: Defn, formed, trained):
             continue
         if not formed(i):
             continue
+        copies = {}
         for t in _order(adj):
             if t in seen:
                 continue
             seen.add(t)
             if isinstance(t, Rec) and t.reverse:
                 yield Gradient(i, t, (), t.memory)
+            if isinstance(t, diff.Transpose) and isinstance(t.source, Move):
+                ix = t.source.ix
+                if isinstance(ix, Bc) and ix.axis == ix.extent:
+                    copies[ix.axis] = t.source
             if not isinstance(t, diff.Differential):
                 continue
             labels = summed(t)
@@ -97,6 +108,10 @@ def gradients(defn: Defn, formed, trained):
                 yield Gradient(i, t.like, stat.over, counts.length(stat), stat)
             elif labels:
                 yield Gradient(i, t.like, labels, counts.length(t), stat)
+        if copies:
+            lengths = [lab.count for lab in copies]
+            length = None if None in lengths else sum(lengths, ONE)
+            yield Gradient(i, next(iter(copies.values())), tuple(copies), length)
 
 
 def sites(primitive, op, d, defn, formed):
@@ -106,7 +121,9 @@ def sites(primitive, op, d, defn, formed):
     backward = gradients(defn, lambda i: formed(op, d, i), op.param is not None and op.param.trainable)
     # List direct contractions, then statistics in the same order as their forward sites, then weights.
     order = {t: j for j, (t, _) in enumerate(forward)}
-    return forward, sorted(backward, key=lambda g: (g.port is None, order.get(g.statistic, -1)))
+    # Peer expansions are charged once in Primitive.accumulations, including on otherwise sum-free terms.
+    local = (g for g in backward if not g.peer)
+    return forward, sorted(local, key=lambda g: (g.port is None, order.get(g.statistic, -1)))
 
 
 def slot_count(stat):
