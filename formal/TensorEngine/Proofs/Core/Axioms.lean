@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
+import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
 
@@ -176,6 +177,13 @@ namespace TensorEngine.Core.Coherence
 
 end TensorEngine.Core.Coherence
 
+namespace TensorEngine.Core.Slices
+
+#print axioms facts_sound
+#print axioms sumAt_sound
+
+end TensorEngine.Core.Slices
+
 namespace TensorEngine.Rules
 
 #print axioms pruneKept_terms
@@ -327,3 +335,18 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Rules
+
+#print axioms branchesAgree_eval
+#print axioms branchesAgree_pure
+#print axioms averaged_read
+#print axioms averagedPremised_entry
+
+end TensorEngine.Rules
+
+namespace TensorEngine.Core.Cert
+
+#print axioms averagePremised_stated
+
+end TensorEngine.Core.Cert

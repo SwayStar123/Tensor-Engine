@@ -14,19 +14,23 @@ theorem branchesAgree_eval {env : Env} {a b : Expr} (h : branchesAgree env a b =
   simp only [Bool.and_eq_true] at h
   obtain ⟨-, hm⟩ := h
   cases x
-  · rcases ha : (eval env a).run' {} with _ | xs <;> rcases hb : (eval env b).run' {} with _ | ys <;>
+  · show (eval env b).run' {} = (eval env a).run' {}
+    rcases ha : (eval env a).run' {} with _ | xs <;> rcases hb : (eval env b).run' {} with _ | ys <;>
       simp only [ha, hb, Bool.false_eq_true, beq_iff_eq] at hm
-    simp [hb, hm]
+    rw [hm]
   · rfl
+
+/-- An effect: what a branch would add beyond its terms. -/
+def isEffect : Expr → Bool
+  | .emit .. | .require .. | .regime .. | .acting .. | .actingClaim .. => true
+  | _ => false
 
 /-- Neither branch has an effect. -/
 theorem branchesAgree_pure {env : Env} {a b : Expr} (h : branchesAgree env a b = true) :
-    ∀ e ∈ [a, b], e.has (fun
-      | .emit .. | .require .. | .regime .. | .acting .. | .actingClaim .. => true
-      | _ => false) = false := by
+    a.has isEffect = false ∧ b.has isEffect = false := by
   unfold branchesAgree at h
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-  simp [h.1.1, h.1.2]
+  exact h.1
 
 /-- On its premise an averaged count's coherent read is named nowhere. -/
 theorem averaged_read (env : Env) (own : Own) (hp : own.averaged = true) :
@@ -53,7 +57,6 @@ theorem averagePremised_stated {c : Cert} {g : GOp} {a : Assumptions} (h : c.ave
   unfold Cert.averagePremised at h
   simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq, List.contains_iff_mem] at h
   obtain ⟨hp, ⟨key, premise⟩, hm, hk, hs, hd⟩ := h
-  subst hk
-  exact ⟨hp, premise, hm, hs, hd⟩
+  exact ⟨hp, premise, hk ▸ hm, hs, hd⟩
 
 end TensorEngine.Core.Cert
