@@ -77,6 +77,7 @@ namespace TensorEngine.Core.Cert
 #print axioms propagationGain_le_whole
 #print axioms lower_share_le
 #print axioms propagationGainPart_share_free
+#print axioms floorPremised_stated
 
 end TensorEngine.Core.Cert
 
@@ -112,6 +113,14 @@ namespace TensorEngine.Core.Structure
 end TensorEngine.Core.Structure
 
 namespace TensorEngine.Rules
+
+#print axioms eval_floor_read
+#print axioms floorExact_below
+#print axioms floor_read_decided
+#print axioms floor_read_overstated
+#print axioms floor_premised_read
+#print axioms eval_saturate_operand
+#print axioms saturate_decided
 
 #print axioms Exp.subst_add
 #print axioms Exp.subst_sub
