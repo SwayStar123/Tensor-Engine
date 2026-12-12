@@ -39,7 +39,7 @@ def netsor_measurable_pl_limit_identity : Prop :=
       Programs.Measurable.limLaw mat tr σ φ 1 K
         = (Programs.stdPi K).map (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K))
 
-/-- Zero stability with C independent of f (f needs no measurability or growth bound), at rate n⁻ˢ and eventually a.s. under any coupling. TP3's rank stability is f = y − Σ_j b_j y^j, each vector a function of the G-row; μ_K is the law of TP3's Z (`netsor_measurable_zdot_identification`). Proof (P446 Thm 2.1): on the prefix event, restricted absolute continuity (5.2) keeps every row out of a μ_K-null Borel set containing {f ≠ 0}; first Borel–Cantelli.
+/-- Zero stability with C independent of f (f needs no measurability or growth bound), at rate n⁻ˢ and eventually a.s. under any coupling. TP3's rank stability is f = y − Σ_j b_j y^j, each vector a function of the G-row; μ_K is the law of TP3's Z (`netsor_measurable_zdot_identification`). On the prefix event, restricted absolute continuity (5.2) keeps every row out of a μ_K-null Borel set containing {f ≠ 0}; first Borel–Cantelli.
     Used by: No rule reads it: TP3's rank stability (`thm:rankstabilitymain` [PS:129-130]) and zero stability (`lemma:zerofunStability` [P:2395], via `netsor_measurable_master_rate`) for the Borel polynomially bounded φ of `netsor_measurable_master_rate` on NETSOR⊤, beyond the pseudo-Lipschitz φ and continuous y, f_i of `netsor_rank_stability_general`. -/
 def netsor_measurable_rank_stability_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -52,7 +52,7 @@ def netsor_measurable_rank_stability_identity : Prop :=
         (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
         ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, ∀ i : Fin n, f (Programs.gvarsT mat tr σ φ n K (W n ω) i) = 0
 
-/-- K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ, K* = E_μ_K ψψᵀ. Not in Lean: equal kernels give equal ranks and images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j (E f² = 0); P446 also covers ψ without growth bound. Proof (P446 Thm 2.1(3)): ker K* ⊆ ker K_n by zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise close to K* (`netsor_measurable_master_rate` on ψ_aψ_b).
+/-- K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ, K* = E_μ_K ψψᵀ. Not in Lean: equal kernels give equal ranks and images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j (E f² = 0); the result also covers ψ without growth bound. The inclusion ker K* ⊆ ker K_n follows by zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise close to K* (`netsor_measurable_master_rate` on ψ_aψ_b).
     Used by: No rule reads it: TP3's `lemma:rankStability` (1) [P:2361-2391] (the kernel of the empirical Gram matrix; image and rank follow) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`. -/
 def netsor_measurable_gram_rank_stability_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -218,7 +218,7 @@ def netsor_bplike_gaussian_limit_identity : Prop :=
         (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, ψ (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, ψ (Z ξ) ∂(Programs.stdPi (d + K))))
 
-/-- For every prefix of the square Borel feedback program the population row law equals the law with input functions frozen at their causal population scalars (P446 Proposition 1.5). The terminal law is the image of a standard Gaussian row under the existing TP3 limit-row map. Each population scalar is its map of earlier scalars or its moment under the corresponding frozen prefix law.
+/-- For every prefix of the square Borel feedback program the population row law equals the law with input functions frozen at their causal population scalars. The terminal law is the image of a standard Gaussian row under the existing TP3 limit-row map. Each population scalar is its map of earlier scalars or its moment under the corresponding frozen prefix law.
     Used by: Identification of the population recursion for square Borel programs with moment feedback.. -/
 def borel_feedback_identification_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K),
@@ -226,7 +226,7 @@ def borel_feedback_identification_identity : Prop :=
     (P.pop K).law = (Programs.stdPi K).map (Programs.Measurable.zRow P.mat P.tr 1 P.freeze 1 K) ∧
     BorelFeedback.FrozenScalarRecursion P K
 
-/-- The factorial-spaced dyadic code is Borel, has a Gaussian oscillation envelope, and is linearly independent over the rationals on the open unit interval. Sorted finite samples can be recovered from their code averages by a Borel inverse. A Borel selector produces an arbitrarily small common dilation into the fixed dense null set (P446 Lemma 1.5).
+/-- The factorial-spaced dyadic code is Borel, has a Gaussian oscillation envelope, and is linearly independent over the rationals on the open unit interval. Sorted finite samples can be recovered from their code averages by a Borel inverse. A Borel selector produces an arbitrarily small common dilation into the fixed dense null set.
     Used by: Decoding Gaussian sample statistics in the Borel feedback counterexamples.. -/
 def borel_feedback_selector_identity : Prop :=
   ∀ (q : ℕ ≃ ℚ),
