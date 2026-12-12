@@ -2,9 +2,8 @@
    Õ(n^-1/2) in every Lᵖ [TP4b:4421]: the scalars of PL Def 2.6.1 programs, and the vector half against iid ket rows
    in TP4b's tensor distance. Tails O(n^-s) for every s (`nexort_scalar_rate`, `nexort_vector_rate` in the tail ideal
    `TailIdeal.poly s`) and polynomially growing moments (`polyMoments_rows`) give the Lᵖ rate (`lpRate_of_tail`). -/
-import TensorEngine.Proofs.Programs.OuterNG.RowGrowth
-import TensorEngine.Proofs.Programs.OuterNG.Wasserstein
 import TensorEngine.Proofs.Programs.OuterNG.OTilde
+import TensorEngine.Proofs.Programs.OuterNG.RowGrowth
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

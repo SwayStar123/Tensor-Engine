@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.Programs.OuterNG.OTilde
-import TensorEngine.Proofs.Programs.OuterNG.Staged.Defs
+import TensorEngine.Proofs.Programs.OuterRate.Projection
 
 /-! Measurability of realized rows at a fixed scalar tuple. -/
 
