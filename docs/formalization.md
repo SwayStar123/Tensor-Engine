@@ -3132,7 +3132,8 @@ Completed; see `done.md` ("P0.8.5 Rule-model drift").
   `Univ.continuous_tanh`; `GenX.tanh_sq_le_one` / `ActLower.tanh_sq_le_one` (Mathlib `Real.tanh_sq_lt_one`);
   `UniformInTime.D_interval`.
 - Gaussian second moments: `Limits.gaussAvg_sq` is a one-line corollary of `GaussMoments.integral_sq_gaussianReal_zero`;
-  still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`.
+  still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; the half-line
+  second moments (relu, abs, leaky) are `Core.Moment.{relu,abs,leaky}_second`, decided by the core.
 - `integrable_one_add_norm_pow` ×4 (RatesGeneral, Stein, RegLLN, `VardimPL.PLCovariance`).
 - `Univ/Haar/Witness.isClosed_opNormLe` (per-block `DepthRay.isClosed_opNormLe`).
 - Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`, `CLT.cvp_of_tendsto` vs
