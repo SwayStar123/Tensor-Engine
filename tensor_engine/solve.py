@@ -1980,21 +1980,14 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 witness = lower(terms, why, required=True)
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in witness.terms), why,
                                                             witness=witness, form=Below())))
-            # an input with no exact scale enters at its forward variable: the one term is exact only where it reads
-            # parameters' init scales alone and no previous solve's scale (`_init_only`)
             exact_inputs = [exact[t] for t in rules.operands(op)]
-            inexact = None in exact_inputs
-            at_exact_inputs = [fwd[t] if exact[t] is None else exact[t] for t in rules.operands(op)]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
             # (a use split by its own fraction is a max of terms: no exact form)
-            used_known, ctx.used_known = ctx.used_known, False
-            exact_terms = list(dict.fromkeys(rule_forward(op, at_exact_inputs, live.get(name), ctx)
-                                             if None not in at_exact_inputs and not read and own_of.get(out) is None
+            exact_terms = list(dict.fromkeys(rule_forward(op, exact_inputs, live.get(name), ctx)
+                                             if None not in exact_inputs and not read and own_of.get(out) is None
                                              and means_of.get(out) is None
                                              else []))   # equal terms: one
-            exact[out] = (exact_terms[0] if len(exact_terms) == 1
-                          and not (inexact and (ctx.used_known or not _init_only(exact_terms[0]))) else None)
-            ctx.used_known = used_known
+            exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
             forward_typed[out] = typed([exact[out]] if exact[out] is not None else forward_terms, upper, weak_updates)
             if exact[out] is not None and (divisor := lower(forward_typed[out], f"divisor {out.name}")):
                 ctx.divisors[out.name] = divisor        # an upper-only one is held or read at the previous solve's
@@ -2265,11 +2258,6 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                          if c and v.kind in ("sigma", "mu")),
                  capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads,
                  met=met, refusal_only_attainment=frozenset(out.name for out in role_terms_of if out.name not in relevant))
-
-
-def _init_only(term) -> bool:
-    """``term`` reads no variable but parameters' init scales."""
-    return not isinstance(term, Affine) or all(var.kind == "sigma" for var, _ in term.coeffs)
 
 
 def _reads_upper(terms: list[Affine], op: Op, forward_typed: dict[Tensor, list]) -> bool:
