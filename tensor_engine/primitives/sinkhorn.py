@@ -11,7 +11,7 @@ from ..defn import row_rules, rules as exponents
 from ..assumptions import Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import Var
 from .base import Dependence, ForwardSum, MixingBound, Primitive

@@ -15,7 +15,7 @@ from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
 from ..checks import Record
 from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
-from ..graph import Graph, Op, Tensor
+from ..graph import Graph, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (AT_LEAST, EXACT, Accumulation,
