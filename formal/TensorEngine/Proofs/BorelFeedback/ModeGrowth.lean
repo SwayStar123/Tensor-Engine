@@ -1,5 +1,5 @@
 -- owner: S-G5sq
-import TensorEngine.Proofs.BorelFeedback.ModeModel
+import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -27,7 +27,12 @@ lemma joint_growth_coarse (h : HybridHyp P K ∅ c) (hg : GlobalProgram P K)
 lemma joint_growth_envelope_admitted (h : HybridHyp P K ∅ c) (p : ℕ) :
     H1 (P.reducedLaw K) (P.pop K).θ
       (P.comp c (fun x => (1 + ‖Fin.append x.1 x.2‖) ^ p)) := by
-  sorry
+  cases p with
+  | zero =>
+    simp only [pow_zero]
+    change H1 (P.reducedLaw K) (P.pop K).θ (fun _ => 1)
+    exact h1_const _ _ _
+  | succ p => exact packed_pseudoLipschitz_comp h (Limits.pseudoLipschitz_one_add_norm_pow p)
 
 /-- Tail truncation upgrades coarse growth and every-order concentration to the shared moment property. -/
 lemma joint_growth_upgrade (h : Standing P K) (hp : IsProbabilityMeasure (P.pop K).law) (p : ℕ)
@@ -38,16 +43,101 @@ lemma joint_growth_upgrade (h : Standing P K) (hp : IsProbabilityMeasure (P.pop 
         (∫ W, D.average (fun u => (1 + ‖u‖) ^ p) n W ^ q ∂D.law n) ≤ C * (n : ℝ) ^ m)
     (hr : TestRate (k := K) P (fun _ => Set.univ) (fun x => (1 + ‖Fin.append x.1 x.2‖) ^ p)) :
     (P.modeModel K hp).PolyRowMoments p := by
-  sorry
+  let D := P.modeModel K hp
+  let f (u : Row (K+L)) := (1 + ‖u‖) ^ p
+  let Y := D.average f
+  let z := D.expectation f
+  have hf : Measurable f := by
+    dsimp [f]
+    fun_prop
+  have hY (n : ℕ) : Measurable (Y n) := D.measurable_average hf n (packed_rows_measurable h hp n)
+  have hY0 (n : ℕ) (W : Idx M n → ℝ) : 0 ≤ Y n W := by
+    unfold Y ProgramsModes.RowModel.average
+    refine div_nonneg (sum_nonneg fun j _ => ?_) (Nat.cast_nonneg n)
+    dsimp [f]
+    positivity
+  have hint (q n : ℕ) (hn : 1 ≤ n) : Integrable (fun W => Y n W ^ q) (D.law n) := by
+    obtain ⟨_, _, hb⟩ := hcoarse q
+    exact (hb n hn).1
+  refine ⟨?_, ?_⟩
+  · intro n i
+    have hn : 1 ≤ n := Nat.one_le_iff_ne_zero.2 fun hz => (hz ▸ i).elim0
+    have hi := hf.comp ((measurable_pi_apply i).comp (packed_rows_measurable h hp n))
+    refine ((hint 1 n hn).const_mul (n : ℝ)).mono' hi.aestronglyMeasurable (ae_of_all _ fun W => ?_)
+    have hnonneg : 0 ≤ f (D.row n W i) := by
+      dsimp [f]
+      positivity
+    rw [pow_one, Real.norm_of_nonneg hnonneg]
+    change f (D.row n W i) ≤ (n : ℝ) * ((∑ j, f (D.row n W j)) / n)
+    rw [mul_div_cancel₀ _ (Nat.cast_ne_zero.2 (Nat.one_le_iff_ne_zero.mp hn))]
+    refine single_le_sum (f := fun j : Fin n => f (D.row n W j)) (fun j _ => ?_) (mem_univ i)
+    dsimp [f]
+    positivity
+  · intro q
+    obtain ⟨B, b, hb⟩ := hcoarse (2*q)
+    let dev (n : ℕ) := {W : Idx M n → ℝ | 1 ≤ |Y n W - z|}
+    let F (x : Row K × Row L) := (1 + ‖Fin.append x.1 x.2‖)^p
+    have hYeq (n : ℕ) (W : Idx M n → ℝ) : Y n W = P.stat F (P.run n K W) :=
+      packed_average_eq_stat hp f n W
+    have hz : z = P.center F := rfl
+    obtain ⟨C, hC, htail⟩ : ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n, 1 ≤ n →
+        D.law n (dev n) ≤ C / (n : ℝ≥0∞) ^ b := by
+      simp only [dev, hYeq, hz, D, Program.modeModel]
+      simpa only [Program.badRate, Set.univ_inter, Set.preimage_ofPred_eq, F]
+        using hr 1 zero_lt_one b
+    refine ⟨(|z|+1)^q + C.toReal + B, (eventually_ge_atTop 1).mono fun n hn => ⟨hint q n hn, ?_⟩⟩
+    let L' := (n : ℝ)^b
+    have hL : 0 < L' := pow_pos (by exact_mod_cast hn) b
+    haveI := D.law_prob n
+    have hd : MeasurableSet (dev n) := measurableSet_le measurable_const ((hY n).sub measurable_const).abs
+    have hdev : L' * (D.law n).real (dev n) ≤ C.toReal := by
+      have htop : C / (n : ℝ≥0∞)^b ≠ ∞ := ENNReal.div_ne_top hC (pow_ne_zero _ (by exact_mod_cast (Nat.one_le_iff_ne_zero.mp hn)))
+      have hle := (ENNReal.toReal_le_toReal (measure_ne_top _ _) htop).2 (htail n hn)
+      rw [mul_comm]
+      apply (le_div_iff₀ hL).1
+      simpa [Measure.real, ENNReal.toReal_div, ENNReal.toReal_pow, L'] using hle
+    have hpnt (W : Idx M n → ℝ) :
+        Y n W ^ q ≤ (|z|+1)^q + (dev n).indicator (fun _ => L') W + L'⁻¹ * Y n W ^ (2*q) := by
+      have hy := hY0 n W
+      by_cases hd' : W ∈ dev n
+      · rw [Set.indicator_of_mem hd', pow_mul']
+        rcases le_total (Y n W ^ q) L' with hsmall | hlarge
+        · exact hsmall.trans (by
+            linarith [pow_nonneg (by positivity : 0 ≤ |z|+1) q,
+              mul_nonneg (inv_nonneg.mpr hL.le) (sq_nonneg (Y n W ^ q))])
+        · have hr' : 1 ≤ L'⁻¹ * Y n W ^ q := by
+            rw [inv_mul_eq_div]
+            exact (one_le_div hL).2 hlarge
+          have hsq := le_mul_of_one_le_left (pow_nonneg hy q) hr'
+          nlinarith [pow_nonneg (by positivity : 0 ≤ |z|+1) q]
+      · rw [Set.indicator_of_notMem hd', add_zero]
+        have hsmall : |Y n W - z| < 1 := not_le.mp hd'
+        have hle : Y n W ≤ |z| + 1 := by linarith [le_abs_self (Y n W - z), le_abs_self z]
+        exact (pow_le_pow_left₀ hy hle q).trans (le_add_of_nonneg_right (by positivity))
+    have hA : Integrable ((dev n).indicator (fun _ => L')) (D.law n) :=
+      (integrable_const L').indicator hd
+    have hB : Integrable (fun W => L'⁻¹ * Y n W ^ (2*q)) (D.law n) :=
+      (hint (2*q) n hn).const_mul L'⁻¹
+    calc
+      _ ≤ ∫ W, (|z|+1)^q + (dev n).indicator (fun _ => L') W + L'⁻¹ * Y n W ^ (2*q) ∂D.law n :=
+        integral_mono (hint q n hn) (((integrable_const _).add hA).add hB) hpnt
+      _ = (|z|+1)^q + L' * (D.law n).real (dev n) + L'⁻¹ * (∫ W, Y n W ^ (2*q) ∂D.law n) := by
+        have hC₀ : Integrable (fun _ : Idx M n → ℝ => (|z|+1)^q) (D.law n) :=
+          integrable_const _
+        have hs₁ := integral_add (hC₀.add hA) hB
+        have hs₂ := integral_add hC₀ hA
+        simp only [Pi.add_apply] at hs₁ hs₂
+        rw [hs₁, hs₂, integral_const_mul, integral_const, probReal_univ, one_smul,
+          integral_indicator_const L' hd, smul_eq_mul, mul_comm ((D.law n).real (dev n))]
+      _ ≤ (|z|+1)^q + C.toReal + B := by
+        refine add_le_add (add_le_add le_rfl hdev) ?_
+        exact (mul_le_mul_of_nonneg_left (hb n hn).2 (inv_nonneg.mpr hL.le)).trans_eq
+          (by
+            change L'⁻¹ * (B * L') = B
+            rw [mul_comm B L', inv_mul_cancel_left₀ hL.ne'])
 
 lemma packed_norm_test_measurable (p : ℕ) :
     Measurable (fun x : Row K × Row L => (1 + ‖Fin.append x.1 x.2‖)^p) := by
-  sorry
-
-lemma joint_growth_moments (h : HybridHyp P K ∅ c) (hg : GlobalProgram P K)
-    (hp : IsProbabilityMeasure (P.pop K).law) :
-    ∀ p, (P.modeModel K hp).PolyRowMoments p :=
-  fun p => joint_growth_upgrade h.standing hp p (joint_growth_coarse h hg hp p)
-    (borel_feedback_master.{0} h (packed_norm_test_measurable p) (joint_growth_envelope_admitted h p)).1
+  fun_prop
 
 end TensorEngine.BorelFeedback
