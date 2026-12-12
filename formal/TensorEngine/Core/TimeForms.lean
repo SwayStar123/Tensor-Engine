@@ -38,7 +38,4 @@ def step_rms (lr first_contribution second_contribution : Exp) : Exp :=
 def step_diffusion (lr response gain : Exp) : Exp :=
   lr + response + gain
 
-def filter_partial_sum (coefficient averaging : Exp) : Exp :=
-  coefficient - averaging
-
 end TensorEngine.Core.Time.Forms

@@ -13,6 +13,7 @@ import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.SignLog
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.TimeProgram
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Vanish
@@ -64,6 +65,13 @@ namespace TensorEngine.Core.Time
 #print axioms unitShift_fixed
 #print axioms unitShift_horizon
 #print axioms unitShift_mono
+#print axioms Program.rows_iff
+#print axioms Program.rows_feasible
+#print axioms Program.readout_matching
+#print axioms Program.eps_least
+#print axioms Program.decay_rows
+#print axioms Program.limit_total
+#print axioms Program.class_is_pattern
 #print axioms staircase_collapse
 #print axioms staircase_feedback
 #print axioms Witness.inClass

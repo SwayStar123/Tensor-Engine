@@ -90,8 +90,9 @@ structure Output where
 def valid (m : Memory) (c : Clocks) : Bool :=
   (c.first == .zero) == (m != .slow) && (c.second == .zero) == (m == .fixed)
 
-def ofOrder (o : Order) : Exp := Exp.normalize [("batch", o.batch - o.steps), ("tokens", o.steps)]
-def H := ofOrder .horizon
+def ofOrder (o : Order) : Exp :=
+  Exp.smul (o.batch - o.steps) [("batch", 1)] + Exp.smul o.steps [("tokens", 1)]
+def H := Exp.sub [("batch", 1)] [("tokens", 1)]
 def Input.fixed (i : Input) := i.clocks.second == .zero
 def Input.hybrid (i : Input) := !i.fixed && i.clocks.first == .zero
 def Input.declared (i : Input) := i.meanResponse.isSome || i.covariance.isSome
@@ -191,7 +192,7 @@ def gate (i : Input) (g : Grade) (v : Option Exp) (nonneg : Option Bool) (proved
     else (.declared, ps ++ [if nonneg.isSome then .negative else .unknown])
 
 def rows (m : Exp) (cov : Option Exp) (delta : Exp) : Result :=
-  if cov.all fun c => (fixed_matching m c).le H && H.le (fixed_matching m c) then
+  if cov.all (fixed_matching m · == H) then
     .ok (horizon_response H m delta []) else .error .rows
 
 def least (xs : List Exp) : Result :=
