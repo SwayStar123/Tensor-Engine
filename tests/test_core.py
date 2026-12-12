@@ -243,30 +243,38 @@ def test_one_diagonal_cannot_waive_the_joint_ray_midpoint_check(monkeypatch, fan
         derive_for(graph, ADAM)
 
 
-def test_only_covering_every_joint_direction_waives_the_midpoint_check(monkeypatch):
-    from tensor_engine import DerivationError, trace
-    from tensor_engine.exponents import Envelope
+def test_only_covering_every_joint_direction_waives_the_midpoint_check():
+    from tensor_engine import DerivationError, parameterize, trace
+    from tensor_engine.parameterization import require_branch
     from tests.frontend_cases_heads import Scores, example
+    from tests.softmax_change_audit import joint_router
 
     graph = trace(Scores, example, None, {"x": "BTF"}, axes={"width": (32, 64), "heads": (2, 4)}).graph
-    w, h = Mono.of(width=1), Mono.of(heads=1)
-    quadrants = tuple(product((w, -w), (h, -h)))
-
-    def declare(groups):
-        # Supply only the external domain declaration; solve the real q/k trade.
-        limits = (ray_domain.RayLimit("scores", Envelope(groups), "outside the stated domain"),)
-        monkeypatch.setattr(solve, "_growth_limits", lambda g: limits)
-
-    # A single admitted wall w=2h remains in the positive quadrant. Strict inequalities alone would miss it.
-    declare((*quadrants[1:], (w, h, w - h * 2), (w, h, h * 2 - w)))
-    with pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
-        derive_for(graph, ADAM)
-
-    declare(quadrants)
+    joint_router(graph=graph, axis="heads")
+    # Three auxiliary outputs complete the four open quadrants. Even outputs outside the loss restrict the graph.
+    for i, (w, h) in enumerate(((1, -1), (-1, 1), (-1, -1))):
+        source = graph.dim(f"source{i}", width=w)
+        members = graph.dim(f"members{i}", heads=h)
+        x = graph.input(f"x{i}", source, encoding="dense")
+        graph.feature_softmax(graph.linear(x, members, f"W{i}"), members, f"p{i}")
     d = derive_for(graph, ADAM)
     assert solve.EXCHANGE_MIDPOINT in {item.name for item in d.stated}
-    assert d.ray_refusal({"width": 1}) is None and d.ray_refusal({"heads": 1}) is None
-    assert d.ray_refusal({"width": 2, "heads": -1}) is not None
+    rule = parameterize(d, ADAM)["q.weight"]
+    require_branch(rule, {"width": 4}, ("lr",))
+    require_branch(rule, {"heads": 2}, ("lr",))
+    for w, h in product((4, 0.5), repeat=2):
+        with pytest.raises(DerivationError, match="outside the rule domain"):
+            require_branch(rule, {"width": w, "heads": h}, ("lr",))
+
+
+def test_a_joint_domain_can_consist_of_just_a_wall():
+    from tensor_engine.exponents import Envelope
+
+    w, h = Mono.of(width=1), Mono.of(heads=1)
+    # Leave only width = heads² in the positive quadrant. Replacing ≤ by < would lose this direction.
+    groups = ((w, -h), (-w, h), (-w, -h), (w, h, w - h * 2), (w, h, h * 2 - w))
+    limits = (ray_domain.RayLimit("scores", Envelope(groups), "outside the stated domain"),)
+    assert ray_domain.joint_remaining(limits, "width", "heads", ()) is True
 
 
 def _time_params():
