@@ -1,12 +1,10 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
-from .. import rulelang
-from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
-from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..defn import pointwise, term
+from ..defn.rules import W, X, derive
 from .base import (first_order, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
@@ -33,15 +31,20 @@ def _map_sign(op) -> int | None:
     return None if parameter_map is None else parameter_map.sign
 
 
+def _expression(a=X, w=W):
+    return term.co("mul", a, w, grads=(None, "weight gradient"))
+
+
 class Gain(BaseValue, Primitive):
     kind = "gain"
+    rule_set, assumes = derive(kind, _expression())
+    claims = rule_set.claims()
     keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
-    assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -54,8 +57,7 @@ class Gain(BaseValue, Primitive):
     builders = ("gain",)
 
     def defn(self, op):
-        x, = pointwise.inputs(op)
-        out = term.co("mul", x, pointwise.weight(op), grads=(None, "weight gradient"))
+        out = _expression(*pointwise.inputs(op), pointwise.weight(op))
 
         def execute(xs, w, ctx):
             from .. import torch_ops
@@ -112,17 +114,6 @@ class Gain(BaseValue, Primitive):
             return None
         drawn = unknown_value(op) is not None
         return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "gain", forward=claim("GAIN_FORWARD", sigma=SIGMA, x=X),
-        # the constant init gain (term 0) and the grown gain (term 2) acting on the input's change
-        delta=Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
-                     init=(0,), grown=(2,), decorrelates=False),
-        backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_),
-                                        (UNCORRELATED_COPY_GRADIENTS,)))
-    claims = rule_set.claims()
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w

@@ -346,7 +346,7 @@ def hyperResidualGradientMean : Expr :=
 def hyperResidualDepthBound : Expr :=
   (.ite (.flag .depthTied) (.claim Claims.HYPER_DEPTH_SUM_COHERENT (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false) (.claim Claims.HYPER_DEPTH_BOUND (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false))
 
-/-- `primitives.lerp.TO_END` -/
+/-- `defn.rules.TO_END` -/
 def lerpToEnd : Expr :=
   (.term (.claim Claims.LERP_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.need (.var .sigma) "sigma") .nil)) false) 0 (some 1))
 

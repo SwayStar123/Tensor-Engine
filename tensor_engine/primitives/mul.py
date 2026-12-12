@@ -3,20 +3,26 @@ from __future__ import annotations
 
 from collections import Counter
 
-from .. import provenance, rulelang, rules
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw
+from .. import provenance, rules
+from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
-from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..defn import pointwise, term
+from ..defn.rules import X, Y, derive
 from .base import (first_order, CARRIES, NARROWED, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian, weaker, NONPOSITIVE)
 
 
+def _expression(a=X, b=Y):
+    return term.co("mul", a, b)
+
+
 class Mul(Primitive):
     kind = "mul"
+    rule_set, assumes = derive(kind, _expression())
+    claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -31,10 +37,8 @@ class Mul(Primitive):
     builders = ("mul",)
 
     def defn(self, op):
-        out = term.co("mul", *pointwise.inputs(op))
+        out = _expression(*pointwise.inputs(op))
         return term.Defn(out, lambda xs, w, ctx: xs[0] * xs[1])
-
-    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change: `rules._product_delta` (claims.MUL_DELTA)
 
     sums = Sums.NONE  # elementwise
 
@@ -85,14 +89,6 @@ class Mul(Primitive):
     def capture_stated(self, op, laws, scales):
         used = Law.DIFFUSE in laws and self.capture_law(op, laws, scales) is Law.DIFFUSE
         return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    # its change: da b + a db + da db (claims.MUL_DELTA)
-    rule_set = rulelang.RuleSet(
-        "mul", forward=claim("MUL_FORWARD", a=X, b=Input(1)),
-        delta=present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)),
-        backward=(claim("MUL_BACKWARD", g=G, other=Input(1)), claim("MUL_BACKWARD", g=G, other=X)))
-    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
