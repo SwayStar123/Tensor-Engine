@@ -120,7 +120,7 @@ lemma ins_row_eq {b : F.GTag} {e : RE F.GTag Vec} (h : F.net.ins b = .row e) :
   · cases h
 
 
-omit [DecidableEq Mat] in
+omit [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] in
 /-- No moment term targets a tag that no instruction reads. -/
 lemma term_b_ne {b : Tag} (h : ∀ c, (F.ins c).Reads (· ≠ b)) (c : Tag) (j : Fin (F.nmt c)) : (F.term c j).b ≠ b := by
   obtain ⟨p, hp, ht⟩ := mem_momTerms (List.get_mem (F.momTerms c) j)
@@ -228,6 +228,13 @@ lemma mStar_ad (hreg : F.net.Reg) (hwf : F.WF) (T : ℕ) {b : Tag} {e e' : FE Ta
   simp
 
 end Limit
+
+/-- Every forward use comes before every transposed use. -/
+lemma idx_fwd_lt_bwd {b b' : F.GTag} {k k' : Mat} {e e' : RE F.GTag Vec} (h : F.net.ins b = .fwd k e)
+    (h' : F.net.ins b' = .bwd k' e') : F.net.N.idx b < F.net.N.idx b' := by
+  obtain ⟨a, -, rfl, -⟩ := ins_fwd_eq h
+  obtain ⟨-, -, rfl, -⟩ := ins_bwd_eq h'
+  exact idx_fw_lt a (by simp)
 
 end FNet
 
