@@ -364,16 +364,20 @@ def window_rows(defn, op, x, size):
     """Read the activation factor of the parameter adjoint, one row per window and group."""
     from types import SimpleNamespace
     from .run import interpret
-    factors = t.walk(diff.adjoint(defn)[None])
-    window = next((a for a in factors if isinstance(a, t.Move) and isinstance(a.ix, t.Aff)), None)
-    if window is None or not isinstance(window.ix.kernel, tuple):
+    gradient = diff.adjoint(defn).get(None)
+    # The parameter cotangent is the output signal contracted against the entire patch,
+    # including the final radix combining tap axes into storage order.
+    window = gradient.args[1] if isinstance(gradient, t.Ein) else None
+    frames = [] if window is None else [a.ix for a in t.walk(window)
+                                        if isinstance(a, t.Move) and isinstance(a.ix, t.Aff) and a.ix.tap]
+    if not frames or any(f.axis == t.UNPLACED for f in frames):
         return f"{op.output.name}: no convolution's spatial attributes recorded"
-    rank = len(window.ix.kernel)
+    rank = len(frames)
     channels = math.prod(map(size, op.inputs[0].dims))
     if x.dim() != 2 + rank or x.shape[1] != channels:
         return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
                 f"*{rank} spatial axes)")
-    if window.ix.mode == "zeros" and op.attrs["spatial"].get("padding") == "same":
+    if frames[0].mode == "zeros" and op.attrs["spatial"].get("padding") == "same":
         return "padding 'same' is not read"
     groups = math.prod(map(size, op.param.group_dims))
     if channels % groups:
