@@ -23,9 +23,6 @@ theorem Clocks.den_ne {k : Clocks} {c : ℝ × ℝ} (hc : k.Base c) {f : Gaps} {
 theorem Poly.eval_mul (p q : Poly) (g : ℝ × ℝ) : (p.mul q).eval g = p.eval g * q.eval g :=
   subAt_mul (Rat.castHom ℝ) g.1 g.2 p q
 
-theorem Gaps.eval_const (a : ℚ) (g : ℝ × ℝ) : (const a).eval g = a := by
-  simp [eval, const, Poly.eval]
-
 namespace Clocks
 
 open AddMonoidAlgebra
@@ -53,7 +50,8 @@ private theorem coeff_expand (k : Clocks) (g : ℝ × ℝ) (p : Poly) (o : Order
     have hr : rat a.2 = single 0 (a.2 : ℝ) := rfl
     simp only [part, Poly.eval, expand, Poly.subAt] at ih ⊢
     rw [List.map_cons, List.sum_cons, coeff_add, Finsupp.add_apply, ih, hr]
-    simp only [single_pow, single_mul_single, zero_add, ← e, coeff_single, Finsupp.single_apply, List.filter_cons, beq_iff_eq]
+    simp only [single_pow, single_mul_single, zero_add, ← e, coeff_single, Finsupp.single_apply,
+      List.filter_cons, beq_iff_eq]
     by_cases h : k.order a.1 = o <;> simp [eq, h]
 
 private theorem expand_zero (k : Clocks) (g : ℝ × ℝ) (p : Poly) :

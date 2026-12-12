@@ -40,7 +40,8 @@ private theorem nodup_keys {α : Type} [BEq α] [LawfulBEq α] : ∀ l : List α
 termination_by l => l.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
 
-theorem group_sum {α β R : Type} [BEq β] [LawfulBEq β] [DecidableEq β] [AddCommMonoid R] (p : List α) (key : α → β) (f : α → R) :
+private theorem group_sum {α β R : Type} [BEq β] [LawfulBEq β] [DecidableEq β] [AddCommMonoid R]
+    (p : List α) (key : α → β) (f : α → R) :
     (p.map f).sum =
       ((p.map key).eraseDups.map fun o => ((p.filter fun a => key a == o).map f).sum).sum := by
   rw [← List.sum_toFinset _ (nodup_keys _)]
@@ -66,7 +67,7 @@ theorem group_sum {α β R : Type} [BEq β] [LawfulBEq β] [DecidableEq β] [Add
 
 namespace Poly
 
-theorem normal_map {R : Type} [AddCommMonoid R] (p : Poly) (f : ℕ × ℕ → ℚ →+ R) :
+private theorem normal_map {R : Type} [AddCommMonoid R] (p : Poly) (f : ℕ × ℕ → ℚ →+ R) :
     (p.normal.map fun a => f a.1 a.2).sum = (p.map fun a => f a.1 a.2).sum := by
   rw [group_sum p Prod.fst]
   unfold normal
@@ -135,7 +136,7 @@ def partLead (k : Clocks) (p : Poly) (o : Order) : Option Lead :=
     let a := p.atBase g
     if a = 0 then none else some ⟨o, if 0 < a then .pos else .neg⟩
 
-theorem val_order (k : Clocks) (i : ℕ × ℕ) {B K : ℝ} (hb : 0 < B) (hk : 0 < K) :
+private theorem val_order (k : Clocks) (i : ℕ × ℕ) {B K : ℝ} (hb : 0 < B) (hk : 0 < K) :
     (k.order i).val B K = k.first.val B K ^ i.1 * k.second.val B K ^ i.2 := by
   simp only [order, Order.val, Order.add, Order.smul, Rat.cast_add, Rat.cast_mul, Rat.cast_natCast,
     Real.rpow_add hb, Real.rpow_add hk, mul_pow]
