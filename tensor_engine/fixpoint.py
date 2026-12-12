@@ -124,7 +124,8 @@ def _cycle(system, ray, variable) -> PositiveCycle | None:
 
 class Diverges(DerivationError):
     """Derived: the system has no finite fixed point on the rays of a cell (``ray`` one of them): no pre-fixed point of
-    a variable's equation there (``variable`` the one; ``path`` its stream path, where the stream solve names it)."""
+    a variable's equation there (``variable`` the one; ``path`` its stream path). ``witness`` from least_fixed_point
+    gives the original forced cycle or the scalar elimination data, separately from the reported equation."""
 
     def __init__(self, why: str, ray: dict[str, Fraction], variable=None, witness=None):
         super().__init__(why)
@@ -256,13 +257,8 @@ def _eliminated(system: dict[str, Scale], raised: list | None, bound_start: int)
             except _Parametric as error:
                 undecided.append(error)
             except Diverges as error:
-                cycle = _cycle(system, error.ray, error.variable)
-                if cycle is None:
-                    error.witness = NoCandidate(tuple(system.items()), tuple(solved), error.witness)
-                else:
-                    error.witness = cycle
-                    steps = ", ".join(f"{a} -> {b} ({gain})" for a, b, gain in cycle.edges)
-                    error.args = (f"{error}; forced cycle on {error.ray}: {steps}",)
+                error.witness = _cycle(system, error.ray, error.variable) or NoCandidate(
+                    tuple(system.items()), tuple(solved), error.witness)
                 raise
         else:
             if raised is None:
