@@ -31,7 +31,8 @@ from .graph import Op
 from .lp import Inexact, Polyhedron
 from .onset import gradient_reach
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw
-from .roles import stream_maps
+from .provenance import local_sources
+from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token
 
 UNAVAILABLE = "uncertified (core unavailable)"
@@ -115,15 +116,25 @@ def _coherence_sums(op) -> tuple:
 
 
 def _producer_sums(op) -> list[str]:
-    """Per input: every coordinate ``op`` sums over (`rules.summed_links`, no count or unanchored sum) is, on that
-    input, an output dim of its producer's parameter (`Param.out_dims`)."""
+    """Per input: every coordinate ``op`` sums over (`rules.summed_links`; no count, averaged or unanchored sum) is, on
+    that input, an output dim of its producer's parameter (`Param.out_dims`)."""
     links = rules.summed_links(op)
-    plain = bool(links) and len(rules.summed_dims(op)) == len(links)
+    plain = bool(links) and len(rules.summed_dims(op)) == len(links) and not primitives.of(op).count_dims(op)
     out = []
     for i, x in enumerate(op.inputs):
         p = None if x.producer is None else x.producer.param
         out.append("1" if plain and p is not None and all(
             any(end[:2] == ("in", i) and x.dims[end[2]] in p.out_dims for end in ends) for ends in links) else "0")
+    return out
+
+
+def _carried(graph) -> dict[str, list[str]]:
+    """Per stream entry (`roles.blocks`), the parameters its other layers' writes read: its block's not per-layer
+    copies (`provenance.local_sources`)."""
+    out = {}
+    for name, block in blocks(graph).items():
+        params = {op.param.name for op in block.ops if op.param is not None}
+        out[name] = sorted(params - local_sources(graph, block))
     return out
 
 
@@ -133,10 +144,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]
     declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
     own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
-    its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`), the
-    extents of the dims its coherence entry can name (`_coherence_sums`), the slots it is linear in and per input
-    whether it sums only over the input's producer's parameter outputs (`_producer_sums`) (the core's init-coherence
-    decision, `Core/Coherence.lean`), and what the core's update-attainment decision reads
+    its parameter is a sign-symmetric draw, the facts the core's init-coherence decision reads (`Core/Coherence.lean`:
+    `_param_sums`, `_coherence_sums`, `linear_inputs`, `_producer_sums`, `_carried`), and what the core's update-attainment decision reads
     (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
     (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
     own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
@@ -145,6 +154,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
+    carried = _carried(graph)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
@@ -162,6 +172,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]
                 "sums": monos([d.size for d in _coherence_sums(op)], enc),
                 "lin": ";".join("p" if s == PARAM else str(s) for s in primitives.of(op).linear_inputs(op)) or "-",
                 "fsum": ";".join(_producer_sums(op)) or "-",
+                "layers": ";".join(token(p) for p in carried.get(op.output.name, ())) or "-",
                 "loss": "1" if op.output.name in losses else "0",
                 "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
                                   for stopped in backward_cuts(op)[0]) or "-",

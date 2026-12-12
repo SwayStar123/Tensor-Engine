@@ -1,12 +1,8 @@
-/- The init-coherence decision (`Core/Coherence.lean`) is sound (`decide_sound`): an op it reads CLT is bounded (every
-   coordinate its entry could name has a bounded extent: a sum of a bounded count of terms is within that count of
-   any reading, `bounded_sum_sq_le`), or reads CLT through its parameter (`OwnClt`: a sign-symmetric draw, summed only
-   over parameter-paired coordinates, that no op upstream of what it reads reads), or through an operand (`OperandClt`:
-   linear in input `i`, summed only over output coordinates of the parameter of `i`'s one producer, which is linear in
-   it, a draw not the op's own that no op upstream of the producer's inputs or of the op's other operands reads). In
-   the last two the parity argument and the independence claims.LINEAR_INIT_FORWARD rests on apply; a replay of such
-   an op reads its sums CLT (`initCoherent_decided`). Trusted: the op lines' `draw`, `psum`, `sums`, `lin`, `fsum` and
-   read tensors. -/
+/- The init-coherence decision (`Core/Coherence.lean`) is sound (`decide_sound`): an op it reads CLT is bounded, or
+   reads CLT through its own draw (`OwnClt`) or an operand producer's (`OperandClt`), no op upstream of what the
+   argument needs fixed reading that draw (`Node.reads`: as its parameter or through other layers' writes). Bounded is
+   the upper side only: a sum of k terms is at most √k times its CLT reading (`bounded_sum_sq_le`); like the engine's
+   non-growing sums, it is not read cancelling. A replay of such an op reads its sums CLT (`initCoherent_decided`). -/
 import TensorEngine.Core.Coherence
 import TensorEngine.Rules.Read
 import Mathlib.Algebra.Order.Chebyshev
@@ -32,7 +28,7 @@ private theorem Feeds.lt {ns : List Node} (ho : ordered ns = true) {i k : Nat} (
   exact this hin
 
 private theorem tainted_succ {ns : List Node} {m : Nat} {n : Node} (h : ns[m]? = some n) (p : String) :
-    tainted p (ns.take (m + 1)) = if n.param == some p || n.ins.any (tainted p (ns.take m)).contains
+    tainted p (ns.take (m + 1)) = if n.reads p || n.ins.any (tainted p (ns.take m)).contains
       then tainted p (ns.take m) ++ [n.out] else tainted p (ns.take m) := by
   rw [List.take_add_one, h]
   simp only [tainted, Option.toList_some, List.foldl_append, List.foldl_cons, List.foldl_nil]
@@ -52,11 +48,11 @@ private theorem tainted_mono (ns : List Node) (p : String) {m m' : Nat} (h : m �
 
 /-- The output of op `i` is tainted by `p` from `i + 1` on, when `i` reads `p` or a tainted tensor. -/
 private theorem out_tainted {ns : List Node} {i : Nat} {n : Node} {p : String} (h : ns[i]? = some n)
-    (hc : n.param = some p ∨ ∃ t ∈ n.ins, t ∈ tainted p (ns.take i)) {m : Nat} (hm : i < m) :
+    (hc : n.reads p = true ∨ ∃ t ∈ n.ins, t ∈ tainted p (ns.take i)) {m : Nat} (hm : i < m) :
     n.out ∈ tainted p (ns.take m) := by
   refine tainted_mono ns p hm ?_
   rw [tainted_succ h]
-  have : (n.param == some p || n.ins.any (tainted p (ns.take i)).contains) = true := by
+  have : (n.reads p || n.ins.any (tainted p (ns.take i)).contains) = true := by
     rcases hc with hc | ⟨t, ht, htt⟩
     · simp [hc]
     · simp only [Bool.or_eq_true, List.any_eq_true]
@@ -65,7 +61,7 @@ private theorem out_tainted {ns : List Node} {i : Nat} {n : Node} {p : String} (
 
 /-- Along `Feeds` from an op reading `p`, each op's output is tainted by `p`. -/
 private theorem reach_tainted {ns : List Node} (ho : ordered ns = true) {p : String} {i l : Nat}
-    (hr : Relation.ReflTransGen (Feeds ns) i l) {a : Node} (ha : ns[i]? = some a) (hp : a.param = some p) :
+    (hr : Relation.ReflTransGen (Feeds ns) i l) {a : Node} (ha : ns[i]? = some a) (hp : a.reads p = true) :
     ∃ b, ns[l]? = some b ∧ b.out ∈ tainted p (ns.take (l + 1)) := by
   induction hr with
   | refl => exact ⟨a, ha, out_tainted ha (Or.inl hp) (Nat.lt_succ_self _)⟩
@@ -81,7 +77,7 @@ private theorem reach_tainted {ns : List Node} (ho : ordered ns = true) {p : Str
 /-- Op `j` reads CLT through its own parameter. -/
 def OwnClt (ns : List Node) (j : Nat) (n : Node) : Prop :=
   ∃ p, n.param = some p ∧ n.draw = true ∧ n.psum = true ∧
-    ∀ i, Relation.TransGen (Feeds ns) i j → ∀ m, ns[i]? = some m → m.param ≠ some p
+    ∀ i, Relation.TransGen (Feeds ns) i j → ∀ m, ns[i]? = some m → m.reads p = false
 
 /-- Op `l` feeds op `j` at its operand `i`. -/
 def FeedsAt (ns : List Node) (l j i : Nat) : Prop := ∃ a b, ns[l]? = some a ∧ ns[j]? = some b ∧ b.ins[i]? = some a.out
@@ -91,18 +87,18 @@ def OperandClt (ns : List Node) (j : Nat) (n : Node) (i : Nat) : Prop :=
   ∃ k m p, i ∈ n.lin ∧ n.fsum.getD i false = true ∧ n.ins[i]? = some m.out ∧ ns[k]? = some m ∧
     (∀ k' m', ns[k']? = some m' → m'.out = m.out → k' = k) ∧ m.param = some p ∧ n.param ≠ some p ∧
     m.draw = true ∧ m.plin = true ∧
-    (∀ l, Relation.TransGen (Feeds ns) l k → ∀ m', ns[l]? = some m' → m'.param ≠ some p) ∧
+    (∀ l, Relation.TransGen (Feeds ns) l k → ∀ m', ns[l]? = some m' → m'.reads p = false) ∧
     ∀ i', i' ≠ i → ∀ l l', Relation.ReflTransGen (Feeds ns) l l' → FeedsAt ns l' j i' →
-      ∀ m', ns[l]? = some m' → m'.param ≠ some p
+      ∀ m', ns[l]? = some m' → m'.reads p = false
 
-/-- A sum of boundedly many terms is at most their count times the CLT reading (the sum of their squares). -/
+/-- A sum's square is at most its count of terms times the CLT reading (the sum of their squares). -/
 theorem bounded_sum_sq_le {ι : Type*} (s : Finset ι) (t : ι → ℝ) :
     (∑ i ∈ s, t i) ^ 2 ≤ s.card * ∑ i ∈ s, t i ^ 2 :=
   sq_sum_le_card_mul_sum_sq
 
 /-- A tensor read at op `j` that op `i` (reading `p`) reaches is tainted by `p` before `j`. -/
 private theorem read_tainted {ns : List Node} (ho : ordered ns = true) {p : String} {i l j : Nat}
-    (hr : Relation.ReflTransGen (Feeds ns) i l) {a : Node} (ha : ns[i]? = some a) (hp : a.param = some p)
+    (hr : Relation.ReflTransGen (Feeds ns) i l) {a : Node} (ha : ns[i]? = some a) (hp : a.reads p = true)
     {b n : Node} (hb : ns[l]? = some b) (hn : ns[j]? = some n) (hin : b.out ∈ n.ins) :
     b.out ∈ tainted p (ns.take j) := by
   obtain ⟨c, hc, hct⟩ := reach_tainted ho hr ha hp
@@ -115,7 +111,8 @@ private theorem read_tainted {ns : List Node} (ho : ordered ns = true) {p : Stri
 private theorem clean_sound {ns : List Node} (ho : ordered ns = true) {p : String} {j : Nat} {n : Node}
     (hn : ns[j]? = some n) {ts : List String} (hts : ∀ t ∈ ts, t ∈ n.ins) (hc : clean ns j p ts = true)
     {l l' : Nat} (hr : Relation.ReflTransGen (Feeds ns) l l') {b : Node} (hb : ns[l']? = some b) (hbt : b.out ∈ ts)
-    {m : Node} (hm : ns[l]? = some m) : m.param ≠ some p := fun hmp => by
+    {m : Node} (hm : ns[l]? = some m) : m.reads p = false := by
+  refine Bool.eq_false_iff.2 fun hmp => ?_
   have := read_tainted ho hr hm hmp hb hn (hts _ hbt)
   simp only [clean, Bool.not_eq_true', List.any_eq_false] at hc
   exact hc _ hbt (by simpa using this)
@@ -159,12 +156,12 @@ theorem decide_sound {ns : List Node} {j : Nat} (h : (decide ns)[j]? = some true
       | none => simp [hpn] at hown
       | some p =>
         simp only [hpn, Bool.and_eq_true] at hown
-        refine ⟨p, hpn, hown.1.1, hown.1.2, fun i hi m hm hmp => ?_⟩
+        refine ⟨p, hpn, hown.1.1, hown.1.2, fun i hi m hm => ?_⟩
         obtain ⟨l, hl, hf⟩ := Relation.TransGen.tail'_iff.1 hi
         obtain ⟨c, b, hc, hb, hin⟩ := hf
         rw [hn] at hb
         cases hb
-        exact clean_sound ho hn (fun _ h => h) hown.2 hl hc hin hm hmp
+        exact clean_sound ho hn (fun _ h => h) hown.2 hl hc hin hm
     · right; right
       obtain ⟨i, -, hi⟩ := List.any_eq_true.1 hop
       refine ⟨i, ?_⟩
@@ -181,12 +178,12 @@ theorem decide_sound {ns : List Node} {j : Nat} (h : (decide ns)[j]? = some true
         have hkn : ns[k]? = some m := hm
         refine ⟨k, m, p, List.contains_iff_mem.1 hlin, hfs, by rw [ht, hmt], hm,
           fun k' m' h1 h2 => huniq k' m' h1 (h2.trans hmt), hpm, hown, hdraw, hplin, ?_, ?_⟩
-        · intro l hl m' hm' hmp'
+        · intro l hl m' hm'
           obtain ⟨l', hl', hf⟩ := Relation.TransGen.tail'_iff.1 hl
           obtain ⟨c, b, hc, hb, hin⟩ := hf
           rw [hkn] at hb
           cases hb
-          exact clean_sound ho hkn (fun _ h => h) hk_clean hl' hc hin hm' hmp'
+          exact clean_sound ho hkn (fun _ h => h) hk_clean hl' hc hin hm'
         · intro i' hi' l l' hr hfa m' hm'
           obtain ⟨b, n', hb, hn', hbi⟩ := hfa
           rw [hn] at hn'
