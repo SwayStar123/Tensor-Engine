@@ -14,10 +14,7 @@ variable {M K L : ℕ} (P : Program M K L)
 
 /-- The perturbation part uses the full scalar cube only through its fast complement bound. -/
 lemma perturb_part_bdd {S : Set ℕ} {k t r : ℕ} (hk : k < K) (hr : 0 < r)
-    (h : P.Mixed S) (hp : P.prefix .fast S k) (hs : P.SinglePivot S t k)
-    (_hsub : ∀ n (E : Fin n → Row k), P.checkInput hs.opposite.1 E = fun i =>
-      P.φ k (Function.update (P.resRows k n E i) ⟨t, hs.opposite.1⟩ (P.checkColumn t E i),
-        fun l => P.emp (P.resRows k n E) l)) :
+    (h : P.Mixed S) (hp : P.prefix .fast S k) (hs : P.SinglePivot S t k) :
     ResBdd fun n (E : Fin n → Row k) => mom (2 * r)
       (ip (P.resAnswer E t) (GenX.xin P.input (P.resRows k n E) k - P.checkInput hs.opposite.1 E) •
         P.resDir E t) := by

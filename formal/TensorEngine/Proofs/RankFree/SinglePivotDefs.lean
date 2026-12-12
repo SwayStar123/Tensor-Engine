@@ -34,7 +34,7 @@ def Program.checkColumn {k n : ℕ} (t : ℕ) (E : Fin n → Row k) : Row n :=
 /-- The gate evaluated on a row with the innovation at t removed; only read scalars matter. -/
 def Program.checkInput {k n : ℕ} {t : ℕ} (ht : t < k) (E : Fin n → Row k) : Row n :=
   fun i => P.φ k (Function.update (P.resRows k n E i) ⟨t, ht⟩ (P.checkColumn t E i),
-    fun l => if reads (P.φ k) l true then P.emp (P.resRows k n E) l else 0)
+    fun l => P.emp (P.resRows k n E) l)
 
 /-- Borel function of the array with column t deleted, expressed by invariance under its replacement. -/
 def OmitsColumn {k n : ℕ} {α : Type*} [MeasurableSpace α] (t : ℕ) (f : (Fin n → Row k) → α) : Prop :=

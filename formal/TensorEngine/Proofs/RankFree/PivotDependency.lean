@@ -12,26 +12,11 @@ open StableDeg (mom)
 
 variable {M K L : ℕ} (P : Program M K L)
 
-/-- Scalar slots on which a gate is constant may all be erased at once. -/
-lemma erase_unread_slots {a b : ℕ} (f : Kernel a b) (u : Row a) (θ : Row b) :
-    f (u, fun j => if reads f j true then θ j else 0) = f (u, θ) := by
-  apply kernel_eq_of_reads
-  · exact fun _ _ => rfl
-  · intro j hj
-    exact if_pos hj
-
-lemma substituted_gate_reads {k n : ℕ} {t : ℕ} (ht : t < k) (E : Fin n → Row k) :
-    P.checkInput ht E = fun i =>
-      P.φ k (Function.update (P.resRows k n E i) ⟨t, ht⟩ (P.checkColumn t E i),
-        fun l => P.emp (P.resRows k n E) l) := by
-  funext i
-  exact erase_unread_slots (P.φ k) _ _
-
 /-- The substituted gate is a statistic of the executed rows and answers. -/
 lemma substituted_gate_on_answers {k n t : ℕ} (ht : t < k) (E : Fin n → Row k) :
     P.checkInput ht E =
       P.substitutedOn ht (P.resRows k n E) (GenX.ansS P.mat P.tr P.input k E) := by
-  rw [substituted_gate_reads]
+  unfold Program.checkInput
   funext i
   simp only [Program.substitutedOn, Program.checkColumn, Program.resAnswer, Program.resPivot,
     Pi.sub_apply, Pi.smul_apply, smul_eq_mul, GenX.colOf, dite_eq_left ht]
@@ -50,7 +35,7 @@ lemma substituted_input_omits {S : Set ℕ} {k t : ℕ} (hk : k < K)
       ((measurable_pivot_from_rows P hX t hG).smul hA)
   refine ⟨?_, ?_⟩
   · change Measurable (fun E : Fin n → Row k => P.checkInput ht E)
-    simp only [substituted_gate_reads]
+    unfold Program.checkInput
     apply measurable_pi_iff.2
     intro i
     let j : Fin k := ⟨t, ht⟩
@@ -67,7 +52,8 @@ lemma substituted_input_omits {S : Set ℕ} {k t : ℕ} (hk : k < K)
   · intro E E' hE
     have hr := (resRows_agree_outside_pivot P hs hk le_rfl E E' hE).1
     have hc' := checkColumn_omit P ht E E' hE
-    rw [substituted_gate_reads, substituted_gate_reads, hc']
+    unfold Program.checkInput
+    rw [hc']
     funext i
     apply kernel_eq_of_reads
     · intro j _

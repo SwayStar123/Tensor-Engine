@@ -21,7 +21,7 @@ lemma zdot_single_pivot (S : Set ℕ) {k t : ℕ} (hk : k < K) (h : P.Mixed S)
   have hd := projection_data_omits P ht (input_measurable P S h)
   have ha := independent_part_bdd P ht hr (substituted_input_ms P hk h hp hs)
     (fun n hn => independent_part_tail P ht hr hn (hj n) (hd n).1 (hd n).2.1 (hd n).2.2)
-  have hb := perturb_part_bdd P hk hr h hp hs (fun _ => substituted_gate_reads P ht)
+  have hb := perturb_part_bdd P hk hr h hp hs
   exact zdot_of_resampled_parts P hk ht hr (input_measurable P S h) ha hb
 
 end TensorEngine.Programs.RankFree
