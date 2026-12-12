@@ -1,6 +1,7 @@
 /- Pair projection. Counts remain references to the term's symbolic labels and
    extents. A guaranteed key requires a witness in the actual coordinate space. -/
 import TensorEngine.Core.ScalarJet
+import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Scalar
 
@@ -85,22 +86,31 @@ def exponential (prog : Array Node) (i : Nat) : Option (Nat × Nat) := do
   let ⟨.co "sub", [x, shift]⟩ ← prog[arg]? | none
   return (x, shift)
 
-/-- Match a stable normalisation, checking the actual sharing of numerator, sum and max. -/
-def normalizedRow (prog : Array Node) (n : Node) : Option (Nat × Nat × Bool) := do
-  let ⟨.co "div", [e, d]⟩ := n | none
-  let (x, shift) ← exponential prog e
-  let (sum, maximum, sink) ← match ← prog[d]? with
-    | ⟨.co "add", [a,b]⟩ => do
+/-- The shared normalizer recogniser needs only operand links and label identities. -/
+def asRead (n : Node) (ls : List Nat) : Term.Node :=
+  match n.op, n.args with
+  | .co fn, args => .co ls fn args
+  | .red how axes _ _, [a] => .red ls axes a (how == "sum")
+  | _, _ => .leaf ls
+
+/-- Beyond the sum rule, require the same maximum subtracted from every logit.
+    Otherwise all the exponentials might underflow together. -/
+def normalizedRow (prog : Array Node) (ls : Array (List Nat)) (i : Nat) : Option (Nat × Nat × Bool) := do
+  let ⟨.co "div", [e, d]⟩ ← prog[i]? | none
+  let reads := (prog.zip ls).map fun (n,l) => asRead n l
+  let r ← Term.normalizer ⟨#[], reads, i, []⟩ (← reads[i]?)
+  let (_, shift) ← exponential prog e
+  let maximum ← if r.extra then do
+      let ⟨.co "add", [_,b]⟩ ← prog[d]? | none
       let (s, m) ← exponential prog b
       let ⟨.co "max", [mx, slot]⟩ ← prog[shift]? | none
       let ⟨.param _ _, _⟩ ← prog[s]? | none
       guard (s == slot && m == shift)
-      pure (a, mx, true)
-    | _ => pure (d, shift, false)
-  let ⟨.red "sum" [k] _ _, [num]⟩ ← prog[sum]? | none
+      pure mx
+    else pure shift
   let ⟨.red "max" [j] _ _, [src]⟩ ← prog[maximum]? | none
-  guard (j == k && src == x && num == e)
-  return (x, k, sink)
+  guard (j == r.axis && src == r.logits)
+  return (r.logits, r.axis, r.extra)
 
 def inputAt (prog : Array Node) (i : Nat) : Option Nat := do
   let ⟨.input k _, _⟩ ← prog[i]? | none
@@ -123,7 +133,7 @@ def weighted (a b out : Layout) : Bool :=
 def selected (prog : Array Node) (shape : Array Layout) (c : Nat) : Option Guard := do
   if let some n := (← shape[c]?).selection then return .selected n none
   let ⟨.patch, [flat]⟩ ← prog[c]? | none
-  let ⟨.patch, [bc]⟩ ← prog[flat]? | none
+  let ⟨.radix, [bc]⟩ ← prog[flat]? | none
   let ⟨.patch, [sel]⟩ ← prog[bc]? | none
   let group ← (← shape[bc]?).broadcast
   let n ← (← shape[sel]?).selection
@@ -132,7 +142,7 @@ def selected (prog : Array Node) (shape : Array Layout) (c : Nat) : Option Guard
 def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
   let n ← prog.back?
   let out ← shape.back?
-  if let some (x, k, sink) := normalizedRow prog n then
+  if let some (x, k, sink) := normalizedRow prog (shape.map (·.labels)) (prog.size - 1) then
     guard (out.keys == [k])
     if let some i := inputAt prog x then return .weights i sink
     let (i, _) ← maskedInput prog (← prog[x]?)
@@ -147,6 +157,13 @@ def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
     guard (weighted (← shape[a]?) (← shape[b]?) out)
     return .weighted (← inputAt prog a) (← inputAt prog b)
   | ⟨.co "add", [a,b]⟩ =>
+    let shifted := match ← prog[b]? with
+      | ⟨.param .., _⟩ => true
+      | ⟨.patch, [w]⟩ => match prog[w]? with
+        | some ⟨.param .., _⟩ => true
+        | _ => false
+      | _ => false
+    if shifted then return .point (← inputAt prog a) .kept .released
     let ⟨.ein, [c,w]⟩ ← prog[b]? | none
     let ⟨.param _ _, _⟩ ← prog[w]? | none
     let .table missing := (← shape[c]?).pred | none
@@ -157,11 +174,11 @@ def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
 
 /-- Row data for a max-shifted softmax. The only possible lack of a unit summand is
     an all-masked row, when no finite sink is present. -/
-def normalized (prog : Array Node) : Option (Nat × Nat × Bool) := do
+def normalized (prog : Array Node) (ls : Array (List Nat)) : Option (Nat × Nat × Bool) := do
   let n ← prog.back?
   match n with
-  | ⟨.ein, [i,_]⟩ => normalizedRow prog (← prog[i]?)
-  | _ => normalizedRow prog n
+  | ⟨.ein, [i,_]⟩ => normalizedRow prog ls i
+  | _ => normalizedRow prog ls (prog.size - 1)
 
 def rowFact (sink masked empty : Bool) : Fact :=
   let safe := rowSafe masked empty sink

@@ -39,6 +39,9 @@ def instruction : Parser Op := do
   | "red" => .red <$> token <*> ids <*> flag <*> flag
   | "ein" => pure .ein
   | "patch" => pure .patch
+  | "radix" => pure .radix
+  | "stop" => pure .stop
+  | "fold" => pure .fold
   | "alias" => pure .alias
   | "state" => pure .state
   | "loop" => pure .loop
@@ -47,13 +50,13 @@ def instruction : Parser Op := do
 
 def bit (b : Bool) : String := if b then "1" else "0"
 
-def answer (v : Fact) : String :=
+def answer (v : Fact) (entries : Bool) : String :=
   let floor := if v.sign.pos then "positive" else if v.sign.nn then "nonnegative" else "_"
   let bounds := v.range.bounds.elim "_" fun (a, b) => s!"{a} {b}"
   let rms := match v.form with
     | .normalized => true
     | _ => false
-  " ".intercalate [bit v.safe, v.floor.elim "_" bit, bit v.dominated, bit rms, bit v.keeps, floor,
+  " ".intercalate [bit v.safe, v.floor.elim "_" bit, bit v.dominated, bit rms, bit entries, floor,
     bit v.sign.np, bounds]
 
 def evidence (f : Rat → Rat → Sign) : Parser (Option Sign) := do
@@ -64,15 +67,17 @@ def run : Parser String := do
   let p ← precision
   let z ← boundedList flag
   let prog ← repeatP (Node.mk <$> instruction <*> ids) (← nat)
+  let arity ← nat
+  let labels ← repeatP ids prog.length
   let masked ← flag
   let empty ← flag
   let rows ← repeatP (Prod.mk <$> evidence rowSign <*> evidence statisticSign) (← nat)
   if !(← get).isEmpty then throw "trailing input"
-  if let some (_, _, sink) := normalized prog.toArray then
-    if rows.isEmpty then return answer (rowFact sink masked empty)
+  if let some (_, _, sink) := normalized prog.toArray labels.toArray then
+    if rows.isEmpty then return answer (rowFact sink masked empty) false
     return String.join (rows.map fun (r, _) => bit (rowSafe true r.isNone sink))
   let eval := fun (r, s) => (facts ⟨p, z, r, s⟩ prog).back?.getD top
-  if rows.isEmpty then return answer (eval (none, none))
+  if rows.isEmpty then return answer (eval (none, none)) (keeps arity labels.toArray prog)
   return String.join (rows.map fun row => bit (eval row).safe)
 
 def jets : Parser String := do

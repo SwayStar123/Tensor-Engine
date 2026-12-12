@@ -6,7 +6,7 @@ from functools import lru_cache
 
 from .. import core
 from . import term
-from .scalar import _encode, _list
+from .scalar import _list, program
 
 
 @dataclass(frozen=True)
@@ -67,20 +67,20 @@ def _reply(request):
 def keys(op, defn, own=False, restriction=None):
     if defn is None:
         return Keys()
-    nodes = term.walk(defn.out)
     if not core.available():
         return Keys("unknown" if any(l.sort == term.KEY for l in defn.out.labels) else "_")
     counts = []
-    program = _encode(op, nodes, None, None)
+    nodes, wire, _ = program(op, defn)
     shapes = _shapes(nodes, counts)
     mask = restriction is not None and restriction.hidden == "-inf"
     empty = restriction is not None and (restriction.empty or restriction.pairs is None)
     facts = f"{int(own)} {int(mask)} {int(empty)}"
-    kind, empty, masked, zero, inputs, cap, read = _reply(f"scalar.keys {program} {shapes} {facts}")
+    kind, empty, masked, zero, inputs, cap, read = _reply(f"scalar.keys {wire} {shapes} {facts}")
     extent = tuple(counts[i] for i in cap)
     limit = ("mul", *extent) if len(extent) == 2 else extent[0] if extent else None
     axes = {l.sort: l.count for t in nodes for l in t.labels}
     return Keys(kind, empty, masked, zero, inputs, limit, read, axes.get(term.KEY), axes.get(term.POSITION))
+
 
 @lru_cache(maxsize=1024)
 def _resolve(text):

@@ -17,6 +17,9 @@ inductive Op
   | red (how : String) (axes : List Nat) (localOnly singleton : Bool)
   | ein
   | patch
+  | radix
+  | stop
+  | fold
   | alias
   | state
   | loop
@@ -46,7 +49,7 @@ def normFloor (q : Rat) (p : Precision) (x : Fact) : Fact :=
 def unary (fn : String) (i : Nat) (x : Fact) : Fact :=
   let range := activation fn x.range
   let form := if fn == "sq" then Form.square i else .other
-  { x with range, form, keeps := fn == "identity" && x.keeps, safe := x.safe && range.finite }
+  { x with range, form, raw := false, safe := x.safe && range.finite }
 
 def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   let get := fun (i : Nat) => st[i]?.getD top
@@ -57,7 +60,7 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   match node.op with
   | .input k r =>
     let sign := if env.zeros.getD k false then zero else if k == 0 then env.row.getD r.sign else r.sign
-    { range := { r with sign }, keeps := true }
+    { range := { r with sign }, raw := true }
   | .param k fixed =>
     { form := if fixed then .fixed else .other
       range := { sign := if env.zeros.getD k false then zero else {} } }
@@ -87,12 +90,44 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .ein =>
     let acc := node.args.foldl (fun a b => product st.size b a (get b)) { range := { sign := positive } }
     { acc with form := .other }
-  | .alias => x
+  | .alias | .stop | .fold => x
+  | .radix => { x with raw := false, form := .other }
   | .patch => { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite } }
   | .loop => { safe := x.safe && y.safe }
   | .unsupported => top
 
 def facts (env : Env) (program : List Node) : Array Fact :=
   program.foldl (fun st node => st.push (transfer env st node)) #[]
+
+/-- A fixed expression, a single input in place up to fixed scalar operations,
+    or a bijective row-major view of such an input. -/
+inductive Entry
+  | fixed | input | view | affine | other
+  deriving BEq, Inhabited
+
+def Entry.inPlace (e : Entry) : Bool := e == .input || e == .affine
+
+def entry (labels : Array (List Nat)) (st : Array Entry) (n : Node) : Entry :=
+  let get := fun (i : Nat) => st[i]?.getD Entry.other
+  let i := n.args.getD 0 st.size
+  let j := n.args.getD 1 st.size
+  let same := fun (k : Nat) => labels[k]? == labels[st.size]? && (get k).inPlace
+  match n.op with
+  | .input .. => .input
+  | .const _ | .epsilon | .mask | .leaf => .fixed
+  | .fold | .stop => if (get i).inPlace then .affine else .other
+  | .radix => if get i == .input || get i == .view then .view else .other
+  | .co fn =>
+    if n.args.all (fun a => get a == .fixed) then .fixed
+    else if fn == "identity" && same i then .affine
+    else if ["add", "sub", "mul", "div"].contains fn &&
+      ((get j == .fixed && same i) || (fn != "div" && get i == .fixed && same j)) then .affine
+    else .other
+  | _ => .other
+
+def keeps (arity : Nat) (labels : Array (List Nat)) (ns : List Node) : Bool :=
+  if arity != 1 then false else
+  let st := ns.foldl (fun st n => st.push (entry labels st n)) #[]
+  st.back?.any fun e => e.inPlace || e == .view
 
 end TensorEngine.Core.Scalar
