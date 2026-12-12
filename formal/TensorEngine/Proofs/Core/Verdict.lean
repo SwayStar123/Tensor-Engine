@@ -1,5 +1,5 @@
 /- Soundness of a coefficient's verdict (`Core/Verdict.lean`): a coefficient it certifies is lexicographically maximal,
-   in its closure's bound order and without pins, over the certificate's rows and over its masked LP, every row of
+   in closure order holding the pins read, over the listed rows and over its masked LP, every row of
    which is `0 ≤ 0` or a listed row whose rejection is none (`Proofs/Core/Cert.lean` adds the recipe's rows). -/
 import TensorEngine.Core.Verdict
 import TensorEngine.Proofs.Solver
@@ -34,33 +34,34 @@ theorem violated_none (lp : Certificate) (h : violated lp = none) :
   rw [evalR_cast]
   exact_mod_cast hle
 
-/-- A certified coefficient: `x*` is lexicographically maximal, in its closure's order and without pins, over the whole
-    certificate LP and over its masked LP, and `recipe` is none. -/
+/-- The listed and masked LPs are lexicographically maximal with the pins read in the closure fixed.
+    The recipe checked and none of these pins was refused. -/
 theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (recipe : Option String) (k : Nat)
-    (h : verdict c errs recipe k = none) :
+    {why : Nat → Option String} (h : verdict c errs recipe why k = none) :
     let lp := sub c (masked c.lp.rows errs) k
-    LexMax c.lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none := by
+    LexMax c.lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMax lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none ∧
+      ∀ p ∈ pinReads c k, why p = none := by
   intro lp
   unfold verdict at h
   split at h
   · simp at h
   · rename_i hv
-    have hchk : check lp = true ∧ recipe = none := by
-      dsimp only at h
+    dsimp only at h
+    split at h
+    · simp at h
+    · rename_i hp
       split at h
-      · exact ⟨by assumption, h⟩
-      · split at h
-        · simp at h
-        · split at h <;> simp at h
-    have hmask : LexMax lp.rows lp.pins lp.order (fun i => ((lp.at i : ℚ) : ℝ)) :=
-      lp_certificate_identity_holds lp hchk.1
-    refine ⟨⟨violated_none c.lp hv, fun j hj y hy hfix => ?_⟩, hmask, hchk.2⟩
-    exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hfix
+      · rename_i hcheck
+        have hmask := lp_certificate_identity_holds lp hcheck
+        refine ⟨⟨violated_none c.lp hv, fun j hj y hy hfix => ?_⟩, hmask, h, List.findSome?_eq_none_iff.mp hp⟩
+        exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hfix
+      · split at h <;> simp at h
 
 /-- More rows `x*` satisfies keep it lexicographically maximal. -/
-theorem lexMax_append (rows more : List Row) (order : List Nat) (x : Nat → ℝ) (h : LexMax rows [] order x)
-    (hm : Feasible more x) : LexMax (rows ++ more) [] order x := by
+theorem lexMax_append (rows more : List Row) (pins order : List Nat) (x : Nat → ℝ)
+    (h : LexMax rows pins order x)
+    (hm : Feasible more x) : LexMax (rows ++ more) pins order x := by
   refine ⟨fun r hr => ?_, fun k hk y hy hfix => h.2 k hk y (fun r hr => hy r (List.mem_append_left _ hr)) hfix⟩
   rcases List.mem_append.mp hr with hr | hr
   · exact h.1 r hr

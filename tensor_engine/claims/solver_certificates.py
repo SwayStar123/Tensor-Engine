@@ -41,10 +41,11 @@ class LexSolve:
 
 # ----- capture -------------------------------------------------------------------------------------
 
-def capture(run) -> list[LexSolve]:
+def capture(run, *, returned_only: bool = False) -> list[LexSolve]:
     """Every certified `_solve_axis` call of the `_solve` whose derivation ``run()`` (a call of `derive` /
     `derive_for`) returns: not the uncertified probes of its order (`solve._order_choices`), the re-derives that
-    certify an exchange (`exchange.certify`), nor a solve made after it returned (`solve.SolveLog`)."""
+    certify an exchange (`exchange.certify`), nor a solve made after it returned (`solve.SolveLog`).
+    With ``returned_only``, keep the last solve per axis or ray matching the returned rules (`solve._reproduces`)."""
     with solve.solve_log() as logged:
         returned = run()
     log = logged.of(returned)
@@ -52,14 +53,24 @@ def capture(run) -> list[LexSolve]:
         raise ValueError("the derivation returned is of no logged solve")
     calls = [LexSolve(c.rows, c.variables, c.order, c.axis, c.pinned, c.solution, c.desiderata,
                       requested=c.desiderata, enforced=bool(c.desiderata)) for c in log.calls]
-    # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order
-    # on an axis where it violated one: kept only if its point satisfied them exactly (`Derivation.unmet`), and then it
-    # is what `derive` returns, so it is the one certified; a rejected attempt is followed by the order's own solve of the
-    # same problem, which replaces it.
+    # Filter before deduplicating: a rejected attempt on a ray can follow the one the rules reproduce.
     seen: dict = {}
+    axes = set()
     for call in calls:
         axis = call.axis if isinstance(call.axis, str) else tuple(sorted(call.axis.items()))
-        seen[(axis, tuple(call.pinned.items()), tuple(call.order))] = call
+        key = (axis, tuple(call.pinned.items()), tuple(call.order))
+        if returned_only:
+            if isinstance(axis, str):
+                axes.add(axis)
+            weights = {axis: Fraction(1)} if isinstance(axis, str) else call.axis
+            if any(solve._at(solve._rule(returned, v), weights) != call.solution.get(v)
+                   for v in call.variables if v.kind in solve.RULE_KINDS):
+                continue
+            key = axis
+        seen.pop(key, None)
+        seen[key] = call
+    if missing_axes := axes - seen.keys():
+        raise ValueError(f"no solve matches the returned rules on {sorted(missing_axes)}")
     final = log.derivation.desiderata
     pruning = log.derivation.pruning
     if pruning is None or pruning.after != final:

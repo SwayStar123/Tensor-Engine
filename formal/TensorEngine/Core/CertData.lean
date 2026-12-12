@@ -40,6 +40,7 @@ structure GOp where
   osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
   live : Bool                             -- it passes its parameter a gradient (`gradient_reach`'s live uses)
   fields : Protocol.Fields
+deriving BEq
 
 structure Call where
   op : Nat
@@ -53,6 +54,7 @@ structure Cert where
   axis : String
   weights : Exp := []                     -- the ray's rate per scaling axis (`axis`; a named axis: itself at rate 1)
   order : List Nat                        -- the lex order of the unpinned solved variables (bound)
+  given : List (Nat × Rat) := []          -- exponents given to the derivation, not solved
   lp : Certificate
   calls : List Call
   whys : List Why
@@ -64,7 +66,7 @@ structure Cert where
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   updated : List String := []             -- the parameters whose update the core shows attained (`attainedUpdates`)
 
-/-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, a pin (no chained certificate),
+/-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
 def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
@@ -88,13 +90,14 @@ def between (s pre post : String) : Option String :=
     key, a kind the rebuild refuses by its kind, else by what the checker refuses. -/
 def familyOf (why : String) : String :=
   let table := [("frozen_reads", "frozen"), ("union piece", "union piece"), ("no rule emitted", "unemitted"),
-    ("desideratum relaxed", "relaxed desideratum"), ("pinned", "pinned"), ("compares an unknown", "symbolic branch"),
+    ("desideratum relaxed", "relaxed desideratum"), ("compares an unknown", "symbolic branch"),
     ("update as attained", "update attained"),
     ("desideratum covers", "desideratum coverage"), ("copy deviations are decided", "copy deviations"),
     ("exactly unit", "unit tensor"), ("forward reads are split", "split reads"),
     ("negatively (the engine", "negative read"), ("noise channel", "noise channel"), ("not stated", "unstated premise"),
     ("decided by the engine (", "decided premise"),
-    ("a row the recipe imposes", "recipe row"), ("x* violates", "infeasible"), ("LP certificate", "LP")]
+    ("a row the recipe imposes", "recipe row"), ("x* violates", "infeasible"), ("LP certificate", "LP"),
+    ("pinned", "pinned")]
   if has why "decided by the engine: no core fact checker" then
     ((between why " reads " " (").orElse fun _ => between why " sets " " (").getD "decided"
   else if has why "whose rows the checker does not rebuild" then s!"kind {(between why "of kind " ",").getD "?"}"
@@ -487,6 +490,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
   | ["order", ts] => pure { c with graph := c.graph ++ [l], order := ← nats ts }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
+  | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }

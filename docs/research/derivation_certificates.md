@@ -1,13 +1,14 @@
 # Derivation certificates
 
-Python emits one certificate per final LP solve (`tensor_engine/certificate.py`); the verified core checks it
-(`Core/Cert.lean`, `cert` request) and reports each solved exponent `certified <x*> fragment|syntactic <claims>
-<premises>` or `uncertified: <first rejected row and reason>`, each pinned one uncertified, and each rejected row's
-reason, and each uncertified one's blocker family (`familyOf`). Without the core every exponent is `uncertified (core
-unavailable)`. `check(..., accept=families)` (`cert-whatif`) accepts those blocker families (`all`: every one but the
-verdict families and unstated premises): a what-if, never a verdict; its report names them (`Report.accepted`) and
+Python emits one chain per derivation (`tensor_engine/certificate.py`): one `cert` request, solves and reports
+separated by `solve` lines (`Core/Chain.lean`). The core reports each step `certified <x*> fragment|syntactic <claims>
+<premises> <pins>` or `uncertified: <first rejection>`, each pin certified (`given` or `product`) or uncertified, each
+rejected row's reason and each uncertified coefficient's blocker family (`familyOf`).
+Without the core every exponent is `uncertified (core unavailable)`. `check(..., accept=families)` (`cert-whatif`)
+accepts those blocker families: a what-if, never a verdict. Its report names them (`Report.accepted`) and
 `check` refuses a report of another mode. Report and coverage: `tools/derivation_certificate.py`; each coefficient's
-blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py`.
+blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py` (`--strict`: only the
+strict count and first blockers).
 
 ## Trusted boundary
 
@@ -16,7 +17,7 @@ Trusted: the bound lines, the generated rule sets (`Rules/Gen.lean`) and the cla
 declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
 axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
-`Transform.descriptor`), lex order, pins, stated premises and decided list. Their SHA-256
+`Transform.descriptor`), lex order, pins, given exponents, stated premises and decided list. Their SHA-256
 (computed in Lean) is echoed; `check` refuses any other, a verdict set other than the solve's solved and pinned
 exponents, and a certified value other than the engine's.
 
@@ -29,8 +30,7 @@ update (`Core/Gradient.lean`), a non-contraction's share (`Env.shareFree`), a lo
 the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
 carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
-(below); pins are uncertified (no chained certificate); `x*` satisfies
-every row; the steps follow the bound order.
+(below); `x*` satisfies every row; the steps follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
@@ -50,6 +50,20 @@ nondegenerate desideratum is refused at every logged call taking a `regime` bran
 from those reads). Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
 lowers them (a weaker disjunction, met by `x*` or refused).
 
+## Pins
+
+Emission keeps the last solve per axis and ray matching the returned init, step and multiplier rules there. A missing
+match on an axis is an error; a ray without one is omitted. A certificate covers **that ray**, not an envelope over the
+cone. Coupled rules are not per-axis products.
+
+`chain_sound` (`Proofs/Core/Chain.lean`): each settled exponent is given, a product or a certified step. A `given i q`
+line binds an input init or multiplier, including fixed inits, init independence and off-axis zeros, never a value
+inferred from a solve's pins. Pretraining and lowered stream changes are not inputs. A product on a ray requires
+exactly one earlier solve per axis, the same graph and assumptions apart from projected exponents, and the same
+variable settled in each. Its value must be their weighted sum; a refusal carries the upstream blocker.
+A step is maximal with just the pins its closure reads held fixed (`Report.pins`), not jointly with them. Each must be
+given or a product (`Report.justified`).
+
 ## Rows
 
 | `why` | checked |
@@ -67,8 +81,8 @@ conditions and an empty `orElse` first operand included) whose premise is unstat
 
 ## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Verdict.lean`, `Proofs/Core/Replay.lean`)
 
-`certified`: a coefficient the report certifies is `LexMax` over the listed rows plus the rows `required` rebuilds
-(holding every `Imposed` row, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row
+`certified`: a certified step is `LexMax` in closure order with those pins fixed, over the listed rows plus the rows
+`required` rebuilds (holding every `Imposed` row, `Rebuilt` holding), and over its masked LP, every row
 of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`: replay commutes with substituting a point
 of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to it is not proved, and the report says per
 coefficient whether its rows' replays stay in the fragment.
@@ -99,8 +113,8 @@ branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted. O
 checker yet (a contraction's share in an upper-bound row, `measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 
-Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
-(`certificate._accepted_duals`), where they attain its optimum; untrusted, checked like any.
+Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as
+new pins are justified. The duals are untrusted, checked like any.
 
 Coverage: findings 2026-12-09 "Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0
 of 355"; plan: todo R0.

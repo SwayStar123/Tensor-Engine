@@ -1,5 +1,5 @@
 /- Soundness of the derivation certificate checker (`Core/Cert.lean`), its LP layer: a coefficient the report certifies
-   is lexicographically maximal, in its closure's bound order and without pins, over the certificate's listed rows
+   is lexicographically maximal, in closure order holding the pins read, over the listed rows
    together with the checker's rebuild of the rows the recipe imposes on the bound graph (`Imposed`: each capped
    variable's bound and every row of each owning op's recipe calls in every channel its rows are built from, none of
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
@@ -201,25 +201,33 @@ theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
     c.accepts family = false ∧ c.acceptsDecided family = false := by
   simp [Cert.accepts, Cert.acceptsDecided, h]
 
+/-- What the two LP checks establish with `pins` held at the reported point. -/
+def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
+    let lp := sub c (masked c.lp.rows (errors c)) k
+    ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
+      Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) ∧
+      LexMax (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMax lp.rows pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
+        (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none)
+
 /-- The headline: a coefficient the report certifies (`verdict` none over `errors` and `unmet`) is lexicographically
-    maximal, in its closure's order and without pins, over the listed rows together with the checker's rebuild of the
+    maximal, in closure order holding the pins read, over the listed rows together with the checker's rebuild of the
     rows the recipe imposes on the bound graph (`required`, holding every `Imposed` row, none of the families it
     refuses present: `Rebuilt`); and the LP its bound rests on has only `0 ≤ 0` rows and listed rows whose
     justification checked (`accepts_strict`: in the strict check). In a what-if (`whatIf ≠ []`) the rows, recipe rows,
     refusals, decided reads and call fields of the families it accepts are taken as given unchecked: a what-if, never
     a verdict. -/
-theorem certified (c : Cert) (k : Nat) (h : verdict c (errors c) (unmet c) k = none) :
-    let lp := sub c (masked c.lp.rows (errors c)) k
-    ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
-      Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) ∧ LexMax (c.lp.rows ++ rows.map (·.2)) [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
-        (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none) := by
+theorem certified (c : Cert) (k : Nat) {why : Nat → Option String}
+    (h : verdict c (errors c) (unmet c) why k = none) :
+    (∀ p ∈ pinReads c k, why p = none) ∧ Certified c k (pinReads c k) := by
+  obtain ⟨hall, hmask, hunmet, hp⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
+  refine ⟨hp, ?_⟩
+  unfold Certified
   intro lp
-  obtain ⟨hall, hmask, hunmet⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
   obtain ⟨rows, hreq, hfeas⟩ := unmet_none c hunmet
   obtain ⟨himp, hdes, hreb⟩ := imposed c (replays c) rows (required_ok c (replays c) rows hreq)
-  refine ⟨rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
+  refine ⟨rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
   rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
   · exact Or.inl h0
   · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he

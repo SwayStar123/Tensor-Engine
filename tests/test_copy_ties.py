@@ -117,7 +117,7 @@ def test_the_tied_reading_is_a_decided_bound():
     lines = cert.text.split("\n")
     assert [line.split()[2] for line in lines if line.endswith(" tie=1")] == ["delta"]
     assert f"decided {quote(COPY_TIE_PAIRING.name)} copies.trained_terms" in lines
-    report = certificate.check(cert, accept=frozenset({"init coherence", "update structure", "update rank",
+    report, = certificate.check([cert], accept=frozenset({"init coherence", "update structure", "update rank",
                                                        "propagation share", "update attained"}))
     (w_tied,) = [verdict for v, verdict in report.verdicts.items() if str(v) == "mu[W_tied]"]
     names = [str(v) for v in cert.variables]
@@ -138,7 +138,7 @@ def test_the_checker_refuses_a_tied_call():
     lines = cert.text.split("\n")
     first = next(i for i, line in enumerate(lines) if line.startswith("call 0 "))
     lines[first] += " tie=1"
-    report = certificate.check(replace(cert, text="\n".join(lines)), accept=frozenset({"init coherence"}))
+    report, = certificate.check([replace(cert, text="\n".join(lines))], accept=frozenset({"init coherence"}))
     refused = ("uncertified: row 0: call 0: call 0 sets tie (an exact tie, its update read whole: copies.ties), decided "
                "by the engine: no core fact checker")
     assert report.verdicts[next(iter(report.verdicts))] == refused

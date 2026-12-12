@@ -114,7 +114,7 @@ def ask(text: str) -> str:
 
 @lru_cache(maxsize=None)
 def proved() -> dict[str, tuple[str, ...]]:
-    """Each op the core proves sound, its soundness theorems (`Core/Api.lean`'s `proved`); none without the core."""
+    """Each op the core proves sound, its soundness theorems (`Core/Queries.lean`'s `proved`); none without the core."""
     if _LIB is None:
         return {}
     return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}
