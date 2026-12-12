@@ -302,15 +302,15 @@ def _infeasible():
     return _checked([f"row {value - 1} {form}" if k == rows[i] else line for k, line in enumerate(lines)])
 
 
-GATE = "attained gate change"      # the premise `sigma[W_out]`'s first rejected row rests on, unstated
+FORWARD = "random forward independence"     # stated for W_h1 and W_out; `sigma[W_in]`'s row 0 rests on it at W_in
 # premises mlp's rows rest on, unstated (the forward reading's two: for W_in, whose input is data)
-UNSTATED = (GATE, "unbuilt change independence", "random forward independence", "vanishing Z-dot")
+UNSTATED = ("unbuilt change independence", FORWARD, "vanishing Z-dot")
 PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
-def _gate(decided: bool):
-    """The certificate with `GATE` stated, and also listed decided when ``decided``."""
-    token = quote(GATE, safe="")
+def _forward(decided: bool):
+    """The certificate with `FORWARD` stated, and also listed decided when ``decided``."""
+    token = quote(FORWARD, safe="")
     return _checked(_lines() + [f"stated {token}"] + [f"decided {token} planted"] * decided, rebound=True)
 
 
@@ -574,7 +574,7 @@ PLANTS = {
         # break-it: the axis, assumptions and premises are bound too; the assumptions set no call or op field
         Plant(lambda: _assume("ic=-", "ic=_", rebound=False), _clean, raises=core.CoreError, silent=_certified(CLEAN),
               core=True),
-        Plant(lambda: _checked(_lines() + [f"stated {quote(GATE, safe='')}"]), _clean, raises=core.CoreError,
+        Plant(lambda: _checked(_lines() + [f"stated {quote(FORWARD, safe='')}"]), _clean, raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
         Plant(lambda: _assume("rme=1", "rme=1 channel=noise"), _clean, raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
@@ -627,14 +627,13 @@ PLANTS = {
         Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
-        Plant(lambda: _gate(True), lambda: _gate(False),
-              fired=_uncertified("sigma[W_out]", f"{GATE}, decided by the engine"),
-              silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),
-        # E2: a premise stated for one op is not stated for another op's rows (`h1` reads the gate change)
-        Plant(lambda: _premises(add=f"stated {quote(GATE, safe='')} h0"),
-              lambda: _premises(add=f"stated {quote(GATE, safe='')} h1"),
-              fired=_uncertified("sigma[W_out]", f"{GATE}, not stated for h1 (only for other ops)"),
-              silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),
+        Plant(lambda: _forward(True), lambda: _forward(False),
+              fired=_uncertified("sigma[W_in]", f"{FORWARD}, decided by the engine"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_in]"), core=True),
+        # E2: a premise stated for some ops is not stated for another op's rows (W_in's forward reads it)
+        Plant(_premises, lambda: _premises(add=f"stated {quote(FORWARD, safe='')} W_in"),
+              fired=_uncertified("sigma[W_in]", f"{FORWARD}, not stated for W_in (only for other ops)"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_in]"), core=True),
         # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split; no step's
         # LP needs those rows, so only the rows are refused)
         Plant(lambda: _premises(drop=PROPAGATION), _premises, fired=_split_unstated,

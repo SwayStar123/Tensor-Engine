@@ -11,7 +11,6 @@ def rests : List (String × String) := [
   ("act_bounded_decay_backward_lower", "attained gate gradient"),
   ("act_gelu_backward_lower", "activation gradient independence"),
   ("act_hardsigmoid_forward", "symmetric activation input"),
-  ("act_lipschitz", "attained gate change"),
   ("act_softplus_lipschitz", "rare threshold straddles"),
   ("adam_step_bound", "attained step magnitude"),
   ("aligned_readout_exponent", "update-input alignment"),

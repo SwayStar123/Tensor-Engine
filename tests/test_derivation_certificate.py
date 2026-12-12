@@ -49,7 +49,8 @@ def test_clean_certifies_the_derivations_exponents():
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict = certificate.check(emitted)
     assert {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"} == {
-        f"mu[{p}]" for p in ("W_in", "b_in", "W_h1", "b_h1", "W_out", "b_out")} | {"sigma[W_h1]"}, strict.verdicts
+        f"mu[{p}]" for p in ("W_in", "b_in", "W_h1", "b_h1", "W_out", "b_out")} | {"sigma[W_h1]", "sigma[W_out]"}, \
+        strict.verdicts
 
 
 @needs_core
@@ -121,7 +122,7 @@ def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_d
     row."""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
-    for name in ("mu[b_in]", "mu[W_h1]", "mu[b_out]"):
+    for name in ("mu[b_in]", "mu[b_out]", "sigma[W_out]"):
         v = emitted.variables[plants._index(name)]
         assert strict.verdicts[v] == "certified", strict.verdicts[v]
         assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
