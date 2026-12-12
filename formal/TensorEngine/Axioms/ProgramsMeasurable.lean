@@ -3,9 +3,9 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.ProgramsMeasurable
-import TensorEngine.Proofs.BorelFeedback.C1Feedback
 import TensorEngine.Proofs.BorelFeedback.DeadWitness
 import TensorEngine.Proofs.BorelFeedback.Witness
+import TensorEngine.Proofs.BorelFeedback.VarDim.Witness
 
 namespace TensorEngine
 
@@ -35,6 +35,26 @@ namespace TensorEngine
 #print axioms borel_feedback_modes_constant_identity_holds
 #print axioms borel_feedback_interpolation_identity_holds
 #print axioms borel_feedback_cutoff_identity_holds
+#print axioms vardim_null_ratio_invariance_identity_holds
+#print axioms vardim_class_factor_identity_holds
+#print axioms vardim_borel_rank_box_identity_holds
+#print axioms vardim_feedback_local_identity_holds
+#print axioms vardim_hybrid_local_identity_holds
+#print axioms vardim_rank_local_identity_holds
+#print axioms vardim_feedback_box_identity_holds
+#print axioms vardim_hybrid_box_identity_holds
+#print axioms vardim_exact_rank_identity_holds
+#print axioms vardim_feedback_rank_box_identity_holds
+#print axioms vardim_dominating_rank_rigidity_identity_holds
+#print axioms vardim_rankfree_box_identity_holds
+#print axioms vardim_directed_moment_free_identity_holds
+#print axioms vardim_directed_rankfree_identity_holds
+#print axioms vardim_initial_scalars_identity_holds
+#print axioms vardim_convention_i_directed_identity_holds
+#print axioms vardim_feedback_ratio_modes_identity_holds
+#print axioms vardim_rank_box_identity_holds
+#print axioms vardim_controlled_forward_identity_holds
+#print axioms vardim_directed_feedback_identity_holds
 #print axioms Programs.IV.zdot_witness
 #print axioms BorelFeedback.counterexample_c1
 #print axioms BorelFeedback.counterexample_c1b
@@ -53,5 +73,20 @@ namespace TensorEngine
 #print axioms BorelFeedback.witness_smoothing
 #print axioms BorelFeedback.witness_selector
 #print axioms BorelFeedback.witness_transfer
+#print axioms BorelFeedback.VarDim.active_prefix_induction_uniform
+#print axioms BorelFeedback.VarDim.instance_dead_hybrid
+#print axioms BorelFeedback.VarDim.instance_balanced_feedback
+#print axioms BorelFeedback.VarDim.instance_box_rank
+#print axioms BorelFeedback.VarDim.instance_controlled
+#print axioms BorelFeedback.VarDim.instance_momentfree
+#print axioms BorelFeedback.VarDim.instance_directed_feedback
+#print axioms BorelFeedback.VarDim.instance_companion
+#print axioms BorelFeedback.VarDim.instance_initial_scalars
+#print axioms BorelFeedback.VarDim.instance_necessity
+#print axioms BorelFeedback.VarDim.refocusing_self_loop
+#print axioms BorelFeedback.VarDim.instance_reordering_boxes
+#print axioms BorelFeedback.VarDim.instance_nontrivial_rank_event
+#print axioms BorelFeedback.VarDim.square_hybrid
+#print axioms BorelFeedback.VarDim.square_valid
 
 end TensorEngine
