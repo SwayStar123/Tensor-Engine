@@ -130,6 +130,28 @@ theorem Lead.square_reads {f : ℝ → ℝ → ℝ} {x : Lead} (hf : Reads f x) 
     exact ⟨b, hb.mono fun _ _ _ _ hi => ⟨mul_self_nonneg _, (le_abs_self _).trans hi⟩⟩
 
 theorem Lead.div_reads {f g : ℝ → ℝ → ℝ} {x y z : Lead} (hf : Reads f x) (hg : Reads g y) (h : x.div y = .ok z) :
-    Reads (fun B K => f B K / g B K) z := sorry
+    Reads (fun B K => f B K / g B K) z := by
+  unfold div at h
+  split at h
+  case isFalse => contradiction
+  rename_i hy
+  cases h
+  have hi : Reads (fun B K => (g B K)⁻¹) ⟨⟨-y.order.batch, -y.order.steps⟩, y.sign⟩ := by
+    obtain ⟨a, ha, b, hb, k⟩ := reads_iff.mp hg
+    refine reads_iff.mpr ⟨b⁻¹, inv_pos.mpr hb, a⁻¹, inv_pos.mpr ha, k.mono ?_⟩
+    rintro B hB K hK ⟨lo, up⟩
+    have hv : Order.val ⟨-y.order.batch, -y.order.steps⟩ B K = (y.order.val B K)⁻¹ := by
+      simp only [Order.val, Rat.cast_neg, Real.rpow_neg (zero_le_one.trans hB),
+        Real.rpow_neg (zero_le_one.trans hK), mul_inv]
+    dsimp only
+    rw [hv, ← mul_inv, ← mul_inv, abs_inv]
+    have hp := mul_pos ha (y.order.val_pos hB hK)
+    cases hs : y.sign <;> simp only [hs, Sgn.exact, Sgn.Lower] at hy lo ⊢
+    · exact ⟨inv_anti₀ (hp.trans_le lo) ((le_abs_self _).trans up), inv_anti₀ hp (lo.trans (le_abs_self _))⟩
+    · rw [← inv_neg]
+      exact ⟨inv_anti₀ (hp.trans_le lo) ((neg_le_abs _).trans up), inv_anti₀ hp (lo.trans (neg_le_abs _))⟩
+    · contradiction
+    · contradiction
+  simpa only [mul, Order.add, Order.sub, sub_eq_add_neg, div_eq_mul_inv] using mul_reads hf hi
 
 end TensorEngine.Core.Time
