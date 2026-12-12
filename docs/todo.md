@@ -752,12 +752,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 8,987 s, 6,880 s without the
-  memory budget (the 2026-12-12 run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units'
-  retained memory, so the high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only
-  fit once others shut down and run last on one worker; a memory-first order helps only at a hand-picked threshold.
-  Units whose item count changed in the 2026-12-12 merge keep their earlier seconds. Interim time rows until a complete reference run: unfinished units are
-  their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,583 s, 6,881 s without the
+  memory budget (8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
+  run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units' retained memory, so the
+  high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only fit once others shut down
+  and run last on one worker; a memory-first order helps only at a hand-picked threshold. Units whose item count
+  changed in the 2026-12-12 merges keep their earlier seconds. Interim time rows until a complete reference run:
+  unfinished units are their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
   share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
   readers' rows now lack). Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d (`lean_cache`
   lists the whole R2 prefix, ~200 s, in its setup), claims_positivity, conformance_coverage, routing, disk_cache;
@@ -955,8 +956,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
-  - `spatial_pool` and `spatial_transform` (crop, roll) declare index maps of physical axis 1 (the channels), while
-    counts read channels-first positions over the grid: declare them over the grid (`tests/test_soundness.py` REFUTED).
   - A concat of a parameter (`param_tensor`, torch order) with float parts stored otherwise (laid out channels-first,
     an unstored inserted axis, the batch off dim 0) crashes in the graph check: lay the parameter out too or refuse.
 - Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
