@@ -177,8 +177,8 @@ def test_mapped_gain_init_is_held_fixed():
     # with the steps off, which the init forward does not read
     at = predicted(pinned, {name: replace(s, mu=None, grown=None) for name, s in executed.items()}, "depth")[
         "forward", gate]
-    for d, conforms in ((pinned, True), (free, False)):
-        measured = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM, ratios=STACK_RATIOS)
+    for case, d, conforms in ((traced, pinned, True), (replace(traced, graph=unpinned), free, False)):
+        measured = slopes(GatedStack, example, case, d, parameterize(d, ADAM), ADAM, ratios=STACK_RATIOS)
         engine, values = measured["forward", gate]
         mean = Mean.of(values)
         assert (mean.within(engine) if conforms else mean.rejects(engine, at=at)), (conforms, engine, mean, at)

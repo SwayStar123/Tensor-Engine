@@ -2407,7 +2407,7 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
     derivation = derive_for(_recurrence(), ADAM)
     assert coherent_average_names(derivation.assumptions) == ("o",) and COHERENT_AVERAGE.name in [s.name for s in
                                                                                           derivation.stated]
-    model = GraphModel(_recurrence(), derivation, parameterize(derivation, ADAM),
+    model = GraphModel(derivation.graph, derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "d": 8, "heads": 1, "dk": 4, "hv": 4, "out": 3}, {"seq": 1.0}, {}))
     with pytest.raises(DerivationError, match=r"^o: delta_rule .*cross moment, is a statistic of the data and init "
                                                   r"laws: its init moment has no rule for correlated operands$"):
@@ -2453,7 +2453,7 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_gr
     for shared, engine in ((True, 0), (False, -0.5)):
         check = _conformance(_weighted_read(kind, shared=shared), axis, base, "read", **kwargs)
         assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
-    model = GraphModel(_weighted_read(kind), derivation, parameterize(derivation, ADAM), Shape(base, {axis: 1.0}, {}))
+    model = GraphModel(derivation.graph, derivation, parameterize(derivation, ADAM), Shape(base, {axis: 1.0}, {}))
     with pytest.raises(DerivationError, match=r"^read: .*: its init moment has no rule for correlated operands$"):
         model.predicted_rms(16)
 
