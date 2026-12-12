@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.VardimReal.Propagate
-import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
 import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
+import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
 
 open Finset
 open scoped InnerProductSpace

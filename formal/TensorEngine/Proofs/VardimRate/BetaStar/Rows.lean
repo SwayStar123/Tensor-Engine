@@ -69,7 +69,8 @@ theorem rowH_eq (θ : P.Params) (z : Fin P.T → ℝ) (i : Fin P.T) {k : ℕ} (h
   change P.spec.σ i * P.spec.φ i (P.momPrefix θ i) _ = _
   congr 2
   funext j
-  simp only [dif_pos (j.isLt.trans i.isLt)] <;> rfl
+  simp only [dite_eq_left (j.isLt.trans i.isLt)]
+  rfl
 
 /-- A G-var consists of its linear hat and the opposite-orientation input corrections. -/
 theorem rowG_eq (θ : P.Params) (z : Fin P.T → ℝ) (t : Fin P.T) :
@@ -77,7 +78,7 @@ theorem rowG_eq (θ : P.Params) (z : Fin P.T → ℝ) (t : Fin P.T) :
   have ht : Fin.castLE (Nat.succ_le_of_lt t.isLt) (Fin.last t.val) = t := Fin.ext rfl
   unfold rowG
   conv_lhs => rw [← ht, Spec.row_castLE, Spec.row, Fin.snoc_last]
-  simp only [padHats, dif_pos t.isLt, PiLp.toLp_apply]
+  simp only [padHats, dite_eq_left t.isLt]
   congr 1
   let e : Fin t.val ↪ Fin P.T := ⟨Fin.castLE t.isLt.le, Fin.castLE_injective _⟩
   have he : ((univ : Finset (Fin t.val)).filter fun j => e j ∈ P.opposite t).map e =
@@ -96,8 +97,8 @@ theorem rowG_eq (θ : P.Params) (z : Fin P.T → ℝ) (t : Fin P.T) :
   have hinput := P.rowH_eq θ z (e j) (k := t.val) j.isLt.le
   change _ * _ = if e j ∈ P.opposite t then θ.gamma t (e j) * P.rowH θ z (e j) else 0
   rw [← hinput]
-  simp only [frozenCoef, dif_pos t.isLt, dif_pos hj, ite_mul, zero_mul]
-  <;> rfl
+  simp only [frozenCoef, dite_eq_left t.isLt, dite_eq_left hj, ite_mul, zero_mul]
+  rfl
 
 /-- Padded inputs vanish in the symbolic model as they do in the execution. -/
 theorem rowH_padding (p q : ℕ) (hp : P.Valid p q) (θ : P.Params) (z : Fin P.T → ℝ)
@@ -194,7 +195,7 @@ theorem kept_moment_closed (p q : ℕ) (hp : P.Valid p q) :
     if t ∈ L then L ∪ (P.momentReads t).scalar else L
   have step_mono (L : Finset ℕ) (t : ℕ) : L ⊆ step L t := by
     by_cases h : t ∈ L
-    · simp only [step, if_pos h]
+    · simp only [step, ite_eq_left h]
       exact subset_union_left
     · simp [step, h]
   have fold_mono (l : List ℕ) (L : Finset ℕ) : L ⊆ l.foldl step L := by
@@ -209,7 +210,7 @@ theorem kept_moment_closed (p q : ℕ) (hp : P.Valid p q) :
       have hj : j < t := hl j (by simp)
       have h := ih (step L j) (fun k hk => hl k (by simp [hk])) hm
       by_cases hjL : j ∈ L
-      · simp only [step, if_pos hjL, mem_union] at h
+      · simp only [step, ite_eq_left hjL, mem_union] at h
         rcases h with h | h
         · exact h
         · exact (not_lt_of_ge hj.le (hp.moment_scalar j (hj.trans_le ht) t h)).elim
@@ -231,7 +232,7 @@ theorem kept_moment_closed (p q : ℕ) (hp : P.Valid p q) :
           by_contra h
           simp [step, h] at hs
         refine Subset.trans ?_ (fold_mono _ _)
-        simp only [step, if_pos hL]
+        simp only [step, ite_eq_left hL]
         exact subset_union_right
   refine ⟨?_, ?_, ?_⟩
   · intro t ht j hj

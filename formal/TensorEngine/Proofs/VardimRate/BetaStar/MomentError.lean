@@ -172,7 +172,7 @@ def rowL2 {N : ℕ} (f : Fin N → ℝ) : ℝ := ‖(WithLp.toLp 2 f : Euclidean
 theorem rowL2_nonneg {N : ℕ} (f : Fin N → ℝ) : 0 ≤ rowL2 f := norm_nonneg _
 
 theorem rowL2_sq {N : ℕ} (f : Fin N → ℝ) : rowL2 f^2 = ∑ i, f i^2 := by
-  simp only [rowL2,PiLp.norm_sq_eq_of_L2,PiLp.toLp_apply,Real.norm_eq_abs,sq_abs]
+  simp only [rowL2,PiLp.norm_sq_eq_of_L2,Real.norm_eq_abs,sq_abs]
 
 theorem sum_abs_pow_le_rowL2 {N : ℕ} (f : Fin N → ℝ) (r : ℕ) (hr : 2 ≤ r) :
     (∑ i, |f i| ^r) ≤ rowL2 f^r := by

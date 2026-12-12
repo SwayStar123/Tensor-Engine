@@ -45,7 +45,7 @@ theorem formalInput_regular (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K
     have hsum : ∑ b ∈ range P.T, |P.frozenMom θ b| ≤ (P.T:ℝ)*K := by
       calc
         _ ≤ ∑ _ ∈ range P.T, K := sum_le_sum fun i hi => by
-          simpa only [frozenMom,dif_pos (mem_range.mp hi)] using hθ.2 ⟨i,mem_range.mp hi⟩
+          simpa only [frozenMom,dite_eq_left (mem_range.mp hi)] using hθ.2 ⟨i,mem_range.mp hi⟩
         _ = _ := by simp
     exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith only [hsum]) _) hL.L_nonneg
   have hS : PLProgram S P.T F p := (hL.freeze_pl (P.frozenMom θ)).mono_const hFm
@@ -54,7 +54,7 @@ theorem formalInput_regular (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K
     have hnorm : ‖v‖ ≤ K := by
       refine (pi_norm_le_iff_of_nonneg hK.le).2 fun j => ?_
       refine Fin.addCases (fun a => ?_) (fun a => ?_) j
-      · simpa only [v,Fin.append_left,momPrefix,dif_pos (a.isLt.trans hi),Real.norm_eq_abs] using
+      · simpa only [v,Fin.append_left,momPrefix,dite_eq_left (a.isLt.trans hi),Real.norm_eq_abs] using
           hθ.2 ⟨a,a.isLt.trans hi⟩
       · simpa only [v,Fin.append_right,Pi.zero_apply,norm_zero] using hK.le
     let F (x : Fin (i+i) → ℝ) := P.spec.σ i *
@@ -63,7 +63,7 @@ theorem formalInput_regular (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K
       simpa only [sub_zero,norm_zero,add_zero] using hL.input_pl i hi v 0
     have heF : F v = S.σ i*S.φ i 0 0 := by
       unfold F v S
-      simp only [Spec.freeze,Fin.append_left,Fin.append_right,frozenMom,momPrefix] <;> rfl
+      simp only [Spec.freeze,Fin.append_left,Fin.append_right,frozenMom,momPrefix]
     have he0 : F 0 = P.spec.σ i*P.spec.φ i 0 0 := rfl
     have hn : L*(1+‖v‖)^p*‖v‖ ≤ L*(1+K)^p*K :=
       mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith) _) hL.L_nonneg)
@@ -85,7 +85,7 @@ theorem formalInput_regular (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K
         rwa [hsum] at habs
       _ ≤ _ := add_le_add (hbias i hi) he
   have hcoef (i j : ℕ) (hi : i < t.val) (hj : j < i) : |P.frozenCoef θ i j| ≤ K := by
-    simp only [frozenCoef,dif_pos (hi.trans t.isLt),dif_pos (hj.trans (hi.trans t.isLt))]
+    simp only [frozenCoef,dite_eq_left (hi.trans t.isLt),dite_eq_left (hj.trans (hi.trans t.isLt))]
     split
     · exact (hθ.1 _ _).2
     · simpa using hK.le
@@ -100,7 +100,7 @@ theorem formalInput_regular (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K
       (∑ s : Fin t.val, |(if hs : s.val < P.T then u ⟨s,hs⟩ else 0)|) ≤ c*‖u‖ := by
     calc
       _ ≤ ∑ _ : Fin t.val, ‖u‖ := sum_le_sum fun s _ => by
-        simpa only [dif_pos (s.isLt.trans t.isLt),Real.norm_eq_abs] using
+        simpa only [dite_eq_left (s.isLt.trans t.isLt),Real.norm_eq_abs] using
           norm_le_pi_norm u ⟨s,s.isLt.trans t.isLt⟩
       _ = (t.val:ℝ)*‖u‖ := by simp
       _ ≤ _ := by
@@ -109,7 +109,7 @@ theorem formalInput_regular (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K
   have hd : (∑ s : Fin t.val, |v' s-w' s|) ≤ c*‖v-w‖ := by
     have he (s : Fin t.val) :
         v' s - w' s = (if h : s.val < P.T then (v-w) ⟨s,h⟩ else 0) := by
-      simp only [v',w',Pi.sub_apply,dif_pos (s.isLt.trans t.isLt)]
+      simp only [v',w',Pi.sub_apply,dite_eq_left (s.isLt.trans t.isLt)]
     simp_rw [he]
     exact sumNorm (v-w)
   have hs : 1+∑ s : Fin t.val, |v' s| + ∑ s : Fin t.val, |w' s| ≤ c*(1+‖v‖+‖w‖) := by
@@ -191,16 +191,16 @@ theorem stein_step (p q : ℕ) (hp : P.Valid p q) (t : Fin P.T) (K R : ℝ) (hK 
       calc
         _ = ∑ j ∈ insert i (P.same i), A i j * z j :=
           (sum_subset (subset_univ _) (fun j _ hj => by
-            simp only [A,Matrix.of_apply,hlt,true_and,if_neg hj,zero_mul])).symm
+            simp only [A,Matrix.of_apply,hlt,true_and,ite_eq_right hj,zero_mul])).symm
         _ = _ := sum_congr rfl fun j hj =>
-          by simp only [A,Matrix.of_apply,hlt,true_and,if_pos hj]
+          by simp only [A,Matrix.of_apply,hlt,true_and,ite_eq_left hj]
     have hFun (z : Fin P.T → ℝ) : P.formalInput θ t (A *ᵥ z) = P.rowH θ z t := by
       rw [← P.rowH_eq θ z t le_rfl]
       unfold formalInput
       apply congrArg (fun v : Fin t.val → ℝ => (P.spec.freeze (P.frozenMom θ)).rowInput v t)
       apply Spec.row_congr _ (fun _ _ _ => rfl)
       intro i hi
-      simp only [padHats, dif_pos (hi.trans t.isLt), PiLp.toLp_apply]
+      simp only [padHats, dite_eq_left (hi.trans t.isLt)]
       exact hatsEq z _ hi
     simp_rw [hFun] at hEq
     rw [hEq s,mul_sum]
@@ -212,7 +212,7 @@ theorem stein_step (p q : ℕ) (hp : P.Valid p q) (t : Fin P.T) (K R : ℝ) (hK 
         exact mem_filter.mpr ⟨mem_univ r,hr,hm'.trans hs'.2.1,fun he => hs'.2.2 (ht'.symm.trans he)⟩
     rw [← sum_subset (subset_univ (P.opposite t)) (fun r _ hro => by
       have he : ¬(r < t ∧ s ∈ insert r (P.same r)) := fun h => hro (hRmem h.1 h.2)
-      simp only [A,Matrix.of_apply,if_neg he,zero_mul,mul_zero])]
+      simp only [A,Matrix.of_apply,ite_eq_right he,zero_mul,mul_zero])]
     refine sum_congr rfl fun r hr => ?_
     obtain ⟨hrt,hm,ht⟩ := (mem_filter.mp hr).2
     have he : s ∈ insert r (P.same r) ↔ s ≤ r := by

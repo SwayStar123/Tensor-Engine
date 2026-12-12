@@ -48,9 +48,4 @@ theorem vardim_beta_star_stretched_iff (D p q out : ℕ) (hD : 1 ≤ D) (hout : 
     obtain ⟨P, hc, hp, hdepth, hout', ε, hε, _, hl⟩ := local_sharp c D p q out hD hout ha'
     simpa only [hc] using normalize_lower P n hl (hsum P hp hdepth hout' ε hε)
 
-#print axioms vardim_beta_star_rate
-#print axioms vardim_beta_star_sharp
-#print axioms vardim_beta_star_three
-#print axioms vardim_beta_star_stretched_iff
-
 end TensorEngine.VardimReal.BetaStar

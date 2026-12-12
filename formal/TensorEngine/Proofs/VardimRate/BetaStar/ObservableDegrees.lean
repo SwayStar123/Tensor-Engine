@@ -6,7 +6,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal.BetaStar.Program
 
-variable {C : Type} [DecidableEq C] (P : Program C)
+variable {C : Type} (P : Program C)
 
 abbrev gramDegree (p : ℕ) := 2 * (p+1)^(P.depth/2)
 
@@ -50,6 +50,8 @@ theorem degree_mul_exponent_le (p q : ℕ) {d : ℕ} (hd : d ≤ P.envelopeDegre
     unfold exponent
     positivity)).trans
     ((le_div_iff₀ hm).mp h)
+
+variable [DecidableEq C]
 
 /-- A real query's compact rank is strictly less than the real depth. -/
 theorem rank_lt_depth (p q : ℕ) (hp : P.Valid p q) {t : ℕ} (ht : t ∈ P.steps) :

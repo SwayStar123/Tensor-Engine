@@ -1,8 +1,7 @@
 import TensorEngine.Proofs.ProgramsModes.VarDimModes
 import TensorEngine.Proofs.VardimRate.BetaStar.SpikeChain
-import TensorEngine.Proofs.VardimRate.BetaStar.WitnessScalar
 import TensorEngine.Proofs.VardimRate.BetaStar.SquareReadout
-import TensorEngine.Proofs.VardimPL.PlusMaster
+import TensorEngine.Proofs.VardimRate.BetaStar.WitnessScalar
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped Topology ENNReal
