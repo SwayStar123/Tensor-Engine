@@ -54,6 +54,12 @@ def _rounded(reply: str):
         return core.time_round({}, 1, {}, (), core.TimeState())
 
 
+def _moments(reply: str):
+    """`half_line_moments` of a term nothing cached, on a stand-in reply."""
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core.half_line_moments.__wrapped__("stand-in")
+
+
 def _session_check(built: bool):
     """The suite's session check with a stand-in library loaded or none."""
     with mock.patch.object(core, "_LIB", object() if built else None):
@@ -74,6 +80,8 @@ PLANTS = {
         Plant(lambda: _rounded("error a malformed scale"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
               raises=core.CoreError),
         Plant(lambda: _rounded("ok 0 0 0 0 0 0 0 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"), raises=core.CoreError)),
+    "tensor_engine.core:half_line_moments": Plant(
+        lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
     "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
                                          raises=core.CoreError),

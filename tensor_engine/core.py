@@ -359,7 +359,8 @@ def _read_orders(tokens) -> dict[tuple[str, int], Scale]:
 @verified(lambda params, K, readings: UNKNOWN)
 def time_class(params: Mapping[str, TimeParam], K: int, readings: Sequence[Orders]) -> bool | Unknown:
     """Whether the recurrence is in the staircase class (`Core/TimeStep.lean` `staircaseClass`; `staircase_collapse`,
-    `staircase_feedback`): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
+    `staircase_feedback`, which states unproved that decoding and re-encoding a state between rounds leaves it
+    unchanged): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
     return _truth(ask(f"time.class {K} {_params(params)} {' '.join(map(_orders, readings))}"))
 
 
@@ -389,6 +390,23 @@ def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, upper:
     if next(tokens, None) is not None:
         raise CoreError(f"time.round: trailing reply {answer!r}")
     return state
+
+
+def _no_moments(term: str) -> None:
+    """The fallback decider: no moments (a caller reads another path and states `UNAVAILABLE`)."""
+    return None
+
+
+@verified(_no_moments)
+@lru_cache(maxsize=None)
+def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
+    """The Gaussian moments of a half-line term (`Core/MomentApi.lean`'s prefix syntax, e.g. `pow relu 2`): E t(Z) =
+    sum_j m_j tau^j kappa_j for Z ~ N(0, tau^2), kappa_j = 1 (j even), 1 / sqrt(2 pi) (j odd); returns (whether the
+    moments hold at tau = 0 too, m). `Core/Moment.lean`, `Proofs/Core/Moment.lean`: `sound`."""
+    first, count, *numbers = map(int, ask(f"moment {term}").split())
+    if len(numbers) != 2 * count:
+        raise CoreError(f"moment answered {len(numbers)} integers for {count} moments")
+    return bool(first), tuple(Fraction(n, d) for n, d in zip(numbers[::2], numbers[1::2]))
 
 
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:

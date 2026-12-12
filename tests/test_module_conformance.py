@@ -46,7 +46,7 @@ DEPTH_RATIOS, DEPTH_SIZES = (8, 32, 128), 0.2
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule; DEPTH_SIZES: the sweep).
 MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
 # Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
-# classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
+# classes^-1/2 per entry, `objectives.seed`)
 READOUT = Objective("value", "sum", "mean", "mean")
 
 
