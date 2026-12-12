@@ -156,7 +156,7 @@ def nats : Parser (List Nat) := do repeatP nat (← nat)
 
 def label : Parser Label := do
   let sort ← match ← token with
-    | "b" => pure Kind.batch | "p" => pure .position | "k" => pure .key | "f" => pure .feature
+    | "b" => pure Kind.batch | "p" => pure .position | "k" => pure .key | "f" => pure .feature | "e" => pure .entries
     | t => throw s!"expected a label sort, got '{t}'"
   match ← token with
   | "-" => pure {sort}
@@ -174,7 +174,15 @@ def node : Parser Node := do
   | "co" => do let ls ← nats; let m ← bit; .co ls m <$> nats
   | "red" => do let ls ← nats; let o ← nats; .red ls o <$> nat
   | "sel" => do let ls ← nats; let l ← nat; .sel ls l <$> nat
-  | "win" => do let ls ← nats; let c ← bit; .window ls c <$> nat
+  | "aff" => do
+      let ls ← nats
+      let a ← nat
+      let w ← nat
+      let frame ← repeatP (do pure (← int, ← int, ← nat, ← nat, ← nat)) (← nat)
+      .aff ls a w frame <$> nat
+  | "stop" => do let ls ← nats; .stop ls <$> nat
+  | "draw" => .draw <$> nats
+  | "opaque" => do let ls ← nats; .opaque ls <$> nats
   | "rec" => do
       let ls ← nats
       let args ← nats
