@@ -303,6 +303,8 @@ namespace TensorEngine.Core.Term
 #print axioms localAlong_true
 #print axioms analyse_upper
 #print axioms analyse_certain
+#print axioms analyse_position
+#print axioms certain_projection
 #print axioms time_upper
 #print axioms time_certain
 #print axioms normalizer_spec
