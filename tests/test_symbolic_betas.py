@@ -209,3 +209,20 @@ def test_truncated_filter_on_independent_batch_and_steps():
         assert 1 / 4 <= batch * total <= 1
         assert 1 <= steps * (weights @ weights) / total ** 2 <= 4
         assert tail[1:].sum() >= total / 8
+
+
+def test_duplicate_and_dead_symbolic_tails_agree_with_the_numeric_filter():
+    def combined(x):
+        return Filter((1,), ((1, x), (0, x))) + Filter((1,), (((1 - x) ** 2, x),))
+
+    filt = combined(B1)
+    numeric = combined(0.75)
+    assert numeric.tails == ((1.0625, 0.75),)
+    assert [(c.evaluate((0.25, 0.5)), r.evaluate((0.25, 0.5))) for c, r in filt.tails] == list(numeric.tails)
+    assert core.filter_report((H, H), None, filt).total == ("pos", -H)
+
+    def dead(b):
+        return Filter((1 - b[1],), ((1 - b[1], b[1]), (0, b[0])))
+
+    lr = schedule(_constructed(dead), TrainingScale.noise_dominated(duration_exponent=0)).lr
+    assert isinstance(lr, Undetermined) and "does not follow its declared first-moment clock" in lr.reason
