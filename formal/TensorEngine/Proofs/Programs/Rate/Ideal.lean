@@ -11,14 +11,14 @@ noncomputable section
 
 namespace TensorEngine.Rate
 
-lemma ofReal_div_sq (C : ℝ) {m : ℕ} (hm : m ≠ 0) :
-    ENNReal.ofReal (C / (m : ℝ) ^ 2) = ENNReal.ofReal C / (m : ℝ≥0∞) ^ 2 := by
+lemma ofReal_div_pow (C : ℝ) {m : ℕ} (hm : m ≠ 0) (s : ℕ) :
+    ENNReal.ofReal (C / (m : ℝ) ^ s) = ENNReal.ofReal C / (m : ℝ≥0∞) ^ s := by
   have hm' : (0 : ℝ) < m := by exact_mod_cast Nat.pos_of_ne_zero hm
   rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hm'.le, ENNReal.ofReal_natCast]
 
 lemma div_sq_eq {C : ℝ≥0∞} (hC : C ≠ ∞) {m : ℕ} (hm : m ≠ 0) :
     C / (m : ℝ≥0∞) ^ 2 = ENNReal.ofReal (C.toReal / (m : ℝ) ^ 2) := by
-  rw [ofReal_div_sq _ hm, ENNReal.ofReal_toReal hC]
+  rw [ofReal_div_pow _ hm 2, ENNReal.ofReal_toReal hC]
 
 lemma tendsto_div_sq {C : ℝ≥0∞} (hC : C ≠ ∞) : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞) ^ 2) atTop (𝓝 0) := by
   have h : Tendsto (fun n : ℕ => C.toReal / (n : ℝ) ^ 2) atTop (𝓝 0) :=
@@ -144,11 +144,22 @@ lemma of_le_div_pow (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a
     _ ≤ 2 ^ k * C / ((n : ℝ≥0∞) + 1) ^ k := ENNReal.div_le_div_left h2 _
     _ ≤ D / ((n : ℝ≥0∞) + 1) ^ k := ENNReal.div_le_div_right le_add_self _
 
-lemma ofReal_inv_sq (hI : RateIdeal I 2) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ}
-    (h : ∀ n, 0 < n → a n ≤ ENNReal.ofReal (C / (n : ℝ) ^ 2)) : I a :=
+lemma ofReal_inv_pow (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ}
+    (h : ∀ n, 0 < n → a n ≤ ENNReal.ofReal (C / (n : ℝ) ^ k)) : I a :=
   hI.of_le_div_pow h1 ENNReal.ofReal_ne_top fun n hn => by
-    rw [← ofReal_div_sq C (by omega)]
+    rw [← ofReal_div_pow C (by omega)]
     exact h n hn
+
+/-- A geometric tail lies in every rate ideal. -/
+theorem of_geometric (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} {r : ℝ} (hr₀ : 0 ≤ r)
+    (hr : r < 1) (h : ∀ n, a n ≤ ENNReal.ofReal (r ^ n)) : I a := by
+  have hr' : |r| < 1 := by rwa [abs_of_nonneg hr₀]
+  have h1 (n : ℕ) : a n ≤ 1 :=
+    (h n).trans (ENNReal.ofReal_le_one.2 (pow_le_one₀ hr₀ hr.le))
+  obtain ⟨C, hC⟩ := (tendsto_pow_const_mul_const_pow_of_abs_lt_one k hr').bddAbove_range
+  refine hI.ofReal_inv_pow h1 (C := C) fun n hn => (h n).trans (ENNReal.ofReal_le_ofReal ?_)
+  rw [le_div_iff₀ (by positivity), mul_comm]
+  exact hC ⟨n, rfl⟩
 
 end RateIdeal
 

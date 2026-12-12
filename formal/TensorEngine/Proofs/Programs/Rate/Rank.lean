@@ -18,7 +18,7 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 lemma rankStableI_of_nonDegenerate {K : ℕ} (h : NonDegenerateG mat tr σ φ ψ K) : RankStableI I mat tr σ φ ψ K :=
   fun u j huj hjK hm h0 => absurd h0 (h u j huj hjK hm)
 
-lemma rankStableI_of_degMomentFree (hI : RateIdeal I 2) (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ}
+lemma rankStableI_of_degMomentFree {s : ℕ} (hI : RateIdeal I s) (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ}
     (hMF : DegMomentFree mat tr σ φ ψ K) : RankStableI I mat tr σ φ ψ K := by
   intro u j huj hjK _ h0
   obtain ⟨β, hβ⟩ := exact_of_momentFree mat tr σ hφ hψ hMF u (huj.trans hjK) h0
@@ -29,7 +29,7 @@ lemma rankStableI_of_degMomentFree (hI : RateIdeal I 2) (hφ : JointPL φ) (hψ 
     exact empPivot_eq_zero_of_rel mat tr σ φ ψ Ws β (hβ n Ws)
   rw [he, measure_empty]
 
-lemma rankStableG_of_rankStableI (hI : RateIdeal I 2) {K : ℕ} (h : RankStableI I mat tr σ φ ψ K) :
+lemma rankStableG_of_rankStableI {s : ℕ} (hI : RateIdeal I s) {K : ℕ} (h : RankStableI I mat tr σ φ ψ K) :
     RankStableG mat tr σ φ ψ K :=
   fun u j huj hjK hm h0 => hI.null (h u j huj hjK hm h0)
 

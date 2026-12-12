@@ -198,7 +198,7 @@ theorem rowMoment_cube_invSq (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
   refine ⟨t, D + ENNReal.ofReal C, ENNReal.add_ne_top.2 ⟨hD, ENNReal.ofReal_ne_top⟩, ?_⟩
   intro n hn
   rw [ENNReal.add_div]
-  exact (h n hn).trans (add_le_add (hop n hn) (ofReal_div_sq C (by omega : n ≠ 0)).le)
+  exact (h n hn).trans (add_le_add (hop n hn) (ofReal_div_pow C (by omega : n ≠ 0) 2).le)
 
 variable {K : ℕ} {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
 

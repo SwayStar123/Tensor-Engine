@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.GaussianGrowth
 import TensorEngine.Proofs.Programs.NonSmooth.Reg
-import TensorEngine.Proofs.Programs.Rate.Fast
+import TensorEngine.Proofs.Programs.Rate.CvI
 import TensorEngine.Proofs.Programs.Rate.IID
 
 open MeasureTheory Finset Filter Topology

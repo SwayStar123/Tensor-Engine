@@ -1580,7 +1580,7 @@ theorem deterministic_planarAS (X : SquareDraw P M) (B : (n : ℕ) → Fin D →
         (ENNReal.ofReal_toReal (measure_ne_top _ _)).symm
       _ ≤ ENNReal.ofReal ((C / ε ^ 2) / (n + 1 : ℝ) ^ 2) := ENNReal.ofReal_le_ofReal hreal
       _ = _ := by
-        simpa only [Nat.cast_succ] using Rate.ofReal_div_sq (C / ε ^ 2) (Nat.succ_ne_zero n)
+        simpa only [Nat.cast_succ] using Rate.ofReal_div_pow (C / ε ^ 2) (Nat.succ_ne_zero n) 2
   have hcenter := ProgramsAS.ae_tendsto_of_summable (X := F) (c := 0)
     (fun ε hε => by simpa only [sub_zero] using htail ε hε)
     P X.raw (fun n => (X.law n).measurable) (fun n => (X.law n).map_eq)

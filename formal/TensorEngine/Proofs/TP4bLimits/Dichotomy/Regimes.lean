@@ -213,7 +213,7 @@ private theorem gaussian_average_cvI {F : ℝ → ℝ} (hF : Blocks.PLx (fun u :
       hp.measurable.aemeasurable).2 (Rate.memLp_four_of_pl h)
   intro ε hε
   obtain ⟨K, _, hK⟩ := Rate.lln_pi_fourth_le (gaussianReal 0 1) hm hε
-  exact Rate.rateIdeal_summableRate.ofReal_inv_sq (fun _ => prob_le_one) hK
+  exact Rate.rateIdeal_summableRate.ofReal_inv_pow (fun _ => prob_le_one) hK
 
 /-- A converging past-dependent scale can be inserted into the Gaussian row average. -/
 private theorem scaled_gaussian_average_cvI {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]

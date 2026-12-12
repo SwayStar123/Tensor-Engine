@@ -347,7 +347,7 @@ private lemma pre_test_rate {φ f : ℝ → ℝ} (hφ : Measurable φ) {x : Fin 
     change ε ≤ |(∑ i, f (y i)) / m - G q| at hy
     change ε / 2 ≤ _
     linarith only [hy, hmean', abs_sub_le ((∑ i, f (y i)) / m) (G v) (G q)]
-  rw [← ofReal_div_sq K hmpos.ne']
+  rw [← ofReal_div_pow K hmpos.ne' 2]
   refine (measure_mono hsub).trans (htail.trans (ENNReal.ofReal_le_ofReal ?_))
   change 8 ^ 4 * (∫ z, |f z| ^ 4 ∂ν) / ((ε / 2) ^ 4 * (m : ℝ) ^ 2) ≤ K / (m : ℝ) ^ 2
   simp_rw [he]

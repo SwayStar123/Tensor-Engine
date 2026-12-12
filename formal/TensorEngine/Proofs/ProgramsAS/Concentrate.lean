@@ -73,7 +73,7 @@ theorem cvI_invSq_of_typical {M : ℕ} {T : ∀ n, (Idx M n → ℝ) → ℝ} {t
   set C := (k + √2) ^ (2 * k)
   refine ⟨ENNReal.ofReal (C + N ^ 2), ENNReal.ofReal_ne_top, fun n hn => ?_⟩
   show matsLaw M n {V | ε ≤ |T n V - t|} ≤ _
-  rw [← ofReal_div_sq _ (by omega), ← ofReal_measureReal]
+  rw [← ofReal_div_pow _ (by omega) 2, ← ofReal_measureReal]
   refine ENNReal.ofReal_le_ofReal ?_
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
   rcases le_or_gt N n with hNn | hNn

@@ -45,10 +45,10 @@ lemma pivotsOKI_of_rankStableI {K : ℕ} (h : RankStableI I mat tr σ φ ψ K) (
 
 section Lim
 
-variable (hI : RateIdeal I 2) (hφ : JointPL φ) (hψ : JointPL ψ)
+variable {s : ℕ} (hI : RateIdeal I s) (hφ : JointPL φ) (hψ : JointPL ψ)
 include hI hφ hψ
 
-set_option maxHeartbeats 4000000 in
+set_option maxHeartbeats 1000000 in
 /-- **Convergence of the parameters with bad events in I, zero pivots allowed** (stage-wise): under `PivotsOKI I K k0`,
     every empirical parameter up to stage k0 ≤ K converges to the limit parameter. -/
 theorem thetaHatGM_cvI_deg {K k0 : ℕ} (hk0 : k0 ≤ K) (hOK : PivotsOKI I mat tr σ φ ψ K k0) :

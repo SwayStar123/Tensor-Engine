@@ -108,7 +108,7 @@ theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
   have hSi : CvI InvSqRate (drawLaw E V) S 0 := by
     intro ε hε
     obtain ⟨C, hC⟩ := hMom 2 (by norm_num)
-    refine rateIdeal_invSqRate.ofReal_inv_sq (fun _ => prob_le_one) (C := C / ε ^ 4) (fun n hn => ?_)
+    refine rateIdeal_invSqRate.ofReal_inv_pow (fun _ => prob_le_one) (C := C / ε ^ 4) (fun n hn => ?_)
     obtain ⟨hi, hmean⟩ := hC n hn
     simp only [sub_zero]
     calc

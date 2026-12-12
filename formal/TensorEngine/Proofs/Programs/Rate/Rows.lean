@@ -16,11 +16,11 @@ lemma memLp_four_of_pl {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : �
   simpa using Programs.memLp_stdPi_of_growth (by decide : 0 < 4) hf.continuous.measurable hf.growth
 
 /-- The rows LLN with bad events in any rate ideal. -/
-theorem lln_rows_I {I : (ℕ → ENNReal) → Prop} (hI : RateIdeal I 2) {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+theorem lln_rows_I {I : (ℕ → ENNReal) → Prop} {s : ℕ} (hI : RateIdeal I s) {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hf : PseudoLipschitz f L p) :
     CvI I (fun n => Limits.weightLaw n k) (fun n E => (∑ i, f (E i)) / n) (∫ ξ, f ξ ∂(stdPi k)) := by
   intro ε hε
-  obtain ⟨D, hD, h⟩ := avg_tail_pow hf.continuous.measurable hf.growth 2 hε
+  obtain ⟨D, hD, h⟩ := avg_tail_pow hf.continuous.measurable hf.growth s hε
   exact hI.of_le_div_pow (fun _ => prob_le_one) hD h
 
 end TensorEngine.Rate
