@@ -769,11 +769,24 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
 
 def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],
                   steps: Collection[str]) -> dict[str, bool]:
-    """Which tensors change over a step that moves the parameters ``steps``, from zero flags ``z0`` to ``z1``."""
+    """First motion on the finite trajectory assumed by ZERO_PRODUCTS, including survival of eps."""
+    from .defn.scalar import jet, scalar
+    from .primitives.base import _definition
+
     def rule(op, d):
         p = op.param.name if op.param else None
-        return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
-                              [z1[t.name] for t in op.inputs], p in steps, pz0[p] if p else None)
+        dp, pz = p in steps, pz0[p] if p else None
+        moved = [d[t.name] for t in op.inputs]
+        before, after = [z0[t.name] for t in op.inputs], [z1[t.name] for t in op.inputs]
+        primitive = of(op)
+        if not primitive.changes(op, moved, before, after, dp, pz):
+            return False
+        # A positive floor may be lost in some dtype. Onset excludes those executions, unlike changes.
+        if primitive.floored(op):
+            definition = _definition(primitive, op)
+            if all(scalar(op, definition, None, None, z, "exact").safe for z in (before, after)):
+                return jet(op, definition, before, pz, moved, after, dp).changes
+        return True
     return forward_sweep(graph, rule, lambda name: False,
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
