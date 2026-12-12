@@ -1019,7 +1019,7 @@ class Primitive:
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning.
-        Probed: `soundness.check_parameter_multiplied_inputs` refutes the default's claim wherever it is false."""
+        Top: no multiplicative role is certified."""
         from ..defn.structure import multiplied
         defn = self.defn(op)
         return multiplied(defn.out) if defn else ()
@@ -1209,7 +1209,7 @@ class Primitive:
         """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
         y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
         (`kernel_regularity`).
-        Probed: `soundness.check_projects_backward`."""
+        Top: no rank-one correction is certified."""
         from ..defn.structure import projection
         defn = self.defn(op)
         return projection(defn.out) is not None if defn else False

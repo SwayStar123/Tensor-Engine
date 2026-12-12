@@ -364,7 +364,10 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
                     cotangent = torch.zeros_like(y)
                     selected = cotangent[(slice(None), *at)]
                     selected.copy_(torch.randn(selected.shape, dtype=y.dtype, generator=g))
-                    grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True, retain_graph=j < len(probes) - 1)
+                    grad = None
+                    if y.requires_grad:
+                        grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True,
+                                                    retain_graph=j < len(probes) - 1)
                     reached = set() if grad is None else _hit(grad[:, q].unsqueeze(1), 2)
                     if not reached <= expected or must and reached != expected:
                         where = f"query {q}, output key {at[1]}" if pairwise else f"query {q}"
@@ -1201,11 +1204,8 @@ def check_eps_moment(site: Site):
         return None
     declared = of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
     out = site.run()
-    op.attrs["eps"] = max(10 * eps, 0.1)
-    try:
-        moves = not _finite_same(out, site.run())
-    finally:
-        op.attrs["eps"] = eps
+    moved_op = replace(op, attrs={**op.attrs, "eps": max(10 * eps, 0.1)})
+    moves = not _finite_same(out, replace(site, op=moved_op).run())
     return [] if moves == declared else [refute(site, "eps_moment", f"its output {'moves' if moves else 'stays'} "
                                                 f"as its eps {eps} moves, {'un' if moves else ''}declared")]
 

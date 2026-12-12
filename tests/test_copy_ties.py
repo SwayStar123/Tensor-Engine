@@ -60,6 +60,12 @@ def test_a_table_on_a_packed_axis_is_alike_only_if_constant_along_it():
     assert fixed_alike(op, "n")
 
 
+def test_rotation_within_each_copy_commutes_with_permuting_the_copies():
+    graph = audit.tied_copies("rope")
+    assert copies.ties(graph, "n")
+    assert [flow.tie for flow in copies.flows(graph)] == [True]
+
+
 @pytest.mark.parametrize("breaks", audit.TIE_BREAKS)
 def test_each_break_flips_the_verdict(breaks):
     graph = audit.tied_copies(breaks)

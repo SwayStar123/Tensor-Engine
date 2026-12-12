@@ -406,7 +406,7 @@ def centered_readout_understated() -> Fired:
 
 
 TIE_BASE = {"vocab": 16, "d": 32, "classes": 5, "n": COPIES}
-TIE_BREAKS = ("drawn", "input", "loss", "rope", "table")     # `tied_copies` variants each breaking the tie one way
+TIE_BREAKS = ("drawn", "input", "loss", "rotated_copies", "table")     # `tied_copies` variants each breaking the tie one way
 
 
 # a fixed table scaling the copies alike, varying only along d (`Scale.equivariant_at` per axis)
@@ -416,8 +416,8 @@ OFF_AXIS_TABLE = [[1.0 + j % 2 for j in range(TIE_BASE["d"])]]
 def tied_copies(breaks: str | None = None, table: list | None = None) -> Graph:
     """Exact copies through a zero-init copy-indexed (grouped) map of growing fan-in, added back, then their mean read
     out by a shared random readout: an exact tie along n. ``breaks`` (`TIE_BREAKS`) breaks it: a per-copy random
-    readout of the copies, a graph input on n added to them, a loss boundary on n (read out per copy), a rotation the
-    primitives do not read as treating the copies alike or a fixed table scaling each copy by its own entry. ``table``:
+    readout of the copies, a graph input on n added to them, a loss boundary on n (read out per copy), a rotation across
+    copies, or a fixed table scaling each copy by its own entry. A rotation within each copy keeps the tie. ``table``:
     a fixed table scaling the copies (broadcast against them from the trailing axes)."""
     g = Graph()
     vocab, d, n, classes = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=COPIES), g.dim("classes")
@@ -426,6 +426,9 @@ def tied_copies(breaks: str | None = None, table: list | None = None) -> Graph:
         x = g.add(x, g.input("z", (n, d), encoding="dense"), "fed")
     if breaks == "rope":
         x = g.rope(x, "rotated", over=d)
+    if breaks == "rotated_copies":
+        moved = g.reshape(x, (d, n), "swapped", order=(0, 1, 3, 2))
+        x = g.reshape(g.rope(moved, "across", over=n), (n, d), "back", order=(0, 1, 3, 2))
     table = [[1.0 + k] for k in range(TIE_BASE["n"])] if breaks == "table" else table
     if table is not None:
         x = g.scale(x, ONE, "tabled")

@@ -292,7 +292,8 @@ class Concat(Gather, Primitive):
         lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
                           for k in range(1, n)))
         if op.attrs["along"] == "positions":
-            labels = lead + features
+            x = op.inputs[0]
+            labels = term.laid_out(x, features, split=True) if x.physical_layout and not pairwise else lead + features
             j = _joined_axis(op, rank)
             joined = labels[j]
             parts = tuple(term.Label(f"part{i}", joined.sort) for i in range(len(op.inputs)))

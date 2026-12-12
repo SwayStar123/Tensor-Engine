@@ -33,7 +33,10 @@ from tensor_engine.primitives.base import PARAM
 from tensor_engine.provenance import Parity
 from tests.derivation_grid import GRAPHS
 from tensor_engine.torch_model import GraphModel
+from tests import measurable_cases
 from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case_tapes, copies, make_case
+
+case = measurable_cases.case
 
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 NO_INVARIANT_TENSOR = {"pretrained_deep"}

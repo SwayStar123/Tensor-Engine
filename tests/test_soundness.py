@@ -11,7 +11,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, liveness, parameterize, soundness
+from tensor_engine import Graph, liveness, parameterize, rule_memo, soundness
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.index_maps import IndexMap, Map, exactly, pulled
@@ -554,7 +554,11 @@ def _all_sites():
 @functools.cache
 def results() -> list:
     """(site, fact -> refutations or `Skipped`) for every site: the one corpus pass the tests read."""
-    return [(site, soundness.check(site)) for site in _all_sites()]
+    found = []
+    for group in sites().values():
+        with rule_memo.scope(fresh=True):
+            found.extend((site, soundness.check(site)) for site in group)
+    return found
 
 
 def _skipped(found) -> bool:
@@ -736,7 +740,7 @@ PLANTED = [
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
     ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
-    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
+    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", _plant(())),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
@@ -766,7 +770,7 @@ PLANTED = [
     ("copy_axes", "expand", "copy_axes", _plant(())),    # hides the executed broadcast
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
-    ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
+    ("eps_moment", "norm", "eps_moment", _plant(None)),    # hiding the normalizer floor
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
     ("constant_param", "linear", "constant_param", True),
     ("constant_param", "gain", "constant_param", False),                                      # the default's claim
@@ -871,11 +875,13 @@ def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
 def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
     """Executed: queries past a window's keys show none, their values reached by none; a key restriction calling every
     window row nonempty lets attend's values be read certain there, which the probe refutes."""
-    from tensor_engine.primitives.base import KeyRestriction, PairCounts
     (attend,) = [site for site in sites()["window rows"] if site.op.kind == "attend"]
     assert soundness.check(attend, ("index_map",))["index_map"] == []
-    monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
-        PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
+    reads = of(attend.op).index_map(attend.op)
+    weights, values = reads.inputs
+    assert values.unsure
+    planted = replace(reads, inputs=(weights, replace(values, unsure=False)))
+    monkeypatch.setattr(type(PRIMITIVES["attend"]), "index_map", _plant(planted))
     assert soundness.check(attend, ("index_map",))["index_map"]
 
 
@@ -1079,15 +1085,14 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
 
 def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monkeypatch):
     """A fixed table under a stop-gradient (its input, detached: it keeps every entry): the frontend's walk reaches the
-    table; with the stop-gradient's declaration taken away (the base `keeps_entries`, unknown), the walk refuses
+    table; with the stop-gradient's declaration taken away (`keeps_entries` unknown), the walk refuses
     instead of reporting no table."""
     from tensor_engine.frontend import _Builder
-    from tensor_engine.primitives.base import Primitive
     graph = _tabled_offset()
     shifted = next(op.output for op in graph.ops if op.kind == "offset")
     detached = graph.stop_gradient(shifted, "detached")
     assert _Builder.added_table(detached) == "feature_table"
-    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
+    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", _plant(None))
     assert "undeclared" in _Builder.added_table(detached)
 
 
@@ -1112,12 +1117,11 @@ def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypat
 def test_a_window_over_queries_joined_past_its_keys_may_show_a_row_none(monkeypatch):
     """Executed, queries 2 and 3 of the joined scores see no key and reach none; a window read as showing every row
     whatever reaches it (the scores' contractions alone, through the concat) is refuted there."""
-    from tensor_engine.primitives import keymask
+    from tensor_engine.primitives import base, keymask
     (masked,) = [site for site in sites()["joined window"] if site.op.kind == "keymask"]
     assert not keymask.shows_every_row(masked.op) and soundness.check_index_map(masked) == []
-    reads = of(masked.op).index_map(masked.op)
-    planted = replace(reads, inputs=(replace(reads.inputs[0], unsure=False),))
-    monkeypatch.setattr(keymask.Keymask, "index_map", _plant(planted))
+    monkeypatch.setattr(base, "own_unmasked_pairs", lambda scores: True)
+    assert keymask.shows_every_row(masked.op)
     assert soundness.check_index_map(masked)
 
 
@@ -1151,15 +1155,14 @@ def test_a_kept_or_narrowed_restriction_whose_op_moves_keys_is_refuted_at_its_he
 
 
 @pytest.mark.parametrize("graph, kind, old", [
-    ("window over blocks", "keymask", lambda m: ("shows_every_row", lambda op: op.attrs["mode"] == "window"
-                                                 and m._own_pairs(op.inputs[0]))),
-    ("queries joined", "concat", lambda m: ("union_restrictions", lambda parts, hidden, along_keys:
-                                            union_restrictions(parts, hidden, True)))])
+    ("window over blocks", "keymask", lambda m, r: (m.Keymask, "pair_restriction", _plant(replace(r, empty=False)))),
+    ("queries joined", "concat", lambda m, r: (m, "union_restrictions", lambda parts, hidden, along_keys:
+                                               union_restrictions(parts, hidden, True)))])
 def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind, old):
     """A window over a blocks mask and a queries join inherit empty rows; the old derivations, refuted, did not."""
     import importlib
     module = importlib.import_module(f"tensor_engine.primitives.{kind}")
     (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.op.output.name in ("masked", "joined")]
     assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
-    monkeypatch.setattr(module, *old(module))
+    monkeypatch.setattr(*old(module, visible_keys(site.op.output)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)
