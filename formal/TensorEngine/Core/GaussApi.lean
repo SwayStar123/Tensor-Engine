@@ -6,6 +6,7 @@
    An instruction is `r <num> <den>`, `pi`, `x`, `+ <i> <j>`, `- <i> <j>`, `* <i> <j>`, `neg <i>`, `abs <i>`, `sq <i>`, `inv <i>`,
    `sqrt <i>`, `exp <i>`, `tanh <i>`, `erf <i>`, `sin <i>` or `softplus <i>` (`Instr`'s constructors in order, less
    `param`), its slots earlier ones. -/
+import TensorEngine.Core.Differentiate
 import TensorEngine.Core.Gauss
 import TensorEngine.Core.Protocol
 
@@ -32,6 +33,25 @@ def instr : Parser Instr := do
   | "sin" => .sin <$> nat
   | "softplus" => .softplus <$> nat
   | t => throw s!"expected an instruction, got '{t}'"
+
+def encode : Instr → String
+  | .rat q => s!"r {q.num} {q.den}"
+  | .pi => "pi"
+  | .param i => s!"param {i}"
+  | .var => "x"
+  | .add i j => s!"+ {i} {j}"
+  | .sub i j => s!"- {i} {j}"
+  | .mul i j => s!"* {i} {j}"
+  | .neg i => s!"neg {i}"
+  | .abs i => s!"abs {i}"
+  | .sq i => s!"sq {i}"
+  | .inv i => s!"inv {i}"
+  | .sqrt i => s!"sqrt {i}"
+  | .exp i => s!"exp {i}"
+  | .tanh i => s!"tanh {i}"
+  | .erf i => s!"erf {i}"
+  | .sin i => s!"sin {i}"
+  | .softplus i => s!"softplus {i}"
 
 /-- The slots an instruction reads. -/
 def reads : Instr → List Nat
@@ -82,6 +102,17 @@ def grid : Parser (Nat × List Int) := do
   let pts ← ints (← nat)
   if !(← get).isEmpty then throw "trailing input"
   pure (G, pts)
+
+/-- diff <ninstr> <instr>… <slot> <num> <den>: the derivative at (num/den)·x followed by its program, one instruction per line. -/
+def derivative : Parser String := do
+  let _ ← token
+  let p ← program
+  let k ← slot p
+  let r ← rat
+  if !(← get).isEmpty then throw "trailing input"
+  match differentiate p k r with
+  | some (q, j) => pure ("\n".intercalate (toString j :: q.map encode))
+  | none => throw "no globally smooth derivative program certified"
 
 def run : Parser String := do
   let op ← token

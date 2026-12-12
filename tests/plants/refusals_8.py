@@ -175,13 +175,6 @@ GRAPH = {
 
 
 # ---- precision, constants and claims ----------------------------------------------------------------------------
-def _derivative_corr(fn, rms, rho=0.5, constant=False):
-    """`constants._derivative_corr`, of a constant activation (zero derivative everywhere: none is registered) if
-    ``constant``."""
-    with mock.patch.object(constants, "_derivative", return_value=np.zeros_like) if constant else mock.MagicMock():
-        return constants._derivative_corr(fn, rms, rho)
-
-
 def _closed_correlation(fn, rho, vanishing=False):
     """`constants._correlation` of a closed-form activation, its second moment patched to 0 if ``vanishing``."""
     with mock.patch.object(constants, "act_moment", return_value=0.0) if vanishing else mock.MagicMock():
@@ -269,11 +262,10 @@ def _lag_sum(*values):
 
 
 NUMERICS = {
-    "tensor_engine.constants:_derivative_corr": guards(_derivative_corr, ("gelu", 1.0),
-                                                       [("relu", 0.0), ("gelu", 1.0, 0.5, True)], DerivationError),
     "tensor_engine.constants:_correlation": (
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError),
+        *guards(lambda r: constants._correlation("relu", r, 0.5, True), (1.0,), [(0.0,)], DerivationError),
         *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError),
         *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
     "tensor_engine.constants:_derivative": guards(_declared_derivative, ("relu",), [("relu", True)], DerivationError),

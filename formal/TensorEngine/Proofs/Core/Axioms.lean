@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Differentiate
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
@@ -194,6 +195,7 @@ end TensorEngine.Core.Separable
 
 namespace TensorEngine.Core.Interval
 
+#print axioms differentiate_sound
 #print axioms expectMany_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation

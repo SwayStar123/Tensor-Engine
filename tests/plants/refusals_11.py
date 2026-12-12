@@ -181,7 +181,7 @@ SHAPE = Shape({}, {}, {"h": 2})
 HELPERS = {
     "tensor_engine.claims.core:read_under": guards(_read_under, (1, None), [(2, None), (1, 3)],
                                                    (RuntimeError, IndexError)),
-    "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
+    "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("f", (), f, 1.0, 0.5, 0.8, 1.0),
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
     "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), {
         ("vanishing energy",): DerivationError, ("unbounded range",): DerivationError,
