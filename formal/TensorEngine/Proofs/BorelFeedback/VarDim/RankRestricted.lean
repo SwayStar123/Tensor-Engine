@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankZeroLocal
 import Mathlib.Analysis.Convex.PathConnected
 import Mathlib.Topology.Connected.Clopen
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
@@ -33,24 +34,29 @@ def SurrogateContinuity (K : ℕ) (R : ℝ) : Prop :=
     if P.pivot (P.balanced r) j = 0 ∧ a.val ∈ P.keep (P.balanced r) j (cls P.mat P.tr j) then
       P.coef (P.balanced r) j a else 0) (ratioBox R)
 
-/-- A fixed event can be used when the zero pattern and the retained-basis moment requirements hold. -/
-lemma rank_event_constant {a b : C → ℝ} (hz : ConstantZeros P K R) (ha : a ∈ ratioBox R) (hb : b ∈ ratioBox R)
-    (hA : RestrictedHyp P (P.balanced a) K) (hB : RestrictedHyp P (P.balanced b) K) :
-    ∀ n, P.rankEvent (P.balanced a) .source n K = P.rankEvent (P.balanced b) .source n K := by
+private lemma keep_eq_of_earlier_zeros {a b : C → ℝ} {k : ℕ} (hk : k < K)
+    (hA : RestrictedHyp P (P.balanced a) K) (hB : RestrictedHyp P (P.balanced b) K)
+    (hz : ∀ j < k, P.pivot (P.balanced a) j = 0 ↔ P.pivot (P.balanced b) j = 0)
+    (w : Fin (2*M)) : P.keep (P.balanced a) k w = P.keep (P.balanced b) k w := by
   have hA' := valid_jointBorel (q := .restricted) hA
   have hB' := valid_jointBorel (q := .restricted) hB
   have hpos (r : C → ℝ) (j : ℕ) : 0 < P.pivot (P.balanced r) j ↔ P.pivot (P.balanced r) j ≠ 0 :=
     ⟨fun hp => hp.ne',fun hn => lt_of_le_of_ne (integral_nonneg fun _ => sq_nonneg _) hn.symm⟩
-  have hkeep (k : ℕ) (hk : k < K) (w : Fin (2*M)) :
-      P.keep (P.balanced a) k w = P.keep (P.balanced b) k w := by
-    ext j
-    rw [mem_keep_iff_positive hA' (fun i hi => restricted_frozen_growth hA hi) hk,
-      mem_keep_iff_positive hB' (fun i hi => restricted_frozen_growth hB hi) hk]
-    constructor
-    · rintro ⟨hj,hw,hp⟩
-      exact ⟨hj,hw,(hpos b j).2 (fun hzb => (hpos a j).1 hp ((hz a ha b hb j (hj.trans hk)).2 hzb))⟩
-    · rintro ⟨hj,hw,hp⟩
-      exact ⟨hj,hw,(hpos a j).2 (fun hza => (hpos b j).1 hp ((hz a ha b hb j (hj.trans hk)).1 hza))⟩
+  ext j
+  rw [mem_keep_iff_positive hA' (fun i hi => restricted_frozen_growth hA hi) hk,
+    mem_keep_iff_positive hB' (fun i hi => restricted_frozen_growth hB hi) hk]
+  constructor
+  · rintro ⟨hj,hw,hp⟩
+    exact ⟨hj,hw,(hpos b j).2 (fun hzb => (hpos a j).1 hp ((hz j hj).2 hzb))⟩
+  · rintro ⟨hj,hw,hp⟩
+    exact ⟨hj,hw,(hpos a j).2 (fun hza => (hpos b j).1 hp ((hz j hj).1 hza))⟩
+
+/-- A fixed event can be used when the zero pattern and the retained-basis moment requirements hold. -/
+lemma rank_event_constant {a b : C → ℝ} (hz : ConstantZeros P K R) (ha : a ∈ ratioBox R) (hb : b ∈ ratioBox R)
+    (hA : RestrictedHyp P (P.balanced a) K) (hB : RestrictedHyp P (P.balanced b) K) :
+    ∀ n, P.rankEvent (P.balanced a) .source n K = P.rankEvent (P.balanced b) .source n K := by
+  have hkeep (k : ℕ) (hk : k < K) := keep_eq_of_earlier_zeros P hk hA hB
+    (fun j hj => hz a ha b hb j (hj.trans hk))
   intro n
   ext W
   constructor
@@ -205,7 +211,103 @@ lemma rank_zero_clopen (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, M
     (hd : DominatesLocally P A K R) (hn : FloorNonvanishing A R) :
     ∀ k < K, ConstantZeros P k R →
       IsClopen {r : ↥(ratioBox (C := C) R) | P.pivot (P.balanced r.val) k = 0} := by
-  sorry
+  intro k hk hOld
+  let B := ratioBox (C := C) R
+  let p := P.balanced
+  let rank (r : C → ℝ) (n : PosProfile C) := P.rankEvent (p r) .source n K
+  let bad (r : C → ℝ) (n : PosProfile C) :=
+    P.rankEvent (p r) .source n k ∩ {W |
+      gsNrm (cls P.mat P.tr) (GenX.xin (P.paddedWith .source n (fun _ => none)) (P.run .source n k W)) k = 0}
+  have hKeep (r t : C → ℝ) (hr : r ∈ B) (ht : t ∈ B) :
+      P.keep (p r) k (cls P.mat P.tr k) = P.keep (p t) k (cls P.mat P.tr k) := by
+    exact keep_eq_of_earlier_zeros P hk (h r hr) (h t ht) (hOld r hr t ht) _
+  have hPos (r : C → ℝ) (hr : r ∈ B) (hpr : 0 < P.pivot (p r) k) :
+      ∃ U ∈ 𝓝 r, ∀ t, ∀ ht : t ∈ B, t ∈ U →
+        Tendsto (fun j => let n := floorProfile t (fun b => (ht.1 b).1) j
+          matsLaw M (Width n) (bad r n)) atTop (𝓝 0) := by
+    have hρ (a : C) : 0 < r a := zero_lt_one.trans_le (hr.1 a).1
+    have hl : ActiveLimits P .source (p r) (ratioFilter C r) K := by
+      simpa only [normalise_eq (fun b => (hr.1 b).1) hr.2] using balanced_active_limits (P := P) (K := K) hρ
+    obtain ⟨C₀,hC₀,hTail⟩ := active_positive_zero_tail (p := p r) (v := .source) (F := ratioFilter C r)
+      (h r hr) hl hk hpr 1
+    change {n : PosProfile C | matsLaw M (Width n) (bad r n) ≤ C₀ / (minDim n.1 : ℝ≥0∞)^1} ∈ ratioFilter C r at hTail
+    obtain ⟨U,hU,hU'⟩ := Filter.mem_comap.1 hTail
+    obtain ⟨V,hVU,hVo,hrV⟩ := mem_nhds_iff.1 hU
+    refine ⟨V,hVo.mem_nhds hrV,fun t ht htV => ?_⟩
+    let n := floorProfile t (fun b => (ht.1 b).1)
+    have hM : Tendsto (fun j => (minDim (n j).1 : ℝ≥0∞)) atTop (𝓝 ⊤) := by
+      simp only [n,floorProfile_minDim ht]
+      exact ENNReal.tendsto_nat_nhds_top.comp (tendsto_add_atTop_nat 1)
+    have hz : Tendsto (fun j => C₀ / (minDim (n j).1 : ℝ≥0∞)) atTop (𝓝 0) := by
+      simpa only [ENNReal.div_top] using ENNReal.Tendsto.const_div hM (Or.inr hC₀)
+    apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hz
+    · exact Filter.Eventually.of_forall fun _ => bot_le
+    · filter_upwards [(floorProfile_tendsto ht).eventually (hVo.mem_nhds htV)] with j hj
+      have h := hU' (show n j ∈ (fun n : PosProfile C => minimumRatios n.1) ⁻¹' U from hVU hj)
+      simpa only [Set.mem_setOf_eq,pow_one] using h
+  have clash (r t s : C → ℝ) (hr : r ∈ B) (ht : t ∈ B) (hs : s ∈ B)
+      (hz : P.pivot (p t) k = 0)
+      (hR : Tendsto (fun j => let n := floorProfile s (fun b => (hs.1 b).1) j
+        matsLaw M (Width n) (A n \ rank r n)) atTop (𝓝 0))
+      (hT : Tendsto (fun j => let n := floorProfile s (fun b => (hs.1 b).1) j
+        matsLaw M (Width n) (A n \ rank t n)) atTop (𝓝 0))
+      (hD : Tendsto (fun j => let n := floorProfile s (fun b => (hs.1 b).1) j
+        matsLaw M (Width n) (bad r n)) atTop (𝓝 0)) : False := by
+    let n := floorProfile s (fun b => (hs.1 b).1)
+    have hle (j : ℕ) : matsLaw M (Width (n j)) (A (n j)) ≤
+        (matsLaw M (Width (n j)) (A (n j) \ rank r (n j)) +
+          matsLaw M (Width (n j)) (A (n j) \ rank t (n j))) +
+          matsLaw M (Width (n j)) (bad r (n j)) := by
+      refine (measure_mono ?_).trans ((measure_union_le (μ := matsLaw M (Width (n j))) _ _).trans
+        (add_le_add (measure_union_le (μ := matsLaw M (Width (n j))) _ _) le_rfl))
+      intro W hW
+      by_cases hr' : W ∈ rank r (n j)
+      · by_cases ht' : W ∈ rank t (n j)
+        · exact Or.inr (rank_event_incompatible_subset (P := P) (v := .source) hk hz (hKeep r t hr ht) _ ⟨hr',ht'⟩)
+        · exact Or.inl (Or.inr ⟨hW,ht'⟩)
+      · exact Or.inl (Or.inl ⟨hW,hr'⟩)
+    have hlim := (hR.add hT).add hD
+    have h0 : Tendsto (fun j => matsLaw M (Width (n j)) (A (n j))) atTop (𝓝 0) :=
+      tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (by simpa only [zero_add] using hlim)
+        (fun _ => bot_le) hle
+    obtain ⟨η,hη,hη'⟩ := hn s hs
+    obtain ⟨j,hj,hj'⟩ := (hη'.and ((tendsto_order.1 h0).2 η hη)).exists
+    exact (not_lt_of_ge hj) hj'
+  let Z : Set ↥B := {r | P.pivot (p r.val) k = 0}
+  have hZo : IsOpen Z := by
+    apply isOpen_iff_mem_nhds.2
+    intro a ha
+    obtain ⟨U,hU,hUd⟩ := dominates_floor P hd a.property
+    have hUp : Subtype.val ⁻¹' U ∈ 𝓝 a := continuous_subtype_val.continuousAt.preimage_mem_nhds hU
+    apply Filter.mem_of_superset hUp
+    intro b hb
+    by_contra hzb
+    have hzA : P.pivot (p a.val) k = 0 := ha
+    have hpos : 0 < P.pivot (p b.val) k :=
+      lt_of_le_of_ne (integral_nonneg fun _ => sq_nonneg _) (Ne.symm hzb)
+    obtain ⟨V,hV,hVp⟩ := hPos b.val b.property hpos
+    obtain ⟨Q,hQ,hQd⟩ := dominates_floor P hd b.property
+    have hbQ : b.val ∈ Q := mem_of_mem_nhds hQ
+    have hbV : b.val ∈ V := mem_of_mem_nhds hV
+    exact clash b.val a.val b.val b.property a.property b.property hzA
+      (hQd b.val b.property hbQ) (hUd b.val b.property hb) (hVp b.val b.property hbV)
+  have hZc : IsOpen Zᶜ := by
+    apply isOpen_iff_mem_nhds.2
+    intro a ha
+    have hpos : 0 < P.pivot (p a.val) k :=
+      lt_of_le_of_ne (integral_nonneg fun _ => sq_nonneg _) (Ne.symm ha)
+    obtain ⟨U,hU,hUd⟩ := dominates_floor P hd a.property
+    obtain ⟨V,hV,hVp⟩ := hPos a.val a.property hpos
+    have hUV : Subtype.val ⁻¹' (U ∩ V) ∈ 𝓝 a :=
+      continuous_subtype_val.continuousAt.preimage_mem_nhds (inter_mem hU hV)
+    apply Filter.mem_of_superset hUV
+    intro b hb
+    refine fun hzB => ?_
+    obtain ⟨Q,hQ,hQd⟩ := dominates_floor P hd b.property
+    exact clash a.val b.val b.val a.property b.property b.property hzB
+      (hUd b.val b.property hb.1) (hQd b.val b.property (mem_of_mem_nhds hQ))
+      (hVp b.val b.property hb.2)
+  exact ⟨isOpen_compl_iff.1 hZc,hZo⟩
 
 /-- The nonempty balanced ratio box is connected by segments to the all-one ratio. -/
 lemma balanced_preconnected (R : ℝ) : IsPreconnected (ratioBox (C := C) R) := by
