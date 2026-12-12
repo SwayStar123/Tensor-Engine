@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.Programs.Rate.MomentLLN
-import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.NonSmooth.Stage
 
 open MeasureTheory
 open scoped ENNReal

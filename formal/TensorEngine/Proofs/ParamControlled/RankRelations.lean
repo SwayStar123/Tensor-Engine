@@ -2,7 +2,7 @@ import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.Regularity
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.Programs.NonSmooth.PB
-import TensorEngine.Proofs.ProgramsAS.Yang
+import TensorEngine.Proofs.ProgramsAS.YangBase
 
 open Filter MeasureTheory Topology
 open scoped ENNReal

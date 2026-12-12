@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.NonSmooth.Stage
 import TensorEngine.Proofs.ParamControlled.ClampExec
 
 open MeasureTheory Filter Topology

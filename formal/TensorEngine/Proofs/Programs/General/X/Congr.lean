@@ -2,7 +2,7 @@
    the limit moments of the first have the same limit row map and limit parameters (`thetaStarG_congr_at`); two whose
    maps agree at the first's realised moments have the same G-vars and moments (`gvarsT_moment_congr`). Pure algebra
    on the definitions of `MDefs.lean`. -/
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
+import TensorEngine.Proofs.Programs.General.X.MRowBase
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open MeasureTheory Finset

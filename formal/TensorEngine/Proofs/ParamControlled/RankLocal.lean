@@ -55,4 +55,14 @@ lemma global_to_local (hA : p.Global) : ClassALoc p := by
     fun a ha => hlocal (hA.1 a) (hA.2.2.1 a ha),
     fun b hb => hlocal (hA.2.1 b) (hA.2.2.2 b hb)⟩
 
+/-- Programs with jointly pseudo-Lipschitz input and moment maps belong to global class A. -/
+theorem classA_of_jointPL {M : ℕ} (p : Spec M) (hφ : JointPL p.φ) (hψ : JointPL p.ψ) :
+    p.Global := by
+  have reg {f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hf : JointPL f) (a : ℕ) :
+      Measurable (stacked (f a)) ∧ ∀ pt : (Fin a → ℝ) → Fin (a + a) → ℝ, RegAt (stacked (f a)) pt := by
+    obtain ⟨L, q, h⟩ := hf a
+    exact ⟨h.continuous.measurable, fun pt => ⟨(PB.of_pl h).2, ae_of_all _ fun _ => h.continuous.continuousAt⟩⟩
+  exact ⟨fun a => (reg hφ a).1, fun b => (reg hψ b).1,
+    fun a _ => (reg hφ a).2 _, fun b _ => (reg hψ b).2 _⟩
+
 end TensorEngine.Programs.GenX.ParamControlled

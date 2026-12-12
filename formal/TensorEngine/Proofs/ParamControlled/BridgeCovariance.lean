@@ -5,7 +5,7 @@ import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 import TensorEngine.Proofs.Programs.Measurable.IdentifyAdjoint
 import TensorEngine.Proofs.Programs.Measurable.TestClass
-import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.NonSmooth.Stage
 
 open Filter MeasureTheory
 

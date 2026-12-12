@@ -38,11 +38,10 @@ _IDEAL = ("A rate ideal of order 2 (`Rate.RateIdeal I 2`) is a class of null seq
 _COUPLING_NOTE = ("A.s. is over ANY coupling of the widths (any probability space with measurable maps W_n of law "
                   "`matsLaw M n`; no independence across n), including Yang's product coupling (`as_coupling`), and "
                   "for each fixed test function (the null set depends on it, as in Yang's statement). ")
-_RATE_PROOF = ("Proof: `thetaHatGM_cvI_deg`, `netsorGenM_master_I`, `netsorGenM_moments_I`, of which the "
-               "in-probability theorems (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) are "
-               "the instances I = `ProbRate`: they only use exact law identities (every n) and unions of finitely "
-               "many bad events, and the LLN for pseudo-Lipschitz functions of iid Gaussian rows is the "
-               "fourth-moment LLN, rate O(n⁻²) (`Programs/Rate/Fourth.lean`). ")
+_RATE_PROOF = ("Proof: `thetaHatGM_cvI_deg`, `netsorGenM_master_I` and `netsorGenM_moments_I` specialize "
+               "`ParamControlled.master` to jointly pseudo-Lipschitz programs. The Gaussian row LLN controls "
+               "deviations at every polynomial order (`Programs/Rate/MomentLLN.lean`); the pivot hypothesis "
+               "controls the finite union of rank failures in the same ideal.")
 
 
 def _prog(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> dict[str, object]:

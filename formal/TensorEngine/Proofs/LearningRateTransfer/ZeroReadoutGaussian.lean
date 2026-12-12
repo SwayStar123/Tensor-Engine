@@ -1,4 +1,5 @@
 /- Gaussian-hidden, zero-readout instance of the executed nonlinear MLP. -/
+import TensorEngine.Proofs.Programs.General.X.MlpLimit
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadout
 import TensorEngine.Proofs.Programs.General.X.MlpTanh
 import TensorEngine.Proofs.Programs.InProb.Prob

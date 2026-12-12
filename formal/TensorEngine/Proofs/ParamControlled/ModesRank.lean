@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ParamControlled.ModesReadout
 import Mathlib.Probability.Independence.InfinitePi
 import TensorEngine.Proofs.ParamControlled.RankRelations

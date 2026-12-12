@@ -9,6 +9,8 @@
    θ'* = (θ*, μ*) (`NonSmooth.LocReg.eval`: the row map is locally regular, `locReg_stGM`, the moments enter as
    1-Lipschitz parameters), θ' → θ'* in probability (`thetaHatPW_cvp` and the hypothesis on the moments, transported by
    the same resampling), and the LLN with a random parameter (`NonSmooth.lln_param_reg`) concludes. -/
+import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.PwBlock
 import TensorEngine.Proofs.Blocks.Stat
@@ -143,7 +145,7 @@ theorem block_master_stat_pw (P : BlockPW S) (K N : ℕ)
   -- the parameter converges in probability
   have hnorm : ∀ δ > 0, Tendsto (fun m => Limits.weightLaw m K' {E | δ ≤ ‖θn m E - θs‖}) atTop (𝓝 0) := by
     intro δ hδ
-    have h1 := cvp_norm_parGM hθ δ hδ
+    have h1 := Rate.cvI_norm_parGM Rate.rateIdeal_probRate hθ δ hδ
     have h2 : ∀ i, Tendsto (fun m => Limits.weightLaw m K' {E | δ ≤ |Mm m (asmArr (rowsE S K E) K) i - μs i|})
         atTop (𝓝 0) := by
       intro i

@@ -1146,8 +1146,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     (tp1 9a#12, tp2 9a#22, tp3 9a#16). Corrected (P447): `netsor_param_controlled_master` proves the theorem
     under `RankStableG` for class 𝒜 (Borel, jointly polynomially bounded, continuous at the
     limit a.e.); parameter control plus a.e. continuity of the frozen map gives the continuity, and piecewise
-    programs without kink atoms are in 𝒜. Open in Lean: local growth in m (𝒜_loc), complete and a.s. modes, and the
-    rank-free form R3 (P447b Thm 3.3; RankStableG is needed in general, Counterexample 3.2).
+    programs without kink atoms are in 𝒜. `ParamControlled.master` allows local growth in the moments
+    (𝒜_loc). At each prefix it controls the resampled parameters and tests of the row and all moments
+    in any polynomial rate ideal, given pivot control in that ideal. The rank premise is needed in
+    general (P447b, Counterexample 3.2).
 - **G6 (L), PL modes proved.** `netsor_general_modes` gives exchangeability, convergence in every finite Lʳ
   (r ≥ 1), uniform single-row means and iid limits for distinct rows of square moment-free NETSOR⊤. For every PL
   test, conditional averages converge in L¹ and a.s. under any coupling. TP3 [X:24] allows any fixed sub-σ-algebra.
@@ -1587,10 +1589,10 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
 - [x] Piecewise master theorem: NETSOR⊤+ with piecewise pseudo-Lipschitz expressions (unit steps 1[κ > 0], relu' as in
   torch, steps nested in preactivations as in training), under `RankStableG` and `KinksOK` (no atom of each kink
   argument under the stage's limit law); averages (also of piecewise tests with no atom at their kinks) and moments
-  converge. Direct proof by local regularity (`LocReg`) and an LLN with a random parameter; no smoothing of relu', no
+  converge. An instance of `ParamControlled.master` via `classA_of_pw`, without smoothing relu' or using an
   operator-norm bound (`netsor_piecewise_master_theorem`). Task 12: a moment-free piecewise program with
   `KinksOK` is rank stable, no `NonDegenerateG` needed (`netsor_piecewise_rank_stable`: a zero-limit-pivot input is
-  an a.e. combination of the earlier ones, exact at finite width off the kinks), so the frozen route applies
+  an a.e. combination of the earlier ones, exact at finite width with probability tending to one), so the frozen route applies
   (`netsor_piecewise_master_frozen`, degree-1 averages and moments). Witness: inputs 1[g0 > 0], 1[g0 ≥ 0] of one
   matrix, equal off {g0 = 0}, zero pivot, `NonDegenerateG` false (`rankStableG_pw_ae`). GIA programs have a diagonal limit (`netsor_gia_diagonal_limit`)
 - [x] Deep relu MLP at init, forward and backward, every hypothesis discharged (s0, σw ≠ 0): kernels s0²(σw²/2)^l and

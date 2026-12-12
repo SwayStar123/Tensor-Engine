@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.NonSmooth.ClassADefs
-import TensorEngine.Proofs.Programs.Rate.Master
+import TensorEngine.Proofs.Programs.Rate.Pivots
 
 open MeasureTheory
 open scoped ENNReal

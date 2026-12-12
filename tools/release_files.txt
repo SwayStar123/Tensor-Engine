@@ -1914,6 +1914,7 @@ formal/TensorEngine/Proofs/Programs/General/X/MMom.lean
 formal/TensorEngine/Proofs/Programs/General/X/MPivot.lean
 formal/TensorEngine/Proofs/Programs/General/X/MRecast.lean
 formal/TensorEngine/Proofs/Programs/General/X/MRowAlg.lean
+formal/TensorEngine/Proofs/Programs/General/X/MRowBase.lean
 formal/TensorEngine/Proofs/Programs/General/X/MRowBasic.lean
 formal/TensorEngine/Proofs/Programs/General/X/MRowCvp.lean
 formal/TensorEngine/Proofs/Programs/General/X/MRowLoc.lean
@@ -1922,6 +1923,7 @@ formal/TensorEngine/Proofs/Programs/General/X/MYang.lean
 formal/TensorEngine/Proofs/Programs/General/X/MZdotDefs.lean
 formal/TensorEngine/Proofs/Programs/General/X/MZdotId.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpDefs.lean
+formal/TensorEngine/Proofs/Programs/General/X/MlpLimit.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpNet.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpStep.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpT.lean
@@ -2041,7 +2043,6 @@ formal/TensorEngine/Proofs/Programs/NonSmooth/ColAC.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Defs.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Diag.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Dir.lean
-formal/TensorEngine/Proofs/Programs/NonSmooth/ExactPW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/FrozenPW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/FrozenRowsPW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Master.lean
@@ -2053,14 +2054,14 @@ formal/TensorEngine/Proofs/Programs/NonSmooth/Osc.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PB.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PivPW.lean
-formal/TensorEngine/Proofs/Programs/NonSmooth/RankPW.lean
+formal/TensorEngine/Proofs/Programs/NonSmooth/Rank.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/RankPWExample.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/RankPWExampleDefs.lean
-formal/TensorEngine/Proofs/Programs/NonSmooth/RankPWThm.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Reg.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/RegLLN.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/RowCol.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/RowReg.lean
+formal/TensorEngine/Proofs/Programs/NonSmooth/Stage.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/StagePW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Tent.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Thm.lean
@@ -2156,6 +2157,7 @@ formal/TensorEngine/Proofs/Programs/Rate/Frozen.lean
 formal/TensorEngine/Proofs/Programs/Rate/Ideal.lean
 formal/TensorEngine/Proofs/Programs/Rate/Master.lean
 formal/TensorEngine/Proofs/Programs/Rate/Param.lean
+formal/TensorEngine/Proofs/Programs/Rate/Pivots.lean
 formal/TensorEngine/Proofs/Programs/Rate/Rank.lean
 formal/TensorEngine/Proofs/Programs/Rate/Rows.lean
 formal/TensorEngine/Proofs/Programs/Rate/Stab.lean
@@ -2314,6 +2316,7 @@ formal/TensorEngine/Proofs/ProgramsAS/StableMlp.lean
 formal/TensorEngine/Proofs/ProgramsAS/Witness.lean
 formal/TensorEngine/Proofs/ProgramsAS/WitnessDefs.lean
 formal/TensorEngine/Proofs/ProgramsAS/Yang.lean
+formal/TensorEngine/Proofs/ProgramsAS/YangBase.lean
 formal/TensorEngine/Proofs/ProgramsAS/YangDefs.lean
 formal/TensorEngine/Proofs/ProgramsAS/YangWitness.lean
 formal/TensorEngine/Proofs/ProgramsMeasurable.lean

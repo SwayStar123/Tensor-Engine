@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.ParamControlled.Defs
-import TensorEngine.Proofs.Programs.NonSmooth.ExactPW
-import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.NonSmooth.RowCol
+import TensorEngine.Proofs.Programs.NonSmooth.ColAC
+import TensorEngine.Proofs.Programs.NonSmooth.Stage
 
 open MeasureTheory
 open scoped ENNReal

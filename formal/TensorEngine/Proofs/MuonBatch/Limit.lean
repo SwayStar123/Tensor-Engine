@@ -5,6 +5,7 @@
    κ > 0). The clipped and the executed programs have the same G-vars and moments whenever every realised Frobenius
    moment τ̂_w (w < T) is ≥ κ; if the limits satisfy τ*_w > κ, that event has probability → 1, so the executed
    program converges to the clipped program's limit (`muon_exec_limit`). -/
+import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.ExecFinal
 import TensorEngine.Proofs.MuonBatch.PL
