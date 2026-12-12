@@ -204,7 +204,10 @@ theorem vardim_directed_feedback {R : ℝ} (hR : 1 ≤ R) :
       ReorderingConclusion P c f A R) ∧
     ((∀ g ∈ gammaBox E R, ConstantHyp P (P.edgeScales g) K) → DirectedRigidity (K := K) P c R) ∧
     (OneOrientation P K → CtrlHyp P c f unitScales →
-      P.Tails ⊤ .input K c f (fun _ => unitScales) (allDraws M)) := by
+      (∀ k ≤ K, ProbabilityTheory.IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
+        ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧
+      P.Tails ⊤ .input K c f (fun _ => unitScales) (allDraws M) ∧
+      LatticeAS.{u} P c f .input Set.univ (fun _ => unitScales)) := by
   refine ⟨fun g _ => directed_local P c f (Subset.rfl) g, ?_, ?_, ?_, ?_⟩
   · intro h
     have ht := directed_box P c f (Subset.rfl) h
@@ -219,6 +222,7 @@ theorem vardim_directed_feedback {R : ℝ} (hR : 1 ≤ R) :
       (fun i => directed_box (A i).program c (A i).test (Subset.rfl) (h i))
   · exact directed_constant_rigidity P c hR
   · intro ho hc
-    exact (controlled_window_rate P c f (v := .input) hc ho (fun _ _ => rfl)).2
+    obtain ⟨hg,ht⟩ := controlled_window_rate P c f (v := .input) hc ho (fun _ _ => rfl)
+    exact ⟨hg,ht,lattice_as_of_tails.{u} P c f (by simpa only [Filter.principal_univ] using ht)⟩
 
 end TensorEngine.BorelFeedback.VarDim

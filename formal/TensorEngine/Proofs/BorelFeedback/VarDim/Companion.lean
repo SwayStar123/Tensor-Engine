@@ -227,17 +227,6 @@ lemma companion_local {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ sigmaBox
     (vardim_initial_scalars (augmentedCompanion P σ₀) c (companionTest P f σ₀)
       (companion_initial P (K := K) σ₀) (companion_weight_limits P hs) h)
 
-/-- Companion hypotheses include the joint scalar/vanishing-coordinate control; all centres agree on the positive locus. -/
-theorem vardim_conventionI_directed {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, CompanionHyp P c f σ) :
-    ContinuousOn (companionCenter P c f) (sigmaBox P K R) ∧
-    (∀ σ ∈ sigmaBox P K R, (∀ m, 0 < σ m) →
-      companionCenter P c f σ = ((P.pop (sourceScales P σ) K).θ, P.realLimit (sourceScales P σ) c f)) ∧
-    P.Tails (Filter.principal (directedBox (conventionIEdges P K) R)) .source K c f
-      (sourceScales P ∘ transposeScales P K) (allDraws M) ∧
-    LatticeAS.{u} P c f .source (directedBox (conventionIEdges P K) R) (sourceScales P ∘ transposeScales P K) := by
-  obtain ⟨hc, ht⟩ := companion_box_cover P c f (fun σ hs => companion_local P c f hs (h σ hs))
-  exact ⟨hc, fun σ _ hσ => companion_center_positive P c f σ hσ, ht, lattice_as_of_tails.{u} P c f ht⟩
-
 /-- Convention I's transpose-scale coordinates and its normalized full ratio use the same population. -/
 lemma conventionI_centers_eq_balanced (n : PosProfile C) :
     ∀ k ≤ K, P.pop (sourceScales P (transposeScales P K n)) k =
@@ -327,5 +316,19 @@ lemma conventionI_realLimit_eq_balanced (n : PosProfile C) :
       P.realLimit (P.balanced (VardimRate.minimumRatios n.1)) c f := by
   unfold Program.realLimit
   rw [conventionI_centers_eq_balanced P n K le_rfl]
+
+/-- Companion hypotheses include the joint scalar/vanishing-coordinate control; all centres agree on the positive locus. -/
+theorem vardim_conventionI_directed {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, CompanionHyp P c f σ) :
+    ContinuousOn (companionCenter P c f) (sigmaBox P K R) ∧
+    (∀ σ ∈ sigmaBox P K R, (∀ m, 0 < σ m) →
+      companionCenter P c f σ = ((P.pop (sourceScales P σ) K).θ, P.realLimit (sourceScales P σ) c f)) ∧
+    P.Tails (Filter.principal (directedBox (conventionIEdges P K) R)) .source K c f
+      (sourceScales P ∘ transposeScales P K) (allDraws M) ∧
+    LatticeAS.{u} P c f .source (directedBox (conventionIEdges P K) R) (sourceScales P ∘ transposeScales P K) ∧
+    ∀ n : PosProfile C, P.realLimit (sourceScales P (transposeScales P K n)) c f =
+      P.realLimit (P.balanced (VardimRate.minimumRatios n.1)) c f := by
+  obtain ⟨hc, ht⟩ := companion_box_cover P c f (fun σ hs => companion_local P c f hs (h σ hs))
+  exact ⟨hc, fun σ _ hσ => companion_center_positive P c f σ hσ, ht,
+    lattice_as_of_tails.{u} P c f ht, conventionI_realLimit_eq_balanced P c f⟩
 
 end TensorEngine.BorelFeedback.VarDim

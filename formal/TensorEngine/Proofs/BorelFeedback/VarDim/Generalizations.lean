@@ -125,9 +125,9 @@ lemma balanced_frozen_coupling {ρ : C → ℝ} (hρ : ∀ a, 0 < ρ a) (h : Ran
 
 /-- Rank-free balanced-box feedback, no H2; linear gates and quadratic moment/test growth. -/
 theorem vardim_rankfree_box {R : ℝ} (h : ∀ r ∈ ratioBox R, RankFreeHyp P (P.balanced r) K c f) :
-    CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) := by
-  obtain ⟨hc, ht, _⟩ := unconditional_box.{0} P c f fun r hr =>
+    CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
+    BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) :=
+  unconditional_box.{u} P c f fun r hr =>
     balanced_frozen_coupling P c f (fun b => zero_lt_one.trans_le (hr.1 b).1) (h r hr)
-  exact ⟨hc, ht⟩
 
 end TensorEngine.BorelFeedback.VarDim

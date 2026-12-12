@@ -185,32 +185,4 @@ theorem vardim_null_ratio_invariance (hφ : ∀ k, Measurable (φ k)) (hg : ∀ 
   exact measurable_pi_iff.2 fun j => by
     split_ifs <;> first | exact measurable_pi_apply j | exact measurable_const
 
-section Prefix
-
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
-variable {S : Spec C} {T : ℕ} {r : C → ℝ}
-
-/-- Local measurable prefix support on the dummy padded rows, before taking the output-class mask. -/
-def LocalPrefixSupport (S : Spec C) (T : ℕ) (r : C → ℝ) (s : ℕ) : Prop :=
-    ∃ Ω : ∀ n : PosProfile C, Set (Fin (Width n) → Row T), (∀ n, MeasurableSet (Ω n)) ∧
-      (∀ n, RestrictedAC (Limits.weightLaw (Width n) T)
-        (limLaw S.mat S.tr (fun a => localScale S r (cls S.mat S.tr a)) (rowGate S T) (localTheta S S.tr r) T)
-        (Ω n) (fun i E => GenX.resGen S.mat S.tr (paddedInput S T n.1) T E i)) ∧
-      ∃ U ∈ 𝓝 r, ∃ B : ℝ≥0∞, B ≠ ⊤ ∧
-        ∀ n : PosProfile C, VardimRate.minimumRatios n.1 ∈ U →
-          Limits.weightLaw (Width n) T (Ω n)ᶜ ≤ B / (minDim n.1 : ℝ≥0∞) ^ s
-
-/-- Use the padded rows, before cropping to an active window. -/
-theorem vardim_local_prefix_event (P : MeasProgram S T) (hr : ∀ b, 0 < r b)
-    {A : (k : ℕ) → (Row k → ℝ) → Prop}
-    (hA : TestClass S.mat S.tr (fun a => localScale S r (cls S.mat S.tr a))
-      (rowGate S T) (localTheta S S.tr r) A) (s : ℕ) : LocalPrefixSupport S T r s := by
-  obtain ⟨Ω, hm, hrate, hac⟩ := (prefixInvariant_all
-    (vardimDesign (fun _ _ => rfl) P (fun w => (localScale_pos hr w).ne') (localLimits hr))
-    (measurable_rowGate S P) hA T).event
-  obtain ⟨B,hB,h⟩ := hrate s
-  obtain ⟨U,hU,hs⟩ := mem_comap.1 h
-  exact ⟨Ω, hm, hac, U, hU, B, hB, fun n hn => @hs n hn⟩
-
-end Prefix
 end TensorEngine.BorelFeedback.VarDim
