@@ -75,7 +75,8 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim
+from ..graph import AVERAGED, DENSE, SUMMED, Dim
+from ..defn import term
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -83,9 +84,12 @@ from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
+    import torch
+    from ..assumptions import NotDerived
+    from ..crossover import BaseCount
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
-    from ..graph import CountExpr, Dim, Graph, Op, Tensor
+    from ..graph import CountExpr, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -1171,7 +1175,15 @@ class Primitive:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
         averaged = self.dependence(op).averaged
-        return () if averaged is None else (Dim(AVERAGED, averaged),)
+        if averaged is not None:
+            return (Dim(AVERAGED, averaged),)
+        defn = self.defn(op)
+        if defn is None:
+            return ()
+        # A reduction's explicit features already have dims. Name its implicit axes once.
+        axes = {lab for t in term.walk(defn.out) if isinstance(t, term.Red) and t.name
+                for lab in t.over if lab.sort in (term.BATCH, term.POSITION, term.KEY) and lab.count is not None}
+        return (Dim(SUMMED, sum((lab.count for lab in axes), ONE)),) if axes else ()
 
     def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
@@ -1232,10 +1244,19 @@ class Primitive:
         return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
-        those each output entry reads at its own position and key (`index_map`, a position-wise op's)."""
+        """The inputs whose key axis the output's layout keeps (`key_axis`): those retaining the input key label,
+        those passing pairs (`pair_inputs`) and those read at their own position and key (`index_map`)."""
         same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
-        return tuple(sorted({*self.pair_inputs(op), *same}))
+        kept = {*self.pair_inputs(op), *same}
+        if len(kept) == len(op.inputs):
+            return tuple(sorted(kept))
+        defn = self.defn(op)
+        if defn is not None:
+            keys = {lab for lab in defn.out.labels if lab.sort == term.KEY}
+            if keys:
+                kept.update(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
+                            and any(lab.sort == term.POSITION for lab in t.labels) and keys.intersection(t.labels))
+        return tuple(sorted(kept))
 
     def pairwise_key_inputs(self, op: Op) -> tuple[int, ...]:
         """`key_inputs` where those are laid out (batch, queries, keys, ...) (`laid_out_pairwise` walks only such).
