@@ -246,7 +246,7 @@ class Gelu:
     """Exact GELU x Phi(x) of N(0, v). Phi(x) = P(U <= x) for an independent standard U, so with A = x - U, B = y - U'
     (variance 1 + v, covariance rho v) Stein's lemma gives E[x Phi(x)] = v / sqrt(2 pi (1 + v)) and
     E[x Phi(x) y Phi(y)] = rho v P(A, B >= 0) + v (v - rho^2 v (v - 1) / (1 + v)) / (2 pi sqrt((1 + v)^2 - rho^2 v^2))
-    with P(A, B >= 0) = 1/4 + arcsin(rho v / (1 + v)) / (2 pi). E|gelu| is `act_abs_mean`'s E|x| / 2; E gelu^4 is not
+    with P(A, B >= 0) = 1/4 + arcsin(rho v / (1 + v)) / (2 pi). E gelu^4 is not
     closed here."""
 
     @staticmethod

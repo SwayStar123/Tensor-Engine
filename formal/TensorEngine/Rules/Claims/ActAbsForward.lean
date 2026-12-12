@@ -8,6 +8,6 @@ open TensorEngine.Rules
 
 /-- `act_abs_forward` -/
 def ACT_ABS_FORWARD : Claim :=
-  { name := "act_abs_forward", terms := [[("x", (1 : Rat))]], constants := [("second_moment", (1 : Rat))] }
+  { name := "act_abs_forward", terms := [[("x", (1 : Rat))]], constants := [] }
 
 end TensorEngine.Rules.Claims

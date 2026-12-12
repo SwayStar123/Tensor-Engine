@@ -14,6 +14,7 @@ import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import TensorEngine.Generated.Routing
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory

@@ -1,6 +1,6 @@
 """Which engine code reads each claim: one parse (no import, so no torch) of every `tensor_engine` module outside
 `claims/`. A function naming a claim (or a dataclass field a call fills with its name,
-``Activation.second_moment_claim``) *reads* it when a reading of it (`COMPUTES`, or a fact) is used in a computation,
+``Activation.lipschitz_claim``) *reads* it when a reading of it (`COMPUTES`, or a fact) is used in a computation,
 followed through locals, resolved calls, fields and returns (`_Flow`); otherwise it *mentions* it (a listing, a
 message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate. A nested function
 counts with its enclosing one. Mutable field/slot stores without established receiver identity and lifetime stay
@@ -67,7 +67,7 @@ def _scan(tree: ast.Module, names: set[str]) -> tuple[dict[str, set[str]], list]
 
 def claim_fields(trees: list[ast.Module]) -> dict[str, set[str]]:
     """Dataclass field -> the claims (Python names) some call of that dataclass passes in it as a string (or tuple of
-    strings), e.g. ``second_moment_claim`` of `Activation`."""
+    strings), e.g. ``lipschitz_claim`` of `Activation`."""
     names = claim_names()
     scans = [_scan(tree, names) for tree in trees]
     dataclasses_ = {name: fields for classes, _ in scans for name, fields in classes.items()}

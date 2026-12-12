@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
@@ -172,3 +173,14 @@ namespace TensorEngine.Core.Interval
 #print axioms vanish_simple
 
 end TensorEngine.Core.Interval
+
+namespace TensorEngine.Core.Moment
+
+#print axioms sound
+#print axioms sem_eq
+#print axioms integral_denote
+#print axioms relu_second
+#print axioms abs_second
+#print axioms leaky_second
+
+end TensorEngine.Core.Moment

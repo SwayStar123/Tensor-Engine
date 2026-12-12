@@ -352,8 +352,7 @@ ACT_SIN_LOWER = _moment_lower(
 ACT_ABS_MEAN = Claim(
     name="act_abs_mean",
     used_by=("coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient "
-             "bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v)), constants.act_abs (silu, gelu: "
-             "`Activation.abs_mean_claim`)"),
+             "bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v))"),
     statement=("SiLU and exact GELU as executed (`Ops.silu` = x sigma(x), `Ops.gelu` = x Phi(x)) under a centred "
                "Gaussian z ~ N(0, v), every v >= 0: E|silu(z)| = E|gelu(z)| = E|z| / 2, exactly. Both are x s(x) with "
                "0 <= s <= 1 and s(-x) = 1 - s(x), so |act(z)| + |act(-z)| = |z| (s(z) + s(-z)) = |z|, and the law is "

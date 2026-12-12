@@ -9,6 +9,8 @@ from itertools import product
 
 import numpy as np
 import pytest
+import torch
+from scipy.integrate import quad
 
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
                            rule_memo, separable, solve, vanish)
@@ -76,6 +78,8 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
+    for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
+        assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
                                                           "balanced 1 -1", "spectral width", "sign")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
@@ -148,7 +152,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     use is token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
-        "zero_set", "parities", "separable", "structure", "update_rank",
+        "zero_set", "parities", "separable", "structure", "update_rank", "half_line_moments",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -177,8 +181,36 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(transformer(), "W_up1") is False
+    assert core.half_line_moments("pow relu 2") is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
+
+
+@pytest.mark.parametrize("term, executed", [
+    ("pow relu 2", lambda z: torch.relu(z) ** 2),
+    ("abs", torch.abs),
+    ("pow leaky 1 5 2", lambda z: torch.nn.functional.leaky_relu(z, 0.2) ** 2),
+    ("mul var sign", lambda z: z * torch.sign(z)),
+    ("add relu neg var", lambda z: torch.relu(z) - z),
+    ("pow reluD 2", lambda z: (z > 0).to(z.dtype)),
+])
+def test_half_line_moments_match_the_executed_function(term, executed):
+    """A differential spot check of `Moment.sound` against torch: the decided moments, summed at tau, equal the
+    quadrature of the executed function against the density (each half-line separately: both are smooth)."""
+    tau = 1.3
+
+    def f(z):
+        return executed(torch.tensor(z, dtype=torch.float64)).item()
+
+    def density(z):
+        return np.exp(-z * z / (2 * tau * tau)) / (tau * np.sqrt(2 * np.pi))
+    reference = sum(quad(lambda z: f(z) * density(z), lo, hi, epsabs=1e-14, epsrel=1e-13)[0]
+                    for lo, hi in ((-np.inf, 0.0), (0.0, np.inf)))
+    holds_at_zero, moments = core.half_line_moments(term)
+    assert holds_at_zero == (not term.startswith("pow reluD"))
+    kappa = lambda k: 1.0 if k % 2 == 0 else 1 / np.sqrt(2 * np.pi)       # noqa: E731
+    decided = sum(float(m) * tau ** k * kappa(k) for k, m in enumerate(moments))
+    assert decided == pytest.approx(reference, rel=1e-10)
 
 
 def _certain_positions(read, n):

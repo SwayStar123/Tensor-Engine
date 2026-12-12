@@ -44,7 +44,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (Transformer), X1 (gradient side: kinks), the Transformer on the generated net. Open: G1 (transport, on
     `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B; relu' in the limit chain is
     the limit-side X1, ≈3k).
-  - Moment, time: research swarms running.
+  - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
+    `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
+    `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
+    `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
+    tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
+  - Time: research swarm running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings

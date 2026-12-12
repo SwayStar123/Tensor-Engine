@@ -4,7 +4,9 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.ActLower.Pointwise
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
@@ -67,7 +69,7 @@ theorem gauss_relu6_quad (l : ℝ) (hl1 : l ≤ 1) (v : NNReal) :
       (Filter.Eventually.of_forall fun z => by simp [Real.norm_eq_abs, Even.pow_abs ⟨2, rfl⟩])
   have := integral_mono (hr.const_mul l) (h6.add (h4.const_mul (l ^ 2 / 144))) (relu6_quad hl1)
   simp only [Pi.add_apply] at this
-  rw [integral_const_mul, integral_add h6 (h4.const_mul _), integral_const_mul, gaussian_relu_sq,
+  rw [integral_const_mul, integral_add h6 (h4.const_mul _), integral_const_mul, Core.Moment.relu_second,
     Limits.integral_pow_four_gaussianReal] at this
   linarith
 
@@ -78,7 +80,7 @@ theorem relu6_sq_le_relu (z : ℝ) : Ops.relu6 z ^ 2 ≤ Ops.relu z ^ 2 := by
 /-- ReLU6 on `N(0, v)`: `E relu6(Z)² ≤ v/2` (`relu6² ≤ relu²`). -/
 theorem gauss_relu6_le (v : NNReal) : ∫ z, Ops.relu6 z ^ 2 ∂gaussianReal 0 v ≤ 1 / 2 * v :=
   (integral_mono (gauss_sq_le measurable_relu6 relu6_sq_le v).1 (gauss_sq_le measurable_relu relu_sq_le v).1
-    relu6_sq_le_relu).trans_eq (by rw [gaussian_relu_sq, mul_comm])
+    relu6_sq_le_relu).trans_eq (by rw [Core.Moment.relu_second, mul_comm])
 
 /-! ### `z s(z)` activations with `s(z) + s(−z) = 1`, `s ∈ [0, 1]` -/
 

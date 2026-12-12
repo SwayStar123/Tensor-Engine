@@ -1,5 +1,6 @@
 /- The nonlinear forward energy of the same CDC MLP, computed from its Gaussian kernel and
    proved by the identified VarDim master theorem. No separate block-program convergence is used. -/
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Blocks.CDCBackprop
 import TensorEngine.Proofs.ElementwiseBasic
 
@@ -68,7 +69,7 @@ lemma hidden_relu_energy (a : Fin d) :
     (φ := fun ξ => blockZ (spec d hd).blocks 3 ξ 0 a) (f := fun z : ℝ => Ops.relu z ^ 2)
     hm (measurable_relu.pow_const 2).aestronglyMeasurable
   rw [hidden_gaussian_law] at hi
-  exact hi.symm.trans (by simpa using gaussian_relu_sq 1)
+  exact hi.symm.trans (by simpa using Core.Moment.relu_second 1)
 
 lemma relu_zero_pl : PLx (fun r : Fin 3 → ℝ => Ops.relu (r 0)) := by
   refine ⟨1, 0, ?_⟩

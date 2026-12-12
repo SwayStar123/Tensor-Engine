@@ -48,6 +48,12 @@ def _asked(reply: str):
         return core.ask("le 1 0 1 0")
 
 
+def _moments(reply: str):
+    """`half_line_moments` of a term nothing cached, on a stand-in reply."""
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core.half_line_moments.__wrapped__("stand-in")
+
+
 def _session_check(built: bool):
     """The suite's session check with a stand-in library loaded or none."""
     with mock.patch.object(core, "_LIB", object() if built else None):
@@ -62,6 +68,8 @@ PLANTS = {
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
+    "tensor_engine.core:half_line_moments": Plant(
+        lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
     "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
                                          raises=core.CoreError),
