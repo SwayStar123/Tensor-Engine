@@ -1539,10 +1539,12 @@ def test_transform_first_steps_are_spectral_functions_of_one_draw():
     """Shampoo (power 1 - 2 (e_l + e_r)), SOAP (U V^T: the nuclear norm and sqrt(rank)), UnitRMS (a rescaling), Grafted (the norm's
     size with the direction's gain per step), checked against the singular values of the spectrum they all read."""
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Orthogonal, Rotated
-    from tensor_engine.step_constants import gradient_spectrum
+    from tensor_engine.step_constants import spectral_law
     from tensor_engine.update_norms import UnitRMS
     law = _law()
-    s, frob = gradient_spectrum(law)
+    spectrum = spectral_law(law)
+    frob = spectrum.frob
+    s = spectrum.t * frob
     assert frob == pytest.approx(math.sqrt(law.grad_f2()))
     rank = int((s > 1e-12 * s.max()).sum())          # 8 uses: the null directions of G stay zero (no 0^0 = 1)
     assert rank == 8
@@ -1648,7 +1650,7 @@ def test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step(uses, exact):
 
 
 def test_drawn_steps_execute_the_transform_on_the_gradients_draw(monkeypatch):
-    """`drawn_step` / `drawn_action` run the executed step on `gradient_matrix`'s draw: on Muon (`gradient_spectrum`'s
+    """`drawn_step` / `drawn_action` run the executed step on `gradient_matrix`'s draw: on Muon (`spectral_law`'s
     draw) they give `muon_spectrum_response` exactly, on the sign step and SGD the closed-form expectations up to the
     draw's fluctuation: the committed draw lies within the band of other draws' spread about them."""
     from tensor_engine.calculus import Elementwise, Identity, Orthogonal
@@ -2584,7 +2586,9 @@ def test_the_rank_cap_range_counts_the_executed_normalisation_and_steps(monkeypa
     from tests.patching import patch_claim, with_constants
     graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
     law = next(p.law for p in predict(graph, MUON, base, {"width": 1.0}, 8, 1).params.values() if p.law.matrix)
-    s, frob = sc.gradient_spectrum(law)
+    spectrum = sc.spectral_law(law)
+    frob = spectrum.frob
+    s = spectrum.t * frob
     rank = int(np.sum(s > 1e-12 * s.max()))
     top = s.max() / frob
     patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(MUON_RANK_CAP, delta=Fraction(3 * top / 4)))
@@ -2606,7 +2610,9 @@ def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
     from tests.patching import patch_claim, with_constants
     graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
     law = next(p.law for p in predict(graph, MUON, base, {"width": 1.0}, 8, 1).params.values() if p.law.matrix)
-    s, frob = sc.gradient_spectrum(law)
+    spectrum = sc.spectral_law(law)
+    frob = spectrum.frob
+    s = spectrum.t * frob
     rank = int(np.sum(s > 1e-12 * s.max()))
     t = np.sort(s / frob)[::-1][:rank]                      # the nonzero normalised singular values
     assert rank > 1 and t[-1] >= 1 / 500 and sc.muon_rank_cap_range(law) == pytest.approx(
@@ -2667,8 +2673,8 @@ def test_large_correlated_gradient_draw_keeps_rank_one():
     singular = np.linalg.svd(gradient, compute_uv=False)
     assert singular[1] / singular[0] < 1e-12
     from tensor_engine.calculus import Orthogonal
-    from tensor_engine.step_constants import gradient_spectrum, ns_iterate
-    _, frobenius = gradient_spectrum(law)
+    from tensor_engine.step_constants import spectral_law, ns_iterate
+    frobenius = spectral_law(law).frob
     assert Orthogonal().first_step(law, DEFAULT_BETAS).gain / frobenius == pytest.approx(ns_iterate(5, 1.0))
 
 

@@ -254,8 +254,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (a) One softmax row is exact (`softmax_moments`, bounded). Open: `pair_moments` (two correlated rows: two Gamma
     variables, a 2-D per-key factor), `member_moments`' E Σ√w, pool's shared-Gram stream, score RMS > 48 (refused);
     top-k `Visibility.mask` → hypergeometric weights.
-    (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
-    agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
+    (b) `DRAWN_STEP`: coloured and finite-product laws (including joint Stein projections), remaining
+    matrix reads (balance, factored, sign, post-moment, action), #235's routed draw.
     (c) Scalar constants: the derivative maps of the smooth activations without a closed kernel (tanh, silu, ...) still
     take a 2-D correlation quadrature (their value maps read `act_corr_bound`); `gamma_root` 7 % high (exact via the
     Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).

@@ -93,7 +93,12 @@ orthogonal actions, and rotations into spare dimensions give h/s.
 Each pair contributes 2q. Extend by continuity for C¹ odd maps, retaining
 all min(m,n) modes with h/s = h'(0) at zero. No ambient derivative there
 for a discontinuous polar map. At finite size take the **joint** pair
-law off diagonal, not two independent eigenvalues. Even the trace is not
+law off diagonal, not two independent eigenvalues. For iid and F C¹
+on an annulus around radius L, integrating div F over a thin spherical
+shell equals the difference of the fluxes by the divergence theorem.
+Divide by volume and shrink (area proportional to L^(mn−1)):
+E div F = E[(mn−1)⟨G,F⟩ + ⟨G,DF[G]⟩]/L² exactly. The second pairing
+vanishes for normalised maps. Even the trace is not
 `stein_shared`: for D the partial divergence the engine needs T=XᵀDX M,
 K tr(T²)/tr(T)² and projected T. Same G, different X (rescale two use
 pairs reciprocally) changes T. For polynomial odd h use the same paired
@@ -179,3 +184,21 @@ quadrature separately from model error. A finite product needs the two
 independent Gram laws, not this radial division: its radius and shape
 are dependent. The small-K expectation is an exact finite Gaussian
 integral over those Grams; replacing it by a bulk limit is not exact.
+
+The implementation keeps 1024 modes of a 4096-node interpolant (so
+discarded modes may also vanish rather than alias). For the five-fold
+quintic, verify the absolute tails at 1024 by substituting
+t=(z+1/z)/2: sum absolute Laurent coefficients at |index|≥2048.
+With B=2²⁵⁶, floor each coefficient after each product to a multiple
+of 1/B. Iterate u←u(34445+v(−47750+20315v))/10000, v=u², from t;
+also floor after the division. The five coefficient 1-norms round up
+to 2,3,4,4,5; the tails of tu and u² are <1e−70 and <4.44e−15 before
+rounding allowance. Each product loses <6300/B in 1-norm (degree
+≤6250, fixed parity); by submultiplicativity each iteration adds
+<1e8/B local error at norm ≤5 and amplifies previous errors by
+≤3.45+3·4.78·25+5·2.04·625<7000. Thus even after the final square
+the rounding allowance is <1e−50. This bounds truncation, not runtime
+floating point. For negative powers ≥−1 weight by 1/x, integrate x times
+the test, requiring M−r>1: an inverse Gram diagonal is inverse χ² with
+M−r+1 degrees (project one row off the others), so E Σ 1/x =
+r(Mr−2)/(M−r−1) by radial independence and the gamma integral.

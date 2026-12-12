@@ -986,6 +986,9 @@ STEP = {
     "tensor_engine.step_constants:_row_scale": guards(
         lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),
         (None,), [(np.arange(16.0, 0.0, -1.0),)], FirstStepRefused),
+    "tensor_engine.step_constants:spectral_law": guards(
+        lambda n, p: sc_module.spectral_law(case_law(uses=256, rows=16, cols=n), p), (18, -1),
+        [(16, -1), (18, -2), (18, 15)], FirstStepRefused),
     "tensor_engine.step_constants:spectral_divergence": guards(_spectral, (np.eye(2),), [
         (np.zeros((2, 2)),), (np.diag([1.0, 0.0]), lambda t: t + 1.0)]),
     "tensor_engine.step_constants:gradient_matrix": guards(lambda rows, cols: gradient_matrix(
