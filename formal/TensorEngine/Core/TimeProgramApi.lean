@@ -1,14 +1,14 @@
 /- time.dominant <demand> <noise> <axis> answers whether orders tie, then the dominance result.
    time.clip <bounded?> <rms?> checks whether a cap may bind.
-   time.schedule <demand> <noise> <delta> <batch> <tokens> <exposure> <memory> <clock pair> <base gaps?>
+   time.schedule <demand> <noise> <delta> <batch> <tokens> <exposure> <unit?> <memory> <clock pair> <base gaps?>
      <momentum filter?> <step filter?> <separateDamping> <secondCorrected> <zeroEps>
      <corrected> <executable> <sized> <adamForm> <positiveEps>
      <uncorrected> <grade?> <damping grades> <dominant?> <stationary> <meanResponse?> <covariance?>
      <centred> <monotone?> <entryBall?> <gaussian?> <window?> <change> <relative> <boundedClip?>
      <duration?> <parameter?> <zeroInit?> <centring> <entrywise> <exposure constant> <rho3 and eps_bias?> <S3 S2?>
    Demand: mean monomial, optional rational ratio, list of (name, low, high). All data sizes and gradient
-   monomials already in the parameter's units. Clocks and filters as in TimeFilterApi. Lists start with
-   their length, flags are 0/1, ? allows _, grades are pairs of rationals. Answers: steps, rendered clocks,
+   monomials already shifted. The unit is included in A and sigma where known. Clocks and filters as in TimeFilterApi.
+   Lists start with their length, flags are 0/1, ? allows _, grades are pairs of rationals. Answers: steps and clocks,
    response source, results for lr, gain, eps, wd, per-step decay, coupled L2, RMS and diffusion, then premises
    in order. A result is 'ok' and a monomial, the refusal with its data, or _ for absent eps or L2. -/
 import TensorEngine.Core.TimeApi
@@ -50,11 +50,12 @@ def input : Parser Input := do
   let batch ← mono
   let tokens ← mono
   let exposure ← mono
+  let unit ← optional mono
   let m ← memory
   let clocks : Clocks := { first := ← TimeFilterApi.clock, second := ← TimeFilterApi.clock, base := ← optional pair }
   if !valid m clocks then throw "memory_clocks: clock contradicts memory class"
   return {
-    toDemand := d, noise, delta, batch, tokens, exposure, clocks
+    toDemand := d, noise, delta, batch, tokens, exposure, unit, clocks
     momentum := ← optional TimeFilterApi.filter, step := ← optional TimeFilterApi.filter
     separateDamping := ← flag, secondCorrected := ← flag, zeroEps := ← flag
     corrected := ← flag, executable := ← flag, sized := ← flag

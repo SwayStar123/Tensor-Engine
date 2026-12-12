@@ -49,7 +49,8 @@ def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
         assert rule.exposure == (routed if name in routed_names else Exposure()), name
         unit = schedule(ADAM.rule_data_for(derivation.params[name].param, derivation.params[name].geometry),
                         training, exposure=Exposure())
-        assert rule.eps - plain[name].eps == unit.eps + (Mono.of(experts="1/2") if name in routed_names else Mono()), name
+        # per selected token a routed eps gains e^-1/2 = experts^1/2, which the rule's gradient already holds
+        assert rule.eps - plain[name].eps == unit.eps, name
         assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D) is degree 0 under B,D -> B+e, D+e
 
 

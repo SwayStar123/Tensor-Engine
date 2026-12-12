@@ -1,20 +1,12 @@
-"""Certified rounding of positive reals given by their logs. `rounded` returns the float e^log rounds to (half-even),
-`product` that of prod x^g, `bound` its outward rounding, `exact_power` gives x^g where it is rational, `sign` the
-sign of a nonzero interval-given value. A log is an interval in private Decimal contexts at doubling precision:
-+, -, x, / rounded outward, ln and exp (correctly rounded half-even) widened by one step, a rational past
-3 x digits bits by its top bits, pi by Machin's formula. A float is returned only once both ends of the value's
-interval round to it (opposite signed zeros and infinities disagree), or to adjacent floats whose midpoint is
-decided exactly to be the value; past CAP digits the value is refused as undecided, never guessed.
+"""Certified rounding of positive products of rational powers. Within ROOT_BUDGET, rational factors
+take the exact path. Otherwise Decimal intervals at doubling precision round outward, widening correctly
+rounded ln and exp by a step. Exact ties and integer comparisons use `core.sign_of_product` (DerivationError
+without the library). If the interval still straddles a rounding boundary at CAP, refuse rather than guess.
 
-The domain: a product of at most TERMS factors x^g, each x a positive rational of at most OPERAND_BITS bits
-(numerator and denominator), each g a rational whose numerator and denominator are at most 2^EXPONENT_BITS, |log2 of
-the product| at most SPAN_BITS. Exact rational factors take the rational path within ROOT_BUDGET. Otherwise
-`core.sign_of_product` decides exact ties and integer comparisons; the last Decimal interval pass carries about
-17000 bits. Interval amplification (|g| times the operands' log magnitudes) takes at most about
-EXPONENT_BITS + 12 + log2 TERMS of them, so a value is resolved once its relative distance to the boundary exceeds
-about 2^-16900. That no value off a boundary comes nearer is an assumption, not a proof (published separation bounds
-are far weaker than the cap). SPAN_BITS keeps the logs far inside Decimal's range. Outside the domain a query may be
-refused as undecided."""
+Domain: at most TERMS factors, positive rational bases of at most OPERAND_BITS bits per component, exponents bounded by
+2^EXPONENT_BITS in numerator magnitude and denominator, |log2 product| <= SPAN_BITS. The final Decimal
+pass carries about 17000 bits; resolution assumes non-ties stay at least 2^-16900 away in relative terms.
+Outside this domain the core also refuses cleared exponents above 4097 bits."""
 import functools
 import math
 import sys
@@ -174,16 +166,15 @@ LARGEST = Fraction(sys.float_info.max)
 
 
 def rounded(log: Callable[[Arithmetic], Interval],
-            is_exactly: Callable[[Fraction], bool | None] | None = None) -> float:
+            compare: Callable[[Fraction], int | None] | None = None) -> float:
     """The float e^log rounds to (`nearest`)."""
-    return nearest(lambda a: a.exp(log(a)), is_exactly)
+    return nearest(lambda a: a.exp(log(a)), compare)
 
 
 def nearest(value: Callable[[Arithmetic], Interval],
-            is_exactly: Callable[[Fraction], bool | None] | None = None) -> float:
-    """The float ``value`` rounds to: once both ends of its interval round to one float, or to adjacent floats (+-inf
-    past the largest) whose midpoint ``is_exactly`` decides is the value (then half-even); ValueError where it rounds
-    past the float range or stays undecided at CAP digits."""
+            compare: Callable[[Fraction], int | None] | None = None) -> float:
+    """Round half-even. Between adjacent floats, ``compare`` gives the sign of value minus midpoint,
+    or None to refine the interval. Refuse on overflow or exhaustion of precision."""
     for a in _precisions():
         low, high = value(a)
         below, above = float(low), float(high)
@@ -191,13 +182,17 @@ def nearest(value: Callable[[Arithmetic], Interval],
             raise ValueError("the value exceeds the float range")
         if _same(below, above):
             return below
-        if is_exactly is not None and math.nextafter(below, math.inf) == above:
+        if (compare is not None and math.nextafter(below, math.inf) == above
+                and math.copysign(1, below) == math.copysign(1, above)):
             middle = ((Fraction(below) if below > -math.inf else -BEYOND)
                       + (Fraction(above) if above < math.inf else BEYOND)) / 2
-            if low <= middle <= high and is_exactly(middle):
-                if abs(middle) == BEYOND - Fraction(2) ** 970:     # the overflow threshold rounds half-even to inf
+            if low <= middle <= high and (side := compare(middle)) is not None:
+                if side == 0:
+                    return _nearest_float(middle)
+                result = below if side < 0 else above
+                if math.isinf(result):
                     raise ValueError("the value exceeds the float range")
-                return float(middle)
+                return result
     raise ValueError(UNDECIDED)
 
 
@@ -289,19 +284,16 @@ def _compare(terms: list[Term], x: Fraction) -> int:
 
 @_memoised
 def product(terms: list[Term]) -> float:
-    """prod x^g (x > 0, rational g) rounded once: exactly (Python's rational-to-float division is correctly rounded)
-    where every factor is rational, else `rounded` with a midpoint tie decided by the core; ValueError past
-    the float range or where undecided."""
+    """Round once, rationally where `exact_product` fits ROOT_BUDGET. ValueError on overflow or indecision."""
     if (exact := exact_product(terms)) is not None:
         return _nearest_float(exact)
-    return rounded(_product_log(terms), lambda m: _compare(terms, m) == 0)
+    return rounded(_product_log(terms), lambda m: _compare(terms, m))
 
 
 @_memoised
 def bound(terms: list[Term], up: bool) -> float:
     """prod x^g rounded up or toward 0 (`directed`), exact where the value is a float; past the float range inf up and
-    the largest float down (domain: `product`). Comparisons of a float with it are then exact: no float lies between
-    the value and it."""
+    the largest float down (domain: module docstring). No float lies between the value and the bound."""
     if (exact := exact_product(terms)) is not None:
         return _toward(exact, up)
     log = _product_log(terms)
@@ -360,7 +352,7 @@ def one_minus(terms: list[Term]) -> float:
         return 0.0
     log = _product_log(terms)
     return nearest(lambda a: a.sub(a.value(Fraction(1)), a.exp(log(a))),
-                   lambda m: m < 1 and _compare(terms, 1 - m) == 0)
+                   lambda m: -_compare(terms, 1 - m) if m < 1 else -1)
 
 
 def sign(value: Callable[[Arithmetic], Interval]) -> int:

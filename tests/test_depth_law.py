@@ -217,7 +217,16 @@ HUGE = 4 * 10 ** 6
 NEAR = 10 ** 59
 
 
-# `signLog_sound` covers rho_T against one; interval rounding remains in Python.
+def test_admission_at_and_just_past_a_root_endpoint():
+    """At drift -1/2003 the endpoint of rho_0 = 1/3 is depth 3^2003. An unresolved comparison must refuse."""
+    law = RunCoherence(Fraction(1, 3), Fraction(-1, 2003))
+    law.admit(3 ** 2003, 1)
+    with pytest.raises(ValueError, match="> 1"):
+        law.admit(3 ** 2003 + 1, 1)
+    with pytest.raises(ValueError, match="undecided at precision"):
+        law.admit(3 ** 2003 * 10 ** 10000 + 1, 10 ** 10000)
+
+
 def test_values_near_one_keep_their_digits():
     """Review cases: 1e-60 inside the endpoint is admitted; a ratio 1 + 1e-59 under g = 1e53 keeps its value
     (0.5 e^-1e-6, not the 0.5 a rounded log of each depth gives); 0.99 times a 4e6-bit endpoint is 0.99."""

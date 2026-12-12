@@ -70,6 +70,12 @@ def _filter(reply):
         return inspect.unwrap(core._filter_report)((Mono(), Mono()), None, Filter((1,)))
 
 
+def _shift(built: bool, x=Mono()):
+    lib = object() if built else None
+    with mock.patch.object(core, "_LIB", lib), mock.patch.object(core, "ask", return_value="1 1 0"):
+        return core.unit_shift(x, Mono.of(experts=-1))
+
+
 def _rounded(reply: str):
     """`time_round` on a stand-in core replying ``reply`` to a round that reads nothing."""
     with mock.patch.object(core, "_LIB", object()), mock.patch.object(core, "request", return_value=reply):
@@ -88,11 +94,6 @@ def _session_check(built: bool):
         return check_core_built()
 
 
-NOT_CHECKS = {
-    "tensor_engine.core:_no_unit_shift": "unconditional refusal, no clean return; the fallback is checked in test_core",
-}
-
-
 PLANTS = {
     "tests.conftest:check_core_built": Plant(lambda: _session_check(False), lambda: _session_check(True),
                                              raises=pytest.UsageError),
@@ -101,6 +102,9 @@ PLANTS = {
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
+    "tensor_engine.core:unit_shift": (
+        Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),
+        Plant(lambda: _shift(True, Mono.of(batch=1).min(Mono.of(tokens=1))), lambda: _shift(True), raises=TypeError)),
     "tensor_engine.core:sign_of_product": (
         Plant(lambda: _sign(None), lambda: _sign("ok 0"), raises=DerivationError),
         Plant(lambda: _sign("error undecided"), lambda: _sign("ok 0"), raises=ValueError)),
