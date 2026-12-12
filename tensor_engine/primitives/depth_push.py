@@ -116,12 +116,6 @@ class DepthPush(Gather, Primitive):
         return own_sum(MOVES_COORDINATES)
 
     # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] and z[1]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
