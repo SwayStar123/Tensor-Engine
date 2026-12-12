@@ -205,6 +205,18 @@ theorem limits_netLaw (t : ℕ) (ht : t ≤ T) :
     exact (softmaxRow_pl p q).continuous.measurable.comp hs
   · simpa only [netRun_weights, ← netRun_tok c _ t, momW_dp] using hm (.dp p q) n
 
+/-- **iid network law: field averages.** Every degree-1 pseudo-Lipschitz average of the fields after t ≤ T steps
+    converges in probability to its expectation over the net's limit rows. -/
+theorem avg_netLaw {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : ∀ k, (sel k).2.1 ≤ T) {f : (Fin D → ℝ) → ℝ}
+    {L : ℝ} (hf : PseudoLipschitz f L 1) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n => attnLawD d n {θ | ε ≤ |(∑ i, f fun k => fldW c (netRun c θ (sel k).2.1).weights
+      (attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n - fldLim c T sel f|}) atTop (𝓝 0) := by
+  refine netLaw_obs (Φ := fun n θ => (∑ i, f fun k => fldW c (netRun c θ (sel k).2.1).weights
+      (attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n) (fun n => ?_) (avg_limit hc sel hsel hf) ε hε
+  refine (Finset.measurable_sum _ fun i _ => (hf.continuous.measurable.comp (measurable_pi_iff.2 fun k => ?_))).div_const _
+  simp only [netRun_weights, netRun_tok c _ (sel k).2.1, fldW_eq]
+  exact measurable_runRow hc n (sel k).2.1 (fldRE_reg _ _) i
+
 end Limit
 
 end TensorEngine.Programs.AttentionAdam.AsNet
