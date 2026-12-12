@@ -158,15 +158,15 @@ def has_sums(op, defn):
     return False
 
 
-def _display(op, t, fallback, sizes, bounded=False):
+def _display(op, t, fallback, sizes, bounded=False, primitive=None):
     """A display name neither declares nor discharges an accumulation law."""
     from ..primitives import of
-    if not bounded and any(not n.le(ONE) for n in sizes) and of(op).sums(op) is Sums.NONE:
+    if not bounded and any(not n.le(ONE) for n in sizes) and (primitive or of(op)).sums(op) is Sums.NONE:
         raise DerivationError(f"{op.kind}: a growing {fallback} needs an accumulation law")
     return t.name or fallback
 
 
-def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
+def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...], primitive=None):
     """Every accumulation site and its count. Two sites with the same display text remain two sites."""
     named = {lab: [s for s in found if s[0] != "out"] for lab, found in reads.slots(op, defn).items()}
     known = {}
@@ -177,7 +177,7 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
         supports = _masks(t, known)
         sizes = tuple(_terms(lab, supports) for lab in labels)
         how = t.how if isinstance(t, term.Red) else "contraction"
-        what = _display(op, t, how, sizes, t in normal)
+        what = _display(op, t, how, sizes, t in normal, primitive)
         kept = [lab for lab in labels if lab.sort == term.FEATURE and (lab not in supports or supports[lab].every)]
         if unnamed := [lab.name for lab in kept if not named.get(lab)]:
             raise ValueError(f"{op.kind}: summed labels {unnamed} name no input or parameter slot")
@@ -195,10 +195,10 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
     for t in nodes:
         known[t] = _support(t, known)
         if isinstance(t, term.Rec):
-            yield t, ForwardSum(_display(op, t, "memory", [t.memory]), t.memory, False, None)
+            yield t, ForwardSum(_display(op, t, "memory", [t.memory], primitive=primitive), t.memory, False, None)
         elif isinstance(t, term.Fold):
             if contractions.fold_sum(t):
-                yield t, ForwardSum(_display(op, t, "depth", [t.count]), t.count, False, None)
+                yield t, ForwardSum(_display(op, t, "depth", [t.count], primitive=primitive), t.count, False, None)
         elif labels := additive_axes(op, nodes, t):
             yield t, total(t, labels)
 

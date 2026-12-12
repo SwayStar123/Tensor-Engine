@@ -5,21 +5,18 @@ from __future__ import annotations
 from .. import lineage, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
                            Stated)
-from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor, total_size
+from ..graph import Graph, Tensor
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
-from ..rulelang import semantics
 from .base import (ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention,
-                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
+                   buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
                    passes, stream_depth_sums)
-from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -247,22 +244,22 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         over the n streams the mixing sum_j M_jk X_j and, backward, the stream's M g and the branch's sum_k c_k g_k:
         K = 1, the builder rejecting a growing n; the mixing's and the write's gradients sum g x over the stream's
         features (claims.COEFFICIENT_GRADIENT, `backward_coherence`)."""
-        n, features = semantics.quantity(STREAMS, op), semantics.quantity(FEATURES, op)
+        from ..defn import accumulate, structure
+        from .base import Accumulation, backward_sums
+        defn = self.defn(op)
+        forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
+        edges = tuple(structure.coefficients(self, op, defn))
+        branch, = (op.inputs[e.value].name for e in edges if not e.stream)
+        roles = {i: e.role(i, True) for e in edges for i in (e.value, e.weight)}
         orthogonal = () if rules.stream_depth_tied(op, d.assumptions) else (FIXED_MIXING,)
-        sums = (forward_accumulation(op, "streams", rules.aligned_gain(n, Coherence.ALIGNED)),)
-        sums += stream_depth_sums(op, d, op.inputs[3].name, orthogonal)
-        gradients = (("stream gradient", n), ("mixing gradient", features), ("write gradient", features),
-                     ("branch gradient", n))
-        return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)
-                            if gradient_formed(op, d, i))
-
-    def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT's Cauchy-Schwarz bound is shown attained for the mixing's gradient at no stream
-        start (its `unattained`), so the edge is cut; along the feature count's axes the init reading is the
-        independence one, which `bounds` keeps two-sided. The write's reads the branch, not a stream."""
-        if claim.name != COEFFICIENT_GRADIENT.name:
-            return super().unattained_inputs(op, claim, graph)
-        return frozenset({1})
+        sums = []
+        for t, site in reversed(forward):
+            if isinstance(t, term.Fold):
+                sums.extend(stream_depth_sums(op, d, site, branch, orthogonal))
+            else:
+                gain = rules.aligned_gain(site.length, Coherence.ALIGNED)
+                sums.append(Accumulation(site.what, site.length, gain, (), forward=True))
+        return (*sums, *backward_sums(op, d, backward, roles))
 
     def copy_flow(self, op, copies, shared):
         """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
@@ -307,29 +304,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             attained = self.depth_share(op, differ)
             init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
         return DepthShare(stream, (write, branch), each, each_change, init, change, reading, bound)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
-        are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
-        part <g_k, X_j - mean X> is first order in the streams' deviation; the write's is the output's centered part
-        on the branch."""
-        from .. import copies
-        grads = rules.backward(op, xs, g, p, factor, a)
-        cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
-        axis = op.inputs[0].dims[0].name
-        if axis not in sym.out_axes:
-            return grads, cen
-        c, dev = sym.centered[axis], sym.devs[0][axis]
-        count = total_size(op.inputs[0].dims[1:])
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
-        cen[0][axis] = grads[0]
-        if axis in sym.axes[1]:
-            cen[1][axis] = None if dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
-        if axis in sym.axes[2]:
-            cen[2][axis] = None if c is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))
-        return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def carried(self, op):

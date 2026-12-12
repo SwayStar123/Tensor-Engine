@@ -35,9 +35,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from .base import (MASKED, Dependence, Primitive,
-                   gradient_formed, visible_counts,
-                   weight_gradient, use_positions)
-from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
+                   visible_counts)
+from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -94,15 +93,6 @@ class SinkSoftmax(Primitive):
             claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
             (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
     claims = rule_set.claims()
-
-    def sum_rule(self, op, d):
-        """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
-        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
-        backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
-        sums = softmax_sums(op, d, backward)
-        if op.param.trainable:
-            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
-        return sums
 
     def dependence(self, op):
         return Dependence()     # as softmax

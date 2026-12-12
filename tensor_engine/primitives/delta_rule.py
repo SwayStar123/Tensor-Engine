@@ -39,7 +39,7 @@ from ..objectives import CROSS_ENTROPY
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
-                   forward_accumulation, kept_inputs, read_through, upstream_fact)
+                   kept_inputs, read_through, upstream_fact)
 from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
@@ -430,15 +430,6 @@ class DeltaRule(Primitive):
         out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
-    def base_counts(self, op, graph):
-        # The effective horizon of the readout claim is not the span of a structural scan.
-        from ..crossover import BaseCount
-        from ..defn.bases import label_count
-        from ..defn.contractions import summed
-        scan = self.defn(op).out
-        return (BaseCount("size", "effective memory", self.dependence(op).averaged, None),
-                label_count(graph, "key", summed(scan.out)))
-
     def sum_rule(self, op, d):
         from dataclasses import replace
         from ..defn import accumulate
@@ -684,12 +675,10 @@ def conformance_graph() -> Graph:
     return g
 
 
-def _read_sum(what: str, length: Mono | None, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
-    """One of the read's sums (over ``length``, the memory the rules read; None: its declared length,
-    `DeltaRule.forward_sums`) at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
+def _read_sum(what: str, length: Mono, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
+    """One of the read's sums at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
     changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`, ``trained`` where ``length`` grows):
     the output's scale difference gives only their product (key x memory), not each sum's gain."""
-    length = forward_accumulation(op, what, ONE).length if length is None else length
     gain = rules.aligned_gain(length, init)
     if d.delta.get(op.output.name) is None:
         return Accumulation(what, length, gain, (UNCORRELATED_SCORES,), forward=True)

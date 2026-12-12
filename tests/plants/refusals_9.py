@@ -21,7 +21,7 @@ from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identi
 from tensor_engine.claims import solver_certificates as SC
 from tensor_engine.claims.lipschitz import _growth
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
-from tensor_engine.exponents import ONE, Affine, Var
+from tensor_engine.exponents import Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
 from tensor_engine.lp import SearchCertificate
@@ -33,7 +33,7 @@ from tensor_engine.primitives import of, softmax
 from tensor_engine.defn import step_rows, step_window
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act, input_regime
-from tensor_engine.primitives.base import UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
+from tensor_engine.primitives.base import UndeclaredSums, UnsupportedFirstStepError
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_deviation
 from tensor_engine.primitives.linear import Linear
@@ -501,6 +501,18 @@ def _feature_softmax(over: str = "b", layout: str = "ab", joint: bool = False):
     return g.feature_softmax(x, dims[over], "p")
 
 
+def _normaliser(signed):
+    """The same sum site and display name, with the exponential replaced by its signed argument on the fault."""
+    from tensor_engine.defn import term
+    op = _feature_softmax().producer
+    primitive = of(op)
+    total = primitive.defn(op).out.args[1]
+    if signed:
+        total = dataclasses.replace(total, arg=total.arg.args[0])
+    with mock.patch.object(primitive, "defn", return_value=term.Defn(total)):
+        return primitive.sum_rule(op, SimpleNamespace(grad={}))
+
+
 def _input_softmax(ratios):
     """`sharpness_deviation` of a softmax over members growing with the experts, its logits a graph input."""
     g = Graph()
@@ -632,10 +644,8 @@ FEATURE_SOFTMAX = {
     "tests.softmax_change_audit:_refusal": tuple(
         Plant(lambda case=case: _model_refusal(case), lambda: _model_refusal(CLEAN_OWN_STEP))
         for case in OWN_STEP_REFUSALS.values()),
-    # a softmax declares its denominator once and no other forward sum
-    "tensor_engine.primitives.base:forward_accumulation": Plant(
-        lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),
-        lambda: forward_accumulation(_feature_softmax().producer, "denominator", ONE), raises=UndeclaredSums),
+    "tensor_engine.primitives.base:Primitive.sum_rule": Plant(
+        lambda: _normaliser(True), lambda: _normaliser(False), raises=UndeclaredSums),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.group_softmax": guards(_group_graph, (), [(False,),
                                                                                                        (True, 2)]),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.predict": Plant(

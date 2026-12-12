@@ -13,7 +13,7 @@ from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
 from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
 from ..rulelang import Attr, Need
-from .feature_reduce import per_count, reduction_sum
+from .feature_reduce import per_count
 from .offset import runtime_leaf
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
@@ -88,9 +88,6 @@ class PositionReduce(Primitive):
         return graph._op(PositionReduce.kind, (x,), x.dims, name, reduce_axes=tuple(axes), keepdim=keepdim,
                          reduced_dims=reduced, size=size, operation=operation, factor=factor,
                          untracked_position_count=size, **extra)
-
-    def sum_rule(self, op, d):
-        return (reduction_sum(op, d, self.assumes),)
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.POSITION))

@@ -8,7 +8,7 @@ from fractions import Fraction
 
 from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
-                           TRAINED_GAIN_READING, Coherence)
+                           Coherence)
 from ..checks import Passed
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
@@ -16,10 +16,10 @@ from ..defn import term
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
-                        SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, attr_axes,
-                   count_attrs, derived_factor, grown_attr_axes, passes, key_position_count,
-                   forward_accumulation, unknown_value)
+                        SumGains, Var, activation_gain, claim, present, trained_common)
+from .base import (KEYS, POSITION, Dependence, Primitive, attr_axes,
+                   count_attrs, grown_attr_axes, passes, key_position_count,
+                   unknown_value)
 from .base import coherent_sum
 from . import softmax
 
@@ -153,21 +153,6 @@ class Contract(Primitive):
         alike = (op.attrs["keys"] == op.attrs["queries"] and "position_count" not in op.attrs
                  and (pairs is None or pairs.keys == pairs.queries))
         return (0, 1) if alike else ()
-
-    def sum_rule(self, op, d):
-        """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
-        key's over the queries that see it, as the backward rule reads them."""
-        (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)
-        trained = (TRAINED_GAIN_READING,)
-        sums = [forward_accumulation(op, "contraction", d.trained(out) - factor - d.trained(a.name) - d.trained(b.name),
-                                     trained)]
-        g = d.grad.get(out)
-        if g is not None and d.grad.get(a.name) is not None and d.grad.get(b.name) is not None:
-            da, db = self.backward(op, [d.trained(a.name), d.trained(b.name)], g, None, factor, d.assumptions)
-            keys, queries = (semantics.quantity(e, op) for e in (softmax.VISIBLE, softmax.ATTENDING))
-            sums += [Accumulation("query gradient", keys, da - g - factor - d.trained(b.name), trained, forward=False),
-                     Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained, forward=False)]
-        return tuple(sums)
 
     def overlap_carry(self, op, i):
         free = len(op.output.dims)

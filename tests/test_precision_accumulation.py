@@ -750,9 +750,9 @@ def test_declared_sums_by_hand(case):
       (claims.ROUTE_WEIGHTS_SPLIT, D^-1/2 with D fixed) are each k x k^-1, so over a term of 1/k the gain is k; the
       score gradient's sum over the fixed d_model is 1.
     * feature_softmax (the router's softmax over the N experts): the denominator, N positive exponentials (K); its
-      backward sum_e p_e g_e over them (K in training, K / 2 at init), as softmax's (`softmax_sums`).
+      backward sum_e p_e g_e over them (K in training, K / 2 at init), as for a softmax over keys.
     * score_bias (a fixed (bucket, head) table read at fixed (query, key) pairs): its rows' gradient sums the batch
-      and a fixed count of pairs, independent: B^(1/2), as `Bias.sum_rule`.
+      and a fixed count of pairs, independent: B^(1/2), as for an additive bias.
     * sink_softmax: the denominator, positive exponentials over T causal keys (K); sum_k p_k g_k over them (K in
       training); the sink's gradient over its B T uses, every position independent (P_eff = T): (B T)^(1/2).
     * shortconv: 4 fixed taps, so the window and its transpose are fixed sums (K = gain = 1); the taps' gradient over

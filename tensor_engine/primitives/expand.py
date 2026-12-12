@@ -12,8 +12,8 @@ from .. import lineage, rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
-                   Primitive, backward_coherence, own_first, passes)
+from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, BaseValue, Dependence,
+                   Primitive, own_first, passes)
 from .dependence import Gather
 
 
@@ -21,17 +21,6 @@ class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
     assumes = ()
     builders = ("expand",)
-
-    def sum_rule(self, op, d):
-        """The gradient's sum over the copies, as the backward rule reads it."""
-        g = d.grad.get(op.output.name)
-        if g is None:
-            return ()
-        x = op.inputs[0]
-        copies = op.output.size - x.size        # exponents: the output's size over the input's
-        summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
-        _, stated = backward_coherence(d)
-        return (Accumulation("copies gradient", copies, summed - g, stated, forward=False),)
 
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:

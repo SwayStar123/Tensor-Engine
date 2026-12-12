@@ -643,6 +643,13 @@ class Primitive(TapeLowering):
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
         upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
         differ in attainment returns fewer."""
+        from ..claims import COEFFICIENT_GRADIENT
+        from ..defn.structure import coefficients
+        if claim.name == COEFFICIENT_GRADIENT.name:
+            edges = tuple(coefficients(self, op, term_for(self, op)))
+            if edges:
+                # The bound for mixing the carried streams, unlike that for a branch write, need not be attained.
+                return frozenset(edge.weight for edge in edges if edge.stream)
         return frozenset(range(max(1, len(op.inputs))))
 
     def derived_extents(self, op, size) -> dict[str, int]:
@@ -686,12 +693,15 @@ class Primitive(TapeLowering):
         count none of them is has an unknown base value.
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         from ..defn.bases import base_counts
-        return tuple(base_counts(op, graph, term_for(self, op)))
+        return tuple(base_counts(op, graph, term_for(self, op), self.dependence))
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
         """The fan-in count of its parameter's update read (`finite_width`): its one `base_counts` fan-in (None: none,
         or several, which the primitive must tell apart).
         Top: None leaves its step-one crossover undetermined (`finite_width._laws`)."""
+        from ..defn import bases, structure
+        if op.param is not None and (query := structure.query(term_for(self, op).out)):
+            return bases.query_fan(query)
         counts = [c for c in self.base_counts(op, graph) if c.input == "fan_in"]
         return counts[0] if len(counts) == 1 else None
 
@@ -1304,7 +1314,7 @@ class Primitive(TapeLowering):
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
-        lengths (`forward_accumulation`) and its count's ray domain (`solve._growth_limits`). Under ``Sums.NONE``, none
+        lengths (`defn.counts.inventory`) and its count's ray domain (`solve._growth_limits`). Under ``Sums.NONE``, none
         except a fixed sum with no scaling axis. Undeclared sums raise; a declaring primitive states its own or has
         them from its term (`defn.counts`)."""
         from ..defn.counts import forward_sums
@@ -1669,8 +1679,11 @@ class Primitive(TapeLowering):
         """The P_eff of the op's weight gradient (`weight_gradient` reads it through `use_positions`); None: not
         derived. Default: `effective_positions`."""
         if op.param is not None:
-            from ..defn.structure import matrix
-            if matrix(term_for(self, op).out):
+            from ..defn import structure
+            out = term_for(self, op).out
+            if structure.query(out):
+                return op.attrs.get("positions")
+            if structure.matrix(out):
                 from ..defn.matrix import POSITIONS
                 return semantics.quantity(POSITIONS, op)
         return effective_positions(op, graph)
@@ -1682,31 +1695,42 @@ class Primitive(TapeLowering):
             raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
         defn = term_for(self, op)
         forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
-        sums = []
+        sums, product = [], ()
         for t, site in forward:
             law = accumulate.coherence(t)
             if law is not None:
                 sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), (),
                                          forward=True))
-            elif t is defn.out and isinstance(t, term.Ein) and all(isinstance(a, term.Input) for a in t.args):
-                terms = sum((d.trained(op.inputs[a.index].name) for a in t.args), ONE)
-                sums.append(Accumulation(site.what, site.length, d.trained(op.output.name) - terms,
-                                         (TRAINED_GAIN_READING,), forward=True))
+                continue
+            product = accumulate.product(t, defn.out)
+            if len(forward) != 1 or not product:
+                raise UndeclaredSums(f"{self.kind}: accumulation of {site.what} is not declared")
+            terms = sum((d.trained(op.inputs[a.index].name) for a in product), ONE)
+            gain = d.trained(op.output.name) - (derived_factor(op, d) if op.has_factor else ONE) - terms
+            if len(product) == 1:
+                changed = d.delta.get(op.inputs[product[0].index].name) is not None
+                assumes = self.assumes + ((TRAINED_GAIN_READING,) if changed else ())
             else:
-                undeclared(self.kind, site.what)
+                assumes = (TRAINED_GAIN_READING,)
+            sums.append(Accumulation(site.what, site.length, gain, assumes, forward=True))
+        local = None
         for site in backward:
-            if site.port is None:
-                undeclared(self.kind, "parameter gradient")
-            if isinstance(defn.out, term.Ein) and isinstance(site.target, term.Input):
-                # The product without this operand is one term of its pullback.
-                others = (a for a in defn.out.args if a != site.target)
-                gain = d.grad[op.inputs[site.port].name] - d.grad[op.output.name]
-                what = site.what
-                if any(l.sort == term.KEY for l in site.target.labels):
-                    value = any(l.sort == term.POSITION for l in site.over)
-                    what = "value gradient" if value else "probability gradient"
-                term_scale = sum((d.trained(op.inputs[a.index].name) for a in others), ONE)
-                sums.append(Accumulation(what, site.length, gain - term_scale, (TRAINED_GAIN_READING,), forward=False))
+            if site.port is None and site.length is None:
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
+            elif isinstance(site.target, term.Move) and isinstance(site.target.ix, term.Bc):
+                g = d.grad[op.output.name]
+                grad, = self.backward(op, [d.trained(op.inputs[0].name)], g, None, None, d.assumptions)
+                sums.append(Accumulation(site.what, site.length, grad - g, backward_coherence(d)[1], forward=False))
+            elif len(product) > 1 and site.target in product:
+                # A shared input may have other consumers. Read only this application of the transpose.
+                g = d.grad[op.output.name]
+                factor = derived_factor(op, d) if op.has_factor else ONE
+                if local is None:
+                    local = self.backward(op, [d.trained(x.name) for x in op.inputs], g, None, factor, d.assumptions)
+                others = sum((d.trained(op.inputs[a.index].name) for a in product if a != site.target), ONE)
+                gain = local[site.port] - g - factor - others
+                sums.append(Accumulation(accumulate.pair_name(site, forward[0][0]), site.length, gain,
+                                         (TRAINED_GAIN_READING,), forward=False))
             else:
                 sums.append(backward_sum(site.what, site.length, d))
         return tuple(sums)
@@ -1976,14 +2000,6 @@ def coherent_sum(op: Op, assumptions, size) -> bool:
             and rules.coherent_size(op, assumptions) == semantics.quantity(size, op))
 
 
-def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
-    """The forward sum ``what`` the op declares (`Primitive.forward_sums`), at its declared length."""
-    from . import of
-    declared = [s for s in of(op).forward_sums(op) if s.what == what]
-    if len(declared) != 1:
-        raise UndeclaredSums(f"{op.kind} {op.output.name}: {len(declared)} forward sums named {what!r} declared")
-    return Accumulation(what, declared[0].length, gain, assumes, forward=True)
-
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
                     spans: Mono | None = None) -> Accumulation:
@@ -2029,12 +2045,22 @@ def backward_sum(what: str, length: Mono, d: Derivation) -> Accumulation:
     return Accumulation(what, length, rules.aligned_gain(length, how), stated, forward=False)
 
 
-def product_sum(what: str, term: Scale, op: Op, d: Derivation, assumes: tuple[Stated, ...] = ()) -> Accumulation:
-    """The declared forward sum ``what`` of products of trained scale ``term`` (factor included): its gain is the
+def backward_sums(op, d, sites, roles=None, share=ONE, spans=None):
+    """Apply the local coherence law at each active site, including the final sum over a parameter's uses."""
+    for site in sites:
+        if site.port is None and site.length is None:
+            yield weight_gradient(op, d, use_positions(op, d.graph), share, spans)
+        else:
+            name = f"{roles[site.port]} gradient" if roles else site.what
+            yield backward_sum(name, site.length, d)
+
+
+def product_sum(site: ForwardSum, term: Scale, op: Op, d: Derivation, assumes: tuple[Stated, ...] = ()) -> Accumulation:
+    """The declared forward sum ``site`` of products of trained scale ``term`` (factor included): its gain is the
     output's trained scale over a term's (as `Linear.sum_rule`), resting on the op's own readings ``assumes`` and, once
     the output changes in training, on `TRAINED_GAIN_READING`."""
     trained = (TRAINED_GAIN_READING,) if d.delta.get(op.output.name) is not None else ()
-    return forward_accumulation(op, what, d.trained(op.output.name) - term, assumes + trained)
+    return Accumulation(site.what, site.length, d.trained(op.output.name) - term, assumes + trained, forward=True)
 
 
 # how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it;
@@ -2403,12 +2429,12 @@ def gradient_formed(op: Op, d: Derivation, index: int) -> bool:
     return d.grad.get(op.output.name) is not None and x.producer is not None and d.grad.get(x.name) is not None
 
 
-def stream_depth_sums(op: Op, d: Derivation, branch: str,
+def stream_depth_sums(op: Op, d: Derivation, site: ForwardSum, branch: str,
                       assumes: tuple[Stated, ...] = ()) -> tuple[Accumulation, ...]:
-    """A stream update's sums over the depth (``op.attrs["depth"]`` blocks): one write of ``branch`` per block, its
+    """A stream update's sums over the blocks: one write of ``branch`` per block, its
     init, own and propagated parts adding as `rules.depth_coherence` reads them (resting on ``assumes``); backward,
     one branch gradient per block."""
-    depth, tied = op.attrs["depth"], rules.stream_depth_tied(op, d.assumptions)
+    depth, tied = site.length, rules.stream_depth_tied(op, d.assumptions)
     mean = d.write_means.get(op.output.name)             # the writes' part identical in every block (`solve`)
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
              (mean, Coherence.ALIGNED),
@@ -2417,14 +2443,15 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
             - mono_max([scale for scale, _ in present]))
-    sums = (forward_accumulation(op, "depth", gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ())),)
+    trained = (TRAINED_GAIN_READING,) if len(present) > 1 else ()
+    sums = (Accumulation(site.what, depth, gain, assumes + trained, forward=True),)
     if d.grad.get(op.output.name) is None:
         return sums
     # the transposed blocks' maps: init (untied blocks' Jacobians independent) or grown, as the forward reads them
     how, stated = backward_coherence(d)
     channel = rules.Channel.PROP if how == Coherence.INDEPENDENT else rules.Channel.PROP_GROWN
     how = rules.depth_coherence(channel, op, d.assumptions)
-    return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated, forward=False),)
+    return sums + (Accumulation(f"{site.what} gradient", depth, rules.aligned_gain(depth, how), stated, forward=False),)
 
 
 IDENTICAL_PART = ("the writes' part identical in every block coherently, the mean-zero rest a CLT sum "

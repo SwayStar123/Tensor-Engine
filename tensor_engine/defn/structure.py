@@ -1,6 +1,7 @@
 """Structural properties of a term and its linearisation."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import provenance
@@ -229,6 +230,14 @@ def matrix(out):
     return mat if mat and {"in", "out"} <= set(roles(out)) else None
 
 
+def query(out):
+    """A stored vector contracted against the same features in every entry of a stack."""
+    mat = _parameter_contraction(out)
+    if mat and any(l.sort == ENTRIES for l in mat.labels) and set(roles(out)) == {"in"}:
+        return mat
+    return None
+
+
 def outer_product(defn):
     """Each factor of a per-use adjoint product holds a disjoint side of the stored matrix."""
     grad = diff.adjoint(defn).get(None)
@@ -346,7 +355,9 @@ def _affine(primitive, op, defn, xs, grads, g, p, factor, a, sym):
             reduced = {l.dim.name for l in adj.source.over if l.sort == FEATURE and l.dim is not None}
             for axis in (sym.axes[i] - sym.out_axes) & reduced:
                 parts[i][axis] = None
-        # A rotated coordinate of the cotangent is not a copy of the original coordinate.
+        # A shift alone preserves constants. Coordinate-dependent coefficients in a rotation need not.
+        if not any(isinstance(x, diff.Differential) for x in walk(adj)):
+            continue
         for t in walk(adj):
             if isinstance(t, diff.Transpose) and isinstance(t.source, Move):
                 ix = t.source.ix
@@ -355,10 +366,80 @@ def _affine(primitive, op, defn, xs, grads, g, p, factor, a, sym):
     return parts
 
 
+@dataclass(frozen=True)
+class Coefficient:
+    value: int
+    weight: int
+    over: frozenset[str]
+    targets: frozenset[str]
+    stream: bool
+    gradient: diff.Differential
+
+    def role(self, index, repeated):
+        if not repeated:
+            return "weights" if index == self.weight else "values"
+        if self.stream:
+            return "mixing" if index == self.weight else "stream"
+        return "write" if index == self.weight else "branch"
+
+
+def coefficients(primitive, op, defn):
+    """Orient the two factors by which carries the value. Read the coefficient gradient's count from its VJP."""
+    if "COEFFICIENT_GRADIENT" not in primitive.claims:
+        return
+    out = defn.out
+    adjoints = diff.adjoint(defn)
+    for v, w in primitive.multiplicative_inputs(op):
+        adj = adjoints.get(w)
+        if not isinstance(adj, diff.Differential) or not isinstance(adj.like, Input):
+            continue
+        product = adj.source
+        if not (isinstance(product, Ein) or _is(product, "mul")):
+            continue
+        for value in product.args:
+            if isinstance(value, Input) and value.index == v:
+                over = frozenset(l.dim.name for l in value.labels if l not in product.labels and l.dim)
+                targets = frozenset(l.dim.name for l in product.labels if l not in value.labels and l.dim)
+                yield Coefficient(v, w, over, targets, isinstance(out, Fold) and value is out.stream, adj)
+
+
+def _coefficients(edges, primitive, op, xs, grads, g, p, factor, a, sym):
+    from .. import copies, rules
+    from ..claims import COEFFICIENT_GRADIENT
+    cen = copies.centered(primitive, op, xs, grads, p, factor, a, sym)
+    streams = {axis for edge in edges if edge.stream for axis in edge.over}
+    for edge in edges:
+        v, w = edge.value, edge.weight
+        count = sum((l.terms for l in contractions.summed(edge.gradient)), ONE)
+        common = rules.gradient_common(count, a)
+        scale = factor if any(isinstance(t, Fac) for t in walk(edge.gradient)) else ONE
+        axes = sym.axes[w] & streams & sym.out_axes if streams else sym.axes[w]
+        for axis in axes:
+            grad, dev = (g, sym.devs[v].get(axis)) if axis in edge.over else (sym.centered.get(axis), xs[v])
+            cen[w][axis] = None if grad is None or dev is None else mono_max(
+                COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=scale))
+        if edge.stream:
+            for axis in edge.over & sym.out_axes:
+                cen[v][axis] = grads[v]
+            continue
+        if edge.over and not edge.targets and edge.over <= sym.axes[v] and base.SCALE in sym.invariance:
+            found = [cen[w][axis] for axis in edge.over if cen[w].get(axis) is not None]
+            grads[w] = mono_max(found) if found else None
+        for axis in edge.over & sym.axes[v]:
+            dev = sym.devs[w].get(axis)
+            part = sym.centered.get(axis) if axis in edge.targets else None
+            terms = ([] if dev is None else [grads[v] + dev - xs[w]]) + (
+                [] if part is None else [rules.backward(op, xs, part, p, factor, a)[v]])
+            cen[v][axis] = mono_max(terms) if terms else None
+    return cen
+
+
 def centered(primitive, op, defn, xs, grads, g, p, factor, a, sym):
     """J dg + dJ[dx] g. Relative changes of a smooth slope are first order, kink crossings cost a square root."""
     if primitive.affine(op):
         return _affine(primitive, op, defn, xs, grads, g, p, factor, a, sym)
+    if edges := tuple(coefficients(primitive, op, defn)):
+        return _coefficients(edges, primitive, op, xs, grads, g, p, factor, a, sym)
     out = defn.out
     act, radial = activation(out), projection(out)
     weights = contractions.normalized(out)

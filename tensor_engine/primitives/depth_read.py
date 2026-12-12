@@ -38,7 +38,6 @@ from fractions import Fraction
 
 from .. import certified, provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
-from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -47,12 +46,10 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
-from . import linear
 from ..defn import matrix
 from ..defn import term
-from .base import (Dependence, Primitive, backward_sum, floor_read,
-                   gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
-from .base import forward_accumulation
+from .base import (Dependence, Primitive, floor_read,
+                   gradient_formed, product_sum, declared_positions)
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..key_share import key_share
 from .stream import stream_updates
@@ -198,46 +195,35 @@ class DepthRead(Primitive):
         mixing weights' g . v_s over the features, sum_s alpha_s dalpha_s over the sources, each key's radial
         projection over the features; the query's gradient over the sources, then over its uses
         (`weight_gradient`). The stack's gradient over its later reads is `DepthPush`'s."""
-        n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
-        aligned = rules.aligned_gain(features, Coherence.ALIGNED)
-        logits = (forward_accumulation(op, "logits", aligned, (TRAINED_GAIN_READING,)) if op.param.trainable else
-                  forward_accumulation(op, "logits", rules.init_gain(features)))
-        weight = semantics.quantity(WEIGHT, op)
-        term = weight + mono_max([d.trained(t.name) for t in op.inputs])
-        sums = (forward_accumulation(op, "key mean square", aligned), logits,
-                forward_accumulation(op, "denominator", rules.aligned_gain(n, Coherence.ALIGNED)),
-                product_sum("mixture", term, op, d))
-        inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
-        if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
-            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))
-        if inputs:
-            sums += (backward_sum("key radial gradient", features, d),)
-        if op.param.trainable:
-            sums += (backward_sum("query gradient", n, d),
-                     weight_gradient(op, d, use_positions(op, d.graph)))
-        return sums
+        from ..defn import accumulate, structure
+        from .base import Accumulation, backward_sums
+        defn = self.defn(op)
+        forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
+        query = structure.query(defn.out)
+        sums = []
+        sites = dict(forward)
+        for t in term.walk(defn.out):
+            if t not in sites:
+                continue
+            site = sites[t]
+            law = accumulate.coherence(t)
+            if law is not None:
+                gain = rules.aligned_gain(site.length, law)
+                sums.append(Accumulation(site.what, site.length, gain, (), forward=True))
+            elif t is query:
+                gain = rules.aligned_gain(site.length, Coherence.ALIGNED) if op.param.trainable else rules.init_gain(site.length)
+                sums.append(Accumulation(site.what, site.length, gain,
+                                         (TRAINED_GAIN_READING,) if op.param.trainable else (), forward=True))
+            else:
+                scale = semantics.quantity(WEIGHT, op) + mono_max([d.trained(x.name) for x in op.inputs])
+                sums.append(product_sum(site, scale, op, d))
+        return (*sums, *backward_sums(op, d, backward))
 
     def state_projection(self, op, i):
         """The stack, whose start entry carries the state alone; the partial sum too where it is the start's value
         (one key twice: Euler removes both)."""
         start = stack_start(op.inputs[0]).inputs[0]
         return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
-
-    def base_counts(self, op, graph):
-        """The keys' gradient read's fans (over the sources, into the features: `KEYS`) and the query's update's fan-in
-        (its logits sum the features: `DELTA`, `update_fan_in`). No positions count: the query's sign read's P_eff is
-        not its use count's (`positions_law`)."""
-        blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
-        return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
-                          None if blocks is None else blocks + 1),
-                BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
-                          linear._base_size(op.output.dims)),
-                self.update_fan_in(op, graph))
-
-    def update_fan_in(self, op, graph):
-        """The query's update moves each logit q . u_s, a sum over the features (`DELTA`)."""
-        return BaseCount("fan_in", "the query's features", semantics.quantity(FEATURES, op),
-                         linear._base_size(op.output.dims))
 
     def positions_law(self, op, graph, ratios):
         """`effective_positions.mixture` over the query's uses per step and `most_sources` at the build ``ratios``,
@@ -253,9 +239,6 @@ class DepthRead(Primitive):
         size = op.attrs.get("uses", ONE)
         built = tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in size.axes | stack_depth(op.inputs[0]).axes))
         return mixture(_whole(uses * size.factor(ratios), f"{op.output.name}'s uses"), sources, built)
-
-    def gradient_positions(self, op, graph):
-        return op.attrs["positions"]
 
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
