@@ -134,7 +134,7 @@ lemma yang_regression_limit (p : ℕ) (hg : P.globalPL p) :
   exact (yangStage_agrees P p hg k hk).2.2
 
 /-- Global joint PL tail bounds for scalars and coordinate moments in square programs. -/
-def SquareG9 (p : ℕ) : Prop :=
+def GlobalPLTails (p : ℕ) : Prop :=
     (∀ l : Fin L, ∀ ε > 0, Stretched (beta K p p) fun n =>
       matsLaw M n {W | ε ≤ |P.emp (P.rows K n W) l - (P.yangStage K).scalar l|}) ∧
     ∀ k < K, ∀ r > 0, Stretched (beta K p (2 * r - 1)) fun n =>

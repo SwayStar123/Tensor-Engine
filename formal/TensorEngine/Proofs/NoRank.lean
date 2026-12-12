@@ -9,7 +9,7 @@ import TensorEngine.Proofs.Programs.NoRank.ScalarWitness
 import TensorEngine.Proofs.Programs.NoRank.Stable
 import TensorEngine.Proofs.Programs.NoRank.ZdotMaster
 import TensorEngine.Proofs.RankFree.Admission
-import TensorEngine.Proofs.RankFree.GenXReduction
+import TensorEngine.Proofs.RankFree.LocalLip
 import TensorEngine.Proofs.RankFree.LocalPL
 
 open MeasureTheory ProbabilityTheory
@@ -17,17 +17,16 @@ open MeasureTheory ProbabilityTheory
 namespace TensorEngine
 
 theorem netsor_moment_master_moments_identity_holds : netsor_moment_master_moments_identity :=
-  fun mat tr σ φ ψ K hφ hψ => ⟨⟨(Programs.NoRank.master_iff_momBdd mat tr σ φ ψ hφ hψ K).mp,
-    fun hB => (Programs.RankFree.genX_master mat tr σ hφ hψ hB).1⟩,
-    fun hB => (Programs.RankFree.genX_master mat tr σ hφ hψ hB).2,
+  fun mat tr σ φ ψ K hφ hψ => ⟨Programs.NoRank.master_iff_momBdd mat tr σ φ ψ hφ hψ K,
+    fun hB => (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2,
     fun hB => Programs.NoRank.master_vectors_of_momBdd mat tr hφ hψ K hB⟩
 
 theorem netsor_moment_master_joint_pl_identity_holds : netsor_moment_master_joint_pl_identity := by
   intro M mat tr σ φ ψ K hφ hψ
   have hB := Programs.NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
   have hY := Programs.GenX.zdot_identification mat tr σ ψ hφ K
-  obtain ⟨hc, hm⟩ := Programs.RankFree.genX_master mat tr σ hφ hψ hB
-  refine ⟨hB, hc, hm, fun i j hi hj => by rw [hY.1 i j hi hj, one_mul],
+  refine ⟨hB, (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).1,
+    (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2, fun i j hi hj => by rw [hY.1 i j hi hj, one_mul],
     fun k hk a ha ξ => ?_⟩
   rw [one_mul]
   refine (hY.2.2 k hk).2.2.1 a (fun t ht htc => ?_) ξ

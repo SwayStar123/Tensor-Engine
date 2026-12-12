@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.RankFree.Embedding
-import TensorEngine.Proofs.RankFree.LocalLip
+import TensorEngine.Proofs.RankFree.PLClamp
 
 open MeasureTheory
 
@@ -75,7 +75,6 @@ variable {M K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ
 
 local notation "P" => Program.ofGenX (K := K) mat tr σ φ ψ
 local notation "m" => GenX.momStar mat tr σ φ ψ K
-local notation "G" => GenX.gvarsT mat tr (GenX.xM σ φ ψ)
 
 private lemma genX_scalar (hψ : GenX.JointPL ψ) : ∃ p, (P).scalarCont p := by
   choose C p h using hψ
@@ -141,53 +140,5 @@ lemma ofGenX_integral (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) {f : Row K
     (fun ε hε => Mode.probability.of_fast (h ε hε)) ?_
   have prev := fun b (hb : b < K) => ofGenX_star mat tr σ hφ hψ b hb.le
   exact CvP.congr (fun n W => by simp only [frozen_rows mat tr σ le_rfl prev hmix W, avg]) (hG.2 f C p hf)
-
-private lemma genX_moments :
-    (P).momBdd .probability Set.univ K ↔ NoRank.MomBdd (fun n W => G n K W) := by
-  have he (u : Row K) : mask Set.univ u = u := by
-    funext j
-    simp [mask]
-  change NoRank.MomBdd (fun n W i => mask Set.univ ((P).rows K n W i)) ↔ _
-  simp only [he, ofGenX_rows mat tr σ φ ψ (le_refl K)]
-
-/-- Specialize the rank-free reduction to the one-moment schedule. -/
-lemma genX_master (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ)
-    (hb : NoRank.MomBdd (fun n W => G n K W)) :
-    (∀ p, StableDeg.ConvDeg p (fun n W => G n K W)
-      (GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ ψ K K))) ∧
-    ∀ b ≤ K, CvP (matsLaw M) (fun n W => GenX.momF ψ (G n K W) b) (m b) := by
-  have hg := genX_gate (K := K) (ψ := ψ) mat tr σ hφ
-  have hs := genX_scalar (K := K) (φ := φ) mat tr σ hψ
-  have h := (all_degree_reduction P .probability hg hs).1.mpr ((genX_moments mat tr σ).mpr hb)
-  constructor
-  · intro p f C hf
-    let F : Kernel K (count (K+1) (P).stage K) := fun w => f w.1
-    have hl : LocalPL p F (fun a => (P).star K a) := by
-      refine local_of_joint_bound _ (hf.continuous.measurable.comp measurable_fst) (abs_nonneg C) ?_
-      intro u v a b
-      refine (Limits.PseudoLipschitz.abs_const hf u v).trans ?_
-      have hbase : 1 + ‖u‖ + ‖v‖ ≤ 1 + ‖a‖ + ‖u‖ + ‖b‖ + ‖v‖ := by
-        linarith [norm_nonneg a, norm_nonneg b]
-      exact mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p)
-        (abs_nonneg C)) (le_add_of_nonneg_left (norm_nonneg _)) (norm_nonneg _) (by positivity)
-    have ht := h.2.2 _ F (local_pl_hcont hl)
-    rw [← ofGenX_integral mat tr σ hφ hψ hf]
-    exact CvP.congr (fun n W => by simp only [F, avg, ofGenX_rows mat tr σ φ ψ (le_refl K)]) ht
-  · intro b hbk
-    have hmix := all_degree_program_mixed P hg hs
-    have hbc : b < count (K+1) (P).stage b := (P).lt_count_iff.2 ⟨Nat.lt_succ_of_le hbk, le_rfl⟩
-    rw [← ofGenX_star mat tr σ hφ hψ b hbk, ← (P).star_prefix_mixed hmix hbk le_rfl hbc]
-    refine CvP.congr (fun n W => ?_) (h.2.1 b (hbc.trans_le ((P).count_mono hbk)))
-    rw [ofGenX_rows mat tr σ φ ψ (le_refl K), ofGenX_emp mat tr σ φ ψ (le_refl K)]
-
-/-- Degree-zero joint gates need no moment hypothesis, even with higher-degree scalar kernels. -/
-lemma genX_lip_moments (hφ : ∀ k, ∃ C, Limits.PseudoLipschitz (NoRank.stacked (φ k)) C 0)
-    (hψ : GenX.JointPL ψ) : NoRank.MomBdd (fun n W => G n K W) := by
-  have hg : (P).gatePL 0 := fun k _ => genX_local (hφ k).choose_spec (σ k) _
-  have h := (local_joint_lip_rate P hg (genX_scalar mat tr σ hψ)).2.2
-  exact (genX_moments mat tr σ).mp (moments_of_all_degree P .probability
-    ⟨fun ε hε => Mode.probability.of_fast (h.1 ε hε),
-     fun l hl ε hε => Mode.probability.of_fast (h.2.1 l hl ε hε),
-     fun p f hf ε hε => Mode.probability.of_fast (h.2.2 p f hf ε hε)⟩)
 
 end TensorEngine.Programs.RankFree

@@ -15,7 +15,7 @@ variable {M K L : ℕ} (P : Program M K L)
 
 /-- Local joint PL convergence, conditional on global joint PL stretched-exponential tails. -/
 theorem local_joint_pl_rate (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p)
-    (hG9 : ∀ Q : Program M K L, Q.globalPL p → SquareG9 Q p) :
+    (hTails : ∀ Q : Program M K L, Q.globalPL p → GlobalPLTails Q p) :
     (∀ k < K, ∀ r > 0, Stretched (min (beta K p p) (beta K p (2 * r - 1))) fun n =>
       matsLaw M n {W | (∫ u, |eg u k| ^ (2 * r) ∂P.law K) + 1 < mom (2 * r) (GenX.colOf (P.rows K n W) k)}) ∧
     P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate := by
@@ -23,7 +23,7 @@ theorem local_joint_pl_rate (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p)
   let Q := P.clamped ρ
   obtain ⟨hy, hys⟩ := yang_regression_limit Q p hg K le_rfl
   obtain ⟨hμ, hθ⟩ := clamp_population P ρ hρ hφ hψ
-  obtain ⟨hs, hm⟩ := hG9 Q hg
+  obtain ⟨hs, hm⟩ := hTails Q hg
   have ht := unclamp_tails P p hρ Q rfl
     (fun _ hn W => clamped_exec_agrees P hρ hφ hψ hn W)
     (fun l => by rw [← hθ K le_rfl l, ← hys l]; exact hs l ρ hρ)

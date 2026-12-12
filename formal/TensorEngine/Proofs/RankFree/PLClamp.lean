@@ -24,7 +24,7 @@ def Program.scalarPL (p : ℕ) : Prop :=
   | .inl f => LocalPL p f (fun a => P.star (P.stage l) a)
   | .inr f => LocalPL 0 (fun w : Row 0 × Row l => f w.2) (fun a => P.star (P.stage l) a)
 
-/-- G9's uniform exponent; D counts matrix multiplications only. -/
+/-- Uniform stretched-exponential tail exponent; D counts matrix multiplications only. -/
 def beta (D p out : ℕ) : ℝ :=
   min 1 (min (1 / ((p : ℝ) + 1) ^ (D / 2 : ℕ))
     (2 / (((out : ℝ) + 1) * ((p : ℝ) + 1) ^ ((D - 1) / 2 : ℕ))))
