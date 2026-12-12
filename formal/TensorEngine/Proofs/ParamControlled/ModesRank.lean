@@ -1,6 +1,7 @@
 import Mathlib.Probability.Independence.InfinitePi
 import TensorEngine.Proofs.ParamControlled.ModesReadout
 import TensorEngine.Proofs.Programs.Resampling.Gram
+import TensorEngine.Proofs.Programs.Resampling.LocalMaster
 import TensorEngine.Proofs.Programs.Resampling.RankRelations
 import TensorEngine.Proofs.ProgramsAS.YangDefs
 
