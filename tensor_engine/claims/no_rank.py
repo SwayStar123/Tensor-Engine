@@ -413,11 +413,12 @@ NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
 
 NETSOR_MOMENT_MASTER_ZDOT = Claim(
     name="netsor_moment_master_zdot",
-    used_by=("a sufficient termwise criterion for programs with transposes, implied by `RankStableOpp`; "
-             "`all_degree_reduction` uses only the total correction"),
+    used_by=("a sufficient termwise criterion for programs with transposes, implied by `RankStableOpp` "
+             "for jointly pseudo-Lipschitz φ and ψ; `all_degree_reduction` uses only the total correction"),
     statement=(_PROGRAM + " Exact split at every width, zero pivots included: g^k = Σ_{s <= k} L_ks a_s + "
-               "Σ_{t < k, cls t = opp k} ⟨a_t, x̃^k⟩_n q_t, with a_s the executed answers (resampled, so of the law "
-               "of the fresh Gaussian columns) and q_t the ⟨·,·⟩_n-unit Gram-Schmidt directions; the first sum has "
+               "Σ_{t < k, cls t = opp k} ⟨a_t, x̃^k⟩_n q_t. The executed answers a_s have the law of projected, "
+               "zero-pivot-masked fresh Gaussian columns. Gram-Schmidt directions q_t are ⟨·,·⟩_n-unit at nonzero "
+               "pivots and zero otherwise. The first sum has "
                "bounded moments once ⟨x̃^k, x̃^k⟩_n does (L_ks² <= ⟨x̃^k, x̃^k⟩_n), so only the Ż terms ⟨a_t, x̃^k⟩_n q_t "
                "matter. `Programs.NoRank.ZdotMom mat tr X K`: every moment of every Ż term of the stage-K executed "
                "program is bounded in probability. (a) Any measurable input map X: bounded input mean squares "
@@ -427,10 +428,11 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "(no Ż terms). (d) For jointly pseudo-Lipschitz φ, ψ, ZdotMom at horizon K gives every degree and "
                "every moment: it passes to every earlier stage (answer columns and inputs are stage-invariant), so "
                "the stage-k input mean squares are bounded by `netsor_moment_master_moments` and (a) applies "
-               "inductively. (e) `RankStableOpp` gives ZdotMom (through the direction bounds of (b)). Where those "
-               "bounds fail (a spiky normalised vanishing residual q_t) ZdotMom is not implied: it is observed "
+               "inductively. (e) For jointly pseudo-Lipschitz φ and ψ, `RankStableOpp` gives ZdotMom through the "
+               "direction bounds of (b). Where those bounds fail (a spiky normalised vanishing residual q_t), "
+               "ZdotMom is not implied: it is observed "
                "numerically in one spike program with pseudo-Lipschitz maps (`tests/test_claims_no_rank.py`), and "
-               "refuted for kernels that are not pseudo-Lipschitz on vectors whose support fraction vanishes with n "
+               "refuted for kernels that are not pseudo-Lipschitz on vectors whose support fraction vanishes with n, "
                "where the engine states rank stability instead (`assumptions.RANK_STABLE_LIMIT`). "
                "`all_degree_reduction` characterizes boundedness of the total correction, not its terms. "
                "`local_joint_pl_rate` and `local_joint_lip_rate` give sufficient conditions for this sum form."),
@@ -751,9 +753,10 @@ _RF_TAIL = "P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rat
 LINEAR_RANK_FREE_RATE = Claim(
     name="linear_rank_free_rate",
     used_by="Square frozen-program comparison; no rule consumes it",
-    statement=("Under integrated joint oscillation (H-cont), at most linear input growth and at most quadratic "
-               "moment and test growth, "
-               "the same-draw feedback-to-frozen mean-square error, scalar deviations and test deviations have "
+    statement=("Inputs, moment kernels and the test satisfy integrated joint oscillation (H-cont), with at most "
+               "linear input growth and at most quadratic moment and test growth. Scalar-only maps are Borel and "
+               "continuous at the population tuple. "
+               "Then the same-draw feedback-to-frozen mean-square error, scalar deviations and test deviations have "
                "tails of every polynomial order. No rank or orientation assumption."),
     terms=(),
     lean_identity=f"""
@@ -796,7 +799,9 @@ ALL_DEGREE_REDUCTION = Claim(
     used_by="Square convergence and moment equivalences; no rule consumes it",
     statement=("For square (H-cont) feedback, all-degree empirical convergence, G-var moment boundedness and "
                "moment boundedness of the total opposite-class correction are equivalent, in fast-tail or "
-               "ordinary probability mode. There is no termwise direction bound."),
+               "ordinary probability mode. There is no termwise direction bound. For jointly pseudo-Lipschitz φ "
+               "and ψ, `ofGenX_star` and `ofGenX_integral` identify the embedded RankFree.Program's scalar centers "
+               "and frozen pseudo-Lipschitz test integrals with those of the GenX model."),
     terms=(),
     lean_identity=f"""
 {_RF_PROGRAM} (mode : {_RF}.Mode) (_hφ : ∃ p, P.gateCont p) (_hψ : ∃ p, P.scalarCont p),
@@ -809,7 +814,8 @@ MIXED_GROWTH_RATE = Claim(
     name="mixed_growth_rate",
     used_by="Square mixed-growth convergence with single-pivot admission; no rule consumes it",
     statement=("Mixed admissibility and one of four opposite-class conditions on every selected column yield "
-               "fixed moment ceilings on those columns and fast frozen, scalar and terminal-test deviations."),
+               "fixed moment ceilings on those columns, fast frozen and scalar deviations, and fast convergence "
+               "for each (S,1)-admissible terminal test."),
     terms=(),
     lean_identity=f"""
 {_RF_PROGRAM} (S : Set ℕ) (_h : P.Mixed S) (_ha : ∀ k < K, k ∈ S → P.admits S k)
@@ -823,8 +829,8 @@ LOCAL_JOINT_PL_RATE = Claim(
     used_by="Local joint PL convergence for square programs; no rule consumes it",
     statement=("Conditional on global joint PL tail bounds for square programs (GlobalPLTails), locally jointly PL "
                "inputs and moments and locally Lipschitz scalar maps give stretched-exponential tails for each "
-               "coordinate moment above its population value plus one. The exponent is the minimum of the "
-               "scalar and coordinate-moment exponents; all (H-cont) tests converge at every polynomial order."),
+               "positive even coordinate moment (order 2r) above its population value plus one. The exponent is "
+               "min(β(K,p,p), β(K,p,2r−1)); all (H-cont) tests converge at every polynomial order."),
     terms=(),
     lean_identity=f"""
 {_RF_PROGRAM} (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p)
@@ -838,8 +844,10 @@ LOCAL_JOINT_PL_RATE = Claim(
 LOCAL_JOINT_LIP_RATE = Claim(
     name="local_joint_lip_rate",
     used_by="Local Lipschitz convergence for square programs; no rule consumes it",
-    statement=("Jointly Lipschitz gates near the scalar limit suffice for fast G-var and correction-sum moment "
-               "ceilings and all-degree (H-cont) convergence. Moment integrands need not be PL."),
+    statement=("Gates are jointly Lipschitz near the scalar limit. Moment kernels satisfy H-cont at some "
+               "polynomial growth degree but need not be PL. Scalar-only maps are Borel and continuous at the "
+               "population tuple. These conditions give fast G-var and correction-sum moment ceilings and "
+               "all-degree (H-cont) convergence."),
     terms=(),
     lean_identity=f"""
 {_RF_PROGRAM} (_hφ : P.gatePL 0) (_hψ : ∃ p, P.scalarCont p),
@@ -852,8 +860,8 @@ EXACT_OPPOSITE_RATE = Claim(
     used_by="Square convergence with exact opposite-class identities; no rule consumes it",
     statement=("With mixed-growth admissibility, pure growth in selected coordinates for earlier opposite uses "
                "and all-row identities at their zero pivots give fixed moment ceilings on selected columns. "
-               "Same-draw frozen errors, scalar deviations and terminal-test deviations have tails of every "
-               "polynomial order."),
+               "Same-draw frozen errors and scalar deviations have tails of every polynomial order, as do the "
+               "deviations for each (S,1)-admissible terminal test."),
     terms=(),
     lean_identity=f"""
 {_RF_PROGRAM} (S : Set ℕ) (_h : P.Mixed S) (_ha : P.exactOpposite S)
