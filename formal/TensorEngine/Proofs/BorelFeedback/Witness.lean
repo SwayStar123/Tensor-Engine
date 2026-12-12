@@ -9,7 +9,6 @@ import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
 import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.BorelFeedback.Transfer
-import TensorEngine.Proofs.BorelFeedback.GaussianColumn
 import TensorEngine.Proofs.BorelFeedback.Master
 
 open Finset Filter MeasureTheory ProbabilityTheory
@@ -338,7 +337,95 @@ lemma witness_24 :
     Measurable witnessGram ∧
     (∀ j, (StagePolicy.hybrid ∅ g4Coef).Test g4 (fun x => witnessGram x j)) ∧
     KernelLifts g4 g4Coef witnessGram witnessLift := by
-  sorry
+  have h₀ : (0 : Fin 2) ∈ g4.pos 2 := by simp [Program.pos, g4_pivot_zero]
+  have h₁ : (1 : Fin 2) ∉ g4.pos 2 := by simp [Program.pos, g4_pivot_one]
+  have hd : (1 : Fin 2) ∉ g4.deadAt ∅ 2 := by simp [Program.deadAt]
+  have he (t : Row 1) (u : Row (Fintype.card ↑(g4.pos 2))) :
+      g4.embed ∅ g4Coef 2 t u 0 1 = (1+t 0) * g4.embed ∅ g4Coef 2 t u 0 0 := by
+    simp [Program.embed, h₀, h₁, hd, g4_same_one, g4Coef]
+  have hθ : (g4.pop 2).θ = 0 := by
+    funext j
+    rw [population_scalar_preserved g4 j (j := 1) (k := 2) le_rfl (by decide), g4_theta_one]
+  have hfr (u : Row (Fintype.card ↑(g4.pos 2))) (j : Fin 2) :
+      g4.frozenEmbed 2 u j = g4.frozenEmbed 2 u 0 := by
+    fin_cases j
+    · rfl
+    · simp [Program.frozenEmbed, Program.embed, h₀, h₁, hd, g4_same_one, g4_coef_one]
+  have hg : populationGram g4 witnessGram = (fun _ _ => 1 : Matrix (Fin 2) (Fin 2) ℝ) := by
+    ext a b
+    change (∫ u : Row 2, u a * u b ∂(g4.pop 2).law) = 1
+    have hs : (∫ u : Row 2, u a * u b ∂(g4.pop 2).law) =
+        ∫ u : Row 2, u 0 ^ 2 ∂(g4.pop 2).law := by
+      have hm₁ : Measurable (fun u : Row 2 => u a * u b) :=
+        (measurable_pi_apply a).mul (measurable_pi_apply b)
+      have hm₂ : Measurable (fun u : Row 2 => u 0 ^ 2) := (measurable_pi_apply _).pow_const 2
+      rw [← reduced_frozen_pushforward g4_standing 2 le_rfl,
+        integral_map (measurable_frozen_embed g4 2).aemeasurable hm₁.aestronglyMeasurable,
+        integral_map (measurable_frozen_embed g4 2).aemeasurable hm₂.aestronglyMeasurable]
+      apply integral_congr_ae
+      exact ae_of_all _ fun u => by simp [Function.comp_def, hfr u a, hfr u b, pow_two]
+    have hm := integral_map (μ := (g4.pop 2).law) (φ := GenX.restrRow (show 1 ≤ 2 by decide))
+      (GenX.measurable_restrRow (show 1 ≤ 2 by decide)).aemeasurable
+      (f := fun u : Row 1 => u 0 ^ 2)
+      (((measurable_pi_apply (0 : Fin 1)).pow_const 2).aestronglyMeasurable)
+    rw [population_law_restrRow g4_standing (by decide : 1 ≤ 2) le_rfl] at hm
+    rw [hs, ← (show (∫ u : Row 1, u 0 ^ 2 ∂(g4.pop 1).law) =
+      ∫ u : Row 2, u 0 ^ 2 ∂(g4.pop 2).law from hm), first_pop_constant_law g4 rfl,
+      Programs.Measurable.integral_limLaw_one (fun _ => measurable_const) (by norm_num)
+        ((measurable_pi_apply (0 : Fin 1)).pow_const 2)]
+    exact standard_gaussian_square
+  have hker (v : Row 2) : v ∈ matrixKer (populationGram g4 witnessGram) ↔ v 0 + v 1 = 0 := by
+    rw [hg]
+    unfold matrixKer
+    rw [LinearMap.mem_ker]
+    change Matrix.mulVec (fun _ _ : Fin 2 => (1 : ℝ)) v = 0 ↔ _
+    constructor
+    · intro h
+      simpa [Matrix.mulVec, dotProduct, Fin.sum_univ_two] using congrFun h 0
+    · intro h
+      funext j
+      simpa [Matrix.mulVec, dotProduct, Fin.sum_univ_two] using h
+  refine ⟨g4_strict.1, ?_, measurable_fst, ?_, ?_⟩
+  · refine ⟨(measurable_pi_apply 1).comp measurable_fst,
+      measurable_pi_iff.2 fun _ => (measurable_pi_apply 0).comp measurable_fst,
+      measurable_pi_iff.2 fun _ => (measurable_pi_apply 0).const_add 1,
+      1, zero_lt_one, ∅, MeasurableSet.empty, measure_empty, ?_⟩
+    intro u _ t _
+    simpa [g4Test] using he t u
+  · intro j
+    change g4.deadOsc ∅ g4Coef (fun x => x.1 j)
+    apply (deadOsc_empty_iff g4 g4Coef _).2
+    simpa only [Fin.append_left] using
+      packed_pseudoLipschitz_comp g4_strict.1 (Blocks.pl_coord (Fin.castAdd 1 j))
+  · unfold KernelLifts
+    dsimp only
+    rw [hθ]
+    refine ⟨fun a => ?_, ?_, ?_, 1, zero_lt_one, ∅, MeasurableSet.empty, measure_empty, ?_⟩
+    · have hc : Continuous (witnessLift a) := continuous_pi fun j => by
+        by_cases hj : j = 0
+        · simp only [witnessLift, hj, if_true]
+          change Continuous ((fun _ : Row 1 => (1 : ℝ)) + fun a => a 0)
+          exact continuous_const.add (continuous_apply _)
+        · simpa [witnessLift, hj] using (continuous_const : Continuous (fun _ : Row 1 => (-1 : ℝ)))
+      exact ⟨hc.measurable,hc.continuousAt⟩
+    · apply (linearIndependent_subsingleton_index_iff (fun a => witnessLift a 0)).2
+      intro a ha
+      have hz := congrFun ha 0
+      norm_num [witnessLift] at hz
+    · ext v
+      rw [Set.range_unique, Submodule.mem_span_singleton, hker]
+      constructor
+      · rintro ⟨r,rfl⟩
+        simp [witnessLift]
+      · intro hv
+        refine ⟨v 0, ?_⟩
+        funext j
+        fin_cases j
+        · simp [witnessLift]
+        · simp [witnessLift]
+          linarith
+    · intro u _ t _ a
+      simp [Fin.sum_univ_two, witnessLift, witnessGram, he]
 
 lemma witness_interp : PolyMoments (exactWitness.pop 3).law ∧
     H1 (exactWitness.pop 3).law (exactWitness.pop 3).θ witnessTest := by
