@@ -17,21 +17,10 @@ private lemma gaussian_mean_rootRate_of_growth {k : ℕ} {f : (Fin k → ℝ) �
       (∑ i, f (E i)) / n - ∫ u, f u ∂(stdPi k) := by
   apply rootRate_of_even_moments
   intro p hp
-  -- Raising the growth bound to the requested even power preserves Gaussian integrability.
-  have hp' : 2 * p ≠ 0 := by omega
-  have hmem : MemLp f (2 * p : ℕ) (stdPi k) := by
-    -- The whole even exponent is a finite natural cast in ℝ≥0∞.
-    apply (integrable_norm_rpow_iff hf.aestronglyMeasurable
-      (Nat.cast_ne_zero.mpr hp') (ENNReal.natCast_ne_top (2 * p))).1
-    simp only [ENNReal.toReal_natCast, Real.rpow_natCast, Real.norm_eq_abs]
-    refine integrable_stdPi_of_growth (hf.abs.pow (2 * p)).aestronglyMeasurable
-      (C := C ^ (2 * p)) (r := q * (2 * p)) fun u => ?_
-    rw [abs_of_nonneg (pow_nonneg (abs_nonneg (f u)) _), pow_mul (1 + ‖u‖) q (2 * p),
-      ← mul_pow C ((1 + ‖u‖) ^ q) (2 * p)]
-    exact pow_le_pow_left₀ (abs_nonneg (f u)) (hg u) _
   -- The iid estimate supplies integrability and the same numerator at every positive width.
   exact ⟨(2 * p : ℝ) ^ (2 * p) * (∫ u, |f u - ∫ v, f v ∂(stdPi k)| ^ (2 * p) ∂(stdPi k)),
-    fun n hn => iid_mean_even_moment (stdPi k) hp hn hmem⟩
+    fun n hn => Rate.iid_mean_even_moment (stdPi k) hp hn
+      (memLp_stdPi_of_growth (by positivity) hf.measurable hg)⟩
 
 /-- P74 (1), a locally PL Gaussian row average can read its own root-rate parameter. -/
 theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
