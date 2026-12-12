@@ -10,6 +10,17 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
+/-- A summable exponential cost forces the widths past any cutoff of the upper bound. -/
+theorem complete_of_upper {bad : ℕ → ℝ≥0∞} {width : ℕ → ℕ} {K : ℝ} (N : ℕ)
+    (cost : ℕ → ℝ) (hc : Monotone cost) (hf : ∀ m, bad m ≠ ∞)
+    (hs : Summable fun m => Real.exp (-(cost (width m))))
+    (hu : ∀ᶠ m in atTop, N ≤ width m → bad m ≤ ENNReal.ofReal (K * Real.exp (-(cost (width m))))) :
+    (∑' m, bad m) ≠ ∞ := by
+  refine tsum_ne_top_of_eventually_le (b := fun m => ENNReal.ofReal (K * Real.exp (-(cost (width m)))))
+    hf ?_ (hs.mul_left K).tsum_ofReal_ne_top
+  filter_upwards [hu, hs.tendsto_atTop_zero.eventually (Iio_mem_nhds (Real.exp_pos (-(cost N))))] with m hm h
+  exact hm (le_of_not_gt fun hlt => (Real.exp_lt_exp.mp h).not_ge (neg_le_neg (hc hlt.le)))
+
 variable {C : Type} [Fintype C] [Nonempty C]
 
 /-- A stretched rate is summable along positive profiles whose `exp (-a (min n)^β)` are summable for every `a > 0`. -/

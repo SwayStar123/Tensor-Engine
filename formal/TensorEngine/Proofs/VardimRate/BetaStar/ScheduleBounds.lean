@@ -7,7 +7,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal.BetaStar
 
-variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+variable {C : Type} [Fintype C] [Nonempty C]
 
 /-- An eventual balanced-box estimate makes the tail summable along the ratio schedule. -/
 theorem box_tail_summable {β : ℝ} (hβ : 0 < β) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c)
@@ -25,17 +25,9 @@ theorem box_tail_summable {β : ℝ} (hβ : 0 < β) {ρ : C → ℝ} (hρ : ∀ 
     exact hm.1.R_one_le
   obtain ⟨K, hK, a, ha, N, htail⟩ := hb R hR
   obtain ⟨j, _, hshift⟩ := summable_minDim_of_ratio hβ hρ n hn hw
-  have hs : Summable (fun m => Real.exp (-(a * (minDim (n m) : ℝ) ^ β))) :=
-    (summable_nat_add_iff j).mp (hshift a ha)
-  have hsmall := hs.tendsto_atTop_zero.eventually
-    (Iio_mem_nhds (Real.exp_pos (-(a * (N : ℝ) ^ β))))
-  refine tsum_ne_top_of_eventually_le (b := fun m =>
-    ENNReal.ofReal (K * Real.exp (-(a * (minDim (n m) : ℝ) ^ β)))) (fun m => hf (n m)) ?_ ?_
-  · filter_upwards [he, hsmall] with m hm h
-    apply htail _ hm.1
-    by_contra! hlt
-    exact (not_le_of_gt (Real.exp_lt_exp.mp h)) (neg_le_neg (mul_le_mul_of_nonneg_left
-      (Real.rpow_le_rpow (Nat.cast_nonneg _) (Nat.cast_le.mpr hlt.le) hβ.le) ha.le))
-  · exact (hs.mul_left K).tsum_ofReal_ne_top
+  exact complete_of_upper (width := fun m => minDim (n m)) (K := K) N (fun x => a * (x : ℝ) ^ β)
+    (fun _ _ h => mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (Nat.cast_nonneg _) (Nat.cast_le.mpr h) hβ.le) ha.le)
+    (fun m => hf (n m)) ((summable_nat_add_iff j).mp (hshift a ha))
+    (he.mono fun m hm => htail (n m) hm.1)
 
 end TensorEngine.VardimReal.BetaStar

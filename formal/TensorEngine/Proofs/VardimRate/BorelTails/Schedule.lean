@@ -45,7 +45,7 @@ lemma scale_lower (H : TailScale) (hH : H.Valid) {a : ℝ} (ha : 0 < a) :
     exact Real.rpow_le_rpow (by positivity) (by push_cast at hlog; linarith) hγ.le
 
 /-- Shift the deterministic moving centre using its continuity, then sum the tails. -/
-lemma complete_of_upper (P : Observable C) {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ}
+lemma complete_of_moving_upper (P : Observable C) {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ}
     (hn : RatioSchedule n w r) (H : TailScale) (hH : H.Valid) (hs : CostSum H.eval w)
     (z : (C → ℕ) → ℝ) (hz : Tendsto (fun m => z (n m)) atTop (𝓝 (center P r))) (D : Set (C → ℕ))
     (hdom : ∀ᶠ m in atTop, n m ∈ D) (hu : ∀ ε > (0 : ℝ), Upper P D z H.eval ε) :
@@ -54,11 +54,14 @@ lemma complete_of_upper (P : Observable C) {n : ℕ → C → ℕ} {w : ℕ → 
   obtain ⟨R, a, ha, hev⟩ := eventually_balanced_minDim hn.pos hn.ratio
   obtain ⟨c, hc, hscale⟩ := scale_lower H hH ha
   obtain ⟨K, hK, b, hb, hU⟩ := hu (ε/2) (half_pos hε)
-  refine tsum_ne_top_of_eventually_le (b := fun m =>
-    ENNReal.ofReal (K * Real.exp (-((b*c) * H.eval (w m)))))
-    (fun _ => measure_ne_top _ _) ?_ (((hs (b*c) (mul_pos hb hc)).mul_left K).tsum_ofReal_ne_top)
-  have hz' := Metric.tendsto_nhds.1 hz (ε/2) (half_pos hε)
-  filter_upwards [hev, hdom, hn.width.eventually hscale, hz'] with m hm hd hs hz'
+  refine complete_of_upper (width := fun m => minDim (n m)) (K := K) 0 (fun x => b * H.eval x)
+    (fun _ _ h => mul_le_mul_of_nonneg_left (H.eval_mono hH (Nat.cast_nonneg _) (Nat.cast_le.2 h)) hb.le)
+    (fun _ => measure_ne_top _ _) ?_ ?_
+  · apply (hs (b*c) (mul_pos hb hc)).of_norm_bounded_eventually_nat
+    filter_upwards [hev, hn.width.eventually hscale] with m hm h
+    rw [Real.norm_eq_abs, abs_of_pos (Real.exp_pos _), mul_assoc]
+    exact Real.exp_le_exp.2 (neg_le_neg (mul_le_mul_of_nonneg_left (h _ hm.2.2) hb.le))
+  filter_upwards [hdom, Metric.tendsto_nhds.1 hz (ε/2) (half_pos hε)] with m hd hz' _
   calc
     tail P (n m) (center P r) ε ≤ tail P (n m) (z (n m)) (ε/2) := by
       apply measure_mono
@@ -67,10 +70,7 @@ lemma complete_of_upper (P : Observable C) {n : ℕ → C → ℕ} {w : ℕ → 
       change ε / 2 ≤ |average P (n m) W - z (n m)|
       rw [Real.dist_eq] at hz'
       linarith [abs_sub_le (average P (n m) W) (z (n m)) (center P r)]
-    _ ≤ _ := (hU (n m) hd).trans (ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_left
-      (Real.exp_le_exp.2 (neg_le_neg (by
-        rw [mul_assoc]
-        exact mul_le_mul_of_nonneg_left (hs _ hm.2.2) hb.le))) hK.le))
+    _ ≤ _ := hU (n m) hd
 
 /-- Arbitrarily small lower exponent constants imply necessity for complete convergence. -/
 lemma cost_of_complete (K : Observable C → Prop) {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ}
@@ -202,7 +202,7 @@ lemma depth_complete_suff (f : Bool) (D q b : ℕ) (hq : 1 ≤ q) {n : ℕ → C
   have hq' : (1 : ℝ) ≤ q := by exact_mod_cast hq
   have hb : (0 : ℝ) ≤ b := Nat.cast_nonneg _
   cases f
-  · refine complete_of_upper P hn _ hH hs (fun m => center P (minimumRatios m)) (schedule_center P
+  · refine complete_of_moving_upper P hn _ hH hs (fun m => center P (minimumRatios m)) (schedule_center P
       (continuousOn_realLimit P.spec hP.1 (fun k hk => (hP.2.1 k hk).polyBounded (zero_le_one.trans hq'))
         P.cls hP.2.2.1 (hP.2.2.2.polyBounded hb)) hn)
       (box R) hbox fun ε hε => ?_
@@ -216,7 +216,7 @@ lemma depth_complete_suff (f : Bool) (D q b : ℕ) (hq : 1 ≤ q) {n : ℕ → C
     have hz : Tendsto (fun _ : ℕ => center P (fun _ => 1)) atTop (𝓝 (center P r)) := by
       rw [show center P r = center P (fun _ => 1) from hc]
       exact tendsto_const_nhds
-    refine complete_of_upper P hn _ hH hs (fun _ => center P (fun _ => 1)) hz {m | ∀ c, 0 < m c}
+    refine complete_of_moving_upper P hn _ hH hs (fun _ => center P (fun _ => 1)) hz {m | ∀ c, 0 < m c}
       (hbox.mono fun m hm => (show Balanced (n m) R (minDim (n m)) from hm).pos) fun ε hε => ?_
     obtain ⟨K, hK, a, ha, hU⟩ := vardim_borel_stretched_forward P q b hq' hb hP hd hF ε hε
     refine ⟨K, hK, a, ha, fun m hm => (hU m hm).trans (ENNReal.ofReal_le_ofReal ?_)⟩
@@ -281,7 +281,7 @@ lemma controlled_complete_suff (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
     rw [show center P r = center P (fun _ => 1) from hc]
     exact tendsto_const_nhds
   have hH : (TailScale.logarithmic (2/h)).Valid := (lt_div_iff₀ hh).2 (by simpa using hh₂)
-  exact complete_of_upper P hn _ hH hs (fun _ => center P (fun _ => 1)) hz {m | ∀ c, 0 < m c}
+  exact complete_of_moving_upper P hn _ hH hs (fun _ => center P (fun _ => 1)) hz {m | ∀ c, 0 < m c}
     (hbox.mono fun m hm => (show Balanced (n m) R (minDim (n m)) from hm).pos)
     (fun ε hε => vardim_borel_controlled_log_rate P h hh hh₂ hp.1 hp.2 ε hε)
 
