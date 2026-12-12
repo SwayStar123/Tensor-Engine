@@ -2,7 +2,7 @@
 import Mathlib.Tactic.Linarith
 import TensorEngine.Proofs.Core.ScalarEntry
 import TensorEngine.Proofs.Core.ScalarProject
-import TensorEngine.Proofs.Core.ScalarTerm
+import TensorEngine.Proofs.Core.ScalarSignals
 
 namespace TensorEngine.Core.Scalar
 
@@ -99,6 +99,7 @@ structure Correct {p e m b} (r : Interpretation p e m b) (a : Summary) : Prop wh
   guards : Guards p e r.values
   output : ∀ x, r.values (p.nodes.length-1) x → Contains a.value.range x
   placed : a.entries → p.arity = 1 ∧ AffineEntry (r.cells (p.nodes.length-1))
+  origins : Backed (Origin e p.nodes) a.value
   signals :
     match normalized p.nodes.toArray p.labels with
     | some (_,_,sink) => a.value.floor = none ∧ a.value.dominated = false ∧ a.value.form = .other ∧
@@ -121,7 +122,7 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
   split
   · rename_i i k sink eq
     refine ⟨h,guards_sound r.exec,fun x hx => (row_execution_sound (r.rows i k sink eq x hx)).1,
-      by simp,?_⟩
+      by simp,⟨⟨by simp [rowFact],by simp [rowFact]⟩,by simp [rowFact]⟩,?_⟩
     rw [eq]
     refine ⟨rfl,rfl,rfl,?_⟩
     intro x hx safe
@@ -134,10 +135,17 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
       | some v =>
         obtain ⟨i,k,s⟩ := v
         exact (no i k s eq).elim
-    refine ⟨h,guards_sound r.exec,?_,keeps_sound r.coordinates p.labels p.arity,?_⟩
+    have backed : Backed (Origin e p.nodes) ((facts e p.nodes).back?.getD top) := by
+      rw [Array.back?_eq_getElem?, facts_size]
+      exact signals_sound e p.nodes _
+    refine ⟨h,guards_sound r.exec,?_,keeps_sound r.coordinates p.labels p.arity,?_,?_⟩
     · intro x hx
       split <;> first | exact out x hx | skip
       split <;> first | exact out x hx | exact unknown_contains _
+    · split <;> first | exact backed | skip
+      split
+      · exact ⟨⟨backed.floor,backed.dominated⟩,backed.rms⟩
+      · exact backed
     · simp only [none]
       split <;> first | exact ⟨rfl,rfl,rfl⟩ | skip
       split <;> exact ⟨rfl,rfl,rfl⟩
