@@ -213,14 +213,13 @@ class FeatureReduce(Primitive):
                 kept = (*y.labels[:i], one, *y.labels[i:])
                 y = term.move(kept, term.Bc(one, 1), y)
 
-        def scale(ctx):
-            return per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
+        scale = term.CountRatio(total_size(over), over) if op.attrs["operation"] == "mean" else None
 
         def execute(xs, w, ctx):
             total = xs[0].sum(axes, keepdim=op.attrs["keepdim"])
-            return total * ctx.factor(op) * scale(ctx)
+            return total * ctx.factor(op) * (scale(ctx) if scale is not None else 1.)
         y = term.co("mul", y, term.Fac())
-        if op.attrs["operation"] == "mean":
+        if scale is not None:
             y = term.co("mul", y, term.Const((), scale))
         return term.Defn(y, execute)
 
