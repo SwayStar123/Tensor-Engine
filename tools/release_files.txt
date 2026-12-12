@@ -3621,6 +3621,7 @@ formal/TensorEngine/Proofs/VardimRate/BorelTails/BlockMarking.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/BoundedCenter.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/BoundedSection.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/BoundedSmoothing.lean
+formal/TensorEngine/Proofs/VardimRate/BorelTails/BoxTracking.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/Calibration.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/ClipTail.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/Concentration.lean
@@ -3637,12 +3638,14 @@ formal/TensorEngine/Proofs/VardimRate/BorelTails/GraphPlan.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/IidCost.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/InnovationBound.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointCenter.lean
+formal/TensorEngine/Proofs/VardimRate/BorelTails/JointCover.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointEnvelope.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointEvent.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointFilter.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointLift.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointParameters.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointPositive.lean
+formal/TensorEngine/Proofs/VardimRate/BorelTails/JointPrefix.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointRate.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointResponse.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/JointSection.lean
@@ -3668,6 +3671,8 @@ formal/TensorEngine/Proofs/VardimRate/BorelTails/ProjectedTrial.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/ProjectedWindow.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/Propagation.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/Rate.lean
+formal/TensorEngine/Proofs/VardimRate/BorelTails/RatioRays.lean
+formal/TensorEngine/Proofs/VardimRate/BorelTails/RayCalibration.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/RefocusExecute.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/RefocusLimit.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/RefocusSelection.lean
@@ -3694,6 +3699,7 @@ formal/TensorEngine/Proofs/VardimRate/BorelTails/StructuralStops.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/TailBounds.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/TailScale.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/Tolerance.lean
+formal/TensorEngine/Proofs/VardimRate/BorelTails/Transport.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/TrialAverage.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/TrialMoment.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/TrialRate.lean
