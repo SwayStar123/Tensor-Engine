@@ -2649,3 +2649,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **Labelled primitives (2026-12-12).** All 44 kinds define a term. The interpreter checks the kernel
+  (`tests/test_defn.py`); shared readers derive coordinates, sums, structural zeros, derivatives, moments and
+  exponent rules where supported. `Graph.define` lowers supported expressions to graph operations.

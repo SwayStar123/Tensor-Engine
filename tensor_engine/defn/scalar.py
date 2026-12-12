@@ -161,8 +161,6 @@ def _top(*args):
 
 @core.verified(_top)
 def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="float16"):
-    if defn is None:
-        return Facts()
     nodes, wire, axes = program(op, defn, floors, ceilings)
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {axes} {_visibility(op, nodes)} 0")
 
@@ -219,7 +217,7 @@ def _measure(request, nodes, step):
                 rows = rows.reshape(rows.shape[:-pad])
             return _rows(request, rows, rows, False)
         if isinstance(t, term.Sel) and not t.finite:
-            # The selector may see a bias. Measure the unmodified entries it selects.
+            # Bound the selected scores by the whole unbiased row. Mixed signs leave the sum unknown.
             scores = next((x for x in nodes if isinstance(x, term.Input) and x.index == 0), None)
             if scores is None or t.along not in scores.labels:
                 return False
@@ -252,7 +250,7 @@ def _measure(request, nodes, step):
 
 def divisor(op, defn, z, step):
     from ..primitives.base import entry_floor
-    if defn is None or not core.available():
+    if not core.available():
         return False
     nodes, wire, axes = program(op, defn)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
@@ -284,8 +282,6 @@ def _jet(request):
 
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     """The first differential and finite step, conditional on both divisor guards."""
-    if defn is None:
-        raise NotImplementedError(f"onset: no structural-zero rule for op kind {op.kind!r}")
     start = [*z, *([bool(pz)] if op.param else [])]
     if not core.available():
         return Jet(False, True, (False,) * len(start))
@@ -298,7 +294,7 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
 
 def uniform(defn, values):
     from ..uniform_value import Uniform
-    if defn is None or not core.available():
+    if not core.available():
         return None
     t = defn.out
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):

@@ -65,8 +65,6 @@ def _reply(request):
 
 
 def keys(op, defn, own=False, restriction=None):
-    if defn is None:
-        return Keys()
     if not core.available():
         return Keys("unknown" if any(l.sort == term.KEY for l in defn.out.labels) else "_")
     counts = []

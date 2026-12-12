@@ -55,8 +55,6 @@ def _lead_source(t):
     from . import of
     while (op := t.producer) is not None and len(op.inputs) == 1:
         defn = of(op).defn(op)
-        if defn is None:
-            break
         nodes = term.walk(defn.out)
         inputs = [n for n in nodes if isinstance(n, term.Input)]
         if len(inputs) != 1:
