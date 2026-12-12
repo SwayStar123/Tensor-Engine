@@ -1,0 +1,123 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledEnvelope
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
+import TensorEngine.Proofs.BorelFeedback.VarDim.ForwardGaussian
+import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
+
+open MeasureTheory ProbabilityTheory Finset
+open scoped Classical
+
+noncomputable section
+
+namespace TensorEngine.BorelFeedback.VarDim
+
+open Programs Programs.Measurable
+
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
+    {P : Program C M L} {b : Coefficients L}
+
+def CtrlTest (P : Program C M L) (b : Coefficients L) {k : ℕ} (f : Row k × Row L → ℝ) : Prop :=
+  Measurable f ∧ HCtrl (P.reducedLaw unitScales k) (P.pop unitScales k).θ
+    (fun x => f (P.embed unitScales ∅ b k x.2 x.1 0,x.2))
+
+structure CtrlData (P : Program C M L) (b : Coefficients L) (K : ℕ) : Prop where
+  core : ExactCore P unitScales K ∅ b
+  tests : P.integrands (fun _ => CtrlTest P b) K
+  one : OneOrientation P K
+
+lemma empty_dead_eq (P : Program C M L) (p : Scales) (k : ℕ)
+    (u : Row (Fintype.card ↑(P.deadAt p ∅ k))) : u = 0 := by
+  funext i
+  have hi := ((Fintype.equivFin ↑(P.deadAt p ∅ k)).symm i).property
+  simp [Program.deadAt] at hi
+
+namespace CtrlData
+
+variable (h : CtrlData P b K)
+include h
+
+lemma borel : P.jointBorel K := by
+  refine ⟨⟨fun j hj => (h.tests.1 j hj).1,?_⟩,?_⟩
+  · intro j
+    have hh := h.tests.2 j
+    cases he : P.scalar j <;> rw [he] at hh
+    · exact hh.1
+    · trivial
+  · intro j
+    have hh := h.core.scalar.2 j
+    cases he : P.scalar j <;> rw [he] at hh
+    · trivial
+    · exact hh.1
+
+lemma noOpp (hk : k < K) {j : ℕ} (hj : j < k) : cls P.mat P.tr j ≠ oppClass P.mat P.tr k := by
+  intro he
+  obtain ⟨hm,ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 he
+  exact ht (h.one j (hj.trans hk) k hk hm)
+
+lemma opp_empty (hk : k < K) : P.keep unitScales k (oppClass P.mat P.tr k) = ∅ := by
+  apply eq_empty_of_forall_notMem
+  intro j hj
+  obtain ⟨hlt,he,_⟩ := mem_retained_iff.1 hj
+  exact h.noOpp hk hlt he
+
+lemma moments (hk : k ≤ K) : CtrlMoments (P.pop unitScales k).law := by
+  letI := (forward_pop_gaussian_centered P unitScales K
+    (fun _ hk _ hj => h.noOpp hk hj) k hk).1
+  exact gaussian_ctrl_moments _
+
+lemma reduced (hk : k ≤ K) : CtrlMoments (P.reducedLaw unitScales k) :=
+  (h.moments hk).map (measurable_pick _) (norm_pick_le_reduced _)
+
+lemma classMoments (hk : k ≤ K) (c : C) : CtrlMoments (classPosLaw P unitScales k c) :=
+  (h.moments hk).map (measurable_pick _) (norm_pick_le_reduced _)
+
+/-- The controlled frozen gates have the L² data needed by the common Gram update. -/
+private lemma population_data (hk : k ≤ K) :
+    (∀ i < k, MemLp (P.freeze unitScales i) 2 (P.pop unitScales i).law) ∧
+    (∀ j < k, P.pivot unitScales j = 0 → j ∉ (∅ : Set ℕ) →
+      ∀ a ∈ P.keep unitScales j (cls P.mat P.tr j), b j (P.pop unitScales j).θ a = P.coef unitScales j a) := by
+  induction k with
+  | zero => exact ⟨fun _ hi => (Nat.not_lt_zero _ hi).elim,fun _ hj => (Nat.not_lt_zero _ hj).elim⟩
+  | succ k ih =>
+    have hk' : k < K := hk
+    obtain ⟨hL,hC⟩ := ih hk'.le
+    have hB := h.borel
+    have hBk : P.jointBorel k := ⟨⟨fun a ha => hB.1.1 a (ha.trans hk'),hB.1.2⟩,hB.2⟩
+    have hPush := scaled_reduced_frozen_pushforward_of_memLp (p := unitScales)
+      hBk (fun i hi => window_inp_memLp_of_freeze hB (hi.trans hk').le
+        (fun a ha => hL a (ha.trans_lt hi))) le_rfl
+    have hG := h.tests.1 k hk'
+    have hm : Measurable (P.freeze unitScales k) := hG.1.comp (measurable_id.prodMk measurable_const)
+    have hK : MemLp (P.freeze unitScales k) 2 (P.pop unitScales k).law := by
+      rw [← hPush]
+      apply (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2
+      apply (integrable_map_measure (hm.pow_const 2).aestronglyMeasurable measurable_frozenEmbed.aemeasurable).2
+      have hf := (controlled_window_envelope hG.2).frozen
+      have he (u) := hybrid_window_embed_at_center h.core.causal hk'.le hC u
+      simp only [empty_dead_eq] at he
+      simp_rw [he] at hf
+      exact h.reduced hk'.le _ ((hm.comp measurable_frozenEmbed).pow_const 2)
+        (by simpa only [sq,Function.comp_def,Program.freeze] using hf.mul hf)
+    have hAll (i : ℕ) (hi : i < k+1) : MemLp (P.freeze unitScales i) 2 (P.pop unitScales i).law := by
+      rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
+      · exact hL i hi
+      · exact hK
+    refine ⟨hAll,?_⟩
+    intro j hj hz hd
+    rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
+    · exact hC j hj hz hd
+    · exact hybrid_window_center_coefficient hB h.core hk' hz hd
+        (fun i hi => window_inp_memLp_of_freeze hB (hi.trans hk'.le)
+          (fun a ha => hAll a (Nat.lt_succ_of_le (ha.trans hi)))) hC
+
+lemma facts : WindowFacts P unitScales (.hybrid ∅ b) K :=
+  ⟨h.borel,fun _ hi => window_inp_memLp_of_freeze h.borel hi.le
+    (fun a ha => (h.population_data le_rfl).1 a (ha.trans_lt hi)),
+    fun _ hj => (h.moments hj).poly,h.core⟩
+
+lemma center (hk : k ≤ K) (u : Row (Fintype.card ↑(P.pos unitScales k))) :
+    P.embed unitScales ∅ b k (P.pop unitScales k).θ u 0 = P.frozenEmbed unitScales k u := by
+  have he := hybrid_window_embed_at_center h.core.causal hk (h.population_data hk).2 u
+  simpa only [empty_dead_eq] using he
+
+end CtrlData
+end TensorEngine.BorelFeedback.VarDim
