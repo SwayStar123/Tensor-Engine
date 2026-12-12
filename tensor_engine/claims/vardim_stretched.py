@@ -183,7 +183,13 @@ VARDIM_BETA_STAR_SHARP = Claim(
 VARDIM_BETA_STAR_THREE = Claim(
     name="vardim_beta_star_three",
     used_by="No rule consumes this claim",
-    statement="At three MatMuls the class exponent is min(1/(p+1), 2/((p_out+1)*(p+1))).",
+    statement=(
+        _BETA_CLASS + "At D = 3, β* = min(1/(p+1), 2/((p_out+1)*(p+1))). Fix an admissible "
+        "(p,q,p_out) and R ≥ 1. For every depth-3 program in this class and ε > 0, " + _BETA_TAIL +
+        " is at most K exp(-b n_min^β*) for some K,b > 0. For every a > 0, some depth-3 program "
+        "in the same class and 0 < ε ≤ 1 give a matching lower bound k exp(-a n_min^β*) for some "
+        "k > 0. Both bounds hold uniformly over n_max ≤ R n_min for sufficiently large n_min."
+    ),
     terms=(),
     lean_identity=_BETA_CLASSES + """
   ∀ (p q out : ℕ), VardimReal.BetaStar.OutputLabel p q out → ∀ {R : ℝ}, 1 ≤ R →
