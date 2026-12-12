@@ -1138,7 +1138,7 @@ def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
     a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
     (a if fixed_first else b).layout = ("batch", 1, d)
     (b if fixed_first else a).layout = ("batch", g.seq, d)
-    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"))
+    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"), CROSS_ENTROPY)
     return g
 
 
