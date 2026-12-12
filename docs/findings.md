@@ -736,6 +736,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [An asserted duration exponent speaks of the gain the step transmits](findings_log.md#2026-12-12--an-asserted-duration-exponent-speaks-of-the-gain-the-step-transmits)
+- [The fixed-grid attention test's moved eps reading matches execution](findings_log.md#2026-12-12--the-fixed-grid-attention-tests-moved-eps-reading-matches-execution)
 - [Channels-first index maps fixed at the root: positions are the layout's grid, row-major](findings_log.md#2026-12-12--channels-first-index-maps-fixed-at-the-root-positions-are-the-layouts-grid-row-major)
 - [Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores](findings_log.md#2026-12-12--floor-bound-and-norms-saturate-are-the-cores-the-next-blocker-is-init-coherence-at-attention-scores)
 - [Channels-first index maps read the channel axis as positions; probed over the grid, pool, crop and roll are refuted](findings_log.md#2026-12-11--channels-first-index-maps-read-the-channel-axis-as-positions-probed-over-the-grid-pool-crop-and-roll-are-refuted)

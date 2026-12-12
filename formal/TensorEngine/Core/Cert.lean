@@ -30,6 +30,7 @@
 import TensorEngine.Core.Attained
 import TensorEngine.Core.Sha256
 import TensorEngine.Core.Verdict
+import TensorEngine.Generated.Desiderata
 import TensorEngine.Rules.Model
 
 namespace TensorEngine.Core.Cert
@@ -41,6 +42,23 @@ open TensorEngine.Rules TensorEngine.Solver
 def regime : Expr → Bool
   | .regime .. => true
   | _ => false
+
+/-- The regime reads on `e`'s effect spine (its `.seq` effects, where the engine's rules declare them: operand, gain,
+    saturates); none where one sits elsewhere. -/
+def spineRegimes : Expr → Option (List (Expr × Expr × Bool))
+  | .seq a b => do pure ((← spineRegimes a) ++ (← spineRegimes b))
+  | .regime x g s => if x.has regime || g.has regime then Option.none else some [(x, g, s)]
+  | e => if e.has regime then Option.none else some []
+
+/-- The regime reads of a rule expression taken in `env`, each operand and gain one term there. -/
+def regimeReads (env : Env) (e : Expr) : Except String (List RegimeRead) := do
+  let some reads := spineRegimes e | throw "a regime read off its rule's effect spine"
+  reads.mapM fun (x, g, s) => do
+    let one := fun (what : String) (y : Expr) => match (eval env y).run' {} with
+      | .ok [t] => pure t
+      | .ok ts => throw s!"a regime {what} of {ts.length} terms"
+      | .error e => throw s!"a regime {what}: {e}"
+    pure ⟨x, ← one "operand" x, ← one "gain" g, s⟩
 
 /-- Why a replay's terms bound no lower-bound row (an attained change, a non-lazy row, an exact scale): they read a
     propagation share at its bound 1 or a floored divisor's branch above its limit, which the core covers in
@@ -126,7 +144,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         terms := if drops then ts.filter keptTerms.contains else ts,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
-        regimes := taken.any (·.has regime),
+        regimes := (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads env e,
         over := (kept.flatMap fun (env, e) => e.overstated env over).eraseDups, dropped := drops }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted
     if let some why := if lower then boundRead c rp else Option.none then throw s!"call {k} {why}"
@@ -305,29 +323,53 @@ def covered (c : Cert) (rs : List Replay) : List String :=
       | .ok l => if (uncovered c rs g l).isNone then some g.out else Option.none
       | .error _ => Option.none
 
-/-- Call `k`'s rules have a `regime` read in some branch (or are not in the rule model): what a call the core does not
-    replay may read as a regime. -/
-def mayRegime (c : Cert) (k : Nat) : Bool :=
-  match c.calls[k]?.bind fun call => (c.ops[call.op]?).map (call.fn, ·) with
-  | some (fn, g) =>
-    let kind := Protocol.str g.fields "kind" ""
-    let delta := (Gen.deltaRules kind).map (·.delta)
-    let rules := if fn == "delta" then [delta] else [(Gen.forwardRules kind).map (·.forward), delta]
-    rules.any fun r => r.all (·.has regime)
-  | Option.none => true
+/-- A regime operand's key in `Generated.desideratumReads` (the input's index or name, `param` the parameter) and
+    whether its value is one of the engine's witnessed alternatives: an input (at its exact scale in an exact rerun) or
+    the parameter's init scale. -/
+def operandKey : Expr → String × Bool
+  | .input i => (toString i, true)
+  | .item .input (some s) => (s, true)
+  | .var .sigma => ("param", true)
+  | .var .grown => ("param", false)
+  | _ => ("", false)
 
-/-- Call `k` at its inputs' exact scales (`ex`), as the core reruns it: its twin at the forward variables (the same
-    op, rule and fields but `xs`) rerun there. -/
-def exactTwin (c : Cert) (ex : List (String × Exact)) (k : Nat) : Option Replayed := do
-  let call ← c.calls[k]?
-  let g ← c.ops[call.op]?
-  let xs ← ((inputExacts ex g).toOption).bind (·.mapM id)
-  let cxs ← (Protocol.list call.fields "xs").toOption
-  guard (cxs.length == xs.length && (cxs.zip xs).all fun (a, b) => (a.sub b).all (·.2 == 0))
-  let rest := fun (call : Call) => call.fields.filter (·.1 != "xs")
-  let k0 ← (List.range c.calls.length).find? fun k0 => (c.calls[k0]?).any fun twin =>
-    twin.op == call.op && twin.fn == call.fn && rest twin == rest call && (replay c k0 twin).toOption.isSome
-  (c.calls[k0]?).bind fun twin => (replay c k0 twin (some xs)).toOption
+/-- Op `j`'s nondegenerate rows (`solve`'s `nondegenerate` desiderata): per regime read the engine enforces
+    (saturating, or a `Generated.desideratumReads` one), `operand + gain ≥ 0` at the operand's exact scale (its forward
+    call rerun at its inputs' exact scales), the engine's forward alternative (`forward_typed` is the exact scale).
+    Trusted: an op's reads are alike wherever its rules run (`semantics.regime_reads`). -/
+def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) :
+    Except String (List (String × Row)) := do
+  let kind := Protocol.str g.fields "kind" ""
+  let some k := (recipeCalls c "F" j "forward").head? | throw "no forward call reads its inputs at their forward scales"
+  let some call := c.calls[k]? | throw s!"no call {k}"
+  let main ← (rs.getD k (.error "")).mapError (s!"call {k}: " ++ ·)
+  let enforced := fun (r : RegimeRead) =>
+    r.saturates || Generated.desideratumReads.contains (kind, (operandKey r.operand).1)
+  let declared ← main.regimes
+  if !declared.any enforced then return []
+  let some xs := (← inputExacts ex g).mapM id | throw "an input's exact scale is unknown"
+  if g.split then throw "its forward reads are split"
+  let rerun ← (replay c k call (some xs)).mapError (s!"call {k} at its inputs' exact scales: " ++ ·)
+  let reads ← rerun.regimes
+  if reads.map (fun r => (r.gain, r.saturates)) != declared.map (fun r => (r.gain, r.saturates)) then
+    throw "its regime reads differ at its inputs' exact scales"
+  (reads.filter enforced).mapM fun r => do
+    let (key, witnessed) := operandKey r.operand
+    if !witnessed then throw "a regime read of neither an input nor the parameter's init scale"
+    let some row := termRow c.axis (Exp.one.sub (r.value.add r.gain)) [] |
+      throw "a regime read of a key neither the axis nor an unknown"
+    pure (s!"the nondegenerate read of {g.out}'s {key}", row)
+
+/-- Op `j`'s nondegenerate rows, or why they are not rebuilt. -/
+def nondegenerateEntries (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : List Entry :=
+  let kind := Protocol.str g.fields "kind" ""
+  let refuse := fun (why : String) => [(.error s!"the nondegenerate desideratum covers {g.out}'s regime reads: {why}" : Entry)]
+  if (Gen.deltaRules kind).any (·.delta.has regime) then refuse "its delta rule reads one, not rebuilt by the checker"
+  else match Gen.forwardRules kind with
+    | Option.none => refuse "its forward rule is not in the rule model"
+    | some r => if !r.forward.has regime then [] else match nondegenerateRows c rs ex j g with
+      | .ok rows => rows.map .ok
+      | .error e => refuse e
 
 /-- The rows of the desiderata the derivation enables (`assume ds`). -/
 def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
@@ -337,15 +379,9 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
     else if family == "non_lazy" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
       | some g => if g.stream.isEmpty then lazyEntries c rs ex j g else []
       | Option.none => []
-    else if family == "nondegenerate" then (List.range c.calls.length).filterMap fun k =>
-      match rs.getD k (.error "") with
-      | .ok rp => if rp.regimes then
-          some (.error s!"the nondegenerate desideratum covers the regime reads of call {k}: not rebuilt by the \
-            checker")
-        else Option.none
-      | .error e => if (exactTwin c ex k).any (!·.regimes) then Option.none else if mayRegime c k then
-          some (.error s!"the nondegenerate desideratum reads call {k}'s regime reads, but it does not replay: {e}")
-        else Option.none
+    else if family == "nondegenerate" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
+      | some g => nondegenerateEntries c rs ex j g
+      | Option.none => []
     else [.error s!"which tensors the {family} desideratum covers: not rebuilt by the checker"]
 
 /-- What a justified row read: the claims, the premises they rest on, and whether every replay it read stays in

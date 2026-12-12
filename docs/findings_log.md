@@ -15,6 +15,26 @@ read n^-1 that `NORMALISER_INIT_ROWS`' failing row premise puts at n^-1/2 (revie
 `INIT_KINK_DENSITY` (an under-read change, either direction) and `EPS_DAMPED_ONSET`'s attainment sources (earliest
 layer, placed reads, seeds, structure) are not transient and stay; its upper-mark source is already empty in the class.
 The collapse is about the engine's arithmetic: B1 C4's Adam beta2 < beta1^2 over-step is accepted and unstated (todo).
+## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
+
+`TrainingScale.duration_exponent` fixes the tokens power of lr · gain / Δ. The engine used the filter's raw gain
+wherever the output or its damping read the first moment, also where the step does not transmit it: a step of grade p
+in the filtered first moment carries gain^p (sign, an exact polar factor, or a normalised momentum under a co-scaled
+eps: p = 0, nothing). On a heavy-ball polar step the two readings of one run disagreed by the gain (exact polar
+against Newton-Schulz with eps, same executed moments: matched powers -1 and 0). Now the emitted lr uses p · gain
+(`schedule_lr`); grade-1 steps (SGD, Adam, AdamW, hybrid Adam) are unchanged. In the same change: a damped first
+moment is sized at the step-scale filter's RMS, as the step is (declared responses on H^(1/4), H^(1/2) clocks and
+hybrid transforms damping their momentum; before, the mean was read); a run-long tail that may carry the filter's sum
+at some batch refuses (it passed where its order only tied in K); eps = 0 cannot be a dominant eps. Differential:
+723,912 schedules over 30 transforms against the previous code, every changed group derived by hand.
+## 2026-12-12 — The fixed-grid attention test's moved eps reading matches execution
+
+`test_fixed_grid_queries_attend_fixed_gathered_keys` executed with the engine's Adam parameterization (widths 16-256,
+3 seeds, 99.7% t bands over seeds). Every gradient carries the cross-entropy seed's width^-0.49 (2026-11-08; output
+gradient -0.490 +- 0.001, k likewise), so slopes are read relative to it. q init -1.09 +- 0.35 (claim -1), q step 20
+-0.57 +- 0.13 (claim -1/2); conv init -0.54 +- 0.48, step 30 -0.29 +- 0.22 (claim -1/2 at both; its eps n^-1 is the
+run's smallest reading, stated). Raw q init is -1.58 +- 0.36: the seed, not the reading.
+
 ## 2026-12-12 — Channels-first index maps fixed at the root: positions are the layout's grid, row-major
 
 Cause: `spatial_pool` and `spatial_transform` read physical axis 1 (the channels) as positions; counts and the oracle

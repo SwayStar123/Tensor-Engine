@@ -1,21 +1,12 @@
-"""Certified rounding of positive reals given by their logs. `rounded` returns the float e^log rounds to (half-even),
-`product` that of prod x^g, `bound` its outward rounding, `sign_of_log` decides it against 1, `product_is_one`
-decides exact equality, `exact_power` gives x^g where it is rational, `sign` the sign of a nonzero interval-given
-value. A log is an interval in private Decimal contexts at doubling precision: +, -, x, / rounded outward, ln and exp
-(correctly rounded half-even) widened by one step, a rational past 3 x digits bits by its top bits, pi by Machin's
-formula. A float is returned only once both ends of the value's interval round to it (opposite signed zeros and
-infinities disagree), or to adjacent floats whose midpoint is decided exactly to be the value; past CAP digits the
-value is refused as undecided, never guessed.
+"""Certified rounding of positive products of rational powers. Within ROOT_BUDGET, rational factors
+take the exact path. Otherwise Decimal intervals at doubling precision round outward, widening correctly
+rounded ln and exp by a step. Exact ties and integer comparisons use `core.sign_of_product` (DerivationError
+without the library). If the interval still straddles a rounding boundary at CAP, refuse rather than guess.
 
-The domain: a product of at most TERMS factors x^g, each x a positive rational of at most OPERAND_BITS bits
-(numerator and denominator), each g a rational whose numerator and denominator are at most 2^EXPONENT_BITS, |log2 of
-the product| at most SPAN_BITS. In it every query is decided: an exact tie (the product equal to 1, or on a float
-midpoint) exactly, over a coprime base of the operands (`product_is_one`), anything else by intervals, whose last
-pass carries about 17000 bits; interval amplification (|g| times the operands' log magnitudes) takes at most about
-EXPONENT_BITS + 12 + log2 TERMS of them, so a value is resolved once its relative distance to the boundary exceeds
-about 2^-16900. That no value off a boundary comes nearer is an assumption, not a proof (published separation bounds
-are far weaker than the cap). SPAN_BITS keeps the logs far inside Decimal's range. Outside the domain a query may be
-refused as undecided."""
+Domain: at most TERMS factors, positive rational bases of at most OPERAND_BITS bits per component, exponents bounded by
+2^EXPONENT_BITS in numerator magnitude and denominator, |log2 product| <= SPAN_BITS. The final Decimal
+pass carries about 17000 bits; resolution assumes non-ties stay at least 2^-16900 away in relative terms.
+Outside this domain the core also refuses cleared exponents above 4097 bits."""
 import functools
 import math
 import sys
@@ -61,50 +52,6 @@ def exact_power(x: Fraction, g: Fraction) -> Fraction | None:
     if num is None or den is None or abs(p) * _bits(Fraction(num, den)) > ROOT_BUDGET:
         return None
     return Fraction(num, den) ** p
-
-
-def _coprime_base(values: list[int]) -> list[int]:
-    """Pairwise coprime integers > 1 whose products give every one of ``values`` (gcd refinement, no factoring):
-    x and b with g = gcd(x, b) > 1 become g and their parts free of g's powers (`_strip`), which shrinks their product
-    by at least g, so it terminates; stripping whole powers keeps a prime power's refinement logarithmic."""
-    base, pending = [], [v for v in values if v > 1]
-    while pending:
-        x = pending.pop()
-        for i, b in enumerate(base):
-            if (g := math.gcd(x, b)) > 1:
-                base.pop(i)
-                pending += [n for n in (g, _strip(b, g)[0], _strip(x, g)[0]) if n > 1]
-                break
-        else:
-            base.append(x)
-    return base
-
-
-def _strip(n: int, b: int) -> tuple[int, int]:
-    """(n / b^v, v) for v = n's valuation at b > 1: a power of two by shifting (its trailing zero bits), else dividing by
-    b^(2^k) at a time (big-integer division is quadratic, so a long run of small divisions is not)."""
-    if b & (b - 1) == 0:
-        count = ((n & -n).bit_length() - 1) // (b.bit_length() - 1)
-        return n >> (count * (b.bit_length() - 1)), count
-    count = 0
-    while n % b == 0:
-        power, k = b, 1
-        while n % (power * power) == 0:
-            power, k = power * power, 2 * k
-        n, count = n // power, count + k
-    return n, count
-
-
-def _valuation(n: int, b: int) -> int:
-    return _strip(n, b)[1]
-
-
-def product_is_one(terms: list[tuple[Fraction, Fraction]]) -> bool:
-    """prod x^g == 1 for rationals x > 0 and g, exactly: over a coprime base of the x's numerators and denominators
-    (multiplicatively independent), it holds iff every base element's exponent sum_i g_i v_b(x_i) is 0."""
-    base = _coprime_base([n for x, _ in terms for n in (x.numerator, x.denominator)])
-    return all(sum(g * (_valuation(x.numerator, b) - _valuation(x.denominator, b)) for x, g in terms) == 0
-               for b in base)
 
 
 class Arithmetic:
@@ -219,16 +166,15 @@ LARGEST = Fraction(sys.float_info.max)
 
 
 def rounded(log: Callable[[Arithmetic], Interval],
-            is_exactly: Callable[[Fraction], bool | None] | None = None) -> float:
+            compare: Callable[[Fraction], int | None] | None = None) -> float:
     """The float e^log rounds to (`nearest`)."""
-    return nearest(lambda a: a.exp(log(a)), is_exactly)
+    return nearest(lambda a: a.exp(log(a)), compare)
 
 
 def nearest(value: Callable[[Arithmetic], Interval],
-            is_exactly: Callable[[Fraction], bool | None] | None = None) -> float:
-    """The float ``value`` rounds to: once both ends of its interval round to one float, or to adjacent floats (+-inf
-    past the largest) whose midpoint ``is_exactly`` decides is the value (then half-even); ValueError where it rounds
-    past the float range or stays undecided at CAP digits."""
+            compare: Callable[[Fraction], int | None] | None = None) -> float:
+    """Round half-even. Between adjacent floats, ``compare`` gives the sign of value minus midpoint,
+    or None to refine the interval. Refuse on overflow or exhaustion of precision."""
     for a in _precisions():
         low, high = value(a)
         below, above = float(low), float(high)
@@ -236,13 +182,17 @@ def nearest(value: Callable[[Arithmetic], Interval],
             raise ValueError("the value exceeds the float range")
         if _same(below, above):
             return below
-        if is_exactly is not None and math.nextafter(below, math.inf) == above:
+        if (compare is not None and math.nextafter(below, math.inf) == above
+                and math.copysign(1, below) == math.copysign(1, above)):
             middle = ((Fraction(below) if below > -math.inf else -BEYOND)
                       + (Fraction(above) if above < math.inf else BEYOND)) / 2
-            if low <= middle <= high and is_exactly(middle):
-                if abs(middle) == BEYOND - Fraction(2) ** 970:     # the overflow threshold rounds half-even to inf
+            if low <= middle <= high and (side := compare(middle)) is not None:
+                if side == 0:
+                    return _nearest_float(middle)
+                result = below if side < 0 else above
+                if math.isinf(result):
                     raise ValueError("the value exceeds the float range")
-                return float(middle)
+                return result
     raise ValueError(UNDECIDED)
 
 
@@ -326,26 +276,28 @@ def _nearest_float(x: Fraction) -> float:
         raise ValueError("the value exceeds the float range") from None
 
 
+def _compare(terms: list[Term], x: Fraction) -> int:
+    """Compare the product with the positive rounding boundary x."""
+    from .core import sign_of_product
+    return sign_of_product([*terms, (x, Fraction(-1))])
+
+
 @_memoised
 def product(terms: list[Term]) -> float:
-    """prod x^g (x > 0, rational g) rounded once: exactly (Python's rational-to-float division is correctly rounded)
-    where every factor is rational, else `rounded` with a midpoint tie decided by `product_is_one`; ValueError past
-    the float range or where undecided. Domain: at most TERMS factors, x of at most OPERAND_BITS bits, g's numerator
-    and denominator at most 2^EXPONENT_BITS, |log2 of the product| at most SPAN_BITS."""
+    """Round once, rationally where `exact_product` fits ROOT_BUDGET. ValueError on overflow or indecision."""
     if (exact := exact_product(terms)) is not None:
         return _nearest_float(exact)
-    return rounded(_product_log(terms), lambda m: product_is_one([*terms, (m, Fraction(-1))]))
+    return rounded(_product_log(terms), lambda m: _compare(terms, m))
 
 
 @_memoised
 def bound(terms: list[Term], up: bool) -> float:
     """prod x^g rounded up or toward 0 (`directed`), exact where the value is a float; past the float range inf up and
-    the largest float down (domain: `product`). Comparisons of a float with it are then exact: no float lies between
-    the value and it."""
+    the largest float down (domain: module docstring). No float lies between the value and the bound."""
     if (exact := exact_product(terms)) is not None:
         return _toward(exact, up)
     log = _product_log(terms)
-    return directed(lambda a: a.exp(log(a)), up, lambda f: product_is_one([*terms, (f, Fraction(-1))]))
+    return directed(lambda a: a.exp(log(a)), up, lambda f: _compare(terms, f) == 0)
 
 
 def times(x: float | Fraction, terms: list[Term]) -> float:
@@ -357,11 +309,7 @@ def times(x: float | Fraction, terms: list[Term]) -> float:
 
 
 def _floor(terms: list[Term]) -> int:
-    """The largest integer at most prod x^g: exact where the factors are rational, else bisected by `sign_of_log`
-    between the ends of the value's interval, taken at the precision where they lie within a few integers (domain:
-    `product`)."""
-    if (exact := exact_product(terms)) is not None:
-        return math.floor(exact)
+    """Bisect between the ends of the product's interval once they lie within a few integers."""
     log = _product_log(terms)
     for a in _precisions():
         low, high = a.exp(log(a))
@@ -372,7 +320,7 @@ def _floor(terms: list[Term]) -> int:
         raise ValueError(UNDECIDED)
     while above - below > 1:
         middle = (below + above) // 2
-        if middle <= 0 or sign_of_log([*terms, (Fraction(middle), Fraction(-1))]) >= 0:
+        if middle <= 0 or _compare(terms, Fraction(middle)) >= 0:
             below = middle
         else:
             above = middle
@@ -380,34 +328,31 @@ def _floor(terms: list[Term]) -> int:
 
 
 def nearest_integer(terms: list[Term]) -> int:
-    """prod x^g rounded to the nearest integer, half-even, decided exactly (`_floor`, the half by `sign_of_log`)."""
+    """Round half-even, deciding the half exactly."""
+    if (exact := exact_product(terms)) is not None:
+        return round(exact)
     n = _floor(terms)
-    side = sign_of_log([*terms, (n + Fraction(1, 2), Fraction(-1))])
+    side = _compare(terms, n + Fraction(1, 2))
     return n + 1 if side > 0 or side == 0 and n % 2 else n
 
 
 def floor_ceil(terms: list[Term]) -> tuple[int, int]:
     """The integers just below and above prod x^g (equal where it is one), decided exactly."""
+    if (exact := exact_product(terms)) is not None:
+        return math.floor(exact), math.ceil(exact)
     n = _floor(terms)
-    return n, n if n > 0 and sign_of_log([*terms, (Fraction(n), Fraction(-1))]) == 0 else n + 1
+    return n, n if n > 0 and _compare(terms, Fraction(n)) == 0 else n + 1
 
 
 def one_minus(terms: list[Term]) -> float:
-    """1 - prod x^g rounded once (`nearest`; domain: `product`), a midpoint tie decided by `product_is_one`."""
+    """1 - prod x^g rounded once, a midpoint tie decided by the core."""
     if (exact := exact_product(terms)) is not None:
         return _nearest_float(1 - exact)
-    if product_is_one(terms):       # exactly 0, which intervals cannot round (its two signed zeros differ)
+    if _compare(terms, Fraction(1)) == 0:       # intervals cannot round zero (its two signs differ)
         return 0.0
     log = _product_log(terms)
     return nearest(lambda a: a.sub(a.value(Fraction(1)), a.exp(log(a))),
-                   lambda m: m < 1 and product_is_one([*terms, (1 - m, Fraction(-1))]))
-
-
-@_memoised
-def sign_of_log(terms: list[Term]) -> int:
-    """The sign of ln prod x^g: 0 by `product_is_one`, else once the log's interval excludes 0 (domain: `product`);
-    ValueError where undecided at CAP digits."""
-    return 0 if product_is_one(terms) else sign(_product_log(terms))
+                   lambda m: -_compare(terms, 1 - m) if m < 1 else -1)
 
 
 def sign(value: Callable[[Arithmetic], Interval]) -> int:

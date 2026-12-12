@@ -5,7 +5,7 @@ or a lambda named check / checked / verify...; a def whose return annotation nam
 verdict names its polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to
 judge; in `LAYER`, where every def states its return type, every def returning ``bool``; in `RENDERERS`, every
 public function that raises; in `tensor_engine`, every def whose own body raises a refusal (`Found.refuses`); and
-every def nested in a check whose own body raises or asserts; but not a check the verified core decides (`proved`). A
+every nested def in a check that raises or asserts, except direct replies with registered guarantees (`proved`). A
 case passes only through the watched call: its verdict is what the check's outermost call returned, read from a copy
 taken as it returned, and its exception what unwound from that call; a raise or assert is credited only to the call
 whose own frame raised it there. A clean reading must be silent (a `CheckReading` confirmed) and a fired reading a
@@ -31,23 +31,20 @@ from pathlib import Path
 import pytest
 
 import tests.plants
-from experiments.fuzz.mutants import Recovery
 from tensor_engine import core
 from tensor_engine.validate import CheckReading
 from tensor_engine.checks import Record
 from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("tensor_engine", "experiments", "tests/conftest.py", "tests/branch_coverage.py", "tests/primcheck_audit.py",
+# the shipped engine, and the test-side audits that guard it
+SOURCES = ("tensor_engine", "tests/conftest.py", "tests/branch_coverage.py", "tests/primcheck_audit.py",
            "tests/tp_checks.py", "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py", "tests/scan_gaps.py")
-LAYER = ("tensor_engine.validate", "tensor_engine.verification", "experiments.verdicts", "experiments.fuzz.gate",
-         "experiments.fuzz.understate", "experiments.fuzz.mutants", "experiments.fuzz.controls",
-         "experiments.fuzz.clocks", "experiments.release.coord", "experiments.release.collect",
-         "tests.branch_coverage", "tests.primcheck_audit")
+LAYER = ("tensor_engine.validate", "tensor_engine.verification", "tests.branch_coverage", "tests.primcheck_audit")
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")
-VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|"
-                     r"RegretWalk|Verification)\b"
+VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Finding|Verdict|"
+                     r"Verification)\b"
                      r"|^((str|Exception) \| None|None \| (str|Exception)|Optional\[(str|Exception)\])$")
 # builtins a raise of which signals a programming error, not a refusal; every other raised value refuses
 NOT_REFUSALS = frozenset({"NotImplementedError", "TypeError", "KeyError", "AttributeError", "IndexError",
@@ -228,8 +225,8 @@ def _the_reply(value: ast.AST | None, module: str) -> bool:
 
 
 def proved(found: Found) -> bool:
-    """Whether the verified core decides ``found``: it judges nothing itself (no raise or assert of its own) and every
-    return is the reply, as it came, to a request for an op the compiled core proves sound (`core.proved`)."""
+    """A direct reply with no local judgment is exempt if the op has registered guarantees.
+    Only the properties stated by the theorems in `core.proved` are proved."""
     ops, returns = requested(found), [node for node in found.own() if isinstance(node, ast.Return)]
     body = getattr(found.node, "body", None)
     ends = isinstance(body, list) and isinstance(body[-1], ast.Return)      # no path falls off its end
@@ -358,8 +355,6 @@ def reading(verdict, annotation: str) -> bool:
     match verdict:
         case CheckReading():
             return bool(verdict.refuted)
-        case Recovery():
-            return verdict.outcome == "recovered"
         case None:
             return False
         case str() if verdict:
@@ -484,9 +479,7 @@ def test_every_def_of_the_layer_states_its_return_type():
 NO_CORE = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
 
-@pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants)
-                                              + [pytest.mark.corpus] * any(p.corpus for p in plants)
-                                              + [NO_CORE] * any(p.core for p in plants))
+@pytest.mark.parametrize("key", [pytest.param(key, marks=[NO_CORE] * any(p.core for p in plants))
                                  for key, plants in sorted(PLANTS.items())])
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
     assert not (found := check_problems(discovered()[key], PLANTS[key])), found

@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.errors import DerivationError
@@ -15,10 +16,21 @@ from tensor_engine.channel_law import ISOTROPIC_SOURCE, NORM_LIMIT, ChannelLaw, 
 from tensor_engine.primitives import delta_rule, of
 from tensor_engine.primitives.delta_rule import CHANNEL_COUPLING, POOLED_GATE_ENERGY, gate_laws
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import ERROR_RATE
 from tests import bands
-from tests.test_recurrence import POWER_RESOLUTION, _mean_band
 
 pytestmark = pytest.mark.torch_threads(1)
+
+# the relative error the mean square's band must resolve (stated): below the few-percent misses of a dropped erasure,
+# decay or gate-mean term at these laws
+POWER_RESOLUTION = 0.01
+
+
+def _mean_band(values, comparisons):
+    """The mean and its two-sided Student-t half-width at `validate.ERROR_RATE` split over ``comparisons``."""
+    x = torch.tensor(values, dtype=torch.float64)
+    k = stats.t.ppf(1 - ERROR_RATE / (2 * comparisons), len(x) - 1)
+    return x.mean().item(), k * (x.std() / len(x) ** 0.5).item()
 
 BASE = {"heads": 4, "dk": 4, "dv": 4, "hv": 16, "out": 4, "c": 8, "rank": 4, "wide": 16}
 # the decay source's RMS (wide pre-activations, where the channel laws move the energy by more than the band), the

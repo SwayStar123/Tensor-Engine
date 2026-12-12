@@ -225,7 +225,6 @@ def _at(value, path):
     return value
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("key", CASE_KEYS)
 def test_derived_predictions_are_frozen(key):
     name, opt = key.rsplit("/", 1)
@@ -316,7 +315,6 @@ NARROW_EXPERTS = ("gate / up narrow along granularity, but their change is read 
                   "n^-1/2, not the old reading's granularity^-1/2 n^-1/2")
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
 def test_posthoc_derived_predictions_are_frozen(key):
     from tensor_engine import Assumptions
@@ -383,7 +381,6 @@ def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name, w
 
 # ----- the fixed point of the share iteration is the same from every start ---------------------------------------------
 
-@pytest.mark.slow
 @pytest.mark.parametrize("opt", ["sgd", "adam"])
 @pytest.mark.parametrize("name", [c.name for c in (*P.CASES, *P.POSTHOC)])
 def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt):
