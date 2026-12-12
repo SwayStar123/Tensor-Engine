@@ -1,10 +1,11 @@
 /- A floored divisor's branch read in the core (`Linear.lean`: `floorExact`, `Expr.decided`, `Expr.overstated`,
    `Cert.floorPremised`). The read `ite (flag floor_bound) a b` evaluates the branch the op's flag takes
    (`eval_floor_read`). Where that branch is termwise at most the other by a constant (`floorExact`) it is the
-   divisor's limit reading and the read is dropped (`floorExact_below`: below on every key, equal on every LP unknown,
-   so below at every point of the unknowns). Otherwise the read is kept: a monotone position covers it, a non-monotone
+   divisor's limit reading and the read is dropped (`floorExact_below`: below on every key, equal on every LP unknown;
+   that this keeps it below along the scaling axes is trusted with the limit). Otherwise the read is kept: a monotone position covers it, a non-monotone
    one names it (`floor_read_decided`), so a lower-bound row refuses its replay (`floor_read_overstated`); on its
-   stated premise it is named nowhere (`floor_premised_read`, `Cert.floorPremised_stated`).
+   stated premise it is named nowhere (`floor_premised_read`, `Cert.floorPremised_stated`). A saturation evaluates one
+   operand (`eval_saturate_operand`); inexact, it is read like a branch (`saturate_decided`).
    Trusted: that a floored divisor D, D^2 = m + eps or max(m, eps), is at least sqrt m and sqrt eps, so each branch's
    reading is an upper bound of the divisor's and the smaller one is its limit reading
    (`primitives.norm.through_floor`); and the premise text matching the op line's `floor_bound`. -/

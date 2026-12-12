@@ -136,6 +136,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
                              "params": params}
         if item.rung is Rung.CHECKABLE:
             run = runs.get(name)
+            if run is not None and item.family:     # a per-op premise reads its op's site only (`assumptions.per_op`)
+                run = replace(run, verdict=run.verdict.at(name.removeprefix(f"{item.family} at ")))
             entry["status"] = "unmeasured" if run is None else run.status
             if run is not None:
                 v = run.verdict
@@ -199,9 +201,10 @@ def _derive(model: str):
 
 
 def runs_on(derivation, rules_list, model: str, executed) -> dict[str, CheckRun]:
-    """Each checkable assumption's check run on ``executed``, ``model``'s executable form."""
-    return {name: run_check(item.check, model, executed) for name, (item, _) in rests_on(derivation, rules_list).items()
-            if item.check}
+    """Each checkable assumption's check run on ``executed``, ``model``'s executable form, each check once."""
+    found = {name: item.check for name, (item, _) in rests_on(derivation, rules_list).items() if item.check}
+    ran = {check: run_check(check, model, executed) for check in set(found.values())}
+    return {name: ran[check] for name, check in found.items()}
 
 
 def analyse(model: str) -> tuple[str, dict]:

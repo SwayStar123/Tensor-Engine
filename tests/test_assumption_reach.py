@@ -637,6 +637,20 @@ def test_the_branch_statement_counts_as_checked_only_where_its_check_confirms():
                                                               golden_only=True)
 
 
+def test_a_per_op_branch_statement_reads_its_own_op_only(monkeypatch):
+    """A check covering another site too, refuted there: the statement at norm reads norm's site alone."""
+    real = validate.floor_branch
+
+    def with_other(model):
+        found = real(model)
+        return validate.CheckReading({**found.margins, "other": (0.5,)}, found.unmeasured)
+
+    with_other.checks = real.checks
+    monkeypatch.setattr(validate, "floor_branch", with_other)
+    found = _assessed()["stated"][BRANCH]
+    assert found["status"] == "checked" and found["refuted"] == []
+
+
 def test_a_grid_model_is_checked_at_its_declared_base_build():
     """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): a check runs there, and the norms
     after attention, which its drawn ids' joint law decides, stay unmeasured, so the assumption unchecked."""
