@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
+from ..defn import term
 from .. import lineage, provenance, rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -10,9 +11,10 @@ from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .offset import runtime_leaf
+from .reshape import _axes
 
 
 def inserts_constant(transform) -> bool:
@@ -44,6 +46,20 @@ def _moved_axes(transform, rank: int) -> tuple[int, ...]:
     if transform[0] == "interpolate":
         return tuple(range(2, rank))    # a resize of the axes after (batch, channel)
     raise ValueError(f"unknown spatial transform {transform[0]!r}")
+
+
+def _nearest(x, i, scale):
+    src = x.labels[i]
+    dst = term.Label(f"resized{i}", src.sort, src.dim, extent=("resize", src, scale))
+    labels = (*x.labels[:i], dst, *x.labels[i + 1:])
+    if int(scale) == scale:
+        copy = term.Label(f"repeat{i}", term.POSITION)
+        copies = term.move((*x.labels, copy), term.Bc(copy, int(scale)), x)
+        return term.move(labels, term.Radix((src, copy), (dst,), ("infer",)), copies)
+    n, d = scale.as_integer_ratio()
+    mask = term.pred(("=", src, ("floordiv", ("mul", dst, d), n)))
+    selected = term.Co((*labels, src), "where", (mask, x, term.Const((), 0.)))
+    return term.red("sum", (src,), selected)
 
 
 class SpatialTransform(Gather, Primitive):
@@ -79,9 +95,6 @@ class SpatialTransform(Gather, Primitive):
                     return None
                 shape[axis] = fixed_extent(("resize", shape[axis], scale))
         return tuple(shape)
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
 
@@ -180,26 +193,51 @@ class SpatialTransform(Gather, Primitive):
         return OpBound((norm,), (const(1.0),), largest(x.size_in(norm), v), norm,
                        also={"max": largest(x.size_in("max"), v)})
 
-    def run(self, op, xs, w, ctx):
-        import torch.nn.functional as F
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            import torch.nn.functional as F
 
+            transform = op.attrs["transform"]
+            if transform[0] == "pad":
+                _, pad, value = transform
+                if any(type(amount) is not int for amount in pad):     # amounts of runtime extents (`count_value`)
+                    pad = tuple(count_value(amount, runtime_leaf(ctx)) for amount in pad)
+                    if op.attrs.get("crop") and any(not 0 <= -before <= size + after <= size for size, before, after
+                                                    in zip(xs[0].shape[::-1], pad[::2], pad[1::2])):
+                        raise UnsupportedMeasurementError(f"{op.output.name}: at these runtime extents the slice's bounds "
+                                                          "leave the axis or cross (start > stop), which Python clamps, "
+                                                          "wraps or empties and a crop would pad or fail on")
+                return F.pad(xs[0], pad, mode="constant", value=value)
+            if transform[0] == "interpolate":
+                return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
+            if transform[0] == "roll":
+                _, shifts, dims = transform
+                return xs[0].roll(shifts, dims)
+            raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
+
+        x = op.inputs[0]
+        shape = op.attrs["input_shape"] or x.physical_layout or ("batch", *x.dims, "height", "width")
+        out = term.Input(_axes(shape), 0)
         transform = op.attrs["transform"]
-        if transform[0] == "pad":
-            _, pad, value = transform
-            if any(type(amount) is not int for amount in pad):     # amounts of runtime extents (`count_value`)
-                pad = tuple(count_value(amount, runtime_leaf(ctx)) for amount in pad)
-                if op.attrs.get("crop") and any(not 0 <= -before <= size + after <= size for size, before, after
-                                                in zip(xs[0].shape[::-1], pad[::2], pad[1::2])):
-                    raise UnsupportedMeasurementError(f"{op.output.name}: at these runtime extents the slice's bounds "
-                                                      "leave the axis or cross (start > stop), which Python clamps, "
-                                                      "wraps or empties and a crop would pad or fail on")
-            return F.pad(xs[0], pad, mode="constant", value=value)
-        if transform[0] == "interpolate":
-            return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
         if transform[0] == "roll":
-            _, shifts, dims = transform
-            return xs[0].roll(shifts, dims)
-        raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
+            for shift, axis in zip(transform[1], transform[2]):
+                lab = out.labels[axis]
+                out = term.move(out.labels, term.Mod(lab, lab, shift), out)
+        elif transform[0] == "pad":
+            for k, (lo, hi) in enumerate(zip(transform[1][::2], transform[1][1::2])):
+                if lo != 0 or hi != 0:
+                    lab = out.labels[-1 - k]
+                    dst = term.Label(f"pad{k}", lab.sort, lab.dim)
+                    ix = term.Aff(lab, dst, lo=lo, hi=hi, fill=transform[2] or 0.)
+                    out = term.move(tuple(dst if l == lab else l for l in out.labels), ix, out)
+        elif transform[0] == "interpolate":
+            scale = transform[1]
+            scales = scale if isinstance(scale, (tuple, list)) else (scale,) * (len(shape) - 2)
+            for i, factor in enumerate(scales, 2):
+                out = _nearest(out, i, factor)
+        else:
+            raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
