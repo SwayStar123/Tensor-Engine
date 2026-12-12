@@ -53,36 +53,37 @@ lemma cutoff_mean {Ω : Type} [MeasurableSpace Ω] {μ : Measure Ω}
       exact (Set.indicator_of_notMem (show x ∉ S n from not_lt.mpr hn) f).symm
   simpa only [abs_zero] using ht.abs.eventually_lt_const (show |(0:ℝ)| < δ by simpa)
 
-lemma cheap_window_tail (hH : H.Valid) {k : ℕ} (o : A.O)
+lemma cheap_window_tail (hH : H.Valid) {k : ℕ} (w : A.ι → ℕ)
+    (hw : ∀ z, A.m z ≤ w z) (hn : ∀ z, w z ≤ A.N z)
     (Y : (Fin k → ℝ) → ℝ) (hY : Measurable Y) (hY₀ : ∀ e, 0 ≤ Y e)
     (htail : ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ t ≥ 0,
       stdPi k {z | t < Y z} ≤ ENNReal.ofReal (K * Real.exp (-(a * H.eval t))))
     (X : (Fin k → ℝ) → ℝ) (hX : Measurable X) (hXY : ∀ e, 0 ≤ X e ∧ X e ≤ Y e)
     (δ : ℝ) (hδ : 0 < δ) (hδ' : δ ≤ 1) :
     Cheap A H fun z => Limits.weightLaw (A.N z) k
-      {E | (∫ e, X e ∂stdPi k) + δ < winAvg (A.r z o) (fun i => X (E i))} := by
+      {E | (∫ e, X e ∂stdPi k) + δ < winAvg (w z) (fun i => X (E i))} := by
   obtain ⟨K,hK,a,ha,ht⟩ := htail
   obtain ⟨L,hL,b,hb,hs⟩ := dominated_iid_tail _ H hH Y hY hY₀ K a hK ha ht
   refine ⟨L,hL,b*δ^2,by positivity, Eventually.of_forall fun z => ?_⟩
-  let r := A.r z o
-  let ι := Fin.castLE (A.r_le z o)
+  let r := w z
+  let ι := Fin.castLE (hn z)
   let F := fun E : Fin (A.N z) → Fin k → ℝ => fun i => E (ι i)
   have hm : Measurable F := measurable_pi_iff.2 fun _ => measurable_pi_apply _
   have hmap : (Limits.weightLaw (A.N z) k).map F = Limits.weightLaw r k := by
     simpa only [Measure.infinitePi_eq_pi, Fin.castLEEmb_apply, F, ι, r, Limits.weightLaw, stdPi] using Measure.map_infinitePi_infinitePi_of_inj
-      (P := fun _ : Fin (A.N z) => stdPi k) (Fin.castLEEmb (A.r_le z o)).injective
+      (P := fun _ : Fin (A.N z) => stdPi k) (Fin.castLEEmb (hn z)).injective
   let S := {v : Fin r → Fin k → ℝ | (∫ e, X e ∂stdPi k) + δ < (∑ i, X (v i)) / r}
   have hS : MeasurableSet S := measurableSet_lt measurable_const
     ((Finset.measurable_sum _ fun i _ => hX.comp (measurable_pi_apply i)).div_const _)
   have he : {E : Fin (A.N z) → Fin k → ℝ | (∫ e, X e ∂stdPi k) + δ <
-      winAvg (A.r z o) (fun i => X (E i))} = F ⁻¹' S := by
+      winAvg (w z) (fun i => X (E i))} = F ⁻¹' S := by
     ext E
-    simp only [Set.mem_ofPred, Set.mem_preimage, S, winAvg_eq (A.r_le z o), div_eq_inv_mul]
+    simp only [Set.mem_ofPred, Set.mem_preimage, S, winAvg_eq (hn z), div_eq_inv_mul]
     rfl
   dsimp only
   rw [he, ← Measure.map_apply hm hS, hmap]
-  exact (hs X hX hXY r (A.r_pos z o) δ hδ hδ').trans (ENNReal.ofReal_le_ofReal
+  exact (hs X hX hXY r ((A.m_pos z).trans_le (hw z)) δ hδ hδ').trans (ENNReal.ofReal_le_ofReal
     (mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (neg_le_neg (mul_le_mul_of_nonneg_left
-      (H.eval_mono hH (Nat.cast_nonneg _) (Nat.cast_le.2 (A.m_le z o))) (by positivity)))) hL.le))
+      (H.eval_mono hH (Nat.cast_nonneg _) (Nat.cast_le.2 (hw z))) (by positivity)))) hL.le))
 
 end TensorEngine.Programs.Measurable

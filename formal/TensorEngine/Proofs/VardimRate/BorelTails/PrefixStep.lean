@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
+import TensorEngine.Proofs.VardimRate.BorelTails.Structural
 
 open Filter MeasureTheory
 open scoped ENNReal
@@ -12,38 +12,6 @@ open VardimReal.BorelTails
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} (A : Design mat tr σ φ θ)
     (H : TailScale) (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ)
-
-/-- At zero stages use exact relations and at positive stages use test-specific, past-measurable good events. -/
-structure StageBudget (k : ℕ) : Prop where
-  monotoneRow : ∀ j, Monotone (R j)
-  monotoneInput : ∀ j, Monotone (X j)
-  integrable : ∀ f, Measurable f → G (k+1) f → Integrable f (limLaw mat tr σ φ θ (k+1))
-  residual : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
-    (limLaw mat tr σ φ θ k)
-  step : ∃ L > (0 : ℝ), ∀ r ≥ 1, r ≤ L * R k r ∧
-    (∀ j < k, mat j = mat k → tr j = tr k → R j r ≤ L * R k r) ∧
-    (∀ j < k, mat j = mat k → tr j ≠ tr k → X j r ≤ L * R k r)
-  gate : ∀ K > (0 : ℝ), ∃ L > (0 : ℝ), ∀ r ≥ 1, ∀ u : Fin (k+1) → ℝ,
-    (∀ j, |u j| ≤ K * R j r) → |inp σ φ (k+1) (k+1) u| ≤ L * X (k+1) r
-  grammar : ∀ j ≤ k, ∀ l ≤ k, cls mat tr j = cls mat tr l →
-    G k (fun u => inp σ φ k j u * inp σ φ k l u)
-  cross : ∀ t < k, cls mat tr t = oppClass mat tr k → ∀ j ≤ k, cls mat tr j = cls mat tr k →
-    G k (fun u => eg u t * inp σ φ k j u)
-  clip : ∀ f, G (k+1) f → ∀ K > (0 : ℝ), ∃ Y : (Fin (k+1) → ℝ) → ℝ, Measurable Y ∧
-    (∀ z, 0 ≤ Y z) ∧ Integrable Y (Programs.stdPi (k+1)) ∧
-    (∃ C > (0 : ℝ), ∃ c > (0 : ℝ), ∀ t ≥ 0,
-      Programs.stdPi (k+1) {z | t < Y z} ≤ ENNReal.ofReal (C * Real.exp (-(c * H.eval t)))) ∧
-    ∀ (e u : Fin (k+1) → ℝ),
-      (∀ j, |u j| ≤ K * R j (1 + ‖e‖)) → |f u| ≤ Y e
-  zero : ∀ f, G (k+1) f →
-    G k (fun u => f (zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) (limLaw mat tr σ φ θ k) u))
-  max_leverage : ∀ c > (0 : ℝ), Cheap A H fun z => Limits.weightLaw (A.N z) k
-    {E | ∃ j < k, cls mat tr j = oppClass mat tr k ∧
-      ∃ i : Fin (A.N z), c * A.r z (A.oOut k) ≤ (X j (1 + ‖E i‖)) ^ 2}
-
-/-- At prefix zero the first gate is a deterministic constant with its declared input envelope. -/
-def SeedEnvelope (_ : Design mat tr σ φ θ) (X : ℕ → ℝ → ℝ) : Prop :=
-  ∃ K > (0 : ℝ), |inp σ φ 0 0 Fin.elim0| ≤ K * X 0 1
 
 /-- The empty program's output rows are deterministic. -/
 lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : BorelTailInvariant A H G R X 0 := by
@@ -76,16 +44,6 @@ lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : BorelTailInvariant A H
     subst j
     have hnorm : ‖E i‖ = 0 := by rw [show E i = 0 from Subsingleton.elim _ _, norm_zero]
     simpa only [hrow, hnorm, add_zero] using hseed
-
-/-- Structural step: exact zero propagation or positive regression, AC, and bounded coefficients/envelopes. -/
-lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}
-    (hI : BorelTailInvariant A H G R X k) (hB : StageBudget A H G R X k)
-    (hp : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k) →
-      ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ), (∀ z, MeasurableSet (S z)) ∧
-        Cheap A H (fun z => Limits.weightLaw (A.N z) k (S z)ᶜ) ∧
-        ∀ z E, E ∈ S z → PositivePrefix A k z E) :
-    PrefixGood A H R X (k+1) := by
-  sorry
 
 /-- Bounded test step: condition on the old event, use projected Borel concentration and kernel L¹. -/
 lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}
@@ -127,7 +85,8 @@ lemma borel_tail_remove_clip (hH : H.Valid) {k : ℕ}
       exact ⟨hY₀ _, le_rfl⟩
     · rw [show W e = 0 from Set.indicator_of_notMem he Y]
       exact ⟨le_rfl, hY₀ _⟩
-  have hw := cheap_window_tail hH o Y hY hY₀ ht W (hY.indicator hV) hW δ hδ (min_le_right _ _)
+  have hw := cheap_window_tail hH (fun z => A.r z o) (fun z => A.m_le z o)
+    (fun z => A.r_le z o) Y hY hY₀ ht W (hY.indicator hV) hW δ hδ (min_le_right _ _)
   have hb : ∃ L : ℝ, ∀ u, |g u| ≤ L := by
     refine ⟨n, fun u => ?_⟩
     by_cases hu : u ∈ U
