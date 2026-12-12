@@ -2593,7 +2593,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
-- **Fixed-trace Gaussian steps (O17b, 2026-12-12).** On an i.i.d. active rectangle, integrate spectral gain and
-  squared length by finite real Wishart moments (`step_spectrum`), block gain by chi ratios. No draw for a single pair.
-- **Fixed-trace hard edge (O17b).** Laguerre fractional moments, bounded polynomial tails and grouped lookup
-  counts. The old draw also missed position columns’ joint colour and the signal spectrum; it now reads both.
+- **Fixed-trace Gaussian steps (O17b, 2026-12-12).** For lookups the closed path covers only uncorrelated
+  i.i.d. live rectangles: Laguerre powers, bounded polynomial tails and chi ratios. Round cumulative active counts,
+  preserving energy; the old draw also missed position columns’ joint colour and the signal spectrum.

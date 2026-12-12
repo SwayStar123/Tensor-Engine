@@ -834,9 +834,6 @@ class StepResponse:
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
     template: Template | None = field(default=None, compare=False, repr=False)     # its S_D M for both blocks
-    # Evaluated absolute spectral quadrature bounds before rescaling (not roundoff or model error).
-    gain_error: float = 0.0
-    energy_error: float = 0.0
 
 
 INHERITED = object()        # a `StepRule` atom its output takes from its inputs (`inherited_atoms`)
@@ -1027,8 +1024,9 @@ DRAWN_STEP = Stated(
     "one fixed-seed Gaussian draw (`_gradient_draw`), no uniform error rate. Spectral reads: population terms; "
     "dense products and their Stein projections (all matching use covariances, even independent and at large K, "
     "or rounded K <= 8 max(rows, cols), except one centred pair); coloured Gaussian rectangles (unequal live "
-    "variances or correlated lookup signals). Position columns retain their joint colour; other correlated "
-    "lookups approximate columns as independent given homogenised energies. Row/column RMS steps draw on those "
+    "variances or correlated lookup signals). Position columns retain their joint colour; other lookups use "
+    "independent columns, rounding cumulative active counts by descending conditional energy and rescaling "
+    "to preserve total energy. Row/column RMS steps draw on those "
     "laws except for one-use and vector closed forms. Even i.i.d. rectangles draw for multi-use factoring and "
     "Newton-Schulz of Sign(G), balancing not reduced to signs, post-moments and sign agreement unless a centred "
     "one-use matrix has known direction. Dense action ratios for non-sign block or factored matrix steps, spectral "
@@ -1049,7 +1047,8 @@ def _row_scale(law: GradientLaw) -> np.ndarray:
 GAUSSIAN_STEP = Stated(
     "fixed-trace Gaussian step",
     "the active rectangle is i.i.d. Gaussian at fixed sqrt(E ||G||²). Lookup counts are homogenised to "
-    "conditional means and active counts rounded per energy class (V = K = 256, 64 rows: quintic gain/Frobenius "
+    "conditional means with cumulative rounding by descending energy, preserving total energy (V = K = 256, "
+    "64 rows: quintic gain/Frobenius "
     "6.54 vs 6.38). Only without matching use covariances, dense rounded K > 8 max(rows, cols) uses the "
     "Gaussian limit (16 x 16, K = 129: quintic gain/Frobenius 3.20 vs 3.12); traced dense products with matching covariances still "
     "draw. Real Wishart powers and block gains use closed forms; polynomial gain and squared length carry "
@@ -1057,15 +1056,21 @@ GAUSSIAN_STEP = Stated(
 
 
 def _lookup_colour(law: GradientLaw):
-    """Round live counts once per conditional energy. Repeated position columns sum the signals of
+    """Round cumulative live counts so rare classes cannot all vanish. Keep relative conditional energies
+    and restore the total lost or gained in rounding. Repeated position columns sum the signals of
     all sequences at each position: their covariance is B within + B(B-1) across."""
     counts = collections.Counter()
     for col in law.columns:
         if col.active > 0 and col.energy > 0:
             counts[col.energy / col.active] += col.count * col.active
-    cols = np.array([energy for energy, count in counts.items() for _ in range(round(count))])
+    energies = sorted(counts, reverse=True)
+    cumulative = np.cumsum([counts[e] for e in energies])
+    sizes = np.diff(np.rint(cumulative).astype(int), prepend=0)
+    cols = np.repeat(energies, sizes)
     if not len(cols) and _noise_f2(law) > 0:
         raise FirstStepRefused("positive lookup energy but no active column after rounding")
+    if len(cols):
+        cols = cols * (math.fsum(c.count * c.energy for c in law.columns) / math.fsum(cols))
     coh = law.coherence
     if coh is not None and coh.inputs is not None and coh.signals is not None:
         eye = np.eye(coh.inputs.seq)
@@ -1303,7 +1308,7 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     energy = enclosed_midpoint("spectral energy", energy - de, energy + de)
     if spectrum.m is not None and law.context is not None:
         law.context.state(GAUSSIAN_STEP)
-    return StepResponse(gain, math.sqrt(energy), shared, template, dg, de)
+    return StepResponse(gain, math.sqrt(energy), shared, template)
 
 
 def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,

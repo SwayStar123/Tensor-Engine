@@ -68,8 +68,11 @@ def test_fixed_trace_spectral_integral_without_a_draw(monkeypatch):
     response = sc.muon_spectrum_response(law)
     assert response.gain == pytest.approx(integral(lambda t: t * newton_schulz_polynomial(t)), rel=1e-12)
     assert response.fro ** 2 == pytest.approx(integral(lambda t: newton_schulz_polynomial(t) ** 2), rel=1e-12)
-    assert 0 < response.energy_error < sc.ENCLOSURE_TOLERANCE * response.fro ** 2
-    assert 0 < response.gain_error < sc.ENCLOSURE_TOLERANCE * response.gain
+    spectrum = sc.spectral_law(law)
+    _, dg = spectrum.polynomial(lambda t: t * newton_schulz_polynomial(t), 1563)
+    _, de = spectrum.polynomial(lambda t: newton_schulz_polynomial(t) ** 2, 3125)
+    assert 0 < de < sc.ENCLOSURE_TOLERANCE * response.fro ** 2
+    assert 0 < dg < sc.ENCLOSURE_TOLERANCE * response.gain
     polar = sc.spectral_response(law, 0)
     assert polar.gain == pytest.approx((4 * math.sqrt(2) - 2) / 3)
     assert polar.fro == pytest.approx(math.sqrt(2))
@@ -188,3 +191,24 @@ def test_wide_spectral_integral_refuses_without_stating_the_approximation(monkey
     with pytest.raises(FirstStepRefused, match="spectral gain"):
         sc.muon_spectrum_response(law)
     assert not context.stated
+
+
+def test_zipf_lookup_preserves_live_count_and_energy():
+    """A distinct energy per token: rounding classes independently drops the rare end of the vocabulary.
+    With more rows than tokens the squared polar length counts occupied bins exactly."""
+    import numpy as np
+    from tensor_engine import step_constants as sc
+    from tests import bands
+
+    vocab, k = 32, 32
+    probs = 1 / np.arange(1, vocab + 1)
+    probs /= probs.sum()
+    counts = np.random.default_rng(42).multinomial(k, probs, size=8192)
+    live = np.count_nonzero(counts, axis=1)
+    band = bands.mean(live)
+    d = sc.Stat(1)
+    law = sc.GradientLaw(64, sc.token_columns(probs, k, d), 1, d, k)
+    colour = sc._lookup_colour(law)
+    assert colour.sum() == pytest.approx(counts.sum(axis=1).mean())
+    assert round(live.mean() - band) == len(colour) == round(live.mean() + band)
+    assert sc.spectral_response(law, 0).fro ** 2 == pytest.approx(len(colour))
