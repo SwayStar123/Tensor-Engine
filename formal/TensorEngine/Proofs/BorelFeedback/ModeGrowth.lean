@@ -116,8 +116,7 @@ lemma joint_growth_upgrade (h : Standing P K) (hp : IsProbabilityMeasure (P.pop 
     have hYeq (n : ℕ) (W : Idx M n → ℝ) : Y n W = P.stat F (P.run n K W) :=
       packed_average_eq_stat hp f n W
     have hz : z = P.center F := rfl
-    obtain ⟨C, hC, htail⟩ : ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n, 1 ≤ n →
-        D.law n (dev n) ≤ C / (n : ℝ≥0∞) ^ b := by
+    obtain ⟨C, hC, htail⟩ : Rate.InvPowRate b (fun n => D.law n (dev n)) := by
       simp only [dev, hYeq, hz, D, Program.modeModel]
       simpa only [Program.badRate, Set.univ_inter, Set.preimage_ofPred_eq, F]
         using hr 1 zero_lt_one b

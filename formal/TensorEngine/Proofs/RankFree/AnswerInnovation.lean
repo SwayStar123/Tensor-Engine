@@ -1,9 +1,9 @@
 import Mathlib.Analysis.Convex.Integral
 import Mathlib.Analysis.Convex.Mul
 import Mathlib.Probability.Moments.MGFAnalytic
-import TensorEngine.Proofs.Programs.Rate.IID
-import TensorEngine.Proofs.Programs.Rate.Fast
+import TensorEngine.Proofs.Programs.Stein
 import TensorEngine.Proofs.RankFree.Program
+import TensorEngine.Proofs.StableDegree.Moments.Alg
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal
