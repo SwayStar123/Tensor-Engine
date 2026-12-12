@@ -3,6 +3,7 @@
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Variance
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.AttnBall.SmallBall
 
 open MeasureTheory ProbabilityTheory

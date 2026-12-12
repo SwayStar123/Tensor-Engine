@@ -2,7 +2,6 @@
 import TensorEngine.Proofs.Programs.ClipMom.Lip
 import TensorEngine.Proofs.Programs.ClipMom.ProfileMoments
 import TensorEngine.Proofs.Programs.NoRank.Zdot
-import TensorEngine.Proofs.Programs.Univ.Markov
 
 open MeasureTheory ProbabilityTheory Filter Finset
 open scoped ENNReal

@@ -11,21 +11,14 @@ noncomputable section
 
 namespace TensorEngine.Rate
 
-lemma ofReal_div_sq (C : ℝ) {m : ℕ} (hm : m ≠ 0) :
-    ENNReal.ofReal (C / (m : ℝ) ^ 2) = ENNReal.ofReal C / (m : ℝ≥0∞) ^ 2 := by
+lemma ofReal_div_pow (C : ℝ) {m : ℕ} (hm : m ≠ 0) (s : ℕ) :
+    ENNReal.ofReal (C / (m : ℝ) ^ s) = ENNReal.ofReal C / (m : ℝ≥0∞) ^ s := by
   have hm' : (0 : ℝ) < m := by exact_mod_cast Nat.pos_of_ne_zero hm
   rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hm'.le, ENNReal.ofReal_natCast]
 
 lemma div_sq_eq {C : ℝ≥0∞} (hC : C ≠ ∞) {m : ℕ} (hm : m ≠ 0) :
     C / (m : ℝ≥0∞) ^ 2 = ENNReal.ofReal (C.toReal / (m : ℝ) ^ 2) := by
-  rw [ofReal_div_sq _ hm, ENNReal.ofReal_toReal hC]
-
-lemma tendsto_div_sq {C : ℝ≥0∞} (hC : C ≠ ∞) : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞) ^ 2) atTop (𝓝 0) := by
-  have h : Tendsto (fun n : ℕ => C.toReal / (n : ℝ) ^ 2) atTop (𝓝 0) :=
-    tendsto_const_nhds.div_atTop ((tendsto_pow_atTop two_ne_zero).comp tendsto_natCast_atTop_atTop)
-  have := ENNReal.tendsto_ofReal h
-  rw [ENNReal.ofReal_zero] at this
-  exact this.congr' ((eventually_ge_atTop 1).mono fun n hn => (div_sq_eq hC (by omega)).symm)
+  rw [ofReal_div_pow _ hm 2, ENNReal.ofReal_toReal hC]
 
 lemma tsum_inv_sq_ne_top {C : ℝ≥0∞} (hC : C ≠ ∞) : ∑' n : ℕ, C / ((n : ℝ≥0∞) + 1) ^ 2 ≠ ∞ := by
   have hs : Summable fun n : ℕ => C.toReal / ((n + 1 : ℕ) : ℝ) ^ 2 :=
@@ -57,38 +50,28 @@ theorem rateIdeal_summableRate : RateIdeal SummableRate 2 where
     exact ENNReal.add_ne_top.2 ⟨ha, hb⟩
   inv_pow C hC := tsum_inv_sq_ne_top hC
 
-theorem rateIdeal_invSqRate : RateIdeal InvSqRate 2 where
-  null {a} := by
-    rintro ⟨C, hC, h⟩
-    exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (tendsto_div_sq hC)
-      (Eventually.of_forall fun n => zero_le) ((eventually_ge_atTop 1).mono h)
-  mono h := fun ⟨C, hC, hb⟩ => ⟨C, hC, fun n hn => (h n).trans (hb n hn)⟩
-  add := by
-    rintro a b ⟨C, hC, ha⟩ ⟨D, hD, hb⟩
-    refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
-    rw [Pi.add_apply, ENNReal.add_div]
-    exact add_le_add (ha n hn) (hb n hn)
-  inv_pow C hC := ⟨C, hC, fun n hn => by
-    refine ENNReal.div_le_div_left ?_ C
-    exact_mod_cast Nat.pow_le_pow_left (Nat.le_succ n) 2⟩
-
-theorem rateIdeal_invRate : RateIdeal InvRate 2 where
+theorem rateIdeal_invPow {s : ℕ} (hs : 1 ≤ s) : RateIdeal (InvPowRate s) s where
   null {a} := by
     rintro ⟨C, hC, h⟩
     have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
       simpa only [mul_zero, div_eq_mul_inv] using
         ENNReal.Tendsto.const_mul ENNReal.tendsto_inv_nat_nhds_zero (Or.inr hC)
-    exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds h0
-      (Eventually.of_forall fun n => zero_le) ((eventually_ge_atTop 1).mono h)
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds h0
+      (Eventually.of_forall fun n => zero_le) ?_
+    filter_upwards [eventually_ge_atTop 1] with n hn
+    exact (h n hn).trans (ENNReal.div_le_div_left (le_self_pow₀ (by exact_mod_cast hn) (by omega)) C)
   mono h := fun ⟨C, hC, hb⟩ => ⟨C, hC, fun n hn => (h n).trans (hb n hn)⟩
   add := by
     rintro a b ⟨C, hC, ha⟩ ⟨D, hD, hb⟩
     refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
     rw [Pi.add_apply, ENNReal.add_div]
     exact add_le_add (ha n hn) (hb n hn)
-  inv_pow C hC := ⟨C, hC, fun n _ => by
-    refine ENNReal.div_le_div_left ?_ C
-    exact_mod_cast (by nlinarith : n ≤ (n + 1) ^ 2)⟩
+  inv_pow C hC := ⟨C, hC, fun _ _ =>
+    ENNReal.div_le_div_left (pow_le_pow_left₀ zero_le le_self_add s) C⟩
+
+theorem rateIdeal_invSqRate : RateIdeal InvSqRate 2 := rateIdeal_invPow one_le_two
+
+theorem rateIdeal_invRate : RateIdeal InvRate 1 := rateIdeal_invPow le_rfl
 
 namespace RateIdeal
 
@@ -144,11 +127,34 @@ lemma of_le_div_pow (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a
     _ ≤ 2 ^ k * C / ((n : ℝ≥0∞) + 1) ^ k := ENNReal.div_le_div_left h2 _
     _ ≤ D / ((n : ℝ≥0∞) + 1) ^ k := ENNReal.div_le_div_right le_add_self _
 
-lemma ofReal_inv_sq (hI : RateIdeal I 2) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ}
-    (h : ∀ n, 0 < n → a n ≤ ENNReal.ofReal (C / (n : ℝ) ^ 2)) : I a :=
+/-- At positive widths an additive polynomial error preserves membership for probabilities. -/
+lemma of_le_add_div_pow (hI : RateIdeal I k) {a b : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) (hb : I b)
+    {C : ℝ≥0∞} (hC : C ≠ ∞) (h : ∀ n, 1 ≤ n → a n ≤ b n + C / (n : ℝ≥0∞) ^ k) : I a := by
+  have herr : I fun n => min 1 (C / (n : ℝ≥0∞) ^ k) :=
+    hI.of_le_div_pow (fun _ => min_le_left _ _) hC fun _ _ => min_le_right _ _
+  refine hI.mono_eventually h1 ?_ (hI.add hb herr)
+  filter_upwards [eventually_ge_atTop 1] with n hn
+  rw [Pi.add_apply, min_def]
+  split
+  · exact (h1 n).trans le_add_self
+  · exact h n hn
+
+lemma ofReal_inv_pow (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ}
+    (h : ∀ n, 0 < n → a n ≤ ENNReal.ofReal (C / (n : ℝ) ^ k)) : I a :=
   hI.of_le_div_pow h1 ENNReal.ofReal_ne_top fun n hn => by
-    rw [← ofReal_div_sq C (by omega)]
+    rw [← ofReal_div_pow C (by omega)]
     exact h n hn
+
+/-- A geometric tail lies in every rate ideal. -/
+theorem of_geometric (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} {r : ℝ} (hr₀ : 0 ≤ r)
+    (hr : r < 1) (h : ∀ n, a n ≤ ENNReal.ofReal (r ^ n)) : I a := by
+  have hr' : |r| < 1 := by rwa [abs_of_nonneg hr₀]
+  have h1 (n : ℕ) : a n ≤ 1 :=
+    (h n).trans (ENNReal.ofReal_le_one.2 (pow_le_one₀ hr₀ hr.le))
+  obtain ⟨C, hC⟩ := (tendsto_pow_const_mul_const_pow_of_abs_lt_one k hr').bddAbove_range
+  refine hI.ofReal_inv_pow h1 (C := C) fun n hn => (h n).trans (ENNReal.ofReal_le_ofReal ?_)
+  rw [le_div_iff₀ (by positivity), mul_comm]
+  exact hC ⟨n, rfl⟩
 
 end RateIdeal
 

@@ -14,9 +14,8 @@ def main():
         for path in write(args.area):
             print(f"wrote {path}")
     else:
-        for path, text in generated_files().items():
-            if args.area is None or path.stem in args.area:
-                print(f"-- {path}\n{text}")
+        for path, text in generated_files(args.area).items():
+            print(f"-- {path}\n{text}")
 
 
 if __name__ == "__main__":

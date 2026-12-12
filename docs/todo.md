@@ -61,7 +61,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
     `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
     tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
-  - Time: research swarm running.
+  - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
+    whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
+    crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
@@ -75,9 +77,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
   for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
   update attained are the core's, 9 of 355 strict; 2026-12-12: floor bound and norm's saturate are the core's
-  (over-stated reads, per-op floor premises), still 9; next: init coherence beyond parameter-side sums (177, attention
-  scores' `contract`), `measurable.independent_where_read` (54), frozen reads and pins (80), the premise bugs E1/E2
-  holding mlp's sigmas, a contraction's share in an upper-bound row: the reason names each decider);
+  (over-stated reads, per-op floor premises), still 9; later: the nondegenerate desideratum at exact scales and attend's
+  prune over unknowns; next: init coherence on `Core/Dependence.lean` (177), a nondegenerate read without an exact
+  scale (llama's silu: the engine's lowered forward terms), a partial input's attained change (`mul`'s `Ashared`), the premise bugs E1/E2 holding mlp's
+  sigmas, a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
   update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
@@ -829,19 +832,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   shared source at a fixed count and add the Stein tilt σ²(1 − S2 − 6 S3 + 6 Q) / r. Tied keys of repeated ids (vocab
   4, T = 32, 6 seeds): ms 0.378 against 0.402 predicted (band 0.019; RMS 3% above); the row law reads the scores'
   rho. → findings 2026-12-11 "Unit scaling divided the delta rule's gates".
-- **Blind wave P470 (2026-12-11, e602eaabb): engine-loses classes left open.** Evidence: `results/blind/P470_summary.md`,
-  `P470_scoreboard.md`, `P470_<case>_verdicts.md` (backed up with the pro answers).
-  - ε at the coherent sum where the init gradient is a CLT sum: Mamba-2 `in_bc`, `conv_bc` (L^-1 vs n^-1/2 L^-1;
-    taps n^-1 L^-1), GQA `wk` / `wv` shared by r heads (r vs r^1/2). Referees: init CLT (high, probes), training undetermined. One fixed
-    ε cannot track both regimes: derive the crossover or state the choice per parameter.
-  - MoE routed / router ε along E: P180 / P310 referees chose E^0 over the engine's E^-1/2; P470's chose E^-1/2 over
-    the engine's (now) E^0, with probes (E slope routed −0.52 ± 0.02, router −0.67). Settle which statistic √v̂ tracks under
-    count-concentrated routing, then fix once.
-  - GQA `attn_norm` ε lacks the r^-1/2 the engine's own thin `wv` init puts on the attention branch (`wo`'s ε has it).
+- **Blind wave P470: open after the fix pass (2026-12-12).** Evidence: `results/blind/P470_*`, `results/blind/astra63/`
+  (a newer model's blind runs on all 14 cases flip no verdict). Fixed: GQA and routed MoE ε;
+  the LoRA and Gated DeltaNet cells were no engine error (findings 2026-12-12).
+  - **A certain read loses its feature restriction (soundness, on master).** `cat([p(x), q(x)], -1)[:, 1:][:, 0, :w].sum()`
+    certifies that q gets a gradient, executed exactly zero; also rolls, negative pads, adaptive average pools,
+    regroups. `cl-p470-reads-core` (unmerged) is incomplete: stacks, position folds and crops of concats still pass.
+    Needs a second certainty level in `Core/Reads.lean`, "some entry is read", which no concat, stack or split hands to
+    one branch, proved against executed dependencies (700-1,200 lines; after `tc-v41fix`, which edits the same files).
+  - Mamba-2 `in_bc`, `conv_bc` ε (L^-1 for n^-1/2 L^-1; taps n^-1 L^-1): the copy sum is decided CLT at init (6f4ec5b8d);
+    ε waits for the causal conv's `[..., :T]` crop to be certified to pass a gradient, on the branch above.
+  - Routed ε in the sparse regime (under one routed token per member and step): E^0 B^-1, stated as a crossover, not
+    emitted. `sde.schedule` refuses a co-scaled ε of gradient degree zero where only the exposure unit is missing.
   - Kimi K3: terminal-projection σ / η / λ, router σ / η, `f_down` / `wkv_a` σ, `f_up` / `wkv_a` ε lose to the local
     order-one init reading; the engine's hold in its coherent small-branch regime (referee: joint rates undetermined).
-  - Regression since P310: `wE-lora-muon` A-row ε r^-1/2 → r^-1, outside the referee's band [r^-1/2, 1] (medium).
-  - Reach: real Mamba-2 code is refused (fused mixed-growth `in_proj`, `-inf` mask then `exp`); dynamic HC newly refused.
+  - Reach, reference Mamba-2: one projection split into blocks of different growth (needs per-slice init, storage and
+    optimizer rules); `masked_fill(mask, -inf).exp()` (needs a primitive carrying the fixed support through its forward,
+    change and backward rules); exp of a causal prefix-sum difference (needs a core decision: for x_i <= 0,
+    S_t = sum_{i<=t} x_i and fixed M_ts >= 0 zero for s > t, M_ts (S_t - S_s) <= 0).
+  - Frontend, wrong on a replay at other lengths: `x + y` of two inputs whose traced lengths coincide; samples coupled
+    through `cat([x[:1], x[:1]], 0)`; a lerp weight of higher rank; an unknown layout's class axis read as trailing; a
+    reduced singleton through a reshape.
 - **An unrecorded routed share refuses all of `parameterize`.** `sde.parameter_exposures` refuses a member whose share
   k / N is unrecorded (a declared support no route carries), and every `Rule` records its exposure, so width-only
   coefficients are refused too: report that parameter's exposure undetermined and keep the rest.
@@ -1182,8 +1193,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
   - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
     is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
-    EMA dominates `sde._filter_gain`, its only reader); False would break clocks beyond the run. Declare the uncorrected
-    part (`uncorrected_filter`, also giving `zero_state_term`), read it in `_filter_gain`, gate on an executed check.
+    EMA dominates `core.schedule`, its only reader); False would break clocks beyond the run. Declare the uncorrected
+    part (`uncorrected_filter`, also giving `zero_state_term`), read it in `core.schedule`, gate on an executed check.
 - **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.

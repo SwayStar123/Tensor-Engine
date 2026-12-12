@@ -385,7 +385,7 @@ theorem classReads_localization :
       _ ≤ R * (a * m) * H / (m : ℝ) ^ 3 :=
         div_le_div_of_nonneg_left (by positivity) (by positivity) hpow
       _ = _ := by field_simp [hmpos.ne'] <;> ring
-  rw [Set.compl_inter, ← ofReal_div_sq B (by omega : m ≠ 0)]
+  rw [Set.compl_inter, ← ofReal_div_pow B (by omega : m ≠ 0) 2]
   refine (measure_union_le _ _).trans ((add_le_add hop' hread).trans_eq ?_)
   rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← add_div]
 

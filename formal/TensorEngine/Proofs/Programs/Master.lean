@@ -9,8 +9,6 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Defs
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Rate.Rows
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -62,30 +60,6 @@ lemma PseudoLipschitz.comp_mv {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} {L : ℝ}
   calc |ψ (mv C u) - ψ (mv C u')| ≤ |L| * (1 + ‖mv C u‖ + ‖mv C u'‖) ^ p * ‖mv C u - mv C u'‖ := h
     _ ≤ |L| * (max 1 A * (1 + ‖u‖ + ‖u'‖)) ^ p * (A * ‖u - u'‖) := by gcongr
     _ = |L| * max 1 A ^ p * A * (1 + ‖u‖ + ‖u'‖) ^ p * ‖u - u'‖ := by rw [mul_pow]; ring
-
-lemma PseudoLipschitz.mul' {k : ℕ} {f g : (Fin k → ℝ) → ℝ} {Lf Lg : ℝ} {pf pg : ℕ}
-    (hf : PseudoLipschitz f Lf pf) (hg : PseudoLipschitz g Lg pg) :
-    PseudoLipschitz (fun u => f u * g u) ((|f 0| + |Lf|) * |Lg| + (|g 0| + |Lg|) * |Lf|) (pf + pg + 1) := by
-  intro u u'
-  set s := 1 + ‖u‖ + ‖u'‖
-  have hs1 : 1 ≤ s := by have := norm_nonneg u; have := norm_nonneg u'; linarith
-  have hfu : |f u| ≤ (|f 0| + |Lf|) * s ^ (pf + 1) :=
-    (hf.growth u).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
-      (by linarith [norm_nonneg u']) _) (by positivity))
-  have hgu : |g u'| ≤ (|g 0| + |Lg|) * s ^ (pg + 1) :=
-    (hg.growth u').trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
-      (by linarith [norm_nonneg u]) _) (by positivity))
-  have hdf := hf.abs_const u u'
-  have hdg := hg.abs_const u u'
-  calc |f u * g u - f u' * g u'| = |f u * (g u - g u') + g u' * (f u - f u')| := by ring_nf
-    _ ≤ |f u| * |g u - g u'| + |g u'| * |f u - f u'| := by
-        refine (abs_add_le _ _).trans ?_
-        rw [abs_mul, abs_mul]
-    _ ≤ ((|f 0| + |Lf|) * s ^ (pf + 1)) * (|Lg| * s ^ pg * ‖u - u'‖)
-        + ((|g 0| + |Lg|) * s ^ (pg + 1)) * (|Lf| * s ^ pf * ‖u - u'‖) := by
-        gcongr
-    _ = ((|f 0| + |Lf|) * |Lg| + (|g 0| + |Lg|) * |Lf|) * s ^ (pf + pg + 1) * ‖u - u'‖ := by
-        ring
 
 lemma norm_comp_castLE_le {k a : ℕ} (h : a ≤ k) (u : Fin k → ℝ) : ‖(fun i : Fin a => u (Fin.castLE h i))‖ ≤ ‖u‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => norm_le_pi_norm u _

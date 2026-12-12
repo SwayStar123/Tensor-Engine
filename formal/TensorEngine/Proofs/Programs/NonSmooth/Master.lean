@@ -5,6 +5,7 @@
    the row-map identity are reused unchanged (they need measurability only). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import TensorEngine.Proofs.Programs.NonSmooth.RowReg
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

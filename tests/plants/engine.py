@@ -41,15 +41,12 @@ from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
-from tensor_engine import sde
-from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
-                               transform_rule_data)
+from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
-from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
@@ -942,18 +939,7 @@ STRUCTURAL = {
 }
 
 
-# ----- sde, bounds, backward_scale ------------------------------------------------------------------------------------
-
-def _run_clock(p1, p2):
-    clocks = MemoryClocks(H * p1, H * p2)
-    data = transform_rule_data(Elementwise(damped=False, memory_class="slow"), memory_clocks=clocks)
-    return _run_clock_carrier(data, (clocks.first, clocks.second), None)
-
-
-def _stays(law):
-    return _last(sde, "_response_stays_stated", lambda: schedule(FIXED_ADAM, with_innovations(GAUSSIAN_SCALE, law),
-                                                                 betas=(0.9, 0.99)))
-
+# ----- bounds, backward_scale ------------------------------------------------------------------------------------
 
 @cache
 def _one_use_hidden(optimizer):
@@ -965,13 +951,6 @@ def _one_use_hidden(optimizer):
 def _damping(optimizer):
     r, one = _one_use_hidden(optimizer)
     return _damping_change("W_h1", r, optimizer, one, "width")
-
-
-OFF_PATH = Mono.of(batch=-1)     # a clock not a power of B/D
-
-
-def _product_tail(beta1, beta2):
-    return beta1 * beta2
 
 
 POST_SECOND_MOMENT = Chain(PostSecondMoment(Orthogonal(), SecondMoment.ENTRY, beta=None), "post second moment")
@@ -1003,17 +982,6 @@ def _outgrowing(tokens: Mono, fan: Mono = Mono.of(width=1)):
 
 
 CERTIFICATES = {
-    "tensor_engine.sde:_memory_error": (
-        Plant(lambda: _memory_refusal(_probe, MemoryClocks(OFF_PATH, OFF_PATH), (0.5, 0.9)),
-              lambda: _memory_refusal(lambda beta1, beta2: beta1, MemoryClocks(OFF_PATH, OFF_PATH), (0.5, 0.9))),
-        Plant(lambda: _memory_refusal(_product_tail, MemoryClocks(DRIFT, Mono()), (0.9, 0.99)),     # a fixed tail
-              lambda: _memory_refusal(_product_tail, MemoryClocks(DRIFT, DRIFT), (0.9, 0.99))),
-        Plant(lambda: _memory_refusal(lambda beta1, beta2: beta2, MemoryClocks(Mono(), DRIFT), (0.9, 0.99)),
-              lambda: _memory_refusal(_product_tail, MemoryClocks(Mono(), DRIFT), (0.9, 0.99)))),
-    "tensor_engine.sde:_run_clock_carrier": Plant(lambda: _run_clock(Fraction(1, 4), 1),
-                                                  lambda: _run_clock(Fraction(1, 4), Fraction(1, 2))),
-    "tensor_engine.sde:_response_stays_stated": Plant(lambda: _stays(Innovations.SIGN_SYMMETRIC),
-                                                      lambda: _stays(Innovations.GAUSSIAN)),
     "tensor_engine.bounds:_damping_change": (
         Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(ADAM)),
         Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(NORMUON))),

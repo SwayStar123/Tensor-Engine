@@ -38,7 +38,7 @@ lemma bRow_cont (hS : Hyp S) : Continuous (bRow S : (Fin (d + 1) → ℝ) → �
 /-- Every power of the row backprop entry is in L². -/
 lemma memLp_b (hS : Hyp S) (q : ℕ) : MemLp (fun r => bRow S r ^ q) 2 (stdPi (d + 1)) := by
   obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
-  refine memLp_pow_row (bRow_cont S hS) hL (fun r => ?_) q
+  refine memLp_pow_row (bRow_cont S hS) (C := L) (fun r => ?_) q
   rw [bRow, abs_mul]
   calc |r (Fin.last d)| * |deriv S.φ (hRowK S r)| ≤ ‖r‖ * L :=
         mul_le_mul (by simpa using norm_le_pi_norm r (Fin.last d)) (hφ' _) (abs_nonneg _) (norm_nonneg _)
