@@ -1152,6 +1152,7 @@ formal/TensorEngine/Proofs/BorelFeedback/FeedbackInputGrowth.lean
 formal/TensorEngine/Proofs/BorelFeedback/FeedbackRegression.lean
 formal/TensorEngine/Proofs/BorelFeedback/FiniteLocalGrowth.lean
 formal/TensorEngine/Proofs/BorelFeedback/FiniteSpanBorel.lean
+formal/TensorEngine/Proofs/BorelFeedback/FirstRepeat.lean
 formal/TensorEngine/Proofs/BorelFeedback/FreshColumnMoments.lean
 formal/TensorEngine/Proofs/BorelFeedback/FrozenPopulation.lean
 formal/TensorEngine/Proofs/BorelFeedback/FrozenSmoothing.lean
