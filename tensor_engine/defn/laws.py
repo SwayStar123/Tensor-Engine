@@ -47,6 +47,7 @@ class Law:
     gram: dict[str, float]
     rows: dict[tuple, Iso] = field(default_factory=dict)
     image: Image | None = None
+    selected: tuple[float, float] | None = None  # bracket on the contracted weights' squared length
 
     @property
     def moments(self):
@@ -198,16 +199,30 @@ def _projection(op, x, source, w, summed, ctx):
 
 @dataclass(frozen=True)
 class Selected:
-    """Nonzero slots of a masked product under the spread premise, before contracting their label."""
+    """A masked product with an optional denominator from the same selected entries."""
     mask: t.Sel
     score: Law
+    ranks_score: bool
     eps: float | None = None
 
-    def length(self, ctx):
+    def contract(self, v, scale, ctx):
+        from ..selected import energy
         k, s = self.mask.executed_k(ctx), self.score.rms
+        image = self.score.image
+        if image and image.scale > 0 and self.ranks_score:
+            row = image.source.rows.get((self.mask.along.dim,))
+            act = ACTIVATIONS[image.fn]
+            if (row and row.passed is None and not row.fixed and act.monotone and act.nonnegative
+                    and act.positive_floor and (self.eps is not None or act.magnitude is not None)):
+                eps = None if self.eps is None else self.eps / image.scale
+                low, high = energy(image.fn, image.source.rms, row.n, k, eps)
+                if eps is None:
+                    low, high = low * image.scale ** 2, high * image.scale ** 2
+                return Law(scale * math.sqrt((low + high) / 2) * v.rms, v.gram, selected=(low, high))
+        # Under SPREAD_ROUTING only: read k equal scores at their RMS, not an order-statistic result.
         if self.eps is not None:
             s = s / (k * s + self.eps) if self.eps else 1 / k
-        return math.sqrt(k) * s
+        return Law(scale * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
 def _selected(y, read, ctx):
@@ -220,7 +235,7 @@ def _selected(y, read, ctx):
     match y:
         case t.Co(fn="mul", args=(score, t.Sel() as mask)):
             if eps is None or red.over == (mask.along,):
-                return Selected(mask, read(score), eps)
+                return Selected(mask, read(score), mask.arg is score or mask.every, eps)
     return None
 
 
@@ -237,8 +252,7 @@ def _ein(y, op, read, ctx, scale=1):
             v = read(b)
             return opaque(attend_out(ctx.seq_len, finite_keys(op, ctx), score, v.rms, v.gram[t.KEY], mask)).scaled(scale)
         if (w := _selected(a, read, ctx)) and w.mask.along == lab:
-            v = read(b)
-            return Law(scale * w.length(ctx) * v.rms, v.gram)
+            return w.contract(read(b), scale, ctx)
     raise NotImplementedError(f"{op.output.name}: no moment law for this contraction")
 
 

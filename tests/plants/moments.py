@@ -5,6 +5,7 @@ from tensor_engine import core
 from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.radial import _midpoint, chi2_interval
 from tensor_engine.sphere import enclosed
+from tensor_engine.selected import energy
 
 from . import Plant, guards
 
@@ -19,6 +20,8 @@ def _bad_program():
 
 
 PLANTS = {
+    "tensor_engine.selected:energy": guards(energy, ("sigmoid", 1, 3, 2, 0), [("sigmoid", 5, 3, 2, 0)],
+                                            DerivationError),
     "tensor_engine.radial:chi2_interval": guards(chi2_interval, (1.0, 8, 0, 0, 1),
                                                 [(1.0, 2, 0, 0, 1), (1.0, 0, 1, 0, 1)], FirstStepRefused),
     "tensor_engine.radial:_midpoint": guards(_midpoint, (1, 1), [(1, 2)], FirstStepRefused),

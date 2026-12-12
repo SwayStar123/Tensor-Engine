@@ -243,10 +243,13 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def defn(self, op):
-        from .. import torch_ops
         x = op.inputs[0]
         out = term.co(executed(op), term.Input(term.laid_out(x, term.features(x.dims)), 0))
-        return term.Defn(out, lambda xs, w, ctx: torch_ops.act(xs[0], executed(op)))
+
+        def run(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.act(xs[0], out.fn)
+        return term.Defn(out, run)
 
     @property
     def rule_set(self):
