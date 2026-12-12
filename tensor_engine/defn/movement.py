@@ -21,7 +21,8 @@ def axes(before, pairwise=False, tag=""):
         elif len(factors(a)) > 1:
             label = term.Label(f"packed{i}{tag}", term.FEATURE, extent=a, packed=tuple(next(features) for _ in factors(a)))
         else:
-            label = term.Label(f"p{i}{tag}", term.KEY if pairwise and i == 2 else term.POSITION)
+            label = term.Label(f"p{i}{tag}", term.KEY if pairwise and i == 2 else term.POSITION,
+                               extent=a if isinstance(a, int) else "infer")
         labels.append(label)
     return tuple(labels)
 
