@@ -11,7 +11,7 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
-from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
+from .base import POSITION, Dependence, Primitive, own_first, passes
 from ..rulelang import Attr, Need
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
@@ -43,14 +43,6 @@ class PositionReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
-
-    def hidden_after(self, op, hidden):
-        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)
-        x = op.inputs[0]
-        layout = x.physical_layout
-        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and op.attrs["operation"] != "table" and \
-            2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
-        return RELEASED if hidden == ZERO and over_keys else None
 
     @staticmethod
     def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation: Operation = "mean",

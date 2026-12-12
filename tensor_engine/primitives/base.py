@@ -1090,7 +1090,8 @@ class Primitive(TapeLowering):
         vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
         and eps-free along them there (`norm._tail_guard`). Default none.
         Top: no direction is admitted as radial."""
-        return ()
+        from ..defn import queries
+        return queries.radial_inputs(term_for(self, op).out, orders, threshold)
 
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
@@ -1363,6 +1364,14 @@ class Primitive(TapeLowering):
             return view.inputs
         if view.flow in ("keys", "queries"):
             return tuple(range(len(op.inputs)))
+        if view.retained and any(isinstance(n, term.Ein) for n in term.walk(defn.out)):
+            queries = {l for l in defn.out.labels if l.sort == term.POSITION}
+            keys = {l for l in defn.out.labels if l.sort == term.KEY}
+            if queries and keys:
+                paired = tuple(sorted(x.index for x in term.walk(defn.out) if isinstance(x, term.Input)
+                                      and keys.intersection(x.labels) and queries.intersection(x.labels)))
+                if paired:
+                    return paired
         passes = self.elementwise(op) or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
 
@@ -1495,7 +1504,12 @@ class Primitive(TapeLowering):
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
         one values (`forward_value`'s; None: not known one), beyond `backward_zero`. Default: nowhere."""
-        return [False] * len(op.inputs), False
+        from ..defn.structure import flat_ports
+        out = term_for(self, op).out
+        dead = flat_ports(out, op, graph, values)
+        if dead and not self.divisor_nonzero(op, [v is not None and v.zero for v in values]):
+            dead = ()
+        return [i in dead for i in range(len(op.inputs))], PARAM in dead
 
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):

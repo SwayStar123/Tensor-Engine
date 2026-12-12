@@ -46,6 +46,7 @@ def instruction : Parser Op := do
   | "red" => .red <$> token <*> ids <*> flag <*> flag <*> nat <*> flag
   | "ein" => pure .ein
   | "patch" => pure .patch
+  | "fill" => pure .fill
   | "copy" => pure .copy
   | "cat" => pure .cat
   | "radix" => pure .radix
@@ -110,6 +111,12 @@ def jets : Parser String := do
   let j := jet s p.nodes
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
   return String.join (bit j.now :: bit (!j.same) :: dead)
+
+def scaled : Parser String := do
+  let r ← range
+  let s := scaledFloor r.sign (← flag) (← flag) (← flag)
+  if !(← get).isEmpty then throw "trailing input"
+  return bit s.nn ++ bit s.pos
 
 def powers : Parser String := do
   let ns ← ids

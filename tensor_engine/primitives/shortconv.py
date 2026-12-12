@@ -82,10 +82,6 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 class ShortConv(Primitive):
     kind = "shortconv"
     assumes = ()
-    def vanishing_order(self, op, orders, n):
-        """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
-        return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
-
     builders = ("shortconv",)
 
     def sum_rule(self, op, d):

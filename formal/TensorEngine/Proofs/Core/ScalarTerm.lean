@@ -178,7 +178,7 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .fold => if i == j then ∃ x, out = some x else v i out
   | .cat => v i out ∨ ∃ k ∈ n.args.drop 1, v k out
   | .patch => v i out ∨ out = some 0
-  | .unsupported => True
+  | .fill | .unsupported => True
 
 theorem Holds.inv {a x} (h : Holds a x) : Holds a x⁻¹ :=
   ⟨fun p => inv_nonneg.mpr (h.nn p), fun p => inv_nonpos.mpr (h.np p),
@@ -261,7 +261,7 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
     · simpa only [cat, transfer, Bool.and_true, Fact.sign] using
         (join_sound (a := atNode st _) (b := {range := {sign := zero}}) (.inl (model _ _ h)))
     · exact plain zero_holds.right
-  | unsupported => exact unknown_contains _
+  | fill | unsupported => exact unknown_contains _
   | co fn =>
     simp only [Exec, transfer] at *
     split at exec <;> try contradiction

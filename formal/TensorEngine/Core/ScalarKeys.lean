@@ -312,7 +312,7 @@ def advance (shapes : Array Layout) (st : Array Flow) (n : Node) : Flow :=
   | .leaf r => .fixed r.sign.pos r.sign.nonzero (r.sign.nn && r.sign.np)
   | .const q => .fixed (decide (0 < q)) (q != 0) (q == 0)
   | .stop => x
-  | .patch | .radix => if samePairs src out then x else .lost
+  | .copy | .patch | .radix => if samePairs src out then x else .lost
   | .co "mul" | .sharedMul => x.timesBy y
   | .co "add" => x.add y
   | .co "div" =>

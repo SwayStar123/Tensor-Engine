@@ -277,11 +277,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
-    def eps_dominated(self, op, z):
-        # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the
-        # conservative side, which drops invariances), a zero branch over a nonzero stream does not
-        return _normalized(op) and z[0]
-
     def renormalises_output(self, op):
         return _normalized(op)
 

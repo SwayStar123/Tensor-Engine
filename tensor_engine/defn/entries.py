@@ -1,4 +1,6 @@
 """Partial evaluation of the same labelled program, with an unknown at each varying entry."""
+import math
+from dataclasses import replace
 from functools import lru_cache
 from types import SimpleNamespace
 
@@ -96,7 +98,7 @@ class _Partial(_Interpreter):
             x, y = t.args
             same = x is y
             if isinstance(y, term.Red) and y.arg is x and y.how in ("mean", "sum"):
-                same = all(args[0].tensor.shape[_axis(args[0], l)] == 1 for l in y.over)
+                same = math.prod(args[0].tensor.shape[_axis(args[0], l)] for l in y.over) == y.groups
             result = _cell("difference", result, ~a.isinf(), same)
         elif t.fn == "div":
             denominator = xs[1]
@@ -134,7 +136,6 @@ def constants(op, definition, step):
         if view := op.attrs.get("parameter_map"):
             w = view.apply(w).fill_(_HOLE)
     interp = _Partial(op, xs, w, ctx)
-    interp._guard = lambda: torch.as_tensor(scalar.divisor(op, definition, [False] * len(xs), step))
     nodes = term.walk(definition.out)
     for t in nodes:
         if isinstance(t, term.Input):
@@ -144,7 +145,10 @@ def constants(op, definition, step):
                     x = x.reshape(*x.shape, *((1,) * (len(t.labels) - x.ndim)))
                 elif t.labels[1].sort == term.POSITION:
                     x = x.unsqueeze(1)
+            xs[t.index] = x
             interp.env[id(t)] = interp._remember(_spread(x, t.labels))
+    evidence = replace(step, ctx=ctx, constants=xs, shapes=[tuple(x.shape) for x in xs])
+    interp._guard = lambda: torch.as_tensor(scalar.divisor(op, definition, [False] * len(xs), evidence))
     for t in nodes:
         if isinstance(t, term.Param):
             if w is None:

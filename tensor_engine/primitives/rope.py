@@ -29,9 +29,6 @@ class Rope(Primitive):
     assumes = ()
     builders = ("rope",)
 
-    def vanishing_order(self, op, orders, n):
-        return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
-
     sums = Sums.NONE  # rotates pairs: two-term sums
 
     @staticmethod

@@ -171,7 +171,7 @@ inductive Path (ls : Array Layout) (ns : List Node) : Nat → Flow → Prop
   | literal {k q} : ns[k]?.map Node.op = some (.const q) →
     Path ls ns k (.fixed (decide (0 < q)) (q != 0) (q == 0))
   | copy {k n f} : ns[k]? = some n →
-    (n.op = .stop ∨ ((n.op = .patch ∨ n.op = .radix) ∧
+    (n.op = .stop ∨ ((n.op = .copy ∨ n.op = .patch ∨ n.op = .radix) ∧
       samePairs (ls[n.args.getD 0 k]?.getD default) (ls[k]?.getD default))) →
     Path ls ns (n.args.getD 0 k) f → Path ls ns k f
   | mul {k n f g} : ns[k]? = some n → (n.op = .co "mul" ∨ n.op = .sharedMul) →
@@ -203,7 +203,7 @@ theorem advance_sound {ls ns} {st : Array Flow} {n}
   | const => exact .literal link
   | stop => exact .copy atPos (.inl rfl) (prev _)
   | sharedMul => exact .mul atPos (.inr rfl) (prev _) (prev _)
-  | patch | radix =>
+  | copy | patch | radix =>
     simp only [advance]
     split
     · exact .copy atPos (.inr ⟨by simp,by assumption⟩) (prev _)

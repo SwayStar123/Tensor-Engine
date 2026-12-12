@@ -13,8 +13,7 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import rules as exponents, term
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import Var
-from .base import (NONNEGATIVE, POSITIVE, Accumulation, Dependence, Primitive,
-                   derived_factor, feature_sum_axis, NONPOSITIVE)
+from .base import Accumulation, Dependence, Primitive, derived_factor, feature_sum_axis
 from .base import PhysicalSumAxis, forward_accumulation
 
 
@@ -116,20 +115,6 @@ class FeatureReduce(Primitive):
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
-
-    def entry_floor(self, op, floors):
-        # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a
-        # mean, a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) or a fused
-        # nonpositive constant keeps no floor
-        if op.factor is None or floors[0] is None or op.attrs.get("base_factor", 1.0) <= 0:
-            return None
-        keeps = floors[0] == POSITIVE and (-total_size(op.attrs["over"])).le(op.factor)
-        return POSITIVE if keeps else NONNEGATIVE
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a positive multiple of a sum of nonpositive entries
-        positive = op.factor is not None and op.attrs.get("base_factor", 1.0) > 0
-        return NONPOSITIVE if positive and ceilings[0] is not None else None
 
     def dependence(self, op):
         slots = self._layout_slots(op)

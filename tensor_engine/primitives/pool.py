@@ -181,10 +181,6 @@ class Pool(BaseValue, Primitive):
         param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
     claims = rule_set.claims()
 
-    def flat_at(self, op, values, graph):
-        # one slot a block: the output reads no logit, nor the bias added to them
-        return [False, one_slot(op)], one_slot(op) and op.param is not None
-
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
@@ -204,18 +200,6 @@ class Pool(BaseValue, Primitive):
         if step is None:
             return unmasked(op.inputs[1])
         return _slots(op, step)[3].any(2)
-
-    def forward_zero(self, op, z, pz):
-        return self.divisor_nonzero(op, z) and z[0]
-
-    def backward_zero(self, op, z, pz):
-        nonzero = self.divisor_nonzero(op, z)
-        return [False, nonzero and z[0]], (nonzero and z[0] if op.param is not None else None)
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
-            return True
-        return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def defn(self, op):
@@ -318,11 +302,6 @@ class Pool(BaseValue, Primitive):
             out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
         return Value(out, axes)
 
-
-def one_slot(op) -> bool:
-    """Whether every block of pool ``op`` has one slot (a fixed block of size 1, no overlap): each weight is 1."""
-    block = op.attrs["block"]
-    return not op.attrs["overlap"] and block.extent == 1
 
 
 def conformance_graph() -> Graph:

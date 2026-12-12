@@ -84,12 +84,6 @@ class Scan(Primitive):
     def own_gains(self, op):
         return own_first("it mixes the entries along its axis, which hold other rows")
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
         labels = physical_labels(op.inputs[0])

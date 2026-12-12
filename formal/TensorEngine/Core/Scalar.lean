@@ -214,6 +214,10 @@ def evidenceAt (i : Nat) : Evidence :=
   ⟨i.testBit 0, i.testBit 1, i.testBit 2, i.testBit 3⟩
 
 def cells (op : CellOp) : List Take := (List.range 16).map (fun i => cell op (evidenceAt i))
+/-- Gain times row length is bounded below along every scaling axis. -/
+def scaledFloor (s : Sign) (fixed positiveGain stable : Bool) : Sign :=
+  { nn := fixed && positiveGain && s.nn, pos := fixed && positiveGain && stable && s.pos }
+
 def multiplicities (ns : List Nat) : Bool × Bool :=
   (ns.any (fun n => decide (1 < n)), ns.all (fun n => n % 2 == 0))
 

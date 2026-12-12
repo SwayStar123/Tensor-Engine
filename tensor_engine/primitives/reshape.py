@@ -214,13 +214,6 @@ def _reshape(op):
 class Reshape(BaseValue, InitRows, Gather, Primitive):
     kind = "reshape"
     assumes = ()
-    def vanishing_order(self, op, orders, n):
-        """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
-        derived."""
-        plain = not {"order", "physical_shape", "physical_index", "physical_identity", "position_index", "select",
-                     "slice"} & set(op.attrs)
-        return orders.of(op.inputs[0], n) if plain else None
-
     def axis_links(self, op):
         """An unrecorded physical layout can only use the canonical reading if it keeps every distinct feature."""
         x, y = op.inputs[0], op.output

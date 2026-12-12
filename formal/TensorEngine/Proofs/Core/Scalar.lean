@@ -1,6 +1,7 @@
 /- Scalar transfer obligations, for arbitrary entries. Kernel arithmetic is real except
    for literal conversion, possible underflow to zero, and the centring residue below. -/
 import Mathlib.Algebra.Group.Nat.Even
+import Mathlib.Algebra.Order.BigOperators.Group.List
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 import TensorEngine.Core.Scalar
@@ -115,7 +116,7 @@ theorem multiplicities_sound (ns : List Nat) :
     ((multiplicities ns).2 → ∀ values : List (ℝ × Nat), values.map Prod.snd = ns →
       0 ≤ (values.map fun p => p.1 ^ p.2).prod) := by
   simp only [multiplicities, List.any_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq]
-  refine ⟨Iff.rfl, Iff.rfl, ?_⟩
+  refine ⟨trivial, trivial, ?_⟩
   rintro h values rfl
   induction values with
   | nil => simp
@@ -125,5 +126,35 @@ theorem multiplicities_sound (ns : List Nat) :
     obtain ⟨m, hm⟩ := Nat.even_iff.mpr h.1
     rw [hm, pow_add]
     exact mul_nonneg (mul_self_nonneg _) (ih h.2)
+
+/-- The wrapper binds the row, the fixed coefficient's sign, and the certified
+    exponent comparison: along all rays the gain times the count stays above c.
+    The input's positive lower bound m therefore yields one common bound c*m. -/
+theorem scaledFloor_sound {s : Sign} {fixed positiveGain stable : Bool}
+    (xs : List ℝ) (gain m c : ℝ)
+    (inputs : ∀ x ∈ xs, Holds s x)
+    (lower : s.pos → 0 < m ∧ ∀ x ∈ xs, m ≤ x)
+    (sign : fixed → positiveGain → 0 < gain)
+    (covers : stable → 0 < c ∧ c ≤ gain * (xs.length : ℝ)) :
+    let r := scaledFloor s fixed positiveGain stable
+    (r.nn → 0 ≤ gain * xs.sum) ∧ (r.pos → 0 < c*m ∧ c*m ≤ gain * xs.sum) := by
+  simp only [scaledFloor, Bool.and_eq_true]
+  constructor
+  · rintro ⟨⟨hf,hg⟩,nn⟩
+    exact mul_nonneg (sign hf hg).le (List.sum_nonneg fun x hx => (inputs x hx).nn nn)
+  · rintro ⟨⟨⟨hf,hg⟩,hs⟩,pos⟩
+    obtain ⟨hm,hx⟩ := lower pos
+    obtain ⟨hc,le⟩ := covers hs
+    have row : (xs.length : ℝ) * m ≤ xs.sum := by
+      clear inputs lower le covers
+      induction xs with
+      | nil => simp
+      | cons x tail ih =>
+        rw [List.length_cons, Nat.cast_add, Nat.cast_one, add_mul, one_mul, List.sum_cons, add_comm]
+        exact add_le_add (hx _ (by simp)) (ih fun y hy => hx _ (List.mem_cons_of_mem _ hy))
+    refine ⟨mul_pos hc hm, ?_⟩
+    apply le_trans (mul_le_mul_of_nonneg_right le hm.le)
+    rw [mul_assoc]
+    exact mul_le_mul_of_nonneg_left row (sign hf hg).le
 
 end TensorEngine.Core.Scalar

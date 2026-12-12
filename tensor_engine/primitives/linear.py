@@ -168,10 +168,6 @@ class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     output_factor = True
 
-    def vanishing_order(self, op, orders, n):
-        from ..defn.laws import matrix
-        return None if op.param is None else matrix(op, self.defn(op)).order(op, orders, n)
-
     def layout_map(self, op, layout):
         """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
         channels, else on the trailing axes (`output_layout`, the executor's reading); None elsewhere."""

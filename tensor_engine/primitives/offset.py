@@ -2,16 +2,14 @@
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from ..buffers import BufferFamily
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
-from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ConditionalMean, SHIFTS, Dependence, Primitive, Sums, every_entry, fixed_alike,
-                   loaded_table_stated, own_first, passes)
+from .base import (ConditionalMean, SHIFTS, Dependence, Primitive, Sums, fixed_alike, loaded_table_stated, own_first,
+                   passes)
 
 
 def _expression(x, c):
@@ -83,17 +81,6 @@ class Offset(ConditionalMean, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
-
-    def forward_zero(self, op, z, pz):
-        return z[0] and every_entry(self.recorded(op), lambda c: c == 0)        # 0 + 0
-
-    def forward_value(self, op, values, pz):
-        x, c = values[0], op.attrs.get("value")
-        if self.forward_zero(op, [x is not None and x.zero], pz):
-            return ZERO_VALUE
-        if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
-            return None
-        return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""

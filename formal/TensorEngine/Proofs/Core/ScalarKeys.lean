@@ -113,7 +113,7 @@ theorem resolve_sound (xs : List Held) : Resolves xs (resolve xs) := by
       rename_i a ha
       obtain ⟨m, lost⟩ := List.mem_filter.mp (List.mem_of_head? ha)
       cases eq
-      exact ⟨representative m, a, m, by cases e : a.action <;> simp [e] at lost⟩
+      exact ⟨representative m, a, m, by cases e : a.action <;> simp [e] at lost <;> rfl⟩
     all_goals
       rename_i no
       split at eq <;> try contradiction

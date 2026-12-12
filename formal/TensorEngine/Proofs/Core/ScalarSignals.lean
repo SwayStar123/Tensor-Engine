@@ -20,6 +20,7 @@ def Seed (env : Env) (st : Array Fact) (n : Node) (event : Signal) : Prop :=
   | .clamp q, .dominated => x.hasZeroSlice ∧ (literal env.precision q).pos
   | .co "rsqrt", .floor b => ∃ k rms, x.form = .shifted k rms b
   | .co "rsqrt", .dominated => ∃ k rms, x.form = .shifted k rms true ∧ (atNode st k).hasZeroSlice
+  | .fold, .dominated => x.floor = some true ∧ y.hasZeroSlice
   | .co "mul", .rms =>
     (x.raw ∧ y.form = .inverse i true) ∨ (y.raw ∧ x.form = .inverse j true)
   | _, _ => False
@@ -90,7 +91,12 @@ theorem transfer_backed {env st n}
     simp only [transfer]
     split
     · exact ⟨⟨by simp,by simp⟩,by simp⟩
-    · exact h _
+    · refine ⟨⟨a.floor,?_⟩,(h _).rms⟩
+      intro dom
+      rcases Bool.or_eq_true_iff.mp dom with before | floor
+      · exact a.dominated before
+      obtain ⟨hf,z⟩ := Bool.and_eq_true_iff.mp floor
+      exact seed .dominated ⟨eq_of_beq hf,z⟩
   | copy | radix => exact ⟨⟨a.floor, a.dominated⟩, by simp [transfer]⟩
   | cat =>
     have c := fold_carries (f := fun acc k => cat acc (atNode st k)) (args.drop 1) a

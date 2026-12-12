@@ -127,11 +127,6 @@ class Mix(BaseValue, Primitive):
 
     builders = ("mix",)
 
-    def pair_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_inputs(op)
-        return (1,)
-
     def pair_pullback_inputs(self, op):
         if op.attrs.get("keys") is None:
             return super().pair_pullback_inputs(op)

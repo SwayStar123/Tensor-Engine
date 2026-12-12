@@ -118,6 +118,16 @@ def _encode(op, nodes, floors, ceilings, precision):
                  "nonnegative" if every_entry(value, lambda v: v >= 0) else "_")
         return f"{lower} {int(every_entry(value, lambda v: v <= 0))} 0"
 
+    def prefix_source(t):
+        # The inclusive prefix contains the diagonal; a product keeps its payload's zero there.
+        if not isinstance(t, term.Red) or t.how != "prod" or len(t.over) != 1 or t.groups != 1:
+            return None
+        match t.arg:
+            case term.Co(fn="where", args=(term.Pred(pred=("<=", i, j)), payload, term.Const(value=1))):
+                if (i,) == t.over and i in payload.labels and j in t.labels and j.extent == i:
+                    return payload
+        return None
+
     def instruction(t):
         if isinstance(t, term.Input):
             k = t.index
@@ -133,10 +143,17 @@ def _encode(op, nodes, floors, ceilings, precision):
             lower = "nonnegative" if direction == 1 else "_"
             return f"param {len(op.inputs)} {int(fixed)} {lower} {int(direction == -1)} 0"
         if isinstance(t, term.Const):
+            if isinstance(t.value, term.CountRatio):
+                return "leaf positive 0 0"
+            if isinstance(t.value, term.Numeric) and precision == "exact":
+                return "leaf " + signed(t.value.op.attrs[t.value.attribute])
             if t.value is machine_epsilon:
                 return "eps"
             if not isinstance(t.value, Real):
-                return "leaf " + signed(t.value)
+                value = signed(t.value)
+                if value == "nonnegative 1 0":
+                    return "const " + _number(0)
+                return "leaf " + value
             value = t.value
             if math.isinf(value) and value < 0:
                 return "mask"
@@ -171,9 +188,10 @@ def _encode(op, nodes, floors, ceilings, precision):
             return "co " + _function(t)
         if isinstance(t, term.Red):
             sizes = [extent(lab) for lab in t.over]
-            nonempty = all(positive_extent(lab, n) for lab, n in zip(t.over, sizes))
+            nonempty = (prefix_source(t) is not None
+                        or all(positive_extent(lab, n) for lab, n in zip(t.over, sizes)))
             local = all(lab.sort == term.FEATURE for lab in t.over)
-            one = None not in sizes and math.prod(sizes) == t.groups
+            one = prefix_source(t) is None and None not in sizes and math.prod(sizes) == t.groups
             return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)} {t.groups} {int(nonempty)}"
         if isinstance(t, term.Sel):
             if t.finite:
@@ -200,9 +218,15 @@ def _encode(op, nodes, floors, ceilings, precision):
         if isinstance(t, term.Move) and (isinstance(t.ix, term.Bc) or
                                          isinstance(t.ix, term.Aff) and not t.ix.fill):
             return "patch"
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Aff):
+            if all(isinstance(n, int) and n <= 0 for n in (t.ix.lo, t.ix.hi)):
+                return "copy"
+            return "fill"
         return "?"
 
     def args(t):
+        if source := prefix_source(t):
+            return (source,)
         if isinstance(t, term.Fold):
             return t.step, t.stream
         if t in slots:
@@ -275,7 +299,19 @@ def powers(inputs):
 
 
 def lower(op, defn, floors, precision="exact"):
-    bound = scalar(op, defn, floors, precision=precision).lower
+    row = contractions.scaled_sum(defn.out)
+    if row and precision == "exact" and core.available():
+        from ..exponents import ONE
+        red = row[0]
+        if red.how == "sum" and all(l.dim is not None for l in red.over):
+            count = sum((l.terms for l in red.over), ONE)
+            fixed = op.factor is not None
+            stable = fixed and (-count).le(op.factor)
+            positive = op.attrs.get("base_factor", 1.0) > 0
+            source = floors[red.arg.index] or "_"
+            nn, pos = core.ask(f"scalar.scaled {source} 0 0 {int(fixed)} {int(positive)} {int(stable)}")
+            return "positive" if pos == "1" else "nonnegative" if nn == "1" else None
+    bound = scalar(op, defn, floors, None, (), precision).lower
     if bound is None and (slots := _operands(defn.out)):
         facts = powers([op.inputs[i] for i in slots])
         if facts is not None and facts[1]:
@@ -443,6 +479,14 @@ def uniform(defn, values):
     if not core.available():
         return None
     t = defn.out
+    if isinstance(t, term.Co) and t.fn in ("add", "sub", "mul"):
+        import operator
+        fn = getattr(operator, t.fn)
+        a, b = t.args
+        if isinstance(a, term.Input) and isinstance(b, term.Const) and not b.labels and isinstance(b.value, Real):
+            v = values[a.index]
+            if v is not None and math.isfinite(b.value):
+                return v.through(lambda x: fn(x, b.value), fn(v.exact, Fraction(b.value)))
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:
