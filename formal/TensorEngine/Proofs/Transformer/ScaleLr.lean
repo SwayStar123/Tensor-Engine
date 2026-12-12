@@ -11,7 +11,18 @@ namespace TensorEngine.Programs.AdamNet
 
 /-- The generated network of a scaled forward network is the scaled generated network. -/
 lemma FNet.net_scaleLr {Tag Mat Vec : Type} [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat]
-    (F : FNet Tag Mat Vec) (η : ℝ) : (F.scaleLr η).net = F.net.scaleLr η := rfl
+    (F : FNet Tag Mat Vec) (η : ℝ) : (F.scaleLr η).net = F.net.scaleLr η := by
+  have hg : (F.scaleLr η).grk = F.grk := by
+    funext a
+    rcases a with (a | a | a) | a <;> rfl
+  have hi : (F.scaleLr η).gins = F.gins := by
+    funext a
+    rcases a with (a | a | a) | a <;> rfl
+  have hm : (F.scaleLr η).gmgrad = F.gmgrad := rfl
+  have hv : (F.scaleLr η).gvgrad = F.gvgrad := rfl
+  unfold FNet.net Net.scaleLr
+  simp only [hg, hi, hm, hv]
+  rfl
 
 end TensorEngine.Programs.AdamNet
 
@@ -34,7 +45,9 @@ theorem tfF_scaleLr (c : Cfg) (η : ℝ) : tfF (c.scaleLr η) = (tfF c).scaleLr 
     funext v
     cases v <;> rfl
   simp only [tfF, FNet.scaleLr, h1, h2, h3]
-  rfl
+  congr 1
+  funext v
+  cases v <;> rfl
 
 /-- Regularity does not involve the lrs. -/
 lemma Reg.scaleLr (hc : Reg c) (η : ℝ) : Reg (c.scaleLr η) :=
