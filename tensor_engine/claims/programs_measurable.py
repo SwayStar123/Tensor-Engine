@@ -30,8 +30,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.Directed")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
-AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.C1Feedback",
-                 "TensorEngine.Proofs.BorelFeedback.DeadWitness",
+AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.DeadWitness",
                  "TensorEngine.Proofs.BorelFeedback.Witness",
                  "TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowMath",
                  "TensorEngine.Proofs.BorelFeedback.VarDim.FreshWindow",
