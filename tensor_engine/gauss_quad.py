@@ -147,7 +147,7 @@ class Program:
 
 
 def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
-    """Grid indices (cells n 2^-(level + shift)) covering [-width, width], cells h(z) = 2^-level max(1, e^(z^2/6) / 4)
+    """Grid indices (n 2^-(level + shift + 2)) covering [-width, width], cells h(z) = 2^-level max(1, e^(z^2/6) / 4)
     min(1, max(2^-shift, |z|)) wide (at most 1/16): a cell's midpoint error ~ h^3 |(g phi)''| balances along the
     density (h ~ phi^(-1/3)) and, for features 2^-shift wide at 0 that flatten like a power of |z| beyond them
     (|g''/g| ~ 1/z^2), along z."""
@@ -158,20 +158,16 @@ def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
         h = max(1.0, math.exp(z * z / 6) / 4) * min(1.0, max(2.0 ** -shift, z)) * (1 << shift)
         n = min(n + min(unit >> 4, max(1, int(h))), edge)
         right.append(n)
-    return tuple(-m for m in reversed(right[1:])) + tuple(right)
+    # A kink at zero costs O(h²) on each adjacent flat cell. Quarter just those widths on every grid.
+    return tuple(-4 * m for m in reversed(right[1:])) + (-1, 0, 1) + tuple(4 * m for m in right[1:])
 
 
 @lru_cache(maxsize=4096)
 def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, shift: int,
              width: float) -> tuple[tuple[Fraction, Fraction], ...]:
     points = _points(width, level, shift)
-    grid = level + shift
-    if any(op.startswith("abs ") for op in instructions):
-        # A zero at the origin costs O(h²) on each adjacent flat cell. Quarter just those widths.
-        grid += 2
-        points = tuple(m for n in points for m in ((4 * n,) if n else (-1, 0, 1)))
     text = " ".join(["quad", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
-                     str(grid), str(len(points)), *map(str, points)])
+                     str(level + shift + 2), str(len(points)), *map(str, points)])
     numbers = core.ask(text).split()
     if len(numbers) != 4 * len(slots):
         raise core.CoreError(f"quad: {len(numbers)} numbers for {len(slots)} slots")

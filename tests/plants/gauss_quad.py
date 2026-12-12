@@ -57,7 +57,7 @@ def _without_core():
 
 
 def _wide_absolute():
-    with mock.patch.object(gauss_quad, "act_abs_bound", lambda *a: (Fraction(0), Fraction(1))):
+    with mock.patch.object(gauss_quad, "act_abs_bound", lambda *a: (Fraction(1), Fraction("1.00010001"))):
         return constants.act_abs("silu")
 
 

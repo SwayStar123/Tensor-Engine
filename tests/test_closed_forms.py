@@ -96,8 +96,16 @@ def test_closed_moments_match_high_precision_quadrature(fn, v):
         for p in (1, 2, 4):
             if (value := form.moment(p, v)) is not None:
                 assert value == pytest.approx(_mp_mean(lambda x: f(x) ** p, v, breaks), rel=1e-13, abs=1e-15), p
-        if (value := form.abs_mean(v)) is not None:
+        if (value := form.abs_mean(math.sqrt(v))) is not None:
             assert value == pytest.approx(_mp_mean(lambda x: abs(f(x)), v, breaks), rel=1e-13, abs=1e-15)
+
+
+@pytest.mark.parametrize("r", [1e-200, 1.6e-162, 1e155])
+def test_absolute_means_keep_rms_when_variance_loses_precision(r):
+    """E|Z| and the half-normal first moment, also for x times a gate satisfying g(x) + g(-x) = 1."""
+    for fn, factor in (("identity", 2), ("abs", 2), ("relu", 1), ("hardswish", 1)):
+        assert constants.act_abs(fn, r) / r == pytest.approx(factor / math.sqrt(2 * math.pi), rel=1e-14)
+    assert constants.act_derivative_abs("relu", r) == 0.5
 
 
 def _nested(f, g, v, rho, kinks):

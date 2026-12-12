@@ -15,6 +15,7 @@ import torch
 
 from tensor_engine import constants, gauss_quad, torch_ops
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.errors import DerivationError
 from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound
 
 PROGRAMS = sorted(name for name, entry in ACTIVATIONS.items() if entry.program is not None)
@@ -245,7 +246,7 @@ def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
 
 @pytest.mark.parametrize(("fn", "master"), [("sqrt_softplus", 0.94984), ("bounded_decay", 0.71169)])
 def test_an_activation_whose_slope_is_refused_keeps_its_correlation_without_the_slope_tail(fn, master):
-    """The slope's program (inv of a vanishing sqrt) is refused, the request without its instructions is not: the
+    """The core lacks a growth bound for a nonconstant inverse (of sqrt or abs). Without the slope the
     value map stands on the Parseval upper tail alone (0.94984 / 0.71169 before the slope slot existed)."""
     energy, slope, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(1))
     assert slope is None
@@ -279,6 +280,19 @@ def test_derivative_programs_match_the_declared_derivatives(fn):
     xs = np.linspace(-6.0137, 5.9871, 241)
     computed = np.array([_run(b.instructions, float(x), FLOAT)[slope] for x in xs])
     np.testing.assert_allclose(computed, declared(xs), rtol=1e-9, atol=1e-9)
+
+
+def test_abs_derivative_is_sign_off_zero_and_refuses_the_kink():
+    """Differentiate with respect to a slot held at a point so the inverse is constant in the Gaussian variable."""
+    for value in (-2, 0, 2):
+        b = Program()
+        x = b.rat(value)
+        slope = b.derivative(b.abs(x), x)
+        if value:
+            assert _run(b.instructions, 0.0, FLOAT)[slope] == math.copysign(1, value)
+        else:
+            with pytest.raises(DerivationError, match="no growth bound"):
+                gauss_quad.expectations(b, [slope], tolerance=1e-3)
 
 
 def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative():

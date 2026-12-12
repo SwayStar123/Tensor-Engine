@@ -412,7 +412,7 @@ def act_abs(fn: str, input_rms: float = 1.0) -> float:
     if r == 0:
         return abs(float(_numpy(fn)(np.array(0.0))))
     forms = _forms(fn)
-    if forms is not None and (value := forms.abs_mean(r * r)) is not None:
+    if forms is not None and (value := forms.abs_mean(r)) is not None:
         return value
     from .gauss_quad import act_abs_bound
     low, high = act_abs_bound(fn, r)
@@ -462,7 +462,7 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
     if r == 0:
         return abs(_gaussian(fn).derivative_at_zero)
     forms = _forms(fn, derivative=True)
-    if forms is not None and (value := forms.abs_mean(r * r)) is not None:
+    if forms is not None and (value := forms.abs_mean(r)) is not None:
         return value
     return _quadrature(_derivative(fn), r, _gaussian(fn).breakpoints, absolute=True)
 
