@@ -750,6 +750,8 @@ PLANTED = [
     ("fact_producers", "delta_rule", "fact_producers", _plant(())),                    # the decay's gap read
     ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
     ("order_preserving", "linear", "order_preserving", _plant(True)),
+    ("order_preserving", "stop_gradient", "run", lambda self, op, xs, w, ctx:
+     xs[0].argsort(-1).argsort(-1).to(xs[0])),     # ranks breaking ties in a detached ReLU
     ("order_preserving", "act", "order_preserving", _plant(True)),                             # relu's ties at 0
     ("value_preserving_inputs", "linear", "value_preserving_inputs", _plant((0,))),
     ("forward_zero", "act", "forward_zero", _plant(True)),
@@ -761,7 +763,7 @@ PLANTED = [
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
-    ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
+    ("copy_axes", "expand", "copy_axes", _plant(())),    # hides the executed broadcast
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim

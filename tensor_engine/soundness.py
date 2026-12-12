@@ -1009,9 +1009,13 @@ def check_order_preserving(site: Site):
         if order is None:
             found.append(refute(site, "order_preserving", f"input 0 and output differ in shape along {dim.name}"))
             continue
+        # A strictly monotone function preserves ties and is strict between distinct inputs.
+        ordered = x.movedim(a_in, a_out).gather(a_out, order)
         steps = out.gather(a_out, order).diff(dim=a_out)
-        steps = steps[torch.isfinite(steps)]
-        if not ((steps > 0).all() or (steps < 0).all()):
+        finite = torch.isfinite(steps)
+        ties = ordered.diff(dim=a_out).eq(0)
+        strict = steps[finite & ~ties]
+        if steps[finite & ties].ne(0).any() or not ((strict > 0).all() or (strict < 0).all()):
             found.append(refute(site, "order_preserving", f"not strictly monotone along {dim.name}"))
     return found if checked else None
 

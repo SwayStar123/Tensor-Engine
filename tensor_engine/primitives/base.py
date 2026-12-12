@@ -1146,7 +1146,7 @@ class Primitive:
         (groups of equal slices, e.g. kv heads -> query heads). The op's backward sums the gradients of those copies:
         a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
         `provenance.copy_common` derives whether the common part exists).
-        Probed: `soundness.check_copy_axes` refutes the default's claim wherever it is false."""
+        Top: no broadcast or repeat is certified."""
         return tuple(j for j, k in equiv.copies(op) if repeated or k is None)
 
     def added_table(self, op: Op) -> str | None:

@@ -74,12 +74,17 @@ def transfer (p : Program) (floor : Bool) (vs : Array Weight) (i : Nat) : Weight
     if f == "sqrt0" then return power a (1/2)
     if ["neg","relu","leaky_relu","identity","abs"].contains f || f.startsWith "leaky_relu@" then return a
     return pin a
-  | .red .., [a] => return if ["sum","mean","max","min"].contains (p.tag i) then a else pin a
+  | .red _ _ j _, [a] =>
+    -- A max consumes masked entries as its neutral element; a mask alone need not expose any finite entry.
+    if p.tag i == "max" then
+      if let .co _ "where" [g,v,k] := node p.t j then
+        if node p.t k matches .masked then return prod (pin (read g)) (read v)
+    return if ["sum","mean","max","min"].contains (p.tag i) then a else pin a
   | .move .., a :: rest =>
     if p.tag i == "fill" then return allPinned args
     return rest.foldl add a
   | .co _ "where" [_,_,k], [g,a,b] =>
-    return prod (pin g) (if p.tag k == "zero" || (node p.t k matches .masked) then a else add a b)
+    return prod (pin g) (if p.tag k == "zero" then a else add a b)
   | .fold _ a stream, [w] =>
     return if a == stream then w else prod w (if (below p.t [a]).contains stream then {} else pin (read stream))
   | _, _ => return allPinned args
