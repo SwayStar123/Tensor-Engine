@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, graph_inputs
-from . import term
+from . import contractions, term
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -114,7 +114,7 @@ def matmul(product, scaled):
 
     def build(g, name, factor, x):
         outputs = tuple(l for l in product.labels if l not in a.labels)
-        summed = tuple(l for l in a.labels if l not in product.labels)
+        summed = contractions.summed(product)
         require(w.labels == outputs + summed, product, "a transposed parameter use with a declared source")
         out = tuple(l.dim for l in outputs)
         if isinstance(a, term.Move) and isinstance(a.ix, term.Aff):
