@@ -51,6 +51,7 @@ def features(dims) -> tuple[Label, ...]:
 
 B = Label("b", BATCH)
 P = Label("p", POSITION)
+UNPLACED = Label("unplaced", POSITION, extent="unplaced")     # runtime axes of unrecorded rank
 
 
 def position(count: Mono | None = None) -> Label:
