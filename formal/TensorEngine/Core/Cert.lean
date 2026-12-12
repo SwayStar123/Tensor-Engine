@@ -108,7 +108,9 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     | fn => throw s!"unknown rule call '{fn}'"
   let (taken, chosen, condClaims) ←
     ((runs.mapM fun (r : Env × Expr) => r.2.specialize r.1 own []).run ([], [])).run' {}
-  if !taken.all (·.linear []) then throw s!"the {call.fn} rule of {op.kind} compares an unknown (a symbolic branch)"
+  let taken := (runs.zip taken).map fun ((env, _), e) => (e.maxima []).unpruned env
+  if !(runs.zip taken).all (fun ((env, _), e) => e.linear [] (some env)) then
+    throw s!"the {call.fn} rule of {op.kind} compares an unknown (a symbolic branch)"
   -- a rule's result is its terms: a monotone position (`Expr.decided`)
   let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => (e.projectMin .cat).decided env own true
   if let some item := reads.find? fun item => !c.acceptsDecided (label item) then
@@ -123,6 +125,11 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let drops := lower && (runs.zip taken).any fun ((env, _), e) =>
     !((e.projectMin .cat).overstated env over).isEmpty
   let kept := (runs.zip taken).map fun ((env, _), e) => (env, if drops then e.dropOver env over else e)
+  let rewrites := runs.any fun (_, e) => e.has fun | .prune _ | .maxOf _ => true | _ => false
+  let run := if !rewrites then run else do
+    let parts ← (runs.zip taken).zipIdx.mapM fun (((env, _), e), i) =>
+      if i == 0 then eval env e else withEmits (eval env e)
+    pure parts.flatten
   match run.run {} with
   | .ok (ts, eff) =>
     let terms ← if drops || taken.any (·.has fun | .saturate .. => true | _ => false) then pairedTerms kept

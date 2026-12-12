@@ -1269,6 +1269,7 @@ formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
 formal/TensorEngine/Proofs/Core/Program.lean
+formal/TensorEngine/Proofs/Core/Prune.lean
 formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean

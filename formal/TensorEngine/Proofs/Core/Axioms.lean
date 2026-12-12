@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
+import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -122,6 +123,8 @@ end TensorEngine.Core.Structure
 
 namespace TensorEngine.Rules
 
+#print axioms prune_exact
+#print axioms unpruned_max
 #print axioms eval_floor_read
 #print axioms floorExact_below
 #print axioms floor_read_decided

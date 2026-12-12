@@ -93,7 +93,13 @@ of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`:
 of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to it is not proved, and the report says per
 coefficient whether its rows' replays stay in the fragment.
 
-Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`, `propagationGain`
+Pruning (`Proofs/Core/Prune.lean`): `prune_exact` proves equal maxima at every point if each dropped term
+is below a kept one by constants. In result, sum, union, sequence and let-body positions, a symbolic `maxOf`
+is read as the list's maximum, not a componentwise maximum of coefficients. Inexact pruning there is removed
+before analysis and execution. `unpruned_max`: all retained terms are present with unchanged effects and the
+same maximum wherever the local pruning orders hold. Elsewhere inexact symbolic pruning is refused.
+
+Unproved: full substitution through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`, `propagationGain`
 and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. `Proofs/Core/Lookup.lean`:
 every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`), which holds exactly for a graph
 input of a lookup encoding (`selects_iff`); the declared encoding is trusted. `Proofs/Core/Structure.lean`: the

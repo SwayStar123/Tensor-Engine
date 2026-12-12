@@ -405,11 +405,10 @@ def _attention() -> certificate.Emitted:
 
 def _attend_reads(drop: bool):
     """attention_block's first certificate in a what-if, as a derivation whose bound lines these are; ``drop``: each op
-    line binding operands past its inputs (attend's scores) binds none. The what-if also accepts the symbolic branch
-    in attend's forward rule."""
+    line binding operands past its inputs (attend's scores) binds none."""
     lines = [re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
              for line in _attention().text.split("\n")]
-    return _checked(lines, certificate.DECIDED | {"symbolic branch"}, rebound=True, of=_attention)
+    return _checked(lines, certificate.DECIDED, rebound=True, of=_attention)
 
 
 def _xf(edit, accept: frozenset = certificate.DECIDED):
