@@ -2744,7 +2744,7 @@ private theorem trainingKet_continuous (A : TrainingReadout H d B) :
   suffices hk : Continuous (fun c => P.ketAvg f c) by exact hk.comp hcenter
   apply Metric.continuous_iff.2
   intro c ε hε
-  obtain ⟨δ,hδ,hbad⟩ := local_avg_invSq P hf c (ε/2) (half_pos hε)
+  obtain ⟨δ,hδ,hbad⟩ := local_avg_I P Rate.rateIdeal_invSqRate hf c (ε/2) (half_pos hε)
   refine ⟨δ,hδ,?_⟩
   intro c' hc'
   let M := (H+1)+(d+1)

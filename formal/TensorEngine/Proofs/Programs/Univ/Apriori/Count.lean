@@ -129,21 +129,4 @@ theorem two_mul_card_image_le {q n : ℕ} (f : Fin q → Fin n) :
     omega
   omega
 
-variable {n t : ℕ}
-
-/-- How often the tuple f takes the value β. -/
-def mult (f : Fin t → Fin n) (β : Fin n) : ℕ := (Finset.univ.filter (f · = β)).card
-
-lemma mult_le (f : Fin t → Fin n) (β : Fin n) : mult f β ≤ t := by
-  simpa [mult] using Finset.card_le_univ (Finset.univ.filter (f · = β))
-
-/-- Grouping the factors of a product over the tuple by value. -/
-lemma prod_comp_mult (f : Fin t → Fin n) (F : Fin n → ℝ) : ∏ l, F (f l) = ∏ β, F β ^ mult f β := by
-  rw [Finset.prod_comp F f]
-  refine Finset.prod_subset (Finset.subset_univ _) fun β _ hβ => ?_
-  have : mult f β = 0 := by
-    simpa [mult, Finset.card_eq_zero, Finset.eq_empty_iff_forall_notMem] using hβ
-  change F β ^ mult f β = 1
-  rw [this, pow_zero]
-
 end TensorEngine.Programs.Univ

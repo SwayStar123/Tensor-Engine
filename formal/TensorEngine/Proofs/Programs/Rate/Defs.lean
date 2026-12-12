@@ -5,6 +5,7 @@ open scoped ENNReal
 
 noncomputable section
 
+-- Outside Programs, opened GenX names such as xin and gvarsT do not collide with Programs declarations.
 namespace TensorEngine.Rate
 
 /-- A class of null sequences closed under domination by a smaller sequence and under sums, containing

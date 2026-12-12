@@ -10,8 +10,10 @@ theorems (the bridge to the engine: `netsor_general_master_theorem`, `netsor_mom
 `netsor_rank_stability`, the training corollaries of area Programs and `block_master_theorem`) to bad-event
 probabilities in a rate ideal: O(n⁻²), hence summable, hence a.s. under EVERY coupling of the widths and, under the
 product coupling, equivalent to a.s. Yang's nonlinearities and test functions are polynomially bounded; ours are
-jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). The fourth-moment
-LLN gives O(n⁻²) at fixed tolerance. O(n^-q) for every q remains open here. Area Outer proves TP4b Thm 2.6.10's
+jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). At fixed tolerance
+the row LLN gives O(n^-q) for every q. This passes to NETSOR⊤ averages without a rank hypothesis and to NETSOR⊤+
+under the same pivot control at every order. The typical-set proof also gives every order for jointly PL programs
+without a rank hypothesis. Area Outer proves TP4b Thm 2.6.10's
 Gaussian Õ(n^-1/2) scalar rate on primitive programs under the corresponding a.s. or complete input rate
 (`nexort_scalar_rate_as`, `nexort_scalar_rate`). No rule computes from these claims and they have no exponent reading.
 """
@@ -29,7 +31,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEn
                                  "TensorEngine.Proofs.Programs.Initial.BPLikeDefs",
                                  "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "scoped MatrixOrder")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Rate.lln_param_reg_tail",
+    "Rate.netsorGenM_master_fast",
+    "Rate.netsor_general_master_fast",
+)
 
 _IDEAL = ("A rate ideal of order 2 (`Rate.RateIdeal I 2`) is a class of null sequences of bad-event probabilities "
           "closed under domination by any smaller sequence and under sums, containing C/(n+1)² for every finite C; "

@@ -1391,7 +1391,7 @@ TRAINING_STEP_MUP_LIMIT = Claim(
                "`IsGaussian.ext_covarianceBilinDual` on Fin 3 → ℝ, `Programs.Training.gaussian_ext_fin`). "
                "Gaussian weights; one step, one training sample, one hidden layer. Proof: exact algebra "
                "(`training_step_exact`) + a law of large numbers with a random scalar parameter (χ depends on all "
-               "rows; local Lipschitz bound in χ, L² envelope) + Fubini over the readout coordinate. Several steps: "
+               "rows; local regularity in χ via `lln_param_reg`) + Fubini over the readout coordinate. Several steps: "
                "`training_multistep_mup_limit`; Adam: `training_adam_step_limit`, `training_adam_multistep_limit`; "
                "fixed batches and relu beyond step 1: `training_batch_sgd_limit`; deeper networks (an n x n hidden "
                "matrix, NETSOR⊤ with Moment instructions): `netsor_moment_master_theorem`, instance "
@@ -1483,14 +1483,9 @@ TRAINING_MULTISTEP_MUP_LIMIT = Claim(
                "f̊_t = E[Z^(v_t) φ(Z^(h_t))] under the row law N(0, I_(d+1)), and χ̊_0 = ℓ'(0). (3) For every t: "
                "χ_t → χ̊_t; the output on any ξ̄ after t steps → E[Z^(v_t) φ(Z^(h̄_t))]; ms(h̄^t - h̄^0) → "
                "E[(Z^(h̄_t) - Z^(h̄_0))²]. (4) At t = 1 the limit is the one-step `outLimit`. Hypotheses: φ and φ' "
-               "Lipschitz (tanh, sigmoid, gelu, silu; relu is excluded HERE from step 2 on: φ' is then evaluated at a "
-               "pre-activation that depends on χ_0, and the Lipschitz-in-χ bound needs φ' Lipschitz; relu is covered "
-               "by the sandwich argument in `training_batch_sgd_limit`, B = 1), ℓ' continuous. "
-               "Proof: by strong induction over t, a law of large numbers with the VECTOR of random parameters "
-               "(χ_0, ..., χ_(t-1)) converging coordinatewise (`Programs.Training.lln_paramT`), applied to row "
-               "functions that are locally Lipschitz in the parameters with polynomial envelopes in the row "
-               "(`Programs.Training.LocPoly`, closed under +, ×, Lipschitz maps), then continuity of ℓ'. No "
-               "Gaussian conditioning: with fixed fan-in d and no n x n matrix the rows stay iid. Single training "
+               "Lipschitz, ℓ' continuous. For relu beyond step 1 see `training_batch_sgd_limit` with B = 1. "
+               "Proof: `rowProg_limit` uses the LLN for locally regular rows (`lln_param_reg`) on the first t "
+               "loss gradients and continuity of ℓ'. Only the initial rows need to be iid. Single training "
                "input; a fixed batch (one parameter per (step, sample)) is `training_batch_sgd_limit`."),
     terms=(),
     lean_identity="""
@@ -1545,8 +1540,8 @@ TRAINING_ADAM_STEP_LIMIT = Claim(
                "(Θ(1): feature learning), χ̊ = ℓ'(0). Unlike SGD the limit depends on the coordinates ξ_j of the "
                "input, not only on the Gram ⟨ξ,ξ̄⟩ (Adam is not rotation invariant). Hypotheses: φ Lipschitz, φ' "
                "measurable and bounded (relu included), ε > 0 FIXED (ε → 0, pure sign, is discontinuous and "
-               "excluded), β₁, β₂ ≠ 1, ℓ' continuous at 0. Proof: `lln_paramT` with the one parameter χ and the "
-               "`LocPoly` calculus (ψ Lipschitz). Later Adam steps (moments, t >= 2, on a batch): "
+               "excluded), β₁, β₂ ≠ 1, ℓ' continuous at 0. Proof: `lln_param_reg` with parameter χ; the "
+               "derivative is evaluated only at init. Later Adam steps (moments, t >= 2, on a batch): "
                "`training_adam_multistep_limit`. Adam on n x n matrices (entrywise nonlinear in a rank-one gradient: "
                "TP IVb's outer nonlinearities) is not covered."),
     terms=(),
@@ -1602,14 +1597,10 @@ TRAINING_ADAM_FEATURE_POSITIVITY = Claim(
 """,
 )
 
-_ROW_PROGRAM = ("Proof (`Training/RowProg.lean`): with fixed fan-in d and no n x n matrix every quantity is a row "
-                "average of a function of the iid row and of the realised loss gradients θ (one per (step, sample)); "
-                "`rowProg_limit` proves θ_p → θ*_p (`progStar`) by strong induction from a law of large numbers at "
-                "random parameters (`lln_LPS`) for row functions that are locally Lipschitz in θ outside 'bad' sets "
-                "of vanishing measure, with polynomial envelopes (`LocPolyS`, closed under +, ×, Lipschitz maps of one "
-                "and two variables, jump maps and Adam's ratio). The bad sets are the sandwich argument for relu': near "
-                "the kink a small change of θ flips relu', on a region whose measure → 0 when the limit pre-activation "
-                "has no atom at 0. ")
+_ROW_PROGRAM = ("Proof: `rowProg_limit` applies `lln_param_reg` by induction to averages over the iid initial "
+                "rows. The parameters are the preceding loss gradients, one per (step, sample). Local regularity "
+                "(`LocReg`) is preserved by composition with polynomially bounded Borel maps continuous at the "
+                "limit inputs almost surely. For relu', the no-atom condition gives precisely this continuity. ")
 
 _JUMP = ("φ': either Lipschitz (tanh, sigmoid, gelu, silu), or bounded, measurable and Lipschitz on each side of 0 "
          "(relu' = 1[x > 0] with any value at 0) under the NO-ATOM hypothesis that the limit pre-activation of every "
@@ -1617,8 +1608,8 @@ _JUMP = ("φ': either Lipschitz (tanh, sigmoid, gelu, silu), or bounded, measura
          "`noAtom_zero`; at later steps it is ASSUMED; tests/test_programs_training.py measures P(|h| < δ)/δ "
          "bounded as δ → 0 at steps 1 and 2, i.e. a bounded density near 0). It requires every training input "
          "ξ_b ≠ 0: for ξ_b = 0 the pre-activation is identically 0 and the hypothesis is false, so the relu branch "
-         "is then vacuous. It is stated for every step s, not only s < t (a horizon-restricted version would need "
-         "a horizon-restricted `rowProg_limit`). ")
+         "is then vacuous. This statement assumes no atoms at every step; the proof uses only the steps "
+         "within each finite horizon. ")
 
 TRAINING_BATCH_SGD_LIMIT = Claim(
     name="training_batch_sgd_limit",
@@ -1694,9 +1685,8 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
                "χ's, with rescaled moments m_exec = m/n, w_exec = N²/n² (N = n √w_exec, so the per-row update is "
                "(m/(1-β₁^t))/(N/√(1-β₂^t) + ε), Θ(1)); χ_p is ℓ'_b of a row average. (2) Unless β₂ = 0 < β₁, |m| <= K_t N per "
                "coordinate (`momK`: K_0 = 0, K_(t+1) = β₁ K_t/√β₂ + (1-β₁)/√(1-β₂); β₂ = 0, β₁ = 0: K_(t+1) = 1), a "
-               "gradient-free bound on the step; the limit does not need it (N = √(β₂ N² + (1-β₂) g²) is Lipschitz, "
-               "`emaN_lip`, and the ε > 0 in the denominator bounds the ratio by |m|/ε, so the update is locally "
-               "Lipschitz in the loss gradients with polynomial growth, `LPS.ratio`). Throughout: "
+               "gradient-free bound on the step. The limit needs no such bound: `LocReg.sqrt` preserves "
+               "local regularity and `LocReg.ratio` uses the bound 1/ε on the regularized reciprocal. Throughout: "
                "0 <= β₁ < 1 (β₁ = 1 would divide by 1 - β₁^t = 0: Lean's x/0 = 0 against torch's NaN), "
                "0 <= β₂ < 1 (β₂ = 0: the second moment is the current g²). (3) The limit gradients `thetaStarA` "
                "satisfy χ̊_p = ℓ'_b(E fRowA_p(χ̊)); χ_p → χ̊_p, the output after t steps on any x and ms(h^t(x) - "
@@ -1808,8 +1798,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.cholRec_classmap", "Programs.gvarsT_false",
     "Programs.netsorGen_reduces_to_reuse", "Programs.netsorGen_agrees_fwdThenBwd",
     "Programs.nonDegenerateG_example", "Programs.gia_fails_example",
-    "Programs.Training.lln_param", "Programs.Training.outLimit_eq_map",
-    "Programs.Training.lln_paramT", "Programs.Training.gaussian_ext_fin", "Programs.Training.ntk_out_tight",
+    "Rate.lln_envelope", "Programs.GenX.NonSmooth.lln_param_reg", "Programs.Training.outLimit_eq_map",
+    "Programs.Training.gaussian_ext_fin", "Programs.Training.ntk_out_tight",
     "Programs.GenX.resampleGen_law", "Programs.GenX.meas_xM", "Programs.GenX.momF_snoc", "Programs.GenX.inpM_eq_xin",
     "Programs.GenX.rowInv_succ", "Programs.GenX.resGenM_eq_rowmap", "Programs.GenX.momF_resGenM",
     "Programs.GenX.momF_top_resGenM", "Programs.GenX.locPL_inpM", "Programs.GenX.locPL_stGM",
@@ -1833,8 +1823,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.yangA_eq_deriv", "Programs.GenX.h1F_congr2", "Programs.GenX.h2F_congr2",
     "Programs.GenX.tG_fIdx", "Programs.GenX.tG_bIdx", "Programs.GenX.tMo_out", "Programs.GenX.tMo_p",
     "Programs.GenX.tMo_q", "Programs.GenX.tInv_succ", "Programs.GenX.tState_out", "Programs.GenX.tExec_out_limit",
-    "Programs.Training.rowProg_limit", "Programs.Training.lln_LPS", "Programs.Training.LPS.jump",
-    "Programs.Training.LPS.ratio", "Programs.Training.noAtom_zero", "Programs.Training.rsA_moment_bound",
+    "Programs.Training.rowProg_limit", "Programs.Training.noAtom_zero", "Programs.Training.rsA_moment_bound",
     "Programs.Training.rsA_one_first_moment", "Programs.Training.rsA_one_first_moment_coeff_nonneg",
     "Programs.Training.rsA_one_second_moment", "Programs.Training.rsA_one_second_moment_sqrt",
     "Programs.Training.rsA_one_second_moment_coeff_nonneg",

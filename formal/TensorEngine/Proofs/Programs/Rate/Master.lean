@@ -64,7 +64,7 @@ end Lim
 
 /-- If pivot failures decay at every polynomial order, so do all fixed-threshold test deviations. -/
 theorem netsorGenM_master_fast (hφ : JointPL φ) (hψ : JointPL ψ) {K k0 : ℕ} (hk0 : k0 ≤ K)
-    (hOK : ∀ s, PivotsOKI (InvPowRate s) mat tr σ φ ψ K k0) :
+    (hOK : PivotsOKI FastRate mat tr σ φ ψ K k0) :
     ∀ (f : (Fin k0 → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
       FastRate fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n k0 Ws i)) / n
           - ∫ ξ, f (zG mat tr σ φ k0 (thetaStarG mat tr σ φ ψ K k0) ξ) ∂(stdPi k0)|} := by
@@ -73,7 +73,9 @@ theorem netsorGenM_master_fast (hφ : JointPL φ) (hψ : JointPL ψ) {K k0 : ℕ
   · refine ⟨1, ENNReal.one_ne_top, fun n _ => ?_⟩
     rw [pow_zero, div_one]
     exact prob_le_one
-  exact netsorGenM_master_I mat tr σ (rateIdeal_invPow hs) hφ hψ hk0 (hOK s) f L p hf ε hε
+  refine netsorGenM_master_I mat tr σ (rateIdeal_invPow hs) hφ hψ hk0 ?_ f L p hf ε hε
+  intro u j huj hjK hu hm
+  exact (hOK u j huj hjK hu hm).imp_right fun h => h s
 
 end TensorEngine.Rate
 

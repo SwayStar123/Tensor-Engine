@@ -199,7 +199,7 @@ TRAINING_BATCH_SGD_RELU_LIMIT_HORIZON = Claim(
                "p ≤ T B; (3) the output on any x after t ≤ T steps → E[v^t φ(⟨u^t, x⟩/√d)]; (4) ms(h^t(x) − h^0(x)) → "
                "E[(⟨u^t − u^0, x⟩/√d)²], t ≤ T. The relu-type proof of `training_batch_sgd_limit` is run with the "
                "no-atom hypothesis restricted to the horizon (the rows after t steps read the kink only at steps "
-               "< t; `Programs.TrainNoAtom.rowProg_limit_le`, `batchSGD_limit_of_rule_le`). Not covered: Adam "
+               "< t; `Programs.Training.rowProg_limit`, `batchSGD_limit_of_rule_le`). Not covered: Adam "
                "(`training_adam_relu_limit_horizon`)."),
     terms=(),
     lean_identity=_lean("""

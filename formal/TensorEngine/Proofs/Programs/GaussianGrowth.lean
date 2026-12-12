@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Netsor
 
-open MeasureTheory ProbabilityTheory Filter
+open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal
 
 namespace TensorEngine.Programs
@@ -30,5 +30,15 @@ lemma memLp_stdPi_of_growth {k q : ℕ} (hq : 0 < q) {f : (Fin k → ℝ) → �
     (C := C ^ q) (r := p * q) fun x => ?_
   rw [abs_of_nonneg (pow_nonneg (abs_nonneg (f x)) q), pow_mul, ← mul_pow]
   exact pow_le_pow_left₀ (abs_nonneg _) (h x) q
+
+/-- A common polynomial bound lets a vanishing Gaussian envelope pass to expectations. -/
+lemma tendsto_integral_stdPi_of_growth {k : ℕ} {D : ℕ → (Fin k → ℝ) → ℝ}
+    (hm : ∀ j, Measurable (D j)) {C : ℝ} {p : ℕ} (hb : ∀ j e, |D j e| ≤ C * (1 + ‖e‖) ^ p)
+    (hlim : ∀ᵐ e ∂stdPi k, Tendsto (fun j => D j e) atTop (𝓝 0)) :
+    Tendsto (fun j => ∫ e, D j e ∂stdPi k) atTop (𝓝 0) := by
+  simpa using tendsto_integral_of_dominated_convergence (μ := stdPi k) (F := D) (f := fun _ => 0)
+    (fun e => C * (1 + ‖e‖) ^ p) (fun j => (hm j).aestronglyMeasurable)
+    ((integrable_one_add_norm_pow_stdPi k p).const_mul C)
+    (fun j => Eventually.of_forall fun e => by simpa only [Real.norm_eq_abs] using hb j e) hlim
 
 end TensorEngine.Programs

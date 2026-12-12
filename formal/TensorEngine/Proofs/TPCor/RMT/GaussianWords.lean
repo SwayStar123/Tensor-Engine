@@ -6,7 +6,7 @@ import Mathlib.Probability.Moments.SubGaussian
 import TensorEngine.Proofs.DepthRay.DriftHalf
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.Programs.Measurable.Moments
-import TensorEngine.Proofs.Programs.Training.LocPoly
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import TensorEngine.Proofs.Programs.Univ.Cavity.Defs
 import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.DistMoment
@@ -103,7 +103,7 @@ private lemma entryPoly_memLp {q : ℕ} (p : EntryPoly q) :
     MemLp (fun x => MvPolynomial.eval x p) 2 (Programs.stdPi q) := by
   obtain ⟨hc, hp⟩ := entryPoly_regular p
   obtain ⟨C, hC, d, hd⟩ := hp.exists_nonneg
-  exact Programs.Training.memLp_of_pow_bound hc.continuous.measurable.aestronglyMeasurable hC d hd
+  exact Programs.GenX.NonSmooth.memLp_two_of_bound hc.continuous.measurable (C := C) (p := d) hd
 
 /-- Reindexing the raw triples puts the independent entries in the standard Gaussian chart. -/
 private def entryChart (M n : ℕ) :=

@@ -127,7 +127,8 @@ lemma UniformOff.average {V : Type*} [SeminormedAddCommGroup V] {k : ℕ}
     UniformOff e order k (fun θ n E => (∑ i, F (X θ n E) (E i)) / n)
       (∫ ξ, F c ξ ∂(stdPi k)) := by
   intro ε hε
-  obtain ⟨η, hη, D, hD, hlln⟩ := lln_param_reg_tail hF order hε
+  obtain ⟨η, hη, htail⟩ := lln_param_reg_tail hF hε
+  obtain ⟨D, hD, hlln⟩ := htail order
   obtain ⟨δ, hδ, C, hC, hb⟩ := hx η hη
   refine ⟨δ, hδ, C+D, ENNReal.add_ne_top.2 ⟨hC,hD⟩, ?_⟩
   intro θ hθ n hn
