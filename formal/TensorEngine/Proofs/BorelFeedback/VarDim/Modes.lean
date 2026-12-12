@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.BoundedModeTransfer
 import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
@@ -15,11 +16,6 @@ universe u
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (v : Convention) (c : C) (f : Row K × Row L → ℝ)
-
-/-- Bounded-test modes follow by exchangeability and the all-order moving-centre tails. -/
-lemma bounded_box_modes {R : ℝ} (ht : BoxTails P R c f (allDraws M))
-    (hb : TestBounded f) : BalancedModes.{u} P .source c f R := by
-  sorry
 
 /-- Polynomial bounds plus every-order envelope tails upgrade the balanced-box modes. -/
 lemma polynomial_box_modes {R : ℝ} (hg : P.globalPoly K) (hf : GlobalPoly f)
@@ -88,8 +84,12 @@ theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, Hy
     fun r hr => (vardim_hybrid_local.{u} (fun b => zero_lt_one.trans_le (hr.1 b).1) (hg r hr)).1
   obtain ⟨hc, ht, ha⟩ := unconditional_box.{u} P c f (hlocal f h)
   have h1 : (1 : C → ℝ) ∈ ratioBox R := ⟨fun _ => ⟨le_rfl,hR⟩, Classical.choice ‹Nonempty C›, rfl⟩
-  refine ⟨hc, ht, ha, class_exchangeable P .source K (hybrid_joint_borel P c f (h 1 h1)),
-    bounded_box_modes P c f ht, ?_⟩
+  have hm : Measurable (P.classTest c f) := by
+    obtain ⟨_,_,_,_,hf⟩ := h 1 h1
+    exact hf.1
+  have hp := hybrid_joint_borel P c f (h 1 h1)
+  refine ⟨hc, ht, ha, class_exchangeable P .source K hp,
+    bounded_box_modes P c f hp hm ht, ?_⟩
   intro hg hf
   apply polynomial_box_modes P c f hg hf _ ht
   intro q
