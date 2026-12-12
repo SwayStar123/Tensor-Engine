@@ -43,7 +43,7 @@ from .primitives.base import Moments, weight_std
 from .primitives.route import Run
 from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
 from .scalar_maps import ScalarMap, scalar_maps
-from .solve import Derivation, forward_scales, resolve_assumptions
+from .solve import Derivation, _growth_limits, forward_scales, require_ray_domain, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError
 
@@ -120,15 +120,21 @@ class _Params(torch.nn.ParameterDict):
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
-                 init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                 init_law: InitLaw | str = InitLaw.GAUSSIAN, *, product_trial: bool = False):
         """``init_law``: how random parameters are drawn (`init_law`).
         ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
         (activations, attention's average) and the own-row uses (`own_rows`) are also divided by their theoretical
-        init RMS (`unit_op_scales`), so every tensor starts at unit scale."""
+        init RMS (`unit_op_scales`), so every tensor starts at unit scale. ``product_trial``: execute externally chosen
+        trial coefficients, not an engine prediction."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
+        refused = None if derivation is None else derivation.outside_domain
+        if not product_trial or refused is not None:
+            limits = _growth_limits(graph) if derivation is None else derivation.ray_limits
+            limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
+            require_ray_domain(limits, shape.ratios, refused)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
