@@ -3,7 +3,7 @@
    I = `ProbRate`. -/
 import Mathlib.MeasureTheory.Function.L2Space
 import TensorEngine.Proofs.GaussPi
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 import TensorEngine.Proofs.Programs.Rate.CvI
 import TensorEngine.Proofs.Programs.Rate.Fourth
 

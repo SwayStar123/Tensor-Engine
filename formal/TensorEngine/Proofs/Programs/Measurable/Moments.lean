@@ -6,7 +6,7 @@
    1 + ‖(u, m_*(u) + √q_* z)‖ ≤ (1 + A + √q_*)(1 + ‖u‖)^(d+1)(1 + |z|).
    So every Borel polynomially bounded function is μ_k-integrable. -/
 import TensorEngine.Proofs.Programs.Measurable.Limit
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 
 open Finset MeasureTheory ProbabilityTheory Filter
 

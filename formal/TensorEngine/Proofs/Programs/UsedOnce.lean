@@ -4,7 +4,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.ProgramLaw
 import TensorEngine.Proofs.Programs.Chol
 import TensorEngine.Proofs.Programs.Gauss
 

@@ -2,7 +2,7 @@
    their Gaussian L² / Lipschitz-in-scale bounds, convergence in probability pulled back along measure-preserving
    maps, and the deterministic scales `Setup.scale` (positive for every layer). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Soundness.Act
 

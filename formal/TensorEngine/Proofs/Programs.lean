@@ -62,7 +62,7 @@ theorem netsor_used_once_from_reuse_identity_holds : netsor_used_once_from_reuse
   refine ⟨fun mat k hinj => ⟨fun n => Programs.progLaw_map_gvars mat σ hφc n k hinj,
     Programs.limStage_used_once mat σ φ hφ k hinj,
     fun ψ L p hψ => Programs.integral_limStage_used_once mat σ φ hφ k hinj hψ⟩,
-    fun k ψ L p hψ ε hε => Programs.netsor_master_of_reuse σ φ hφ k ψ L p hψ ε hε⟩
+    fun k ψ L p hψ ε hε => Limits.netsor_master σ φ hφ k ψ L p hψ ε hε⟩
 
 theorem netsor_general_resample_law_identity_holds : netsor_general_resample_law_identity := by
   intro M mat tr σ φ hφ n k

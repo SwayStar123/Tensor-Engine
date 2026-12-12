@@ -8,10 +8,6 @@ noncomputable section
 
 namespace TensorEngine.Programs
 
-open Limits (PseudoLipschitz)
-
-variable (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
-
 /-- The matrix assignment used to embed a used-once program of length k: instruction t < k uses matrix t. -/
 def usedOnceMat (k : ℕ) (t : ℕ) : Fin (k + 1) := ⟨min t k, by omega⟩
 
@@ -21,11 +17,18 @@ lemma usedOnceMat_inj (k : ℕ) : ∀ s j, s < j → j < k → usedOnceMat k s �
   simp only [usedOnceMat] at this
   omega
 
-/-- The used-once theorem with nested weights and the diagonal Gaussian limit. -/
-theorem netsor_master_of_reuse (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p) :
+end TensorEngine.Programs
+
+namespace TensorEngine.Limits
+
+open Programs
+
+/-- With distinct matrix indices, the reuse theorem gives the independent Gaussian limit. -/
+theorem netsor_master (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
+    (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) :
     ∀ k (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz ψ L p → ∀ ε > 0,
-      Tendsto (fun n => Limits.progLaw n k {ω | ε ≤ |(∑ i, ψ (Limits.gvars σ φ n k ω i)) / n
-        - Limits.gaussIter k (Limits.progVar σ φ k) ψ|}) atTop (𝓝 0) := by
+      Tendsto (fun n => progLaw n k {ω | ε ≤ |(∑ i, ψ (gvars σ φ n k ω i)) / n
+        - gaussIter k (progVar σ φ k) ψ|}) atTop (𝓝 0) := by
   intro k ψ L p hψ ε hε
   have hφc : ∀ m, Continuous (φ m) := fun m => by
     obtain ⟨L', p', h'⟩ := hφ m
@@ -47,4 +50,4 @@ theorem netsor_master_of_reuse (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLips
   beta_reduce
   rw [h1, h2, progLaw_map_gvars (usedOnceMat k) σ hφc n k hinj]
 
-end TensorEngine.Programs
+end TensorEngine.Limits
