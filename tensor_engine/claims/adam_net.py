@@ -35,6 +35,9 @@ _REG = ("`Net.Reg`: 0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bia
         "update is 0, outside the shipped range), every group epsilon positive and every map of every row expression "
         "regular (Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings); the lrs are "
         "arbitrary")
+_REG_PW = ("`Net.RegPW`: as `Net.Reg`, but the bounded kernels of the net's own instructions and gradients may be "
+           "piecewise (unit steps, e.g. relu'), under `Net.NoAtom`: along the limit rows of `Ostar` the argument of "
+           "every such kernel has no atom at its kinks")
 _LAW = "the program's arrays iid N(0, 1), n → ∞"
 
 ADAM_NET_EXEC_EQ = Claim(
@@ -65,7 +68,7 @@ ADAM_NET_MOM_LIMIT = Claim(
     name="adam_net_mom_limit",
     used_by=("the infinite-width limit of the executed Adam run of any AdamNet (the limit moments m* of the frozen "
              "ideal program): its instance is `transformer_adam_limit_program`"),
-    statement=("Probabilistic. For a well-formed net under " + _REG + ", every horizon T, step t ≤ T and instruction a, "
+    statement=("Probabilistic. For a well-formed net under " + _REG_PW + ", every horizon T, step t ≤ T and instruction a, "
                "the executed moment of `adam_net_exec_eq` converges in probability (" + _LAW + ") to the limit "
                "moment `momR (mStar T (Ostar T)) t a`. No pivot or rank hypothesis: the executed program is compared "
                "with the frozen ideal program of the consistent Lipschitz outer functions `Ostar`, whose inputs read "
@@ -73,7 +76,7 @@ ADAM_NET_MOM_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{t : ℕ}}, t ≤ T → ∀ a : Tag,
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t ≤ T → ∀ a : Tag,
     {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
       (net.momR (net.mStar T (net.Ostar T)) t a)
 """,
@@ -83,7 +86,7 @@ ADAM_NET_AVG_LIMIT = Claim(
     name="adam_net_avg_limit",
     used_by=("the infinite-width limit of the executed Adam run of any AdamNet, beyond the moments: every degree-1 "
              "average of the trained rows (the feature changes); its instance is `transformer_adam_limit_program`"),
-    statement=("Probabilistic. For a well-formed net under " + _REG + ", every horizon T and every finite family of "
+    statement=("Probabilistic. For a well-formed net under " + _REG_PW + ", every horizon T and every finite family of "
                "regular row expressions at steps ≤ T, each degree-1 pseudo-Lipschitz average (1/n) Σ_i f(row "
                "expressions at i) of the executed run converges in probability (" + _LAW + ") to its expectation over "
                "the limit rows (`reR` at `uStar`, `zStar` of `Ostar`, ξ ~ N(0, I_K)). Not covered: test functions of "
@@ -91,7 +94,7 @@ ADAM_NET_AVG_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{D : ℕ}} (sel : Fin D → {N}.RE Tag Vec × ℕ),
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{D : ℕ}} (sel : Fin D → {N}.RE Tag Vec × ℕ),
     (∀ d : Fin D, {N}.RE.Reg net.Bdd (sel d).1 ∧ (sel d).2 ≤ T) →
     ∀ {{f : (Fin D → ℝ) → ℝ}} {{L : ℝ}}, Limits.PseudoLipschitz f L 1 →
       {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => (∑ i : Fin n, f fun d : Fin D =>
@@ -110,7 +113,7 @@ ADAM_NET_OWN_LIMIT = Claim(
     used_by=("the engine's maximal-update desideratum (recipe step 3: each update moves its layer's output by Θ(1)): "
              "the limit of the own-update size of a matrix use exists and is `ownStar`; positivity is a separate "
              "statement (`adam_net_step_alignment` reduces it to a Gram sum)"),
-    statement=("Probabilistic. For a well-formed net under " + _REG + ", t + 1 ≤ T and a forward use of matrix k on the "
+    statement=("Probabilistic. For a well-formed net under " + _REG_PW + ", t + 1 ≤ T and a forward use of matrix k on the "
                "row expression e (instruction a), the mean square (1/n) Σ_i (ΔW e/√n)_i² of the executed own update "
                "of Adam step t + 1 (ΔW = W_(t+1) − W_t, e read at step t + 1) converges in probability (" + _LAW +
                ") to `ownStar`, the second moment of lr_k times the limit outer average of the own kernel at the ideal "
@@ -118,7 +121,7 @@ ADAM_NET_OWN_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{t : ℕ}}, t + 1 ≤ T → ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}},
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t + 1 ≤ T → ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}},
     net.ins a = {N}.Ins.fwd k e →
       {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => (∑ i : Fin n, ({_MS_OWN}) ^ 2) / n) (net.ownStar T k e t)
 """,
@@ -131,7 +134,7 @@ ADAM_NET_VOWN_LIMIT = Claim(
     name="adam_net_vown_limit",
     used_by=("the engine's maximal-update desideratum (recipe step 3) for vector parameters (embedding, gains, "
              "readout): the limits of their own-update size and mean exist"),
-    statement=("Probabilistic. For a well-formed net under " + _REG + ", t + 1 ≤ T, vector parameters v_d and regular "
+    statement=("Probabilistic. For a well-formed net under " + _REG_PW + ", t + 1 ≤ T, vector parameters v_d and regular "
                "row expressions r_d (d < D): the mean square over i of "
                "Σ_d Δw_(v_d,i) r_d,i (Δw the change of Adam step t + 1, r_d read at step t + 1) converges in "
                "probability (" + _LAW + ") to `vownStar`, and its mean over i to `vownMean`. That the limits are "
@@ -139,7 +142,7 @@ ADAM_NET_VOWN_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{t : ℕ}}, t + 1 ≤ T → ∀ {{D : ℕ}} (vs : Fin D → Vec) {{rs : Fin D → {N}.RE Tag Vec}},
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t + 1 ≤ T → ∀ {{D : ℕ}} (vs : Fin D → Vec) {{rs : Fin D → {N}.RE Tag Vec}},
     (∀ d : Fin D, {N}.RE.Reg net.Bdd (rs d)) →
       {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => (∑ i : Fin n, (∑ d : Fin D, {_VOWN}) ^ 2) / n)
         (net.vownStar T vs rs t) ∧

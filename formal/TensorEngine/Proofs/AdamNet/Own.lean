@@ -96,7 +96,7 @@ theorem own_eq (hwf : net.WF) {t : ℕ} (ht : t + 1 ≤ T) (k : Mat) (e : RE Tag
 omit [Fintype Vec] [Fintype Mat] in
 /-- **The own-update kernel is a bounded Lipschitz Adam map of the products of the own and other factors, times the
     input**: of Lipschitz type (stability) and `Outer.Regular` (the limit law). -/
-theorem oQL_regular (hreg : net.Reg) (k : Mat) (t : ℕ) :
+theorem oQL_regular (hreg : net.RegPW) (k : Mat) (t : ℕ) :
     (∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (net.oQL k t) L B) ∧ ∃ B L, 0 ≤ L ∧ Outer.Regular (net.oQL k t) B L := by
   obtain ⟨B, hB0, hB⟩ := AdamMlp.adS_bound (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) (t + 1)
   obtain ⟨L, hL0, hL⟩ := AdamMlp.adS_lip (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) (t + 1)
@@ -138,20 +138,6 @@ def ownStar (k : Mat) (e : RE Tag Vec) (t : ℕ) : ℝ :=
     (net.oRow k false e (t + 1) (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ))) ^ 2 ∂(stdPi (net.K T))
 
 variable {net T}
-
-lemma ownLim_pl (hreg : net.Reg) (k : Mat) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ) :
-    ∃ L, PseudoLipschitz (net.ownLim T k e t) L 0 := by
-  have hO := outerPL_star T hreg.pw
-  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular
-    (fun ξ => net.oRow k false e (t + 1) (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ))
-    fun c => (net.genPL_oRow hreg k false he (t + 1) c _ _ _ (plx_uStar hreg T hO) (plx_zStar hreg T hO)).pl
-  obtain ⟨B, L, -, hQ⟩ := (oQL_regular hreg k t).2
-  exact ⟨_, Outer.outerLim_pl (stdPi (net.K T)) _ hcont.measurable.aemeasurable hmom hQ⟩
-
-lemma genPL_ownLim (hreg : net.Reg) (k : Mat) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ) :
-    GenPL fun u z => net.ownLim T k e t (net.oRow k false e (t + 1) u z) := fun m U Zs hU hZ => by
-  obtain ⟨L, hL⟩ := ownLim_pl (T := T) hreg k he t
-  exact AdamMlp.Plx.comp_vec hL fun c => net.genPL_oRow hreg k false he (t + 1) c m U Zs hU hZ
 
 omit [Fintype Tag] [Fintype Vec] [Fintype Mat] in
 lemma pl_coord_sq : ∃ L, PseudoLipschitz (fun x : Fin 1 → ℝ => x 0 ^ 2) L 1 :=

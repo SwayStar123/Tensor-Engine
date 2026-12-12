@@ -47,14 +47,6 @@ lemma slot_le_K {a : Tag} {t T : ℕ} (h : net.slot a t ≤ net.K T) : t ≤ T +
   unfold slot K at h
   omega
 
-omit [Fintype Mat] in
-lemma slot_lt_K_iff {a : Tag} {t T : ℕ} (h : net.slot a t < net.K T) : t ≤ T := by
-  have ha := net.N.lt_card a
-  by_contra hc
-  have h2 : (T + 1) * Fintype.card Tag ≤ t * Fintype.card Tag := Nat.mul_le_mul_right _ (by omega)
-  unfold slot K at h
-  omega
-
 end Net
 
 omit [Fintype Mat] in

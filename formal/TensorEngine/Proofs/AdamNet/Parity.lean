@@ -666,7 +666,7 @@ theorem mStar_odd {a : Tag} {t : ℕ} (ha : net.slot a t < J) (hρ : ρ t a ≠ 
 /-- **The executed moments of non-even class converge to 0.** -/
 theorem mom_limit_odd {a : Tag} {t : ℕ} (ha : net.slot a t < J) (hρ : ρ t a ≠ 1) :
     ToConst (M := net.nMat T) (fun _ Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a) 0 := by
-  have h := mom_limit hreg hwf (step_le (ha.trans_le hP.le_K)) a
+  have h := mom_limit hreg.pw hwf (NoAtom.of_reg hreg T _) (step_le (ha.trans_le hP.le_K)) a
   rwa [mStar_odd hreg hwf hP ha hρ] at h
 
 /-- The steps before a step with an instruction below J have their classes. -/
@@ -706,7 +706,7 @@ theorem own_ms_zero {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (ha : net.slo
       simp only [Ops.linear_apply, sub_mul, Finset.sum_sub_distrib]
     rw [hsub, ← h1, ← h3, h2]
     ring
-  have hev := CQ_ev hreg hwf (slot_lt_K ht a)
+  have hev := CQ_ev hreg.pw hwf (NoAtom.of_reg hreg T _) (slot_lt_K ht a)
   have hZ : ToZero (M := net.nMat T) fun n Ws => Stab.ms fun i => net.aZ T Ws i (net.slot a t) := by
     intro ε hε
     have h := hev ε hε

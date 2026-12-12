@@ -90,6 +90,9 @@ abbrev scaleLr (η : ℝ) : Net Tag Mat Vec :=
 lemma scaleLr_reg (hreg : net.Reg) (η : ℝ) : (net.scaleLr η).Reg :=
   ⟨hreg.β₂pos, hreg.β₂lt, hreg.meps, hreg.veps, hreg.ins, hreg.mgrad, hreg.vgrad⟩
 
+lemma scaleLr_regPW (hreg : net.RegPW) (η : ℝ) : (net.scaleLr η).RegPW :=
+  ⟨hreg.β₂pos, hreg.β₂lt, hreg.meps, hreg.veps, hreg.ins, hreg.mgrad, hreg.vgrad⟩
+
 lemma scaleLr_wf (hwf : net.WF) (η : ℝ) : (net.scaleLr η).WF := hwf
 
 /-- The rows of a coordinate do not read the learning rates. -/
@@ -381,14 +384,6 @@ end Calc
 
 section PL
 
-/-- A row expression of pseudo-Lipschitz rows, moments and vector parameters is pseudo-Lipschitz. -/
-lemma genPL_eval {bdd : Vec → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ}
-    {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hρ : ∀ b, GenPL fun u z => ρ u z b) (hμ : ∀ b, GenPL fun _ z => μ z b)
-    (hω : ∀ v, GenPL fun u z => ω u z v) (e : RE Tag Vec) (he : e.Reg bdd) :
-    GenPL fun u z => e.eval (ρ u z) (μ z) (ω u z) :=
-  genPLClass.eval (P := fun _ => True) (fun b _ => hρ b) hμ hω e he.pw (RE.reads_true e)
-    (RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') e he)
-
 variable [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec}
 
 lemma Net.Reg.pl_rowSites (hreg : net.Reg) (lr : (ℕ → ℝ) → ℝ) (t : ℕ) (P : Tag → Prop) :
@@ -404,22 +399,6 @@ lemma Net.Reg.pl_sites (hreg : net.Reg) (lr : (ℕ → ℝ) → ℝ) (t : ℕ) :
       RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hreg.mgrad k p).2⟩,
     fun v p => ⟨RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hreg.vgrad v p).1,
       RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hreg.vgrad v p).2⟩⟩
-
-lemma Net.genPL_momR (t : ℕ) (b : Tag) : GenPL fun _ z => net.momR z t b := Net.mom_c genPLClass genPL_ev t b
-
-/-- The rows of a coordinate are pseudo-Lipschitz once the matrix-use outputs and vector parameters are. -/
-lemma Net.genPL_rowVal (hreg : net.Reg) (t : ℕ) {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ}
-    {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hfb : ∀ b, GenPL fun u z => fb u z b) (hw : ∀ v, GenPL fun u z => w u z v) :
-    ∀ a, GenPL fun u z => net.rowVal (fb u z) (net.momR z t) (w u z) a := fun a =>
-  Net.rowVal_c genPLClass hreg.pw (P := fun _ => True) (fun _ _ _ _ => trivial) hfb (Net.genPL_momR t) hw
-    (fun a e _ hI => RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') e (by
-      have h := hreg.ins a
-      rw [hI] at h
-      exact h)) a trivial
-
-lemma Net.genPL_sfbR {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z) (t : ℕ) (b : Tag) :
-    GenPL fun u z => (net.scaleLr (lr z)).fbR u z t b :=
-  Net.fb_c genPLClass genPL_ev hlr t b
 
 theorem Net.genPL_svparR (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z) (v : Vec) (t : ℕ) :
     GenPL fun u z => (net.scaleLr (lr z)).vparR u z v t :=
@@ -475,14 +454,6 @@ structure CloseCls (C : RowFn → Prop) (Kk : PExpr 1 → RowFn → Prop) (A Z A
   lln : RowsLLN C A' Z' U Zs
   expr : ∀ {q : RowFn} {p : PExpr 1}, RowClose A Z A' Z' q → C q → p.LipWF → Kk p q →
     RowClose A Z A' Z' fun u z => p.eval ![q u z]
-
-/-- Pseudo-Lipschitz row functionals: the closeness class when the kernels are Lipschitz. -/
-def CloseCls.pl (hL : RowsLLN GenPL A' Z' U Zs) :
-    CloseCls GenPL (fun p _ => Lip fun x => p.eval ![x]) A Z A' Z' U Zs where
-  cls := genPLClass
-  ev := genPL_ev
-  lln := hL
-  expr {q p} hq _ _ hk := rowClose_comp (g := fun x => p.eval ![x]) hq hk
 
 private lemma rowClose_mul_comm {q r : RowFn} (h : RowClose A Z A' Z' fun u z => q u z * r u z) :
     RowClose A Z A' Z' fun u z => r u z * q u z := by

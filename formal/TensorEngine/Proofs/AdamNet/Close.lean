@@ -2,7 +2,7 @@
    (`ContClose.lean`, an instance of `GenX.rows_close` as `AttentionAdam.Close`).
 
    The frozen ideal program (`idX`: its inputs read the limit moments m* in place of its own) is moment-free, so the
-   master theorem holds for it with no rank hypothesis (`ideal_rows_lln`), with the limit rows `uStar`, `zStar` of the
+   LLN holds for its rows with no rank hypothesis (`rowsLLN_pw`), with the limit rows `uStar`, `zStar` of the
    consistent Lipschitz family `Ostar`. `CQ q`: the row functional q is close on the executed and the ideal rows.
    An executed moment event is the average of its summand (`mE`, `aZ_mom`), the ideal one the limit moment m*
    (`idealZ_mom`); the limit moment is the summand's expectation over the limit rows (`mStar_int`). -/
@@ -97,27 +97,6 @@ lemma aZ_none (hwf : net.WF) {j : ℕ} (h : net.lab j = none) (i : Fin n) : net.
 
 end Prog
 
-/-! ### The limit moments and the LLN for ideal rows -/
-
-section LLN
-
-variable (hreg : net.Reg) (hwf : net.WF) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
-include hreg hwf hO
-
-omit hwf in
-/-- **LLN for vectors of ideal row quantities**: for row functionals q_x that are pseudo-Lipschitz through the events
-    and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i)) → E f(q(limit row)). No rank hypothesis: the frozen program is
-    moment-free. -/
-theorem ideal_rows_lln {D : ℕ} (q : Fin D → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : ∀ x, GenPL (q x))
-    (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ} (hf : PseudoLipschitz f Lf pf) :
-    ToConst (M := net.nMat T)
-      (fun n Ws => (∑ i, f (fun x => q x (net.idA T Of Ws i) (net.idZ T Of Ws i))) / n)
-      (∫ ξ, f (fun x => q x (net.uStar T Of ξ) (net.zStar T Of ξ)) ∂(stdPi (net.K T))) :=
-  GenX.frozen_rows_lln (net.pMat T) net.pTr (fun _ => 1) (jointPL_idealPhi hreg hO) (jointPL_idealPsi hreg hO)
-    (fun u => net.idealZ Of u (net.mStar T Of)) (fun _ hU => plx_idealZ hreg hO hU fun _ => plx_const _) q hq f hf
-
-end LLN
-
 /-! ### Closeness of row functionals -/
 
 section Close
@@ -137,12 +116,6 @@ def avgI (j : ℕ) : RV (net.nMat T) :=
   fun n Ws => (∑ l, net.psiR (net.idA T Of Ws l) (net.idZ T Of Ws l) j) / n
 
 variable {net T Of}
-
-/-- The ideal rows obey the LLN for row functionals. -/
-lemma rowsLLN (hreg : net.Reg) (hO : net.OuterPL Of) :
-    RowsLLN GenPL (fun _ Ws => net.idA T Of Ws) (fun _ Ws => net.idZ T Of Ws) (net.uStar T Of) (net.zStar T Of) :=
-  ⟨fun q hq _ _ _ hf => net.ideal_rows_lln hreg T hO q (fun x => hq x) _ hf,
-    genPL_pb (plx_uStar hreg T hO) (plx_zStar hreg T hO)⟩
 
 /-- **The ideal rows obey the LLN for the row functionals piecewise at the top-stage limit point**, no kink atom
     along the limit rows (`Net.NoAtom`), no pivot hypothesis. -/

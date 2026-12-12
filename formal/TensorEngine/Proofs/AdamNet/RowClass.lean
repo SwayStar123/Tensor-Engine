@@ -91,6 +91,11 @@ def Ins.Sites (S : PExpr 1 → RE Tag Vec → Prop) : Ins Tag Mat Vec → Prop
   | row e => e.Sites S
   | mom e e' => e.Sites S ∧ e'.Sites S
 
+lemma Ins.Sites.mono {S S' : PExpr 1 → RE Tag Vec → Prop} (h : ∀ p e, S p e → S' p e) :
+    ∀ i : Ins Tag Mat Vec, i.Sites S → i.Sites S'
+  | .fwd _ e, hs | .bwd _ e, hs | .row e, hs => RE.Sites.mono h e hs
+  | .mom e e', hs => ⟨RE.Sites.mono h e hs.1, RE.Sites.mono h e' hs.2⟩
+
 /-- The kernel sites of the factors of a gradient. -/
 def Outer.Sites (S : PExpr 1 → RE Tag Vec → Prop) (g : Outer Tag Vec) : Prop :=
   ∀ p, (g.l p).Sites S ∧ (g.r p).Sites S

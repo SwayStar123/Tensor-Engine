@@ -3,7 +3,7 @@
 
    The closeness induction of `ContClose.lean` at the constant learning-rate sequence η ≡ 1 is about `net.scaleLr 1`,
    which is `net` (`scaleLr_one`): every executed event and row expression is close to the frozen ideal one
-   (`CQ_ev`, `CQ_reR`). Hence the executed moments converge to the limit moments (`mom_limit`), every degree-1
+   (`CQ_ev`). Hence the executed moments converge to the limit moments (`mom_limit`), every degree-1
    pseudo-Lipschitz average of the executed row expressions to its expectation over the limit rows (`avg_limit`, by
    `exec_eq`), and the mean squares of the own updates of a matrix and of vector parameters to `ownStar` and `vownStar`
    (`own_limit`, `vown_limit`; the mean: `vown_mean_limit`). -/
@@ -38,26 +38,21 @@ lemma CQ_of_SC {q : RowFn} (q' : Net Tag Mat Vec → RowFn) (hq : ∀ u z, q u (
     (close_of_eq (funext fun _ => funext fun _ => funext fun _ => (hq _ _).symm)
       (funext fun _ => funext fun _ => funext fun _ => (hq _ _).symm) h)
 
-variable (hreg : net.Reg) (hwf : net.WF)
-include hreg hwf
+/-- The no-atom premise of `net` is that of `net.scaleLr 1`. -/
+lemma noAtom_scaleLr_one (hno : net.NoAtom T (net.Ostar T)) :
+    (net.scaleLr 1).NoAtom T (net.Of0 T 1) :=
+  (congrArg (fun N : Net Tag Mat Vec => N.NoAtom T (N.Ostar T)) scaleLr_one).mpr hno
+
+variable (hreg : net.RegPW) (hwf : net.WF) (hno : net.NoAtom T (net.Ostar T))
+include hreg hwf hno
 
 /-- The closeness induction at the constant sequence η ≡ 1. -/
 lemma sgood_one : net.SGood T (fun _ => 1) 1 (net.K T) :=
-  sgood_all (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le
+  sgood_all (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le
 
 /-- **Every executed event is close to the frozen ideal one.** -/
 theorem CQ_ev {e : ℕ} (he : e < net.K T) : net.CQ T (net.Ostar T) fun _ z => z e :=
-  CQ_of_SC (fun _ _ z => z e) (fun _ _ => putLr_lt he) ((sgood_one hreg hwf).ev e he)
-
-/-- **Every executed row expression at a step t ≤ T is close to the frozen ideal one.** -/
-theorem CQ_reR {t : ℕ} (ht : t ≤ T) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
-    net.CQ T (net.Ostar T) fun u z => net.reR u z t e :=
-  CQ_of_SC (fun N u z => N.reR u z t e) (fun u z => by
-      show (net.scaleLr (net.rdLr T 1 (net.putLr T 1 z))).reR u (net.putLr T 1 z) t e = _
-      rw [rdLr_putLr abs_one_le]
-      exact reR_putLr' u z ht e)
-    (SC_sreR_all hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (sgood_one hreg hwf) le_rfl
-      (fun b => slot_lt_K ht b) (fun v => vslot_lt_K T v) he)
+  CQ_of_SC (fun _ _ z => z e) (fun _ _ => putLr_lt he) ((sgood_one hreg hwf hno).ev e he)
 
 /-- **The executed moments converge in probability** to the limit moments, for every instruction and every step
     t ≤ T. -/
@@ -82,7 +77,7 @@ theorem mom_limit {t : ℕ} (ht : t ≤ T) (a : Tag) :
       exact aZ_mom T Ws hwf hi _
     · simp only [momR, hi]
       exact of_scaleLr_one (P := fun N => ToConst (N.mE T (net.slot a t)) (N.mStar T (N.Ostar T) (net.slot a t)))
-        (mE_seq (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (slot_lt_K ht a))
+        (mE_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (slot_lt_K ht a))
 
 /-- **Every degree-1 pseudo-Lipschitz average of the executed network's row expressions converges in probability** to
     its expectation over the limit rows. -/
@@ -93,8 +88,11 @@ theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (
         net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
       (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (net.K T))) := by
-  have h := (rowsLLN hreg (outerPL_star T hreg.pw)).avg_transfer (q := fun d u z => net.reR u z (sel d).2 (sel d).1)
-    (fun d => genPL_reR hreg _ (hsel d).1) (fun d => CQ_reR hreg hwf (hsel d).2 (hsel d).1) hf
+  have h := of_scaleLr_one (P := fun N => ToConst (M := N.nMat T)
+      (fun n Ws => (∑ i, f fun d => N.reR (N.aA T Ws i) (N.aZ T Ws i) (sel d).2 (sel d).1) / n)
+      (∫ ξ, f (fun d => N.reR (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ) (sel d).2 (sel d).1)
+        ∂(stdPi (N.K T))))
+    (avg_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le sel hsel hf)
   refine toConst_congr (fun n _ Ws => ?_) h
   simp only [reW_exRun hwf (hsel _).2]
 
@@ -110,7 +108,7 @@ theorem own_limit {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag V
         (N.oRow k false e (t + 1) (N.aA T Ws j) (N.aZ T Ws j))) / n)) ^ 2) / n)
       (∫ ξ, (net.mlr k * N.ownLim T k e t
         (N.oRow k false e (t + 1) (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ))) ^ 2 ∂(stdPi (N.K T))))
-    (own_seq (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht ha)
+    (own_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht ha)
   refine toConst_congr (fun n hn Ws => ?_) h
   refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
   rw [own_eq hwf ht k e i]
@@ -129,7 +127,7 @@ lemma vown_avg {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs :
       (∫ ξ, f (fun _ => N.vownQ vs rs t (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ)) ∂(stdPi (N.K T))))
     (by
       simp only [vownQ_scaleLr, one_mul]
-      exact vdir_seq (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht vs hrs hf)
+      exact vdir_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht vs hrs hf)
   refine toConst_congr (fun n _ Ws => ?_) h
   simp only [vown_eq hwf ht vs rs Ws]
 
@@ -141,7 +139,7 @@ theorem vown_limit {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {
       (fun n Ws => (∑ i, (∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
         net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) ^ 2) / n)
       (net.vownStar T vs rs t) :=
-  vown_avg hreg hwf ht vs hrs (f := fun x => x 0 ^ 2) pl_coord_sq.choose_spec
+  vown_avg hreg hwf hno ht vs hrs (f := fun x => x 0 ^ 2) pl_coord_sq.choose_spec
 
 /-- **The vector own-update limit (mean).** The mean over i of Σ_d Δw_(v_d) row_(t+1)(r_d) converges to `vownMean`
     (the readout's own update, an average over its input). -/
@@ -151,7 +149,7 @@ theorem vown_mean_limit {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → V
       (fun n Ws => (∑ i, ∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
         net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) / n)
       (net.vownMean T vs rs t) :=
-  vown_avg hreg hwf ht vs hrs (f := fun x => x 0) pl_coord_one
+  vown_avg hreg hwf hno ht vs hrs (f := fun x => x 0) pl_coord_one
 
 end Net
 
