@@ -1121,8 +1121,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     (`borel_feedback_constant`: with frozen coefficients, every polynomially bounded Borel test). Also
     `borel_feedback_prefix_rank` (on the rank event), `borel_feedback_rank_stability`, `borel_feedback_modes`,
     `borel_feedback_identification` (the limit); counterexamples in `Proofs/BorelFeedback/`. On paper only: VarDim
-    2.3, 3.1–3.2, rank-free degree 1 4.2. Open: necessity with zero pivots and transposes, rank-free degree > 1,
-    feedback with transposes on unbalanced widths.
+    2.3, 3.1–3.2. Open: necessity with zero pivots and transposes, feedback with transposes on unbalanced widths.
+  - **Rank-free feedback (P446 §4, P449 T2, square).** `linear_rank_free_rate`: linear inputs, quadratic tests, fast
+    tails without a rank hypothesis. Every degree holds iff the total opposite-class correction has bounded moments
+    (`all_degree_reduction`); sufficient: gates jointly Lipschitz near the limit (`local_joint_lip_rate`), jointly PL with
+    the global tail premise (`local_joint_pl_rate`), mixed growth (`mixed_growth_rate`), exact opposite relations
+    (`exact_opposite_rate`). Higher degrees fail in general: linear gates can have diverging fourth moments
+    (`spike_diverges`), and one more quadratic gate breaks a bounded test (`extra_bounded_test_fails`).
   - **G5a** Borel moment-free classes, discontinuous included: proved in Lean. `netsor_measurable_master_rate` (P76
     Thm A): TP3 [N:186-200]'s hypotheses (Borel polynomially bounded φ, ψ, any transposes), O(n⁻ˢ) for every s (P76:
     n⁻²), a.s. under every coupling. `netsor_controlled_master_rate` (P76 Thm B): TP1's controlled class, one orientation per matrix, tests
