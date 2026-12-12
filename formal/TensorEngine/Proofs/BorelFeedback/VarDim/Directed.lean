@@ -339,11 +339,42 @@ theorem vardim_directed_feedback {R : ℝ} (hR : 1 ≤ R) :
   · intro ho hc
     exact (controlled_window_rate P c f (v := .input) hc ho (fun _ _ => rfl)).2
 
+/-- The Convention II op-norm budget only needs upper input/output ratios;
+    the second normalization quotient is identically one. -/
+lemma directed_RMSProfileBounds (g : Edge C → ℝ) :
+    RMSProfileBounds P .input (comap (edgeRatios (P.allEdges K)) (𝓝 g)) K := by
+  let B := 1+∑ e : Edge C, |g e|
+  have hB : 0 ≤ B := by
+    dsimp [B]
+    positivity
+  refine ⟨B^2,1,sq_nonneg _,zero_le_one,?_⟩
+  have hT : Tendsto (edgeRatios (P.allEdges K))
+      (comap (edgeRatios (P.allEdges K)) (𝓝 g)) (𝓝 g) := tendsto_comap
+  have h₁ (e : Edge C) : ∀ᶠ n in comap (edgeRatios (P.allEdges K)) (𝓝 g),
+      edgeRatios (P.allEdges K) n e < B := by
+    have hlt : g e < B := by
+      have h := Finset.single_le_sum (f := fun b : Edge C => |g b|) (fun b _ => abs_nonneg _) (mem_univ e)
+      dsimp only [B]
+      linarith [le_abs_self (g e)]
+    exact (tendsto_order.1 (((continuous_apply e).continuousAt.tendsto).comp hT)).2 _ hlt
+  filter_upwards [Filter.eventually_all.2 h₁] with n hn j hj
+  have he : P.edge j ∈ P.allEdges K := ⟨j,hj,rfl⟩
+  have hl := hn (P.edge j)
+  rw [edgeRatios,ite_eq_left he] at hl
+  have hsq := pow_le_pow_left₀ (Real.sqrt_nonneg _) hl.le 2
+  rw [Real.sq_sqrt (by positivity)] at hsq
+  have hpos : (n.1 (P.inputClass j) : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (n.2 _).ne'
+  exact ⟨hsq,by simp [Program.normalizer,hpos]⟩
+
 /-- Local frozen coupling uses RMS-to-RMS operator bounds, allowing arbitrary fan-out expansion. -/
 lemma directed_frozen_coupling {R : ℝ} {g : Edge C → ℝ}
     (hg : g ∈ gammaBox (P.allEdges K) R) (h : RankFreeHyp P (P.edgeScales g) K c f) :
     P.Tails (comap (edgeRatios (P.allEdges K)) (𝓝 g)) .input K c f (fun _ => P.edgeScales g) (allDraws M) := by
-  sorry
+  have hs : ClassScales P (P.edgeScales g) := ⟨1,fun _ => one_ne_zero,rfl⟩
+  have hE : P.steinEdges K ⊆ P.allEdges K := by
+    rintro e ⟨j,hj,ha,rfl⟩
+    exact ⟨j,hj,rfl⟩
+  exact rankfree_coupling_tails h hs (directed_active_limits P hE g) (directed_RMSProfileBounds P g)
 
 /-- P449 7.2: on all used edges only n_in / n_out is bounded (RMS-to-RMS transfer). -/
 theorem vardim_directed_rankfree {R : ℝ}
