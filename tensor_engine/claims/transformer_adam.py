@@ -302,12 +302,11 @@ TRANSFORMER_ADAM_WITNESS_REG = Claim(
     lean_identity=f"∀ {{c : {X}.Cfg}}, {X}.Witness c → {X}.Reg c",
 )
 
-_C0 = "(c.scaleLr 0)"
-_NET0 = f"({X}.tfNet {_C0})"
+_NET0 = f"({X}.tfZ c).net"
 
 
 def _gram(group: str) -> str:
-    return f"{X}.GramPos T ({_NET0}.{group}).l ({_NET0}.{group}).r"
+    return f"{X}.GramPos (c := c) T ({_NET0}.{group})"
 
 
 TRANSFORMER_ADAM_WITNESS_GRAM_POS = Claim(
@@ -327,11 +326,11 @@ TRANSFORMER_ADAM_WITNESS_GRAM_POS = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{c : {X}.Cfg}}, {X}.Witness c → ∀ (T : ℕ),
-  (∀ (l : Fin {_C0}.L) (h : Fin {_C0}.H), {_gram(f"mgrad ({X}.Mat.o l h)")}) ∧
-  (∀ l : Fin {_C0}.L, {_gram(f"mgrad ({X}.Mat.down l)")}) ∧
-  (∃ a : Fin {_C0}.d, {_gram(f"vgrad ({X}.Vec.emb a)")}) ∧
+  (∀ (l : Fin c.L) (h : Fin c.H), {_gram(f"mgrad ({X}.Mat.o l h)")}) ∧
+  (∀ l : Fin c.L, {_gram(f"mgrad ({X}.Mat.down l)")}) ∧
+  (∃ a : Fin c.d, {_gram(f"vgrad ({X}.Vec.emb a)")}) ∧
   {_gram(f"vgrad {X}.Vec.gF")} ∧
-  ∃ o : Fin {_C0}.O, {_gram(f"vgrad ({X}.Vec.rd o)")}
+  ∃ o : Fin c.O, {_gram(f"vgrad ({X}.Vec.rd o)")}
 """,
 )
 
