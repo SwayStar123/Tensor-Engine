@@ -82,7 +82,7 @@ structure State where
   grown : Key → Option Scale        -- the grown order (none: not moved yet)
   history : Key → Option Scale      -- the largest gradient read so far
   update : Key → Option Scale       -- this step's update order
-  historyUpper : Key → Bool         -- the history rests on an upper reading
+  historyUpper : Key → Bool         -- any upper reading so far, even one since dominated
   attained : Key → Option Scale     -- the largest update read at an attained gradient
   bounded : Key → Bool              -- this step's update is an upper reading only
 
@@ -104,8 +104,8 @@ def stepAttained (d : StepDesc) (g : Scale) : Bool :=
     | none => true
     | some e => d.matched && same g e)
 
-/-- The reading `g` is an upper one only: the caller's graph analysis says so (`up`), or the history `seen` it was read
-    with exceeds `g` and either was read upper itself or the step reads differently without it. -/
+/-- An upper reading: the caller marks it, or history exceeds `g` and either an earlier reading was upper
+    (not necessarily the largest) or the step reads differently without history. -/
 def upperRead (d : StepDesc) (g : Scale) (seen : Option Scale) (hu up : Bool) (value : Option Scale) : Bool :=
   let differs := match stepOrder d (some g) none with
     | .ok (some v) => !(value.any (same v ·))
@@ -151,7 +151,7 @@ def overKeys (ps : String → Param) (y : State) (l : List Key) : Except String 
   l.foldlM (init := []) fun acc q => do
     if ← overstepped (ps q.1) (y.update q) then pure (q :: acc) else pure acc
 
-/-- The state with key `q`'s step `s` absorbed (grown never falls: x' = x ∨ u). -/
+/-- The state with key `q`'s step `s` absorbed. Grown never falls and historyUpper never clears. -/
 def absorb (x : State) (s : Step) (y : State) (q : Key) : State :=
   { grown := put y.grown q (join (x.grown q) s.update),
     history := put y.history q (join (x.history q) s.read),

@@ -1,6 +1,6 @@
 /- Round trips of the verified core's tokens. -/
 import TensorEngine.Core.ScaleCodec
-import TensorEngine.Proofs.Core.Split
+import Std.Data.String.ToInt
 
 namespace TensorEngine.Core.Protocol
 
@@ -9,93 +9,17 @@ def Clean (s : String) : Prop := s ≠ "" ∧ ' ' ∉ s.toList
 theorem tokens_intercalate (ts : List String) (h : ∀ t ∈ ts, Clean t) :
     tokens (" ".intercalate ts) = ts := by
   unfold tokens
-  by_cases he : ts = []
+  rw [show " " = String.singleton ' ' from rfl, String.toList_split_intercalate (fun t ht => (h t ht).2)]
+  split
   · subst ts
-    rw [String.intercalate_nil, String.splitOn, ite_eq_right (by decide), String.splitOnAux]
     rfl
-  rw [splitOn_intercalate ts he (fun t ht => (h t ht).2)]
-  exact List.filter_eq_self.mpr fun t ht => by simp [(h t ht).1]
-
-private def Digit (c : Char) : Prop := c.isDigit ∧ c ≠ '_' ∧ c ≠ ' ' ∧ c ≠ '-'
-private def nextDigit (n : Nat) (c : Char) := if c = '_' then n else n * 10 + (c.toNat - '0'.toNat)
-
-private theorem decimal (fuel n : Nat) (hn : n < fuel) (l : List Char) (hl : ∀ c ∈ l, Digit c) :
-    let ds := Nat.toDigitsCore 10 fuel n l
-    ds ≠ [] ∧ (∀ c ∈ ds, Digit c) ∧ ds.foldl nextDigit 0 = l.foldl nextDigit n := by
-  induction fuel generalizing l n with
-  | zero => omega
-  | succ fuel ih =>
-    have hd : ∀ i : Fin 10, Digit i.val.digitChar ∧ ∀ k, nextDigit k i.val.digitChar = k * 10 + i.val := by
-      intro i
-      have h : ∀ i : Fin 10, i.val.digitChar.isDigit = true ∧ i.val.digitChar ≠ '_' ∧ i.val.digitChar ≠ ' ' ∧
-          i.val.digitChar ≠ '-' ∧ i.val.digitChar.toNat - '0'.toNat = i.val := by decide
-      obtain ⟨h1, h2, h3, h4, h5⟩ := h i
-      exact ⟨⟨h1, h2, h3, h4⟩, fun k => by simp only [nextDigit, h2, ↓reduceIte, h5]⟩
-    obtain ⟨d, e⟩ := hd ⟨n % 10, by omega⟩
-    have hc : ∀ c ∈ (n % 10).digitChar :: l, Digit c := List.forall_mem_cons.mpr ⟨d, hl⟩
-    simp only [Nat.toDigitsCore]
-    split
-    · exact ⟨by simp, hc, by rw [List.foldl_cons, e, show 0 * 10 + n % 10 = n by omega]⟩
-    · obtain ⟨ne, all, eq⟩ := ih (n / 10) (by omega) _ hc
-      exact ⟨ne, all, by rw [eq, List.foldl_cons, e, show n / 10 * 10 + n % 10 = n by omega]⟩
-
-private theorem isNat (s : String.Slice) (hne : s.copy.toList ≠ []) (hd : ∀ c ∈ s.copy.toList, Digit c) :
-    s.isNat = true := by
-  simp only [String.Slice.isNat, String.Slice.forIn_eq_forIn_toList]
-  generalize s.copy.toList = l at *
-  cases l with
-  | nil => contradiction
-  | cons c l =>
-    obtain ⟨⟨h1, h2, _⟩, h⟩ := List.forall_mem_cons.mp hd
-    simp [h1, h2]
-    clear hd hne
-    induction l with
-    | nil => rfl
-    | cons a l ih =>
-      obtain ⟨⟨ha, ha', _⟩, hl⟩ := List.forall_mem_cons.mp h
-      simpa [ha, ha'] using ih hl
-
-private theorem digits (n : Nat) :
-    n.repr.toList ≠ [] ∧ (∀ c ∈ n.repr.toList, Digit c) ∧ n.repr.toList.foldl nextDigit 0 = n := by
-  simpa [Nat.repr, Nat.toDigits] using decimal (n + 1) n (by omega) [] (by simp)
-
-private theorem nat_slice {s : String.Slice} {n : Nat} (h : s.copy = n.repr) : s.toNat? = some n := by
-  obtain ⟨ne, hd, he⟩ := digits n
-  rw [String.Slice.toNat?, ite_eq_left (isNat s (h ▸ ne) (h ▸ hd)), String.Slice.foldl_eq_foldl_toList, h]
-  exact congrArg some he
-
-theorem nat_string (n : Nat) : (toString n).toNat? = some n :=
-  nat_slice (n := n) String.copy_toSlice
-
-theorem int_string (z : Int) : (toString z).toInt? = some z := by
-  change z.repr.toSlice.toInt? = _
-  rw [String.Slice.toInt?]
-  cases z with
-  | ofNat n =>
-    have hp : n.repr.toSlice.dropPrefix? '-' = none := by
-      rw [String.Slice.dropPrefix?_eq_none_iff, String.Slice.startsWith_char_eq_head?, String.copy_toSlice]
-      have hd := (digits n).2.1
-      cases h : n.repr.toList with
-      | nil => rfl
-      | cons c cs => simp [(hd c (by simp [h])).2.2.2]
-    rw [Int.repr, hp]
-    simp [nat_slice String.copy_toSlice]
-  | negSucc n =>
-    rw [Int.repr]
-    split
-    · rename_i s h
-      have := String.Slice.eq_append_of_dropPrefix?_char_eq_some h
-      rw [String.copy_toSlice, show String.singleton '-' = "-" from rfl, String.append_right_inj] at this
-      rw [nat_slice this.symm]
-      rfl
-    · rename_i h
-      rw [String.Slice.dropPrefix?_eq_none_iff, String.Slice.startsWith_char_eq_head?] at h
-      simp at h
+  · exact List.filter_eq_self.mpr fun t ht => by simp [(h t ht).1]
 
 theorem clean_nat (n : Nat) : Clean (toString n) := by
-  obtain ⟨ne, hd, _⟩ := digits n
+  obtain ⟨_, hd, _⟩ := String.isNat_iff.mp (Nat.isNat_repr n)
   change Clean n.repr
-  exact ⟨fun h => ne (by simp [h]), fun h => (hd _ h).2.2.1 rfl⟩
+  refine ⟨by simp, fun h => ?_⟩
+  exact (by decide : ¬ (' '.isDigit = true ∨ ' ' = '_')) (hd _ h)
 
 theorem clean_int (z : Int) : Clean (toString z) := by
   cases z with
@@ -206,12 +130,12 @@ theorem one {s : String} (hs : Clean s) : Parses token [s] s := ⟨by simpa, fun
 theorem natural (n : Nat) : Parses nat [toString n] n := by
   unfold nat
   apply thenPure (one (clean_nat n))
-  rw [nat_string]
+  erw [Nat.toNat?_repr]
 
 theorem integer (z : Int) : Parses int [toString z] z := by
   unfold int
   apply thenPure (one (clean_int z))
-  rw [int_string]
+  erw [Int.toInt?_repr]
 
 theorem rational (q : Rat) : Parses rat [toString q.num, toString q.den] q := by
   unfold rat

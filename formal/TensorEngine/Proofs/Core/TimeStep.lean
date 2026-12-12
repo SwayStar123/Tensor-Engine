@@ -70,7 +70,7 @@ theorem stepOrder_mu {d : StepDesc} {g : Scale} (h : Option Scale) (hdeg : d.deg
       simp [heps e he, leMax, bind, Except.bind, pure, Except.pure]
 
 /-- The reading `g` is an upper one in the class, where a step reads `mu` with or without its history: marked by the
-    caller, or the history exceeds `g` and was read upper itself. -/
+    caller, or the history exceeds `g` and an earlier reading was upper. -/
 def classUpper (x : State) (up : Bool) (q : Key) (g : Scale) : Bool :=
   up || (x.history q).any fun s => !holds (Scale.le s g) && x.historyUpper q
 

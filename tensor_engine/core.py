@@ -313,7 +313,7 @@ class TimeState:
     history: Orders = field(init=False)
     update: Orders = field(init=False)
     attained: Orders = field(init=False)
-    history_upper: Keys = field(init=False)    # history rests on an upper reading
+    history_upper: Keys = field(init=False)    # any upper reading so far, even one since dominated
     bounded: Keys = field(init=False)          # this update is an upper reading only
     inflated: Keys = field(init=False)         # grown above every attained order
 
