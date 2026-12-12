@@ -681,16 +681,18 @@ private theorem build_eq (L : List String) (f : String → Rat) :
     Exp.build L f = ((Exp.sortAxes L).filter fun a => f a != 0).map fun a => (a, f a) :=
   filterMap_build f _
 
-private theorem add_one_build (L : List String) (f : String → Rat) :
-    Exp.add (Exp.build L f) Exp.one = Exp.build L f := by
+/-- Rebuilding an exponent from its coordinates or from its printed pairs leaves it unchanged. -/
+theorem build_facts (L : List String) (f : String → Rat) :
+    let m := Exp.build L f
+    m.axes.Nodup ∧ m.axes ⊆ L ∧ Exp.normalize m = m ∧ Exp.add m Exp.one = m := by
   set S := (Exp.sortAxes L).filter fun a => f a != 0 with hSdef
   have hnd : S.Nodup := (nodup_sortAxes L).filter _
   have hS : Exp.sortAxes S = S :=
     List.Perm.eq_of_pairwise' (sorted_isort _) ((sorted_isort _ : (Exp.sortAxes L).Pairwise (· ≤ ·)).filter _)
       ((List.perm_ext_iff_of_nodup (nodup_sortAxes _) hnd).mpr (mem_sortAxes _))
-  have hax : (Exp.build L f).axes ++ Exp.one.axes = S := by
+  have hax : (Exp.build L f).axes = S := by
     rw [build_eq]
-    simp [Exp.axes, Exp.one, Function.comp_def, hSdef]
+    simp [Exp.axes, Function.comp_def, hSdef]
   have hg : ∀ a ∈ S, Exp.get (Exp.build L f) a + Exp.get Exp.one a = f a := by
     intro a ha
     have hL : a ∈ L := (mem_sortAxes _ _).mp (List.mem_filter.mp ha).1
@@ -700,8 +702,28 @@ private theorem add_one_build (L : List String) (f : String → Rat) :
     intro g hgf
     rw [build_eq, hS, List.filter_eq_self.mpr (fun a ha => by rw [hgf a ha]; exact hne a ha)]
     exact List.map_congr_left (fun a ha => by rw [hgf a ha])
-  unfold Exp.add Exp.combine
-  rw [hax, key _ hg, build_eq L f]
+  dsimp only
+  rw [hax]
+  refine ⟨hnd, fun a ha => (mem_sortAxes L a).mp (List.mem_filter.mp ha).1, ?_, ?_⟩
+  · unfold Exp.normalize
+    rw [show (Exp.build L f).map Prod.fst = S from hax, key, build_eq L f]
+    intro a ha
+    rw [build_eq, ← List.map_reverse, List.find?_map]
+    have he : S.reverse.find? (fun b => b == a) = some a := by
+      cases h : S.reverse.find? (fun b => b == a) with
+      | none =>
+        have := List.find?_eq_none.mp h a (by simpa using ha)
+        simp at this
+      | some b =>
+        have hb : b = a := by simpa using List.find?_some h
+        rw [hb]
+    change (match (S.reverse.find? (fun b => b == a)).map (fun b => (b, f b)) with
+      | some p => p.2
+      | none => 0) = f a
+    rw [he]
+    rfl
+  · unfold Exp.add Exp.combine
+    rw [hax, show Exp.one.axes = [] from rfl, List.append_nil, key _ hg, build_eq L f]
 
 private theorem flatMap_singleton_eq_map {α β : Type} (g : α → β) (l : List α) :
     l.flatMap (fun a => [g a]) = l.map g := by
@@ -713,7 +735,7 @@ theorem add_one_of_canonical {s : Scale} (hc : ∀ G ∈ s, ∀ m ∈ G, ∃ pai
     add s [[Exp.one]] = s := by
   have hmono : ∀ m, (∃ pairs, Exp.normalize pairs = m) → Exp.add m Exp.one = m := by
     rintro m ⟨pairs, rfl⟩
-    exact add_one_build _ _
+    exact (build_facts _ _).2.2.2
   have hadd : add s [[Exp.one]] = s.map (fun F => F.map fun m => Exp.add m Exp.one) := by
     simp [add, flatMap_singleton_eq_map]
   calc add s [[Exp.one]] = s.map (fun F => F.map fun m => Exp.add m Exp.one) := hadd

@@ -46,7 +46,7 @@ def name : Parser String := do
 /-- A monomial, put in canonical form (`Exp.normalize`; a repeated axis is refused). -/
 def mono : Parser Exp := do
   let pairs ← repeatP (do pure (← name, ← rat)) (← nat)
-  if (pairs.map (·.1)).eraseDups.length != pairs.length then throw "a repeated axis"
+  if ¬ (pairs.map (·.1)).Nodup then throw "a repeated axis"
   pure (Exp.normalize pairs)
 
 def scale : Parser Scale := do repeatP (do repeatP mono (← nat)) (← nat)

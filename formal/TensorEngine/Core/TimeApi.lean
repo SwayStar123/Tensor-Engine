@@ -45,7 +45,7 @@ def param : Parser Param := do
 
 def params : Parser (List (String × Param)) := do
   let table ← repeatP (do pure (← name, ← param)) (← nat)
-  if (table.map (·.1)).eraseDups.length != table.length then throw "a repeated parameter"
+  if ¬ (table.map (·.1)).Nodup then throw "a repeated parameter"
   pure table
 
 def key (names : List String) : Parser Key := do
@@ -58,7 +58,7 @@ def key (names : List String) : Parser Key := do
 
 def orders (names : List String) : Parser (Key → Option Scale) := do
   let entries ← repeatP (do pure (← key names, ← wfScale)) (← nat)
-  if (entries.map (·.1)).eraseDups.length != entries.length then throw "a repeated key"
+  if ¬ (entries.map (·.1)).Nodup then throw "a repeated key"
   pure fun q => (entries.find? (·.1 == q)).map (·.2)
 
 def orderTokens (names : List String) (f : Key → Option Scale) : List String :=
