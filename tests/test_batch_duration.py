@@ -101,10 +101,15 @@ def test_on_the_matched_family_an_exposure_moves_no_coefficient_in_the_rules_uni
         assert getattr(exposed, field) == getattr(dense, field), field
 
 
-def test_asserting_the_matched_horizon_preserves_it_when_exposure_moves_with_duration():
-    exposure = Exposure(Mono.of(tokens="-1/2"), Fraction(1, 4))
+def test_asserting_the_matched_horizon_preserves_it_when_exposure_moves_with_batch():
+    exposure = Exposure(Mono.of(batch="-1/2"), Fraction(1, 4))
     transform = Identity(memory_class="fixed")
     scale = TrainingScale.noise_dominated(duration_exponent=None)
+    # A token-dependent unit cancels out of the family but not out of an arbitrary duration shift.
+    moving = Exposure(Mono.of(tokens="-1/2"), Fraction(1, 4))
+    for duration in (None, MATCHED):
+        refusal = schedule(transform, replace(scale, duration_exponent=duration), exposure=moving)
+        assert isinstance(refusal.lr, Undetermined) and "token-dependent exposure" in refusal.lr.reason
     matched = matched_horizon(schedule(transform, scale, exposure=exposure).lr)
     assert matched == MATCHED
     result = schedule(transform, replace(scale, duration_exponent=matched), exposure=exposure)
