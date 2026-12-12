@@ -82,7 +82,7 @@ def _keeps_positions(op) -> bool:
         return True
     if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
         return False                        # may select positions
-    layout = movement.placement(x)
+    layout = term.placement(x)
     if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
             attrs["order"], layout)):
         return False                        # moves a position axis
@@ -100,7 +100,7 @@ def _positions_from_positions(op) -> bool:
     """Whether each output position axis (no feature `Dim`) reads input position axes only: `_keeps_positions`, but an
     axis order moves whole axes, keeping every entry's features, recorded layout or not (refused where its length is
     not the recorded layout's)."""
-    attrs, layout = op.attrs, movement.placement(op.inputs[0])
+    attrs, layout = op.attrs, term.placement(op.inputs[0])
     if "order" not in attrs or {"physical_identity", "position_index", "physical_index", "physical_shape"} & set(attrs):
         return _keeps_positions(op)
     return layout is None or len(attrs["order"]) == len(layout)
@@ -163,7 +163,7 @@ def _physical(op, before):
 def _view(op):
     """An unchanged physical channel with a different factorization."""
     x, y = op.inputs[0], op.output
-    if (layout := movement.placement(x)) is not None:
+    if (layout := term.placement(x)) is not None:
         labels = movement.axes(layout)
     else:
         packed = term.Label("storage", term.FEATURE, packed=term.features(x.dims))
@@ -183,10 +183,10 @@ def _reshape(op):
     if attrs.get("physical_identity"):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
-        return _physical(op, movement.placement(x))
+        return _physical(op, term.placement(x))
     selected = attrs["select"] if "select" in attrs else {}
     pairwise = "position_index" in attrs and laid_out_pairwise(x)
-    lead = movement.leading(x, pairwise)
+    lead = term.leading(x, pairwise)
     if "position_index" in attrs and term.UNPLACED in lead:
         axis = attrs["position_index"][0]
         lead = movement.at(axis if axis >= 0 else axis + len(x.dims))
@@ -246,7 +246,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             return super().axis_links(op)
-        if (before := movement.placement(x)) is not None:
+        if (before := term.placement(x)) is not None:
             return self._executed_links(op, before)
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):

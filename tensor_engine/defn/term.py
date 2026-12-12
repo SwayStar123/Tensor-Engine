@@ -79,44 +79,64 @@ def feature_order(dims, placed) -> tuple[int, ...]:
     return order
 
 
-def leading(t) -> tuple[Label, ...]:
-    """The executed axes before a trailing feature block."""
-    axes = laid_out(t, features(t.dims))
-    return axes[:len(axes) - len(t.dims)]
+def placement(t):
+    """The executed storage roles; traced axes need not include a logical singleton position."""
+    return t.placement or t.physical_layout
+
+
+def leading(t, pairwise=False) -> tuple[Label, ...]:
+    """The axes before a trailing feature block."""
+    layout = placement(t)
+    if layout is None:
+        return (B, P, Label("key", KEY)) if pairwise else (B, UNPLACED)
+    end = len(layout) - len(t.dims)
+    if layout[end:] != t.dims:
+        return (UNPLACED,)
+    return bind_axes(layout[:end], (), (), pairwise=pairwise)
 
 
 def pair(t, query: Label, key: Label) -> tuple[Label, ...]:
     """The executed (batch, query, key, ...) axes of a pairwise operand."""
-    return B, query, key, *leading(t)[3:], *features(t.dims)
+    return B, query, key, *leading(t, pairwise=True)[3:], *features(t.dims)
 
 
 def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, *, layout=None) -> tuple[Label, ...]:
     """Bind the logical feature slots to the recorded storage axes, with one label per position."""
-    from ..physical_layout import factors
     if layout is None:
-        layout = t.placement or t.physical_layout
+        layout = placement(t)
     if layout is None:
         return (b, UNPLACED, *features)
-    placed = tuple(d for axis in layout for d in factors(axis) if isinstance(d, Dim) and d in t.dims)
-    slots = iter(feature_order(t.dims, placed))
+    labels = bind_axes(layout, t.dims, features, b, p)
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"{t.name} has repeated coordinate labels")
+    return labels
+
+
+def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
+    """Read each storage axis once, unpacking a packed feature into its ordered factors."""
+    from ..physical_layout import factors
+    placed = tuple(d for axis in layout for d in factors(axis) if isinstance(d, Dim) and d in dims)
+    slots = iter(feature_order(dims, placed))
     spare = iter(positions(len(layout), p))
     labels = []
     for i, entry in enumerate(layout):
         if entry == "batch":
             labels.append(b)
         elif isinstance(entry, Dim):
-            labels.append(features[next(slots)] if entry in t.dims else Label(f"lead{i}", POSITION, entry))
+            labels.append(features[next(slots)] if entry in dims else Label(f"lead{i}", POSITION, entry))
         elif len(parts := factors(entry)) > 1:
             packed = tuple(features[next(slots)] for _ in parts)
-            labels.append(Label(f"packed{i}", FEATURE, extent=entry, packed=packed))
+            labels.append(Label(f"packed{i}{tag}", FEATURE, extent=entry, packed=packed))
         else:
             pos = next(spare)
             if pos != p and (is_mono(entry) or isinstance(entry, int)):
                 pos = Label(pos.name, POSITION, count=entry if is_mono(entry) else ONE,
                             extent=entry if isinstance(entry, int) else "infer")
+            if pairwise and i == 2:
+                pos = Label("key", KEY, extent=pos.extent)
+            if tag:
+                pos = Label(pos.name + tag, pos.sort, count=pos.count, extent=pos.extent)
             labels.append(pos)
-    if len(set(labels)) != len(labels):
-        raise ValueError(f"{t.name} has repeated coordinate labels")
     return tuple(labels)
 
 
