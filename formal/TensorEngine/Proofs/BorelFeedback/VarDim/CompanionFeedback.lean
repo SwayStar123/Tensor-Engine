@@ -39,7 +39,9 @@ private lemma zero_sigma : (0 : Fin 1 → ℝ) ∈ sigmaBox rectWitness 3 2 := b
 
 set_option maxHeartbeats 1400000 in
 private lemma companion_admission {σ : Fin 1 → ℝ} (hs : σ ∈ sigmaBox rectWitness 3 2) :
-    CompanionHyp rectWitness 0 rectTest σ := by
+    CompanionHyp rectWitness 0 rectTest σ ∧
+    CompanionHyp rectWitness 0 (energyRead (2 : Fin 3)) σ ∧
+    1 ≤ (companionCenter rectWitness 0 (energyRead (2 : Fin 3)) σ).2 := by
   let Q := (augmentedCompanion rectWitness σ).seeded (companionSeed σ)
   let p := companionScales rectWitness σ σ
   have h2 : 0 < p.σ 2 := (companion_weight_limits rectWitness hs).positive 2 (by decide)
@@ -134,8 +136,6 @@ private lemma companion_admission {σ : Fin 1 → ℝ} (hs : σ ∈ sigmaBox rec
       intro u _ t _
       rw [hk,Finset.sum_singleton,hcoef,one_mul]
       rfl
-  apply Or.inl
-  apply constant_to_exact hconst
   let μ := (Q.pop p 3).law
   let θ := (Q.pop p 3).θ
   have he : Q.classTest 0 (companionTest rectWitness rectTest σ) =
@@ -143,17 +143,38 @@ private lemma companion_admission {σ : Fin 1 → ℝ} (hs : σ ∈ sigmaBox rec
     funext x
     change (if true = true ∧ σ 0 = 0 then x.2 0 * x.1 2 else x.1 2) = _
     simp
-  rw [he]
-  have hx := (hcont_coord μ θ 2 (le_refl 1)).h1
-  by_cases h : σ 0 = 0
-  · simp only [h,ite_true]
-    exact h1_product (polynomial_population hB hg le_rfl) (h1_parameter_coord μ θ 0) hx
-  · simp only [h,ite_false]
-    exact hx
+  let f := Q.classTest 0 (companionTest rectWitness rectTest σ)
+  have hlin : H1 μ θ f := by
+    unfold f
+    rw [he]
+    have hx := (hcont_coord μ θ 2 (le_refl 1)).h1
+    by_cases h : σ 0 = 0
+    · simp only [h,ite_true]
+      exact h1_product (polynomial_population hB hg le_rfl) (h1_parameter_coord μ θ 0) hx
+    · simp only [h,ite_false]
+      exact hx
+  let E := energyRead (L := 1) (2 : Fin 3)
+  have hpoly := polynomial_population hB hg le_rfl
+  have hE : H1 μ θ (Q.classTest 0 (companionTest rectWitness E σ)) := by
+    change H1 μ θ (fun x => 1 + f x ^ 2)
+    simpa only [one_mul,sq] using h1_linear (h1_const μ θ 1) (h1_product hpoly hlin hlin) 1 1
+  refine ⟨Or.inl (constant_to_exact hconst hlin),Or.inl (constant_to_exact hconst hE),?_⟩
+  rw [← companion_frozen rectWitness 0 E σ]
+  let g := Q.classTest 0 (companionTest rectWitness E σ)
+  change 1 ≤ ∫ u, g (u,θ) ∂μ
+  have hi : Integrable (fun u => g (u,θ)) μ := by
+    obtain ⟨hm,r,hr,A,d,hd⟩ := hE.1
+    exact hpoly.integrable (hm.comp (measurable_id.prodMk measurable_const)).aestronglyMeasurable
+      ⟨A,d,fun u => hd u θ (by simpa using hr.le)⟩
+  have : IsProbabilityMeasure μ := population_probability hB le_rfl
+  simpa using integral_mono (integrable_const (1 : ℝ)) hi
+    (fun u => show 1 ≤ 1 + f (u,θ)^2 from le_add_of_nonneg_right (sq_nonneg _))
 
 /-- The directed companion of a forward/transpose pair has an actual vanishing-variance boundary. -/
 lemma instance_companion :
-    (∀ σ ∈ sigmaBox rectWitness 3 2, CompanionHyp rectWitness 0 rectTest σ) ∧
+    (∀ σ ∈ sigmaBox rectWitness 3 2, CompanionHyp rectWitness 0 rectTest σ ∧
+      CompanionHyp rectWitness 0 (energyRead (2 : Fin 3)) σ ∧
+      1 ≤ (companionCenter rectWitness 0 (energyRead (2 : Fin 3)) σ).2) ∧
     ((0 : Fin 1 → ℝ) ∈ sigmaBox rectWitness 3 2) :=
   ⟨fun _ => companion_admission,zero_sigma⟩
 

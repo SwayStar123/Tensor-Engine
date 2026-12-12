@@ -134,24 +134,32 @@ lemma instance_balanced_feedback :
     ExactHyp rectWitness p 3 0 rectTest ∧ HybridHyp rectWitness p 3 0 rectTest ∧
     ConstantHyp rectWitness p 3 ∧ RestrictedHyp rectWitness p 3 ∧
     rectWitness.zeroOsc p (rectWitness.classTest 0 rectTest) ∧ RankFreeHyp rectWitness p 3 0 rectTest ∧
-    0 < rectWitness.pivot p 0 ∧ rectWitness.pivot p 1 = 0 ∧ 0 < rectWitness.pivot p 2 := by
+    0 < rectWitness.pivot p 0 ∧ rectWitness.pivot p 1 = 0 ∧ 0 < rectWitness.pivot p 2 ∧
+    ExactHyp rectWitness p 3 0 (energyRead 2) ∧ 1 ≤ rectWitness.realLimit p 0 (energyRead (L := 1) (2 : Fin 3)) := by
   intro r hr p
   have hpos (i : Fin 2) : 0 < r i := zero_lt_one.trans_le (hr.1 i).1
   have hs : √(r 0 / r 0) = 1 := by rw [div_self (hpos _).ne', Real.sqrt_one]
   have h₂ : 0 < p.σ 2 := Real.sqrt_pos.2 (div_pos (hpos 1) (hpos 0))
   obtain ⟨he,hc,hr',ht,hf⟩ := rect_admission p (balanced_class_scales _ hpos) hs hs h₂
   obtain ⟨h0,h1,h2,_⟩ := rect_pivots p hs hs h₂
-  exact ⟨he,comp_to_hybrid he,hc,hr',ht,hf,h0,h1,h2⟩
+  have hE : ExactHyp rectWitness p 3 0 (energyRead 2) := constant_to_exact hc (energy_h1 rfl)
+  exact ⟨he,comp_to_hybrid he,hc,hr',ht,hf,h0,h1,h2,hE,exact_energy_limit hE rfl⟩
 
 /-- Both Convention-II box hypotheses are satisfied by the rectangular Gaussian feedback witness. -/
 lemma instance_directed_feedback :
     (∀ g ∈ gammaBox (rectWitness.steinEdges 3) 2,
       ExactHyp rectWitness (rectWitness.edgeScales g) 3 0 rectTest ∧
-      ConstantHyp rectWitness (rectWitness.edgeScales g) 3) ∧
+      ConstantHyp rectWitness (rectWitness.edgeScales g) 3 ∧
+      ExactHyp rectWitness (rectWitness.edgeScales g) 3 0 (energyRead 2) ∧
+      1 ≤ rectWitness.realLimit (rectWitness.edgeScales g) 0 (energyRead (2 : Fin 3))) ∧
     ∀ g ∈ gammaBox (rectWitness.allEdges 3) 2,
       RankFreeHyp rectWitness (rectWitness.edgeScales g) 3 0 rectTest := by
   have ha (g : Edge (Fin 2) → ℝ) :=
     rect_admission (rectWitness.edgeScales g) ⟨1,fun _ => one_ne_zero,rfl⟩ rfl rfl one_pos
-  exact ⟨fun g _ => ⟨(ha g).1,(ha g).2.1⟩, fun g _ => (ha g).2.2.2.2⟩
+  refine ⟨?_,fun g _ => (ha g).2.2.2.2⟩
+  intro g _
+  have hE : ExactHyp rectWitness (rectWitness.edgeScales g) 3 0 (energyRead 2) :=
+    constant_to_exact (ha g).2.1 (energy_h1 rfl)
+  exact ⟨(ha g).1,(ha g).2.1,hE,exact_energy_limit hE rfl⟩
 
 end TensorEngine.BorelFeedback.VarDim
