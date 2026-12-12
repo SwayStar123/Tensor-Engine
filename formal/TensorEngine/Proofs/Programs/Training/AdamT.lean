@@ -4,10 +4,9 @@
      `rsA` with rescaled moments m_exec = m / n, w_exec = N² / n² (N = n √w_exec); `chiHatA_eq`.
    * `rsA_moment_bound`: |m| ≤ K_t N for every coordinate (0 ≤ β₁ ≤ 1, 0 ≤ β₂ < 1, β₁ = 0 if β₂ = 0, then
      K_(t+1) = 1): a gradient-free bound on the bias-corrected step (`adamC`).
-   * `adamT_limit_of_rule`, `adamT_limit` (φ' Lipschitz), `adamT_limit_jump` (relu-type φ', no-atom
+   * `adamT_limit_of_rule_le`, `adamT_limit` (φ' Lipschitz), `adamT_limit_jump` (relu-type φ', no-atom
      hypothesis), 0 ≤ β₂ < 1: χ_p → χ̊_p = `thetaStarA p`; the output and the feature change after t steps converge
-     (the update (m/c₁)/(N/√c₂ + ε) is `LPS` by `LPS.ratio`: N is Lipschitz, `emaN_lip`, and the ε > 0 in the
-     denominator bounds the ratio by |m|/ε). -/
+     by local regularity of the square root and regularized ratio. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -19,6 +18,8 @@ open MeasureTheory ProbabilityTheory Finset Filter Topology
 noncomputable section
 
 namespace TensorEngine.Programs.Training
+
+open GenX.NonSmooth
 
 variable {d : ℕ}
 
@@ -219,108 +220,46 @@ theorem rsA_moment_bound (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (hβ�
       · exact ema_bound hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hK (hj j).1 (hj j).2
       · exact ema_bound hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hK hNv hmv
 
-/-! ### The rows are `LPS` -/
-
-/-- √(β x² + (1 − β) y²) is 1-Lipschitz in (x, y) for 0 ≤ β ≤ 1 (Minkowski). -/
-lemma emaN_lip {β : ℝ} (hβ : 0 ≤ β) (hβ' : β ≤ 1) (x y x' y' : ℝ) :
-    |Real.sqrt (β * x ^ 2 + (1 - β) * y ^ 2) - Real.sqrt (β * x' ^ 2 + (1 - β) * y' ^ 2)|
-      ≤ 1 * (|x - x'| + |y - y'|) := by
-  have hc : 0 ≤ 1 - β := by linarith
-  set A := Real.sqrt (β * x ^ 2 + (1 - β) * y ^ 2)
-  set B := Real.sqrt (β * x' ^ 2 + (1 - β) * y' ^ 2)
-  set D := Real.sqrt (β * (x - x') ^ 2 + (1 - β) * (y - y') ^ 2)
-  have hA0 : 0 ≤ A := Real.sqrt_nonneg _
-  have hB0 : 0 ≤ B := Real.sqrt_nonneg _
-  have hD0 : 0 ≤ D := Real.sqrt_nonneg _
-  have hA2 : A ^ 2 = β * x ^ 2 + (1 - β) * y ^ 2 := Real.sq_sqrt (by positivity)
-  have hB2 : B ^ 2 = β * x' ^ 2 + (1 - β) * y' ^ 2 := Real.sq_sqrt (by positivity)
-  have hD2 : D ^ 2 = β * (x - x') ^ 2 + (1 - β) * (y - y') ^ 2 := Real.sq_sqrt (by positivity)
-  -- Cauchy–Schwarz: |β u w + (1 − β) v z| ≤ √(β u² + (1−β) v²) √(β w² + (1−β) z²)
-  have cs : ∀ u v w z : ℝ, |β * u * w + (1 - β) * v * z|
-      ≤ Real.sqrt (β * u ^ 2 + (1 - β) * v ^ 2) * Real.sqrt (β * w ^ 2 + (1 - β) * z ^ 2) := by
-    intro u v w z
-    rw [← Real.sqrt_mul (by positivity)]
-    apply Real.abs_le_sqrt
-    nlinarith [sq_nonneg (u * z - v * w), mul_nonneg hβ hc]
-  have h1 : A ≤ B + D := by
-    have := cs x' y' (x - x') (y - y')
-    nlinarith [abs_le.1 (le_trans (le_refl _) this)]
-  have h2 : B ≤ A + D := by
-    have := cs x y (x' - x) (y' - y)
-    have hD' : Real.sqrt (β * (x' - x) ^ 2 + (1 - β) * (y' - y) ^ 2) = D := by
-      congr 1
-      ring
-    rw [hD'] at this
-    nlinarith [abs_le.1 (le_trans (le_refl _) this)]
-  have hD : D ≤ |x - x'| + |y - y'| := by
-    rw [show D = Real.sqrt (β * (x - x') ^ 2 + (1 - β) * (y - y') ^ 2) from rfl]
-    rw [Real.sqrt_le_left (by positivity)]
-    nlinarith [sq_abs (x - x'), sq_abs (y - y'), abs_nonneg (x - x'), abs_nonneg (y - y'),
-      mul_nonneg hβ (sq_nonneg (x - x')), mul_nonneg hc (sq_nonneg (y - y')),
-      mul_nonneg (abs_nonneg (x - x')) (abs_nonneg (y - y'))]
-  rw [one_mul, abs_le]
-  constructor <;> linarith
-
-/-- The Adam update in ratio form: (m / c₁) / (N / s + ε) = (m (s / c₁)) / (N + ε s) for s > 0. -/
-lemma adam_ratio_form (m N c₁ ε : ℝ) {s : ℝ} (hs : 0 < s) (hN : 0 ≤ N) (hε : 0 < ε) :
-    (m / c₁) / (N / s + ε) = (m * (s / c₁)) / (N + ε * s) := by
-  have : N / s + ε = (N + ε * s) / s := by field_simp
-  rw [this, div_div_eq_mul_div]
-  ring
-
-theorem rsA_LPS {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) {η ε β₁ β₂ : ℝ}
+theorem rsA_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) {η ε β₁ β₂ : ℝ}
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
     (T : ℕ) (θ0 : ℕ → ℝ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
-    (hrule : ∀ F, LPS T F θ0 → P F → LPS T (fun θ r => φ' (F θ r)) θ0)
-    (hP : ∀ s b, b < B → P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ B ξs s θ r).u (ξs b))) :
+    (hrule : ∀ F, LocReg (Θ := ParT T) F θ0 → P F → LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) θ0)
+    (hP : ∀ s b, b < B → (s + 1) * B ≤ T → P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ B ξs s θ r).u (ξs b))) :
     ∀ t, t * B ≤ T →
-      (∀ j, LPS T (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).u j) θ0 ∧
-        LPS T (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).m j) θ0 ∧
-        LPS T (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).N j) θ0) ∧
-      LPS T (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).v) θ0 ∧
-      LPS T (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).mv) θ0 ∧
-      LPS T (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).Nv) θ0
-  | 0, _ => ⟨fun j => ⟨LPS.of_row (measurable_pi_apply _) zero_le_one 1 fun r => by
-        rw [pow_one, one_mul]
-        exact (show |r j.castSucc| ≤ ‖r‖ by simpa [Real.norm_eq_abs] using norm_le_pi_norm r j.castSucc).trans
-          (le_one_add_norm r), LPS.const 0, LPS.const 0⟩,
-      LPS.of_row measurable_vrow zero_le_one 1 fun r => by
-        rw [pow_one, one_mul]
-        exact (abs_vrow_le r).trans (le_one_add_norm r), LPS.const 0, LPS.const 0⟩
+      (∀ j, LocReg (Θ := ParT T) (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).u j) θ0 ∧
+        LocReg (Θ := ParT T) (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).m j) θ0 ∧
+        LocReg (Θ := ParT T) (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).N j) θ0) ∧
+      LocReg (Θ := ParT T) (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).v) θ0 ∧
+      LocReg (Θ := ParT T) (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).mv) θ0 ∧
+      LocReg (Θ := ParT T) (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).Nv) θ0
+  | 0, _ => ⟨fun j => ⟨LocReg.of_pl (pseudoLipschitz_coord j.castSucc), LocReg.const 0, LocReg.const 0⟩,
+      LocReg.of_pl (pseudoLipschitz_coord (Fin.last d)), LocReg.const 0, LocReg.const 0⟩
   | t + 1, ht => by
-      obtain ⟨hj, hv, hmv, hNv⟩ := rsA_LPS hφ hβ₁ hβ₁' hβ₂ hβ₂' hε B ξs T θ0 P hrule hP t (by nlinarith)
+      obtain ⟨hj, hv, hmv, hNv⟩ := rsA_reg_le hφ hβ₁ hβ₁' hβ₂ hβ₂' hε B ξs T θ0 P hrule hP t (by nlinarith)
       set S := fun θ r => rsA φ φ' η ε β₁ β₂ B ξs t θ r
-      have hh : ∀ b, LPS T (fun θ r => hu (S θ r).u (ξs b)) θ0 := fun b => LPS.hu (fun j => (hj j).1) (ξs b)
-      have hc : ∀ b ∈ Finset.range B, LPS (k := d + 1) T (fun θ _ => θ (t * B + b)) θ0 := fun b hb =>
-        LPS.coord (by rw [Finset.mem_range] at hb; nlinarith)
-      have hgu : ∀ j, LPS T (fun θ r => (∑ b ∈ Finset.range B, θ (t * B + b) * ((S θ r).v
+      have hh : ∀ b, LocReg (Θ := ParT T) (fun θ r => hu (S θ r).u (ξs b)) θ0 := fun b => reg_hu (fun j => (hj j).1) (ξs b)
+      have hc : ∀ b ∈ Finset.range B, LocReg (Θ := ParT T) (K := d + 1) (fun θ _ => θ (t * B + b)) θ0 := fun b hb =>
+        ParT.coord (by rw [Finset.mem_range] at hb; nlinarith)
+      have hgu : ∀ j, LocReg (Θ := ParT T) (fun θ r => (∑ b ∈ Finset.range B, θ (t * B + b) * ((S θ r).v
           * φ' (hu (S θ r).u (ξs b))) * (ξs b j * (1 / Real.sqrt d))) / B) θ0 := fun j =>
-        ((LPS.sum (Finset.range B) fun b hb =>
-          ((hc b hb).mul (hv.mul (hrule _ (hh b) (hP t b (Finset.mem_range.1 hb))))).mul
-            (LPS.const (ξs b j * (1 / Real.sqrt d)))).mul (LPS.const (1 / (B : ℝ)))).congr fun θ r => by ring
-      have hgv : LPS T (fun θ r => (∑ b ∈ Finset.range B, θ (t * B + b) * φ (hu (S θ r).u (ξs b))) / B) θ0 :=
-        ((LPS.sum (Finset.range B) fun b hb => (hc b hb).mul ((hh b).comp hφ)).mul
-          (LPS.const (1 / (B : ℝ)))).congr fun θ r => by ring
-      have hs2 : 0 < Real.sqrt (1 - β₂ ^ (t + 1)) := by
-        apply Real.sqrt_pos.2
-        have : β₂ ^ (t + 1) < 1 := pow_lt_one₀ hβ₂ hβ₂' (Nat.succ_ne_zero t)
-        linarith
-      have hεs : 0 < ε * Real.sqrt (1 - β₂ ^ (t + 1)) := mul_pos hε hs2
-      -- one coordinate: given LPS of (m, N, g), the new (m', N', update) are LPS
+        ((LocReg.finset_sum (Finset.range B) fun b hb =>
+          ((hc b hb).mul (hv.mul (hrule _ (hh b) (hP t b (Finset.mem_range.1 hb) ht)))).mul
+            (LocReg.const (ξs b j * (1 / Real.sqrt d)))).mul (LocReg.const (1 / (B : ℝ)))).congr fun θ r => by ring
+      have hgv : LocReg (Θ := ParT T) (fun θ r => (∑ b ∈ Finset.range B, θ (t * B + b) * φ (hu (S θ r).u (ξs b))) / B) θ0 :=
+        ((LocReg.finset_sum (Finset.range B) fun b hb => (hc b hb).mul ((hh b).comp hφ)).mul
+          (LocReg.const (1 / (B : ℝ)))).congr fun θ r => by ring
       have step : ∀ (mF NF gF uF : (ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ),
-          LPS T mF θ0 → LPS T NF θ0 → LPS T gF θ0 → LPS T uF θ0 →
-          LPS T (fun θ r => β₁ * mF θ r + (1 - β₁) * gF θ r) θ0 ∧
-          LPS T (fun θ r => Real.sqrt (β₂ * NF θ r ^ 2 + (1 - β₂) * gF θ r ^ 2)) θ0 ∧
-          LPS T (fun θ r => uF θ r - η * ((β₁ * mF θ r + (1 - β₁) * gF θ r) / (1 - β₁ ^ (t + 1))
+          LocReg (Θ := ParT T) mF θ0 → LocReg (Θ := ParT T) NF θ0 → LocReg (Θ := ParT T) gF θ0 → LocReg (Θ := ParT T) uF θ0 →
+          LocReg (Θ := ParT T) (fun θ r => β₁ * mF θ r + (1 - β₁) * gF θ r) θ0 ∧
+          LocReg (Θ := ParT T) (fun θ r => Real.sqrt (β₂ * NF θ r ^ 2 + (1 - β₂) * gF θ r ^ 2)) θ0 ∧
+          LocReg (Θ := ParT T) (fun θ r => uF θ r - η * ((β₁ * mF θ r + (1 - β₁) * gF θ r) / (1 - β₁ ^ (t + 1))
             / (Real.sqrt (β₂ * NF θ r ^ 2 + (1 - β₂) * gF θ r ^ 2) / Real.sqrt (1 - β₂ ^ (t + 1)) + ε))) θ0 := by
         intro mF NF gF uF hm hN hg hu'
         have hm' := (hm.const_mul β₁).add (hg.const_mul (1 - β₁))
-        have hN' := hN.comp₂ hg (emaN_lip hβ₂ hβ₂'.le)
-        refine ⟨hm', hN', ?_⟩
-        have hr := (hm'.mul (LPS.const (Real.sqrt (1 - β₂ ^ (t + 1)) / (1 - β₁ ^ (t + 1))))).ratio hN'
-          (fun θ r => Real.sqrt_nonneg _) hεs
-        exact (hu'.sub (hr.const_mul η)).congr fun θ r => by
-          rw [adam_ratio_form _ _ _ _ hs2 (Real.sqrt_nonneg _) hε]
+        have hN' := ((hN.sq.const_mul β₂).add (hg.sq.const_mul (1 - β₂))).sqrt
+        have hr := (hm'.div_const (1 - β₁ ^ (t + 1))).ratio
+          (hN'.div_const (Real.sqrt (1 - β₂ ^ (t + 1)))) (fun _ _ => by positivity) hε
+        exact ⟨hm', hN', hu'.sub (hr.const_mul η)⟩
       refine ⟨fun j => ?_, ?_⟩
       · obtain ⟨h1, h2, h3⟩ := step _ _ _ _ (hj j).2.1 (hj j).2.2 (hgu j) (hj j).1
         exact ⟨h3.congr fun θ r => by simp only [rsA, S], h1.congr fun θ r => by simp only [rsA, S],
@@ -329,49 +268,43 @@ theorem rsA_LPS {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y|
         exact ⟨h3.congr fun θ r => by simp only [rsA, S], h1.congr fun θ r => by simp only [rsA, S],
           h2.congr fun θ r => by simp only [rsA, S]⟩
 
-/-! ### The limit -/
-
-theorem adamT_limit_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ : ℝ}
+theorem adamT_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ : ℝ}
     (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hℓ : ∀ b, Continuous (dloss b)) {η ε β₁ β₂ : ℝ}
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ) (H : ℕ)
     (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
-    (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) → P F →
-      LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs))
-    (hP : ∀ s b, b < B → P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ B ξs s θ r).u (ξs b))) :
-    (∀ p, CvP (fun n => Limits.weightLaw n (d + 1)) (fun _ E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E p)
+    (hrule : ∀ T F, LocReg (Θ := ParT T) F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) → P F →
+      LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs))
+    (hP : ∀ s b, b < B → (s + 1) * B ≤ H → P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ B ξs s θ r).u (ξs b))) :
+    (∀ p, p ≤ H → CvP (fun n => Limits.weightLaw n (d + 1)) (fun _ E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E p)
         (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs p)) ∧
-    (∀ (t : ℕ) (x : Fin d → ℝ), CvP (fun n => Limits.weightLaw n (d + 1))
+    (∀ (t : ℕ) (x : Fin d → ℝ), t * B ≤ H → CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => out φ (1 / n) (trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U (trajA φ φ' dloss η ε β₁ β₂ B ξs E t).v x)
         (∫ r, (rsA φ φ' η ε β₁ β₂ B ξs t (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r).v
           * φ (hu (rsA φ φ' η ε β₁ β₂ B ξs t (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r).u x) ∂(stdPi (d + 1)))) ∧
-    (∀ (t : ℕ) (x : Fin d → ℝ), CvP (fun n => Limits.weightLaw n (d + 1))
+    (∀ (t : ℕ) (x : Fin d → ℝ), t * B ≤ H → CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => Ops.meanSquare n (fun i => hid (trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U x i - hid (Ue E) x i))
         (∫ r, (hu (rsA φ φ' η ε β₁ β₂ B ξs t (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r).u x
           - hu (Fin.init r) x) ^ 2 ∂(stdPi (d + 1)))) := by
   set θs := thetaStarA φ φ' dloss η ε β₁ β₂ B ξs
-  have hrows := fun T => rsA_LPS hφ hβ₁ hβ₁' hβ₂ hβ₂' hε B ξs T θs P (hrule T) hP
-  have hchi : ∀ p, CvP (fun n => Limits.weightLaw n (d + 1)) (fun _ E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E p)
+  have hrows := fun T (hT : T ≤ H) => rsA_reg_le hφ hβ₁ hβ₁' hβ₂ hβ₂' hε B ξs T θs P (hrule T)
+    (fun s b hb hs => hP s b hb (hs.trans hT))
+  have hchi : ∀ p, p ≤ H → CvP (fun n => Limits.weightLaw n (d + 1)) (fun _ E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E p)
       (θs p) := by
-    refine rowProg_limit (fun p => dloss (p % B)) (fRowA φ φ' η ε β₁ β₂ B ξs) (fun p => hℓ _)
-      (fRowA_congr φ φ' η ε β₁ β₂ B ξs) (fun p => ?_)
-      (fun n E p => chiHatA_eq φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E p)
-    obtain ⟨hj, hv, -⟩ := hrows p (p / B) (Nat.div_mul_le_self p B)
-    exact hv.mul ((LPS.hu (fun j => (hj j).1) _).comp hφ)
-  refine ⟨hchi, fun t x => ?_, fun t x => ?_⟩
-  · obtain ⟨hj, hv, -⟩ := hrows (t * B) t le_rfl
-    have hL := lln_LPS (hv.mul ((LPS.hu (fun j => (hj j).1) x).comp hφ))
-      (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (fun s _ => hchi s)
+    intro p hp
+    refine rowProg_limit (fun p => dloss (p % B)) (fRowA φ φ' η ε β₁ β₂ B ξs) (fun p => (hℓ _).continuousAt)
+      (progStar_eq _ _ (fRowA_congr φ φ' η ε β₁ β₂ B ξs)) H (fun p hp => ?_)
+      (fun n E p => chiHatA_eq φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E p) p hp
+    obtain ⟨hj, hv, -⟩ := hrows p hp (p / B) (Nat.div_mul_le_self p B)
+    exact hv.mul ((reg_hu (fun j => (hj j).1) _).comp hφ)
+  refine ⟨hchi, fun t x ht => ?_, fun t x ht => ?_⟩
+  · obtain ⟨hj, hv, -⟩ := hrows (t * B) ht t le_rfl
+    have hL := lln_param_reg (hv.mul ((reg_hu (fun j => (hj j).1) x).comp hφ))
+      (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (ParT.tendsto fun s hs => hchi s (by omega))
     exact CvP.congr (fun n E => (out_trajA_eq φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E t x).symm) hL
-  · obtain ⟨hj, -⟩ := hrows (t * B) t le_rfl
-    have h0 : LPS (t * B) (fun _ r => hu (Fin.init r) x) θs :=
-      LPS.hu (fun j => LPS.of_row (measurable_pi_apply _) zero_le_one 1 fun r => by
-        rw [pow_one, one_mul]
-        exact (show |r j.castSucc| ≤ ‖r‖ by simpa [Real.norm_eq_abs] using norm_le_pi_norm r j.castSucc).trans
-          (le_one_add_norm r)) x
-    have hu' := LPS.hu (fun j => (hj j).1) x
-    have hF : LPS (t * B) (fun θ r => (hu (rsA φ φ' η ε β₁ β₂ B ξs t θ r).u x - hu (Fin.init r) x) ^ 2) θs :=
-      ((hu'.sub h0).mul (hu'.sub h0)).congr fun θ r => by ring
-    have hL := lln_LPS hF (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (fun s _ => hchi s)
+  · obtain ⟨hj, -⟩ := hrows (t * B) ht t le_rfl
+    have h0 : LocReg (Θ := ParT (t * B)) (fun _ r => hu (Fin.init r) x) θs :=
+      reg_hu (fun j => LocReg.of_pl (pseudoLipschitz_coord j.castSucc)) x
+    have hL := lln_param_reg ((reg_hu (fun j => (hj j).1) x).sub h0).sq (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (ParT.tendsto fun s hs => hchi s (by omega))
     refine CvP.congr (fun n E => ?_) hL
     rw [Ops.meanSquare_eq]
     congr 1
@@ -393,9 +326,10 @@ theorem adamT_limit {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ L�
     (∀ (t : ℕ) (x : Fin d → ℝ), CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => Ops.meanSquare n (fun i => hid (trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U x i - hid (Ue E) x i))
         (∫ r, (hu (rsA φ φ' η ε β₁ β₂ B ξs t (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r).u x
-          - hu (Fin.init r) x) ^ 2 ∂(stdPi (d + 1)))) :=
-  adamT_limit_of_rule hφ hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs (fun _ => True) (fun _ _ hF _ => hF.comp hφ')
-    (fun _ _ _ => trivial)
+          - hu (Fin.init r) x) ^ 2 ∂(stdPi (d + 1)))) := by
+  have h := fun H => adamT_limit_of_rule_le (B := B) (η := η) hφ hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs H (fun _ => True) (fun _ _ hF _ => hF.comp hφ')
+    (fun _ _ _ _ => trivial)
+  exact ⟨fun p => (h p).1 p le_rfl, fun t x => (h _).2.1 t x le_rfl, fun t x => (h _).2.2 t x le_rfl⟩
 
 /-- **T μP Adam steps, relu-type φ'**, assuming no atom at 0 of the limit training pre-activations. -/
 theorem adamT_limit_jump {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ M L' : ℝ}
@@ -415,9 +349,10 @@ theorem adamT_limit_jump {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {L
     (∀ (t : ℕ) (x : Fin d → ℝ), CvP (fun n => Limits.weightLaw n (d + 1))
         (fun n E => Ops.meanSquare n (fun i => hid (trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U x i - hid (Ue E) x i))
         (∫ r, (hu (rsA φ φ' η ε β₁ β₂ B ξs t (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r).u x
-          - hu (Fin.init r) x) ^ 2 ∂(stdPi (d + 1)))) :=
-  adamT_limit_of_rule hφ hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs
+          - hu (Fin.init r) x) ^ 2 ∂(stdPi (d + 1)))) := by
+  have h := fun H => adamT_limit_of_rule_le (B := B) (η := η) hφ hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs H
     (fun F => stdPi (d + 1) {r | F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r = 0} = 0)
-    (fun _ _ hF h => hF.jump hφ'm hM hL' hpos hneg h) hatom
+    (fun _ _ hF h => hF.jump hφ'm hM hL' hpos hneg h) (fun s b hb _ => hatom s b hb)
+  exact ⟨fun p => (h p).1 p le_rfl, fun t x => (h _).2.1 t x le_rfl, fun t x => (h _).2.2 t x le_rfl⟩
 
 end TensorEngine.Programs.Training
