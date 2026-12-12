@@ -15,6 +15,12 @@ private theorem kept_subset (ts : List Exp) : prune ts ⊆ ts := by
   · cases h
     exact List.of_mem_zip hm |>.2
 
+/-- Even exact maximum preservation never justifies selecting a term after symbolic pruning. -/
+theorem prune_selector_refused (env : Env) (bound : List String) (b : Expr) (i : Nat) (count : Option Nat)
+    (h : b.tainted bound = true) :
+    (((Expr.prune b).term i count).unpruned env).linearResult env bound = false := by
+  simp [Expr.unpruned, Expr.linearResult, Expr.linear, h]
+
 /-- All the same upper bounds, including for an empty list. -/
 def SameMax (v : Exp → ℝ) (xs ys : List Exp) : Prop :=
   ∀ q : ℝ, (∀ x ∈ xs, v x ≤ q) ↔ ∀ y ∈ ys, v y ≤ q

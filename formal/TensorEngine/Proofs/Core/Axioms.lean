@@ -124,6 +124,7 @@ end TensorEngine.Core.Structure
 
 namespace TensorEngine.Rules
 
+#print axioms prune_selector_refused
 #print axioms prune_exact
 #print axioms unpruned_max
 #print axioms eval_floor_read
