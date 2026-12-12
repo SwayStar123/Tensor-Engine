@@ -1,10 +1,10 @@
 /- Kinks in the reverse-mode gradient theorem of a forward network (`FNet.hasDerivAt_lossW`).
 
-   `FNet.Kinks K`: every activation is locally Lipschitz with its stated derivative off the set K, every moment map is
-   differentiable within a set its moments never leave (the RMS scale 1/√(m + ε) on m ≥ 0), the loss is smooth.
-   Along a line, the formula then holds at s unless some activation's input lies in K at s, is differentiable there
-   and has a nonzero tangent: an input with tangent 0 passes the kink (`hasDerivAt_lip`), and a nonzero tangent meets
-   each level k at isolated times, so countably many when K is countable (`hasDerivAt_lossW_ae`). -/
+   `FNet.Kinks K`: every activation is Lipschitz at the points of K and has its stated derivative off K, every moment
+   map is differentiable within a set its moments never leave, the loss is smooth. Along a line, the formula then
+   holds at s unless some activation's input lies in K at s, is differentiable there and has a nonzero tangent: an
+   input with tangent 0 passes the kink (`hasDerivAt_lip`), and a nonzero tangent meets each level k at isolated
+   times, so countably many when K is countable (`FNet.badTimes_subset_hit`). -/
 import TensorEngine.Proofs.AdamNet.FwdGrad
 
 open Finset Filter Topology
@@ -24,20 +24,9 @@ def Line.shift {n : ℕ} (L : Line Mat Vec n) (s : ℝ) : Line Mat Vec n :=
 /-- The times at which φ meets K with a nonzero derivative. -/
 def kinkTimes (K : Set ℝ) (φ : ℝ → ℝ) : Set ℝ := {s | φ s ∈ K ∧ DifferentiableAt ℝ φ s ∧ deriv φ s ≠ 0}
 
-lemma LocallyLipschitz.lipAt {g : ℝ → ℝ} (h : LocallyLipschitz g) (u : ℝ) : LipAt g u := by
-  obtain ⟨C, t, ht, hl⟩ := h u
-  refine ⟨C, ?_⟩
-  filter_upwards [ht] with x hx
-  simpa [Real.dist_eq] using hl.dist_le_mul x hx u (mem_of_mem_nhds ht)
-
-lemma countable_of_isolated {S : Set ℝ} (h : ∀ s ∈ S, ∀ᶠ z in 𝓝[≠] s, z ∉ S) : S.Countable := by
-  have key : ∀ s ∈ S, 𝓝[S ∩ Set.Ioi s] s = ⊥ := fun s hs => by
-    have h1 : ∀ᶠ z in 𝓝[S ∩ Set.Ioi s] s, z ∉ S :=
-      nhdsWithin_mono s (fun z hz => (Set.mem_Ioi.1 hz.2).ne') (h s hs)
-    have h2 : ∀ᶠ z in 𝓝[S ∩ Set.Ioi s] s, z ∈ S := eventually_mem_nhdsWithin.mono fun z hz => hz.1
-    exact eventually_false_iff_eq_bot.1 ((h1.and h2).mono fun z hz => hz.1 hz.2)
-  have hsub : S ⊆ {x ∈ S | 𝓝[S ∩ Set.Ioi x] x = ⊥} := fun s hs => ⟨hs, key s hs⟩
-  exact (countable_setOfPred_isolated_right_within (s := S)).mono hsub
+lemma countable_of_isolated {S : Set ℝ} (h : ∀ s ∈ S, ∀ᶠ z in 𝓝[≠] s, z ∉ S) : S.Countable :=
+  (HereditarilyLindelofSpace.isLindelof S).countable_of_isDiscrete
+    (isDiscrete_iff_nhdsNE.2 fun s hs => inf_principal_eq_bot.2 (h s hs))
 
 lemma countable_kinkTimes {K : Set ℝ} (hK : K.Countable) (φ : ℝ → ℝ) : (kinkTimes K φ).Countable := by
   have hsub : kinkTimes K φ ⊆ ⋃ k ∈ K, {s | φ s = k ∧ DifferentiableAt ℝ φ s ∧ deriv φ s ≠ 0} :=
@@ -58,8 +47,8 @@ namespace FE
 
 variable (K : Set ℝ)
 
-/-- The maps are locally Lipschitz with the stated derivatives off K, the moment maps differentiable within sets the
-    moments never leave. -/
+/-- The activations are Lipschitz at the points of K and have the stated derivatives off K, the moment maps are
+    differentiable within sets the moments never leave. -/
 def Kinks : FE Tag Vec → Prop
   | row _ => True
   | vpar _ => True
@@ -70,7 +59,7 @@ def Kinks : FE Tag Vec → Prop
         (fun j => F.net.momW W w (F.fw (ms j))) ∈ D) ∧
         ∀ u ∈ D, HasFDerivWithinAt σ (∑ j, dσ j u • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j) D u) ∧
         e.Kinks
-  | lip g g' e => (LocallyLipschitz g ∧ ∀ u ∉ K, HasDerivAt g (g' u) u) ∧ e.Kinks
+  | lip g g' e => ((∀ u ∈ K, LipAt g u) ∧ ∀ u ∉ K, HasDerivAt g (g' u) u) ∧ e.Kinks
   | vmul _ e => e.Kinks
 
 section Hit
@@ -92,7 +81,8 @@ end Hit
 
 variable (L : Line Mat Vec n)
 
-/-- The times s at which an activation's input meets K with a nonzero tangent, where it lacks its stated derivative. -/
+/-- The times where an activation's input meets K with nonzero tangent and the activation lacks its stated
+    derivative. -/
 def Fail : FE Tag Vec → Set ℝ
   | row _ => ∅
   | vpar _ => ∅
@@ -123,7 +113,7 @@ lemma diffAt_shift {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, e.Kinks F K →
       by_cases hnd : HasDerivAt g (g' (F.val (L.shift s) (e.toRE F.fw) i 0)) (F.val (L.shift s) (e.toRE F.fw) i 0)
       · exact Or.inl hnd
       · have hu : F.val (L.shift s) (e.toRE F.fw) i 0 ∈ K := by_contra fun h => hnd (hd _ h)
-        refine Or.inr ⟨LocallyLipschitz.lipAt hl _, fun hdiff => ?_⟩
+        refine Or.inr ⟨hl _ hu, fun hdiff => ?_⟩
         by_contra hne
         have hφ : F.val (L.shift s) (e.toRE F.fw) i = fun t => F.val L (e.toRE F.fw) i (s + t) :=
           funext (val_shift F L _ i s)
@@ -205,7 +195,7 @@ def FNet.badTimes {n : ℕ} (W dW : Mat → Fin n → Fin n → ℝ) (w dw : Vec
 
 /-- The generated gradients are the loss gradients at every point of a line off the kinks: where no activation's
     input is at a point of K lacking the stated derivative, and (K countable) off a countable set of times. -/
-theorem FNet.hasDerivAt_lossW_ae {K : Set ℝ} (hwf : F.WF) {n : ℕ} (hn : 0 < n) (hk : F.Kinks K)
+theorem FNet.badTimes_subset_hit {K : Set ℝ} (hwf : F.WF) {n : ℕ} (hn : 0 < n) (hk : F.Kinks K)
     (W dW : Mat → Fin n → Fin n → ℝ) (w dw : Vec → Fin n → ℝ) :
     F.badTimes W dW w dw ⊆ {s | F.Hit K (W + s • dW) (w + s • dw)} ∧
       (K.Countable → (F.badTimes W dW w dw).Countable) := by

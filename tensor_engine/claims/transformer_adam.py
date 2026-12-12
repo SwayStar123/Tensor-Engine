@@ -22,6 +22,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("Programs.Transformer.witnessCfg_witness",
                                    "Programs.Transformer.witnessCfg_hloss")
 
 X = "Programs.Transformer"
+_AN = "Programs.AdamNet"
 _NET = f"({X}.tfNet c)"
 _RE = "Programs.AdamNet.RE"
 _ARRAYS = f"Programs.Idx ({_NET}.nMat T) n → ℝ"
@@ -128,23 +129,24 @@ TRANSFORMER_ADAM_GRADIENT = Claim(
              "limits of `transformer_adam_limit` are about gradient training of Σ_p ℓ_p when dl = ∇ℓ_p, dact = act' "
              "off the activation's kinks and the iterates avoid them"),
     statement=("Exact, every width n > 0, every L, H, S, d, O, every weight value. " + _FORWARD
-               + "; the gradients are those `Net.step` feeds Adam. Under ε_norm > 0, act locally Lipschitz with "
-               "act' = `dact` off a set K (relu-type: K the kinks), and each ℓ_p having gradient `dl` (`Cfg.dl`), "
+               + "; the gradients are those `Net.step` feeds Adam. Under ε_norm > 0, act Lipschitz at the points of a "
+               "set K (`LipAt`) with act' = `dact` off K (relu-type: K the kinks), and each ℓ_p having gradient `dl` "
+               "(`Cfg.dl`), "
                "the loss Σ_p ℓ_p(f_p) of the executed network with the IR's matrices W and vector parameters w "
                "(`Weights.ofIR`) along any line (W + s dW, w + s dw) has at every time s the derivative "
                "Σ gradient · direction, with the matrix gradients `mOuterW` / (n√n) and the vector gradients "
                "`vOuterW` / n of the IR `tfNet` at the point of the line, except at times s where some MLP "
-               "pre-activation of the executed network is in K (countably many when K is countable; K = ∅ for a "
-               "differentiable act). Zero RMS mean squares are covered: the scale is smooth on the half-line the "
-               "mean squares live in. At a time where a pre-activation is at a kink with nonzero tangent the formula "
-               "is not claimed. Route: reverse mode generates the adjoints of the forward IR `tfF`, whose gradients "
-               "are the loss gradients (`FNet.hasDerivAt_lossW_ae`, `tfF_kinks`) and equal `tfNet`'s (`mOuterW_eq`, "
+               "pre-activation of the executed network is in K (K = ∅ for a differentiable act); the times where "
+               "the formula fails are countably many when K is countable. Zero RMS mean squares are covered: the "
+               "scale is smooth on the half-line the mean squares live in. Route: reverse mode generates the "
+               "adjoints of the forward IR `tfF`, whose gradients "
+               "are the loss gradients (`FNet.badTimes_subset_hit`, `tfF_kinks`) and equal `tfNet`'s (`mOuterW_eq`, "
                "`vOuterW_eq`); the backward signals themselves are not claimed to be loss derivatives. The "
                "squared-loss witness satisfies the loss hypothesis (`witnessCfg_hloss`); gelu' = `geluVjp 1` is not "
                "proved here."),
     terms=(),
     lean_identity=f"""
-∀ (c : {X}.Cfg) (K : Set ℝ), 0 < c.εN → LocallyLipschitz c.act → (∀ u ∉ K, HasDerivAt c.act (c.dact u) u) →
+∀ (c : {X}.Cfg) (K : Set ℝ), 0 < c.εN → (∀ u ∈ K, {_AN}.LipAt c.act u) → (∀ u ∉ K, HasDerivAt c.act (c.dact u) u) →
   (∀ (p : Fin c.S) (f : Fin c.O → ℝ), HasFDerivAt (c.loss p)
     (∑ o : Fin c.O, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin c.O => ℝ) o) f) →
   ∀ {{n : ℕ}}, 0 < n → ∀ (W : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (w : {X}.Vec c.L c.d c.O → Fin n → ℝ)
