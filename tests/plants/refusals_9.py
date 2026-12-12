@@ -362,8 +362,12 @@ SAME_COLUMN = (CELL[:, None] % 4 == CELL[None, :] % 4).astype(float)
 SINKHORN_MOMENTS = {
     "tensor_engine.sinkhorn_moments:premises": guards(moments.premises, (20, 1e-6, 0.05), [
         (19, 1e-6, 0.05), (20, 2e-6, 0.05), (20, 1e-6, 0.06)], FirstStepRefused),
-    "tensor_engine.sinkhorn_moments:accepted": guards(moments.accepted, ("m", np.ones(1), np.full(1, 1.05)), [
-        ("m", np.ones(1), np.full(1, 1.2)), ("m", np.zeros(1), np.zeros(1))], FirstStepRefused),
+    "tensor_engine.sinkhorn_moments:accepted": guards(moments.accepted, ("m", np.ones(1), np.full(1, 1.04), 1.0), [
+        ("m", np.ones(1), np.full(1, 1.2), 1.0), ("m", np.zeros(1), np.full(1, np.nan), 1.0)], FirstStepRefused),
+    "tensor_engine.sinkhorn_moments:positive_semidefinite": tuple(
+        Plant(lambda s=s: moments.positive_semidefinite(s), lambda: moments.positive_semidefinite(SAME_COLUMN))
+        for s in (-np.eye(16), np.triu(np.ones((16, 16))),
+                  np.diag(np.r_[0.0, np.ones(15)]) + np.eye(16, k=1) + np.eye(16, k=-1))),
     "tensor_engine.sinkhorn_moments:backward_correlation": guards(moments.backward_correlation,
                                                                   (20, 1e-6, 0.0, np.eye(16)),
                                                                   [(20, 1e-6, 0.0, -np.eye(16))], FirstStepRefused),

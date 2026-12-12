@@ -25,6 +25,7 @@ from itertools import combinations, permutations, product
 import numpy as np
 from flint import arb, arb_mat, arb_series, ctx
 
+from .checks import Passed
 from .errors import FirstStepRefused
 
 STREAMS = 4         # n: the cubature (row-centred R^(4 x 3), 225 orbits) and P474 3's constants are n = 4
@@ -104,9 +105,9 @@ def _twirl(values: list, slots: int) -> list:
 
 
 # ----- jets (P474 4.2) ------------------------------------------------------------------------------------------------
-def _coeffs(s) -> list:
+def _coeffs(s, n: int = DEGREE + 1) -> list:
     c = s.coeffs()
-    return [c[k] if k < len(c) else arb(0) for k in range(DEGREE + 1)]
+    return [c[k] if k < len(c) else arb(0) for k in range(n)]
 
 
 def _toeplitz(c) -> arb_mat:
@@ -270,11 +271,6 @@ def _trace_contraction(m: arb_mat) -> arb_mat:
 
 
 # ----- majorants (P474 3.3-3.5, 4.4) ----------------------------------------------------------------------------------
-def _series_coeffs(s, n: int) -> list:
-    c = s.coeffs()
-    return [c[k] if k < len(c) else arb(0) for k in range(n)]
-
-
 def _majorant_step(x, q, p, g, one):
     """(17): one normalisation, n = 4 (0.289 > 1/sqrt(12), 1.1e-6 >= eps / (m + eps))."""
     d = one / (one - g / 4)
@@ -309,10 +305,10 @@ def _majorant_series():
     finally:
         ctx.cap = saved
     allowance = arb("2e-17")
-    total = [sum(cs, arb(0)) for cs in zip(*(_series_coeffs(s, SERIES) for s in state))]
+    total = [sum(cs, arb(0)) for cs in zip(*(_coeffs(s, SERIES) for s in state))]
     pad = [arb(0)] + [allowance / arb("0.7") ** k for k in range(1, SERIES)]
     w = [a + p for a, p in zip(total, pad)]
-    mean = [a + p for a, p in zip(_series_coeffs(state[3], SERIES), pad)]
+    mean = [a + p for a, p in zip(_coeffs(state[3], SERIES), pad)]
     return w, mean, sum(scalar, arb(0)) + allowance, scalar[3] + allowance
 
 
@@ -434,7 +430,8 @@ class _Bounds:
                 self.out_const(self.vmax ** p) + self.out_poly(_power(self.w, p, DEGREE + 1)))
 
     def v_mean(self) -> arb:
-        """|E v - c_0 - c_1 sigma^2| (the grand-mean component, degree >= 4)."""
+        """A bound on |E v - sum_k c_k sigma^(2k)|: E v reads only the grand-mean component of v (every degree >= 4,
+        its series majorised by ``mean``)."""
         inner = self.mean_r / 4 * self.moment(4) / self.r ** 4
         return inner + self.out_const(self.vmax) + self.out_poly([arb(0)] + [x / 4 for x in self.mean[1:DEGREE + 1]])
 
@@ -482,24 +479,26 @@ def _setup(iters: int, eps: float, sigma: float):
     return _coefficients(iters, eps, ORDER), _bounds(iters, eps, sigma)
 
 
-def accepted(what: str, low: np.ndarray, high: np.ndarray) -> np.ndarray:
-    """The midpoints of an enclosure of a moment (a scalar, or a matrix whose whole is the mean of its diagonal),
-    refused where any entry is wider than `step_constants.ENCLOSURE_TOLERANCE` of the whole."""
+def accepted(what: str, low: np.ndarray, high: np.ndarray, scale: float) -> np.ndarray:
+    """The midpoints of an enclosure, refused where any entry is wider than `step_constants.ENCLOSURE_TOLERANCE` of
+    ``scale``: the size of what the rules read from it (a covariance's or a correlation's centred part)."""
     from .step_constants import ENCLOSURE_TOLERANCE
-    low, high = np.atleast_2d(low), np.atleast_2d(high)
-    whole = float(np.mean(np.diag(low + high)))
-    if not (whole > 0 and np.all(high - low <= ENCLOSURE_TOLERANCE * whole)):
-        worst = np.unravel_index(np.argmax(high - low), high.shape)
-        raise FirstStepRefused(f"sinkhorn {what} is only enclosed in [{low[worst]:.9g}, {high[worst]:.9g}] (whole "
-                               f"{whole / 2:.9g}), wider than {ENCLOSURE_TOLERANCE:g} of it")
+    if not np.all(high - low <= ENCLOSURE_TOLERANCE * scale):          # also a NaN
+        worst = np.unravel_index(np.argmax(high - low), np.shape(high))
+        raise FirstStepRefused(f"sinkhorn {what} is only enclosed in [{np.asarray(low)[worst]:.9g}, "
+                               f"{np.asarray(high)[worst]:.9g}], wider than {ENCLOSURE_TOLERANCE:g} of {scale:.9g}")
     return (low + high) / 2
 
 
-def _accept(what: str, xs) -> np.ndarray:
-    xs = np.atleast_2d(np.array(xs, dtype=object))
-    low = np.vectorize(lambda x: float(x.lower()), otypes=[float])(xs)
-    high = np.vectorize(lambda x: float(x.upper()), otypes=[float])(xs)
-    return accepted(what, low, high)
+def _bounds_of(xs) -> tuple[np.ndarray, np.ndarray]:
+    xs = np.array(xs, dtype=object)
+    return (np.vectorize(lambda x: float(x.lower()), otypes=[float])(xs),
+            np.vectorize(lambda x: float(x.upper()), otypes=[float])(xs))
+
+
+def _scalar(what: str, x: arb) -> float:
+    from .step_constants import enclosed_midpoint
+    return enclosed_midpoint(f"sinkhorn {what}", float(x.lower()), float(x.upper()))
 
 
 # ----- entries --------------------------------------------------------------------------------------------------------
@@ -520,11 +519,10 @@ def _entries(iters: int, eps: float, sigma: float) -> _Entries:
         zero = arb(0)
         return _Entries(zero, zero, [[zero] * CELLS for _ in range(CELLS)], arb(1), zero)
     mean = _at(sc["v"], sigma) + _plusminus(bound.v_mean())
-    t2, o2 = bound.v_power(2)
-    pair = {k: _at(sc[f"v_{k}"], sigma) + _plusminus(t2 + o2) for k in ("same", "row", "col", "other")}
+    parts = [bound.v_power(p) for p in (2, 3, 4)]
+    pair = {k: _at(sc[f"v_{k}"], sigma) + _plusminus(sum(parts[0], arb(0))) for k in ("same", "row", "col", "other")}
     kinds = [[("same" if a == b else "row" if a // STREAMS == b // STREAMS else "col" if a % STREAMS == b % STREAMS
                else "other") for b in range(CELLS)] for a in range(CELLS)]
-    parts = [bound.v_power(p) for p in (2, 3, 4)]
     fourth_cs = [6 * x + 4 * y + z for x, y, z in zip(sc["v_same"], sc["v3"], sc["v4"])]
     fourth = (1 + 4 * mean + _at(fourth_cs, sigma)
               + _plusminus(sum((k * (t + o) for k, (t, o) in zip((6, 4, 1), parts)), arb(0))))
@@ -548,75 +546,94 @@ class Forward:
 
 
 def forward(iters: int, eps: float, sigma: float) -> Forward:
-    """B's moments at logit RMS ``sigma``, each its accepted enclosure's midpoint."""
+    """B's moments at logit RMS ``sigma``, each its accepted enclosure's midpoint: E B and E B^4 relative to
+    themselves, E[B (x) B] relative to its centred part b^2 Var(v) (what the covariance along the entries reads)."""
     with _arb():
         e = _entries(iters, eps, sigma)
         b = _coefficients(iters, eps, 0).b
-        mean = _accept("E B", [[b * (1 + e.mean)]])[0, 0]
-        second = _accept("E[B (x) B]", [[b * b * (1 + 2 * e.mean + x) for x in row] for row in e.pairs])
-        fourth = _accept("E B^4", [[b ** 4 * e.fourth]])[0, 0]
-    return Forward(float(mean), second, float(fourth))
+        mean = _scalar("E B", b * (1 + e.mean))
+        centred = max(float((b * b * (e.square - e.mean ** 2)).lower()), 0.0)
+        second = accepted("E[B (x) B]", *_bounds_of([[b * b * (1 + 2 * e.mean + x) for x in row] for row in e.pairs]),
+                          centred)
+        fourth = _scalar("E B^4", b ** 4 * e.fourth)
+    return Forward(mean, second, fourth)
 
 
-def _decorrelated(c: float, explained: arb, rest: arb) -> arb:
-    """sum_j (1 - c^j) |F^[j]|^2 over the Gaussian chaos (Mehler, P474 (40)) of a functional whose part on one
-    first-chaos direction has squared norm ``explained`` and whose rest has ``rest``: 1 - c^j in [0, 1] for c >= 0,
-    [0, 2] else (0 at j = 0)."""
-    top = rest.upper()
-    return arb(1 - c) * explained + arb(0).union((1 if c >= 0 else 2) * (top if top > 0 else arb(0)))
+def _correlation_map(what: str, whole: arb, chaos0: arb, explained: arb, rest: arb):
+    """The vectorised map c -> E[F(Z) F(Z')] / E F^2, Z' = c Z + sqrt(1 - c^2) Y (Y an independent copy), of a
+    functional with E F^2 = ``whole``, chaos-0 energy ``chaos0``, ``explained`` on one first-chaos direction and
+    ``rest`` beyond (chaos >= 1): by Mehler (P474 (40)) E F^2 - E F F' = sum_j (1 - c^j) |F^[j]|^2, with 1 - c^j
+    exactly 1 - c on the explained part and in [1 - c, 1] (c >= 0) or [1 - |c|, 1 + |c|] (c < 0) on the rest; 1 at
+    c = 1. Accepted against the centred part (whole - chaos0) / whole that a fluctuation correlation reads; the
+    affine bounds are evaluated in float from the arb parts."""
+    (el, eh), (rl, rh), (wl, wh) = ((max(float(x.lower()), 0.0), float(x.upper())) for x in (explained, rest, whole))
+    centred = max(float((whole - chaos0).lower()), 0.0) / wh if wh > 0 else 0.0
+
+    def correlation(c):
+        c = np.asarray(c, dtype=float)
+        kept = c < 1.0
+        lost_low = np.where(kept, (1 - c) * el + (1 - np.abs(c)) * rl, 0.0)
+        lost_high = np.where(kept, (1 - c) * eh + (1 - np.minimum(c, 0.0)) * rh, 0.0)
+        if wl <= 0:                         # a zero functional: correlated as its uses are
+            return np.ones_like(c)
+        return accepted(what, 1 - lost_high / wl, 1 - lost_low / wh, centred)
+    return correlation
 
 
 def forward_correlation(iters: int, eps: float, sigma: float):
-    """The vectorised map c -> E[B_a(Z) B_a(Z')] / E B_a^2 for Z' = c Z + sqrt(1 - c^2) Y, Y an independent copy."""
+    """The vectorised map c -> E[B_a(Z) B_a(Z')] / E B_a^2 (`_correlation_map`; v = B / b - 1)."""
     with _arb():
         e = _entries(iters, eps, sigma)
-    square = 1 + 2 * e.mean + e.square
-    rest = e.square - e.mean ** 2 - e.explained
-
-    def correlation(c: float) -> float:
-        if c >= 1.0:
-            return 1.0
-        with _arb():
-            lost = _decorrelated(c, e.explained, rest)
-            return float(_accept("use correlation", [[(square - lost) / square]])[0, 0])
-    return np.vectorize(correlation, otypes=[float])
+        return _correlation_map("use correlation", 1 + 2 * e.mean + e.square, (1 + e.mean) ** 2, e.explained,
+                                e.square - e.mean ** 2 - e.explained)
 
 
 # ----- the logits' gradient -------------------------------------------------------------------------------------------
+def _symmetric(s: np.ndarray) -> np.ndarray:
+    """S as read: (S + S^T) / 2, exactly symmetric in float (a rounding asymmetry of the cotangent's moments goes)."""
+    s = np.asarray(s, dtype=float)
+    return (s + s.T) / 2
+
+
 @dataclass(frozen=True)
 class _Cotangent:
     """S (the cotangent's second moments over the 16 entries) in arb: vec(S), ||S||_2 <= sqrt(||S||_1 ||S||_inf),
-    and ``lin`` = max_b max(|S G0 e_b|, |S^T G0 e_b|) / ||S||_2, the linear term of R (the referee's (a))."""
+    and ``linear`` = max_b |S G0 e_b|, the linear term of R (the referee's (a)); divided by the norm a majorant
+    is in."""
     vec: arb_mat
     norm: arb
-    lin: arb
+    linear: arb
 
 
 def _cotangent(c: _Coefficients, s: tuple) -> _Cotangent:
     m = arb_mat(CELLS, CELLS, list(s))
     rows = max((sum((abs(m[i, j]) for j in range(CELLS)), arb(0)) for i in range(CELLS)), key=lambda x: x.upper())
-    cols = max((sum((abs(m[i, j]) for i in range(CELLS)), arb(0)) for j in range(CELLS)), key=lambda x: x.upper())
-    norm = arb((rows * cols).sqrt().upper())
-
-    def widest(p):
-        return max(sum((arb(abs(p[i, b]).upper()) ** 2 for i in range(CELLS)), arb(0)).sqrt().upper()
-                   for b in range(CELLS))
-    lin = arb(max(widest(m * c.g0), widest(m.transpose() * c.g0))) / norm
-    return _Cotangent(arb_mat(CELLS * CELLS, 1, list(s)), norm, lin)
+    norm = arb(rows.upper())            # S symmetric: ||S||_1 = ||S||_inf
+    p = m * c.g0
+    linear = max(sum((arb(abs(p[i, b]).upper()) ** 2 for i in range(CELLS)), arb(0)).sqrt().upper()
+                 for b in range(CELLS))
+    return _Cotangent(arb_mat(CELLS * CELLS, 1, list(s)), norm, arb(linear))
 
 
 def _form(c: _Coefficients, bound: _Bounds | None, cot: _Cotangent, sigma: float) -> list:
-    """E[G^T S G] (16 x 16 arb)."""
+    """E[G^T S G] (16 x 16 arb); exactly 0 for S = 0."""
     values = [c.phi[k] * cot.vec for k in range(c.order + 1)]
-    spread = arb(0) if bound is None else _plusminus(cot.norm * sum(bound.u_power(1, cot.lin, None), arb(0)))
+    spread = arb(0)
+    if bound is not None and cot.norm > 0:
+        spread = _plusminus(cot.norm * sum(bound.u_power(1, cot.linear / cot.norm, None), arb(0)))
     return [[_at([v[a * CELLS + b, 0] for v in values], sigma) + spread for b in range(CELLS)] for a in range(CELLS)]
 
 
+def _key(s: np.ndarray) -> tuple:
+    return tuple(float(x) for x in _symmetric(s).ravel())
+
+
 def backward(iters: int, eps: float, sigma: float, s: np.ndarray) -> np.ndarray:
-    """E[J^T S J] (16 x 16) for the cotangent's second moments ``s`` over the output's 16 entries (row-major)."""
-    key = tuple(float(x) for x in np.asarray(s, dtype=float).ravel())
+    """E[J^T S J] (16 x 16) for the cotangent's second moments ``s`` over the output's 16 entries (row-major,
+    `_symmetric`), each entry within `step_constants.ENCLOSURE_TOLERANCE` of the diagonal's mean."""
     with _arb():
-        return _accept("E[J^T S J]", _backward(iters, eps, sigma, key))
+        low, high = _bounds_of(_backward(iters, eps, sigma, _key(s)))
+    return accepted("E[J^T S J]", low, high, max(float(np.mean(np.diag(low))), 0.0))
 
 
 @functools.cache
@@ -625,7 +642,7 @@ def _backward(iters: int, eps: float, sigma: float, s: tuple) -> list:
     return [[c.g * x for x in row] for row in _form(c, bound, _cotangent(c, s), sigma)]
 
 
-def positive_semidefinite(s: np.ndarray) -> bool:
+def positive_semidefinite(s: np.ndarray) -> Passed:
     """Whether the float matrix ``s`` is symmetric positive semidefinite, decided exactly (LDL^T in rationals)."""
     m = [[Fraction(float(x)) for x in row] for row in np.asarray(s, dtype=float)]
     n = len(m)
@@ -644,42 +661,37 @@ def positive_semidefinite(s: np.ndarray) -> bool:
 
 
 def backward_correlation(iters: int, eps: float, sigma: float, s: np.ndarray):
-    """The vectorised map c -> E tr(J(Z)^T S J(Z')) / E tr(J^T S J) for Z' = c Z + sqrt(1 - c^2) Y: in the S-inner
-    product, the projections on G0 (chaos 0) and on G's linear part (chaos 1) and the rest (P474 5.5 with S)."""
+    """The vectorised map c -> E tr(J(Z)^T S J(Z')) / E tr(J^T S J) (`_correlation_map` in the S semi-inner product:
+    chaos 0 is |E G|_S^2, the explained direction G's linear part; P474 5.5 with S)."""
+    premises(iters, eps, sigma)
+    s = _symmetric(s)
     if not positive_semidefinite(s):
         raise FirstStepRefused("sinkhorn: the cotangent's second moments along the streams are not positive "
                                "semidefinite (the correlation's projections need an inner product)")
-    key = tuple(float(x) for x in np.asarray(s, dtype=float).ravel())
     with _arb():
-        whole, explained, rest = _gradient_parts(iters, eps, sigma, key)
-
-    def correlation(c: float) -> float:
-        if c >= 1.0:
-            return 1.0
-        with _arb():
-            lost = _decorrelated(c, explained, rest)
-            return float(_accept("gradient use correlation", [[(whole - lost) / whole]])[0, 0])
-    return np.vectorize(correlation, otypes=[float])
+        return _correlation_map("gradient use correlation", *_gradient_parts(iters, eps, sigma, _key(s)))
 
 
 @functools.cache
-def _gradient_parts(iters: int, eps: float, sigma: float, s: tuple) -> tuple[arb, arb, arb]:
-    """(E <G, G>_S, |its linear part|^2, the rest beyond that and its projection on G0), <A, B>_S = tr(A^T S B) / 16."""
+def _gradient_parts(iters: int, eps: float, sigma: float, s: tuple) -> tuple[arb, arb, arb, arb]:
+    """(E <G, G>_S, |E G|_S^2, |its part on G's linear part G_1|^2, the rest), <A, B>_S = tr(A^T S B) / 16."""
     c, bound = _setup(iters, eps, sigma)
     cot = _cotangent(c, s)
     form = _form(c, bound, cot, sigma)
     whole = sum((form[a][a] for a in range(CELLS)), arb(0)) / CELLS
-    if bound is None:
-        return whole, arb(0), arb(0)
     m = arb_mat(CELLS, CELLS, list(s))
-    weight = c.g0.transpose() * m
-    trace = lambda p: sum((p[a, a] for a in range(CELLS)), arb(0)) / CELLS
-    norm0 = trace(weight * c.g0)
+    mean = arb_mat(CELLS, CELLS, [_at([e[i, j] for e in c.mean_jacobian], sigma) for i in range(CELLS)
+                                  for j in range(CELLS)])
+    energy = sum(((mean.transpose() * m * mean)[a, a] for a in range(CELLS)), arb(0)) / CELLS
+    if bound is None:
+        return whole, energy, arb(0), whole - energy
     lg1 = bound.ell_g[1] / arb(12).sqrt()               # G_1's angular L2 norm
     d = bound.d
+    # |E G e_b - mean e_b|: G's degree >= 12 tail and its Gaussian complement (G0's |G0 e_b| = 1 included)
     t_a = sum((bound.moment(k) * d[k] for k in range(12, 49, 2)), arb(0)) + bound.d_r * bound.moment(50) / bound.r ** 50
-    o_a = bound.out_gamma(1) + bound.out_poly(d)
-    along_g0 = _at([trace(weight * e) for e in c.mean_jacobian], sigma) + _plusminus(cot.norm * cot.lin * (t_a + o_a))
+    r = t_a + bound.out_gamma(1) + bound.out_poly(d) + bound.out_const(arb(1))
+    column = max(sum((arb(abs(mean[i, 0]).upper()) ** 2 for i in range(CELLS)), arb(0)).sqrt().upper(), 0.0)
+    chaos0 = energy + _plusminus(cot.norm * (2 * column * r + r ** 2))     # E G equivariant: its columns alike
     t_d = (sum((bound.moment(k) * lg1 * d[k - 1] for k in range(12, 49, 2)), arb(0))
            + d[1] * bound.d_r * bound.moment(50) / bound.r ** 49)
     o_d = (bound.out_poly([arb(0), arb(0)] + [d[1] * d[k - 1] for k in range(2, DEGREE + 1)])
@@ -687,9 +699,8 @@ def _gradient_parts(iters: int, eps: float, sigma: float, s: tuple) -> tuple[arb
            / bound.r ** 4)
     linear_cs = [arb(0)] + [(row * cot.vec)[0, 0] for row in c.phi1[1:]]
     along_g1 = _at(linear_cs, sigma) + _plusminus(cot.norm * (t_d + o_d))
-    explained0 = along_g0 ** 2 / norm0 if norm0 > 0 else arb(0)
-    explained1 = along_g1 ** 2 / (linear_cs[1] * arb(sigma) ** 2) if linear_cs[1] > 0 else arb(0)
-    return whole, explained1, whole - explained0 - explained1
+    explained = along_g1 ** 2 / (linear_cs[1] * arb(sigma) ** 2) if linear_cs[1] > 0 else arb(0)
+    return whole, chaos0, explained, whole - chaos0 - explained
 
 
 def _invariant(s: np.ndarray) -> tuple[Fraction, ...] | None:
@@ -707,8 +718,9 @@ def _invariant(s: np.ndarray) -> tuple[Fraction, ...] | None:
 
 def backward_roots(iters: int, eps: float, sigma: float, s: np.ndarray) -> tuple[float, float]:
     """(E sqrt(q), E q^2) for q = (J^T S J)_bb (every b alike), S invariant and positive semidefinite (the cubature
-    reads permutation-averaged observables)."""
-    coords = _invariant(s)
+    reads permutation-averaged observables; `_symmetric`)."""
+    premises(iters, eps, sigma)
+    coords = _invariant(_symmetric(s))
     if coords is None:
         raise FirstStepRefused("sinkhorn: E sqrt((J^T S J)_bb) and E (J^T S J)_bb^2 for a cotangent whose second "
                                "moments along the streams are not invariant under the streams' permutations")
@@ -721,8 +733,7 @@ def backward_roots(iters: int, eps: float, sigma: float, s: np.ndarray) -> tuple
                                    "is O(sigma) there, not analytic in sigma^2 (outside P474's certificate), and "
                                    "E (J^T S J)_bb^2 needs its sigma^4 coefficient and a sigma^6 remainder (not derived)")
         root, square = _roots(iters, eps, sigma, coords)
-        return float(_accept("E sqrt((J^T S J)_bb)", [[root]])[0, 0]), float(_accept("E (J^T S J)_bb^2",
-                                                                                      [[square]])[0, 0])
+        return _scalar("E sqrt((J^T S J)_bb)", root), _scalar("E (J^T S J)_bb^2", square)
 
 
 def _eigenvalues(coords: tuple) -> tuple:
@@ -761,7 +772,8 @@ def _roots(iters: int, eps: float, sigma: float, coords: tuple) -> tuple[arb, ar
                 if w[k]:
                     sums[name][k] += w[k] * cs[2 * k] / CELLS
     cs = {name: [x / (2 ** k * math.factorial(k)) for k, x in enumerate(v)] for name, v in sums.items()}
-    lin = _cotangent(c, tuple(float(_entry(coords, a, b)) for a in range(CELLS) for b in range(CELLS))).lin
+    # u = (q - q0) / ||S||_2: its linear coefficient max_b |S G0 e_b| in the same units
+    lin = _cotangent(c, tuple(float(_entry(coords, a, b)) for a in range(CELLS) for b in range(CELLS))).linear / norm
     ell = {j: cs[f"u_{j}"][j].sqrt() for j in range(1, ORDER + 1)}
     parts = {p: bound.u_power(p, lin, ell) for p in (1, 2, 3, 4)}
     lam2 = q0 / norm
