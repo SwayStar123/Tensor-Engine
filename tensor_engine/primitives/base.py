@@ -77,7 +77,7 @@ from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import pointwise, term
-from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -574,7 +574,8 @@ class Primitive:
 
     def defn(self, op: Op) -> "Defn | None":
         """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
-        `local_along`, `key_consumed`, `axis_links`, `forward_sums`). Top: none, each of those at its own top."""
+        `local_along`, `key_consumed`, `axis_links`, `forward_sums`).
+        Top: none, each of those at its own top."""
         return None
 
     def index_map(self, op: Op) -> IndexMap:
@@ -974,7 +975,7 @@ class Primitive:
 
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
-        tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`).
+        tied head): the fans a linear use reads (`defn.matrix.FAN_IN`), the stream sides of weights (`roles`).
         Default: an op applying no matrix has no orientation (False); one applying a matrix declares it, else refused."""
         if self.applies_matrix(op):
             raise DerivationError(f"{self.kind} {op.output.name}: its matrix's orientation is not declared")
@@ -2597,13 +2598,6 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
-
-
-def shown_values(weights) -> Map:
-    """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
-    shows every key, else at those a row shows (some, none certain where a row may show none)."""
-    shown = visible_keys(weights)
-    return Map("all") if shown is None else Map(("window", False), unsure=shown.empty or shown.pairs is None)
 
 
 def emptied_rows(op: Op) -> bool:
