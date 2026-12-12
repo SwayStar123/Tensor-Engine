@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.SeedTransfer
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionExecution
 
@@ -26,18 +27,6 @@ lemma initial_seed_rate {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fi
         (𝓝 (fun j => (η₀ j).getD 0 : Row L)) := tendsto_const_nhds
     simpa only [sub_self, norm_zero] using (h.sub hc).norm
   exact hn.eventually (gt_mem_nhds hε)
-
-/-- Deterministic seed insertion in the active-window scalar-block induction. -/
-lemma seeded_window_transfer {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fin L → Option ℝ}
-    {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
-    (hη : InitialScalars P η η₀ F)
-    (hs : ∀ ε > (0 : ℝ), ∀ᶠ n in F, ‖(fun j => (η n j).getD 0) - (fun j => (η₀ j).getD 0)‖ < ε)
-    (hl : ActiveLimits P v p F K)
-    (h : ExactHyp (P.seeded η₀) p K c f ∨ HybridHyp (P.seeded η₀) p K c f) :
-    ∀ ε > (0 : ℝ), Rate F fun n => matsLaw M (Width n) {W |
-      ε ≤ |(P.seeded (η n)).average v n c f W - (P.seeded η₀).realLimit p c f| ∨
-      ε ≤ ‖(P.seeded (η n)).parameters v n K W - ((P.seeded η₀).pop p K).θ‖} := by
-  sorry
 
 /-- P449 7.3A: varying deterministic initial scalars, encoded as fixed seed slots. -/
 theorem vardim_initial_scalars {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fin L → Option ℝ}
