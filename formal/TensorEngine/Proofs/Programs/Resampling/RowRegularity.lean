@@ -91,15 +91,6 @@ lemma ptAtA_restP {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → �
     simp only [Fin.init] at h1
     exact h1
 
-lemma contAt_restP {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {k : ℕ} {θ : ParG (k + 1)}
-    (hC : ContAt mat tr σ φ (k + 1) θ) : ContAt mat tr σ φ k (restP θ) := by
-  intro a ha
-  have h := hC a (ha.trans (Nat.lt_succ_self k))
-  refine ⟨h.1, ae_of_ae_init (P := fun η =>
-    ContinuousAt (stacked (φ a)) (ptAtA mat tr σ φ (restP θ) a ha.le η)) ?_⟩
-  filter_upwards [h.2] with e he
-  rwa [ptAtA_restP mat tr σ θ a ha.le e] at he
-
 /-- The point at which φ_a is evaluated on the stage-k row map with parameters θ (a ≤ k), piecewise form. -/
 def ptAt (eφ : (a : ℕ) → PExpr (a + a)) {k : ℕ} (θ : ParG k) (a : ℕ) (h : a ≤ k) (e : Fin k → ℝ) :
     Fin (a + a) → ℝ :=
@@ -160,30 +151,6 @@ section Row
 
 variable {Θ : Type*} [SeminormedAddCommGroup Θ] {m : ℕ} {θ₀ : Θ}
 
-/-- The inputs are LocReg when φ_a is jointly Borel, polynomially bounded and a.e. continuous at θ₀. -/
-lemma locReg_inpA {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : ∀ a, Measurable (stacked (φ a)))
-    {k k' : ℕ} {P : Θ → ParG k'} (hP : ∀ q s t, LocReg (fun θ (_ : Fin m → ℝ) => pg (P θ) q s t) θ₀)
-    {u : Θ → (Fin m → ℝ) → Fin k → ℝ} (hu : ∀ j, LocReg (fun θ e => u θ e j) θ₀) (a : ℕ)
-    (hreg : ∀ h : a ≤ k, RegAt (stacked (φ a))
-      (fun e => Fin.append (fun b : Fin a => pg (P θ₀) 4 b b) (fun c : Fin a => u θ₀ e (Fin.castLE h c)))) :
-    LocReg (fun θ e => inpM σ φ (P θ) k a (u θ e)) θ₀ := by
-  by_cases h : a ≤ k
-  · have hF : ∀ j : Fin (a + a), LocReg (fun θ e => (Fin.append (fun b : Fin a => pg (P θ) 4 b b)
-        (fun c : Fin a => u θ e (Fin.castLE h c)) : Fin (a + a) → ℝ) j) θ₀ := by
-      intro j
-      refine Fin.addCases (fun b => ?_) (fun c => ?_) j
-      · simp only [Fin.append_left]
-        exact hP 4 b b
-      · simp only [Fin.append_right]
-        exact hu _
-    obtain ⟨⟨_, _, _, hgb⟩, hc⟩ := hreg h
-    have hE := LocReg.comp_cont (hφ a) hgb hF hc
-    refine LocReg.congr (fun θ e => ?_) ((LocReg.const (σ a)).mul hE)
-    simp only [inpM, dif_pos h]
-    exact congrArg (σ a * ·) (stacked_append (φ a) _ _)
-  · refine LocReg.congr (fun θ e => ?_) (LocReg.const (Θ := Θ) (K := m) (θ₀ := θ₀) 0)
-    simp only [inpM, dif_neg h]
-
 lemma locReg_newGM {k : ℕ} {P : Θ → ParG (k + 1)} (hP : ∀ q s t, LocReg (fun θ (_ : Fin m → ℝ) => pg (P θ) q s t) θ₀)
     {S : Θ → (Fin m → ℝ) → Fin k → Fin 2 → ℝ} (hS : ∀ s q, LocReg (fun θ e => S θ e s q) θ₀)
     {ev : Θ → (Fin m → ℝ) → ℕ → ℝ} (hev : ∀ s, LocReg (fun θ e => ev θ e s) θ₀) :
@@ -197,74 +164,6 @@ lemma locReg_newGM {k : ℕ} {P : Θ → ParG (k + 1)} (hP : ∀ q s t, LocReg (
   · exact LocReg.ite_const _ ((hP 0 k s).mul (locReg_gamRow mat tr hP hS hev s))
   · exact LocReg.ite_const _ ((hP 2 k t).mul (locReg_sg hS 1 t))
 
-lemma locReg_newDA {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : ∀ a, Measurable (stacked (φ a)))
-    {k : ℕ} {P : Θ → ParG (k + 1)} (hP : ∀ q s t, LocReg (fun θ (_ : Fin m → ℝ) => pg (P θ) q s t) θ₀)
-    {S : Θ → (Fin m → ℝ) → Fin k → Fin 2 → ℝ} (hS : ∀ s q, LocReg (fun θ e => S θ e s q) θ₀)
-    (hreg : RegAt (stacked (φ k))
-      (fun e => Fin.append (fun b : Fin k => pg (P θ₀) 4 b b) (fun c : Fin k => S θ₀ e c 0))) :
-    LocReg (fun θ e => newD mat tr σ φ (P θ) (S θ e)) θ₀ := by
-  unfold newD
-  refine (hP 3 k k).mul ((locReg_inpA σ hφ hP (u := fun θ e j => S θ e j 0) (fun j => hS j 0) k
-    (fun _ => by simpa using hreg)).sub
-    (LocReg.finset_sum (F := fun (u : Fin k) θ e => if cls mat tr u = cls mat tr k then
-      pg (P θ) 0 k u * sg (S θ e) 1 u else 0) _ fun u _ => ?_))
-  exact LocReg.ite_const _ ((hP 0 k u).mul (locReg_sg hS 1 u))
-
 end Row
-
-lemma locReg_pgM {k m : ℕ} (θ₀ : ParG k) (q : Fin 5) (s t : ℕ) :
-    LocReg (K := m) (fun (θ : ParG k) _ => pg θ q s t) θ₀ :=
-  LocReg.param (pg_lipM q s t)
-
-/-- **Every coordinate of the row map is LocReg** at θ₀ when every φ_a is jointly Borel and the first k inputs
-    satisfy `ContAt` at θ₀. -/
-theorem locReg_stGA {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : ∀ a, Measurable (stacked (φ a))) :
-    ∀ (k : ℕ) (θ₀ : ParG k), ContAt mat tr σ φ k θ₀ → ∀ (s : Fin k) (q : Fin 2),
-      LocReg (fun θ e => stG mat tr σ φ k θ e s q) θ₀
-  | 0, _, _, s, _ => s.elim0
-  | k + 1, θ₀, hC, s, q => by
-      have hS : ∀ (s : Fin k) (q : Fin 2), LocReg (fun (θ : ParG (k + 1)) (e : Fin (k + 1) → ℝ) =>
-          stG mat tr σ φ k (restP θ) (Fin.init e) s q) θ₀ := fun s q =>
-        (locReg_stGA hφ k (restP θ₀) (contAt_restP mat tr σ hC) s q).comp_map (g := restP) rfl restP_lipM
-          (r := fun (e : Fin (k + 1) → ℝ) => Fin.init e) (Programs.measurable_init k)
-          (fun a => Programs.norm_init_le a) (Programs.stdPi_map_init k)
-      have hP := fun q s t => locReg_pgM (m := k + 1) θ₀ q s t
-      refine Fin.lastCases ?_ (fun s' => ?_) s
-      · have hG := locReg_newGM mat tr (P := id) hP hS (ev := fun _ e => eg e) (fun s => locReg_eg s)
-        have hreg : RegAt (stacked (φ k)) (fun e => Fin.append (fun b : Fin k => pg (id θ₀) 4 b b)
-            (fun c : Fin k => stG mat tr σ φ k (restP θ₀) (Fin.init e) c 0)) := by
-          have h := hC k (Nat.lt_succ_self k)
-          have e : ptAtA mat tr σ φ θ₀ k (Nat.lt_succ_self k).le = fun e => Fin.append
-              (fun b : Fin k => pg (id θ₀) 4 b b)
-              (fun c : Fin k => stG mat tr σ φ k (restP θ₀) (Fin.init e) c 0) := by
-            funext e
-            rw [ptAtA_restP mat tr σ θ₀ k le_rfl e]
-            unfold ptAtA
-            congr 1
-            · funext b
-              rw [pg_restP θ₀ 4 b.isLt b.isLt]
-              rfl
-          rwa [e] at h
-        have hD := locReg_newDA mat tr σ hφ (P := id) hP hS hreg
-        refine LocReg.congr (fun θ e => ?_) (LocReg.ite_const (q = 0) hG |>.add (LocReg.ite_const (q = 1) hD))
-        show _ = stG mat tr σ φ (k + 1) θ e (Fin.last k) q
-        simp only [stG, Fin.snoc_last, id]
-        fin_cases q <;> simp
-      · refine LocReg.congr (fun θ e => ?_) (hS s' q)
-        simp only [stG, Fin.snoc_castSucc]
-
-/-- **Every coordinate of the row map is LocReg** at θ₀ when the kinks of the inputs of the first k instructions
-    have no atom on the stage-k row map at θ₀ (piecewise corollary of `locReg_stGA`). -/
-theorem locReg_stGM {eφ : (a : ℕ) → PExpr (a + a)} (hφ : PWF eφ) :
-    ∀ (k : ℕ) (θ₀ : ParG k), KinkAt mat tr σ eφ k θ₀ → ∀ (s : Fin k) (q : Fin 2),
-      LocReg (fun θ e => stG mat tr σ (pwFun eφ) k θ e s q) θ₀ :=
-  fun k θ₀ hK => locReg_stGA mat tr σ
-    (fun a => by
-      rw [stacked_pwFun]
-      exact PExpr.measurable_eval (eφ a) (hφ a))
-    k θ₀
-    (fun a ha => by
-      rw [stacked_pwFun]
-      exact PExpr.regAt_eval (eφ a) (hφ a) (hK a ha))
 
 end TensorEngine.Programs.GenX.NonSmooth

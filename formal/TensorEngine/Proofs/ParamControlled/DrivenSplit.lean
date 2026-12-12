@@ -3,6 +3,7 @@ import TensorEngine.Proofs.ParamControlled.Mixed
 import TensorEngine.Proofs.ParamControlled.ModesDefs
 import TensorEngine.Proofs.Programs.Resampling.ClampLimit
 import TensorEngine.Proofs.Programs.Resampling.ClassInclusions
+import TensorEngine.Proofs.Programs.Resampling.JointRow
 
 open MeasureTheory
 

@@ -157,3 +157,50 @@ lemma covRegAt_lift {ψ : (a : ℕ) → (Fin a → ℝ) → (Fin a → ℝ) → 
 #print axioms locReg_stG_cov
 
 end TensorEngine.Programs.GenX.ParamControlled
+
+namespace TensorEngine.Programs.GenX.NonSmooth
+
+open ParamControlled
+
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+
+/-- Without an external parameter, use the joint row at the unique zero-dimensional covariate. -/
+theorem locReg_stGA {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : ∀ a, Measurable (stacked (φ a)))
+    (k : ℕ) (θ₀ : ParG k) (hC : ContAt mat tr σ φ k θ₀) (s : Fin k) (q : Fin 2) :
+    LocReg (fun θ e => stG mat tr σ φ k θ e s q) θ₀ := by
+  let tail (a : ℕ) (v : Fin (0 + (a + a)) → ℝ) := fun j : Fin (a + a) => v (Fin.natAdd 0 j)
+  have ht (a : ℕ) : Continuous (tail a) := continuous_pi fun _ => continuous_apply _
+  have hm : ∀ a, Measurable (covStack (fun _ : Fin 0 → ℝ => φ a)) :=
+    fun a => (hφ a).comp (ht a).measurable
+  have hc : CovContAt mat tr σ (fun _ : Fin 0 → ℝ => φ) k (θ₀, 0) := by
+    intro a ha
+    obtain ⟨⟨C, p, hC₀, hb⟩, h⟩ := hC a ha
+    refine ⟨⟨C, p, hC₀, fun v => (hb (tail a v)).trans ?_⟩, ?_⟩
+    · have hnorm : ‖tail a v‖ ≤ ‖v‖ :=
+        (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun j => norm_le_pi_norm v (Fin.natAdd 0 j)
+      gcongr
+    · filter_upwards [h] with ξ hξ
+      refine hξ.comp_of_eq (ht a).continuousAt ?_
+      funext i
+      simp only [Fin.append_right]
+  exact (locReg_stG_cov mat tr σ (fun _ => φ) hm k _ hc s q).comp_map
+    (g := fun θ => (θ, 0)) rfl (fun x y => by
+      change max ‖x - y‖ ‖(0 : Fin 0 → ℝ) - 0‖ ≤ ‖x - y‖
+      rw [sub_self, norm_zero, max_eq_left (norm_nonneg _)])
+    (r := id) measurable_id (fun _ => le_rfl) Measure.map_id
+
+/-- **Every coordinate of the row map is LocReg** at θ₀ when the kinks of the inputs of the first k instructions
+    have no atom on the stage-k row map at θ₀ (piecewise corollary of `locReg_stGA`). -/
+theorem locReg_stGM {eφ : (a : ℕ) → PExpr (a + a)} (hφ : PWF eφ) :
+    ∀ (k : ℕ) (θ₀ : ParG k), KinkAt mat tr σ eφ k θ₀ → ∀ (s : Fin k) (q : Fin 2),
+      LocReg (fun θ e => stG mat tr σ (pwFun eφ) k θ e s q) θ₀ :=
+  fun k θ₀ hK => locReg_stGA mat tr σ
+    (fun a => by
+      rw [stacked_pwFun]
+      exact PExpr.measurable_eval (eφ a) (hφ a))
+    k θ₀
+    (fun a ha => by
+      rw [stacked_pwFun]
+      exact PExpr.regAt_eval (eφ a) (hφ a) (hK a ha))
+
+end TensorEngine.Programs.GenX.NonSmooth
