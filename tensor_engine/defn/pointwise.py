@@ -120,18 +120,21 @@ def pullback(op, defn, gradients, assumptions):
     from ..assumptions import GradientScale, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS
     from ..claims.core import gradient_of, read_under
     from .program import require
-    for i, axes in broadcasts(defn).items():
-        length = copies(op, op.counts, axes)
+    axes = broadcasts(defn)
+    if not axes:
+        return gradients
+
+    def summed(i, g):
+        length = copies(op, op.counts, axes[i])
         require(length is not None, defn.out, "a bound extent for the peer broadcast")
-        g = gradients[i]
         if g is None or length == ONE:
-            continue
+            return g
         with gradient_of(i):
             common, noise = claims.BROADCAST_BACKWARD_SUM.exponent(copies=length, mean=g, noise=g)
             trained = assumptions.gradient_scale == GradientScale.TRAINING
             read_under(TRAINED_GAIN_READING if trained else UNCORRELATED_COPY_GRADIENTS, over=length)
-            gradients[i] = common if trained else noise
-    return gradients
+            return common if trained else noise
+    return [summed(i, g) if i in axes else g for i, g in enumerate(gradients)]
 
 
 def broadcast_layout(defn, layouts):
