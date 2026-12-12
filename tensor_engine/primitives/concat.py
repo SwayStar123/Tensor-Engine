@@ -199,7 +199,7 @@ class Concat(Gather, Primitive):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
 
     def convex_read(self, op, t, weights):
-        if not weights and op.attrs["along"] == "positions" and op.attrs.get("physical_axis", 2) == 2:
+        if not weights and op.attrs["along"] == "positions" and _joined_axis(op, _rank(op.output)) == 2:
             return ConvexRead(weights=False)
         return None
 
