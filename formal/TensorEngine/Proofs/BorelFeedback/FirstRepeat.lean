@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
 
@@ -12,6 +13,63 @@ open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (popGram retained resStar qStar)
 
 variable {M L K : ℕ} {P : Program M L}
+
+/-- The first output is unaffected by future scalar maps, including discontinuous ones. -/
+lemma first_pop_constant_law {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
+    (P.pop 1).law = Programs.Measurable.limLaw P.mat P.tr 1 (fun _ _ => 1) 1 1 := by
+  change (((P.pop 0).law.prod (gaussianReal 0 1)).map
+    (Programs.Measurable.stepRow P.mat P.tr 1 (P.pop 1).frozen 1 (P.pop 0).law)) = _
+  rw [stepRow_congr_prefix _ P.mat P.tr (g := fun _ _ => 1) ?_]
+  · rfl
+  · intro a ha
+    have ha₀ : a = 0 := by omega
+    subst a
+    rw [population_frozen_before P (by decide : 0 < 1)]
+    funext u
+    rw [Subsingleton.elim u Fin.elim0]
+    exact h0
+
+def singletonRow (x : ℝ) : Row 1 := fun _ => x
+
+lemma measurable_singletonRow : Measurable singletonRow :=
+  measurable_pi_iff.2 fun _ => measurable_id
+
+lemma first_pop_gaussian_map {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
+    (P.pop 1).law = (gaussianReal 0 1).map singletonRow := by
+  ext B hB
+  rw [first_pop_constant_law P h0]
+  let μ := Programs.Measurable.limLaw P.mat P.tr 1 (fun _ _ => 1) 1 1
+  let γ := gaussianReal 0 1
+  haveI : IsProbabilityMeasure μ :=
+    Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
+  haveI : IsProbabilityMeasure (γ.map singletonRow) :=
+    (Measure.isProbabilityMeasure_map_iff measurable_singletonRow.aemeasurable).2 inferInstance
+  have hm : Measurable (B.indicator (fun _ => (1:ℝ))) := measurable_const.indicator hB
+  have he := Programs.Measurable.integral_limLaw_one (mat := P.mat) (tr := P.tr) (σ := 1)
+    (φ := fun _ _ => 1) (fun _ => measurable_const) (by norm_num) hm
+  change (∫ x, B.indicator (fun _ => (1:ℝ)) x ∂μ) =
+    ∫ z, B.indicator (fun _ => (1:ℝ)) (singletonRow z) ∂γ at he
+  rw [integral_indicator_const 1 hB, smul_eq_mul, mul_one,
+    ← integral_map measurable_singletonRow.aemeasurable hm.aestronglyMeasurable,
+    integral_indicator_const 1 hB, smul_eq_mul, mul_one] at he
+  exact (ENNReal.ofReal_toReal (measure_ne_top μ B)).symm.trans
+    ((congrArg ENNReal.ofReal he).trans (ENNReal.ofReal_toReal (measure_ne_top _ _)))
+
+lemma first_pop_not_const {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1)
+    (b : ℝ) : ¬ ∀ᵐ u ∂(P.pop 1).law, u 0 = b := by
+  rw [first_pop_gaussian_map P h0]
+  intro h
+  have h' := (ae_map_iff measurable_singletonRow.aemeasurable
+    (measurableSet_eq_fun (measurable_pi_apply (0 : Fin 1)) measurable_const)).1 h
+  letI : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
+  have hnot : ∀ᵐ z ∂gaussianReal 0 1, z ≠ b := by
+    apply ae_iff.2
+    rw [show {z : ℝ | ¬ z ≠ b} = {b} by ext z; simp, measure_singleton]
+  have hh : ∀ᵐ z ∂gaussianReal 0 1, False := by
+    filter_upwards [h', hnot] with z hz hn
+    exact hn hz
+  have hEq : gaussianReal 0 1 = 0 := by simpa using hh
+  simpa using congrArg (fun μ : Measure ℝ => μ Set.univ) hEq
 
 /-- A repeated constant population input has coefficient one and zero innovation. -/
 lemma first_repeat_geometry (hs : Standing P K) (hK : 2 ≤ K)

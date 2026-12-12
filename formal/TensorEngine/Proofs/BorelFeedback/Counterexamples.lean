@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.FirstRepeat
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.PopulationRetained
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
@@ -377,21 +378,6 @@ def c1c : Program 2 2 where
   scalar := fun j => if h : 0 < j.val then .map (fun t => if t ⟨0,h⟩ ≠ 0 then 1 else 0)
     else .moment (fun x => x.1 0)
   φ := fun k x => if h : 1 ≤ k then 1 + x.2 ⟨1,h⟩ else 1
-
-/-- The first output is unaffected by future scalar maps, including discontinuous ones. -/
-lemma first_pop_constant_law {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
-    (P.pop 1).law = Programs.Measurable.limLaw P.mat P.tr 1 (fun _ _ => 1) 1 1 := by
-  change (((P.pop 0).law.prod (gaussianReal 0 1)).map
-    (Programs.Measurable.stepRow P.mat P.tr 1 (P.pop 1).frozen 1 (P.pop 0).law)) = _
-  rw [stepRow_congr_prefix _ P.mat P.tr (g := fun _ _ => 1) ?_]
-  · rfl
-  · intro a ha
-    have ha₀ : a = 0 := by omega
-    subst a
-    rw [population_frozen_before P (by decide : 0 < 1)]
-    funext u
-    rw [Subsingleton.elim u Fin.elim0]
-    exact h0
 
 private lemma first_pop_probability {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
     IsProbabilityMeasure (P.pop 1).law := by

@@ -222,48 +222,6 @@ lemma witness_11b_rel : exactWitness.osc witnessTest ∧ ConstantHyp exactWitnes
   simpa only [Fin.append_left] using
     packed_pseudoLipschitz_osc witness_11a.1.standing (Blocks.pl_coord (Fin.castAdd 1 (2 : Fin 3)))
 
-private def singletonRow (x : ℝ) : Row 1 := fun _ => x
-
-private lemma measurable_singletonRow : Measurable singletonRow :=
-  measurable_pi_iff.2 fun _ => measurable_id
-
-private lemma first_pop_gaussian_map {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
-    (P.pop 1).law = (gaussianReal 0 1).map singletonRow := by
-  ext B hB
-  rw [first_pop_constant_law P h0]
-  let μ := Programs.Measurable.limLaw P.mat P.tr 1 (fun _ _ => 1) 1 1
-  let γ := gaussianReal 0 1
-  haveI : IsProbabilityMeasure μ :=
-    Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
-  haveI : IsProbabilityMeasure (γ.map singletonRow) :=
-    (Measure.isProbabilityMeasure_map_iff measurable_singletonRow.aemeasurable).2 inferInstance
-  have hm : Measurable (B.indicator (fun _ => (1:ℝ))) := measurable_const.indicator hB
-  have he := Programs.Measurable.integral_limLaw_one (mat := P.mat) (tr := P.tr) (σ := 1)
-    (φ := fun _ _ => 1) (fun _ => measurable_const) (by norm_num) hm
-  change (∫ x, B.indicator (fun _ => (1:ℝ)) x ∂μ) =
-    ∫ z, B.indicator (fun _ => (1:ℝ)) (singletonRow z) ∂γ at he
-  rw [integral_indicator_const 1 hB, smul_eq_mul, mul_one,
-    ← integral_map measurable_singletonRow.aemeasurable hm.aestronglyMeasurable,
-    integral_indicator_const 1 hB, smul_eq_mul, mul_one] at he
-  exact (ENNReal.ofReal_toReal (measure_ne_top μ B)).symm.trans
-    ((congrArg ENNReal.ofReal he).trans (ENNReal.ofReal_toReal (measure_ne_top _ _)))
-
-private lemma first_pop_not_const {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1)
-    (b : ℝ) : ¬ ∀ᵐ u ∂(P.pop 1).law, u 0 = b := by
-  rw [first_pop_gaussian_map P h0]
-  intro h
-  have h' := (ae_map_iff measurable_singletonRow.aemeasurable
-    (measurableSet_eq_fun (measurable_pi_apply (0 : Fin 1)) measurable_const)).1 h
-  letI : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
-  have hnot : ∀ᵐ z ∂gaussianReal 0 1, z ≠ b := by
-    apply ae_iff.2
-    rw [show {z : ℝ | ¬ z ≠ b} = {b} by ext z; simp, measure_singleton]
-  have hh : ∀ᵐ z ∂gaussianReal 0 1, False := by
-    filter_upwards [h', hnot] with z hz hn
-    exact hn hz
-  have hEq : gaussianReal 0 1 = 0 := by simpa using hh
-  simpa using congrArg (fun μ : Measure ℝ => μ Set.univ) hEq
-
 private lemma positivePart_eq_max (x : ℝ) : (if 0 < x then x else 0) = max x 0 := by
   split_ifs with hx
   · exact (max_eq_left hx.le).symm
