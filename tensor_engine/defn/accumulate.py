@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import claims, rules
-from ..assumptions import Coherence, SHARED_BATCH_MEAN, TRAINED_GAIN_READING
+from ..assumptions import Coherence, LAYER_NORM_UNCORRELATED, SHARED_BATCH_MEAN, TRAINED_GAIN_READING
 from ..exponents import ONE
 from ..primitives import base
 from ..rulelang import semantics
@@ -73,7 +73,7 @@ def _sums(op, defn, d):
 
 
 def _forward(op, d, t, length, projection, scan, selected):
-    from ..primitives import delta_rule, norm, route
+    from ..primitives import delta_rule, route
     from . import selection
     name = t.name
     if scan:
@@ -86,7 +86,7 @@ def _forward(op, d, t, length, projection, scan, selected):
         assumes = ()
         if t != projection:
             if not base.couples_slots(op):
-                return base.forward_accumulation(op, name, rules.init_gain(length), (norm.LAYER_NORM_UNCORRELATED,))
+                return base.forward_accumulation(op, name, rules.init_gain(length), (LAYER_NORM_UNCORRELATED,))
             assumes = (SHARED_BATCH_MEAN,)
         return base.forward_accumulation(op, name, rules.aligned_gain(length, Coherence.ALIGNED), assumes)
     if selected:
