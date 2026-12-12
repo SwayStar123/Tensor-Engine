@@ -117,3 +117,17 @@ def test_full_selection_follows_the_executed_count():
             assert selected.selected == (3., 3.)
         else:
             assert total.axes is None and total.count_alias is None and selected.selected is None
+
+
+def test_a_statistic_needs_no_display_name_to_count_its_coordinates():
+    from tensor_engine import Graph
+    from tensor_engine.defn import counts, term
+    from tensor_engine.graph import DENSE
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    op = g.norm(g.input("x", d, encoding=DENSE), "n", gain=False, eps=1.).producer
+    definition = of(op).defn(op)
+    square, = (t for t in walk(definition.out) if isinstance(t, term.Red))
+    total, = counts.forward_sums(op, term.Defn(replace(square, name=None)), ())
+    assert total.axes == (("in", 0, 0),) and total.length == d.size and not total.bounded

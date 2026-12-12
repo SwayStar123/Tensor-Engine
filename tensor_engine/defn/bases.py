@@ -8,7 +8,7 @@ from ..crossover import BaseCount
 from ..exponents import ONE
 from ..graph import Dim, _Unfixed, count_value
 from . import diff, structure
-from .contractions import summed, tap_counts
+from .contractions import fold_sum, summed, tap_counts
 from .term import FEATURE, KEY, Ein, Fold, Input, Rec, Sel, walk
 
 
@@ -36,9 +36,9 @@ def base_counts(op, graph, defn):
     from ..primitives import linear, route
     out = defn.out
     nodes = walk(out)
-    if isinstance(out, Fold) and out.name and out.step is not out.stream:
+    if isinstance(out, Fold) and fold_sum(out) and out.step is not out.stream:
         start = graph.stream_of(op.output).name
-        yield BaseCount(out.name, f"blocks of stream {start}", out.count, graph.base_depths.get(start))
+        yield BaseCount("depth", f"blocks of stream {start}", out.count, graph.base_depths.get(start))
     yield from tap_counts(defn)
     if op.param is not None:
         if mat := structure.matrix(out):

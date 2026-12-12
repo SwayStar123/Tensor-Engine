@@ -9,6 +9,12 @@ def contracts(t: term.Term) -> bool:
     return isinstance(t, (term.Red, term.Rec)) or isinstance(t, term.Ein) and bool(summed(t))
 
 
+def fold_sum(fold: term.Fold) -> bool:
+    """A stream contributes its repeated writes; appending a stack entry only concatenates storage."""
+    return not (isinstance(fold.step, term.Move) and isinstance(fold.step.ix, term.Cat)
+                and fold.stream in fold.step.args)
+
+
 def tap_counts(defn: term.Defn):
     """A window contracted with a tap parameter supplies the taps claim's count."""
     from ..crossover import BaseCount
