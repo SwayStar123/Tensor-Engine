@@ -436,6 +436,23 @@ def test_undetermined_skew_coefficients_survive_public_export():
                      {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99), stock=True)
 
 
+def test_an_unasserted_duration_keeps_its_matched_horizon_through_export():
+    training = TrainingScale.noise_dominated(duration_exponent=None)
+    derivation = derive_for(mlp(biases=False), ADAM)
+    rules = parameterize(derivation, ADAM, training=training)
+    rule = rules["W_h1"]
+    assert isinstance(rule.lr, Undetermined) and rule.lr.matched_horizon is not None
+    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    entry = data["parameters"]["W_h1"]["entries"]["lr"]
+    assert entry["matched_horizon"] == str(rule.lr.matched_horizon)
+    assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].lr == rule.lr
+    for bad in (-0.5, "half", ""):
+        entry["matched_horizon"] = bad
+        with pytest.raises(ValueError, match=r"W_h1\.lr.*rational"):
+            load_rules(data)
+
+
 @pytest.mark.parametrize("optimizer,training,reason", [
     (ADAM, TrainingScale(epsilon_response="undetermined"),
      "J/sqrt(Gamma) response ratio is not fixed"),

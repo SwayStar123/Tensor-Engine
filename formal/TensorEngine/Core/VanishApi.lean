@@ -18,7 +18,9 @@ def openCells (G : Nat) (p : List Instr) (k : Nat) : Int → List Int → List I
 def run : Parser String := do
   let op ← token
   if op != "vanish" then throw s!"unknown op '{op}'"
-  let (prog, k, G, pts) ← program
+  let prog ← program
+  let k ← slot prog
+  let (G, pts) ← grid
   match ← StateT.lift (vanish prog k G pts), pts with
   | .none, _ => pure "none"
   | .simple, _ => pure "simple"

@@ -58,7 +58,7 @@ def _same(kind: str, ours, theirs, where) -> None:
 
 
 def install(py: types.ModuleType) -> None:
-    pull, join, seed, at_least, reads = new._pull, new.join, new._seed, new._at_least, new.reads
+    pull, join, seed, at_least, reads = new._pull, new.join, new._seed, new.at_least, new.reads
     py_pulled, join_python = py._pulled, py.join
 
     def timed(name, f, *args):
@@ -118,7 +118,7 @@ def install(py: types.ModuleType) -> None:
 
     new.fitted_blocks = lambda graph: ()     # the old Python assumes no block a position: compare at its floors
     py._pulled = checked_pulled
-    new._at_least = checked_at_least
+    new.at_least = checked_at_least
     new.reads = checked_reads
     new.join = checked_join
 

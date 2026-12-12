@@ -13,9 +13,10 @@ import pytest
 import torch
 from scipy.integrate import quad
 
-from tensor_engine import claims, closed_forms, constants
+from fractions import Fraction
+
+from tensor_engine import closed_forms, constants, core
 from tensor_engine.activations import ACTIVATIONS, resolve
-from tests.patching import patch_claim, with_constants
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -181,15 +182,18 @@ def test_exp_kurtosis_is_exact_where_the_truncated_quadrature_was_half():
     assert constants.act_kurtosis("exp", 2.5) == pytest.approx(math.exp(25.0), rel=1e-14)
 
 
-def test_the_constants_compute_from_their_claims(monkeypatch):
-    """act_abs of silu reads `act_abs_mean`'s ratio; act_rms of a leaky relu member reads `act_leaky_relu_forward`'s
-    constants through its evaluator at the member's slope."""
-    silu = constants.act_abs("silu", 1.3)
-    assert silu == pytest.approx(1.3 * math.sqrt(2 / math.pi) / 2, rel=1e-15)
-    patch_claim(monkeypatch, claims, "ACT_ABS_MEAN", with_constants(claims.ACT_ABS_MEAN, abs_ratio=1))
-    assert constants.act_abs("silu", 1.3) == pytest.approx(2 * silu, rel=1e-15)
+def test_the_constants_come_from_the_core(monkeypatch):
+    """act_abs of silu is the midpoint of the core's certified enclosure, which holds E|silu(z)| = E|z| / 2 (the
+    symmetry `act_abs_mean` proves); act_rms of a leaky relu member is its decided second moment (1 + s^2) / 2. Without
+    the core nothing is decided: the closed forms and the numeric quadrature answer."""
+    from tensor_engine.gauss_quad import act_abs_bound
+    exact = 1.3 * math.sqrt(2 / math.pi) / 2
+    low, high = act_abs_bound("silu", 1.3)
+    assert low <= Fraction(exact) <= high
+    assert constants.act_abs("silu", 1.3) == float((low + high) / 2)
     member = "leaky_relu@0.2"
     assert constants.act_rms(member, 2.0) == pytest.approx(2.0 * math.sqrt((1 + 0.04) / 2), rel=1e-15)
-    patch_claim(monkeypatch, claims, "ACT_LEAKY_RELU_FORWARD",
-                with_constants(claims.ACT_LEAKY_RELU_FORWARD, slope_second_moment=0))
-    assert constants.act_rms(member, 2.0) == pytest.approx(2.0 * math.sqrt(0.5), rel=1e-15)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert constants.exact_second_moment(member) is None
+    assert constants.act_rms(member, 2.0) == pytest.approx(2.0 * math.sqrt((1 + 0.04) / 2), rel=1e-12)
+    assert constants.act_abs("silu", 1.3) == pytest.approx(exact, rel=1e-12)
