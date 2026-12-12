@@ -143,11 +143,9 @@ theorem nexort_vector_partials_random_identity_holds : nexort_vector_partials_ra
 
 theorem transcript_theorem_B_identity_holds : transcript_theorem_B_identity := by
   intro M V d P K hs E c hnd p δ hp hδ
-  exact Programs.OuterNG.Transcript.theorem_B (K := K) P hs E c hnd (p := p) (δ := δ) hp hδ
-
-theorem transcript_theorem_T_identity_holds : transcript_theorem_T_identity := by
-  intro M V d P K hs E c hnd p δ hp hδ
-  exact Programs.OuterNG.theorem_T P (K := K) hs E c hnd (p := p) hp (δ := δ) hδ
+  obtain ⟨π, C, hcost⟩ :=
+    Programs.OuterNG.Transcript.theorem_B (K := K) P hs E c hnd (p := p) (δ := δ) hp hδ
+  exact ⟨fun n => (π n).law, C, fun n => (π n).prob, fun n => (π n).left, fun n => (π n).right, hcost⟩
 
 theorem transcript_theorem_T_cond_identity_holds : transcript_theorem_T_cond_identity := by
   intro M V d P K hs E c hnd q δ hq hδ M_pow
@@ -167,9 +165,5 @@ theorem nondegenerate_rows_nongaussian_identity_holds : nondegenerate_rows_nonga
 
 theorem frozen_g10_identity_holds : frozen_g10_identity :=
   @Programs.OuterNG.frozen_g10
-
-theorem nexort_rows_nongaussian_identity_holds : nexort_rows_nongaussian_identity := by
-  intro M V d a b N hS E c q ε hq hε
-  exact Programs.OuterNG.nexort_rows_nongaussian N hS E c (q := q) hq (ε := ε) hε
 
 end TensorEngine

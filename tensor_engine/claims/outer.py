@@ -1127,7 +1127,6 @@ NEXORT_VECTOR_PARTIALS_RANDOM = Claim(
 """,
 )
 
-_TRANSCRIPT = "Programs.OuterNG.Transcript"
 _OUTER_NG = "Programs.OuterNG"
 _FROZEN_PREFIX = f"""∀ {{M V d : ℕ}} (P : Programs.OuterAS.PrimitiveProgram M V d) {{K : ℕ}},
   {_OUTER_NG}.SmoothPrefix P.encoded K → ∀ (E : {_OUTER_NG}.EntryLaws M) (c : Fin d → ℝ),
@@ -1135,24 +1134,9 @@ _FROZEN_PREFIX = f"""∀ {{M V d : ℕ}} (P : Programs.OuterAS.PrimitiveProgram 
 
 TRANSCRIPT_THEOREM_B = Claim(
     name="transcript_theorem_B",
-    used_by="The conditional and marked trace-cost statements",
-    statement=(
-        "Theorem B: for a fixed nondegenerate smooth prefix, the original non-Gaussian and Gaussian MatMul "
-        "transcripts admit couplings with the same initial Gaussian input on both sides and the exact two marked "
-        "marginals. The normalized trace cost is O(n^(-1/2+δ)) in every real L^p, p ≥ 1, for every δ > 0."),
-    terms=(),
-    lean_identity=f"""
-{_FROZEN_PREFIX} ∀ {{p δ : ℝ}}, 1 ≤ p → 0 < δ →
-  {_TRANSCRIPT}.MarkedRate V K (fun n => {_TRANSCRIPT}.markedOutputs P K c ({_OUTER_NG}.drawLaw E V n))
-    (fun n => {_TRANSCRIPT}.markedOutputs P K c (Programs.OuterAS.primitiveLaw M V n)) p δ
-""",
-)
-
-TRANSCRIPT_THEOREM_T = Claim(
-    name="transcript_theorem_T",
     used_by="Replay against the coupled MatMul outputs",
     statement=(
-        "Theorem T, marked form: at fixed scalars, a smooth nondegenerate prefix has one law of the shared initial "
+        "Theorem B: at fixed scalars, a smooth nondegenerate prefix admits a coupling of the shared initial "
         "input and two MatMul transcripts. Its two marked marginals are exact at every width, and its normalized "
         "trace distance has L^p norm O(n^(-1/2+δ)) for any real p ≥ 1 and any δ > 0."),
     terms=(),
@@ -1198,9 +1182,11 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_GENERAL = Claim(
     statement=(
         "TP4b Remark 2.6.11, vector half, for every smooth program of Definition 2.6.1 with Setup 2.6.4 draws. "
         "Matrix reuse, including both orientations and use on its own outputs, is unrestricted. For a.e.-measurable "
-        "initial scalars at an L^p root rate around c₀, the executed vectors' law is within Õ(n^-1/2) in tensor "
-        "W_q of the product of the selected joint ket law, for every finite real q ≥ 1. Widths and scalars may "
-        "be coupled arbitrarily. The ket clauses and the polynomial smoothness condition are explicit."),
+        "initial scalars with a root rate around c₀ in every finite real L^p, p ≥ 1, the joint law of the "
+        "executed vector array with live Avg feedback is within Õ(n^-1/2) in tensor W_q of n iid rows from the "
+        "selected joint ket law, for every finite real q ≥ 1. Widths and scalars may be coupled arbitrarily, "
+        "with the fixed-width draw marginal still given by independent standardized entries and independent "
+        "Gaussian input rows. The ket clauses and polynomial smoothness are explicit."),
     terms=(),
     lean_identity=f"""
 ∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [IsProbabilityMeasure μ]
@@ -1223,7 +1209,7 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_GENERAL_WITNESS = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "A nonstaged witness for the unrestricted tensor W_q rate: h = Wx, scalar Avg h, u = tanh(h + θ + Avg h), "
-        "then Wᵀu and Wu, all using one matrix W with independent Rademacher entries and Gaussian vector x. "
+        "then Wᵀu and Wu. The stored entries are independent Rademacher signs, MatMul applies 1/√n, and x is Gaussian. "
         "At θ = 1 + n^-1/2 the vector array is within Õ(n^-1/2) of iid ket rows in every finite tensor W_q, q ≥ 1."),
     terms=(),
     lean_identity=f"""
@@ -1259,26 +1245,17 @@ FROZEN_G10 = Claim(
     statement=(
         "Corollary G10 at fixed scalars: for every smooth prefix and every selection of columns, the row laws "
         "under Setup 2.6.3 and Setup 2.6.4 are within Õ(n^-1/2) in tensor W_q for all finite real q ≥ 1. No "
-        "nondegeneracy or matrix staging hypothesis is required."),
+        "nondegeneracy or matrix staging hypothesis is required. These are compiled rows evaluated at the "
+        "entire fixed scalar tuple, not live Avg execution."),
     terms=(),
     lean_identity=f"""
-∀ {{M : ℕ}} (E : {_OUTER_NG}.EntryLaws M) (V d K : ℕ), {_OUTER_NG}.FrozenG10 E V d K
-""",
-)
-
-NEXORT_ROWS_NONGAUSSIAN = Claim(
-    name="nexort_rows_nongaussian",
-    used_by="Unrestricted non-Gaussian vector Wasserstein comparison",
-    statement=(
-        "The frozen-scalar row comparison for arbitrary smooth NE⊗OR⊤ programs: the Gaussian and non-Gaussian "
-        "executed row laws have tensor W_q distance Õ(n^-1/2) at every finite real q ≥ 1."),
-    terms=(),
-    lean_identity=f"""
-∀ {{M V d a b : ℕ}} (N : {_OUTER_NG}.Nexort M V d a b) (hS : N.Smooth)
-    (E : {_OUTER_NG}.EntryLaws M) (c : Fin b → ℝ) {{q ε : ℝ}}, 1 ≤ q → 0 < ε →
-  Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * {_OUTER_NG}.tensorWasserstein q
-    (({_OUTER_NG}.drawLaw E V n).map fun x α j => (N.prog hS.pl).rows a c x α (N.col j))
-    ((Programs.OuterAS.primitiveLaw M V n).map fun x α j => (N.prog hS.pl).rows a c x α (N.col j))) atTop (𝓝 0)
+∀ {{M : ℕ}} (E : {_OUTER_NG}.EntryLaws M) (V d K : ℕ)
+    (P : Programs.OuterAS.PrimitiveProgram M V d), {_OUTER_NG}.SmoothPrefix P.encoded K →
+    ∀ (c : Fin d → ℝ) {{m : ℕ}} (σ : Fin m → Fin (K + K)) {{q : ℝ}}, 1 ≤ q →
+    ∀ {{ε : ℝ}}, 0 < ε →
+      Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * {_OUTER_NG}.tensorWasserstein q
+        (({_OUTER_NG}.drawLaw E V n).map fun x α j => P.rows K c x α (σ j))
+        ((Programs.OuterAS.primitiveLaw M V n).map fun x α j => P.rows K c x α (σ j))) atTop (𝓝 0)
 """,
 )
 
@@ -1299,8 +1276,8 @@ CLAIMS: tuple[Claim, ...] = (
     NEXORT_KET_LAW,
     NEXORT_WASSERSTEIN_WITNESS, NEXORT_SCALAR_WASSERSTEIN, NEXORT_PL_WASSERSTEIN, NEXORT_VECTOR_WASSERSTEIN,
     NEXORT_SCALAR_PARTIALS, NEXORT_SCALAR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS,
-    TRANSCRIPT_THEOREM_B, TRANSCRIPT_THEOREM_T, TRANSCRIPT_THEOREM_T_COND,
-    NONDEGENERATE_ROWS_NONGAUSSIAN, FROZEN_G10, NEXORT_ROWS_NONGAUSSIAN,
+    TRANSCRIPT_THEOREM_B, TRANSCRIPT_THEOREM_T_COND,
+    NONDEGENERATE_ROWS_NONGAUSSIAN, FROZEN_G10,
     NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_GENERAL, NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_GENERAL_WITNESS,
 )
 

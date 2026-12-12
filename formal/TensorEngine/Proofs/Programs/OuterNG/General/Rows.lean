@@ -118,22 +118,7 @@ theorem theorem_T_cond {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : 
     rw [outputKernel_apply] at hl hr
     simpa only [one_mul] using (tensorWasserstein_le (zero_lt_one.trans_le hq) hl hr).trans (hn x₀ hb)
 
-/-- The marked plan of Theorem B in the trace-distance interface used by the replay. -/
-theorem theorem_T {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : SmoothPrefix P.encoded K)
-    (E : EntryLaws M) (c : Fin d → ℝ) (hnd : NonDegenerateKets P K c)
-    {p : ℝ} (hp : 1 ≤ p) {δ : ℝ} (hδ : 0 < δ) :
-    ∃ (π : ∀ n, Measure ((Fin n → Fin V → ℝ) × Rows n K × Rows n K)) (C : ℝ),
-      (∀ n, IsProbabilityMeasure (π n)) ∧
-      (∀ n, (π n).map (fun z => (z.1, z.2.1)) =
-        (drawLaw E V n).map fun x => (x.1, matMulOutputs P K c x)) ∧
-      (∀ n, (π n).map (fun z => (z.1, z.2.2)) =
-        (primitiveLaw M V n).map fun x => (x.1, matMulOutputs P K c x)) ∧
-      (∀ᶠ n in atTop, eLpNorm (fun z => traceDistance z.2.1 z.2.2) (ENNReal.ofReal p) (π n) ≤
-        ENNReal.ofReal (C * (n : ℝ) ^ (-(1 / 2 : ℝ) + δ))) := by
-  obtain ⟨π, C, hcost⟩ := theorem_B P hs E c hnd hp hδ
-  exact ⟨fun n => (π n).law, C, fun n => (π n).prob, fun n => (π n).left, fun n => (π n).right, hcost⟩
-
-/-- Carrier space of Theorem T's glued `(x⁰, S(W), S(G))` coupling. -/
+/-- Carrier space of Theorem B's glued `(x⁰, S(W), S(G))` coupling. -/
 private abbrev CouplingSpace (V K n : ℕ) := (Fin n → Fin V → ℝ) × Rows n K × Rows n K
 
 /-- Pushing a coupling marginal of `(x⁰, S(x))` through the W-free replay `Φ` recovers the law of `P.rows K c`. -/
@@ -292,7 +277,7 @@ private lemma tensorWasserstein_replay_le {V d K m n : ℕ} (P : PrimitiveProgra
           (ae_of_all _ fun _ => by simp [norm_mul])).trans_eq ?_
         rw [ENNReal.coe_one, one_mul]
 
-/-- **Corollary G10, non-degenerate post-processing** (Part I §8): Theorem T at `2q`, `wFreeRows_lipschitz`,
+/-- **Corollary G10, non-degenerate post-processing** (Part I §8): Theorem B at `2q`, `wFreeRows_lipschitz`,
     and `smooth_maxRow` give the `Õ(n^(-1/2))` tensor `W_q` rate for any columns of a non-degenerate prefix. -/
 theorem nondegenerate_rows_nongaussian {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ}
     (hs : SmoothPrefix P.encoded K) (E : EntryLaws M) (c : Fin d → ℝ)
@@ -301,9 +286,12 @@ theorem nondegenerate_rows_nongaussian {V d : ℕ} (P : PrimitiveProgram M V d) 
     Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
       ((drawLaw E V n).map fun x α j => P.rows K c x α (σ j))
       ((primitiveLaw M V n).map fun x α j => P.rows K c x α (σ j))) atTop (𝓝 0) := by
-  obtain ⟨π, C_T, hprob, hleft, hright, hcost⟩ :=
-    theorem_T P hs E c hnd (p := 2 * q) (by linarith) (δ := ε / 3) (by positivity)
-  have : ∀ n, IsProbabilityMeasure (π n) := hprob
+  obtain ⟨plans, C_T, hcost⟩ :=
+    theorem_B P hs E c hnd (p := 2 * q) (by linarith) (δ := ε / 3) (by positivity)
+  let π := fun n => (plans n).law
+  have : ∀ n, IsProbabilityMeasure (π n) := fun n => (plans n).prob
+  have hleft := fun n => (plans n).left
+  have hright := fun n => (plans n).right
   obtain ⟨A, D, hA, hlip⟩ := wFreeRows_lipschitz P K
   have hproj₁ (n : ℕ) : Measurable fun z : CouplingSpace V K n => (z.1, z.2.1) :=
     measurable_fst.prodMk (measurable_fst.comp measurable_snd)
@@ -344,6 +332,7 @@ theorem nondegenerate_rows_nongaussian {V d : ℕ} (P : PrimitiveProgram M V d) 
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hlim (Eventually.of_forall fun _ => zero_le) ?_
   filter_upwards [hCB, hcost, eventually_ge_atTop 1] with n hCBn hcostn hn₁
   have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
+  unfold Cost at hcostn
   rw [h2q] at hCBn hcostn
   have hW := tensorWasserstein_replay_le P c σ hq hA (hlip c (n := n)) (hΦ₁_law n) (hΦ₂_law n)
   have hCBn' : eLpNorm (fun z : CouplingSpace V K n =>

@@ -50,11 +50,9 @@ namespace TensorEngine
 #print axioms nexort_vector_partials_random_identity_holds
 #print axioms nexort_vector_partials_identity_holds
 #print axioms transcript_theorem_B_identity_holds
-#print axioms transcript_theorem_T_identity_holds
 #print axioms transcript_theorem_T_cond_identity_holds
 #print axioms nondegenerate_rows_nongaussian_identity_holds
 #print axioms frozen_g10_identity_holds
-#print axioms nexort_rows_nongaussian_identity_holds
 #print axioms nexort_vector_wasserstein_nongaussian_general_identity_holds
 #print axioms nexort_vector_wasserstein_nongaussian_general_witness_identity_holds
 #print axioms Programs.OuterAS.copy_values
