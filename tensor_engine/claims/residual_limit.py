@@ -76,7 +76,7 @@ RESIDUAL_INIT_DEPTH = Claim(
         "1/4 and C = 1/2, tanh C = 1 with no linear lower bound (not formalised)), then s0² (1 + C' c0² σw² (l/L) L^(1−2α)) ≤ q_l ≤ s0² "
         "exp(C c0² σw² (l/L) L^(1−2α)). (2) α ≥ 1/2: q_l ≤ s0² exp(C c0² σw²) for every L and l ≤ L: bounded "
         "uniformly in depth. (3) α < 1/2, s0 ≠ 0, c0 σw ≠ 0 and C' > 0: for every bound B there is L0 with q_L > B for all "
-        "L ≥ L0: the limit stream diverges with depth. (4) relu (`Ops.relu`): F(q) = q/2 exactly (`gaussian_relu_sq`), so "
+        "L ≥ L0: the limit stream diverges with depth. (4) relu (`Ops.relu`): F(q) = q/2 exactly (`Core.Moment.relu_second`), so "
         "q_l = s0² (1 + c² σw²/2)^l. All are statements about the deterministic limit recursion, i.e. about the n → ∞ "
         "limit at fixed L, as a function of L; `residual_init_limit` is what identifies q_l with the executed network. "
         "Pre-norm and non-activation branches are not covered."),

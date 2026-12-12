@@ -47,7 +47,8 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict = certificate.check(emitted)
-    assert all("decided by the engine" in strict.verdicts[v] for v in certified), strict.verdicts
+    assert {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"} == {
+        f"mu[{p}]" for p in ("W_in", "b_in", "W_h1", "b_h1", "W_out", "b_out")}, strict.verdicts
 
 
 @needs_core
@@ -80,46 +81,23 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
 
 
 @needs_core
-def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows():
+def test_a_strict_step_reading_no_decided_fact_certifies():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
-    decided fact, so its rows and LP check strictly; the recipe's rows keep it uncertified: `W_in`'s non-lazy row
-    reruns its forward call, which reads the decided init coherence, at its inputs' exact scales."""
+    decided fact; with the recipe's rows rebuilt from facts the core decides, it certifies."""
     report = plants._strict_clean()
     assert not report.accepted
-    assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == (
-        "uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 0 at its inputs' exact scales: the "
-        "forward rule of linear reads init coherence (Assumptions.init_coherent), decided by the engine: no core fact "
-        "checker")
-
-
-@needs_core
-def test_a_strict_step_weighing_an_upper_bound_at_share_one_checks_its_rows():
-    """`mu[W_in]`'s step weighs its change bound's rule term, from a delta call reading the propagation share at its
-    bound 1 in an upper-bound row: with no share accepted (init coherence is), its rows and LP check and only the
-    recipe's rows hold it back; at a stated share below 1 the same row is the engine's decision."""
-    def checked(prd: str):
-        return plants._assume("prd=1", f"prd={prd}", plants.COHERENT)
-    row = [line.split()[:3] for line in plants._of(plants._lines(), "why ")].index(
-        ["why", "rule", str(plants._index("Dshared[W_in]"))])
-    target = plants._emitted().variables[plants._index("mu[W_in]")]
-    at_bound, below = checked("1"), checked("width:-1/2")
-    assert row not in at_bound.rejected
-    assert at_bound.verdicts[target] == ("uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 1 "
-                                         f"reads {plants.AT_BOUND}, decided by the engine: no core fact checker")
-    assert below.rejected[row] == (f"call 1: the delta rule of linear reads {plants.BELOW_ONE}, decided by the engine: "
-                                   "no core fact checker")
-    assert below.verdicts[target] == f"uncertified: row {row}: {below.rejected[row]}"
+    assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == "certified"
 
 
 @needs_core
 def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
-    """`redual`: mlp's biases' strict LPs check as emitted, held back only by the recipe's rows, where the
-    solve's duals (`plants._emitted`) weigh a rejected row."""
+    """`redual`: these strict LPs certify as emitted, where the solve's duals (`plants._emitted`) weigh a rejected
+    row."""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
-    for name in ("mu[b_in]", plants.CLEAN, "mu[b_out]"):
+    for name in ("mu[b_in]", "mu[W_h1]", "mu[b_out]"):
         v = emitted.variables[plants._index(name)]
-        assert strict.verdicts[v].startswith("uncertified: the recipe's rows are not rebuilt"), strict.verdicts[v]
+        assert strict.verdicts[v] == "certified", strict.verdicts[v]
         assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
 
 
