@@ -174,6 +174,6 @@ lemma measurable_fld (hc : Reg c) {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S
       (∑ i, f fun k => fldW c (exec c T Ws (sel k).2.1).weights (Htok c T Ws) (sel k).1 (sel k).2.2 i) / n := by
   refine (Finset.measurable_sum _ fun i _ => hf.measurable.comp (measurable_pi_iff.2 fun k => ?_)).div_const _
   simp only [fldW_exec]
-  exact Net.measurable_exRow (net_reg hc).pw T (sel k).2.1 (fldRE_reg _ _) i
+  exact Net.measurable_exRow (net_reg hc).pw T (sel k).2.1 (fldRE_reg _ _).pw i
 
 end TensorEngine.Programs.AttentionAdam.AsNet

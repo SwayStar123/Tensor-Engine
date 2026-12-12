@@ -77,9 +77,7 @@ lemma ι_injective : Function.Injective (ι c T) := by
     | exact absurd h.symm (Net.matIdx_ne_freshIdx _ _)
     | (have := Net.freshIdx_vslot_inj h; first
         | (simp only [Sum.inl.injEq, Fin.mk.injEq] at this; omega)
-        | exact absurd this (by simp)
-        | exact absurd this.symm (by simp)
-        | omega)
+        | exact absurd this (by simp))
     | omega
 
 variable {c T}
@@ -116,7 +114,7 @@ lemma stdAttnD_ι {n : ℕ} (Ws : Idx ((net c).nMat T) n → ℝ) :
   have h1 := ι_mat (c := c) (T := T) 1
   have h2 := ι_mat (c := c) (T := T) 2
   have h3 := ι_mat (c := c) (T := T) 3
-  simp only [stdAttnD, attnOf, blockNetworkD, blk, gaussianColumn, Net.W0, Net.g0]
+  simp only [stdAttnD, attnOf, blockNetworkD, gaussianColumn, Net.W0, Net.g0]
   refine Prod.ext ?_ (Prod.ext ?_ (Prod.ext ?_ (Prod.ext ?_ (Prod.ext ?_ ?_))))
   · funext i j
     exact congrArg (fun b => Ws (b, i, j)) h0
@@ -126,12 +124,14 @@ lemma stdAttnD_ι {n : ℕ} (Ws : Idx ((net c).nMat T) n → ℝ) :
     exact congrArg (fun b => Ws (b, i, j)) h2
   · funext i a
     simp only [Ops.linear_apply]
-    rw [ι_emb a]
+    rw [← ι_emb a]
+    rfl
   · funext i j
     exact congrArg (fun b => Ws (b, i, j)) h3
   · funext i
     simp only [Ops.linear_apply]
-    rw [ι_rd]
+    rw [← ι_rd]
+    rfl
 
 /-- **Transport to the iid attention law**: a limit of a measurable observable of the weights read from the net's
     arrays holds under `attnLawD`. -/
@@ -150,7 +150,7 @@ lemma measurable_irW (n : ℕ) (k : Mt) (i j : Fin n) : Measurable fun θ : Attn
   fin_cases k <;> simp only [irW] <;> fun_prop
 
 lemma measurable_irg (n : ℕ) (v : Vc d) (i : Fin n) : Measurable fun θ : AttnW d n => irg θ v i := by
-  rcases v with a | u <;> simp only [irg] <;> fun_prop
+  rcases v with a | u <;> simp only [irg, Sum.elim_inl, Sum.elim_inr] <;> fun_prop
 
 section Meas
 
@@ -198,9 +198,12 @@ theorem limits_netLaw (t : ℕ) (ht : t ≤ T) :
     fun p q => netLaw_obs (Φ := fun n θ => nP (netRun c θ t).weights (attnTok c.x θ) p q) (fun n => ?_) (hP p q),
     fun p q => netLaw_obs (Φ := fun n θ => bPm c.dl (netRun c θ t).weights (attnTok c.x θ) p q) (fun n => ?_)
       (hB p q)⟩
-  · simp only [netRun_weights, ← netRun_tok c _ t, momW_f]
-    sorry
-  all_goals sorry
+  · simpa only [netRun_weights, ← netRun_tok c _ t, momW_f] using hm (.f p) n
+  · simpa only [netRun_weights, ← netRun_tok c _ t, momW_s] using hm (.s p q) n
+  · have hs : Measurable fun θ : AttnW d n => fun j => nSc (netRun c θ t).weights (attnTok c.x θ) p j :=
+      measurable_pi_iff.2 fun j => by simpa only [netRun_weights, ← netRun_tok c _ t, momW_s] using hm (.s p j) n
+    exact (softmaxRow_pl p q).continuous.measurable.comp hs
+  · simpa only [netRun_weights, ← netRun_tok c _ t, momW_dp] using hm (.dp p q) n
 
 end Limit
 
