@@ -162,9 +162,12 @@ class Lerp(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..use_kernels import mean_offdiagonal
         import numpy as np
+        from numpy.polynomial import Polynomial
+        from ..closed_forms import poly_mean
+        from ..constants import gaussian_mean
 
-        from ..step_constants import (GradientLaw, Stat, StepRule, dense_columns, mix_uses, population_gradient,
-                                      scaled, sum_flags, sum_kurtosis)
+        from ..step_constants import (GradientLaw, Stat, StepRule, dense_columns, folded_mean, mix_uses, population_gradient,
+                                      scaled, sign_mean, sum_flags, sum_kurtosis)
         a, b = xs
         ctx = sc.ctx
         s = weight_std(op, ctx)                                           # the weight's init std (`predict`)
@@ -174,12 +177,19 @@ class Lerp(Primitive):
         uses = mix_uses(sc, [(a, (1 + s * s) * ma), (b, s * s * mb)]) if ma + mb > 0 else None
         # given w, an output entry is Gaussian of mean square m(w) = (1 - w)^2 ma + w^2 mb (a, b independent Gaussians), w
         # Gaussian over the entries: E|out| = sqrt(2/pi) E sqrt(m(w)), E out^4 = 3 E m(w)^2 (a scale mixture, not a Gaussian)
-        from ..gaussian_quadrature import normal_nodes
-
-        nodes, weights = normal_nodes(48)
-        m_w = (1 - s * nodes) ** 2 * ma + (s * nodes) ** 2 * mb
-        abs_mean = math.sqrt(2 / math.pi) * float((weights * np.sqrt(m_w)).sum())
-        kurt = 3.0 * float((weights * m_w ** 2).sum()) / float((weights * m_w).sum()) ** 2 if ma + mb > 0 else 3.0
+        w = Polynomial([0, s])
+        variance = (1 - w) ** 2 * ma + w ** 2 * mb
+        power = poly_mean(variance)
+        kurt = 3 * poly_mean(variance ** 2) / power ** 2 if power else 3.0
+        # Resolve sqrt(variance) even as its minimum becomes a cusp. On dyadic panels outside the central
+        # radius 2^-28 both roots are >= 3 half-widths away: on a disk of 2.9 half-widths the integrand
+        # including density is bounded by 20 RMS, so the degree-47 Taylor tail is < 3e-21 RMS (GL24
+        # integrates the polynomial exactly). Inside, the Lipschitz
+        # error integrated against the density is <= 2^-55 times the slope bound s sqrt(ma + mb).
+        center = ma / (ma + mb) / s if s and ma + mb else 0.0
+        cuts = [center + side * 2.0 ** -j for side in (-1, 1) for j in range(29)]
+        abs_mean = sign_mean() * gaussian_mean(lambda z: np.hypot((1 - s * z) * a.rms, s * z * b.rms),
+                                                breaks=cuts)
         diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
         diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
                     diff_uses.across_mean if diff_uses else 0.0, diff_uses, positions=a.positions)
@@ -197,14 +207,13 @@ class Lerp(Primitive):
                                corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
                                mean_sd=spread)
 
-        def through(g, factor):
+        def through(g, f):
             """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with
             the second moment E f^2, E|f g| = E|f| E|g| and the kurtosis kurt_g E f^4 / (E f^2)^2."""
-            f = factor(s * nodes)
-            m2 = float((weights * f ** 2).sum())
-            return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * float((weights * np.abs(f)).sum()),
-                           kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2)
-        return StepRule(lambda g: (through(g, lambda w: 1 - w), through(g, lambda w: w)), gradient=gradient,
+            m2 = poly_mean(f ** 2)
+            return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * folded_mean(float(f(0)), s),
+                           kurt=g.kurt * poly_mean(f ** 4) / m2 ** 2 if m2 else 3.0)
+        return StepRule(lambda g: (through(g, 1 - w), through(g, w)), gradient=gradient,
                         abs_mean=abs_mean, kurt=kurt, uses=uses,      # (1 - w) a + w b
                         **sum_flags([scaled(a, math.sqrt(1 + s * s)), scaled(b, s)]))
 

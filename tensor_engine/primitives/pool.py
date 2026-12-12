@@ -42,6 +42,7 @@ from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUC
                            TRAINED_GAIN_READING,
                            Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
+from ..closed_forms import gram_pair
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
@@ -681,13 +682,15 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
         return Coupling(h, factor, factor * shared_se)
 
     a, b = covariance_moments(widths)
-    energy = paired = 0.0
+    energy = shared = 0.0
     for layout, count in layouts.items():
         slots = sum(layout)
         diagonal = (slots - 1) / slots ** 2       # both P_ii and tr(P^2) at uniform weights
         energy += count * diagonal
-        paired += count * sum((n * diagonal) ** 2 + n * diagonal ** 2 + n * (n - 1) / slots ** 4 for n in layout)
-    return Coupling(h, a + b * paired / energy)
+        # Only the two cross-pairings require slots in the same half.
+        crossed = sum(n * diagonal ** 2 + n * (n - 1) / slots ** 4 for n in layout)
+        shared += count * gram_pair(a, b, diagonal, crossed, sum((n * diagonal) ** 2 for n in layout))
+    return Coupling(h, shared / energy)
 
 
 def _gram_factor(rng, draws, slots, widths):

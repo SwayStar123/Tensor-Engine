@@ -14,6 +14,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
+from ..closed_forms import gram_pair
 from ..graph import SUMMED, Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
@@ -634,7 +635,7 @@ class ScoreRows:
         # tr(J_t J_u) in terms of the visible counts and their intersection, exactly zero for singleton rows.
         traces = overlap * (sizes - m[:, None] - m + overlap) / sizes ** 2
         trace = (m - 1) / m                # tr J_t at uniform weights
-        return (a + b) * traces + b * np.outer(trace, trace)
+        return gram_pair(a, b, traces, traces, np.outer(trace, trace))
 
     def source(self, weights: np.ndarray) -> np.ndarray:
         """Sum_tu weights_tu D_tu: the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
