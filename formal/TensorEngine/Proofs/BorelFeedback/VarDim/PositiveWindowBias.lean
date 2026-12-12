@@ -44,7 +44,9 @@ lemma positive_window_bias (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift 
     (hG _).trans (mul_le_mul_of_nonneg_left
       (pow_le_pow_left₀ (by positivity) (by linarith [norm_snoc_le u z]) _) hA)
   have hf := referenceWindowTest_admitted h hk hp hgm hgp
-  have hCenter := referenceWindowTest_limit h hk hp hm hg
+  have hCenter := referenceWindowTest_limit (valid_jointBorel h) hk hp hm
+    ((valid_polynomial_population h (Nat.succ_le_iff.2 hk)).integrable
+      (hm.comp (measurable_pick _)).aestronglyMeasurable (hg.comp _ (norm_pick_le_reduced _)))
   let K₁ : ℝ := 1+(J.card : ℝ)+U.card
   let K₂ := (‖c₀‖+2)*K₁
   have hK₁ : 0 ≤ K₁ := by dsimp [K₁]; positivity

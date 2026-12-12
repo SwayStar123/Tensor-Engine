@@ -127,9 +127,9 @@ lemma referenceWindowTest_admitted (h : Valid P p q K) (hk : k < K) (hp : 0 < P.
   | hybrid dead b => exact hproof dead b hf
 
 /-- Averaging the frozen conditional kernel gives the next class's population mean. -/
-lemma referenceWindowTest_limit (h : Valid P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
+lemma referenceWindowTest_limit (hB : P.jointBorel K) (hk : k < K) (hp : 0 < P.pivot p k)
     {g : Row (Fintype.card ↑(classPos P p (k+1) (P.outputClass k))) → ℝ}
-    (hm : Measurable g) (hg : PolyBounded g) :
+    (hm : Measurable g) (hg : Integrable (g ∘ pick (classPos P p (k+1) (P.outputClass k))) (P.pop p (k+1)).law) :
     P.realLimit p (P.outputClass k)
       (referenceWindowTest P p k (g ∘ classPositiveJoin hp rfl)) =
       ∫ u, g u ∂classPosLaw P p (k+1) (P.outputClass k) := by
@@ -140,20 +140,19 @@ lemma referenceWindowTest_limit (h : Valid P p q K) (hk : k < K) (hp : 0 < P.piv
   let J := classPos P p (k+1) c
   let G := g ∘ pick J
   have hmG : Measurable G := hm.comp (measurable_pick _)
-  have hG : PolyBounded G := hg.comp _ (norm_pick_le_reduced _)
-  have hT : Measurable T := measurable_population_step (valid_jointBorel h) hk
+  have hT : Measurable T := measurable_population_step hB hk
   have hI : Integrable (G ∘ T) (μ.prod ν) := by
     apply (integrable_map_measure hmG.aestronglyMeasurable hT.aemeasurable).1
     change Integrable G (((P.pop p k).law.prod (gaussianReal 0 1)).map T)
     rw [← population_step_law]
-    exact (valid_polynomial_population h (Nat.succ_le_iff.2 hk)).integrable hmG.aestronglyMeasurable hG
+    exact hg
   unfold classPosLaw
   rw [integral_map (measurable_pick _).aemeasurable hm.aestronglyMeasurable,
     population_step_law]
   change _ = ∫ y, G y ∂(μ.prod ν).map T
   rw [integral_map hT.aemeasurable hmG.aestronglyMeasurable]
   change _ = ∫ x, (G ∘ T) x ∂μ.prod ν
-  letI : IsProbabilityMeasure μ := population_probability (valid_jointBorel h) hk.le
+  letI : IsProbabilityMeasure μ := population_probability hB hk.le
   rw [integral_prod _ hI]
   apply integral_congr_ae
   refine ae_of_all _ fun u => ?_
