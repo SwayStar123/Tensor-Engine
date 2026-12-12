@@ -14,7 +14,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import Dim, Graph, Tensor, exact_count
+from ..graph import SUMMED, Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
@@ -170,6 +170,9 @@ class Softmax(Primitive):
     def forward_sums(self, op):
         return softmax_forward(semantics.quantity(VISIBLE, op))
 
+    def count_dims(self, op):
+        return softmax_counts(op)
+
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
@@ -285,9 +288,14 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     return backward
 
 
-def softmax_forward(keys: Mono) -> tuple[ForwardSum, ...]:
+def softmax_counts(op) -> tuple[Dim, ...]:
+    """The visible keys in a denominator; an added sink is one fixed term."""
+    return (Dim(SUMMED, semantics.quantity(VISIBLE, op)),)
+
+
+def softmax_forward(keys: Mono, axes: tuple[tuple, ...] | None = None) -> tuple[ForwardSum, ...]:
     """A softmax's normaliser over its ``keys`` entries: convex weights, so bounded (`ForwardSum.bounded`)."""
-    return (ForwardSum("denominator", keys, True),)
+    return (ForwardSum("denominator", keys, True, axes),)
 
 
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
