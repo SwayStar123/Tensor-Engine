@@ -527,11 +527,16 @@ class Primitive:
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     # each output entry reads only the inputs' entries at the same place
     elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
-    sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
+
+    @property
+    def sums(self) -> Sums | str | None:
+        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit.
+        Top: missing declarations raise at accumulation."""
+        return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
