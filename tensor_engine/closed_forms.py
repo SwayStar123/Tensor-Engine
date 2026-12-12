@@ -15,11 +15,13 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.polynomial import Polynomial as P
-from scipy.special import ndtr, owens_t
+from scipy.special import erfcx, ndtr, owens_t
 
 INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 NEAR_ONE = 1e-9
 _X = P([0.0, 1.0])
+_NODES, _WEIGHTS = np.polynomial.legendre.leggauss(32)
+_UNIT_NODES = (_NODES + 1) / 2
 
 
 def _partners(indices):
@@ -83,22 +85,49 @@ def bivariate_cdf(h: float, k: float, rho: float, c: float | None = None) -> flo
 
 
 def _truncated(n: int, a: float, b: float) -> list[float]:
-    """[int_a^b z^j phi(z) dz for j = 0..n]: M_j = a^(j-1) phi(a) - b^(j-1) phi(b) + (j-1) M_(j-2)."""
-    pa, pb = _pdf(a), _pdf(b)
-    # Near zero use the centred CDF: subtracting two rounded halves loses short intervals at large RMS.
-    mass = ((math.erf(b / math.sqrt(2)) - math.erf(a / math.sqrt(2))) / 2
-            if max(abs(a), abs(b)) < 1 else _cdf(b) - _cdf(a))
-    out = [mass, pa - pb]
-    for j in range(2, n + 1):
-        out.append((a ** (j - 1) * pa if pa else 0.0) - (b ** (j - 1) * pb if pb else 0.0) + (j - 1) * out[j - 2])
-    return out[:n + 1]
+    """Integrals of z^j phi(z), j=0..n. Reflect to the positive half-line, cancelling odd parts exactly."""
+    if not a < b:
+        return [0.0] * (n + 1)
+    if -a > b:
+        return [(-m if j % 2 else m) for j, m in enumerate(_truncated(n, -b, -a))]
+    if a < 0:
+        half, rest = _truncated(n, 0.0, -a), _truncated(n, -a, b)
+        return [r if j % 2 else r + 2 * h for j, (h, r) in enumerate(zip(half, rest))]
+
+    # Factor exp(-a²/2) out; split it in two so z^j can rescue an underflowing density.
+    factor = math.exp(-0.25 * a * a)
+    if not factor:
+        return [0.0] * (n + 1)
+    width = b - a
+    drop = width * (a + b) / 2
+    if drop <= 4:
+        # Positive rule, exact through degree 63. For j <= 8 expand exp(-u), u=(z²-a²)/2,
+        # about 2 through order 27: relative quadrature error <= 2 exp(4) 2^28 / 28! < 1e-18.
+        t = width * _UNIT_NODES
+        weights = _WEIGHTS * np.exp(-t * (a + t / 2))
+        values = [width * INV_SQRT_2PI / 2 * float(weights @ ((a + t) ** j)) for j in range(n + 1)]
+    else:
+        # Survival probabilities, not two CDFs near 1. Here phi(b)/phi(a) < exp(-4), b > sqrt(8).
+        ratio = math.exp(-drop)
+        mass = (erfcx(a / math.sqrt(2)) - ratio * erfcx(b / math.sqrt(2))) / 2
+        values = [float(mass), INV_SQRT_2PI * (1 - ratio)]
+        for j in range(2, n + 1):
+            boundary = a ** (j - 1) - (b ** (j - 1) * ratio if ratio else 0.0)
+            values.append(INV_SQRT_2PI * boundary + (j - 1) * values[j - 2])
+    return [factor * (factor * m) for m in values[:n + 1]]
 
 
-def poly_mean(poly: P, a: float = -math.inf, b: float = math.inf) -> float:
-    """int_a^b poly(z) phi(z) dz."""
-    if a < b and math.isinf(a) and math.isinf(b):
-        return isserlis([[1]], ((c, (0,) * j) for j, c in enumerate(poly.coef)))
-    return float(np.dot(poly.coef, _truncated(len(poly.coef) - 1, a, b))) if a < b else 0.0
+def poly_mean(poly: P, a: float = -math.inf, b: float = math.inf, r: float = 1.0) -> float:
+    """Integral of poly(x) over (a,b) against N(0,r²). Horner avoids forming powers of r."""
+    if not a < b:
+        return 0.0
+    if math.isinf(a) and math.isinf(b):
+        return isserlis([[r * r]], ((c, (0,) * j) for j, c in enumerate(poly.coef)))
+    moments = _truncated(len(poly.coef) - 1, a / r, b / r)
+    integral = 0.0
+    for c, moment in zip(reversed(poly.coef), reversed(moments)):
+        integral = integral * r + float(c) * moment
+    return integral
 
 
 def _shifted_mean(poly: P, a: float, b: float, s: float, mu: float) -> float:
@@ -182,19 +211,19 @@ class Piecewise:
         return sum((np.where((lo < x) & (x <= hi), P(coef)(x), 0.0) for lo, hi, coef in self.pieces), np.zeros_like(x))
 
     def moment(self, p: int, v: float) -> float:
-        return sum(poly_mean(poly ** p, lo, hi) for lo, hi, poly in self._scaled(math.sqrt(v)))
+        return self.moment_at_rms(p, math.sqrt(v))
+
+    def moment_at_rms(self, p: int, r: float) -> float:
+        return sum(poly_mean(P(coef) ** p, lo, hi, r) for lo, hi, coef in self.pieces)
 
     def abs_mean(self, r: float) -> float:
-        """Split at roots in the original coordinates. Each piece has one sign; Horner avoids forming powers of r."""
+        """Split at roots in the original coordinates. Each resulting piece has one sign."""
         total = 0.0
         for lo, hi, coef in self.pieces:
-            roots = sorted(float(z.real) for z in P(coef).roots() if abs(z.imag) < 1e-12 and lo < z.real < hi)
+            poly = P(coef)
+            roots = sorted(float(z.real) for z in poly.roots() if abs(z.imag) < 1e-12 and lo < z.real < hi)
             for a, b in zip([lo, *roots], [*roots, hi]):
-                moments = _truncated(len(coef) - 1, a / r, b / r)
-                integral = 0.0
-                for c, moment in zip(reversed(coef), reversed(moments)):
-                    integral = integral * r + c * moment
-                total += abs(integral)
+                total += abs(poly_mean(poly, a, b, r))
         return total
 
     @property
