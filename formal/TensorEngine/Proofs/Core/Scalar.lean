@@ -105,4 +105,24 @@ theorem rsqrt_sound {u : Fact} {b : Bool} {x : ℝ}
   simp only [Bool.and_eq_true] at ok
   exact ok.2
 
+/-- Python groups leaves by tensor identity only across pure products with
+    matching physical coordinates. Rounding can annihilate the product but not
+    reverse its sign. The same multiplicities drive the repeated-factor test. -/
+theorem multiplicities_sound (ns : List Nat) :
+    ((multiplicities ns).1 ↔ ∃ n ∈ ns, 1 < n) ∧
+    ((multiplicities ns).2 ↔ ∀ n ∈ ns, n % 2 = 0) ∧
+    ((multiplicities ns).2 → ∀ values : List (ℝ × Nat), values.map Prod.snd = ns →
+      0 ≤ (values.map fun p => p.1 ^ p.2).prod) := by
+  simp only [multiplicities, List.any_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq]
+  refine ⟨trivial, trivial, ?_⟩
+  rintro h values rfl
+  induction values with
+  | nil => simp
+  | cons p rest ih =>
+    simp only [List.map_cons, List.forall_mem_cons] at h
+    rw [List.map_cons, List.prod_cons]
+    obtain ⟨m, hm⟩ := Nat.even_iff.mpr h.1
+    rw [hm, pow_add]
+    exact mul_nonneg (mul_self_nonneg _) (ih h.2)
+
 end TensorEngine.Core.Scalar
