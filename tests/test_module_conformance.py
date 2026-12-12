@@ -31,7 +31,8 @@ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
                                     _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
                                     _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
-                                    expected_quantities, fired, measured, module_conformance, off, powered_seeds)
+                                    executed_extents, expected_quantities, fired, measured, module_conformance, off,
+                                    powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -633,6 +634,44 @@ def test_the_pre_bias_tensors_of_biased_convolutions_and_channel_norms_are_measu
     assert traced.internal_nodes == internal
     assert not {u.name for u in result.unobservable} & internal.keys()
     assert {(q, name) for q in ("forward", "grad", "delta") for name in internal} <= measured(result["width"])
+
+
+class UnfoldedConvolution(nn.Module):
+    """A convolution's 2 x 2 windows gathered by nn.Unfold (channels and taps packed into one axis), then a linear map."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 3, padding=1, bias=False)
+        self.unfold = nn.Unfold(2, stride=2)
+        self.head = nn.Linear(4 * width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.unfold(self.conv(x)).transpose(1, 2))
+
+
+def test_a_packed_feature_axis_is_no_position_axis_of_the_executed_extents():
+    """The unfold gather's packed (channel, tap) axis is a feature axis: its extents are compared over its windows and
+    the module measured, not refused."""
+    traced, result = _conformance(UnfoldedConvolution, lambda model: (torch.randn(4, 3, 4, 4),), {"x": "BCHW"},
+                                  seeds=1, ratios=(1, 2, 4))
+    assert {(q, name) for q in ("forward", "grad", "delta") for name in ("conv.weight", "head.weight")} <= measured(
+        result["width"])
+    refuted, compared, unexecuted = executed_extents(traced)
+    gather = next(op.output.name for op in traced.graph.ops if op.kind == "unfold")
+    assert (refuted, gather in compared, unexecuted) == ([], True, None)
+
+
+def test_executed_extents_say_why_they_compared_nothing():
+    class Perceptron(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.hidden, self.out = nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(self.hidden(x))
+
+    traced = trace(Perceptron, lambda _: (torch.randn(2, 3),), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    assert executed_extents(traced) == ([], frozenset(), "no tensor's extent is derived at the executed sizes")
 
 
 def test_a_batch_norm_reference_path_updates_the_running_statistics_once():

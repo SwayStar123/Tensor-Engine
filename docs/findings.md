@@ -732,6 +732,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores](findings_log.md#2026-12-12--floor-bound-and-norms-saturate-are-the-cores-the-next-blocker-is-init-coherence-at-attention-scores)
+- [Channels-first index maps read the channel axis as positions; probed over the grid, pool, crop and roll are refuted](findings_log.md#2026-12-11--channels-first-index-maps-read-the-channel-axis-as-positions-probed-over-the-grid-pool-crop-and-roll-are-refuted)
 - [First strict certifications: 9 of 355 (mlp's six mu, lookup_mlp's three)](findings_log.md#2026-12-11--first-strict-certifications-9-of-355-mlps-six-mu-lookup_mlps-three)
 - [Unit scaling divided the delta rule's gates off their facts; rope and contract carry rho; attend misses two dependences](findings_log.md#2026-12-11--unit-scaling-divided-the-delta-rules-gates-off-their-facts-rope-and-contract-carry-rho-attend-misses-two-dependences)
 - [A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c](findings_log.md#2026-12-10--a-sums-mean-is-read-given-the-other-sources-wt-w-hs-z-dot-part-and-two-maps-over-a-fixed-side-along-c)
