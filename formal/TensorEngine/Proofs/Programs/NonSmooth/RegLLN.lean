@@ -1,12 +1,9 @@
-/- The law of large numbers with a random parameter for locally regular functions (`lln_param_reg`): if
-   θ̂_n → θ₀ in probability and F is LocReg at θ₀, then (1/n) Σ_i F(θ̂_n, E_i) → E F(θ₀, ξ), the rows E_i iid
-   N(0, I). Proof: on {‖θ̂ − θ₀‖ ≤ 1/(j+1)} the average moves by at most the average of the envelope |D_j|, whose
-   expectation → 0 as j → ∞ (dominated convergence: D_j → 0 a.e., polynomial bound); then two laws of large
-   numbers (for F(θ₀, ·) and |D_j|, measurable with polynomial growth, hence in L²). -/
+/- Locally regular rows satisfy the envelope LLN by Gaussian integrability and dominated convergence. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.Reg
+import TensorEngine.Proofs.Programs.Rate.Envelope
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -70,52 +67,14 @@ theorem lln_param_reg_of_rows {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
     (hθ : ∀ δ > 0, Tendsto (fun n => μ n {E | δ ≤ ‖θ n E - θ₀‖}) atTop (𝓝 0)) :
     CvP μ (fun n E => (∑ i, F (θ n E) (R n E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) := by
   have hbase := hR hF.memLp
-  intro ε hε
-  obtain ⟨hm, C, p, D, hC, hgr, hDm, hDb, hD, hlim⟩ := hF
-  set c := ∫ ξ, F θ₀ ξ ∂(stdPi K)
-  -- the expected envelope tends to 0
-  have hint : Tendsto (fun j => ∫ e, |D j e| ∂(stdPi K)) atTop (𝓝 0) := by
-    have := tendsto_integral_of_dominated_convergence (μ := stdPi K) (F := fun j e => |D j e|) (f := fun _ => 0)
-      (fun e => C * (1 + ‖e‖) ^ p) (fun j => (hDm j).abs.aestronglyMeasurable)
+  obtain ⟨_, C, p, D, _, _, hDm, hDb, hD, hlim⟩ := hF
+  have hint : Tendsto (fun j => ∫ e, D j e ∂(stdPi K)) atTop (𝓝 0) := by
+    simpa using tendsto_integral_of_dominated_convergence (μ := stdPi K) (F := D) (f := fun _ => 0)
+      (fun e => C * (1 + ‖e‖) ^ p) (fun j => (hDm j).aestronglyMeasurable)
       ((integrable_one_add_norm_pow p).const_mul C)
-      (fun j => Eventually.of_forall fun e => by rw [Real.norm_eq_abs, abs_abs]; exact hDb j e)
-      (hlim.mono fun e he => by simpa using he.abs)
-    simpa using this
-  obtain ⟨j, hj⟩ := (hint.eventually (gt_mem_nhds (by linarith : (0 : ℝ) < ε / 4))).exists
-  set mD := ∫ e, |D j e| ∂(stdPi K)
-  have hδ : (0 : ℝ) < 1 / ((j : ℝ) + 1) := by positivity
-  set E1 : ∀ n, Set (Ω n) := fun n => {E | 1 / ((j : ℝ) + 1) ≤ ‖θ n E - θ₀‖}
-  set E2 : ∀ n, Set (Ω n) := fun n => {E | ε / 4 ≤ |(∑ i, |D j (R n E i)|) / n - mD|}
-  set E3 : ∀ n, Set (Ω n) := fun n => {E | ε / 2 ≤ |(∑ i, F θ₀ (R n E i)) / n - c|}
-  have hsub : ∀ n, {E : Ω n | ε ≤ |(∑ i, F (θ n E) (R n E i)) / n - c|} ⊆ E1 n ∪ E2 n ∪ E3 n := by
-    intro n E hE
-    by_contra hcon
-    simp only [Set.mem_union, not_or, E1, E2, E3, Set.mem_ofPred_eq, not_le] at hcon
-    obtain ⟨⟨h1, h2⟩, h3⟩ := hcon
-    simp only [Set.mem_ofPred_eq] at hE
-    have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
-    have hdiff : |(∑ i, F (θ n E) (R n E i)) / n - (∑ i, F θ₀ (R n E i)) / n| ≤ (∑ i, |D j (R n E i)|) / n := by
-      rw [← sub_div, abs_div, abs_of_nonneg hn, ← sum_sub_distrib]
-      exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans
-        (sum_le_sum fun i _ => (hD j (θ n E) (R n E i) h1.le).trans (le_abs_self _))) hn
-    have hDavg : (∑ i, |D j (R n E i)|) / n < mD + ε / 4 := by
-      have := (abs_lt.mp h2).2
-      linarith
-    have := abs_sub_le ((∑ i, F (θ n E) (R n E i)) / n) ((∑ i, F θ₀ (R n E i)) / n) c
-    linarith
-  have hE1 := hθ _ hδ
-  have hE2 := hR (memLp_two_of_bound (hDm j).abs (C := C) (p := p) (fun e => by rw [abs_abs]; exact hDb j e))
-    (ε / 4) (by linarith)
-  have hE3 := hbase (ε / 2) (by linarith)
-  have hsum : Tendsto (fun n => μ n (E1 n) + μ n (E2 n)
-      + μ n (E3 n)) atTop (𝓝 0) := by
-    have := (hE1.add hE2).add hE3
-    rwa [add_zero, add_zero] at this
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    hsum (Eventually.of_forall fun n => zero_le) ?_
-  refine Eventually.of_forall fun n => ?_
-  exact (measure_mono (μ := μ n) (hsub n)).trans ((measure_union_le _ _).trans
-    (add_le_add (measure_union_le _ _) le_rfl))
+      (fun j => Eventually.of_forall fun e => by rw [Real.norm_eq_abs]; exact hDb j e) hlim
+  exact Rate.lln_envelope Rate.rateIdeal_probRate (μ := μ) hD hint R θ hbase
+    (fun j => hR (memLp_two_of_bound (hDm j) (hDb j))) hθ
 
 /-- **LLN with a random parameter, for LocReg functions.** -/
 theorem lln_param_reg {K : ℕ} {F : Θ → (Fin K → ℝ) → ℝ} {θ₀ : Θ} (hF : LocReg F θ₀)
