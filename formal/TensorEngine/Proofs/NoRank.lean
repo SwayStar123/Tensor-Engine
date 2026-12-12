@@ -1,6 +1,4 @@
-/- Proofs of the generated claim statements of area NoRank (`TensorEngine/Generated/NoRank.lean`, generated from
-   `tensor_engine/claims/no_rank.py`). One `<claim>_identity_holds` per claim. Lemmas under
-   `Proofs/Programs/NoRank/`. -/
+/- Claim identities for the NoRank proofs. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
 import TensorEngine.Proofs.NoRank.Initial.DependentWitness

@@ -20,7 +20,7 @@ lemma admitted_col (S : Set ℕ) {k : ℕ} (hk : k < K) (h : P.Mixed S)
     ∀ r > 0, Mode.fast.bdd fun n W => mom (2 * r) (GenX.colOf (P.rows (k + 1) n W) k) := by
   have hX := input_measurable P S h
   apply (sum_moment_iff P .fast hk
-    (pivot_free_moments P .fast hX hk hx
+    (pivot_free_moments P .fast hx
       (fun s hs _ hr => bdd_ans P .fast hX (hs.trans_lt hk) hr))).mpr
   apply sum_of_terms P
   rcases hadm with hn | hs | hd | ⟨t₀, ht₀⟩

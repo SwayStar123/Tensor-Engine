@@ -148,7 +148,7 @@ lemma bdd_of_mode_cv {M : ℕ} (mode : Mode) {X : ∀ n, Draw M n → ℝ} {c : 
     filter_upwards [ht.eventually (gt_mem_nhds hδ)] with n hn
     exact (hsub n).trans hn.le
 
-lemma moments_of_all_degree (mode : Mode) (_hφ : ∃ p, P.gateCont p)
+lemma moments_of_all_degree (mode : Mode)
     (h : P.allDegree mode.rate) : P.momBdd mode Set.univ K := by
   have hc : ∀ t < K, t ∈ (Set.univ : Set ℕ) → ∀ r > 0, mode.bdd fun n W =>
       mom (2 * r) (GenX.colOf (P.rows K n W) t) := by
@@ -196,7 +196,7 @@ lemma pivot_free_rate_arithmetic (mode : Mode) {k : ℕ}
     (fun _ _ => mul_nonneg (pow_nonneg (by unfold Stab.ms; positivity) _)
       (Finset.sum_nonneg fun _ _ => StableDeg.mom_nonneg _ _))
 
-lemma pivot_free_moments (mode : Mode) (_hX : GenX.Meas P.input) {k : ℕ} (_hk : k < K)
+lemma pivot_free_moments (mode : Mode) {k : ℕ}
     (hx : mode.bdd fun n W => Stab.ms (GenX.xin P.input (P.rows k n W) k))
     (ha : ∀ s ≤ k, ∀ r > 0, mode.bdd fun n W =>
       mom (2 * r) (GenX.colOf (GenX.ansR P.mat P.tr P.input K W) s)) :
