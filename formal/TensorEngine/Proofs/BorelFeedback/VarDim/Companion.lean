@@ -228,7 +228,147 @@ lemma companion_frozen (σ₀ : Fin M → ℝ) :
 lemma companion_weight_limits {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ sigmaBox P K R) :
     ActiveLimits (augmentedCompanion P σ₀) (companionConvention P (K := K) σ₀)
       (companionScales P σ₀ σ₀) (comap (transposeScales P K) (𝓝 σ₀)) K := by
-  sorry
+  let Q := augmentedCompanion P σ₀
+  let v := companionConvention P (K := K) σ₀
+  let p := companionScales P σ₀ σ₀
+  let S := transposeScales P K
+  let F := comap S (𝓝 σ₀)
+  have hlim (m : Fin M) : Tendsto (fun n => S n m) F (𝓝 (σ₀ m)) :=
+    tendsto_pi_nhds.1 (show Tendsto S F (𝓝 σ₀) from tendsto_comap) m
+  have hmem {k : ℕ} (hk : k < K) (ht : P.tr k = true) : P.mat k ∈ transposed P K := by
+    simp only [transposed, Finset.mem_filter, Finset.mem_univ, true_and]
+    exact ⟨k, hk, rfl, ht⟩
+  have hroot (n : PosProfile C) (m : Fin M) (hm : m ∈ transposed P K) :
+      S n m = √((n.1 (P.target m) : ℝ) / n.1 (P.source m)) := by
+    simp [S, transposeScales, hm]
+  have hsq (n : PosProfile C) (m : Fin M) (hm : m ∈ transposed P K) :
+      (S n m)^2 = (n.1 (P.target m) : ℝ) / n.1 (P.source m) := by
+    rw [hroot _ _ hm, Real.sq_sqrt (by positivity)]
+  have hnn (m : Fin M) : 0 ≤ σ₀ m := by
+    apply (closure_minimal ?_ (isClosed_le continuous_const (continuous_apply m)) hs :
+      σ₀ ∈ {x : Fin M → ℝ | 0 ≤ x m})
+    rintro _ ⟨n, _, rfl⟩
+    change 0 ≤ S n m
+    unfold S transposeScales
+    split_ifs <;> positivity
+  have hpos {m : Fin M} (hm : m ∈ transposed P K)
+      (he : (P.source m, P.target m) ∈ conventionIEdges P K) : 0 < σ₀ m := by
+    have hbound : σ₀ ∈ {x : Fin M → ℝ | 1 ≤ R * x m ^ 2} := by
+      apply closure_minimal ?_ (isClosed_le continuous_const
+        (continuous_const.mul ((continuous_apply m).pow 2))) hs
+      rintro _ ⟨n, hn, rfl⟩
+      have hdir := hn _ he
+      change (1 : ℝ) ≤ R * S n m ^ 2
+      rw [hsq _ _ hm, ← mul_div_assoc, le_div_iff₀ (Nat.cast_pos.2 (n.2 _)), one_mul]
+      exact hdir
+    by_contra h
+    have hz : σ₀ m = 0 := le_antisymm (le_of_not_gt h) (hnn m)
+    change 1 ≤ R * σ₀ m ^ 2 at hbound
+    norm_num [hz] at hbound
+  have hnorm (k : ℕ) (hk : k < K) :
+      Q.normalizer v k =
+        if P.tr k = true ∧ σ₀ (P.mat k) = 0 then P.target (P.mat k) else P.source (P.mat k) := by
+    have hsel (m : Fin M) :
+        m.val ∈ ((transposed P K).filter fun b => σ₀ b = 0).image Fin.val ↔
+          m ∈ transposed P K ∧ σ₀ m = 0 := by
+      simp only [Finset.mem_image, Finset.mem_filter]
+      constructor
+      · rintro ⟨b, hb, he⟩
+        obtain rfl : b = m := Fin.ext he
+        exact hb
+      · intro h
+        exact ⟨m, h, rfl⟩
+    change (if (P.mat k).val ∈ ((transposed P K).filter fun b => σ₀ b = 0).image Fin.val
+      then P.inputClass k else P.source (P.mat k)) = _
+    simp only [hsel]
+    cases ht : P.tr k with
+    | false => simp [Program.inputClass, ht]
+    | true => simp [Program.inputClass, ht, hmem hk ht]
+  have hσf {k : ℕ} (ht : P.tr k = false) : p.σ k = 1 := by
+    simp [p, companionScales, sourceScales, ht]
+  have hσt {k : ℕ} (ht : P.tr k = true) :
+      p.σ k = if σ₀ (P.mat k) = 0 then 1 else σ₀ (P.mat k) := by
+    simp [p, companionScales, sourceScales, ht]
+  change ActiveLimits Q v p F K
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro k _
+    cases ht : P.tr k with
+    | false => rw [hσf ht]; exact one_pos
+    | true =>
+      rw [hσt ht]
+      split_ifs with h
+      · exact one_pos
+      · exact lt_of_le_of_ne (hnn _) (Ne.symm h)
+  · intro j _ k _ hjk
+    obtain ⟨hm, ht⟩ := (cls_eq_iff P.mat P.tr).1 (show cls P.mat P.tr j = cls P.mat P.tr k from hjk)
+    simp [p, companionScales, sourceScales, hm, ht]
+  · intro k hk
+    have hi : Q.inputClass k = P.inputClass k := rfl
+    have hn := hnorm k hk
+    cases ht : P.tr k with
+    | false =>
+      have he (n : PosProfile C) : gramScale Q v p n k = 1 := by
+        rw [gramScale, hi, hn, hσf ht]
+        simp [Program.inputClass, ht,
+          (Nat.cast_pos.2 (n.2 (P.source (P.mat k))) : 0 < (n.1 (P.source (P.mat k)) : ℝ)).ne']
+      simpa only [he] using (tendsto_const_nhds : Tendsto (fun _ : PosProfile C => (1 : ℝ)) F (𝓝 1))
+    | true =>
+      by_cases hz : σ₀ (P.mat k) = 0
+      · have he (n : PosProfile C) : gramScale Q v p n k = 1 := by
+          rw [gramScale, hi, hn, hσt ht]
+          simp [Program.inputClass, ht, hz,
+            (Nat.cast_pos.2 (n.2 (P.target (P.mat k))) : 0 < (n.1 (P.target (P.mat k)) : ℝ)).ne']
+        simpa only [he] using (tendsto_const_nhds : Tendsto (fun _ : PosProfile C => (1 : ℝ)) F (𝓝 1))
+      · have he (n : PosProfile C) : gramScale Q v p n k = (S n (P.mat k))^2 / (σ₀ (P.mat k))^2 := by
+          rw [hsq _ _ (hmem hk ht), gramScale, hi, hn, hσt ht]
+          simp [ht, hz, Program.inputClass, div_div]
+        have hz' : σ₀ (P.mat k) ^ 2 ≠ 0 := pow_ne_zero _ hz
+        have hlim' := ((hlim (P.mat k)).pow 2).div_const (σ₀ (P.mat k) ^ 2)
+        rw [div_self hz'] at hlim'
+        simpa only [he] using hlim'
+  · intro k hk j hj hOpp
+    obtain ⟨hm, ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 (show cls P.mat P.tr j = oppClass P.mat P.tr k from hOpp)
+    have hi : Q.inputClass k = P.inputClass k := rfl
+    have hnk := hnorm k hk
+    have hnj := hnorm j (hj.trans hk)
+    cases htk : P.tr k with
+    | false =>
+      have htj : P.tr j = true := by cases h : P.tr j <;> simp_all
+      have he : (P.source (P.mat k), P.target (P.mat k)) ∈ conventionIEdges P K :=
+        Or.inr ⟨j, hj.trans hk, k, hk, hj, hm, htj, htk, by simp [Program.edge, Program.inputClass, Program.outputClass, htk]⟩
+      have hz := (hpos (hm ▸ hmem (hj.trans hk) htj) he).ne'
+      have heq (n : PosProfile C) : crossWeight Q v p n k j = (σ₀ (P.mat k))⁻¹ := by
+        have hd : 0 < (n.1 (P.source (P.mat k)) : ℝ) := Nat.cast_pos.2 (n.2 _)
+        rw [crossWeight, hi, hnk, hnj, hσf htk, hσt htj, hm]
+        simp only [htk, htj,
+          hz, Bool.false_eq_true, ite_true, ite_false, true_and, false_and, and_false, Program.inputClass, one_mul, mul_one, ← pow_two, Real.sq_sqrt hd.le]
+        field_simp [hd.ne', hz]
+      have hγ : p.γ k = (σ₀ (P.mat k))⁻¹ := by simp [p, companionScales, sourceScales, htk]
+      simpa only [heq, hγ] using
+        (tendsto_const_nhds : Tendsto (fun _ : PosProfile C => (σ₀ (P.mat k))⁻¹) F (𝓝 ((σ₀ (P.mat k))⁻¹)))
+    | true =>
+      have htj : P.tr j = false := by cases h : P.tr j <;> simp_all
+      have hγ : p.γ k = σ₀ (P.mat k) := by simp [p, companionScales, sourceScales, htk]
+      by_cases hz : σ₀ (P.mat k) = 0
+      · have heq (n : PosProfile C) : crossWeight Q v p n k j = S n (P.mat k) := by
+          have hd : 0 < (n.1 (P.target (P.mat k)) : ℝ) := Nat.cast_pos.2 (n.2 _)
+          have he : 0 < (n.1 (P.source (P.mat k)) : ℝ) := Nat.cast_pos.2 (n.2 _)
+          rw [hroot _ _ (hmem hk htk), Real.sqrt_div hd.le]
+          rw [crossWeight, hi, hnk, hnj, hσt htk, hσf htj, hm]
+          simp only [htk, htj, hz,
+            Bool.false_eq_true, ite_true, ite_false, true_and, false_and, Program.inputClass, mul_one]
+          field_simp [Real.sqrt_ne_zero'.2 hd, Real.sqrt_ne_zero'.2 he] <;>
+            nlinarith [Real.sq_sqrt hd.le]
+        simpa only [heq, hγ] using hlim (P.mat k)
+      · have heq (n : PosProfile C) : crossWeight Q v p n k j = (S n (P.mat k))^2 / σ₀ (P.mat k) := by
+          have hd : 0 < (n.1 (P.source (P.mat k)) : ℝ) := Nat.cast_pos.2 (n.2 _)
+          rw [hsq _ _ (hmem hk htk)]
+          rw [crossWeight, hi, hnk, hnj, hσt htk, hσf htj, hm]
+          simp only [htk, htj, hz,
+            Bool.false_eq_true, ite_true, ite_false, true_and, false_and, and_false, Program.inputClass, mul_one, ← pow_two, Real.sq_sqrt hd.le, div_div]
+        have hdiv : σ₀ (P.mat k) ^ 2 / σ₀ (P.mat k) = σ₀ (P.mat k) := by
+          rw [pow_two, mul_div_cancel_right₀ _ hz]
+        simpa only [heq, hγ, hdiv] using ((hlim (P.mat k)).pow 2).div_const (σ₀ (P.mat k))
 
 /-- Translate the seeded tails using proved conjugation and the frozen identification. -/
 lemma companion_decode_tails {σ₀ : Fin M → ℝ}
@@ -342,7 +482,85 @@ theorem vardim_conventionI_directed {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, Co
 lemma conventionI_centers_eq_balanced (n : PosProfile C) :
     ∀ k ≤ K, P.pop (sourceScales P (transposeScales P K n)) k =
       P.pop (P.balanced (VardimRate.minimumRatios n.1)) k := by
-  sorry
+  let σ := transposeScales P K n
+  let p := sourceScales P σ
+  let q := P.balanced (VardimRate.minimumRatios n.1)
+  have hw (c : C) : (n.1 c : ℝ) ≠ 0 := (Nat.cast_pos.2 (n.2 c)).ne'
+  have hmin : (minDim n.1 : ℝ) ≠ 0 := (Nat.cast_pos.2 (minDim_pos n.2)).ne'
+  have hratio (a b : C) :
+      VardimRate.minimumRatios n.1 a / VardimRate.minimumRatios n.1 b =
+        (n.1 a : ℝ) / n.1 b :=
+    div_div_div_cancel_right₀ hmin _ _
+  have hσ (m : Fin M) (hm : m ∈ transposed P K) :
+      σ m = √((n.1 (P.target m) : ℝ) / n.1 (P.source m)) := by
+    simpa [σ, transposeScales, hm]
+  have hmem (j : ℕ) (hj : j < K) (ht : P.tr j = true) :
+      P.mat j ∈ transposed P K := by
+    simp only [transposed, Finset.mem_filter, Finset.mem_univ, true_and]
+    exact ⟨j, hj, rfl, ht⟩
+  have hs (j : ℕ) (hj : j < K) : p.σ j = q.σ j := by
+    change (if P.tr j then σ (P.mat j) else 1) =
+      √(VardimRate.minimumRatios n.1 (P.inputClass j) /
+        VardimRate.minimumRatios n.1 (P.source (P.mat j)))
+    rw [hratio]
+    cases ht : P.tr j with
+    | false => simp [Program.inputClass, ht, hw]
+    | true => simpa [Program.inputClass, ht] using hσ _ (hmem j hj ht)
+  have hg (j : ℕ) (hj : j < K) (hopp : P.hasOpp j) : p.γ j = q.γ j := by
+    change (if P.tr j then σ (P.mat j) else (σ (P.mat j))⁻¹) =
+      √(VardimRate.minimumRatios n.1 (P.inputClass j) /
+        VardimRate.minimumRatios n.1 (P.outputClass j))
+    rw [hratio]
+    cases ht : P.tr j with
+    | false =>
+      obtain ⟨i, hi, hc⟩ := hopp
+      obtain ⟨hm, htr⟩ := (cls_eq_opp_iff P.mat P.tr).1 hc
+      have hti : P.tr i = true := by
+        cases he : P.tr i <;> simp_all
+      have hmi : P.mat j ∈ transposed P K := hm ▸ hmem i (hi.trans hj) hti
+      simp only [ht, Bool.false_eq_true, ite_false, Program.inputClass, Program.outputClass]
+      simp only [ht, Bool.false_eq_true, ite_false, hσ _ hmi]
+      rw [← Real.sqrt_inv, inv_div]
+    | true => simpa [Program.inputClass, Program.outputClass, ht] using hσ _ (hmem j hj ht)
+  have he (k : ℕ) (hk : k < K) (φ : (j : ℕ) → Row j → ℝ) (μ : Measure (Row k)) :
+      stepRow P.mat P.tr p.σ φ p.γ μ = stepRow P.mat P.tr q.σ φ q.γ μ := by
+    have hi (j : ℕ) : inp p.σ φ k j = inp q.σ φ k j := by
+      funext u
+      unfold inp
+      split_ifs with hj
+      · rw [hs j (hj.trans_lt hk)]
+      · rfl
+    have hG : popGram p.σ φ μ = popGram q.σ φ μ := by
+      funext a b
+      simp only [popGram, hi]
+    have hB (w : Fin (2*M)) : retained P.mat P.tr p.σ φ μ w = retained P.mat P.tr q.σ φ μ w := by
+      simp only [retained, hG]
+    have hc : cStar P.mat P.tr p.σ φ μ = cStar P.mat P.tr q.σ φ μ := by
+      simp only [cStar, hB, hG]
+    have hres : resStar P.mat P.tr p.σ φ μ = resStar P.mat P.tr q.σ φ μ := by
+      funext u
+      simp only [resStar, hB, hc, hi]
+    by_cases ho : P.hasOpp k
+    · have hd : dStar P.mat P.tr p.σ φ p.γ μ = dStar P.mat P.tr q.σ φ q.γ μ := by
+        simp only [dStar, hG, hB, hg k hk ho, hres]
+      funext z
+      simp only [stepRow, meanStar, qStar, hB, hc, hi, hres, hd]
+    · have hempty : retained P.mat P.tr q.σ φ μ (oppClass P.mat P.tr k) = ∅ := by
+        apply Finset.eq_empty_of_forall_notMem
+        intro j hj
+        obtain ⟨hlt, heq, _⟩ := mem_retained_iff.1 hj
+        exact ho ⟨j, hlt, heq⟩
+      funext z
+      simp only [stepRow, meanStar, qStar, hB, hc, hres, hempty, Finset.sum_empty]
+  intro k
+  induction k with
+  | zero => intro _; rfl
+  | succ k ih =>
+    intro hk
+    have hk' : k < K := hk
+    have hp : P.popWith p (fun _ => none) k = P.popWith q (fun _ => none) k := ih hk'.le
+    change P.popWith p (fun _ => none) (k+1) = P.popWith q (fun _ => none) (k+1)
+    simp only [Program.popWith, hp, he k hk']
 
 lemma conventionI_realLimit_eq_balanced (n : PosProfile C) :
     P.realLimit (sourceScales P (transposeScales P K n)) c f =
