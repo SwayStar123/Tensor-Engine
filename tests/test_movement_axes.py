@@ -96,3 +96,20 @@ def test_movement_inputs_name_each_spatial_axis():
         data = torch.arange(2 ** len(source.layout), dtype=torch.float64).view(*([2] * len(source.layout)))
         ctx = SimpleNamespace(size=lambda dim: dim.base_size, dtype=data.dtype)
         assert torch.equal(interpret(de, op, [data], None, ctx), of(op).run(op, [data], None, ctx))
+
+
+def test_permutation_uses_the_executed_view_not_its_initial_placement():
+    """Tracing inserts a singleton after the graph builder has already placed the original three axes."""
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = None
+    x.placement = ("batch", ("position", "x", 1), d)
+    view = g.reshape(x, (d,), "view")
+    view.producer.attrs.update(physical_shape=("batch", 1, 2, d), source_batch_axis=0)
+    op = g.reshape(view, (d,), "transposed", order=(0, 1, 3, 2)).producer
+    data = torch.arange(12, dtype=torch.float64).reshape(2, 1, 2, 3)
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, dtype=data.dtype)
+    assert op.output.physical_layout == ("batch", 1, d, 2)
+    assert of(op).axis_links(op) == [[("out", 0), ("in", 0, 0)]]
+    assert torch.equal(interpret(of(op).defn(op), op, [data], None, ctx), data.transpose(2, 3))

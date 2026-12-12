@@ -222,3 +222,19 @@ def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity():
     source.layout = None
     with pytest.raises(UndeclaredSums, match="without a bound extent"):
         prim.accumulations(op, reading)
+
+
+def test_stacking_entries_never_adds_a_depth_accumulation():
+    from tensor_engine import Graph, Mono
+    from tensor_engine.graph import DENSE
+
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding=DENSE)
+    depth = Mono.of(depth=1)
+    stack = g.depth_stack(x, "stack", depth)
+    push = g.depth_push(stack, x, "push")
+    for tensor in (stack, push):
+        assert of(tensor.producer).forward_sums(tensor.producer) == ()
+    stream = g.stream(x, "stream", depth)
+    writes, = of(stream.producer).forward_sums(stream.producer)
+    assert writes.length == depth
