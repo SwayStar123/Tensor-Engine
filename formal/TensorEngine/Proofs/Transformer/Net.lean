@@ -9,10 +9,11 @@
      z_p = rmsnormGain εN γF x_Lp,  f_p = linear (1/n) R z_p ∈ ℝ^O,  loss Σ_p ℓ_p(f_p) of the forward network.
    The head sum is the merged-head W_o (`Heads.merge_linear`). head_dim = d_model = d_ff = n is a fixed-ratio instance
    of the engine graph (W_o fan-in heads·head_dim ∝ width), so the same exponents apply. Training is the run of the
-   AdamNet network generated from the forward IR, `(tfF c).net` (`Fwd.lean`) from the init θ (`netState`): embedding columns, gains and readout rows are
-   its vector parameters, and `netW` reads the weights from its state. The backward fields (`Fld.dx` …) are the IR's
-   backward rows (adjoints) at that state; they are not claimed to be loss derivatives. `Gradient.lean` proves that
-   the parameter gradients built from them are the loss gradient of this forward network, under its hypotheses. -/
+   AdamNet network generated from the forward IR, `(tfF c).net` (`Fwd.lean`), from the init θ (`netState`): embedding
+   columns, gains and readout rows are its vector parameters, and `netW` reads the weights from its state. The
+   backward field `Fld.adj` is the generated adjoint row at that state, not claimed to be a loss derivative.
+   `Gradient.lean` proves that the parameter gradients built from them are the loss gradient of this forward network,
+   under its hypotheses. -/
 import TensorEngine.Proofs.Transformer.Fwd
 
 open Finset
