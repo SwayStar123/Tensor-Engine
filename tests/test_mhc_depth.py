@@ -22,7 +22,7 @@ from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
 from tensor_engine.parameterization import Rule
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
-from tensor_engine.provenance import scoped, zero_set
+from tensor_engine.provenance import scoped
 from tensor_engine.solve import derive_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.update_norms import Balanced
@@ -299,7 +299,7 @@ def test_fused_mhc_slice_deltas_follow_the_rule_along_depth(float64, step):
     d = derive_for(traced.graph, optimizer)
     assert fused not in d.row_steps[1].shifts
     split = parts.slices_of(d.graph)
-    with scoped(zero_set(d)):
+    with scoped():
         blocks = dict(parts._slice_gradients(d, optimizer, split, {fused}, parts.RowBlockSteps()))[fused]
     largest = mono_max(g for g, _ in blocks.values())
     gaps = {reader: g - largest for reader, (g, _) in blocks.items()}

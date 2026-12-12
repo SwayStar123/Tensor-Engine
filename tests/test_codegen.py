@@ -17,7 +17,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
-from tensor_engine.calculus import LION, MUON, SGD, Sphere
+from tensor_engine.calculus import Assignment, LION, MUON, SGD, Sphere
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
@@ -35,6 +35,182 @@ from tests.cached import cache
 from tests.test_frontend import GroupedCNN
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkeypatch):
+    from tensor_engine import derive
+    from tensor_engine.graph import CALLABLE_DECLARATIONS
+    from tensor_engine.linting import lint
+    from tensor_engine.objectives import Objective
+    from tensor_engine.primitives.base import declared_base, sign_symmetric_draw
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.validate import at_measurement
+    from tests.test_copy_sum import COPY_BASE, _span_prefix
+
+    class Readout(nn.Module):
+        def __init__(self, width, zero=False):
+            super().__init__()
+            self.readout = nn.Linear(width, 2, bias=False)
+            if zero:
+                nn.init.zeros_(self.readout.weight)
+
+        def forward(self, x):
+            return self.readout(x)
+
+    def example(model):
+        return (torch.ones(2, model.readout.in_features),)
+
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(0)
+        traced = trace(Readout, example, (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+        declared = trace(lambda w: Readout(w, zero=True), example, (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+    # Refresh must not rewrite a caller's declarations, including on graphs with a span-cap cache.
+    spanned = _span_prefix(True)
+    uncapped = spanned.declarations()
+    first_span = derive_for(spanned, ADAM)
+    assert first_span.graph.tensors["W"].producer.attrs["span_rank"]
+    derive_for(spanned, SGD)
+    derive(spanned)
+    assert spanned.declarations() == uncapped
+    span_shape = Shape({**COPY_BASE, "r": 4}, {"width": 1.0}, {})
+    GraphModel(spanned, first_span, parameterize(first_span, ADAM), span_shape)
+    lint(spanned, ADAM, derivation=first_span)
+
+    original = traced.graph.declarations()
+    first = derive_for(traced.graph, ADAM)
+    first_rules = parameterize(first, ADAM)
+    derive_for(traced.graph, SGD)
+    derive(traced.graph)
+    assert traced.graph.declarations() == original
+    GraphModel(traced.graph, first, first_rules, Shape(traced.base_sizes, {"width": 1.0}, {}))
+    lint(traced, ADAM, derivation=first)
+    generate(traced, Readout(8), first_rules, {"width": 8}, 0.01, 1e-8, derivation=first,
+             reference=traced.bases, base_betas=(0.9, 0.99), premises=coefficient_premises(first), optimizer=ADAM)
+
+    class Annotation:
+        pass
+
+    cyclic = copy.deepcopy(traced.graph)
+    annotation = Annotation()
+    annotation.original = annotation
+    cyclic.ops[0].attrs["annotation"] = annotation
+    cyclic.ops[0].attrs["recursive"] = recursive = {"list": []}
+    recursive["list"].append(recursive)
+    recursive["list"].append(recursive["list"])
+    assert cyclic.declarations() == copy.deepcopy(cyclic).declarations()
+
+    optimizer = Assignment([(lambda p, _: p.zero_init, SGD, None), (lambda *_: True, ADAM, None)],
+                           "SGD for zero starts")
+    name = "readout.weight"
+    drawn = parameterize(derive_for(traced.graph, optimizer), optimizer)
+    d = derive_for(traced.graph, optimizer, init={name: "zero"})
+    zero = derive_for(declared.graph, optimizer)
+    rules = parameterize(d, optimizer)
+    assert rules == parameterize(zero, optimizer)
+    assert CALLABLE_DECLARATIONS not in d.stated
+    assert not traced.graph.params[name].zero_init
+    assert parameterize(derive_for(traced.graph, optimizer), optimizer) == drawn
+    for result in (d, zero):
+        y = result.graph.loss_inputs[0]
+        assert not sign_symmetric_draw(y.producer)
+        base = declared_base(y, result.graph)
+        assert base is None or base.value == 0
+
+    scale = {"width": 8}
+    kwargs = dict(reference=traced.bases, base_betas=(0.9, 0.99), optimizer=optimizer)
+    engine = traced.engine_model(scale, rules, d)
+    with pytest.raises(ValueError, match="disagree on zero init"):
+        GraphModel(copy.deepcopy(traced.graph), d, rules, engine.shape)
+    with pytest.raises(ValueError, match="rules disagree on zero init"):
+        GraphModel(d.source, d, drawn, engine.shape)
+    x = torch.ones(2, 1, 8, dtype=torch.float64)
+    (actual,), _ = engine(None, inputs={traced.graph.ops[0].inputs[0].name: x})
+    assert torch.count_nonzero(actual) == 0
+
+    model = Readout(8)
+    (group,) = traced.param_groups(model, rules, scale, 0.01, stock=True, **kwargs)
+    assert group["stock"] == rules[name].stock == "SGD"
+    generated = generate(traced, model, rules, scale, 0.01, derivation=d, init_law="uniform",
+                         premises=coefficient_premises(d), **kwargs)
+    assert generated.stock == group["stock"]
+    assert generated.stated[:1] == stated("uniform", d.source)
+    assert generated.stated[:1] != stated("uniform", traced.graph)[:1]
+    generated.load()["init_"](model)
+    assert torch.equal(model(x.squeeze(1).to(model.readout.weight.dtype)), actual.squeeze(1).to(model.readout.weight.dtype))
+    with monkeypatch.context() as edited:
+        edited.setattr(d.source.params[name], "pretrained", True)
+        with pytest.raises(ValueError, match="declarations have changed"):
+            generate(traced, model, rules, scale, 0.01, derivation=d, premises=coefficient_premises(d), **kwargs)
+        with pytest.raises(ValueError, match="declarations have changed"):
+            lint(traced, optimizer, derivation=d)
+
+    base = engine.shape.base
+    batch_one, batch_four = (at_measurement(traced.graph, base, {}, batch=b, seq=1) for b in (1, 4))
+    by_uses = Assignment([(lambda _, geometry: geometry.base_uses == 4, SGD, None),
+                          (lambda *_: True, ADAM, None)], "SGD for four base uses")
+    measured = derive_for(batch_four, by_uses)
+    measured_rules = parameterize(measured, by_uses)
+    assert measured_rules[name].stock == "SGD"
+    measured_model = GraphModel(batch_four, measured, measured_rules, engine.shape)
+    group_options = dict(optimizer=by_uses, stock=True, base_betas=(0.9, 0.99))
+    assert param_groups(measured_model, 0.01, **group_options)[0]["stock"] == "SGD"
+    with pytest.raises(ValueError, match="another graph"):
+        GraphModel(batch_one, measured, measured_rules, engine.shape)
+    with monkeypatch.context() as edited:
+        edited.setitem(measured.graph.base_uses, name, batch_one.base_uses[name])
+        with pytest.raises(ValueError, match="declarations have changed"):
+            param_groups(measured_model, 0.01, **group_options)
+    batch_four.base_uses[name] = batch_one.base_uses[name]
+    with pytest.raises(ValueError, match="declarations have changed"):
+        GraphModel(batch_four, measured, measured_rules, engine.shape)
+    with pytest.raises(ValueError, match="declarations have changed"):
+        param_groups(measured_model, 0.01, **group_options)
+
+    full = copy.deepcopy(traced.graph)
+    x_name = full.ops[0].inputs[0].name
+    dead = full.linear(full.tensors[x_name], full.loss_inputs[0].dims, "dead")
+    with_dead = derive_for(full, optimizer, init={name: "zero"})
+    dead_rules = parameterize(with_dead, optimizer)
+    assert sign_symmetric_draw(dead.producer) and dead.name in with_dead.unreached
+    with pytest.raises(ValueError, match="no derived init for unreached"):
+        GraphModel(with_dead.source, with_dead, dead_rules, engine.shape)
+    live = GraphModel(with_dead.graph, with_dead, dead_rules, engine.shape).double()
+    _, recording = live(None, record=True, inputs={x_name: x})
+    assert dead.name not in recording and "dead__0" not in live.params
+
+    class Cotangent:
+        def __call__(self, y, targets):
+            return torch.ones_like(y)
+
+        def __reduce__(self):
+            raise TypeError("this objective callable cannot be serialized")
+
+    law = Cotangent()
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(0)
+        opaque_trace = trace(Readout, example, (8, 16), {"x": "BF"}, objective=Objective(law, "sum", "mean", "mean"))
+    opaque = derive_for(opaque_trace.graph, optimizer, init={name: "zero"})
+    (loss,) = opaque.source.loss_inputs
+    assert opaque.source.objectives[loss].law is law
+    assert CALLABLE_DECLARATIONS in opaque.stated
+    opaque_rules = parameterize(opaque, optimizer)
+    premises = coefficient_premises(opaque)
+    assert CALLABLE_DECLARATIONS in opaque_rules[name].assumes
+    opaque_model = GraphModel(opaque.graph, opaque, opaque_rules, engine.shape)
+    assert CALLABLE_DECLARATIONS in opaque_model.stated
+    opaque_code = generate(opaque_trace, Readout(8), opaque_rules, scale, 0.01,
+                           derivation=opaque, premises=premises, **kwargs)
+    assert CALLABLE_DECLARATIONS in opaque_code.stated
+    assert opaque_code.load()["DECLARATION_PREMISES"] == {CALLABLE_DECLARATIONS.name: CALLABLE_DECLARATIONS.statement}
+    finding, = (f for f in lint(opaque_trace, optimizer, derivation=opaque) if f.kind == "premise")
+    assert CALLABLE_DECLARATIONS in finding.assumes
+    objective = opaque.source.objectives[loss]
+    opaque.source.objectives[loss] = replace(objective)
+    opaque.require_graph(opaque.source)
+    for edited in (replace(objective, law=Cotangent()), replace(objective, batch="sum")):
+        opaque.source.objectives[loss] = edited
+        with pytest.raises(ValueError, match="declarations have changed"):
+            opaque.require_graph(opaque.source)
 
 
 class MarkerGPT(GPT):
