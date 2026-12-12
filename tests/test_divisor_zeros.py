@@ -197,3 +197,15 @@ def test_a_dtype_free_route_zero_must_survive_half_precision(eps):
     row = torch.zeros(1, 2, dtype=torch.float16)
     out = torch_ops.route(row, torch.ones_like(row), 2, eps=eps)
     assert of(route).forward_zero(route, [True, False], None) == bool((out == 0).all())
+
+
+def test_a_selection_bias_is_not_part_of_the_score_sum():
+    from tensor_engine import torch_ops
+    from tests.defn_corpus import route
+
+    op = next(op for op in route(True, 0).ops if op.kind == "route")
+    scores = torch.tensor([[0.0] * 4, [1.0] * 4], dtype=torch.float64)
+    values = torch.zeros(2, 4, 3, dtype=torch.float64)
+    y = torch_ops.route(scores, values, 2, bias=torch.arange(4))
+    known = of(op).constants(op, _step(op, [scores, values], (2, 3)))
+    assert (known == 0).all(-1).tolist() == (y == 0).all(-1).tolist() == [False, True]
