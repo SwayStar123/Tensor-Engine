@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundedModeTransfer
 import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
 
 open Set Filter MeasureTheory
@@ -54,7 +54,53 @@ lemma ratio_setwise_rows {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ConstantH
     ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
       |(matsLaw M (Width (n j)) {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}).toReal -
         (P.classLaw (P.balanced ρ) K c N).toReal| < ε := by
-  sorry
+  intro N hN ε hε
+  classical
+  let g : Row K → ℝ := N.indicator (fun _ => 1)
+  let f₀ : Row K × Row L → ℝ := g ∘ Prod.fst
+  let p : Scales := P.balanced ρ
+  have hp := constant_jointBorel h
+  have hg : Measurable g := measurable_const.indicator hN
+  have hgb (u : Row K) : |g u| ≤ 1 := by
+    by_cases hu : u ∈ N <;> simp [g,hu]
+  have hTest : Measurable (P.classTest c f₀) :=
+    hg.comp ((measurable_mask c).comp measurable_fst)
+  have he := constant_bounded_exact h c g hg ⟨1,hgb⟩
+  have hRatio := (vardim_feedback_local.{0} hρ he).2.2 n w hn
+  have hProb : InProbability P .source c f₀ n (fun _ => p) := by
+    apply hRatio.1 hw
+    simpa only [allDraws,compl_univ,measure_empty] using
+      (tendsto_const_nhds : Tendsto (fun _ : ℕ => (0 : ℝ≥0∞)) atTop (𝓝 0))
+  have hModes := bounded_marginal_modes_of_tails P .source c f₀ atTop n (fun _ => p)
+    hp hTest ⟨1,fun x => hgb x.1⟩ (fun δ hδ => by
+      apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hProb δ hδ) (fun _ => bot_le)
+      intro j
+      exact measure_mono fun _ he => Or.inl he)
+  have hμ : P.realLimit p c f₀ = (P.classLaw p K c N).toReal := by
+    change (∫ u, g (P.mask c u) ∂(P.pop p K).law) = _
+    rw [← integral_map (μ := (P.pop p K).law) (measurable_mask (P := P) c).aemeasurable hg.aestronglyMeasurable]
+    change (∫ u, N.indicator (fun _ => (1 : ℝ)) u ∂P.classLaw p K c) = _
+    exact integral_indicator_one hN
+  filter_upwards [hModes.2.1 (ε/2) (half_pos hε)] with j hj i hi
+  let E := {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}
+  have hEm : MeasurableSet E := hN.preimage
+    ((measurable_mask (P := P) c).comp ((measurable_pi_apply i).comp
+      (measurable_window_run (v := .source) hp le_rfl (n j))))
+  have he : (∫ W, f₀ (Program.observe P .source c (n j) W i) ∂matsLaw M (Width (n j))) =
+      (matsLaw M (Width (n j)) E).toReal := by
+    have hEq (W : Draw M (n j)) : f₀ (Program.observe P .source c (n j) W i) =
+        E.indicator (fun _ => 1) W := by
+      change N.indicator (fun _ => (1 : ℝ)) (Program.observe P .source c (k := K) (n j) W i).1 = _
+      by_cases hw : W ∈ E
+      · rw [Set.indicator_of_mem hw,Set.indicator_of_mem (show
+          (Program.observe P .source c (k := K) (n j) W i).1 ∈ N from hw)]
+      · rw [Set.indicator_of_notMem hw,Set.indicator_of_notMem (show
+          (Program.observe P .source c (k := K) (n j) W i).1 ∉ N from hw)]
+    simp_rw [hEq]
+    exact integral_indicator_one hEm
+  have H := hj i hi
+  rw [he,hμ] at H
+  exact H.trans_lt (half_lt_self hε)
 
 /-- P446 3.2(4b): bounded and polynomial modes need only the single positive limiting ratio. -/
 theorem vardim_feedback_ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
@@ -66,9 +112,15 @@ theorem vardim_feedback_ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h 
     ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
       (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
       ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
-    DistinctRows (K := K) P .source n (P.balanced ρ) :=
-  ⟨class_exchangeable P .source K (hybrid_joint_borel P c f (comp_to_hybrid h)),
-    ratio_modes P c f hρ h n w hn hw⟩
+    DistinctRows (K := K) P .source n (P.balanced ρ) ∧
+    (ConstantHyp P (P.balanced ρ) K →
+      ∀ N : Set (Row K), MeasurableSet N → ∀ ε > (0 : ℝ), ∀ᶠ j in atTop,
+      ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
+        |(matsLaw M (Width (n j)) {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}).toReal -
+          (P.classLaw (P.balanced ρ) K c N).toReal| < ε) := by
+  obtain ⟨hb, he, hm, ha, hd⟩ := ratio_modes P c f hρ h n w hn hw
+  exact ⟨class_exchangeable P .source K (hybrid_joint_borel P c f (comp_to_hybrid h)),
+    hb, he, hm, ha, hd, fun hc => ratio_setwise_rows P c hρ hc n w hn hw⟩
 
 /-- P449 6.2: partitions may vary with ratio; bounded and globally polynomial modes on the box. -/
 theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f) :
