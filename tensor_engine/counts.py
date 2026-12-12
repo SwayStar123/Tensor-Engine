@@ -7,6 +7,7 @@ from typing import NamedTuple
 from .exponents import ONE, Mono, is_mono
 from .graph import Dim, Graph
 from .lipschitz import layout_of
+from .physical_layout import holds_features
 
 
 class CountAnalysis:
@@ -196,6 +197,12 @@ def layout_lead(t) -> tuple | None:
             return None
         lead.remove(dim)
     return ("mul", *lead)
+
+
+def position_axes(layout) -> tuple[int, ...]:
+    """The axes of a physical layout holding positions, read row-major as one (`layout_lead`'s entries): those neither
+    the example axis nor a feature (`physical_layout.holds_features`)."""
+    return tuple(a for a, entry in enumerate(layout) if not _example_axis(entry) and not holds_features(entry))
 
 
 def _example_axis(entry) -> bool:

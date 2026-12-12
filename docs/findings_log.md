@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Channels-first index maps fixed at the root: positions are the layout's grid, row-major
+
+Cause: `spatial_pool` and `spatial_transform` took physical axis 1 as the position axis, where counts
+(`counts.layout_lead`) and the oracle read every layout axis that is neither the example axis nor a feature, row-major.
+One reading now, `counts.position_axes` (the oracle's `grid_axes`; `index_maps.lead_axes` splits a pairwise tensor's
+queries from its keys). Pool: a window, covering where `spatial_pool.covers` proves it at every shape; crop / pad: a
+window or TOP by the amounts on the grid axes; roll: permute when it rolls a grid axis; nearest resize: a covering window
+(identity claimed output p reads input p); spatial unfold: covering only where `covers` holds (it claimed it at any
+stride). Consumers: `reads` only (extents keep no other position relation; liveness reads execution). A covering window
+floors its output at one position (`_floors`), so the pool conformance graph's reads become proven and its W_in, W_avg,
+W_max no longer state `eps-damped onset`; the transform graph's crop + pad reads TOP where `nearest` was read at every
+position (its cropped first row and column are not). No coefficient moves; no derivation-grid graph has these ops.
 ## 2026-12-12 — Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores
 
 A floored divisor's branch and an inexact `saturate` are over-statements: covered in monotone positions, never in a

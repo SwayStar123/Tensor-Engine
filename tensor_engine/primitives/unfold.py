@@ -11,7 +11,7 @@ from ..index_maps import IndexMap, Map
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .reshape import _linked
-from .spatial_pool import _pair
+from .spatial_pool import _pair, covers
 
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
@@ -60,8 +60,10 @@ class Unfold(Gather, Primitive):
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
 
     def index_map(self, op):
-        # a spatial unfold's (channel, tap) slots each read their channel, every channel read by some
-        return IndexMap((Map(("window", op.attrs["unfold"]["kind"] == "spatial"), "top"),), None)
+        # each output position (window) reads its taps' input positions; a spatial unfold's windows may cover them all
+        config, layout = op.attrs["unfold"], op.inputs[0].physical_layout
+        spatial = config["kind"] == "spatial" and layout is not None
+        return IndexMap((Map(("window", spatial and covers(config, layout[2:])), "top"),), None)
 
     def axis_links(self, op):
         """Kept feature coordinates, including the channel factor of merged channel/tap storage."""

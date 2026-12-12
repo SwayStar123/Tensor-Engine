@@ -22,6 +22,7 @@ from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
 from .lipschitz import feature_axes, feature_entries
+from .counts import position_axes
 from .physical_layout import holds_features
 from .primitives import of
 from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, entry_ceiling, entry_floor,
@@ -152,15 +153,15 @@ def position_axis(t, x) -> int | None:
 
 
 def grid_axes(t, x) -> tuple[int, ...] | None:
-    """The executed axes of ``t``'s positions past the batch, read as one row-major axis (`counts.layout_lead`'s
-    entries): 1 after the batch, else a layout's (one axis per executed one, the batch first) entries besides the batch
-    and its features (`physical_layout.holds_features`); None: neither, or a pairwise layout (`_key_reads` probes it)."""
+    """The executed axes of ``t``'s positions past the batch, read as one row-major axis: 1 after the batch, else a
+    layout's (one axis per executed one, the batch first) `counts.position_axes`; None: neither, or a pairwise layout
+    (`_key_reads` probes it)."""
     if positions(t, x) == 2:
         return (1,)
     layout = t.physical_layout
     if layout is None or laid_out_pairwise(t) or len(layout) != x.dim() or layout[0] != "batch":
         return None
-    return tuple(a for a, entry in enumerate(layout) if a and not holds_features(entry)) or None
+    return position_axes(layout) or None
 
 
 def flat(x, axes: tuple[int, ...]):

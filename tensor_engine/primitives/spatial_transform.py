@@ -9,7 +9,7 @@ from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from ..index_maps import IndexMap, Map, position_wise, unknown
+from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
 from .dependence import Gather
 from .offset import runtime_leaf
@@ -20,15 +20,18 @@ def inserts_constant(transform) -> bool:
     return transform[0] == "pad" and transform[2] not in (None, 0) and any(amount > 0 for amount in transform[1])
 
 
-def _window(transform, rank: int):
-    """How a pad or resize reads the position axis (1): untouched, else cropped (each output position one input
-    position) or padded (a padded position reads none: not known)."""
-    if transform[0] != "pad":
+def _relation(transform, rank: int, positions: tuple[int, ...]):
+    """How a pad or resize reads the positions (the row-major ``positions`` axes): untouched, else cropped (each output
+    position one input position), resized by integer factors (one each, every input position read by some) or padded
+    (a padded position reads none: not known)."""
+    moved = set(_moved_axes(transform, rank)) & set(positions)
+    if not moved:
         return "identity"
-    amounts = dict(zip(range(rank - 1, -1, -1), zip(transform[1][::2], transform[1][1::2])))
-    if amounts.get(1, (0, 0)) == (0, 0):
-        return "identity"
-    return ("window", False) if all(isinstance(amount, int) and amount <= 0 for amount in amounts[1]) else "top"
+    if transform[0] == "interpolate":
+        factors = transform[1] if isinstance(transform[1], (tuple, list)) else (transform[1],)
+        return "window", all(type(f) is int and f >= 1 for f in factors)
+    amounts = [transform[1][2 * (rank - 1 - a) + k] for a in moved for k in (0, 1)]
+    return ("window", False) if all(isinstance(amount, int) and amount <= 0 for amount in amounts) else "top"
 
 
 def _moved_axes(transform, rank: int) -> tuple[int, ...]:
@@ -91,17 +94,18 @@ class SpatialTransform(Gather, Primitive):
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
     def index_map(self, op):
-        # a roll is a bijection of entries: of features within a position, or of positions
+        # a roll is a bijection of entries: of features within a position, or of positions, or of keys
         transform, shape = op.attrs["transform"], op.attrs["input_shape"] or op.inputs[0].physical_layout
         if not shape:
             return unknown(op)
+        positions, keys = lead_axes(op.inputs[0], shape)
         if transform[0] != "roll":      # a pad (a crop) of trailing axes, a resize of the spatial ones (2 on)
-            return IndexMap((Map(_window(transform, len(shape)), "top"),), None)
-        rolled = {d % len(shape) for d in transform[2] if not isinstance(shape[d], Dim)}
-        if not rolled:
+            return IndexMap((Map(_relation(transform, len(shape), positions), "top"),), None)
+        rolled = set(_moved_axes(transform, len(shape)))
+        if not rolled & {*positions, *keys}:
             return position_wise(op)
-        return IndexMap((Map("permute" if 1 in rolled else "identity", "permute" if rolled - {1} else "identity"),),
-                        None)
+        return IndexMap((Map("permute" if rolled & set(positions) else "identity",
+                             "permute" if rolled & set(keys) else "identity"),), None)
 
     def layout_map(self, op, layout):
         # a constant resize, or a pad or crop by fixed amounts, shifts an extent by a constant factor or offset: the
