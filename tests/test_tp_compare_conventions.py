@@ -228,7 +228,7 @@ def test_a_refused_alignment_keeps_its_reason_in_the_rows_note():
     from tensor_engine.tp.compare import ALIGNMENT_NOTE, _alignment_note
     refused = TRAINED_ALIGNMENT.refused_by(ValueError("the scale cap"))
     assert _alignment_note(SimpleNamespace(stated=(refused,))) == (
-        f"{ALIGNMENT_NOTE} (Read so because an evaluation was refused: ValueError: the scale cap)")
+        f"{ALIGNMENT_NOTE} (read so because an evaluation was refused: ValueError: the scale cap)")
     assert _alignment_note(SimpleNamespace(stated=(TRAINED_ALIGNMENT,))) == ALIGNMENT_NOTE
     with pytest.raises(ValueError, match=f"do not state '{TRAINED_ALIGNMENT.name}'"):      # never a silent plain note
         _alignment_note(SimpleNamespace(stated=()))

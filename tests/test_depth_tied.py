@@ -237,9 +237,9 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
     reading = tuple(o.param.name for o in g.ops if o.param is not None and roles.depends_on(o.output, h_res))
     assert [issue.params for issue in coherent] == ([reading] if source == "buffer" else [])
     # ln_f divides by the stream the coherent sum sets: an attained reading of it, stated
-    attained = [s.statement for s in d.stated if s.name == "per-layer buffers coincide"]
-    assert [a.split(":")[0] for a in attained] == (["res_c"] if source == "buffer" else [])
-    assert source != "buffer" or "divisor" in attained[0]
+    attained = [s for s in d.stated if s.name == "per-layer buffers coincide"]
+    assert [a.at for a in attained] == ([("res_c",)] if source == "buffer" else [])
+    assert source != "buffer" or "divisor" in attained[0].statement
     if source == "buffer":
         clt = derive_for(g, ADAM, Assumptions(depth_tied=()))
         assert "per-layer buffers differ" in [item.name for item in clt.stated]

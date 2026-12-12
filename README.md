@@ -131,6 +131,7 @@ derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
 print(format_stated(derivation.stated))         # what the coefficients rest on, and how to check each
+print(format_stated(derivation.conventions))    # the engine's conventions it read: no premises on the model
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors,

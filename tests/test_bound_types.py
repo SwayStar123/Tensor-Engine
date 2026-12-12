@@ -114,10 +114,10 @@ def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncanc
         return d, stated, {name for name, items in d.param_stated.items() if stated in items}
     d, stated, params = charged(Assumptions())
     upstream = upstream_params([d.graph.tensors["ln_attn0"]]) & set(d.params)
-    assert "ln_attn0 (3 consumers)" in stated.at
+    assert "ln_attn0: 3 consumers" in stated.reasons
     assert upstream <= params and "unembed" not in params
     _, stated, _ = charged(Assumptions(gradient_scale="init"))
-    assert not any("ln_attn0" in site for site in stated.at) and "embed (2 consumers)" in stated.at
+    assert "ln_attn0" not in stated.at and "embed: 2 consumers" in stated.reasons
     _, independence, params = charged(Assumptions(gradient_scale="init"), RANDOM_BACKWARD_INDEPENDENCE.name)
     assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 
@@ -237,8 +237,8 @@ def _summed(branch: str | None):
     return g
 
 
-@pytest.mark.parametrize("branch, stated", [("relu", None), ("gelu_tanh", "W (2 consumers)"),
-                                            (None, "W (1 consumers, 2 uses)")])
+@pytest.mark.parametrize("branch, stated", [("relu", None), ("gelu_tanh", "W: 2 consumers"),
+                                            (None, "W: 1 consumers, 2 uses")])
 def test_a_consumer_sum_is_witnessed_only_by_a_witnessed_dominant_part(branch, stated):
     """A contribution strictly above the others witnesses the sum only through its witnessed part: relu's backward is
     attained (`act_backward_lower`), gelu_tanh's an upper_only row, so its larger contribution witnesses nothing. A
@@ -246,4 +246,4 @@ def test_a_consumer_sum_is_witnessed_only_by_a_witnessed_dominant_part(branch, s
     from tensor_engine import ADAM, derive_for
     d = derive_for(_summed(branch), ADAM)
     found = next((s for s in d.stated if s.name == "consumer-sum noncancellation"), None)
-    assert (found is None) if stated is None else found.at == (stated,)
+    assert (found is None) if stated is None else (found.at, found.reasons) == (("W",), (stated,))

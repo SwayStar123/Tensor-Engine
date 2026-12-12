@@ -498,8 +498,8 @@ def test_a_start_carry_reaches_a_read_its_writes_do_not_cancel(kind):
     stated."""
     d = derive_for(_writes(kind), ADAM)
     assert "read" in d.carried_reads and _read_rows(_writes(kind))[1]
-    (uncancelled,) = [s.at for s in d.stated if s.name == "attained change not cancelled"]
-    assert "read (non-lazy, its stream stream's start change)" in uncancelled
+    (uncancelled,) = [s for s in d.stated if s.name == "attained change not cancelled"]
+    assert "read" in uncancelled.at and "read: non-lazy, its stream stream's start change" in uncancelled.reasons
 
 
 class _Cuts(nn.Module):

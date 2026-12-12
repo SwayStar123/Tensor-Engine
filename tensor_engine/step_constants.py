@@ -1466,8 +1466,10 @@ class StepConstants:
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
                             f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
                             f"spread_within={summary(law.uses.spread_within)}, spread_across={summary(law.uses.spread_across)}")
-            statement = f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}"
-            return Stated("dense input law" if name not in self.overridden_inputs else "input law override", statement)
+            statement = (f"The input reads {source}: RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis "
+                         f"{law.kurt:g}; {correlations}.")
+            return Stated("dense input law" if name not in self.overridden_inputs else "input law override", statement,
+                          at=(name,))
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()

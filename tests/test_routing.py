@@ -1782,8 +1782,8 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1"),
                                                        ("scores0", "router0"), ("scores1", "router1")}
     (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
-    assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
-                                                 + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])
+    assert stated == attained_change_uncancelled([(r.tensor, f"read by {r.op}") for r in uncancelled]
+                                                 + [(name, "non-lazy") for name in d.uncancelled_non_lazy()])
     assert all(stated in d.param_stated[name] for name in ("up0", "up1"))
     _exempt(monkeypatch, SILU_CHANGE)
     assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts

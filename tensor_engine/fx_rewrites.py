@@ -825,7 +825,7 @@ def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool) -> fx.Node:
         raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}] has no rule: only clamp_min(x, 0) = relu(x) and "
                             "clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound "
                             "shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the "
-                            "bound in low precision (a clamp rule is in docs/todo.md)")
+                            "bound in low precision; other clamps are not supported yet")
     x = fx.Proxy(node_argument(node, "input", 0), fx.proxy.GraphAppendingTracer(graph))
     return (F.relu(x) if hi is None else -F.relu(-x)).node
 

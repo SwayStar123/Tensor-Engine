@@ -395,8 +395,7 @@ def _alignment_note(ahead) -> str:
     if stated is None:
         raise ValueError("a row rests on the trained alignment, but the orders do not state "
                          f"{TRAINED_ALIGNMENT.name!r}")
-    reason = stated.statement.removeprefix(TRAINED_ALIGNMENT.statement).strip()
-    return f"{ALIGNMENT_NOTE} ({reason})" if reason else ALIGNMENT_NOTE
+    return f"{ALIGNMENT_NOTE} ({'; '.join(stated.reasons)})" if stated.reasons else ALIGNMENT_NOTE
 
 
 def _add_note(row: Row, note: str) -> None:

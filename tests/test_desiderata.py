@@ -112,10 +112,13 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
     if stated is None:
         return set(), set()
     assert stated.at, stated
-    open_ = {reason.removesuffix(" open") for reason in stated.reasons if reason.endswith(" open")}
-    failed = {reason.removesuffix(" failed") for reason in stated.reasons if reason.endswith(" failed")}
-    assert open_ | failed == set(stated.at) and not open_ & failed, stated
-    return open_, failed
+    found = {"open": set(), "failed": set()}
+    for reason in stated.reasons:          # "name status" or "name status (how it is read)"
+        name, status, *how = reason.split(" ", 2)
+        found[status].add(f"{name} {how[0]}" if how else name)
+    assert {label.split(" ")[0] for labels in found.values() for label in labels} == set(stated.at), stated
+    assert not found["open"] & found["failed"], stated
+    return found["open"], found["failed"]
 
 
 # graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:
@@ -144,9 +147,9 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
     tensors, failed_tensors = _listed(d, "non-lazy tensors")
     reads, failed_reads = _listed(d, "nondegenerate reads")
-    uses = next((s.at for s in d.stated if s.name == UNCANCELLED), ())
-    uncancelled = {use.split(" (non-lazy")[0] for use in uses
-                   if use.endswith(" (non-lazy)") or " (non-lazy, beside stream " in use}
+    uses = next((s.reasons for s in d.stated if s.name == UNCANCELLED), ())
+    uncancelled = {use.split(": ")[0] for use in uses
+                   if use.endswith(": non-lazy") or ": non-lazy, beside stream " in use}
     covered = {t.name for t in d.graph.tensors.values() if t.producer is not None
                and not solve._in_stream(t.producer) and d.delta[t.name] is not None}
     named = {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
@@ -156,11 +159,11 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     for name in tensors | uncancelled if expected_tensors is not None else ():
         assert d.unattained_delta.get(name) is not None
     # a member beside a summed stream names it and its writes (`solve._stream_writes`)
-    beside = {f" (non-lazy, beside stream {stream}'s writes {', '.join(solve._stream_writes(d.graph, stream))})"
+    beside = {f": non-lazy, beside stream {stream}'s writes {', '.join(solve._stream_writes(d.graph, stream))}"
               for stream in solve._summed_streams(d.graph)}
-    besides = {use for use in uses if " (non-lazy, beside stream " in use}
+    besides = {use for use in uses if ": non-lazy, beside stream " in use}
     assert {use for use in besides if any(use.endswith(b) for b in beside)} == besides
-    assert {use.split(" (non-lazy")[0] for use in besides} == BESIDE[request.node.callspec.id]
+    assert {use.split(": ")[0] for use in besides} == BESIDE[request.node.callspec.id]
     if expected_reads is None:
         return
     regimes = d.regimes()

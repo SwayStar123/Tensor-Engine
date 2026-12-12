@@ -2193,7 +2193,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
                 reading(d, scales))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
-    dropped = set(free.stated) - set(held.stated)
+    dropped = set(free.stated + free.conventions) - set(held.stated + held.conventions)
 
     def changes(field: str) -> dict:
         """``d``'s rows of ``field``, its change rows' evaluated part replaced by the held evaluation's (what derive
@@ -2208,7 +2208,8 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
                    + tuple(s for s in held.stated if s not in d.stated),
-                   conventions=tuple(dict.fromkeys(d.conventions + held.conventions)), reach={},
+                   conventions=tuple(s for s in d.conventions if s not in dropped)
+                   + tuple(s for s in held.conventions if s not in d.conventions), reach={},
                    scales=d.scales if scales is None else scales)
 
 

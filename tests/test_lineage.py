@@ -1961,11 +1961,11 @@ def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
 
     def labels(graph, assumptions=None):
         stated = derive_for(graph, ADAM, assumptions=assumptions or Assumptions()).stated
-        return [", ".join(s.at) for s in stated if s.name == DILUTED_READS.name]
+        return [", ".join(s.reasons) for s in stated if s.name == DILUTED_READS.name]
     graph = _attention_rereading_its_key(True).graph
     (verdict,) = [r for r in provenance.init_coherence(graph) if r.op == "matmul_2"]
     (dim,) = verdict.diluted
-    assert labels(graph) == [f"matmul_2 along {dim.name}"]
+    assert labels(graph) == [f"matmul_2: along {dim.name}"]
     assert labels(graph, Assumptions(init_coherent=((graph.tensors["matmul_2"], (dim.name,)),))) == []
     plain = _attention_rereading_its_key(False).graph
     assert all(not r.diluted for r in provenance.init_coherence(plain)) and labels(plain) == []
@@ -2004,7 +2004,8 @@ def test_a_mix_read_clt_only_through_a_diluted_read_states_it():
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "out"]
     assert verdict.coherent == () and [dim.name for dim in verdict.diluted] == ["d"]
     derivation = derive_for(g, ADAM)
-    assert [s.at for s in derivation.stated if s.name == DILUTED_READS.name] == [("out along d",)]
+    assert [(s.at, s.reasons) for s in derivation.stated if s.name == DILUTED_READS.name] == [
+        (("out",), ("out: along d",))]
     exponent = (derivation.forward["out"] - derivation.forward["w"]).get("width")
     _grows_as(16 ** float(exponent), g, derivation, "out", "w", {"h": 2, "logits": 4}, ratios=(4, 64))
 
@@ -2049,7 +2050,7 @@ def test_a_partly_coherent_contract_states_the_premises_of_its_clt_part():
     for case in ("centred", "copy_c"):
         stated = derive_for(_over_two("contract", case), ADAM).stated
         assert CONTRACT_FORWARD_MOMENTS in stated
-        assert any(s.name == GIVEN_INPUT.name and s.at[0].startswith("summed ") for s in stated)     # its ops
+        assert any(s.name == GIVEN_INPUT.name and s.at[0] == "summed" for s in stated)     # its ops
 
 
 def _biased_pair(t_bias: str, s_bias: str):
@@ -2556,7 +2557,8 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
     assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
-    assert stated[0].at[:2] == ("scores (q along two: 'W_q')", "scores (k along two: 'W_k')")
+    assert stated[0].at[0] == "scores"
+    assert stated[0].reasons[:2] == ("scores: q along two: 'W_q'", "scores: k along two: 'W_k'")
     derivation = derive_for(g, ADAM)
     assert stated[0] in derivation.stated
     errors = []
@@ -2581,7 +2583,8 @@ def test_copies_along_a_fixed_contracted_dim_held_free_too_are_stated():
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, (two, d), "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
     assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
-    assert stated[0].at[:2] == ("scores (q along two: 'W_q')", "scores (k along two: 'W_k')")
+    assert stated[0].at[0] == "scores"
+    assert stated[0].reasons[:2] == ("scores: q along two: 'W_q'", "scores: k along two: 'W_k'")
 
 
 def test_a_fixed_reduction_over_a_repeated_axis_is_recorded_where_it_is_summed():
@@ -2676,7 +2679,8 @@ def test_a_diluted_clt_reading_the_user_did_not_change_keeps_its_premise():
                     for c in provenance.init_coherence(graph) if c.coherent)
     supplied = Assumptions(init_coherent=derived + ((graph.tensors["matmul"], (dim.name,)),))
     stated = derive_for(graph, ADAM, assumptions=supplied).stated
-    assert [s.at for s in stated if s.name == DILUTED_READS.name] == [(f"matmul_2 along {dim.name}",)]
+    assert [(s.at, s.reasons) for s in stated if s.name == DILUTED_READS.name] == [
+        (("matmul_2",), (f"matmul_2: along {dim.name}",))]
 
 
 def test_a_hyper_residual_mixes_every_stream():

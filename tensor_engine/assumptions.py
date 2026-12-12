@@ -350,8 +350,8 @@ class Stated:
     def refused_by(self, error: Exception) -> Stated:
         """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
         scale cap, is no derived result)."""
-        return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
-                                       f"{type(error).__name__}: {error}")
+        return replace(self, reasons=self.reasons + (f"read so because an evaluation was refused: "
+                                                     f"{type(error).__name__}: {error}",))
 
 
 def format_stated(stated) -> str:
@@ -487,14 +487,20 @@ def attained_divisors(names) -> Stated:
                   at=tuple(names))
 
 
+def _sites(pairs) -> dict:
+    """``at`` and ``reasons`` of (name, reason) ``pairs``, sorted (independent of op order)."""
+    return {"at": tuple(sorted({name for name, _ in pairs})),
+            "reasons": tuple(sorted(f"{name}: {why}" for name, why in pairs))}
+
+
 def attained_change_uncancelled(uses) -> Stated:
     """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
-    on every axis (`solve.unattained_below`, `Derivation.unattained_delta`); ``uses``: a description of each."""
+    on every axis (`solve.unattained_below`, `Derivation.unattained_delta`); ``uses``: (tensor, how it is read)."""
     return Stated("attained change not cancelled",
                   "Each reading takes the attained part of a change as a lower bound of the whole, whose unattained "
                   "part (a claim, update or input part, or the blocks' writes beside a stream start's change) is not "
                   "shown strictly below it on every axis, assuming that part does not cancel it; where it does, the "
-                  "change can fall below its attained part.", at=tuple(sorted(uses)))
+                  "change can fall below its attained part.", **_sites(uses))
 
 
 ONE_SIDED = "one-sided gradient coefficients"
@@ -502,14 +508,14 @@ ONE_SIDED = "one-sided gradient coefficients"
 
 def consumer_sum_noncancellation(sums) -> Stated:
     """Gradients summed over several consumers with no witness of attainment (`solve._state_consumer_sums`: neither
-    strict dominance, `noncancel_strict_dominance`, nor fresh weights, `fresh_weight_conditioning_sum`); ``sums``: a
-    description of each, sorted (independent of op order)."""
+    strict dominance, `noncancel_strict_dominance`, nor fresh weights, `fresh_weight_conditioning_sum`); ``sums``:
+    (tensor, its consumer and use counts)."""
     return Stated("consumer-sum noncancellation",
                   "Each tensor's gradient sums its consumers' contributions and is read at the largest of them; no "
                   "witness shows the sum attained (one consumer, one contribution strictly above the others on every "
                   "axis, or at init every contribution but one through its own fresh sign-symmetric weight), so the "
                   "reading assumes the contributions do not cancel it; where they do, the gradient and the "
-                  "coefficients read from it upstream are upper bounds.", at=tuple(sorted(sums)))
+                  "coefficients read from it upstream are upper bounds.", **_sites(sums))
 
 
 # why a gradient is only an upper bound (`Derivation.unattained_grads`, by order: `solve._attained_by_order`): its
@@ -534,13 +540,15 @@ def one_sided_gradient_coefficients(readers) -> Stated:
 
 
 def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
-    reads = [f"{label} {name}" for label, names in (("saturation divisor", saturations), ("trained scale", trained))
+    reads = [(name, label) for label, names in (("saturation divisor", saturations), ("trained scale", trained))
              for name in sorted(names)]
     return Stated("previous-solve fixed point",
                   "These reads, held at the previous solve's value, form a self-consistent fixed point that is not "
-                  "proved maximal or independent of where the solve starts.", at=tuple(reads),
-                  reasons=tuple(f"not exact for {name}: held at {read}, its scale at the returned point is {returned}"
-                                for name, (read, returned) in off.items()))
+                  "proved maximal or independent of where the solve starts.",
+                  at=tuple(dict.fromkeys(name for name, _ in reads)),
+                  reasons=tuple(f"{name}: {label}" for name, label in reads)
+                  + tuple(f"not exact for {name}: held at {read}, its scale at the returned point is {returned}"
+                          for name, (read, returned) in off.items()))
 
 
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
@@ -1796,18 +1804,18 @@ BOUNDARY_AVOIDANCE = Stated(
 
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
-    "Where the ranking's init margin vanishes against its trained scale, a result not verified makes the selection the "
-    "lexicographic top-k of (coarse score, fresh readout) at a fixed step (of their negations through a decreasing "
-    "map): a member never selected keeps its init row and coarse score 0. Checked from the graph: each member's own "
-    "parameter row reads a shared input, only strictly monotone entrywise maps lead to the route, nothing else reads "
-    "that chain or uses the parameter; from the derivation: the init row's reading of the input's change vanishes too; "
-    "from the optimizer: no gradient-coupled L2. Assumed, the result's hypotheses: the coarse and fresh fields "
-    "converge jointly on every frozen selection history (worked out for router SGD only); the never-selected rows' "
-    "init entries are iid Gaussian, independent of the rest; a zero-state optimizer, whose state and step stay 0 on a "
-    "row with no gradient up to a rescaling common to those rows (a sphere retraction's, decoupled weight decay's; not "
-    "decided from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral ball, a matrix "
-    "sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict coarse "
-    "cutoff where a trained row ties; a selection bias equal across the members. Its lr -> 0 limit differs.",
+    "Where the ranking's init margin vanishes against its trained scale, a theorem on paper, not verified, makes the "
+    "selection the lexicographic top-k of (coarse score, fresh readout) at a fixed step (of their negations through a "
+    "decreasing map): a member never selected keeps its init row and coarse score 0. Checked from the graph: each "
+    "member's own parameter row reads a shared input, only strictly monotone entrywise maps lead to the route, nothing "
+    "else reads that chain or uses the parameter; from the derivation: the init row's reading of the input's change "
+    "vanishes too; from the optimizer: no gradient-coupled L2. Assumed, the result's hypotheses: the coarse and fresh "
+    "fields converge jointly on every frozen selection history (worked out for router SGD only); the never-selected "
+    "rows' init entries are iid Gaussian, independent of the rest; a zero-state optimizer, whose state and step stay 0 "
+    "on a row with no gradient up to a rescaling common to those rows (a sphere retraction's, decoupled weight "
+    "decay's; not decided from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral ball, "
+    "a matrix sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict "
+    "coarse cutoff where a trained row ties; a selection bias equal across the members. Its lr -> 0 limit differs.",
     consequence=("route_two_scale",))
 
 RESONANT_BASE_CONSTANTS = Stated(
@@ -2518,11 +2526,12 @@ class SpectralProbe:
 DESIDERATA = ("non_lazy", "nondegenerate")
 
 def desideratum_members(open_members, failed) -> dict[str, tuple[str, ...]]:
-    """`Stated.at` and `Stated.reasons` of a desideratum: its members not shown to hold (open,
-    `solve._decide_desiderata`), then those the derived point violates (failed), each labelled."""
-    return {"at": (*sorted(open_members), *sorted(failed)),
-            "reasons": (*(f"{name} open" for name in sorted(open_members)),
-                        *(f"{name} failed" for name in sorted(failed)))}
+    """`Stated.at` and `Stated.reasons` of a desideratum: its members, (name, how it is read or None) pairs, not shown
+    to hold (open, `solve._decide_desiderata`), then those the derived point violates (failed), each labelled."""
+    labelled = [(member, status) for members, status in ((open_members, "open"), (failed, "failed"))
+                for member in sorted(members, key=lambda m: (m[0], m[1] or ""))]
+    return {"at": tuple(dict.fromkeys(name for (name, _), _ in labelled)),
+            "reasons": tuple(f"{name} {status}" + (f" ({why})" if why else "") for (name, why), status in labelled)}
 
 
 def nondegenerate_reads(open_reads, failed) -> Stated:

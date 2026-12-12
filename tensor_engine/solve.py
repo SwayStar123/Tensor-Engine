@@ -1656,9 +1656,9 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
                                 if t.producer is not None and _in_stream(t.producer)
                                 and graph.stream_of(t).name in summed)
         return "".join(f", beside stream {s}'s writes {', '.join(_stream_writes(graph, s))}" for s in streams)
-    statement = attained_change_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
-                                            + [f"{name} (non-lazy{beside(name)})" for name in tensors]
-                                            + [f"{name} (non-lazy, its stream {stream}'s start change)"
+    statement = attained_change_uncancelled([(read.tensor, f"read by {read.op}") for read in reads]
+                                            + [(name, f"non-lazy{beside(name)}") for name in tensors]
+                                            + [(name, f"non-lazy, its stream {stream}'s start change")
                                                for name, stream in carried.items()])
     d.stated += (statement,)
     for name in sorted({p for t in [read.tensor for read in reads] + tensors + list(carried)
@@ -1690,14 +1690,17 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     covered = [t.name for t in d._learning() if d.delta[t.name] is not None]
     regimes = d.regimes()
     read = [r for r in d.reads if r.enforced]
-    named = [f"{r.tensor} (read by {r.op})" for r in read]
+    named = [(r.tensor, f"read by {r.op}") for r in read]
     # an op absorbing every change reaching it (`absorption`) is constant in its parameters' updates
-    silent = [f"{op.output.name} (absorbs every change)" for op in graph.ops if op.attrs.get("silent")]
-    cases = {"non_lazy": (non_lazy_tensors, covered, d.unattained_non_lazy() + d.exempt_non_lazy(),
-                          list(d.lazy()) + silent),
+    silent = [(op.output.name, "absorbs every change") for op in graph.ops if op.attrs.get("silent")]
+
+    def bare(names) -> list[tuple[str, None]]:
+        return [(name, None) for name in names]
+    cases = {"non_lazy": (non_lazy_tensors, bare(covered), bare(d.unattained_non_lazy() + d.exempt_non_lazy()),
+                          bare(d.lazy()) + silent),
              "nondegenerate": (nondegenerate_reads, named,
-                               [f"{r.tensor} (read by {r.op})" for r in read if regimes[r] == "unknown"],
-                               [f"{r.tensor} (read by {r.op})" for r in d.degenerate()])}
+                               [(r.tensor, f"read by {r.op}") for r in read if regimes[r] == "unknown"],
+                               [(r.tensor, f"read by {r.op}") for r in d.degenerate()])}
     for family in d.assumptions.desiderata:
         statement, members, open_members, failed = cases[family]
         if not members and not failed:
@@ -1707,7 +1710,8 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
         for name in d.bound.get(family, ()):      # the rules it moved rest on its open and failed members
             d.param_stated[name] = d.param_stated.get(name, ()) + (item,)
         if failed:
-            d.decided += (Decided(item.name, Decision.FAILED, "; ".join(sorted(failed))),)
+            d.decided += (Decided(item.name, Decision.FAILED, "; ".join(sorted(
+                f"{name} ({why})" if why else name for name, why in failed))),)
 
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
@@ -2968,7 +2972,7 @@ def _count_gated(op: Op) -> set[str]:
 
 def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset()) -> None:
     """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and
-    `BROAD_PREMISE_EXPORT` to `stated` where some rule reads a premise placed on all its op's rows;
+    `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its op's rows;
     ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the op premises
     the derivation decided (`_premises_by_rule`)."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
@@ -4826,7 +4830,7 @@ def _state_consumer_sums(d: Derivation) -> None:
         def counted(name):
             parts = found[graph.tensors[name]]
             consumers = len({id(op) for op, _, _ in parts})
-            return f"{name} ({consumers} consumers" + ("" if consumers == len(parts) else f", {len(parts)} uses") + ")"
+            return name, f"{consumers} consumers" + ("" if consumers == len(parts) else f", {len(parts)} uses")
         charge(consumer_sum_noncancellation([counted(name) for name in open_sums]), open_sums)
 
 
@@ -8853,11 +8857,11 @@ def _buffers_coincide(updates: list[Op]) -> Stated:
     stream they write, a requested nondegenerate / non-lazy row, or a reading an evaluation cannot see): attained only
     if the buffers' values coincide."""
     return Stated("per-layer buffers coincide",
-                  f"{', '.join(op.output.name for op in updates)}: their per-layer fixed buffers are read as the same "
-                  "in every block, so the writes (or their part read as identical in every block) add coherently over "
-                  "depth (L), which a reading may take as attained (a divisor computed from the stream, the "
-                  "nondegenerate or non-lazy rows); it is attained only if the buffers' values coincide (a "
-                  "sign-symmetric per-block draw gives sqrt L)")
+                  "These writes' per-layer fixed buffers are read as the same in every block, so the writes (or their "
+                  "part read as identical in every block) add coherently over depth (L), which a reading may take as "
+                  "attained (a divisor computed from the stream, the nondegenerate or non-lazy rows); it is attained "
+                  "only if the buffers' values coincide (a sign-symmetric per-block draw gives sqrt L).",
+                  at=tuple(op.output.name for op in updates))
 
 
 def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, ...]:
@@ -9140,9 +9144,9 @@ def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]
     """`DILUTED_READS` for the contractions read CLT along a dim only a diluted read leaves CLT, where their
     ``init_coherent`` entry is the derived one (a supplied entry other than it is the user's reading)."""
     supplied = _entries(graph, assumptions)
-    labels = [f"{c.op} along {', '.join(d.name for d in c.diluted)}" for c in init_coherence(graph)
-              if c.diluted and supplied.get(graph.tensors[c.op].source, Counter()) == Counter(d.name for d in c.coherent)]
-    return (stated_for(DILUTED_READS, labels),) if labels else ()
+    sites = [(c.op, f"along {', '.join(d.name for d in c.diluted)}") for c in init_coherence(graph) if c.diluted
+             and supplied.get(graph.tensors[c.op].source, Counter()) == Counter(d.name for d in c.coherent)]
+    return (stated_for(DILUTED_READS, sites),) if sites else ()
 
 
 def _undecided_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
@@ -9177,7 +9181,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     facts = measurable.analyse(graph)
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1], *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
-              *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
+              *((stated_for(COHERENT_AVERAGE, [(name, None) for name in read]),)
+                if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
               *_undecided_reads(graph, assumptions), *_clt_premises(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]

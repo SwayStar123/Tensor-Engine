@@ -1038,7 +1038,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             met = met_sources(a, b, la, lb)
             through_norm = sorted(set(met_sources(a, b, lineages[a.name], lineages[b.name])) - set(met))
             if through_norm:
-                given.append(f"{op.output.name} ({_names(through_norm)})")
+                given.append((op.output.name, _names(through_norm)))
             coupled = sorted(name for name in la.keys() & lb.keys() if any(p.coupled for p in la[name] | lb[name]))
             unknown = sorted(prov.undetermined)
             if met or coupled or unknown:
@@ -1089,7 +1089,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
-            gram.append(op.output.name)
+            gram.append((op.output.name, None))
         means = tuple(op.inputs[i] for i in dependence.means)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
         if (growing and means and not read_coherent and op.output.name not in prov.zeros     # 0 shares no mean
@@ -1101,7 +1101,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             carried = dependence.across_moment and bool(fed) and all(t.encoding in LAW_RHO for t in fed)
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
                    f"init, but {shares}", mean[1], law_mean=carried)
-            gram += [op.output.name] * carried
+            gram += [(op.output.name, None)] * carried
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             t = op.inputs[i]
             dim = t.dims[axis]
@@ -1129,7 +1129,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(FINITE_PRODUCT_MOMENTS)
             else:
                 shared = _names(repeated or mean[1]) or "a shared mean"
-                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {shared})")
+                rotated.append((op.output.name, f"{t.name} along {dim.name}: {shared}"))
         for i in dependence.layers:
             t = op.inputs[i]
             repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}).keys() | prov.undetermined)
@@ -1244,9 +1244,11 @@ def coherent_reads(graph: Graph) -> tuple[tuple[Tensor, tuple[str, ...]], ...]:
     return tuple((graph.tensors[name], dims) for name, dims in named.items())
 
 
-def stated_for(stated: Stated, labels) -> Stated:
-    """``stated`` for the ops (and what they read) ``labels`` name, each once."""
-    return replace(stated, at=tuple(dict.fromkeys(labels)))
+def stated_for(stated: Stated, sites) -> Stated:
+    """``stated`` at the ops ``sites`` name, each a (name, reason or None) pair, each once."""
+    sites = tuple(dict.fromkeys(sites))
+    return replace(stated, at=tuple(dict.fromkeys(name for name, _ in sites)),
+                   reasons=tuple(f"{name}: {why}" for name, why in sites if why is not None))
 
 
 def coherence_disagreements(graph: Graph, init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = None
