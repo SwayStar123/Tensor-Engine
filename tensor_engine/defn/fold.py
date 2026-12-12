@@ -3,7 +3,7 @@ from ..assumptions import NORMALIZED_STREAM_TRANSPORT
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
-from .normalise import own_square
+from .structure import projection
 from .rules import Reading, broadcast
 
 
@@ -12,11 +12,12 @@ def matches(normalized, t):
     if not isinstance(t, term.Fold) or not isinstance(t.stream, term.Input) or t.stream.index != 0:
         return False
     step = t.step
-    square = own_square(step)
+    square = projection(step)
     if normalized is None:
         normalized = square is not None
     if normalized:
-        if square is None or square.how != "mean" or square.groups != 1:
+        if (square is None or square.how != "mean" or square.groups != 1 or step.fn != "mul"
+                or step.args[0] is not square.arg.args[0]):
             return False
         step = square.arg.args[0]
     match step:

@@ -14,7 +14,7 @@ from ..activations import ACTIVATIONS
 from ..errors import DerivationError
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
-from . import term
+from . import structure, term
 from .mask import Inverted
 
 X, Y, W = term.Input((), 0), term.Input((), 1), term.Param(())
@@ -243,7 +243,7 @@ def read(t: term.Term | dict[str | bool, term.Term]) -> Reading:
         case term.Co(fn="mul", args=(term.Co(fn="mul" | "div", args=(term.Input() as a, table)), term.Fac())) if (
                 all(isinstance(node, (term.Const, term.Buf, term.Co)) for node in term.walk(table))):
             return _fixed(_point(a))
-        case term.Co(fn=fn, args=(term.Input(index=0) as a,)) if fn is FN or fn in ACTIVATIONS:
+        case term.Co(fn=fn, args=(term.Input(index=0) as a,)) if fn is FN or structure.activation(t):
             return _activation(_point(a))
         case term.Co(fn="add", args=(term.Input() as a, term.Co(fn="mul", args=(
                 term.Param() as w, term.Co(fn="sub", args=(term.Input() as b, start)))))) if (

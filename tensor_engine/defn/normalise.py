@@ -9,22 +9,7 @@ from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import term
 from .rules import Reading, broadcast
-
-
-def own_square(t):
-    """The square reduction in x / root(reduce(x²)), only when it reads the same numerator."""
-    match t:
-        case term.Co(fn="mul", args=(x, term.Co(fn="rsqrt", args=(
-                term.Co(fn="add", args=(square, term.Const(labels=()))),)))):
-            pass
-        case term.Co(fn="div", args=(x, term.Co(fn="clamp", args=(term.Co(fn="sqrt", args=(square,)),)))):
-            pass
-        case _:
-            return None
-    match square:
-        case term.Red(arg=term.Co(fn="sq", args=(source,))) if source is x:
-            return square
-    return None
+from .structure import projection
 
 
 def matches(variant, t):
@@ -35,7 +20,9 @@ def matches(variant, t):
     match t:
         case term.Co(fn="mul", args=(y, term.Param() as gain)) if set(gain.labels) <= set(y.labels):
             t = y
-    square = own_square(t)
+    if not isinstance(t, term.Co) or t.fn not in ("mul", "div") or isinstance(t.args[1], (term.Param, term.Const)):
+        return False
+    square = projection(t)
     if not square or square.how not in ("sum", "mean"):
         return False
     if variant is not None and (square.how == "sum") != (variant in L2.values):
