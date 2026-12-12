@@ -1233,6 +1233,7 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/BoundarySwitch.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/BoundaryZero.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/BoundedModeTransfer.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/BoundedModesCore.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/ChainWalk.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ClassAppend.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ClassCoordinateProduct.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ClassFactor.lean
@@ -1269,6 +1270,7 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/FixedInduction.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ForwardGaussian.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/FrozenMoments.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/FrozenReconstruction.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/GaussianFourth.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/Generalizations.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/GramCore.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/HybridWindowEnvelope.lean
@@ -1285,6 +1287,7 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/MomentFreeBasic.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/MomentFreeDesign.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/MomentFreeRank.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/MomentFreeSupport.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/Necessity.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/NullRegression.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ObservationAdmission.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ObservedRows.lean
@@ -1294,6 +1297,7 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/PolynomialModesCore.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/PopulationWindowEvidence.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/PositiveEventGeometry.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/PositiveOutput.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/PositivePolynomial.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/PositiveRowRates.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/PositiveSupport.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/PositiveWindow.lean
@@ -1327,6 +1331,7 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/RatioModes.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RatioNull.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RatioTracking.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ReferenceWindowSmooth.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/Refocusing.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RetainedProjection.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ReturnPopulation.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ReturnProjection.lean
@@ -1334,6 +1339,8 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/ScalarEvaluation.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ScalarRates.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/Schedules.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/SeedTransfer.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/SignCube.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/SignMoments.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/SineAlignment.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/SineDecoder.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/SmoothWindowOsc.lean
@@ -1345,11 +1352,13 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/TerminalWindowTransfer.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/TupleTests.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/UniformRates.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WeightedSampling.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/WickWalk.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowClassBudget.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowContinuity.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowCore.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowCutoff.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowEnvelope.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowFacts.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowMagnitude.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowMatrixTails.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowModulus.lean
