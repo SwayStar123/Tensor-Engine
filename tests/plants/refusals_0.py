@@ -894,7 +894,7 @@ def _dropped(args):
     return args
 
 
-def _binding_call(fault):
+def _binding_call(fault, direct=False):
     """The FX binding boundary, including faults which an ordinary FX graph would reject first."""
     import inspect
     from tensor_engine.defn import term as t
@@ -926,6 +926,10 @@ def _binding_call(fault):
             return t.Defn(a)
         total = t.co("add", a, b)
         return t.Defn(t.co("mul", total, t.Fac()) if fault == "resource" else total)
+    if direct:
+        tensors = [values[a].tensor for a in (x, y)]
+        ports = binding.inputs(tensors)
+        return binding.expand(g, n.name, tensors, ports, pair(*ports))
     row = binding.Binding(inspect.signature(pair), pair)
     return frontend._Builder.bind_call(builder, n, pair, row)
 
@@ -934,7 +938,7 @@ def _registered(duplicate):
     def custom(x):
         return x
 
-    remove = binding.register_definition(custom, custom)
+    remove = binding.register_definition(None if duplicate is None else custom, custom)
     try:
         if duplicate:
             binding.register_definition(custom, custom)
@@ -943,9 +947,10 @@ def _registered(duplicate):
 
 
 PLANTS = {
-    "tensor_engine.defn.binding:register_definition": guards(_registered, (False,), [(True,)]),
+    "tensor_engine.defn.binding:register_definition": guards(
+        _registered, (False,), [(True,), (None,)], raises=(ValueError, TypeError)),
     "tensor_engine.defn.binding:expand": guards(
-        _binding_call, (None,), [("definition",), ("inputs",), ("resource",)], raises=FrontendError),
+        _binding_call, (None, True), [("definition", True), ("inputs", True), ("resource", True)], raises=FrontendError),
     "tensor_engine.frontend:_Builder.bind_call": guards(
         _binding_call, (None,), [(f,) for f in ("literal", "state", "nonfloat", "definition", "layout", "axis", "output")],
         raises=FrontendError),

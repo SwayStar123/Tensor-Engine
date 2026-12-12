@@ -138,7 +138,7 @@ def activation(target, *args, **kwargs):
         names = MODULES[target]
         operand, module = args
         default = target()
-        options = {k: getattr(module, k) for k in vars(module) if not k.startswith("_")
+        options = {k: getattr(module, k) for k in vars(default) if not k.startswith("_")
                    and k not in ("training", "inplace") and getattr(module, k) != getattr(default, k)}
     else:
         names = ACTIVATION_FUNCTIONS[target]
