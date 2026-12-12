@@ -20,10 +20,9 @@ zero query is exactly that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS):
 """
 from __future__ import annotations
 
-from .. import rulelang
+from ..defn import rules as exponents
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..rulelang import DX, G, X
 from ..defn import term
 from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
@@ -59,7 +58,6 @@ def appended(op):
 
 class DepthStack(Gather, Primitive):
     kind = "depth_stack"
-    assumes = ()
     stream_role = "start"
 
     builders = ("depth_stack",)
@@ -75,12 +73,8 @@ class DepthStack(Gather, Primitive):
         return graph._op(DepthStack.kind, (x,), x.dims, name, depth=depth)
 
     # ----- theory: the state's start; what it is read as is `depth_read`'s -------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "depth_stack",
-        forward=X,
-        delta=DX,
-        backward=(G,),                      # the first entry's gradient: the stack's
-        forward_homogeneity="forwardPrim_depthStack_homogeneous")
+    rule_set, assumes = exponents.declare(kind, exponents.identity(),
+                                         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()
 
     def stream_depth(self, op):

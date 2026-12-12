@@ -14,7 +14,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
-from .correspondence import agrees, coefficient, labelled, placed
+from .correspondence import agrees, coefficient, features_of, labelled, placed
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -28,7 +28,7 @@ def require(ok, node, missing):
 
 
 def dims(t):
-    return tuple(l.dim for l in t.labels if l.sort == term.FEATURE)
+    return tuple(l.dim for l in features_of(t))
 
 
 def _sources(graph, x):
@@ -78,7 +78,7 @@ class Reading:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
                 product = t.args[0] if isinstance(t, term.Co) and isinstance(t.args[1], term.Fac) else t
-                if isinstance(cell.resource, term.Param) and not isinstance(product, term.Ein):
+                if isinstance(cell.resource, term.Param) and not isinstance(product, (term.Ein, term.Red, term.Move)):
                     axes = parameter_axes(xs[0].dims, dims(cell.resource), name)
                     features = tuple(l for l in cell.operands[0].node.labels if l.sort == term.FEATURE)
                     labels = cell.operands[0].node.labels
@@ -148,6 +148,41 @@ def projection(t, parts):
     return build
 
 
+def convolution(g, x, name, product, summed, outputs, frames, group=None):
+    """The input, output and tap sides share one ordered list of physical window axes."""
+    a = product.args[0]
+    axes = tuple(ix.axis for ix in frames)
+    groups = () if group is None else (group,)
+    require(all(ix.axis.sort == term.POSITION and ix.axis == ix.window and not ix.reverse
+                and ix.mode == "zeros" and ix.lo == ix.hi and ix.fill == 0 for ix in frames)
+            and a.labels == (term.B, *groups, *summed[:-1], *axes, summed[-1])
+            and product.labels == (term.B, *groups, *outputs, *axes)
+            and len(outputs) == 1 and len(summed) == 2,
+            product, "a channel-first convolution with symmetric windows")
+    tap = summed[-1].dim
+    sizes = tuple(ix.kernel.extent if isinstance(ix.kernel, Dim) else ix.kernel for ix in frames)
+    require(all(isinstance(n, int) and n > 0 for n in sizes) and tap.extent == math.prod(sizes), a,
+            "a fixed kernel extent matching the tap label")
+    layout = x.physical_layout
+    inp, out = summed[0].dim, outputs[0].dim
+    channel = inp if group is None else ("mul", group.dim, inp)
+    require(layout is not None and len(layout) == len(frames) + 2 and layout[:2] == ("batch", channel),
+            a, "a recorded channel-first input layout")
+    y = g.conv(x, out, tap, name) if group is None else g.grouped_conv(x, group.dim, out, inp, tap, name)
+    spatial = {"kernel_size": sizes}
+    for key, field, default in (("padding", "lo", 0), ("stride", "stride", 1), ("dilation", "dilation", 1)):
+        values = tuple(getattr(ix, field) for ix in frames)
+        if any(v != default for v in values):
+            spatial[key] = values
+    y.producer.attrs["spatial"] = spatial
+    positions = []
+    for n, ix, size in zip(layout[2:], frames, sizes):
+        same = ix.stride == 1 and 2 * ix.lo == ix.dilation * (size - 1)
+        positions.append(n if same else conv_extent(n, size, ix.stride, ix.lo, ix.dilation))
+    y.layout = ("batch", out if group is None else ("mul", group.dim, out), *positions)
+    return y
+
+
 def matmul(product, scaled, frames):
     a, w = product.args
 
@@ -157,33 +192,8 @@ def matmul(product, scaled, frames):
         require(w.labels == outputs + summed, product, "a transposed parameter use with a declared source")
         out = tuple(l.dim for l in outputs)
         if frames:
-            axes = tuple(ix.axis for ix in frames)
-            require(all(ix.axis.sort == term.POSITION and ix.axis == ix.window and not ix.reverse
-                        and ix.mode == "zeros" and ix.lo == ix.hi and ix.fill == 0 for ix in frames)
-                    and a.labels == (term.B, *summed[:-1], *axes, summed[-1])
-                    and product.labels == (term.B, *outputs, *axes)
-                    and len(outputs) == 1 and len(summed) == 2 and (not scaled or factor == ONE),
-                    product, "an unscaled channel-first convolution with symmetric windows")
-            tap = summed[-1].dim
-            sizes = tuple(ix.kernel.extent if isinstance(ix.kernel, Dim) else ix.kernel for ix in frames)
-            require(all(isinstance(n, int) and n > 0 for n in sizes) and tap.extent == math.prod(sizes), a,
-                    "a fixed kernel extent matching the tap label")
-            layout = x.physical_layout
-            require(layout is not None and len(layout) == len(frames) + 2 and layout[:2] == ("batch", summed[0].dim),
-                    a, "a recorded channel-first input layout")
-            y = g.conv(x, out, tap, name)
-            spatial = {"kernel_size": sizes}
-            for key, field, default in (("padding", "lo", 0), ("stride", "stride", 1), ("dilation", "dilation", 1)):
-                values = tuple(getattr(ix, field) for ix in frames)
-                if any(v != default for v in values):
-                    spatial[key] = values
-            y.producer.attrs["spatial"] = spatial
-            positions = []
-            for n, ix, size in zip(layout[2:], frames, sizes):
-                same = ix.stride == 1 and 2 * ix.lo == ix.dilation * (size - 1)
-                positions.append(n if same else conv_extent(n, size, ix.stride, ix.lo, ix.dilation))
-            y.layout = ("batch", out[0], *positions)
-            return y
+            require(not scaled or factor == ONE, product, "an unscaled convolution")
+            return convolution(g, x, name, product, summed, outputs, frames)
         require(a.labels[-len(summed):] == summed and product.labels == a.labels[:-len(summed)] + outputs,
                 product, "a matrix contraction on trailing coordinates")
         return g.linear(x, out, name, over=tuple(l.dim for l in summed), scale=factor if scaled else ONE)
@@ -206,23 +216,12 @@ def movement(t):
     def build(g, name, factor, *xs):
         args = t.args
         match t.ix:
-            case term.Bc(axis=lab, extent=n) if lab.sort == term.FEATURE and len(xs) == 1:
-                require(lab not in args[0].labels and t.labels.count(lab) == 1
-                        and tuple(k for k in t.labels if k != lab) == args[0].labels
-                        and (n == lab.dim or n == lab.dim.extent), t, "a broadcast of the declared extent")
-                features = [l for l in t.labels if l.sort == term.FEATURE]
-                return g.expand(xs[0], dims(t), name, new=(features.index(lab),))
             case term.Radix(axes=(), outs=()) if len(xs) == 1 and set(args[0].labels) == set(t.labels):
                 return g.reshape(xs[0], dims(t), name, order=tuple(args[0].labels.index(l) for l in t.labels))
             case term.Radix(axes=axes, outs=outs, extents=extents) if len(xs) == 1:
                 require(args[0].labels == (term.B, term.P, *axes) and t.labels == (term.B, term.P, *outs)
                         and (not extents or extents == dims(t)), t, "a feature regroup with verified extents")
                 return g.reshape(xs[0], dims(t), name)
-            case term.Cat(out=axis, axes=axes) if axis.sort == term.FEATURE:
-                require(len(axes) == len(xs) and all(tuple(axis if l == src else l for l in a.labels) == t.labels
-                                                       for a, src in zip(args, axes)), t,
-                        "a disjoint concatenation on one labelled feature")
-                return g.concat(list(xs), dims(t), name)
         require(False, t, f"an adjoint multiplicity law for {type(t.ix).__name__}")
     return build
 

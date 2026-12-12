@@ -8,7 +8,7 @@ from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ConditionalMean, Dependence, Primitive, Sums, loaded_table_stated, own_first)
+from .base import ConditionalMean, Dependence, Primitive, Sums, own_first
 
 
 def _expression(x, c):
@@ -17,7 +17,7 @@ def _expression(x, c):
 
 class Offset(ConditionalMean, Primitive):
     kind = "offset"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.offset())
+    rule_set, assumes = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
     builders = ("offset",)
 
@@ -54,7 +54,6 @@ class Offset(ConditionalMean, Primitive):
             attrs["buffer_order"] = list(range(physical_rank))
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
-    stated = loaded_table_stated
 
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value

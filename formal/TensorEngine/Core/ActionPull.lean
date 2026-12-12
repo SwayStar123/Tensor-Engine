@@ -100,7 +100,8 @@ def selection (p : Program) : Option Selection := do
     | some d => do
       let .co _ "add" [r,e] := node p.t d | none
       let .red _ [axis] y true := node p.t r | none
-      guard (y == w && k == axis && (node p.t e).operands.isEmpty && (p.slot e).isNone)
+      guard (y == w && k == axis && p.tag r == "sum" && (p.detail.getD r {}).groups == 1)
+      guard ((node p.t e).operands.isEmpty && (p.slot e).isNone)
       some (p.tag e != "zero")
   return ⟨scores, values, den.isSome, offset, (p.detail.getD g {}).groups, rank != s⟩
 

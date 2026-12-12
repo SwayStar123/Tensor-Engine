@@ -48,7 +48,7 @@ class FeatureReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     builders = ("feature_reduce",)
     output_factor = True
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.FEATURE))
+    rule_set, assumes = exponents.declare(kind, exponents.reduced(term.FEATURE))
 
     def _layout_slots(self, op):
         x = op.inputs[0]

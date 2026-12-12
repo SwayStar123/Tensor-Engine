@@ -137,7 +137,7 @@ def parameter (law : Law) (x w : Sign) : Source → Sign
 
 /-- The transpose correction has sign f · x · leaf(f) under each flip.
     The fed vector's own signs are not signs of its Gaussian leaf. -/
-def corrected (y x w fed : Sign) (own : Bool) : Sign :=
+def correction (y x w fed : Sign) (own : Bool) : Option Code :=
   let build : StateT Code (Except String) Nat := do
     let _ ← emit (.gen 0)
     let main ← emit (source y)
@@ -147,8 +147,13 @@ def corrected (y x w fed : Sign) (own : Bool) : Sign :=
     let z ← emit (.bil (← emit (.bil f dx)) leaf)
     emit (.lin [(1,main),(1,z)])
   match build.run {sound := rfl} with
-  | .error _ => .unknown
-  | .ok (k,c) => classify (Support.supportAt c.st k)
+  | .error _ => none
+  | .ok (k,c) => some {c with refs := #[k]}
+
+def corrected (y x w fed : Sign) (own : Bool) : Sign :=
+  match correction y x w fed own with
+  | none => .unknown
+  | some c => c.sign 0
 
 def initial (p : Program) (law : Law) (own : Bool) (xs : Array Sign) (w fed : Sign) : Sign :=
   let r := projection p

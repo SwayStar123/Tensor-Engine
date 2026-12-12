@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 from tensor_engine import copies, solve
 from tensor_engine.errors import DerivationError
-from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance_graph
+from tensor_engine.defn.transport import DEVIATION_DELTA
+from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf,
                                     Not, Or, Ref, Var)
 from tensor_engine.primitives.base import PARAM

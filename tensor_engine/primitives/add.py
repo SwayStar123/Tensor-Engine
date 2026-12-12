@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import BaseValue, Dependence, InitRows, Primitive, Sums, own_sum, released_zeros_stated
+from .base import BaseValue, Dependence, InitRows, Primitive, Sums, own_sum
 
 
 def _expression(a, b):
@@ -14,7 +14,7 @@ def _expression(a, b):
 
 class Add(BaseValue, InitRows, Primitive):
     kind = "add"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("add"))
+    rule_set, assumes = exponents.declare(kind, exponents.binary("add"))
     claims = rule_set.claims()
     builders = ("add",)
 
@@ -29,7 +29,6 @@ class Add(BaseValue, InitRows, Primitive):
         graph._same(a, b)
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
 
-    stated = released_zeros_stated
 
     def dependence(self, op):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis

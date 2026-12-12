@@ -33,7 +33,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
     def defn(self, op):
         """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
         trailing dims)."""

@@ -34,6 +34,11 @@ class Transfer:
     stated: Callable | None = None
     reads_logits: bool = False
     ranks: int | None = None
+    upstream: Callable | None = None
+    post: Callable | None = None
+    report: Callable | None = None
+    block: Callable | None = None
+    reach: Callable | None = None
 
 
 def _backward(paths) -> tuple | r.Each:
@@ -48,6 +53,7 @@ def _backward(paths) -> tuple | r.Each:
 
 def _binary(fn, a, b):
     """The finite product rule includes da db; the adjoint uses the other factor at the original point."""
+    from ..primitives.base import released_zeros_stated
     assumes = a.assumes + b.assumes
     if fn == "mul":
         value = claim("MUL_FORWARD", a=a.value, b=b.value)
@@ -64,7 +70,8 @@ def _binary(fn, a, b):
         def pull(g):
             for operand in (a, b):
                 yield from operand.pull(claim("ADD_BACKWARD", g=g))
-    return Transfer(value, change, pull, tuple(dict.fromkeys(assumes)))
+    return Transfer(value, change, pull, tuple(dict.fromkeys(assumes)),
+                    report=released_zeros_stated if fn == "add" else None)
 
 
 def broadcast(x=None):
@@ -128,7 +135,7 @@ def _activation_stated(self, op, assumptions=None):
     from ..primitives.base import Primitive
     fn = op.attrs["fn"]
     regime = lipschitz_claim(fn).regime
-    own = Primitive.own_stated(self, op, assumptions) + (() if regime is None else (regime,))
+    own = Primitive.default_stated(self, op) + (() if regime is None else (regime,))
     if not ranged(fn):
         return own
     premises = range_premises(op.output.name, fn, op.inputs[0])
@@ -209,7 +216,8 @@ def shift():
 
 @cache
 def offset():
-    return _binary("add", _port(0), Transfer(ONE_, r.NOTHING, lambda g: ()))
+    from ..primitives.base import loaded_table_stated
+    return replace(_binary("add", _port(0), Transfer(ONE_, r.NOTHING, lambda g: ())), report=loaded_table_stated)
 
 
 @cache
@@ -231,7 +239,7 @@ def _sum_stated(self, op, assumptions=None):
     from ..primitives.base import Primitive
     from ..primitives.feature_reduce import INIT_MEAN_READING
     coherent = assumptions is None or rules.init_coherent(op, assumptions)
-    return Primitive.own_stated(self, op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+    return Primitive.default_stated(self, op) + ((INIT_MEAN_READING,) if coherent else ())
 
 
 @cache
@@ -273,7 +281,7 @@ def _spread_stated(self, op, assumptions=None):
     from ..primitives.base import Primitive, coupled_examples
     if "groups" in op.attrs:
         return coupled_examples(op)
-    return Primitive.own_stated(self, op, assumptions)
+    return Primitive.default_stated(self, op)
 
 
 @cache
@@ -296,9 +304,9 @@ def probabilities(axis):
     return Transfer(value, change, lambda g: x.pull(claim(gradient, v=g, **size)), assumes, stated=stated)
 
 
-def _row(t, x, axis, visit):
+def _row(t, x, axis, sink, visit):
     if axis.sort == term.FEATURE:
-        require(x.labels[-1] == axis, t, "a softmax along a trailing feature")
+        require(sink is None and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n),
                        probabilities(term.FEATURE), domain=lambda op: op.attrs["over"] == axis.dim)
     require(axis.sort == term.KEY and len(x.labels) >= 3 and x.labels[2] == axis
@@ -306,34 +314,53 @@ def _row(t, x, axis, visit):
     query, mask = x.labels[1], "none"
     match x:
         case term.Co(fn="where", args=(term.Pred(pred=("<=", key, q)), scores, term.Const(labels=()) as fill)) if (
-                (key, q) == (axis, query) and scores.labels == x.labels and fill.value == float("-inf")):
+                (key, q) == (axis, query) and scores.labels == x.labels and contractions.masked(fill.value)):
             x, mask = scores, "causal"
-    return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask=mask), probabilities(term.KEY),
-                   domain=lambda op: (op.attrs["mask"] == mask and op.attrs["keys"] == axis.count
-                                      and op.attrs["queries"] == query.count))
+
+    def applies(op):
+        return (op.attrs["mask"] == mask and op.attrs["keys"] == axis.count
+                and op.attrs["queries"] == query.count and (op.param is None) == (sink is None))
+
+    if sink is None:
+        return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask=mask),
+                       probabilities(term.KEY), domain=applies)
+    from .row_rules import with_sink
+    features = tuple(l for l in x.labels if l.sort == term.FEATURE)
+    require(isinstance(sink, term.Param) and sink.labels == features and
+            (not sink.slots or sink.slots == tuple(("out_dims", i) for i in range(len(features)))),
+            t, "one learned sink logit per retained feature entry")
+    return Reading(t, (visit(x),), lambda g, n, k, a: g.sink_softmax(a, n, sink=n, mask=mask),
+                   summary(with_sink, 1), sink, domain=applies)
 
 
 def _contraction(t, product, visit):
-    from . import key_sum, matrix
+    from . import key_sum, matrix, weighted
     a, b = product.args
     scaled = product is not t
     if isinstance(a, term.Param):
         a, b = b, a
         product = replace(product, args=(a, b))
     if isinstance(b, term.Param):
+        from . import causal, member
+        if b.slots and b.slots[0] == ("group_dims", 0):
+            return member.read(t, product, visit)
+        if not scaled and (tap := causal.read(t, a, b, visit)):
+            return tap
         if not b.slots:
             sides = ["out_dims" if lab in product.labels else "in_dims" for lab in b.labels]
             slots = tuple((side, sides[:i].count(side)) for i, side in enumerate(sides))
             weight = replace(b, slots=slots)
         else:
             weight = b
-        # The local matrix theorem sees the operand as one input, not its producer's parameter axes.
-        port = term.Input(a.labels, 0)
-        local = replace(product, args=(port, weight))
+        local = replace(product, args=(a, weight))
         require(matrix.contracts(local), t, "a full input and output side for the matrix action")
         source, frames = matrix.window(a, b.labels[-1])
         return Reading(t, (visit(source),), program.matmul(product, scaled, frames), summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
+    if contractions.mixture_axis(product):
+        from . import stack_read
+        if entry := stack_read.read(product, visit):
+            return entry
     if group := contractions.grouped_row(t):
         axis, masked, ids = group
         require(axis.count == ONE and axis.extent == len(ids), t, "a fixed partition with a known axis extent")
@@ -342,6 +369,9 @@ def _contraction(t, product, visit):
         return Reading(t, (visit(scores),), lambda g, n, k, a: g.group_softmax(a, pos, ids, n),
                        probabilities(term.FEATURE), domain=lambda op: (
                            op.attrs["over"] == () and op.attrs["groups"] == ids and op.attrs["axis"] == pos))
+    if scaled or a.labels != b.labels:
+        if result := weighted.contraction(t, product, visit):
+            return result
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
@@ -355,18 +385,25 @@ def _contraction(t, product, visit):
         return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
                        summary(key_sum.key_sum, 2), domain=lambda op: (
                            a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
-    over = contractions.summed(product)
-    if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
-            and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
-            and product.labels == (*a.labels[:2], *a.labels[2 + len(over):], *b.labels[2 + len(over):])):
-        return Reading(t, args, lambda g, n, k, w, v: g.mix(w, v, tuple(l.dim for l in over), n,
-                                                           scale=k if scaled else ONE))
     require(False, t, "a Gram law for this contraction and its two adjoint sums")
 
 
 def _fold(t, visit):
-    from . import fold
+    from . import fold, transport
+    require(t.step.labels == t.labels, t, "a fold returning exactly its step axes")
+    if t.step is t.stream and (first := fold.singleton(t.step)):
+        return Reading(t, (visit(first),), lambda g, n, k, a: g.depth_stack(a, n, t.count), identity())
     x = visit(t.stream)
+    if pair := fold.appended(t.step):
+        stack, entry = pair
+        require(stack is t.stream and stack.labels[2].count == t.count, t,
+                "the same stack and horizon at every append")
+        return Reading(t, (x, visit(entry)), lambda g, n, k, a, b: g.depth_push(a, b, n), summary(fold.append, 2))
+    if mixed := transport.parts(t):
+        source, mix, gate, branch = mixed
+        return Reading(t, (x, visit(mix), visit(gate), visit(branch)),
+                       lambda g, n, k, *xs: g.hyper_residual(*xs, n, scale=k), summary(transport.writes, 4),
+                       domain=lambda op: transport.bounded(op, source, t.count))
     if t.step is t.stream:
         return Reading(t, (x,), lambda g, n, k, a: g.stream(a, n, t.count), identity())
     write = fold.write(t)
@@ -374,8 +411,7 @@ def _fold(t, visit):
         b, weight = write
         return Reading(t, (x, visit(b)),
                        lambda g, n, k, a, b: g.residual(a, b, n, scale=k, normalized=n if weight else None),
-                       summary(fold.writes, 2), weight, domain=lambda op: (
-                           bool(op.attrs.get("normalized")) == (weight is not None)))
+                       summary(fold.writes, 2), weight, domain=lambda op: fold.applies(op, t, b, weight))
     require(t.step.labels == t.stream.labels, t,
             "a transport bound for repeated non-additive writes")
     return Reading(t, (x, visit(t.step)), lambda g, n, k, a, b: g.stream_map(a, b, n),
@@ -384,6 +420,11 @@ def _fold(t, visit):
 
 def _coordinate(t, visit):
     from . import normalise, selection
+    match t:
+        case term.Co(fn="mul", args=(term.Move(ix=term.Radix(), args=(
+                term.Ein(args=(_, term.Param(slots=(("group_dims", 0), *_)))) as dot,)) as packed, term.Fac())):
+            from .member import read as grouped
+            return grouped(t, dot, visit, packed)
     if parts := contractions.scaled_reduction(t):
         red, kept, ratio = parts
         if red.groups == 1 and red.over and (ratio is not None or red.how == "sum" and isinstance(red.arg, term.Input)):
@@ -394,6 +435,11 @@ def _coordinate(t, visit):
                 l.sort == row.sort == term.POSITION and l in x.labels and l.count == ONE and row.extent == len(table)
                 and e.labels == tuple(row if lab == l else lab for lab in x.labels)):
             return _reduce(t, x, (l,), "table", visit, table=table)
+    if (t.fn == "mul" and len(t.args) == 2 and isinstance(t.args[0], term.Ein)
+            and len(t.args[0].args) == 2 and isinstance(t.args[1], term.Fac)):
+        from . import weighted
+        if result := weighted.contraction(t, t.args[0], visit):
+            return result
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
         return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain,
@@ -402,10 +448,15 @@ def _coordinate(t, visit):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
-    if (row := contractions.normalized(t)) and row[2] is None:
-        return _row(t, *row[:2], visit)
+    if row := contractions.normalized(t):
+        return _row(t, *row, visit)
+    from . import row_rules
+    if t.fn == "where" and (masked_row := row_rules.restriction(t, visit)):
+        return masked_row
+    if t.fn == "div" and (sweeps := contractions.sweeps(t)):
+        return row_rules.alternating(t, sweeps, visit)
     match t.fn, t.args:
-        case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
+        case fn, (x,) if structure.function(t):
             from ..primitives.act import executed
             return Reading(t, (visit(x),), program.activation(fn), activation(),
                            domain=lambda op: executed(op) == fn)
@@ -461,6 +512,12 @@ def _instruction(t, visit):
             return _fold(t, visit)
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
+        case term.Red(how="sum", arg=term.Co(fn="mul"), groups=1) if contractions.mixture_axis(t):
+            from . import weighted
+            return weighted.window(t, visit)
+        case term.Red() if (triangle := contractions.triangle(t)):
+            from .row_rules import triangle as prefix
+            return prefix(t, triangle, visit)
         case term.Red(how="sum", arg=term.Co(fn="mul", args=(a, b)), groups=1) if (
                 t.over and a.labels != b.labels and set(t.over) <= set(a.labels) & set(b.labels)):
             require(t.arg.labels == term.co("mul", a, b).labels and len(set(t.over)) == len(t.over)
@@ -470,6 +527,13 @@ def _instruction(t, visit):
         case term.Red(how="sum" | "mean", groups=1) if t.over:
             return _reduce(t, t.arg, t.over, t.how, visit)
         case term.Move():
+            from . import index_rules, movement
+            if isinstance(t.ix, term.Cat):
+                return index_rules.joined(t, visit)
+            if plan := movement.repeated_axes(t):
+                return index_rules.repetitions(t, *plan, visit)
+            if patch := index_rules.patches(t, visit):
+                return patch
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
         case term.Red():
             require(False, t, f"a {t.how} reduction moment bound and a bound on its adjoint")
@@ -502,6 +566,10 @@ def read(t: term.Term) -> Reading:
             cell = _instruction(node, lambda x: visit(_operand(x)))
             known[node] = cell if cell.node is node else replace(cell, original=node)
         return known[node]
+    if isinstance(t, term.Input):
+        # A map returning its operand unchanged is replication with no new digits.
+        from . import index_rules, movement
+        return index_rules.repetitions(t, *movement.repeated_axes(t), visit)
     return visit(t)
 
 
@@ -512,11 +580,10 @@ def declare(name: str, result: Transfer, forward_homogeneity=None):
 @cache
 def _export(name, result, forward_homogeneity):
     """The rule language and premise readers of an instruction, shared by export and instantiation."""
-    from ..primitives.base import Primitive
     rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
                       forward_homogeneity=forward_homogeneity, reads_logits=result.reads_logits,
                       ranks=result.ranks, source=result.pull.__module__)
-    return rules, result.assumes, result.stated or Primitive.own_stated
+    return rules, result.assumes
 
 
 def instantiate(op, out, declared, *, requested=None):
@@ -524,12 +591,12 @@ def instantiate(op, out, declared, *, requested=None):
     if declared.source is None:
         if requested is not None:
             require(requested.transfer is None, out, "the declared hand rule, not an instruction transfer")
-        return declared
+        return declared, None
     from . import pointwise
     from .correspondence import labelled
     nodes = term.walk(out)
     require(all(map(labelled, nodes)), out, "a claim for these labelled axes")
-    if any(isinstance(t, term.Move) and isinstance(t.ix, term.Bc) for t in nodes):
+    if any(isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Mod)) for t in nodes):
         for axes in pointwise.broadcasts(term.Defn(out)).values():
             require(pointwise.copies(op, op.counts, axes) is not None, out,
                     "a bound extent for the peer broadcast")
@@ -539,8 +606,8 @@ def instantiate(op, out, declared, *, requested=None):
             out, "one local instruction with the op's actual input ports")
     if requested is not None:
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
-    result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
+    result, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
     require(result is declared, out, "the registered instruction's claim and premises")
     require((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
             and (cell.domain is None or cell.domain(op)), out, "the theorem's actual labelled arguments")
-    return result
+    return result, cell.transfer

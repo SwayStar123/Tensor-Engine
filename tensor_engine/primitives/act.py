@@ -176,7 +176,7 @@ def _registered() -> tuple:
 
 class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
-    _, assumes, own_stated = _registered()
+    _, assumes = _registered()
     def defn(self, op):
         def execute(xs, w, ctx):
             from .. import torch_ops

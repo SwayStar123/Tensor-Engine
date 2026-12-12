@@ -33,7 +33,7 @@ def _expression(x, table=None, divide=False):
 
 class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
     output_factor = True
 

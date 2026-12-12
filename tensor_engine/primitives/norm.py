@@ -9,7 +9,7 @@ from typing import Annotated, Literal, get_args
 
 from .. import affine_lineage, lineage, measurable, provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, NORMALISER_TAIL,
+                           FIXED_EPS_PARTICLES, NORMALISER_TAIL,
                            Stated)
 from ..checks import Record
 
@@ -21,7 +21,7 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_read)
+from .base import BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots
 
 
 
@@ -230,7 +230,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
 
@@ -265,15 +265,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return tuple(sums)
 
     builders = ("norm",)
-
-    def upstream_stated(self, op, d, optimizer):
-        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
-
-    def post_solve_premises(self, op, d, readers):
-        from ..solve import refute_premise
-        if reason := _centred_share_failure(op, d):
-            return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
-        return floor_read(op, d, readers) if self.floored(op) else ()
 
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs['norm_kind']}_norm_backward":

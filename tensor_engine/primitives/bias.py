@@ -10,8 +10,8 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence,
-                   Primitive, own_first, released_zeros_stated, sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
+from .base import (Dependence, Primitive, own_first, sign_symmetric_draw, stored_std, weight_gradient,
+                   weight_std, use_positions)
 from ..param_geometry import slice_bounds
 
 
@@ -27,10 +27,7 @@ class AddedParameter(Primitive):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
-    rule_set, assumes, own_stated = exponents.declare("bias", exponents.shift())
-
-    def stated(self, op, assumptions=None):
-        return released_zeros_stated(self, op, assumptions)
+    rule_set, assumes = exponents.declare("bias", exponents.shift())
 
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)

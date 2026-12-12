@@ -14,20 +14,14 @@ single gradient).
 """
 from __future__ import annotations
 
-from .. import rules, rulelang
+from ..defn import fold, rules as exponents
 from ..assumptions import Stated
 from ..graph import Graph, Tensor
-from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..defn import term
 from .base import MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
 from .dependence import Gather
 from .depth_stack import DepthStack, appended, stack_depth, stack_start
-from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
-from .residual import summed_share
-
-STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
-PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth
 
 UNCORRELATED = Stated(
     "uncorrelated depth sources",
@@ -41,7 +35,6 @@ UNCORRELATED = Stated(
 
 class DepthPush(Gather, Primitive):
     kind = "depth_push"
-    assumes = ()
     stream_role = "update"
 
     builders = ("depth_push",)
@@ -51,7 +44,7 @@ class DepthPush(Gather, Primitive):
         depth (`solve._repeated_reads`: independent at init, read aligned in training, `backward_sum`)."""
         if not gradient_formed(op, d, 0):
             return ()
-        return (backward_sum("stack gradient", semantics.quantity(DEPTH, op), d),)
+        return (backward_sum("stack gradient", semantics.quantity(fold.DEPTH, op), d),)
 
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:
@@ -66,26 +59,8 @@ class DepthPush(Gather, Primitive):
         return graph._op(DepthPush.kind, (stack, entry), stack.dims, name, depth=stack_depth(stack))
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "depth_push",
-        # the start plus the entries over depth, as a residual's stream plus its branches; a read's re-weighting of the
-        # init entries is its own change rule's, at the queries' actual logit change (`depth_read.DELTA`)
-        forward=summed_forward(PUSHED),
-        # the entries' changes summed over the blocks with each channel's depth coherence; a stack change acted on by
-        # the blocks' grown maps compounds through them (`defn.fold.grown_response`)
-        delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
-                  Cat(Change(0), If(GROWN_RESPONSE_READ, grown_response(Change(1), DEPTH),
-                                    Sum(Ref("over_depth"), Change(1))))),
-        backward=(G, G))                    # the stack's gradient, and the new entry's (an entry's: the stack's)
+    rule_set, assumes = exponents.declare(kind, exponents.summary(fold.append, 2))
     claims = rule_set.claims()
-
-    def depth_share(self, op, derivation):
-        return summed_share(self, op, derivation)
-
-    def own_stated(self, op, assumptions=None):
-        """`UNCORRELATED` behind the entries' CLT sum, unless they are depth-tied (read coherently)."""
-        tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
-        return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
 
     def dependence(self, op):
         # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross

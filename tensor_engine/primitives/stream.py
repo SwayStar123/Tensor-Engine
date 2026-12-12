@@ -62,7 +62,7 @@ def _expression(x, depth=None):
 
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.identity(),
+    rule_set, assumes = exponents.declare(kind, exponents.identity(),
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
     stream_role = "start"
 

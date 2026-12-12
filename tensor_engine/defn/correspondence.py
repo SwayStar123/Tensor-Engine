@@ -24,16 +24,27 @@ def _frames(ix):
 
 def _axis(a, b):
     return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
-            and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
-            and not a.packed and not b.packed)
+            and (b.count is None or b.count == a.count))
+
+
+def features_of(t):
+    return tuple(part for l in t.labels if l.sort == term.FEATURE for part in l.packed or (l,))
 
 
 def placed(x, t):
     layout = term.placement(x)
     if layout is None or len(layout) != len(t.labels):
         return False
-    axes = term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE))
-    return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
+    from ..exponents import is_mono
+    axes = term.laid_out(x, features_of(t))
+    for k, (a, b, stored) in enumerate(zip(axes, t.labels, layout, strict=True)):
+        if a.sort == term.POSITION and k in (1, 2) and b.sort == term.KEY:
+            a = replace(a, sort=term.KEY)
+        if b.count is not None and a.count is None and is_mono(stored):
+            a = replace(a, count=stored)
+        if not _axis(a, b) or a.packed != b.packed or b.extent not in ("infer", a.extent, stored):
+            return False
+    return True
 
 
 def coefficient(op, c):
@@ -96,7 +107,7 @@ def agrees(cell, actual, op, factor):
     seen = set()
 
     def axis(a, b):
-        if not _axis(a, b):
+        if not _axis(a, b) or not same(a.packed, b.packed) or b.extent != "infer" and not same(a.extent, b.extent):
             return False
         # Each concatenated part has its own bound axis, even for equal-length slices.
         if not (isinstance(actual, term.Move) and isinstance(actual.ix, term.Cat) and a in actual.ix.axes):
@@ -132,6 +143,8 @@ def agrees(cell, actual, op, factor):
                 return same(a.args, b.args[::-1])
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a)
                        if f.name not in ("labels", "name", "axes"))
+        if isinstance(a, term.Numeric):
+            return a.op is op and a.attribute == "eps" and op.attrs["eps"] == 0 and b == 0
         if isinstance(a, term.CountRatio):
             return a == b
         if isinstance(a, Inverted):
@@ -141,9 +154,9 @@ def agrees(cell, actual, op, factor):
             return a.size == ONE and a.base_size == b
         if isinstance(a, term.Aff):
             return (isinstance(b, term.Aff) and same((a.axis, a.window, a.tap), (b.axis, b.window, b.tap))
-                    and _frames(a) == _frames(b) and (a.fill, a.mode, a.reverse) == (b.fill, b.mode, b.reverse))
+                    and same(_frames(a), _frames(b)) and (a.fill, a.mode, a.reverse) == (b.fill, b.mode, b.reverse))
         if isinstance(a, term.Bc):
-            return isinstance(b, term.Bc) and same(a.axis, b.axis) and _extent(a.extent) == _extent(b.extent)
+            return isinstance(b, term.Bc) and same(a.axis, b.axis) and same(_extent(a.extent), _extent(b.extent))
         if isinstance(a, (term.Cat, term.Radix, term.Gat, term.Mod, term.Drop)):
             return type(a) is type(b) and all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
         return not callable(a) and not callable(b) and a == b
@@ -156,13 +169,13 @@ def labelled(t):
     if len(set(t.labels)) != len(t.labels):
         return False
     if isinstance(t, term.Co):
-        if t.fn == "where" and t.labels == t.args[1].labels:
-            return all(set(a.labels) <= set(t.labels) for a in t.args)
+        if t.fn == "where":
+            return set(t.labels) == {l for a in t.args for l in a.labels}
         return t.labels == tuple(dict.fromkeys(l for arg in t.args for l in arg.labels))
     if isinstance(t, term.Red):
         if len(set(t.over)) != len(t.over) or not set(t.over) <= set(t.arg.labels):
             return False
-        if t.axes and tuple(t.arg.labels.index(l) for l in t.over) != t.axes:
+        if t.axes and not contractions.triangle(t) and tuple(t.arg.labels.index(l) for l in t.over) != t.axes:
             return False
         return t.labels == term.red(t.how, t.over, t.arg, groups=t.groups).labels
     if isinstance(t, term.Sel):
