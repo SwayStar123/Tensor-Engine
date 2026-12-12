@@ -402,23 +402,23 @@ def mixChange : Expr :=
 def mixValuesChange : Expr :=
   (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil))) true) (.ref "gain"))
 
-/-- `primitives.norm.GAIN` -/
+/-- `defn.normalise.GAIN` -/
 def normGain : Expr :=
   (.ite (.flag .hasParam) (.need (.var .sigma) "the norm gain's sigma") .unit)
 
-/-- `primitives.norm.L2_SHIFT` -/
+/-- `defn.normalise.L2_SHIFT` -/
 def normL2Shift : Expr :=
   (.ite (.strIn (.var .normKind) ["l2"]) (.term (.claim Claims.L2_NORM_OUTPUT (.cons "gain" .unit (.cons "size" (.var .overSize) .nil)) false) 0 (some 1)) .unit)
 
-/-- `primitives.norm.L2_LENGTH` -/
+/-- `defn.normalise.L2_LENGTH` -/
 def normL2Length : Expr :=
   (.sub .unit normL2Shift)
 
-/-- `primitives.norm.OUTPUT` -/
+/-- `defn.normalise.OUTPUT` -/
 def normOutput : Expr :=
   (.sum (.term (.claim Claims.RMS_NORM_OUTPUT (.cons "gain" normGain .nil) false) 0 (some 1)) normL2Shift)
 
-/-- `primitives.norm.ROOT` -/
+/-- `defn.normalise.ROOT` -/
 def normRoot : Expr :=
   (.sum (.input 0) normL2Length)
 

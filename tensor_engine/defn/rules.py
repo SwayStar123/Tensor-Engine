@@ -166,8 +166,12 @@ def _point(t):
     raise NotImplementedError(f"No pointwise exponent rule for {t}")
 
 
-def read(t: term.Term) -> Reading:
+def read(t: term.Term | dict[str, term.Term]) -> Reading:
     match t:
+        case dict() if t:
+            from .normalise import matches, normalise
+            if all(matches(k, arm) for k, arm in t.items()):
+                return normalise(_point(X))
         case term.Ein(args=(term.Input(index=0) as p, term.Input(index=1) as v)):
             from .key_sum import key_sum, over_keys
             if over_keys(t, p, v):
@@ -190,7 +194,7 @@ def read(t: term.Term) -> Reading:
     return _point(t)
 
 
-def derive(name: str, t: term.Term):
+def derive(name: str, t: term.Term | dict[str, term.Term]):
     from ..primitives.base import Primitive
     result = read(t)
     rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
