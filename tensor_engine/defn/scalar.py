@@ -87,7 +87,7 @@ def _encode(op, nodes, floors, ceilings):
             if t.value is machine_epsilon:
                 return "eps"
             if not isinstance(t.value, Real):
-                return "?"
+                return "leaf"
             value = t.value
             if math.isinf(value) and value < 0:
                 return "mask"
