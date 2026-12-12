@@ -59,6 +59,12 @@ def _term_reads(features: str):
         return reads.reads(op, of(op).defn(op))
 
 
+def _rounded(reply: str):
+    """`time_round` on a stand-in core replying ``reply`` to a round that reads nothing."""
+    with mock.patch.object(core, "_LIB", object()), mock.patch.object(core, "request", return_value=reply):
+        return core.time_round({}, 1, {}, (), core.TimeState())
+
+
 def _moments(reply: str):
     """`half_line_moments` of a term nothing cached, on a stand-in reply."""
     with mock.patch.object(core, "ask", return_value=reply):
@@ -79,6 +85,12 @@ PLANTS = {
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
+    "tensor_engine.core:time_round": (
+        Plant(lambda: _rounded("error overstep 1 w 0 1 1 1 width 1 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
+              raises=core.TimeOverstep),
+        Plant(lambda: _rounded("error a malformed scale"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
+              raises=core.CoreError),
+        Plant(lambda: _rounded("ok 0 0 0 0 0 0 0 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"), raises=core.CoreError)),
     "tensor_engine.core:half_line_moments": Plant(
         lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
