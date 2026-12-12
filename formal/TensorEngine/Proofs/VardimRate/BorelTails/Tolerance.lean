@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.TrialRate
 import TensorEngine.Proofs.VardimRate.BorelTails.WeightedKernel
 import TensorEngine.Proofs.VardimRate.BorelTails.Rate
 
@@ -9,23 +10,6 @@ noncomputable section
 namespace TensorEngine.VardimReal.BorelTails
 
 open Programs Programs.Measurable Forward VardimRate
-
-/-- The two-scale cost at raw width x and absolute tolerance t. -/
-def twoScale (β x t : ℝ) : ℝ := min (x * t^2) ((x * t)^β)
-
-/-- Conditional trial means with i.i.d. row envelopes; constants do not depend on the past-selected tests. -/
-lemma conditional_trials_two_scale (k : ℕ) (β a : ℝ) (hβ : 0 < β) (hβ₁ : β ≤ 1) (ha : 0 < a)
-    (H : (Fin k → ℝ) × ℝ → ℝ) (hHm : Measurable H) (hH₀ : ∀ x, 0 ≤ H x)
-    (hH : Integrable (fun x => Real.exp (a * H x ^ β)) ((stdPi k).prod (gaussianReal 0 1))) :
-    ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ m : ℕ, 0 < m →
-      ∀ F : (Fin m → Fin k → ℝ) × ℝ → Fin m → ℝ, Measurable F →
-        (∀ past i y, |F (past,y) i| ≤ H (past i,y)) →
-        ∀ t : ℝ, 0 < t → t ≤ 1 →
-          ((Limits.weightLaw m k).prod (stdPi m))
-            {e | t ≤ |((∑ i, F (e.1,e.2 i) i) -
-              ∑ i, ∫ y, F (e.1,y) i ∂gaussianReal 0 1) / m|} ≤
-                ENNReal.ofReal (K * Real.exp (-(c * twoScale β m t))) := by
-  sorry
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
