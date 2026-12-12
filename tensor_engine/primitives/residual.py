@@ -151,7 +151,7 @@ def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None
         return None
     x, b = op.inputs
     rows = measurable.rows(d)
-    with provenance.scoped(rows.init):
+    with provenance.scoped():
         read = _copy_term(op, lambda t: rows.zeros[t.name])
     if not read:
         return None

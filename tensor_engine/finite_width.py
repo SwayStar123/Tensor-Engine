@@ -131,9 +131,9 @@ class SignAction:
     def stated(self) -> tuple[Stated, ...]:
         return self.positions.stated + (FIRST_STEP_SIGN_LAW, Stated("declared damping", f"u = {self.damping:g}"))
 
-    def misses(self, graph, op, init: dict) -> str | None:
-        """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""
-        return self.positions.misses(graph, op, init)
+    def misses(self, graph, op) -> str | None:
+        """Why the law is not derived for the read ``op`` at init (`EffectivePositions.misses`), or None."""
+        return self.positions.misses(graph, op)
 
     @property
     def meeting(self) -> float:
@@ -240,11 +240,10 @@ def _laws(d, optimizer, declared, options) -> list:
     None). Refused: a name, or a single declaration, no use has a law at; a P_eff above the bound its law
     establishes, read at the law's build."""
     named = isinstance(declared, Mapping)
-    init = provenance.zero_set(d)
     uses = Counter(op.param.name for op in d.graph.ops if op.param is not None)
     signed = {c.tensor for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)}
     out = []
-    with provenance.memoized(init):             # the init provenance once for every read
+    with provenance.scoped():             # the init provenance once for every read
         for op in d.graph.ops:
             if op.param is None or op.param.name not in d.params:
                 continue
@@ -261,7 +260,7 @@ def _laws(d, optimizer, declared, options) -> list:
                     out.append((op, None, count, f"crossover undetermined: {why}"))
                 continue
             why = None
-            if (missed := law.misses(d.graph, op, init)) is not None:
+            if (missed := law.misses(d.graph, op)) is not None:
                 why = f"crossover undetermined: needs a declared joint input/cotangent law ({missed})"
             elif (shared := uses[op.param.name]) > 1 or op.param.depth_tied:
                 why = (f"crossover undetermined: {op.param.name} has "

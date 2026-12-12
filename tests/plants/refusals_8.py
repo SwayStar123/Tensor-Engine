@@ -46,14 +46,13 @@ from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactoriza
 from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives import feature_softmax, lerp
+from tensor_engine.primitives import lerp
 from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
-from tensor_engine.softmax_mehler import BACKWARD, MehlerSeries
 from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
@@ -919,8 +918,6 @@ def _offset_first_step(c: float):
 
 
 PRIMITIVE = {
-    "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
-                                                             FirstStepRefused),
     "tensor_engine.primitives.lerp:_root_mean": (
         Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
               core=True),),
@@ -929,8 +926,6 @@ PRIMITIVE = {
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
         FirstStepRefused),
-    "tensor_engine.softmax_mehler:MehlerSeries.__init__": guards(
-        MehlerSeries, (2, 1.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),

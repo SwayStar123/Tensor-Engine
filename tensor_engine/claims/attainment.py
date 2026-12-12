@@ -331,7 +331,9 @@ class InitStructure:
         """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
         it: ops of the entry's kind and role prefix meeting its structural conditions, their input not discharging it
         (`positivity.SYMMETRIC_READS`), whether or not a result reads the row (conservative)."""
-        facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
+        from ..provenance import scoped
+        with scoped(self.zero):
+            facts = measurable.analyse(self.graph)
         found: dict = {}
         for key, reading in READINGS.items():
             for o in self.graph.ops:

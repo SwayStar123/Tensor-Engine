@@ -535,20 +535,20 @@ def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
 def act_abs(fn: str, input_rms: float = 1.0) -> float:
     """E|fn(x)| for x ~ N(0, input_rms^2): the mean absolute value of an activation's output, which a sign step's gain on
     the next layer's weights reads (`step_constants`). The closed form where there is one, else the midpoint of the
-    verified core's certified enclosure (`gauss_quad.act_abs_bound`, `TOLERANCE` wide), else (no core) quadrature
-    split at the sign changes."""
+    verified core's enclosure of the program (`gauss_quad.act_abs_bound`), refused without the core or beyond
+    `MOMENT_TOLERANCE` relative."""
     r = abs(input_rms)
     if r == 0:
         return abs(float(_numpy(fn)(np.array(0.0))))
-    activation = _gaussian(fn)
     forms = _forms(fn)
-    if forms is not None and (value := forms.abs_mean(r * r)) is not None:
+    if forms is not None and (value := forms.abs_mean(r)) is not None:
         return value
-    if core.available():
-        from .gauss_quad import act_abs_bound
-        low, high = act_abs_bound(fn, r)
-        return float((low + high) / 2)
-    return _quadrature(_numpy(fn), r, activation.breakpoints, absolute=True)
+    from .gauss_quad import act_abs_bound
+    low, high = act_abs_bound(fn, r)
+    if high - low > MOMENT_TOLERANCE * low:
+        raise DerivationError(f"{fn}: E |fn(x)| at input RMS {r:g} is certified only to "
+                              f"[{float(low):.9g}, {float(high):.9g}], wider than {MOMENT_TOLERANCE:g} relative")
+    return float((low + high) / 2)
 
 
 def _derivative_moment(fn: str, p: int, r: float) -> float:
@@ -591,7 +591,7 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
     if r == 0:
         return abs(_gaussian(fn).derivative_at_zero)
     forms = _forms(fn, derivative=True)
-    if forms is not None and (value := forms.abs_mean(r * r)) is not None:
+    if forms is not None and (value := forms.abs_mean(r)) is not None:
         return value
     return _quadrature(_derivative(fn), r, _gaussian(fn).breakpoints, absolute=True)
 

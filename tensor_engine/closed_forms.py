@@ -5,7 +5,7 @@ every moment, mean absolute value and correlation kernel in closed form: truncat
 the breakpoints) in one dimension, and in two the same plus bivariate normal rectangle probabilities (Owen's T). exp,
 sin and exact GELU state their own (`Exp`, `Sin`, `Gelu`: lognormal, the Gaussian characteristic function, Stein's
 lemma with orthant probabilities). A form returns None for what it does not cover; `constants` integrates that by
-quadrature. Inputs are centred Gaussians of variance ``v``; a kernel reads two of them at correlation ``rho``.
+quadrature. Inputs are centred Gaussians of variance ``v`` (for `abs_mean`, RMS ``r``); a kernel reads two at correlation ``rho``.
 """
 from __future__ import annotations
 
@@ -85,7 +85,10 @@ def bivariate_cdf(h: float, k: float, rho: float, c: float | None = None) -> flo
 def _truncated(n: int, a: float, b: float) -> list[float]:
     """[int_a^b z^j phi(z) dz for j = 0..n]: M_j = a^(j-1) phi(a) - b^(j-1) phi(b) + (j-1) M_(j-2)."""
     pa, pb = _pdf(a), _pdf(b)
-    out = [_cdf(b) - _cdf(a), pa - pb]
+    # Near zero use the centred CDF: subtracting two rounded halves loses short intervals at large RMS.
+    mass = ((math.erf(b / math.sqrt(2)) - math.erf(a / math.sqrt(2))) / 2
+            if max(abs(a), abs(b)) < 1 else _cdf(b) - _cdf(a))
+    out = [mass, pa - pb]
     for j in range(2, n + 1):
         out.append((a ** (j - 1) * pa if pa else 0.0) - (b ** (j - 1) * pb if pb else 0.0) + (j - 1) * out[j - 2])
     return out[:n + 1]
@@ -181,14 +184,17 @@ class Piecewise:
     def moment(self, p: int, v: float) -> float:
         return sum(poly_mean(poly ** p, lo, hi) for lo, hi, poly in self._scaled(math.sqrt(v)))
 
-    def abs_mean(self, v: float) -> float:
+    def abs_mean(self, r: float) -> float:
+        """Split at roots in the original coordinates. Each piece has one sign; Horner avoids forming powers of r."""
         total = 0.0
-        for lo, hi, poly in self._scaled(math.sqrt(v)):
-            roots = sorted(z.real for z in poly.roots() if abs(z.imag) < 1e-12 and lo < z.real < hi)
+        for lo, hi, coef in self.pieces:
+            roots = sorted(float(z.real) for z in P(coef).roots() if abs(z.imag) < 1e-12 and lo < z.real < hi)
             for a, b in zip([lo, *roots], [*roots, hi]):
-                inside = (a + b) / 2 if math.isfinite(a) and math.isfinite(b) else (
-                    b - 1 if math.isfinite(b) else a + 1 if math.isfinite(a) else 0.0)
-                total += math.copysign(1.0, float(poly(inside))) * poly_mean(poly, a, b)
+                moments = _truncated(len(coef) - 1, a / r, b / r)
+                integral = 0.0
+                for c, moment in zip(reversed(coef), reversed(moments)):
+                    integral = integral * r + c * moment
+                total += abs(integral)
         return total
 
     @property
@@ -226,8 +232,8 @@ class Exp:
         return math.exp(p * p * v / 2)
 
     @staticmethod
-    def abs_mean(v: float) -> float:
-        return math.exp(v / 2)
+    def abs_mean(r: float) -> float:
+        return math.exp(r * r / 2)
 
     @staticmethod
     def kernel(v: float, rho: float) -> float:
@@ -247,7 +253,7 @@ class Sin:
         return {1: 0.0, 2: (1 - math.exp(-2 * v)) / 2, 4: (3 - 4 * math.exp(-2 * v) + math.exp(-8 * v)) / 8}.get(p)
 
     @staticmethod
-    def abs_mean(v: float) -> None:
+    def abs_mean(r: float) -> None:
         return None
 
     @staticmethod
@@ -265,7 +271,7 @@ class Cos:
                 4: (3 + 4 * math.exp(-2 * v) + math.exp(-8 * v)) / 8}.get(p)
 
     @staticmethod
-    def abs_mean(v: float) -> None:
+    def abs_mean(r: float) -> None:
         return None
 
     @staticmethod
@@ -296,7 +302,7 @@ class Gelu:
         return Gelu.kernel(v, 1.0) if p == 2 else None
 
     @staticmethod
-    def abs_mean(v: float) -> None:
+    def abs_mean(r: float) -> None:
         return None
 
     @staticmethod
@@ -319,7 +325,7 @@ class GeluDerivative:
         return GeluDerivative.kernel(v, 1.0) if p == 2 else None
 
     @staticmethod
-    def abs_mean(v: float) -> None:
+    def abs_mean(r: float) -> None:
         return None
 
     @staticmethod

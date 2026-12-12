@@ -19,7 +19,8 @@ namespace TensorEngine.Programs.AdamNet
 
 open GenX
 
-/-- Forward row expressions: `RE` without `bmul`, each map with its derivative. -/
+/-- Forward row expressions: `RE` without `bmul`, each map with its derivative (a kernel expression for an
+    activation). -/
 inductive FE (Tag Vec : Type) : Type
   | row (a : Tag)
   | vpar (v : Vec)
@@ -27,8 +28,8 @@ inductive FE (Tag Vec : Type) : Type
   | sum {k : ℕ} (es : Fin k → FE Tag Vec)
   /-- σ of the moments ms times e; dσ j is ∂σ/∂u_j. -/
   | scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (dσ : Fin k → (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : FE Tag Vec)
-  /-- g(e); g' is g's derivative. -/
-  | lip (g g' : ℝ → ℝ) (e : FE Tag Vec)
+  /-- g(e); the kernel p evaluates to g's derivative. -/
+  | lip (g : ℝ → ℝ) (p : NonSmooth.PExpr 1) (e : FE Tag Vec)
   | vmul (v : Vec) (e : FE Tag Vec)
 
 /-- Forward instructions: a matrix use W e/√n, a row, a moment. -/
@@ -96,7 +97,7 @@ def vjpRow (a : Tag) : FE Tag Vec → RE G Vec → RE G Vec
   | cst _, _ => .cst 0
   | sum es, ē => .sum fun i => vjpRow a (es i) ē
   | scl σ _ ms e, ē => vjpRow a e (.scl σ (f ∘ ms) ē)
-  | lip _ g' e, ē => vjpRow a e (.bmul g' (e.toRE f) ē)
+  | lip _ p e, ē => vjpRow a e (.bmul p (e.toRE f) ē)
   | vmul v e, ē => vjpRow a e (.vmul v ē)
 
 /-- The cotangent ē of e pushed to the vector parameter v: pairs (l, r) with Σ l ⊙ r = (∂e/∂w_v) ē. -/
@@ -106,7 +107,7 @@ def vjpVec (v : Vec) : FE Tag Vec → RE G Vec → List (RE G Vec × RE G Vec)
   | cst _, _ => []
   | sum es, ē => (List.ofFn fun i => vjpVec v (es i) ē).flatten
   | scl σ _ ms e, ē => vjpVec v e (.scl σ (f ∘ ms) ē)
-  | lip _ g' e, ē => vjpVec v e (.bmul g' (e.toRE f) ē)
+  | lip _ p e, ē => vjpVec v e (.bmul p (e.toRE f) ē)
   | vmul v' e, ē => (if v' = v then [(ē, e.toRE f)] else []) ++ vjpVec v e (.vmul v' ē)
 
 /-- The cotangent ē of e pushed to the moments: per `scl` node and moment j, the term dσ_j(m) ⟨e, ē⟩_n. -/
@@ -116,7 +117,7 @@ def vjpMom : FE Tag Vec → RE G Vec → List (MomTerm G Tag Vec)
   | cst _, _ => []
   | sum es, ē => (List.ofFn fun i => vjpMom (es i) ē).flatten
   | scl σ dσ ms e, ē => List.ofFn (fun j => ⟨ms j, _, dσ j, ms, e.toRE f, ē⟩) ++ vjpMom e (.scl σ (f ∘ ms) ē)
-  | lip _ g' e, ē => vjpMom e (.bmul g' (e.toRE f) ē)
+  | lip _ p e, ē => vjpMom e (.bmul p (e.toRE f) ē)
   | vmul v e, ē => vjpMom e (.vmul v ē)
 
 end FE
@@ -136,7 +137,7 @@ def RE.map (f : Tag → G) : RE Tag Vec → RE G Vec
   | .sum es => .sum fun i => (es i).map f
   | .scl σ ms e => .scl σ (f ∘ ms) (e.map f)
   | .lip g e => .lip g (e.map f)
-  | .bmul g e e' => .bmul g (e.map f) (e'.map f)
+  | .bmul p e e' => .bmul p (e.map f) (e'.map f)
   | .vmul v e => .vmul v (e.map f)
 
 /-- The moment term with renamed tags. -/
