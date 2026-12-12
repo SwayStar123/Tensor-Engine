@@ -205,7 +205,7 @@ lemma witness_11a :
   · exact exactWitness_pivot_one
   · exact exactWitness_pivot_two
 
-/-- G4's second output genuinely reads the parameter-dependent exact reconstruction. -/
+/-- The test reads the output reconstructed with a varying coefficient. -/
 def g4Test : Row 2 × Row 1 → ℝ := fun x => x.1 1
 
 lemma witness_11b :
@@ -643,7 +643,7 @@ lemma witness_14 : GlobalProgram exactWitness 3 ∧ BoundedTest witnessIndicator
 lemma witness_15 : Standing exactWitness 3 ∧ 0 < exactWitness.pivot 2 :=
   ⟨witness_11a.1.standing, witness_11a.2.2.2.2⟩
 
-/-- G4's Gram features are the two proportional output coordinates. -/
+/-- The two proportional outputs have a rotating Gram kernel. -/
 def witnessGram : Row 2 × Row 1 → Row 2 := Prod.fst
 
 /-- Its kernel rotates with the feedback mean. -/

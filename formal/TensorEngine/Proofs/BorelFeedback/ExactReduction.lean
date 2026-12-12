@@ -307,7 +307,7 @@ lemma borel_exact_zero_map (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k ≤ K)
   ⟨exactZeroMap P c k, exact_zero_map_measurable h k hk, exact_zero_map_merge k,
     exact_zero_map_center h k hk hc⟩
 
-/-- Apply the corrected cutoff to the Borel, continuous-at-center exact zero-coordinate map. -/
+/-- Apply the moving cutoff to the Borel, continuous-at-center exact zero-coordinate map. -/
 lemma exact_osc_comp (h : HybridHyp P K ∅ c) {k : ℕ} (hk : k ≤ K) {F : Row k × Row L → ℝ}
     (hF : P.osc F) : H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F) := by
   obtain ⟨A, hmA, heA, hcA, hvA⟩ := borel_exact_zero_map h k hk

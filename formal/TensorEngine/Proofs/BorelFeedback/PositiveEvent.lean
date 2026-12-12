@@ -141,7 +141,7 @@ lemma feedback_seed_tol (h : Standing P K) (hk : k < K) (hp : 0 < P.pivot k) :
   rw [hInv] at h₄
   exact ⟨h₁,h₂,h₃,h₄⟩
 
-/-- The existing Gram regression estimate applies once the exact spans and leverage are supplied. -/
+/-- Exact spans and leverage control the Gram regression step. -/
 lemma goodPrefix_of_feedback_grams (h : q.Valid P K) (hk : k < K) {s : RowSupport P q k}
     (hc : q.Reconstruction P k s) {n : ℕ} {E : Fin n → Row k} (hE : E ∈ s.good n)
     (hC : IsUnit (gramOn (GenX.xin P.X (P.resampled E)) (P.same k)).det)

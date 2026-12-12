@@ -20,7 +20,7 @@ open TensorEngine.Programs.Measurable (PolyBounded limLaw zRow)
 
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
 
-/-- Thm 1.1B: full-vector scalar rates encode the finitely many scalar rates. -/
+/-- Exact reduced reconstruction gives all-order concentration and almost-sure convergence. -/
 theorem borel_feedback_master (h : HybridHyp P K ∅ c) {F : Row K × Row L → ℝ} (hFm : Measurable F)
     (hF : H1 (P.reducedLaw K) (P.pop K).θ (P.comp c F)) :
     TestRate P (fun _ => Set.univ) F ∧ ScalarRate (k := K) P (fun _ => Set.univ) ∧ ASLimit.{u} P F := by
@@ -28,7 +28,7 @@ theorem borel_feedback_master (h : HybridHyp P K ∅ c) {F : Row K × Row L → 
   have ht := hs.2 F hFm ((deadOsc_empty_iff P c F).2 hF)
   exact ⟨ht, hs.1, as_of_test_and_scalar_rate h.standing hFm ht hs.1⟩
 
-/-- Cor. 1.1A: arbitrary parameter-free Borel polynomial tests are included. -/
+/-- Frozen coefficients admit every parameter-free polynomially bounded Borel test. -/
 theorem borel_feedback_constant (h : ConstantHyp P K) :
     (∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F →
       TestRate P (fun _ => Set.univ) F ∧ ScalarRate (k := K) P (fun _ => Set.univ) ∧ ASLimit.{u} P F) ∧
@@ -39,7 +39,7 @@ theorem borel_feedback_constant (h : ConstantHyp P K) :
     borel_feedback_master (constant_hyp_to_hyp h) hF.1.1 (fixed_h1_comp h.standing le_rfl hF)
   exact ⟨main, fun g hg hp => main _ (h1_parameterFree hg hp _ _)⟩
 
-/-- Prop. 1.1B-rel: coefficient Borel measurability supplies the corrected Lemma 1.3(2) premise. -/
+/-- Constant exactness is strictly stronger than reduced exactness, which oscillation need not imply. -/
 theorem borel_feedback_relation :
     (ConstantHyp P K → HybridHyp P K ∅ (fun j _ => P.coef j)) ∧
     (∀ c, HybridHyp P K ∅ c → ∀ k ≤ K, ∀ F : Row k × Row L → ℝ, P.osc F →
@@ -49,7 +49,7 @@ theorem borel_feedback_relation :
       ¬ ∃ c : Coefficients 4, HybridHyp Q 3 ∅ c) :=
   ⟨constant_hyp_to_hyp, fun _ h _ hk _ => exact_osc_comp h hk, oscillation_relation_witnesses⟩
 
-/-- Thm 1.3: all estimates are restricted to the cumulative prefix rank event, which can be null. -/
+/-- Deviation bounds on intersections with the cumulative prefix rank event, which can be null. -/
 theorem borel_feedback_prefix_rank (h : Standing P K) (hi : P.integrands K (fun _ F => P.osc F))
     {F : Row K × Row L → ℝ} (hmF : Measurable F) (hF : P.osc F) :
     TestRate P (fun _ => P.rankEvent) F ∧ ScalarRate (k := K) P (fun _ => P.rankEvent) ∧
@@ -58,7 +58,7 @@ theorem borel_feedback_prefix_rank (h : Standing P K) (hi : P.integrands K (fun 
     (feedback_prefix_induction .restricted ⟨h, hi⟩ K le_rfl)
   exact ⟨hs.2 F hmF hF, hs.1, prefix_rank_upgrades h hmF (hs.2 F hmF hF) hs.1⟩
 
-/-- Repaired Thm 1.2: exact relations must hold for every dead-coordinate vector. -/
+/-- Hybrid concentration when live zero-pivot identities hold for every dead-coordinate vector. -/
 theorem borel_feedback_hybrid {dead : Set ℕ} (h : HybridHyp P K dead c)
     {F : Row K × Row L → ℝ} (hFm : Measurable F) (hF : P.deadOsc dead c F) :
     TestRate P (fun _ => Set.univ) F ∧ ScalarRate (k := K) P (fun _ => Set.univ) ∧ ASLimit.{u} P F := by

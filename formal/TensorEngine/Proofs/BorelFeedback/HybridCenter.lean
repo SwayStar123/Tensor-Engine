@@ -14,8 +14,7 @@ open TensorEngine.Programs.Measurable (resStar resStar_ae_zero measurable_inp me
 
 variable {M L K k : ℕ} {P : Program M L} {dead : Set ℕ} {c : Coefficients L}
 
-/-- Existing live coefficients, frozen at their own prefixes, reconstruct the entire
-    population row together with the dead-coordinate surrogate. -/
+/-- Frozen live coefficients and the dead-coordinate surrogate recover the population row. -/
 lemma hybrid_embed_center_of_coefficients (h : P.Causal c K) (hk : k ≤ K)
     (hc : ∀ j < k, P.pivot j = 0 → j ∉ dead → ∀ a ∈ P.same j,
       c j (P.pop j).θ a = P.coef j a)

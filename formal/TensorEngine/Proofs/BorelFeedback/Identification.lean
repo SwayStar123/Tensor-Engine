@@ -120,8 +120,7 @@ lemma frozen_tp3_law (h : Standing P K) :
         (fun a ha => if_pos (ha.trans_lt hk))]
   rw [← limLaw_clipFrozen P K K le_rfl, Programs.Measurable.limLaw_eq_map_zRow (measurable_clipFrozen h), hz K le_rfl]
 
-/-- Prop. 1.5: square law identification with the existing TP3 expected-partial (normal-equations) Z.
-    The scalar continuity and Borel hypotheses on unfrozen code are unused in this identification. -/
+/-- Identify the frozen law with the TP3 normal-equations row. -/
 theorem borel_feedback_identification (h : Standing P K) :
     (∀ k ≤ K, (P.pop k).law = limLaw P.mat P.tr 1 P.freeze 1 k) ∧
     (P.pop K).law = (stdPi K).map (zRow P.mat P.tr 1 P.freeze 1 K) ∧

@@ -40,7 +40,7 @@ def rateDesign {ι : Type} (f : Filter ι) (m : ι → ℕ) :
   m_le _ _ := le_rfl
   r_le _ _ := le_rfl
 
-/-- Interpret an experiment's rate through the existing design rate calculus. -/
+/-- The design rate for a filter-indexed experiment. -/
 abbrev FilterRate {ι : Type} (f : Filter ι) (m : ι → ℕ) (a : ι → ℝ≥0∞) : Prop :=
   (rateDesign f m).Rate a
 
@@ -165,7 +165,7 @@ lemma envelope_average_transfer (h : TransferReady S ν θ f m R good)
       |avg (fun i => F (S.row z i w, θ)) - ∫ u, F (u,θ) ∂ν| := abs_sub_le _ _ _
     _ < ε := by linarith
 
-/-- Lemma 1.2: filter-local transfer of uniform parameter errors to empirical means. -/
+/-- Transfer uniform parameter errors to empirical means along a filter. -/
 theorem borel_feedback_transfer (h : TransferReady S ν θ f m R good)
     (hm : PolyMoments ν) {F : Row d × Row l → ℝ} (hF : H1 ν θ F) :
     ∀ ε > 0, FilterRate f m fun z => S.P z (R z ∩

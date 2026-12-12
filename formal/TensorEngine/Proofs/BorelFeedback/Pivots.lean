@@ -109,7 +109,7 @@ def Program.integrands (P : Program M L) (K : ℕ) (C : (k : ℕ) → (Row k × 
     | .map _ => True
     | .moment ψ => C (P.time j) (momentTest j ψ)
 
-/-- Constant-c* uniform hypotheses of 1.1A on the full population law. -/
+/-- Uniform exactness with frozen coefficients on the full population law. -/
 structure ConstantHyp (P : Program M L) (K : ℕ) : Prop where
   standing : Standing P K
   integrands : P.integrands K fun k F => H1 (P.pop k).law (P.pop k).θ F
@@ -118,7 +118,7 @@ structure ConstantHyp (P : Program M L) (K : ℕ) : Prop where
       ∀ u ∉ N, ∀ t, ‖t - (P.pop k).θ‖ ≤ r →
         P.input k u t = ∑ a ∈ P.same k, P.coef k a * P.inputAt a u t
 
-/-- Repaired hybrid hypotheses: a dead matrix cannot be reused in either orientation. -/
+/-- Hybrid hypotheses: a dead matrix cannot be reused in either orientation. -/
 structure HybridHyp (P : Program M L) (K : ℕ) (dead : Set ℕ) (c : Coefficients L) : Prop where
   standing : Standing P K
   causal : P.Causal c K

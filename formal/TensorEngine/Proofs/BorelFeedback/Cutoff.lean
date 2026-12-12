@@ -11,7 +11,7 @@ open TensorEngine.Programs.Measurable (PolyMoments)
 
 variable {d e l : ℕ} {ν : Measure (Row d)} {θ : Row l}
 
-/-- Explicit cutoff envelope of Lemma 1.3. -/
+/-- A moving cutoff separates small perturbations from the polynomial tail. -/
 def cutoff {d e : ℕ} (A : Row d →L[ℝ] Row e) (C : ℝ) (p : ℕ) (D : ℝ → Row d → ℝ)
     (δ : ℝ) (u : Row d) : ℝ :=
   D (Real.sqrt δ) u +
@@ -258,7 +258,7 @@ lemma h1_of_cutoff {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l �
   obtain ⟨r, D', he, hN, h0, hbound⟩ := cutoff_comp_envelope h hm B hcont heq
   exact ⟨r, D', he, N, hN, h0, by simpa only [heq] using hbound⟩
 
-/-- Lemma 1.3: corrected cutoff radius; part (2) also requires Borel dependence of the linear map. -/
+/-- The cutoff controls linear perturbations and Borel families continuous at the center. -/
 theorem borel_feedback_cutoff {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l → ℝ}
     {r₀ C : ℝ} {p : ℕ} {N : Set (Row d)} {D : ℝ → Row d → ℝ}
     (hm : PolyMoments ν) (h : Oscillation ν A θ F r₀ C p N D) :

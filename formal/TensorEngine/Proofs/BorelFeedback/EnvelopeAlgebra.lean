@@ -375,7 +375,7 @@ lemma oscillation_algebra (hm : PolyMoments ν) (A : Row d →L[ℝ] Row e) :
     ObservableAlgebra (H2b ν A θ) :=
   ⟨oscillation_const A, fun _ _ hf hg => ⟨oscillation_linear hf hg, oscillation_product hm hf hg⟩⟩
 
-/-- Lemma 1.1: interpolation at real exponents and algebra closure for both envelopes. -/
+/-- Real-power interpolation and algebra closure for both envelopes. -/
 theorem borel_feedback_interpolation (hm : PolyMoments ν) (A : Row d →L[ℝ] Row e) :
     (∀ r₀ D, Envelope ν r₀ D → ∀ q : ℝ, 1 ≤ q →
       Tendsto (fun r => ∫ u, (D r u) ^ q ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0)) ∧

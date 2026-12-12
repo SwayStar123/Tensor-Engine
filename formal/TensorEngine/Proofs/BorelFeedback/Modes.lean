@@ -55,7 +55,7 @@ lemma joint_growth_moments (h : HybridHyp P K ∅ c) (hg : GlobalProgram P K)
   fun p => joint_growth_upgrade h.standing hp p (joint_growth_coarse h hg hp p)
     (borel_feedback_master.{0} h (packed_norm_test_measurable p) (joint_growth_envelope_admitted h p)).1
 
-/-- Thm 1.4: apply the existing modes calculus to the augmented rows; the limit repeats the deterministic scalar. -/
+/-- Augmented-row modes with the deterministic population scalar repeated in each limit row. -/
 theorem borel_feedback_modes (h : HybridHyp P K ∅ c) :
     AugmentedExchangeable P K ∧
     ∃ hp : IsProbabilityMeasure (P.pop K).law,
@@ -73,7 +73,7 @@ theorem borel_feedback_modes (h : HybridHyp P K ∅ c) :
     have hm := joint_growth_moments h hg hp
     exact ⟨hm, polynomial_row_modes h hp he hm⟩
 
-/-- Thm 1.4 under 1.1A: additionally the row law converges setwise. -/
+/-- Frozen coefficients additionally give setwise convergence of the G-row law. -/
 theorem borel_feedback_modes_constant (h : ConstantHyp P K) :
     AugmentedExchangeable P K ∧ SetwiseRows P K ∧
     ∃ hp : IsProbabilityMeasure (P.pop K).law,

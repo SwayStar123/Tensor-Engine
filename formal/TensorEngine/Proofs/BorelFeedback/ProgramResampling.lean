@@ -67,7 +67,7 @@ lemma measurable_resampled_before (h : Standing P K) (n k : ℕ) (hk : k ≤ K) 
   rw [← resampled_clippedInput P K n k hk]
   exact GenX.measurable_resGen P.mat P.tr _ (measurable_clippedInput h) k
 
-/-- Apply the existing exact all-orientation resampling law to the clipped Borel program. -/
+/-- Exact resampling in both orientations for the clipped Borel program. -/
 lemma run_resampled_law (h : Standing P K) (n k : ℕ) (hk : k ≤ K) :
     (matsLaw M n).map (P.run n k) = (Limits.weightLaw n k).map P.resampled := by
   rw [← run_clippedInput P K n k hk, ← resampled_clippedInput P K n k hk]

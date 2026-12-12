@@ -53,7 +53,7 @@ def Program.evalScalars (P : Program M L) {n k : ℕ} (G : Fin n → Row k) : Ro
 def Program.X (P : Program M L) : GenX.InMap := fun k G i =>
   P.input k (G i) (P.evalScalars G)
 
-/-- Matrix-space execution, using the repository's normalized Gaussian weights. -/
+/-- Matrix-space execution with normalized Gaussian weights. -/
 def Program.run (P : Program M L) (n k : ℕ) := GenX.gvarsT P.mat P.tr P.X n k
 
 /-- Integrate moments in one scalar block against the current population row law. -/
@@ -71,7 +71,7 @@ structure Population (L k : ℕ) where
   θ : Row L
   frozen : (j : ℕ) → Row j → ℝ
 
-/-- Construct the population recursion with the existing Gaussian regression step. -/
+/-- Population recursion by Gaussian regression at the current scalar vector. -/
 def Program.pop (P : Program M L) : (k : ℕ) → Population L k
   | 0 =>
     let μ : Measure (Row 0) := Measure.dirac Fin.elim0

@@ -29,7 +29,7 @@ namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
 
-/-- G4: reuse one matrix on a vector scaled by 1+the sample mean of the first output. -/
+/-- Scaling a repeated input by one plus the sample mean needs a varying exact coefficient. -/
 def g4 : Program 1 1 where
   mat := fun _ => 0
   tr := fun _ => false
@@ -38,7 +38,7 @@ def g4 : Program 1 1 where
   scalar := fun _ => .moment (fun x => x.1 0)
   φ := fun k x => if h : 1 ≤ k then 1 + x.2 ⟨0,h⟩ else 1
 
-/-- G4's exact but parameter-dependent coefficient. -/
+/-- The reconstruction coefficient varies with the first empirical mean. -/
 def g4Coef : Coefficients 1 := fun k t _ => if k = 1 then 1 + t 0 else 0
 
 lemma pivot_zero_of_const_one {M L : ℕ} (P : Program M L)
@@ -234,7 +234,7 @@ lemma g4_strict : HybridHyp g4 2 ∅ g4Coef ∧ ¬ ConstantHyp g4 2 := by
     change 1+r = 1*1 at hcontra
     linarith
 
-/-- C1: one initial Gaussian column and its empirical mean. -/
+/-- A Gaussian sample mean exposes the need for parameter control of the terminal test. -/
 def c1 : Program 1 1 where
   mat := fun _ => 0
   tr := fun _ => false
@@ -366,7 +366,7 @@ theorem counterexample_c1 : ConstantHyp c1 1 ∧ 0 < c1.pivot 0 ∧ Measurable c
     filter_upwards [c1_mean_ne_zero hn] with W hw
     simp [Program.stat, c1Test, hw, Programs.Measurable.winAvg, Fin.isLt, hn.ne']
 
-/-- C1b: the second Gaussian column uses a discontinuous scalar-dependent scale. -/
+/-- A discontinuous input scale breaks convergence of the second moment. -/
 def c1b : Program 2 1 where
   mat := fun k => if k = 0 then 0 else 1
   tr := fun _ => false
@@ -375,7 +375,7 @@ def c1b : Program 2 1 where
   scalar := fun _ => .moment (fun x => x.1 0)
   φ := fun k x => if h : 1 ≤ k then 1 + (if x.2 ⟨0,h⟩ ≠ 0 then 1 else 0) else 1
 
-/-- C1c: move the discontinuous scalar operation from the G-input to a scalar map. -/
+/-- A discontinuous scalar map separates empirical and population scalars. -/
 def c1c : Program 2 2 where
   mat := fun k => if k = 0 then 0 else 1
   tr := fun _ => false
@@ -718,7 +718,7 @@ theorem counterexample_c1c :
     change (if c1c.evalScalars (c1c.run n 2 W) 0 ≠ 0 then (1:ℝ) else 0) = 1
     exact ite_eq_left hw
 
-/-- C3: the fourth scalar decodes the two multiset moments and steers a later use of A. -/
+/-- Two coded moments steer matrix reuse onto a null set despite oscillation control. -/
 def c3 (Φ : Row 3 → ℝ) : Program 1 4 where
   mat := fun _ => 0
   tr := fun _ => false
@@ -1135,7 +1135,7 @@ theorem counterexample_c3 :
 
 
 
-/-- G4 is strict inclusion; C3 witnesses that oscillation alone does not imply reduced exactness. -/
+/-- Varying coefficients separate the exact classes; coded feedback defeats reduced exactness. -/
 lemma oscillation_relation_witnesses :
     (∃ (Q : Program 1 1) (c : Coefficients 1), HybridHyp Q 2 ∅ c ∧ ¬ ConstantHyp Q 2) ∧
     (∃ Q : Program 1 4, Standing Q 3 ∧ Q.integrands 3 (fun _ F => Q.osc F) ∧

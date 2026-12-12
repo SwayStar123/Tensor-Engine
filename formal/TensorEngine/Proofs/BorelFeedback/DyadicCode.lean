@@ -17,7 +17,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback
 
-/-- The paper's arctangent map from the real line to (0,1). -/
+/-- Arctangent compression from the real line to (0,1). -/
 def squash (u : ℝ) : ℝ := 1 / 2 + Real.arctan u / Real.pi
 
 /-- Each dyadic bin gets a distinct natural index. -/
@@ -38,7 +38,7 @@ def dyadics : Set ℝ := {x | ∃ k v : ℕ, 0 < v ∧ v < 2 ^ k ∧ x = v / (2 
 /-- Oscillation cutoff level. -/
 def oscLevel (r : ℝ) : ℕ := max 1 ⌊(Real.logb 2 (1/r))/2⌋₊
 
-/-- The paper's grid-distance envelope for the coded statistic. -/
+/-- Grid-distance envelope for the coded statistic. -/
 def codeEnvelope (r u : ℝ) : ℝ :=
   let k := oscLevel r
   if ∀ v : ℤ, r / Real.pi < |squash u - v / (2 : ℝ) ^ k| then

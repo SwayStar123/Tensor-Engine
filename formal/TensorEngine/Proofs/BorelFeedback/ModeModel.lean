@@ -33,7 +33,7 @@ def BoundedTest {α : Type*} (F : α → ℝ) : Prop := ∃ B : ℝ, ∀ x, |F x
 def Program.augmented (P : Program M L) (n k : ℕ) (W : Idx M n → ℝ) (i : Fin n) : Row k × Row L :=
   (P.run n k W i, P.evalScalars (P.run n k W))
 
-/-- Exchangeability is the repository's permutation-invariance predicate for a row law. -/
+/-- Permutation invariance of the augmented row law. -/
 def AugmentedExchangeable (P : Program M L) (K : ℕ) : Prop :=
   ∀ n, Blocks.Exchangeable ((matsLaw M n).map (P.augmented n K))
 

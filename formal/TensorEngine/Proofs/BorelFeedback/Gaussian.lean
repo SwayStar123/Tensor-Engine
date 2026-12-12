@@ -175,7 +175,7 @@ lemma gaussian_density_path {d : ℕ} {f : Row d × ℝ → ℝ} (hf : Measurabl
       dsimp [C,D,P,H,da,ds,smoothConstant]
       ring
 
-/-- Lemma 1.4: Gaussian smoothing without a smallness bound on the shift. -/
+/-- Gaussian smoothing without a smallness bound on the shift. -/
 theorem borel_feedback_smoothing {d : ℕ} {f : Row d × ℝ → ℝ} (hf : Measurable f) {A : ℝ} (p : ℕ)
     (hg : ∀ u y, |f (u,y)| ≤ A * (1 + ‖u‖ + |y|) ^ p)
     {lo hi : ℝ} (hlo : 0 < lo) :

@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback
 
-/-- Lemma 1.5: dyadic coding, Lusin–Souslin decoding, and a Borel Baire selector. -/
+/-- Dyadic coding, Lusin–Souslin decoding and a Borel Baire selector. -/
 theorem borel_feedback_selector (q : ℕ ≃ ℚ) :
     CodeOscillation ∧ CodeH2b ∧ CodeIndependent ∧ CodeDecoding ∧ BaireSelection q :=
   ⟨code_oscillation, code_h2b code_oscillation, code_independent, code_decoding code_independent,
