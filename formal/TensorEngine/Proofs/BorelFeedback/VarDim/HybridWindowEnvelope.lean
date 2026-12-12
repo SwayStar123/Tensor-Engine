@@ -22,12 +22,12 @@ structure FamilyTransferReady (T : (Row d → ℝ) → Prop) (S : Sample D₀.In
   frozen : ∀ g : Row d → ℝ, Measurable g → T g → ∀ η > 0,
     D₀.rate fun z => S.P z (R z ∩ {w | η ≤ |avg (fun i => g (S.row z i w)) - ∫ u, g u ∂ν|})
 
-private lemma winAvg_add_family {n : ℕ} (r : ℕ) (g h : Fin n → ℝ) :
+lemma winAvg_add_window {n : ℕ} (r : ℕ) (g h : Fin n → ℝ) :
     winAvg r (fun i => g i + h i) = winAvg r g + winAvg r h := by
   simp only [winAvg,← mul_add,← sum_add_distrib]
   exact congrArg _ (sum_congr rfl fun i _ => by split_ifs <;> simp)
 
-private lemma winAvg_const_mul_family {n : ℕ} (r : ℕ) (a : ℝ) (g : Fin n → ℝ) :
+lemma winAvg_const_mul_window {n : ℕ} (r : ℕ) (a : ℝ) (g : Fin n → ℝ) :
     winAvg r (fun i => a*g i) = a*winAvg r g := by
   simpa only [mul_comm a] using winAvg_mul_const r g a
 
@@ -135,7 +135,7 @@ lemma hybrid_window_transfer_local (hD₀ : WindowRateAlgebra D₀)
         avg (fun i => D r (S.row z i w)) + B*η*avg (fun i => H (S.row z i w)) +
           U*avg (fun i => ‖V z i w - A (S.row z i w)‖^(2*q)) := by
       unfold avg
-      rw [← winAvg_sub, ← winAvg_const_mul_family, ← winAvg_const_mul_family, ← winAvg_add_family, ← winAvg_add_family]
+      rw [← winAvg_sub, ← winAvg_const_mul_window, ← winAvg_const_mul_window, ← winAvg_add_window, ← winAvg_add_window]
       exact (abs_winAvg_le _ _).trans (winAvg_mono _ fun i _ =>
         hybrid_tail_oscillation hOsc hC hr hrr hη _ (hNull i) _ _ ht)
     have hBig : ε ≤ |avg (fun i => F ((S.row z i w,V z i w),S.param z w)) - ∫ u, g u ∂ν| := hw
