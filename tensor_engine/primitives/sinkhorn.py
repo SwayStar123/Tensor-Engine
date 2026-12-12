@@ -422,25 +422,26 @@ def _logit_rms(op, x, sc) -> float:
         raise UnsupportedFirstStepError(op.kind, op, f"{n} x {n} logits beside {fixed_size(op.output.dims, sc.ctx)} "
                                         "fixed entries: the certified moments are for one 4 x 4 matrix per position "
                                         "(P474's cubature and constants)")
-    if x.along is None or x.along.mean != 0.0 or x.along.cov is not None:
+    if x.along is None or x.along.mean is None or abs(x.along.mean) > 0.0 or x.along.cov is not None:
         raise UnsupportedFirstStepError(op.kind, op, "logits whose entries are not derived independent of zero mean")
     moments.premises(op.attrs["iters"], float(sc.ctx.numeric(op, "eps")), x.rms)
     return x.rms
 
 
-def _cotangent(op, g) -> "np.ndarray":
+def _cotangent(op, g):
     """S: the output gradient's second moments over the 16 entries per unit mean square."""
+    from ..sinkhorn_moments import CELLS
     from .base import UnsupportedFirstStepError
     if g.along is None or g.along.mean is None:
         raise UnsupportedFirstStepError(op.kind, op, "an output gradient whose second moments over the entries are "
                                         "not derived")
-    return g.along.second(16)
+    return g.along.second(CELLS)
 
 
 def _centred_cotangent(op, g) -> None:
     """Refuses reading the logit gradient's law from a cotangent of nonzero mean (E |J^T g| is then not
     sqrt(2/pi) E sqrt((J^T S J)_bb))."""
     from .base import UnsupportedFirstStepError
-    if g.along.mean != 0.0:
+    if abs(g.along.mean) > 0.0:
         raise UnsupportedFirstStepError(op.kind, op, "a read logit gradient law from an output gradient of nonzero "
                                         "mean")

@@ -2633,3 +2633,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **Sinkhorn's first step certified (2026-12-12, O17(a)).** `sinkhorn_moments` encloses the executed map's
+  moments over Gaussian logits (n = 4, T ≥ 20, eps ≤ 1e-6, RMS ≤ 0.05): exact σ^2k (k ≤ 5) by P474's integer-node
+  cubature plus its majorant and Gaussian-complement remainder, in arb; E[J^T S J] for any cotangent S, E√q and E q²
+  for invariant S. Matches execution (Adam: W_res 0.98, E_r 1.03, embed 0.99; SGD within 3 %); 11 s per (T, eps),
+  cached. Muon still refuses there: the logits' gradient is correlated along the streams (`_law_entries`).

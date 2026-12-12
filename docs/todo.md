@@ -256,8 +256,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
     way past), ρ near 1 at RMS ≥ 2. Refused until certified (refereed answers exact, their bounds not usable):
-    pool's shared-Gram stream at logit RMS > 0 (P471's reduction; certificate P475), Sinkhorn's first step (P472's σ²
-    coefficients; a remainder uniform in the iterations, P474). Open: score RMS > 48
+    pool's shared-Gram stream at logit RMS > 0 (P471's reduction; certificate P475). Sinkhorn's first step is
+    certified (`sinkhorn_moments`, P474) only at n = 4, T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; open: other n, larger
+    RMS, a cotangent J(0) annihilates (copied streams), its accept decision in the verified core. Open: score RMS > 48
     (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign

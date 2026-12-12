@@ -477,7 +477,7 @@ def _plusminus(x) -> arb:
 def _setup(iters: int, eps: float, sigma: float):
     """(the coefficients, their bounds at sigma or None at sigma = 0)."""
     premises(iters, eps, sigma)
-    if sigma == 0.0:
+    if sigma <= 0.0:
         return _coefficients(iters, eps, 0), None
     return _coefficients(iters, eps, ORDER), _bounds(iters, eps, sigma)
 
@@ -574,7 +574,7 @@ def forward_correlation(iters: int, eps: float, sigma: float):
     rest = e.square - e.mean ** 2 - e.explained
 
     def correlation(c: float) -> float:
-        if c == 1.0:
+        if c >= 1.0:
             return 1.0
         with _arb():
             lost = _decorrelated(c, e.explained, rest)
@@ -654,7 +654,7 @@ def backward_correlation(iters: int, eps: float, sigma: float, s: np.ndarray):
         whole, explained, rest = _gradient_parts(iters, eps, sigma, key)
 
     def correlation(c: float) -> float:
-        if c == 1.0:
+        if c >= 1.0:
             return 1.0
         with _arb():
             lost = _decorrelated(c, explained, rest)
