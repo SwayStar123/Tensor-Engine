@@ -155,7 +155,7 @@ def sde_step_diffusion_identity : Prop :=
 def sde_step_diffusion_scaling : Prop :=
   ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ((1 : ℝ) * l + (1 : ℝ) * r + (1 : ℝ) * g)
 
-/-- A filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)).
+/-- For h = (a, cr, cr², ...), a,c ≥ 0, 0 ≤ r < 1, the k-tap sum lies in [min(a,c)/2, max(a,c)]·min(k,1/(1-r)).
     Used by: sde.FILTERED_RMS (the partial sum of an uncorrected geometric filter). -/
 def sde_filter_partial_sum_identity : Prop :=
   ∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →

@@ -105,20 +105,19 @@ def test_the_beta_clock_convention_is_stated_only_where_a_clock_moves():
 
 
 def test_a_growing_examples_clock_is_refused_but_the_renderer_uses_linear_gap_scaling():
-    """Memory kept in examples, 1 - beta ~ B (p15 §4.1): B' = 8 B moves each gap by 8 (the linear convention, not
-    beta^8)."""
+    """B grows, B/D² does not on the run cone. At fixed tokens an eightfold batch shift multiplies
+    the latter gap by eight (the linear convention, not beta^8)."""
     batch = Mono.of(batch=1)
     optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
     graph = mlp(biases=False)
     with pytest.raises(ValueError, match="must not grow"):
         parameterize(derive_for(graph, optimizer), optimizer, training=_scale(**DECLARED))
-    from dataclasses import replace
-    valid = Chain(Elementwise())
-    base = parameterize(derive_for(graph, valid), valid, training=_scale(**DECLARED))["W_h1"]
-    rule = replace(base, one_minus_beta1=batch, one_minus_beta2=batch)
-    assert (rule.one_minus_beta1, rule.one_minus_beta2) == (batch, batch)
+    clock = Mono.of(batch=1, tokens=-2)
+    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(clock, clock))
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=_scale(**DECLARED))["W_h1"]
+    assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clock, clock)
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                          {"width": 1, "batch": 8, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
+                          {"width": 1, "batch": 8, "tokens": 1}, 1.0, optimizer=optimizer, graph=graph,
                           base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
     assert groups[0]["betas"] == pytest.approx((1 - 8 * 0.01, 1 - 8 * 0.001), rel=1e-12)
 
