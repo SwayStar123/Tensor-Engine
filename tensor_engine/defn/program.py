@@ -5,6 +5,7 @@ discharge and certificates. A compound definition is not a new trusted kernel or
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -13,7 +14,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
-from .correspondence import agrees, labelled
+from .correspondence import agrees, labelled, placed
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -69,11 +70,7 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                layout = x.physical_layout
-                require(layout is not None and len(layout) == len(t.labels)
-                        and len(set(t.labels)) == len(t.labels)
-                        and term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE)) == t.labels,
-                        t, "one label per recorded physical input axis")
+                require(placed(x, t), t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
             xs = tuple(apply(a) for a in cell.operands)
@@ -151,7 +148,7 @@ def projection(t, parts):
     return build
 
 
-def matmul(product, scaled):
+def matmul(product, scaled, frames):
     a, w = product.args
 
     def build(g, name, factor, x):
@@ -159,30 +156,33 @@ def matmul(product, scaled):
         summed = contractions.summed(product)
         require(w.labels == outputs + summed, product, "a transposed parameter use with a declared source")
         out = tuple(l.dim for l in outputs)
-        if isinstance(a, term.Move) and isinstance(a.ix, term.Aff):
-            ix = a.ix
-            require(ix.axis == ix.window == term.P and ix.tap == summed[-1] and not ix.reverse
-                    and a.args[0].labels == (term.B, *summed[:-1], term.P)
-                    and product.labels == (term.B, *outputs, term.P)
-                    and len(outputs) == 1 and len(summed) == 2 and ix.mode == "zeros"
-                    and ix.lo == ix.hi and ix.fill == 0 and not isinstance(ix.kernel, tuple)
-                    and (not scaled or factor == ONE), product,
-                    "an unscaled channel-first convolution with a symmetric window")
-            tap = ix.tap.dim
-            require(tap.extent is not None and (ix.kernel == tap or ix.kernel == tap.extent), a,
+        if frames:
+            axes = tuple(ix.axis for ix in frames)
+            require(all(ix.axis.sort == term.POSITION and ix.axis == ix.window and not ix.reverse
+                        and ix.mode == "zeros" and ix.lo == ix.hi and ix.fill == 0 for ix in frames)
+                    and a.labels == (term.B, *summed[:-1], *axes, summed[-1])
+                    and product.labels == (term.B, *outputs, *axes)
+                    and len(outputs) == 1 and len(summed) == 2 and (not scaled or factor == ONE),
+                    product, "an unscaled channel-first convolution with symmetric windows")
+            tap = summed[-1].dim
+            sizes = tuple(ix.kernel.extent if isinstance(ix.kernel, Dim) else ix.kernel for ix in frames)
+            require(all(isinstance(n, int) and n > 0 for n in sizes) and tap.extent == math.prod(sizes), a,
                     "a fixed kernel extent matching the tap label")
-            y = g.conv(x, out, tap, name)
-            spatial = {"kernel_size": (tap.extent,)}
-            for key, value, default in (("padding", ix.lo, 0), ("stride", ix.stride, 1), ("dilation", ix.dilation, 1)):
-                if value != default:
-                    spatial[key] = (value,)
-            y.producer.attrs["spatial"] = spatial
             layout = x.physical_layout
-            require(layout is not None and len(layout) == 3 and layout[:2] == ("batch", summed[0].dim),
+            require(layout is not None and len(layout) == len(frames) + 2 and layout[:2] == ("batch", summed[0].dim),
                     a, "a recorded channel-first input layout")
-            same = ix.stride == 1 and 2 * ix.lo == ix.dilation * (tap.extent - 1)
-            size = layout[2] if same else conv_extent(layout[2], tap.extent, ix.stride, ix.lo, ix.dilation)
-            y.layout = ("batch", out[0], size)
+            y = g.conv(x, out, tap, name)
+            spatial = {"kernel_size": sizes}
+            for key, field, default in (("padding", "lo", 0), ("stride", "stride", 1), ("dilation", "dilation", 1)):
+                values = tuple(getattr(ix, field) for ix in frames)
+                if any(v != default for v in values):
+                    spatial[key] = values
+            y.producer.attrs["spatial"] = spatial
+            positions = []
+            for n, ix, size in zip(layout[2:], frames, sizes):
+                same = ix.stride == 1 and 2 * ix.lo == ix.dilation * (size - 1)
+                positions.append(n if same else conv_extent(n, size, ix.stride, ix.lo, ix.dilation))
+            y.layout = ("batch", out[0], *positions)
             return y
         require(a.labels[-len(summed):] == summed and product.labels == a.labels[:-len(summed)] + outputs,
                 product, "a matrix contraction on trailing coordinates")

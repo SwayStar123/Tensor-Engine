@@ -212,3 +212,22 @@ def test_reductions_bind_occurrences_even_when_their_dims_are_identical():
             graph.define(t.Defn(bad), inputs, "wrong")
         y = graph.define(t.Defn(good), inputs, f"sum{axis}")
         assert y.producer.attrs["reduce_axes"] == (axis,)
+
+
+def test_a_flat_tap_keeps_the_storage_order_of_its_spatial_axes():
+    from dataclasses import replace
+    graph = Graph()
+    d, k = graph.dim("d", base_size=2), graph.dim("taps", base_size=9)
+    i, j, tap = t.feature(d), t.feature(d, "/out"), t.feature(k)
+    x = graph.input("image", d, encoding="dense")
+    x.layout = ("batch", d, 4, 5)
+    a = t.Input((t.B, i, *t.positions(2)), 0)
+    patch = t.patches(a, tap, dict(kernel_size=(3, 3), padding=(1, 1)))
+    w = t.Param((j, i, tap))
+
+    def apply(p):
+        return graph.define(t.Defn(t.ein((t.B, j, *a.labels[2:]), p, w)), [x], "convolved")
+
+    with pytest.raises(DerivationError):
+        apply(replace(patch, ix=replace(patch.ix, axes=patch.ix.axes[::-1])))
+    assert apply(patch).physical_layout == x.layout

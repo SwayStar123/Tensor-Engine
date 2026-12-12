@@ -21,6 +21,20 @@ def _frames(ix):
     return tuple(tuple(_extent(n) for n in frame) for frame in ix.frames())
 
 
+def _axis(a, b):
+    return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
+            and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
+            and not a.packed and not b.packed)
+
+
+def placed(x, t):
+    layout = term.placement(x)
+    if layout is None or len(layout) != len(t.labels):
+        return False
+    axes = term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE))
+    return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
+
+
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.node
@@ -32,13 +46,7 @@ def agrees(cell, actual, op):
     seen = set()
 
     def axis(a, b):
-        if not isinstance(b, term.Label) or a.sort != b.sort or a.dim != b.dim:
-            return False
-        if b.count is not None and b.count != a.count:
-            return False
-        if b.extent != "infer" and b.extent != a.extent:
-            return False
-        if a.packed or b.packed:
+        if not _axis(a, b):
             return False
         # Each concatenated part has its own bound axis, even for equal-length slices.
         if not (isinstance(actual, term.Move) and isinstance(actual.ix, term.Cat) and a in actual.ix.axes):
