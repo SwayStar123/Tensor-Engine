@@ -1,0 +1,350 @@
+/- The history join prunes only redundant groups. Every successful round preserves the state codec's invariant. -/
+import TensorEngine.Core.TimeApi
+import TensorEngine.Proofs.Core.TimeCodec
+
+namespace TensorEngine.Core.Time
+
+open TensorEngine.Rules
+
+private theorem prune_bounds (fresh old kept : Scale) :
+    fresh ⊆ prune fresh old kept ∧ prune fresh old kept ⊆ kept ++ old ++ fresh := by
+  induction old generalizing kept with
+  | nil => simp [prune]
+  | cons g gs ih =>
+    rw [prune]
+    split
+    · exact ⟨(ih kept).1, fun a ha => by
+        have := (ih kept).2 ha
+        simp at this ⊢
+        grind⟩
+    · simpa using ih (kept ++ [g])
+
+theorem join_idem (h g : Option Scale) : join (join h g) g = join h g := by
+  rcases h with _ | a <;> rcases g with _ | b
+  · rfl
+  · simp [join]
+  · rfl
+  · rw [join]
+    split
+    · rename_i h
+      rw [join, ite_eq_left h]
+    · have h : b.all (· ∈ prune b a []) = true := List.all_eq_true.mpr fun _ hg =>
+        decide_eq_true ((prune_bounds b a []).1 hg)
+      simp [join, h]
+
+variable {A : Finset String} {r : String → ℝ}
+
+private theorem holds_le {x u : Scale} (h : holds (Scale.le x u)) (hr : ∀ a, 0 ≤ r a) :
+    Scale.sval A r x ≤ Scale.sval A r u := by
+  apply Scale.le_true _ hr
+  unfold holds at h
+  split at h
+  · assumption
+  · contradiction
+
+private theorem sval_sublist {x y : Scale} (hx : x ≠ []) (hs : x ⊆ y) :
+    Scale.sval A r x ≤ Scale.sval A r y := by
+  obtain ⟨g, hg, he⟩ := Scale.exists_sval_eq (A := A) (r := r) hx
+  exact he.trans_le (Scale.le_sval (hs hg))
+
+theorem sval_prune (old kept : Scale) {fresh : Scale} (hf : fresh ≠ []) (hr : ∀ a, 0 ≤ r a) :
+    Scale.sval A r (prune fresh old kept) = Scale.sval A r (kept ++ old ++ fresh) := by
+  induction old generalizing kept with
+  | nil => simp [prune]
+  | cons g gs ih =>
+    rw [prune]
+    split
+    · rename_i h
+      rw [ih]
+      apply le_antisymm
+      · apply sval_sublist (by simp [hf])
+        intro a ha
+        simp at ha ⊢
+        grind
+      · obtain ⟨a, ha, he⟩ := Scale.exists_sval_eq (A := A) (r := r)
+          (s := kept ++ g :: gs ++ fresh) (by simp)
+        rw [he]
+        by_cases hag : a = g
+        · subst a
+          exact (Scale.le_sval (List.mem_singleton_self g)).trans (holds_le h hr)
+        · apply Scale.le_sval
+          simpa [hag] using ha
+    · simpa using ih (kept ++ [g])
+
+/-- The order stored for two present readings is their exact maximum on every nonnegative ray. -/
+theorem sval_join {x u : Scale} (hx : x.wf) (hu : u.wf) (hr : ∀ a, 0 ≤ r a) :
+    ∃ s, join (some x) (some u) = some s ∧
+      Scale.sval A r s = max (Scale.sval A r x) (Scale.sval A r u) := by
+  have hn : u ≠ [] := by
+    rintro rfl
+    contradiction
+  rw [join]
+  refine ⟨_, rfl, ?_⟩
+  split
+  · rename_i h
+    apply (max_eq_left _).symm
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact sval_sublist hn (fun _ hg => of_decide_eq_true (List.all_eq_true.mp h _ hg))
+    · exact holds_le h hr
+  · rw [sval_prune _ _ hn hr, List.nil_append]
+    exact Scale.sval_max hx hu
+
+def ValidOpt (x : Option Scale) : Prop := ∀ s, x = some s → ValidScale s
+
+structure ValidDesc (d : StepDesc) : Prop where
+  mu : ValidScale d.mu
+  sized : ValidScale d.sized
+  eps : ValidOpt d.eps
+
+namespace ValidScale
+
+variable {x y : Scale}
+
+theorem some (hx : ValidScale x) : ValidOpt (Option.some x) := by
+  rintro _ h
+  cases h
+  exact hx
+
+theorem max (hx : ValidScale x) (hy : ValidScale y) : ValidScale (Scale.max x y) := by
+  refine ⟨Scale.wf_max hx.1 hy.1, fun g hg => ?_⟩
+  exact (List.mem_append.mp hg).elim (hx.2 g) (hy.2 g)
+
+theorem add (hx : ValidScale x) (hy : ValidScale y) : ValidScale (Scale.add x y) := by
+  refine ⟨Scale.wf_add hx.1 hy.1, fun g hg m hm => ?_⟩
+  obtain ⟨a, ha, h⟩ := List.mem_flatMap.mp hg
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
+  obtain ⟨p, hp, h⟩ := List.mem_flatMap.mp hm
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp h
+  exact valid_build (by simp [(hx.2 _ ha _ hp).2, (hy.2 _ hb _ hq).2]) _
+
+theorem neg (hx : ValidScale x) : ValidScale (Scale.neg x) := by
+  refine ⟨Scale.wf_neg hx.1, fun g hg m hm => ?_⟩
+  suffices ∀ s : Scale, ∀ g ∈ Scale.neg s, ∀ m ∈ g, ∃ a ∈ s, ∃ p ∈ a, m = Exp.neg p by
+    obtain ⟨a, ha, p, hp, rfl⟩ := this x g hg m hm
+    exact valid_build (hx.2 a ha p hp).2 _
+  clear hx hg hm g m
+  intro s
+  induction s using Scale.neg.induct with
+  | case1 => simp [Scale.neg]
+  | case2 =>
+    simp [Scale.neg]
+    exact fun p hp => ⟨p, hp, rfl⟩
+  | case3 a b s ih =>
+    intro g hg m hm
+    rw [Scale.neg] at hg
+    obtain ⟨l, hl, h⟩ := List.mem_flatMap.mp hg
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hl
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp h
+    rcases List.mem_append.mp hm with hm | hm
+    · exact ⟨a, by simp, p, hp, List.mem_singleton.mp hm⟩
+    · obtain ⟨k, hk, q, hq, he⟩ := ih r hr m hm
+      exact ⟨k, List.mem_cons_of_mem _ hk, q, hq, he⟩
+
+theorem sub (hx : ValidScale x) (hy : ValidScale y) : ValidScale (Scale.sub x y) := hx.add hy.neg
+
+theorem smul (hx : ValidScale x) (k : Rat) : ValidScale (Scale.smul k x) := by
+  refine ⟨Scale.wf_smul _ hx.1, ?_⟩
+  have h : ∀ c y, ValidScale y → ∀ g ∈ Scale.scaleBy c y, ∀ m ∈ g, ValidMono m := by
+    intro c y hy g hg m hm
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hg
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hm
+    exact valid_build (hy.2 a ha p hp).2 _
+  unfold Scale.smul
+  split
+  · simp only [List.mem_singleton, forall_eq]
+    exact ⟨rfl, by simp [Exp.axes, Exp.one]⟩
+  · split
+    · exact h _ _ hx
+    · exact h _ _ hx.neg
+
+end ValidScale
+
+theorem valid_none : ValidOpt none := by simp [ValidOpt]
+
+theorem ValidOpt.join {a b : Option Scale} (ha : ValidOpt a) (hb : ValidOpt b) : ValidOpt (Time.join a b) := by
+  cases a with
+  | none => exact hb
+  | some x =>
+    cases b with
+    | none => exact ha
+    | some y =>
+      rw [Time.join]
+      split
+      · exact ha
+      · have hy := hb y rfl
+        have hxy := (ha x rfl).max hy
+        obtain ⟨sub, sup⟩ := prune_bounds y x []
+        apply ValidScale.some
+        refine ⟨?_, fun g hg => hxy.2 g (sup hg)⟩
+        have hw := hxy.1
+        simp [Scale.wf] at hw ⊢
+        constructor
+        · intro he
+          rw [he] at sub
+          have := hy.1
+          simp [Scale.wf, List.subset_nil.mp sub] at this
+        · exact fun g hg => hw.2 g (sup hg)
+
+private theorem bind_ok {α β : Type} {a : Except String α} {f : α → Except String β} {b : β}
+    (h : a >>= f = .ok b) : ∃ x, a = .ok x ∧ f x = .ok b := by
+  cases a with
+  | error => contradiction
+  | ok x => exact ⟨x, rfl, h⟩
+
+private theorem valid_order {d : StepDesc} {g h u : Option Scale} (hd : ValidDesc d)
+    (hg : ValidOpt g) (hh : ValidOpt h) (he : stepOrder d g h = .ok u) : ValidOpt u := by
+  cases g with
+  | none =>
+    cases he
+    exact valid_none
+  | some g =>
+    have hv := hg g rfl
+    have hh' : ValidScale (h.elim g (Scale.max g)) := by
+      cases h with
+      | none => exact hv
+      | some a => exact hv.max (hh a rfl)
+    unfold stepOrder at he
+    simp only at he
+    have hm := hd.mu
+    have hs := hd.sized
+    cases heps : d.eps with
+    | none =>
+      simp only [heps, ite_self] at he
+      cases he
+      apply ValidScale.some
+      apply hm.add
+      apply ValidScale.smul
+      apply ValidScale.sub _ hs
+      split <;> assumption
+    | some e =>
+      have hv' := hd.eps e heps
+      simp only [heps] at he
+      split at he
+      · have hc := hm.add ((hv'.sub hs).smul d.degree)
+        split at he <;> cases he
+        · exact hc.some
+        · exact (hc.add (hh'.sub hv')).some
+      · cases hδ : d.damped with
+        | none =>
+          simp only [hδ] at he
+          cases he
+          apply ValidScale.some
+          apply hm.add
+          apply ValidScale.smul
+          apply ValidScale.sub _ hs
+          split <;> assumption
+        | some δ =>
+          simp only [hδ] at he
+          split at he <;> obtain ⟨b, _, he⟩ := bind_ok he <;> split at he <;> cases he
+          all_goals
+            apply ValidScale.some
+            repeat' first
+              | assumption
+              | apply ValidScale.add
+              | apply ValidScale.smul
+              | apply ValidScale.neg
+              | apply ValidScale.max
+
+private theorem valid_key {p : Param} {k : Nat} {r : Key → Option Scale} {x : State}
+    {up : Bool} {q : Key} {s : Step} (hp : ValidDesc p.desc) (hr : ValidOpt (r q)) (hx : ValidOpt (x.history q))
+    (he : stepKey p k r x up q = .ok s) : ValidOpt s.update ∧ ValidOpt s.read := by
+  let g0 := if reads p k then r (q.1, 0) else none
+  let g := g0.bind fun _ => r q
+  have hg : ValidOpt g := by
+    unfold g
+    cases g0 with
+    | none => exact valid_none
+    | some => exact hr
+  unfold stepKey at he
+  dsimp only at he
+  generalize he0 : (if reads p k then r (q.1, 0) else none) = t at he
+  have ht : t.bind (fun _ => r q) = g := by rw [← he0]
+  rw [ht] at he
+  split at he
+  · cases he
+    exact ⟨hp.mu.some, hg⟩
+  · obtain ⟨u, hu, he⟩ := bind_ok he
+    have hv := valid_order hp hg hx hu
+    cases hge : g with
+    | none =>
+      rw [hge] at he
+      cases he
+      exact ⟨hv, valid_none⟩
+    | some a =>
+      rw [hge] at he hg
+      cases he
+      exact ⟨hv, hg⟩
+
+variable {names : List String} {x y : State} {ps : String → Param} {r : Key → Option Scale}
+    {k : Nat} {up : String → Bool}
+
+theorem valid_zero (names : List String) : Valid names State.zero := by
+  constructor <;> simp [ValidOrders, ValidFlags, State.zero]
+
+private theorem ValidOrders.atKey {q : Key} (hf : ValidOrders names r) : ValidOpt (r q) :=
+  fun _ hs => (hf _ _ hs).2
+
+private theorem ValidOrders.put {q : Key} {v : Option Scale} (hf : ValidOrders names r)
+    (hq : q ∈ copies names) (hv : ValidOpt v) : ValidOrders names (Time.put r q v) := by
+  intro a s hs
+  unfold Time.put at hs
+  split at hs
+  · subst a
+    exact ⟨hq, hv _ hs⟩
+  · exact hf _ _ hs
+
+private theorem ValidFlags.put {f : Key → Bool} {q : Key} {b : Bool} (hf : ValidFlags names f)
+    (hq : q ∈ copies names) : ValidFlags names (Time.put f q b) := by
+  intro a ha
+  unfold Time.put at ha
+  split at ha
+  · subst a
+    exact hq
+  · exact hf _ ha
+
+private theorem valid_absorb {s : Step} {q : Key} (hx : Valid names x) (hy : Valid names y)
+    (hq : q ∈ copies names) (hu : ValidOpt s.update) (hr : ValidOpt s.read) :
+    Valid names (absorb x s y q) := by
+  refine ⟨hy.grown.put hq (hx.grown.atKey.join hu), hy.history.put hq (hx.history.atKey.join hr),
+    hy.update.put hq hu, hy.attained.put hq (hx.attained.atKey.join ?_), hy.historyUpper.put hq, hy.bounded.put hq⟩
+  split
+  · exact hu
+  · exact valid_none
+
+private theorem valid_fold {f : State → Key → Except String State} {qs : List Key} (hx : Valid names x)
+    (hf : ∀ a b q, q ∈ qs → Valid names a → f a q = .ok b → Valid names b)
+    (he : qs.foldlM f x = .ok y) : Valid names y := by
+  induction qs generalizing x with
+  | nil =>
+    cases he
+    exact hx
+  | cons q qs ih =>
+    rw [List.foldlM] at he
+    obtain ⟨a, ha, he⟩ := bind_ok he
+    exact ih (hf _ _ _ (by simp) hx ha) (fun _ _ _ h => hf _ _ _ (List.mem_cons_of_mem _ h)) he
+
+/-- All rounds, not only those in the staircase class. -/
+theorem valid_round (hp : ∀ n ∈ names, ValidDesc (ps n).desc) (hr : ValidOrders names r)
+    (hx : Valid names x) (he : round ps names k r up x = .ok y) : Valid names y := by
+  unfold round at he
+  obtain ⟨a, ha, he⟩ := bind_ok he
+  obtain ⟨over, _, he⟩ := bind_ok he
+  split at he
+  · cases he
+    refine valid_fold ?_ ?_ ha
+    · exact ⟨hx.grown, hx.history, (valid_zero names).update, hx.attained, hx.historyUpper,
+        (valid_zero names).bounded⟩
+    · intro a b q hq hv hs
+      obtain ⟨s, hstep, hb⟩ := bind_ok hs
+      cases hb
+      obtain ⟨hu, hr⟩ := valid_key (hp _ (mem_copies.mp hq)) hr.atKey hx.history.atKey hstep
+      exact valid_absorb hx hv hq hu hr
+  · contradiction
+
+theorem round_roundTrip (hn : ValidNames names) (hp : ∀ n ∈ names, ValidDesc (ps n).desc)
+    (hr : ValidOrders names r) (hx : Valid names x) (he : round ps names k r up x = .ok y) :
+    TimeApi.roundTrip names y = .ok y :=
+  roundTrip_eq hn (valid_round hp hr hx he)
+
+end TensorEngine.Core.Time

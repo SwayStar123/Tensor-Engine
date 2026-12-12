@@ -71,17 +71,26 @@ def put {β : Type} (f : Key → β) (q : Key) (v : β) : Key → β := fun a =>
 
 def State.zero : State := ⟨fun _ => none, fun _ => none, fun _ => none, fun _ => false, fun _ => none, fun _ => false⟩
 
-/-- `x ∨ u`, `x` itself where it already holds every group of `u` (as `exponents.mono_max` of one distinct scale). -/
+/-- `holds e`: the decision `e` answered true (an error is not a proof). -/
+def holds (e : Except String Bool) : Bool := e matches .ok true
+
+/-- Remove old groups one at a time, only against the groups still present. Keep the new reading intact
+    so joining it again is structurally idempotent even when a comparison is undecided. -/
+def prune (fresh : Scale) : Scale → Scale → Scale
+  | [], kept => kept ++ fresh
+  | g :: gs, kept =>
+    if holds (Scale.le [g] (kept ++ gs ++ fresh)) then prune fresh gs kept
+    else prune fresh gs (kept ++ [g])
+
+/-- `x ∨ u`, skipping a reading already covered by the history. -/
 def join : Option Scale → Option Scale → Option Scale
   | none, u => u
   | x, none => x
-  | some x, some u => some (if u.all (· ∈ x) then x else Scale.max x u)
+  | some x, some u =>
+    some (if u.all (· ∈ x) || holds (Scale.le u x) then x else prune u x [])
 
 /-- `onset.Onset` gate: step `k` reads `p`'s gradient. -/
 def reads (p : Param) (k : Nat) : Bool := p.onset.any (· ≤ k)
-
-/-- `holds e`: the decision `e` answered true (an error is not a proof). -/
-def holds (e : Except String Bool) : Bool := e matches .ok true
 
 /-- The same order: equal, or each at most the other. -/
 def same (a b : Scale) : Bool := a == b || holds (Scale.le a b) && holds (Scale.le b a)
