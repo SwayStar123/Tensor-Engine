@@ -2,7 +2,8 @@
    unit steps and piecewise expressions (`PB.eval`); a vector of them is square integrable (`integrable_sq_of_pb`),
    so a regular outer average of such rows has a Lipschitz limit (`outerLim_pl_of_pb`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
+import TensorEngine.Proofs.Programs.GaussianGrowth
+import TensorEngine.Proofs.Programs.NonSmooth.Reg
 import TensorEngine.Proofs.Programs.Outer.Regular
 
 open MeasureTheory Finset
@@ -103,7 +104,7 @@ lemma PB.eval {d : ℕ} {u : Fin d → (Fin m → ℝ) → ℝ} (hu : ∀ i, PB 
 lemma PB.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : PB f) (hg : PB g) :
     Integrable (fun ξ => f ξ * g ξ) (stdPi m) := by
   obtain ⟨hm, C, p, hC, hb⟩ := hf.mul hg
-  exact integrable_of_bound hm hb
+  exact integrable_stdPi_of_growth hm.aestronglyMeasurable hb
 
 lemma PB.of_pl {f : (Fin m → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) : PB f :=
   PB.comp_pl hf (f := fun i ξ => ξ i) PB.coord
@@ -122,8 +123,8 @@ lemma integrable_sq_of_pb {k : ℕ} {Φ : (Fin m → ℝ) → Fin k → ℝ} (h 
       rw [Real.norm_eq_abs]
       exact (hb i ξ).trans (bnd_mono ξ (hC i) (single_le_sum (f := C) (fun i _ => hC i) (mem_univ i))
         (single_le_sum (f := q) (fun _ _ => Nat.zero_le _) (mem_univ i)))
-  refine integrable_of_bound (C := (1 + Ca) ^ 2) (p := 2 * Q)
-    ((measurable_const.add hm.norm).pow_const 2) fun ξ => ?_
+  refine integrable_stdPi_of_growth (C := (1 + Ca) ^ 2) (r := 2 * Q)
+    ((measurable_const.add hm.norm).pow_const 2).aestronglyMeasurable fun ξ => ?_
   have h1 : 1 ≤ (1 + ‖ξ‖) ^ Q := one_le_pow₀ (by linarith [norm_nonneg ξ])
   have h2 : 1 + ‖Φ ξ‖ ≤ (1 + Ca) * (1 + ‖ξ‖) ^ Q := by
     have := hnorm ξ

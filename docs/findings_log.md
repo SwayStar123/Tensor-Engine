@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
+
+Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch
+(#519). P180's referees (E^0) answered E -> infinity at a fixed batch, under one token per expert and step; P470's
+(E^-1/2) the dense regime its grid is in: both right. In the replica goldens 208 coefficient rows move, all experts
+powers of DeepSeek-V4.1's and Kimi K3's routed and router parameters (their stated lists were stale besides); the demos'
+Llama does not. GQA's ε was wrong at cd51f3cb64's parent and right at it (the case derived at both). The LoRA A rows' ε
+moved with the adapter lr (bisected to #484). Mamba-2's B/C sum over heads was read coherent because an einsum's permute
+could not tell its axes apart: it needs which axis is which, never how long (6f4ec5b8d). Checking certified reads
+against executed gradients then found some with an exactly zero gradient on master (todo, P470).
+
+## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
+
+`TrainingScale.duration_exponent` fixes the tokens power of lr · gain / Δ. The engine used the filter's raw gain
+wherever the output or its damping read the first moment, also where the step does not transmit it: a step of grade p
+in the filtered first moment carries gain^p (sign, an exact polar factor, or a normalised momentum under a co-scaled
+eps: p = 0, nothing). On a heavy-ball polar step the two readings of one run disagreed by the gain (exact polar
+against Newton-Schulz with eps, same executed moments: matched powers -1 and 0). Now the emitted lr uses p · gain
+(`schedule_lr`); grade-1 steps (SGD, Adam, AdamW, hybrid Adam) are unchanged. In the same change: a damped first
+moment is sized at the step-scale filter's RMS, as the step is (declared responses on H^(1/4), H^(1/2) clocks and
+hybrid transforms damping their momentum; before, the mean was read); a run-long tail that may carry the filter's sum
+at some batch refuses (it passed where its order only tied in K); eps = 0 cannot be a dominant eps. Differential:
+723,912 schedules over 30 transforms against the previous code, every changed group derived by hand.
 ## 2026-12-12 — The fixed-grid attention test's moved eps reading matches execution
 
 `test_fixed_grid_queries_attend_fixed_gathered_keys` executed with the engine's Adam parameterization (widths 16-256,

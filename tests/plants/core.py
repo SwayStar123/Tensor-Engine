@@ -3,6 +3,7 @@ they run where the core is not built; of the suite's session check that it is bu
 (`separable.separable`)."""
 from __future__ import annotations
 
+import inspect
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +14,7 @@ import pytest
 from tensor_engine import core, index_maps, separable
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
+from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tests.conftest import check_core_built
 from tests.plants import Plant
@@ -58,6 +60,16 @@ def _sign(reply: str | None):
         return core.sign_of_product([])
 
 
+def _time(built: bool):
+    with mock.patch.object(core, "_LIB", object() if built else None), mock.patch.object(core, "ask", return_value=""):
+        return core._time_reply("time.schedule")
+
+
+def _filter(reply):
+    with mock.patch.object(core, "ask", return_value=reply):
+        return inspect.unwrap(core._filter_report)((Mono(), Mono()), None, Filter((1,)))
+
+
 def _shift(built: bool, x=Mono()):
     lib = object() if built else None
     with mock.patch.object(core, "_LIB", lib), mock.patch.object(core, "ask", return_value="1 1 0"):
@@ -96,6 +108,11 @@ PLANTS = {
     "tensor_engine.core:sign_of_product": (
         Plant(lambda: _sign(None), lambda: _sign("ok 0"), raises=DerivationError),
         Plant(lambda: _sign("error undecided"), lambda: _sign("ok 0"), raises=ValueError)),
+    "tensor_engine.core:_time_reply": Plant(lambda: _time(False), lambda: _time(True), raises=DerivationError),
+    "tensor_engine.core:filter_reply.<locals>.result": Plant(
+        lambda: _filter("invalid"), lambda: _filter("pole"), raises=core.CoreError),
+    "tensor_engine.core:_filter_report": Plant(
+        lambda: _filter("pole trailing"), lambda: _filter("pole"), raises=core.CoreError),
     "tensor_engine.core:time_round": (
         Plant(lambda: _rounded("error overstep 1 w 0 1 1 1 width 1 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
               raises=core.TimeOverstep),

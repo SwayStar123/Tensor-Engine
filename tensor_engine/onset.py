@@ -990,7 +990,7 @@ def _copy_readings(grads: dict[str, Scale | None], layers: dict[str, tuple]) -> 
 def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     """Whether the damped recurrence is ``free``, the undamped one (both brackets): no step reads an eps ``free`` does
     not, or the damped steps stay in the staircase class on ``free``'s own readings, where every update is `mu`
-    whatever the damping (`core.time_class`, `staircase_feedback`, under its stated codec hypothesis `hN`). Its ``steady["grad"]`` is `_start`'s training
+    whatever the damping (`core.time_class`, `staircase_feedback`). Its ``steady["grad"]`` is `_start`'s training
     reading, the one `_recurrence` sizes its eps by. Undecided without the core, or refused by it: not."""
     if not free.bracketed:
         return False
@@ -1338,7 +1338,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     init-scale coherence (the alignment training builds never built). A gradient-linear step's lr is sized at the
     larger of its ``peak`` and its training-scale gradient (under `GradientScale.INIT` the over-step that hides is
     `INIT_SIZED_STEP`'s), any other step's at the training-scale one. Each step is the core's `round`; closed when
-    a step leaves the core's whole state as it found it, cut at the round limit while still changing (not
+    a step leaves every decoded order and mark as it found it, cut at the round limit while still changing (not
     `Orders.converged`)."""
     graph = derivation.graph
     geometry = param_geometry(graph)

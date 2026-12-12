@@ -12,6 +12,7 @@
    (`inflatedKeys`) keys. The next request echoes this text. An update above `mu` answers `error overstep` and the
    overstepping keys' updates in the encoding of orders. -/
 import TensorEngine.Core.TimeStep
+import TensorEngine.Core.TimeFilterApi
 
 namespace TensorEngine.Core.TimeApi
 
@@ -103,6 +104,8 @@ def roundTrip (names : List String) (x : State) : Except String State :=
 def run : Parser String := do
   let op ← token
   let answer ← match op with
+    | "time.clock" => TimeFilterApi.classify
+    | "time.filter" => TimeFilterApi.run
     | "time.class" => do
       let K ← nat
       let table ← params

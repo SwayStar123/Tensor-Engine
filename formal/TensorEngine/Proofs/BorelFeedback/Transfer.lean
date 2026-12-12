@@ -12,7 +12,7 @@ namespace TensorEngine.BorelFeedback
 open TensorEngine.Programs.Measurable (PolyMoments)
 
 open TensorEngine.Programs
-open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC Design rowX xin_rowX meas_rowX)
+open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC Design)
 
 /-- A rate-only design with one full-width window; its zero inputs are never executed by the transfer lemma. -/
 def rateDesign {ι : Type} (f : Filter ι) (m : ι → ℕ) :
