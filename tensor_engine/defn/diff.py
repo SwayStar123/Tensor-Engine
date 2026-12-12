@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from .term import (POSITION, Aff, Co, Const, Defn, Ein, Fold, Input, Move, Param, Rec, Red, Sel, Slot, Stop, Term,
-                   co, ein, walk)
+                   co, walk)
 
 
 def _literal(x):
@@ -55,6 +55,12 @@ def _partial(t: Co, i: int):
     if fn == "cos":
         return co("neg", co("sin", x))
     return co("slope", x, attr=(fn, t.attr))
+
+
+@dataclass(frozen=True, eq=False)
+class Differential(Ein):
+    """Match the primal shape after the labelled product. Like is a shape dependency only."""
+    like: Term = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -121,10 +127,10 @@ def _push(t, ds):
         if d is None:
             continue
         if isinstance(t, Ein):
-            out = _plus(out, ein(t.labels, *t.args[:i], d, *t.args[i + 1:]))
+            out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]), like=t))
         elif isinstance(t, Co) and (p := _partial(t, i)) is not None:
             args = (d, p) if set(t.labels) <= set(d.labels + p.labels) else (d, p, co("ones_like", t))
-            out = _plus(out, ein(t.labels, *args))
+            out = _plus(out, Differential(t.labels, args, like=t))
     return out
 
 
@@ -167,7 +173,7 @@ def _pull(t, g):
                 if p is None:
                     continue
                 args = (g, p)
-            yield a, ein(a.labels, *args)
+            yield a, Differential(a.labels, args, like=a)
     elif t.operands:
         raise NotImplementedError(type(t))
 
