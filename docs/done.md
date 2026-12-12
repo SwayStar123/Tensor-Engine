@@ -2608,6 +2608,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   routed parameter's batch and tokens. Without the core these comparisons refuse. Release rules unchanged (182).
 - **Init lineage (2026-12-12, O8).** `Lineage.refute_sound` covers leading copies, dominant offsets through
   homogeneous maps and shifted rows. A failed mean law alone withholds constants, not exponents.
+- **Ray domains (O30).** `Core.Exclusion` checks rational witnesses or Gordan duals on projected cones,
+  signed rays and skipped-diagonal scope; without the core, growth ignores cancellation.
+- **Joint-ray midpoint.** A diagonal exclusion no longer waives a traded init’s refusal; `Core.Difference` checks
+  whether any signed joint direction remains, including on an exclusion boundary. The solver now refuses a traded
+  init crossing width and heads even with `init_independent_of=("depth",)`: depth can stay fixed.
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.

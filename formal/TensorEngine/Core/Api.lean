@@ -14,6 +14,7 @@
    report; `cert-whatif <family>|...` reports what it would be with those blocker families accepted (`Cert.accepts`;
    `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
+import TensorEngine.Core.ExclusionApi
 import TensorEngine.Core.LineageApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
@@ -36,6 +37,8 @@ def proved : List (String × List String) :=
   let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
+   ("exclusion", ["misses", "meets", "point_iff", "hits_iff", "covers_iff", "mixed_iff",
+                  "remaining_false", "remaining_true"].map ("TensorEngine.Core.Exclusion." ++ ·)),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
@@ -60,6 +63,7 @@ def call (request : String) : String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   let other := fun (_ : Unit) => match tokens.head? with
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
+    | some "exclusion" => ExclusionApi.run.run' tokens
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens

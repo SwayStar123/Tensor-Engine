@@ -456,8 +456,11 @@ formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Coherence.lean
+formal/TensorEngine/Core/Difference.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
+formal/TensorEngine/Core/Exclusion.lean
+formal/TensorEngine/Core/ExclusionApi.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Gradient.lean
@@ -1233,9 +1236,11 @@ formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
+formal/TensorEngine/Proofs/Core/Difference.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
 formal/TensorEngine/Proofs/Core/Elementary.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
+formal/TensorEngine/Proofs/Core/Exclusion.lean
 formal/TensorEngine/Proofs/Core/Floor.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Gradient.lean
@@ -3775,6 +3780,7 @@ tensor_engine/primitives/unfold.py
 tensor_engine/primitives/zero.py
 tensor_engine/probes.py
 tensor_engine/provenance.py
+tensor_engine/ray_domain.py
 tensor_engine/read_log.py
 tensor_engine/readings.py
 tensor_engine/relative.py

@@ -36,7 +36,9 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's; ray restrictions "
+                     "ignore cancellation and potentially excluded cones get no atlas; rules derived without the core "
+                     "may keep per-axis products where the core would find a coupling")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
@@ -207,7 +209,18 @@ def _answer(op: str, fx, fy):
     return _READ[op](answer)
 
 
+@lru_cache(maxsize=4096)
+def _exclusion_reply(text: str) -> str:
+    return ask(f"exclusion {text}")
+
+
+@verified(lambda text: UNKNOWN)
+def exclusion(text: str) -> str | Unknown:
+    return _exclusion_reply(text)
+
+
 def clear_cache() -> None:
+    _exclusion_reply.cache_clear()
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
     _sign_reply.cache_clear()
@@ -513,7 +526,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ",
-                            "lineage ", "lineage.energy ")):
+                            "lineage ", "lineage.energy ", "exclusion ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

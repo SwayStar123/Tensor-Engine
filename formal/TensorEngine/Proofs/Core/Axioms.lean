@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Difference
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.LineageRows
 import TensorEngine.Proofs.Core.Lookup
@@ -233,3 +234,16 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.Exclusion
+
+#print axioms misses
+#print axioms meets
+#print axioms point_iff
+#print axioms hits_iff
+#print axioms covers_iff
+#print axioms mixed_iff
+#print axioms remaining_false
+#print axioms remaining_true
+
+end TensorEngine.Core.Exclusion

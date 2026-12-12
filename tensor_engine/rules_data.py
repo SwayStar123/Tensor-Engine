@@ -12,7 +12,7 @@ from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, D
                           supplied)
 from .capture import Capture, Law, Obligation, Outcome
 from .claims import CLAIMS
-from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
+from .exponents import Envelope, Mono, is_mono, mono_max, mono_min, representation
 from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
@@ -27,7 +27,8 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
-from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayLimit, Violation, derive,
+from .ray_domain import RayLimit
+from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, Violation, derive,
                     gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
@@ -219,7 +220,7 @@ def _decode_monomial_expression(value, field: str) -> Mono:
     return _decode_mono(value, field)
 
 
-def _decode_expression(value, field: str) -> Mono | Envelope:
+def _decode_expression(value, field: str, *, signed=False) -> Mono | Envelope:
     kind = value.get("kind") if isinstance(value, Mapping) else None
     if kind == "mono":
         return _decode_mono(value, field)
@@ -227,7 +228,12 @@ def _decode_expression(value, field: str) -> Mono | Envelope:
         terms = value.get("terms")
         if not isinstance(terms, list) or not terms:
             raise ValueError(f"{field}: envelope must contain a nonempty list of terms")
-        decoded = [_decode_expression(term, f"{field}.terms[{i}]") for i, term in enumerate(terms)]
+        # Signed exclusions arrive in max-of-mins form. Keep every row, even a dominated one on growing axes.
+        if signed and kind == "min":
+            return Envelope((tuple(_decode_monomial_expression(term, field) for term in terms),))
+        decoded = [_decode_expression(term, f"{field}.terms[{i}]", signed=signed) for i, term in enumerate(terms)]
+        if signed:
+            return Envelope(tuple(g for term in decoded for g in representation(term)))
         return (mono_min if kind == "min" else mono_max)(decoded)
     raise ValueError(f"{field}: unknown expression kind {kind!r}")
 
@@ -489,11 +495,16 @@ def _load_past(c: Mapping) -> PastCrossover:
                          tuple(c["premise"]), None if c["tail"] is None else _load_tail(c["tail"]))
 
 
+def _ray_limit_data(limit: RayLimit) -> dict:
+    return {"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
+
+
 def _load_ray_limit(entry: Mapping) -> RayLimit:
     if (not isinstance(entry, Mapping)
             or not all(isinstance(entry.get(k), str) and entry[k] for k in ("output", "reason"))):
         raise ValueError("ray_limits: expected nonempty output and reason")
-    return RayLimit(entry["output"], _decode_expression(entry["growth"], "ray_limits.growth"), entry["reason"])
+    growth = _decode_expression(entry["growth"], "ray_limits.growth", signed=True)
+    return RayLimit(entry["output"], growth, entry["reason"])
 
 
 def _diagnostics(derivation: Derivation) -> list[str]:
@@ -672,8 +683,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     factors = dict.fromkeys(derivation.factors, shared.pop())
     domains = {}
     if derivation.ray_limits:
-        domains = {"ray_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
-                                  for limit in derivation.ray_limits]}
+        domains = {"ray_limits": [_ray_limit_data(limit) for limit in derivation.ray_limits]}
     branches = factor_branches(derivation) if domains else {}
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
