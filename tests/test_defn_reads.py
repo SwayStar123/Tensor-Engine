@@ -22,6 +22,9 @@ def sum_names(op, defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str
             live[id(t.state)] = any(map(reaches, t.args))
     names = {(s.what, True) for s in of(op).forward_sums(op)}
     for t in nodes:
+        if isinstance(t, term.Fold) and isinstance(t.step, term.Input):
+            # A stream start or a continued value names the depth but executes no sum.
+            names.discard((t.name, True))
         if isinstance(t, term.Rec):
             names |= {(t.grad, False)} if t.grad and any(map(reaches, t.args)) else set()
         else:
@@ -65,7 +68,7 @@ def _probe(out, *inputs):
     from tensor_engine.defn.reads import reads
     from tensor_engine.defn.term import Defn
     dims = lambda t: tuple(lab.dim for lab in t.labels if lab.dim is not None)
-    op = SimpleNamespace(kind="probe", inputs=[SimpleNamespace(dims=dims(x)) for x in inputs],
+    op = SimpleNamespace(kind="probe", attrs={}, inputs=[SimpleNamespace(dims=dims(x)) for x in inputs],
                          output=SimpleNamespace(dims=dims(out)))
     return reads(op, Defn(out, None))
 
@@ -116,7 +119,8 @@ def test_a_top_k_over_positions_reads_every_position():
 def test_only_unit_stride_windows_cover_their_input(covers):
     term, f = _labels()
     x = term.Input((term.B, term.P, f), 0)
-    positions = _probe(term.Window(x.labels, x, f, None, covers), x).index_map.inputs[0].positions
+    ix = term.Aff(term.P, term.P, stride=1 if covers else 2)
+    positions = _probe(term.move(x.labels, ix, x), x).index_map.inputs[0].positions
     assert positions == (("window", True) if covers else "top")
 
 
@@ -136,7 +140,7 @@ def test_a_constant_over_positions_is_a_fixed_table():
 
 def test_a_key_read_whole_and_kept_is_not_consumed():
     term, f = _labels()
-    k = term.Label("k", term.KEY, shows=("all",))
+    k = term.Label("k", term.KEY)
     x = term.Input((term.B, term.P, k, f), 0)
     r = _probe(term.co("div", x, term.red("sum", (k,), x)), x)
     assert r.index_map.inputs[0].keys == "all" and r.key_consumed == ()

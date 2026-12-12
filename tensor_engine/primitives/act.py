@@ -1,14 +1,13 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-import functools
 import math
 from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
 
-from .. import claims, provenance, rulelang, rules
+from .. import claims, provenance, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
@@ -20,7 +19,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
-from ..rulelang import Case, Input, Str, Var, claim, present
+from ..defn.rules import FN, X, derive
 from ..uniform_value import ZERO_VALUE
 from ..defn import term
 from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
@@ -28,9 +27,6 @@ from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, PO
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
-FN = Str("fn")
-SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
-NONPOSITIVE_INPUT = rulelang.Flag("nonpositive_input")     # `nonpositive_read`
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
 FLOORED = "floored"         # a floored activation's input (`Activation.floored`)
 
@@ -54,13 +50,13 @@ def range_claims(fn: str) -> tuple[str, ...]:
 
 def subgaussian_claims(fn: str) -> tuple[str, ...]:
     """The names of an on-range ``fn``'s forward, change and backward claims on a sub-Gaussian input
-    (`Activation.subgaussian_claims`), which its rules cite there (`_by_fn`)."""
+    (`Activation.subgaussian_claims`), which its rules cite there (`defn.rules._by_fn`)."""
     return tuple(getattr(claims, c).name for c in ACTIVATIONS[fn].subgaussian_claims)
 
 
 def nonpositive_claims(fn: str) -> tuple[str, ...]:
     """The names of an on-range ``fn``'s forward, change and backward claims on a nonpositive input
-    (`Activation.nonpositive`), which its rules cite there (`_by_fn`)."""
+    (`Activation.nonpositive`), which its rules cite there (`defn.rules._by_fn`)."""
     return tuple(getattr(claims, c).name for c in ACTIVATIONS[fn].nonpositive[2])
 
 
@@ -123,13 +119,13 @@ def _read(op, regime: str) -> bool:
 
 def subgaussian_read(op) -> bool:
     """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
-    its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`_by_fn`)."""
+    its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`defn.rules._by_fn`)."""
     return _read(op, SUBGAUSSIAN_LAW)
 
 
 def nonpositive_read(op) -> bool:
     """Whether an act op reads its input under `assumptions.nonpositive_input`: its rules then cite its claims on a
-    nonpositive input (`Activation.nonpositive`, `_by_fn`)."""
+    nonpositive input (`Activation.nonpositive`, `defn.rules._by_fn`)."""
     return _read(op, NONPOSITIVE_RANGE)
 
 
@@ -168,74 +164,50 @@ def _ranged(fn: str) -> bool:
     return ACTIVATIONS[fn].on_range is not None or ACTIVATIONS[fn].floored
 
 
-def _by_fn(table: tuple, read, body, which: int) -> Case:
-    """One case per claim the activations name (``read(activation)``), each listing the activations that name it; an
-    on-range one's reads its sub-Gaussian claim ``which`` (`Activation.subgaussian_claims`) on a sub-Gaussian input and
-    its nonpositive one (`Activation.nonpositive`) on a nonpositive input instead, where its range claims do not hold
-    (`subgaussian_read`, `nonpositive_read`)."""
-    groups: dict = {}
-    for fn, activation in table:
-        sg, np_ = activation.subgaussian_claims, activation.nonpositive
-        groups.setdefault((read(activation), None if sg is None else sg[which],
-                           None if np_ is None else np_[2][which]), []).append(fn)
-
-    def cases(name, sg, np_):
-        out = body(name) if sg is None else rulelang.If(SUBGAUSSIAN_INPUT, body(sg), body(name))
-        return out if np_ is None else rulelang.If(NONPOSITIVE_INPUT, body(np_), out)
-    return Case(FN, tuple((tuple(fns), cases(*key)) for key, fns in groups.items()))
-
-
 def _lipschitz_claim(fn: str):
     """The claim the delta rule reads for ``fn``."""
     return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
 
 
-@functools.cache
-def _rule_set(table: tuple) -> rulelang.RuleSet:
-    """The rules for the activations in ``table`` ((fn, `Activation`) pairs): an activation's own claims
-    (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``) or the shared ones."""
-    is_bounded = rulelang.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input"))
-    regime = rulelang.If(is_bounded, rulelang.Regime(0, "input"), rulelang.NOTHING)
-    bounded = rulelang.If(is_bounded, rulelang.If(rulelang.Absent(rulelang.DX), rulelang.NOTHING,
-                                                  rulelang.Require(rulelang.DX, rulelang.BOUNDED_CHANGE)),
-                          rulelang.NOTHING)
-    return rulelang.RuleSet(
-        "act",
-        # no forward claim: output ~ input (identity; sin at an O(1) input)
-        forward=rulelang.Do(regime, _by_fn(table, lambda a: a.forward_claim,
-                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)), 0)),
-        delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ",
-                                        lambda c: present(c, dx=rulelang.DX), 1)),
-        backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad")),
-                         2),))
+def _expression(fn=FN, x=X):
+    return term.co(fn, x)
 
 
 class _Registry:
     """The activation registry as last read and its rules (rebuilt only when the registry changed)."""
     snapshot: dict = {}
-    rules: rulelang.RuleSet | None = None
+    rules: tuple | None = None
 
 
-def _registered() -> rulelang.RuleSet:
+def _registered() -> tuple:
     """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
     Lean rule cover the registry at import and generation time)."""
     if _Registry.rules is None or _Registry.snapshot != ACTIVATIONS:
-        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), _rule_set(tuple(sorted(ACTIVATIONS.items())))
+        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), derive("act", _expression())
     return _Registry.rules
 
 
 class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
-    assumes = ()
+    _, assumes, own_stated = _registered()
     sums_operands = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    elementwise = True
     equivariant = True
     unit_constant = True
 
-    def keeps_entries(self, op):
-        return False
+    def base_value(self, op, bases, graph):
+        """Its decided second moment (`constants.exact_second_moment`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
+        ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The core
+        decides c for a Gaussian y; for any symmetric y it is the pairing phi(y)^2 + phi(-y)^2 = 2 c y^2, stated only."""
+        x = op.inputs[0].producer
+        c = exact_second_moment(executed(op))
+        if c is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
+            return None
+        if not sign_symmetric_draw(x):
+            return None
+        return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
+
     def conditional_mean(self, op, given):
         """f(y) + f(-y) = r (`Activation.reflection`, sigmoid's 1) at an input symmetric given ``given``
         (`centred_write`): E[f(y) | given] = r / 2."""
@@ -243,19 +215,19 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def defn(self, op):
-        x = op.inputs[0]
-        out = term.co(executed(op), term.Input(term.laid_out(x, term.features(x.dims)), 0))
-
-        def run(xs, w, ctx):
+        def execute(xs, w, ctx):
             from .. import torch_ops
-            return torch_ops.act(xs[0], out.fn)
-        return term.Defn(out, run)
+            return torch_ops.act(xs[0], executed(op))
+
+        x = op.inputs[0]
+        out = _expression(executed(op), term.Input(term.laid_out(x, term.features(x.dims)), 0))
+        return term.Defn(out, execute)
 
     @property
     def rule_set(self):
-        return _registered()
+        return _registered()[0]
 
-    claims = _registered().claims()
+    claims = _registered()[0].claims()
 
     builders = ("act",)
 
@@ -291,9 +263,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
             raise DerivationError(_unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
-    def output_layout(self, op):
-        return op.inputs[0].physical_layout
-
     def centred_mean(self, op):
         """A homogeneous phi has mean (phi(1) + phi(-1)) E|z| / 2 on any centred law, a share of its energy bounded
         below by the input's kurtosis (claims.ACT_HOMOGENEOUS_MEAN; ReLU on a Gaussian: 1 / pi)."""
@@ -317,20 +286,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
     def variant(self, op):
-        # its rules differ (`_by_fn`)
+        # its rules differ (`defn.rules._by_fn`)
         return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else " (nonpositive)" if nonpositive_read(op)
                                  else "")
-
-    def own_stated(self, op, assumptions=None):
-        fn = op.attrs["fn"]
-        regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
-        own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
-        if not _ranged(fn):
-            return own
-        premises = _range_premises(op.output.name, fn, op.inputs[0])
-        if premises is None:     # a graph rewritten after its build (a freed multiplier)
-            raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
-        return own + premises
 
     def entry_floor(self, op, floors):
         # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped

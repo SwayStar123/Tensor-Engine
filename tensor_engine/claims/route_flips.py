@@ -1,4 +1,4 @@
-"""Route-flip claims (`Proofs/RouteFlips/`): what the route's flip term (`route.FLIP`) reads. Tied to the executed
+"""Route-flip claims (`Proofs/RouteFlips/`): what the route's flip term (`defn.selection.FLIP`) reads. Tied to the executed
 `Ops.route`
 (normalised, exp scores, no bias) only where a statement names it; bias and `normalize = False` are not covered."""
 from __future__ import annotations
@@ -17,7 +17,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.bounda
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
-    used_by=("route.FLIP (the flip part over the change at the selection held, and its size; unbiased selection "
+    used_by=("defn.selection.FLIP (the flip part over the change at the selection held, and its size; unbiased selection "
              "only)"),
     statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N), its output a Euclidean "
                "vector of features, is scale times routed(A, s, v) for its selection A, a top-k set of s, and its "
@@ -111,7 +111,7 @@ CONVEX_COMBINATION_DIAMETER = Claim(
 
 ROUTE_FLIP_RMS = Claim(
     name="route_flip_rms",
-    used_by=("route.FLIP (the size of the flip part: RMS proportional to sqrt p; unbiased selection only)"),
+    used_by=("defn.selection.FLIP (the size of the flip part: RMS proportional to sqrt p; unbiased selection only)"),
     statement=("The flip part j vanishes off the flip event Phi, so E j^2 = E[j^2; Phi]; if that is within "
                "[jlo^2 p, jhi^2 p], p = P(Phi), the RMS of j is within [jlo, jhi] sqrt p. With |j| <= D, "
                "E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the post-step "
@@ -211,7 +211,7 @@ ROUTE_FLIP_RMS = Claim(
 
 ROUTE_FLIP_PROBABILITY = Claim(
     name="route_flip_probability",
-    used_by=("route.FLIP (when the selection flips: the event and its probability bracket; unbiased selection "
+    used_by=("defn.selection.FLIP (when the selection flips: the event and its probability bracket; unbiased selection "
              "only)"),
     statement=("With no cutoff ties before or after the step, the selection (size k) changes iff some selected i and "
                "unselected j have s i - s j < u j - u i; a flip forces every cutoff gap G below 2 M when |u| <= M. "

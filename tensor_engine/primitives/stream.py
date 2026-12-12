@@ -3,15 +3,15 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rulelang
+from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from ..index_maps import position_wise
+from ..defn import pointwise, term
+from ..defn.rules import X, derive
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
-                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled, same_axes)
-from .base import ForwardSum
+                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
 
 
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
@@ -59,35 +59,31 @@ def _largest_bound(rhos: tuple, blocks: int) -> float | None:
     return low
 
 
+def _expression(x=X, depth=None):
+    return term.Fold(x.labels, x, x, depth, "depth")
+
+
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression(),
+                                            forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: the identity
-    layout_preserving = True
     equivariant = True
     affine = True
-    elementwise = True
     stream_role = "start"
     keeps_writes = False        # a residual stream: each block adds into it
 
-    def keeps_entries(self, op):
-        return True         # its input, the stream's start
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     builders = ("stream",)
 
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        out = _expression(x, op.attrs["depth"])
+        return term.Defn(out, lambda xs, w, ctx: xs[0])
+
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
-
-    def forward_sums(self, op):
-        return (ForwardSum("depth", op.attrs["depth"], False, None),)      # the stream at a typical layer: its blocks' writes
-
-    def index_map(self, op):
-        return position_wise(op)
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:
@@ -101,9 +97,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
-
-    # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
-    rule_set = rulelang.identity("stream", forward_homogeneity="forwardPrim_stream_homogeneous")
 
     def netsor(self, op, ctx):
         return Identity()
@@ -197,9 +190,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def constants(self, op, step):
         return step.constants[0]
-
-    def run(self, op, xs, w, ctx):
-        return xs[0]
 
     def predict(self, op, xs, ctx):
         return xs[0]

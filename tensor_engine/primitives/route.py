@@ -43,11 +43,11 @@ from collections.abc import Callable, Iterator, Mapping
 from fractions import Fraction
 from types import MappingProxyType
 
-from .. import certified, claims as claim_set, core, provenance, rulelang, rules
+from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
-                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
-                           ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
+                           TAIL_SHORTFALL, EXPERT_CONTRAST,
+                           JOINT_CAPTURE_INDEPENDENCE, ROUTE_CROSSING,
+                           ROUTED_SELECTION, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            NotDerived, Stated, Structure)
@@ -58,13 +58,12 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
-from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
-                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
-                        present, present_, str_eq)
+from ..defn import selection
+from ..defn.rules import derive
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..defn import term
-from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
+from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 from .base import forward_accumulation
 
@@ -351,55 +350,20 @@ SELECTION_BIAS = Stated(
     "the graph",
     consequence=("route_flip",))
 
-VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
-MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
-NORMALIZE = Flag("normalize")
-# S, the sum of the selected scores (claims.ROUTE_NORMALIZER); a normalised weight is s_e / S, else the score itself
-NORMALIZER = claim("ROUTE_NORMALIZER", top=TOP, score=X)
-WEIGHT = If(NORMALIZE, Sub(X, NORMALIZER), X)
-# the weights' change: a normalised one is (score change) / S
-DWEIGHT = If(NORMALIZE, present("ROUTE_WEIGHT_CHANGE", dscore=DX, normalizer=NORMALIZER), DX)
-# the k selected members are trained by the same output gradient: aligned
-GAIN = activation_gain(TOP)
-DVALUES, MEMBER_VALUES = Change(1), Flag("member_values")
-# MUL_DELTA's terms, each read on its own arguments: da b, a db, da db
-DA_B = present("MUL_DELTA", da=DWEIGHT, b=VALUES)
-A_DB = present("MUL_DELTA", a=WEIGHT, db=DVALUES)
-DA_DB = present("MUL_DELTA", da=DWEIGHT, db=DVALUES)
-# a member-private route at the init reading: the weights' part along the output gradient (aligned, D^-1/2 of a
-# member's term) and the rest (sqrt(k)), claims.ROUTE_WEIGHTS_SPLIT
-WEIGHTS = If(And(MEMBER_VALUES, Not(TRAINING)),
-             present("ROUTE_WEIGHTS_SPLIT", term=DA_B, top=TOP, size=Var("output_size")), Sum(DA_B, GAIN))
-# a member-private use's own changes (its local channel, `linear.SPLIT_DELTA`) are uncorrelated across the members
-OWN = And(MEMBER_VALUES, And(str_eq(Str("channel"), "local"), present_(DVALUES)))
-MEMBERS_CHANGE = If(OWN, claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=TOP, value=DVALUES), Sum(A_DB, GAIN))
-# the routed sum at init: the selected members' outputs uncorrelated (claims.ROUTE_FORWARD), or aligned where the
-# average is coherent (the Cauchy-Schwarz bound over the top k, `rules.average_coherence`)
-FORWARD = If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
-             claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES))
-# a re-selection (claims.ROUTE_FLIP): the routed sum over the members that swap (the forward's when all do) times the
-# root of the fraction that do, min(1, (step / margin)^beta) at the ranking tensor (operand 2: `rules.operands`; beta
-# the margin law's, `Assumptions.route_margin_exponent`); none where the step's selections are held
-# (`Assumptions.held_selection`) or every member is selected at every size
-RANKING, STEP = Input(2), Change(2)
-SWAPPED = Saturate(Times(Sub(STEP, RANKING), Str("route_margin_exponent")), ONE_)
-FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
-          claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
-PRODUCT = Sum(DA_DB, GAIN)     # the changes' product, aligned: an upper bound (`ALIGNED_ROUTED_PRODUCT`)
-HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, PRODUCT), K)      # the change at the selection held
-DELTA = Cat(HELD, FLIP)
-# c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
-SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
-PER_MEMBER = Sum(K, G, VALUES, SUMMED)
-D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
-    "SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=PER_MEMBER, normalizer=NORMALIZER), PER_MEMBER),
-    active=TOP, total=MEMBERS), Var("output_size"))
-D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
-
-
 def _flips(op, assumptions) -> bool:
     """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
+
+
+def _expression(normalize, n, s, values, out, *, bias=None, top=None, count=None, every=False, eps=None, scale=None):
+    ranking = term.co("add", s, bias) if bias is not None else s
+    selected = term.Sel(s.labels, ranking, n, top, count, every)
+    weights = term.co("mul", s, selected)
+    if normalize:
+        total = term.red("sum", (n,), weights, "normaliser")
+        weights = term.co("div", weights, term.co("add", total, term.Const((), eps)), grads=(None, "normaliser gradient"))
+    y = term.ein(out, weights, values, name="forward", grads=("score gradient", None))
+    return term.co("mul", y, term.co("mul", term.Const((), scale), term.Fac()))
 
 
 class Route(Primitive):
@@ -413,10 +377,6 @@ class Route(Primitive):
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-    assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
-
-    def keeps_entries(self, op):
-        return False
 
     def kinked(self, op):
         return not op.attrs["selects_all"]      # the selection jumps where two members' scores cross
@@ -431,47 +391,35 @@ class Route(Primitive):
         n = term.feature(scores.dims[0])
         d = tuple(map(term.feature, values.dims[1:]))
         s = term.Input(term.laid_out(scores, (n,)), 0)
-        biased = s if not op.attrs["selection_bias"] else term.co(
-            "add", s, term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)))
-        selected = term.Sel(s.labels, biased, n, op.attrs["top"], lambda ctx: executed_k(op, ctx),
-                            op.attrs["selects_all"])
-        weights = term.co("mul", s, selected)
-        if op.attrs["normalize"]:
-            total = term.red("sum", (n,), weights, "normaliser")
-            weights = term.co("div", weights, term.co("add", total, term.Const((), lambda ctx: op.attrs["eps"])),
-                              grads=(None, "normaliser gradient"))
-        out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
-                       name="forward", grads=("score gradient", None))
-        scale = term.co("mul", term.Const((), lambda ctx: op.attrs["base_scale"]), term.Fac())
+        v = term.Input(term.laid_out(values, (n, *d)), 1)
+        bias = term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)) if op.attrs["selection_bias"] else None
+        out = _expression(op.attrs["normalize"], n, s, v, term.laid_out(op.output, d), bias=bias,
+                          top=op.attrs["top"], count=lambda ctx: executed_k(op, ctx), every=op.attrs["selects_all"],
+                          eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
-        def run(xs, w, ctx):
+        def execute(xs, w, ctx):
             from .. import torch_ops
             return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
                                    bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"])
-        return term.Defn(term.co("mul", out, scale), run)
 
-    rule_set = rulelang.RuleSet(
-        "route",
-        forward=FORWARD,
-        delta=DELTA,
-        backward=(D_SCORES, D_VALUES),
-        ranks=0)
+        return term.Defn(out, execute)
+
+    rule_set, assumes, own_stated = derive(kind, {k: _expression(k, *selection.operands()) for k in (False, True)})
     claims = rule_set.claims()
 
     builders = ("route",)
 
-    sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
         a normalised weight's denominator, the selected scores' sum S = k s (claims.ROUTE_NORMALIZER, `SPREAD_ROUTING`:
         aligned); backward, a score's <g, v_e> over the value coordinates and, normalised, sum_j s_j dw_j over the
         selected members (`backward_sum`). The values' gradient c w_e g is no sum."""
-        top, scores, values = semantics.quantity(TOP, op), op.inputs[0].name, op.inputs[1].name
-        term = derived_factor(op, d) + semantics.quantity(WEIGHT, op, [d.trained(scores)]) + d.trained(values)
+        top, scores, values = semantics.quantity(selection.TOP, op), op.inputs[0].name, op.inputs[1].name
+        term = derived_factor(op, d) + semantics.quantity(selection.WEIGHT, op, [d.trained(scores)]) + d.trained(values)
         sums = (product_sum("forward", term, op, d, (UNCORRELATED_MEMBERS,)),)
         if op.attrs["normalize"]:
-            normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
+            normaliser = semantics.quantity(selection.NORMALIZER, op, [d.forward[scores]])
             sums += (forward_accumulation(op, "normaliser", normaliser - d.forward[scores], spreads(op)),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("score gradient", op.output.size, d),)
@@ -521,7 +469,7 @@ class Route(Primitive):
         member's S is Theta(1) wherever it does not vanish: its weight's change eps ds / (s + eps)^2 has the rules'
         exponent ds / S.)"""
         scores = op.inputs[0].name
-        if not op.attrs["eps"] or all(ONE.le(semantics.quantity(NORMALIZER, op, [scale]))
+        if not op.attrs["eps"] or all(ONE.le(semantics.quantity(selection.NORMALIZER, op, [scale]))
                                       for scale in (d.forward[scores], d.trained(scores))):
             return ()
         from ..solve import upstream_params
@@ -535,22 +483,6 @@ class Route(Primitive):
         return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
                            f"normaliser's eps = {op.attrs['eps']} vanishes on some ray: the weights leave s / S for "
                            "s / eps, which no rule reads", names),)
-
-    def own_stated(self, op, assumptions=None):
-        # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
-        split = _weights_split(op, assumptions)
-        flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
-        return (spreads(op) + self.assumes
-                + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
-                + ((ROUTE_MARGIN,) if flips else ())
-                + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
-                + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
-                + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
-                + ((ROUTER_OWN_DESCENT,) if split else ())
-                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
-                + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
-                + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
     def base_counts(self, op, graph):
         over, values = op.inputs[0].dims[0], op.output.dims
@@ -1106,7 +1038,7 @@ def _tail(op: Op, graph: Graph, coupled: bool) -> SelectionTail:
 
 def member_values(op: Op) -> bool:
     """Whether a route's values are a `private_rows` use carrying its selection (so its change splits,
-    `primitives.linear.SPLIT_DELTA`): its local change is then uncorrelated across the members
+    `defn.matrix.SPLIT_DELTA`): its local change is then uncorrelated across the members
     (UNCORRELATED_OWN_CHANGES)."""
     producer, over = op.inputs[1].producer, op.inputs[0].dims[0]
     return producer is not None and producer.attrs.get("support_over") == over and private_rows(producer, over)

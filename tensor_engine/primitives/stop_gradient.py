@@ -13,41 +13,39 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
-from .. import rulelang
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..overlap import Carry, Role
-from ..rulelang import DX, X
-from ..index_maps import IndexMap, Map
-from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first, same_axes
+from ..defn import pointwise, term
+from ..defn.rules import X, derive
+from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+
+
+def _expression(x=X):
+    return term.Stop(x)
 
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
     gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression(),
+                                            forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
     carries_copies = True                   # the identity forward
-    elementwise = True
-    layout_preserving = True
     affine = True
 
     def base_value(self, op, bases, graph):
         return bases[0]                     # the identity forward
 
-    def keeps_entries(self, op):
-        return True         # its input, detached
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     builders = ("stop_gradient",)
 
-    sums = Sums.NONE  # the identity forward, no backward
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        out = _expression(x)
+        return term.Defn(out, lambda xs, w, ctx: xs[0].detach())
 
-    def index_map(self, op):
-        return IndexMap((Map(passes=True, detached=True),))        # no gradient reads its input
+    sums = Sums.NONE  # the identity forward, no backward
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
@@ -59,10 +57,6 @@ class StopGradient(BaseValue, Primitive):
 
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
-
-    # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
-    rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=(),
-                                forward_homogeneity="forwardPrim_stopGradient_homogeneous")
 
     def carried(self, op):
         return op.inputs
@@ -122,9 +116,6 @@ class StopGradient(BaseValue, Primitive):
 
     def jet(self, op, xs):
         return xs[0].detached()
-
-    def run(self, op, xs, w, ctx):
-        return xs[0].detach()
 
     def predict(self, op, xs, ctx):
         return xs[0]

@@ -877,7 +877,7 @@ def test_change_channels_split_coherent_and_own_parts():
     "shared" (correlated across the members through shared positions). Any other use keeps the whole update and grown
     action in its channel and sends the whole random part to "local"."""
     from tensor_engine.assumptions import Assumptions, Propagation
-    from tensor_engine.primitives.linear import POSITIONS
+    from tensor_engine.defn.matrix import POSITIONS
     from tensor_engine.primitives.route import moe_block
     from tensor_engine.rulelang import semantics
     op = next(o for o in moe_block().ops if o.output.name == "W_down")

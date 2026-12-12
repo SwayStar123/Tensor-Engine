@@ -75,8 +75,9 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim
-from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..graph import AVERAGED, DENSE, SUMMED, Dim
+from ..defn import pointwise, term
+from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -528,13 +529,16 @@ class Primitive:
     layout_preserving: bool = False     # Top: `output_layout` establishes none
     # TP rule validates and converts a physical layout to its tape layout
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
-    # each output entry reads only the inputs' entries at the same place
-    elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
-    sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
+
+    @property
+    def sums(self) -> Sums | str | None:
+        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit.
+        Top: missing declarations raise at accumulation."""
+        return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
@@ -542,12 +546,20 @@ class Primitive:
         Top: undetermined, `step_damping` reports the step undetermined."""
         return None
 
+    def elementwise(self, op: Op) -> bool:
+        """Every output entry reads only input entries at its own coordinates.
+        Top: no entrywise read is derived (`parts`, `pair_inputs`)."""
+        defn = self.defn(op)
+        return defn is not None and pointwise.same_coordinates(defn.out)
+
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
-        if self.layout_preserving:
-            layouts = [tensor.physical_layout for tensor in op.inputs]
-            if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
-                return layouts[0]
+        layouts = [tensor.physical_layout for tensor in op.inputs]
+        if not layouts or layouts[0] is None or any(layout != layouts[0] for layout in layouts[1:]):
+            return None
+        defn = self.defn(op)
+        if self.layout_preserving or defn is not None and pointwise.same_coordinates(defn.out, layout=True):
+            return layouts[0]
         return None
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
@@ -562,7 +574,8 @@ class Primitive:
 
     def defn(self, op: Op) -> "Defn | None":
         """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
-        `local_along`, `key_consumed`, `axis_links`, `forward_sums`). Top: none, each of those at its own top."""
+        `local_along`, `key_consumed`, `axis_links`, `forward_sums`).
+        Top: none, each of those at its own top."""
         return None
 
     def index_map(self, op: Op) -> IndexMap:
@@ -582,7 +595,7 @@ class Primitive:
         (`defn.reads`), else an elementwise op's."""
         defn = self.defn(op)
         if defn is None:
-            return True if self.elementwise else None
+            return True if self.elementwise(op) else None
         return derived_reads(op, defn).local_along(op, dim, index)
 
     def sign_equivariant(self, op: Op) -> frozenset:
@@ -658,6 +671,13 @@ class Primitive:
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
         count none of them is has an unknown base value.
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
+        from ..crossover import BaseCount
+        defn = self.defn(op)
+        if defn is not None and isinstance(defn.out, term.Fold):
+            fold = defn.out
+            if fold.name and fold.step is not fold.stream:
+                start = graph.stream_of(op.output).name
+                return (BaseCount(fold.name, f"blocks of stream {start}", fold.count, graph.base_depths.get(start)),)
         return ()
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
@@ -960,7 +980,7 @@ class Primitive:
 
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
-        tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`).
+        tied head): the fans a linear use reads (`defn.matrix.FAN_IN`), the stream sides of weights (`roles`).
         Default: an op applying no matrix has no orientation (False); one applying a matrix declares it, else refused."""
         if self.applies_matrix(op):
             raise DerivationError(f"{self.kind} {op.output.name}: its matrix's orientation is not declared")
@@ -1070,7 +1090,8 @@ class Primitive:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
         Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
-        return None
+        defn = self.defn(op)
+        return None if defn is None else len(op.inputs) == 1 and pointwise.keeps_entries(defn.out)
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
@@ -1180,6 +1201,11 @@ class Primitive:
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
+        defn = self.defn(op)
+        if defn is not None and isinstance(defn.out, term.Fold):
+            fold = defn.out
+            if fold.name and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
+                return (Dim(SUMMED, fold.count),)
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
 
@@ -1237,7 +1263,7 @@ class Primitive:
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
-        passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
+        passes = self.elementwise(op) or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
 
     def pair_pullback_inputs(self, op: Op) -> tuple[int, ...]:
@@ -2588,13 +2614,6 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
-
-
-def shown_values(weights) -> Map:
-    """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
-    shows every key, else at those a row shows (some, none certain where a row may show none)."""
-    shown = visible_keys(weights)
-    return Map("all") if shown is None else Map(("window", False), unsure=shown.empty or shown.pairs is None)
 
 
 def emptied_rows(op: Op) -> bool:

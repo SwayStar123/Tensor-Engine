@@ -82,8 +82,6 @@ BENIGN: tuple[Site, ...] = (
          1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.invariance',
          "op.attrs.get('bias_dims', op.param.out_dims)", 1, OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.run', "op.attrs.get('channel_axis', -1)", 1,
-         OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.floored', "op.attrs.get('eps', 1e-12)", 1,
          OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/offset.py', 'Offset.recorded',

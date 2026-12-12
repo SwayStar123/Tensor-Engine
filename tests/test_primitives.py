@@ -26,10 +26,10 @@ def test_every_primitive_defines_the_required_rules(kind):
     primitive = primitives.PRIMITIVES[kind]
     assert primitive.kind == kind
     for name in REQUIRED:
-        derived = name in ("run", "predict") and type(primitive).defn is not Primitive.defn
-        defines = primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not getattr(
-            Primitive, name)
-        assert derived or defines, f"{kind} does not define {name}"
+        if name == "run" and type(primitive).run is Primitive.run:
+            name = "defn"     # Primitive.run dispatches to the definition's kernel
+        assert primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not \
+            getattr(Primitive, name), f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
 
 

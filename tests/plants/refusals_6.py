@@ -720,8 +720,9 @@ def _duplicate_rule_set():
 
 def _aliased_parts():
     """The rule parts where the grouped map's module imports the linear map's fan-out by name."""
-    from tensor_engine.primitives import grouped, linear
-    with mock.patch.dict(vars(grouped), {"FAN_OUT_ALIAS": linear.FAN_OUT}):
+    from tensor_engine.primitives import grouped
+    from tensor_engine.defn import matrix
+    with mock.patch.dict(vars(grouped), {"FAN_OUT_ALIAS": matrix.FAN_OUT}):
         return lean.parts()
 
 

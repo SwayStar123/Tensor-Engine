@@ -3,34 +3,35 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import provenance, rulelang
+from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
-from ..rulelang import DX, G, X, Change, Input, claim, present
-from ..index_maps import position_wise
+from ..defn import pointwise, term
+from ..defn.rules import X, Y, derive
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
+                   mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
+
+
+def _expression(a=X, b=Y):
+    return term.co("add", a, b)
 
 
 class Add(BaseValue, InitRows, Primitive):
     kind = "add"
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression())
+    claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
-    elementwise = True
-    layout_preserving = True
     equivariant = True
     affine = True
     sums_operands = True
 
-    def keeps_entries(self, op):
-        return False
     def base_value(self, op, bases, graph):
         """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
         write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
@@ -47,15 +48,13 @@ class Add(BaseValue, InitRows, Primitive):
                 return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
         return None
 
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
-
     builders = ("add",)
 
-    sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
+    def defn(self, op):
+        out = _expression(*pointwise.inputs(op))
+        return term.Defn(out, lambda xs, w, ctx: xs[0] + xs[1])
 
-    def index_map(self, op):
-        return position_wise(op)
+    sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
     def exchangeable_inputs(self, op):
         return (0, 1)           # a + b = b + a
@@ -85,12 +84,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "add", forward=claim("ADD_FORWARD", a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
-        backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
-    claims = rule_set.claims()
 
     stated = released_zeros_stated
 
@@ -160,9 +153,6 @@ class Add(BaseValue, InitRows, Primitive):
         return ()
 
     def jet(self, op, xs):
-        return xs[0] + xs[1]
-
-    def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]
 
     def predict(self, op, xs, ctx):
