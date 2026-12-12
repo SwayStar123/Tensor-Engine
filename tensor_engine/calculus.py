@@ -1896,8 +1896,8 @@ def _meets(a: BaseCount, b: BaseCount, axis: str) -> list[certified.Term]:
 
 
 def _compare(p: list[certified.Term], q: list[certified.Term]) -> int:
-    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`certified.sign_of_log`)."""
-    return certified.sign_of_log([*p, *((x, -g) for x, g in q)])
+    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`core.sign_of_product`)."""
+    return core.sign_of_product([*p, *((x, -g) for x, g in q)])
 
 
 def _meeting(a: BaseCount, b: BaseCount, axis: str, up: bool | None = None) -> float:
@@ -3040,13 +3040,13 @@ class Rotated(Transform):
         state["L"].mul_(b2).add_(g @ g.T, alpha=1 - b2)
         state["R"].mul_(b2).add_(g.T @ g, alpha=1 - b2)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
-        _bias_correction(state, "stat", b2)
+        stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         for side, key, gram in zip(("QL", "QR"), ("L", "R"), self.shifted_quantities):
             if (t - 1) % self.every:
                 reused(gram)
                 continue
-            stat = state[key].to(working_dtype(self.eigenbasis_formed, g.dtype))
+            stat = (state[key] / stat_correction).to(working_dtype(self.eigenbasis_formed, g.dtype))
             eye = torch.eye(stat.shape[0], device=g.device, dtype=stat.dtype)
             state[side] = torch.linalg.eigh(stat + consumed(eps, gram, stat, spectrum=True) * eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]

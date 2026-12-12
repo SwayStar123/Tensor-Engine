@@ -24,17 +24,10 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.
-Rounds 6 and 7 (the Gaussian witness for any shape: T >= 2 distinct tokens, H >= 2 heads; `trained_attention_gaussian_witness`,
-`trained_attention_lower_event`):
-  * `test_chi_lower_tail`: the chi-square lower tail P(sum Z_i^2 <= n/2) against the proved bound (e^(1/4)/sqrt 2)^n;
-  * `test_gaussian_witness_network`: the witness network of `Rules.TrainedAttn.Gw` (T tokens, H heads, six independent
-    Gaussian arrays at the engine's scales) simulated in float64 over many draws at several widths: the attention weights are
-    nonzero and not uniform, the second moments E[q_i^2], E[S^2], E[lg^2] are below the proved bounds with ratios of order 1;
-  * `test_value_independence_is_one_over_T`: Gaussian value-row second moments and the truncated expectation bound with K_Z=8;
-  * `test_cross_term_second_moment`, `test_score_event_bound`: the exact second moments behind the probability bound;
+The Gaussian-witness and probability-bound Monte Carlo of `trained_attention_gaussian_witness` is not kept (no
+engine rule reads it); `probBound`'s arithmetic is:
   * `test_lower_event_bound_has_proved_mass_at_realistic_widths`: the crossing of `probBound` with 1/2 (N = 201 for T = H = 2,
-    the Lean threshold 270; round 6's bound crossed at ~2^24) for several shapes;
-  * `test_probability_bound_exceeds_monte_carlo`: the bound against a Monte Carlo estimate of P(E_N^c) (3 seeds).
+    the Lean threshold 270; round 6's bound crossed at ~2^24) for several shapes.
 """
 from __future__ import annotations
 
@@ -56,7 +49,6 @@ from tensor_engine.claim_readers import used_by_references
 from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps
 from tensor_engine.solve import MAX_STREAM_ITERATIONS
-from tests import bands
 from tensor_engine.claims import (CLAIMS, RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
                                   TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_CHI_LOWER,
@@ -68,7 +60,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import attention_block
 from .cached import copied
-from .gaussian_blocks import randn_blocks
 from .lean_runner import requires_lean
 from .prenorm_scaffolding import loglog_slope, mean_square
 
@@ -474,87 +465,6 @@ def test_base_point_claims_at_init():
 
 # ---- round 6: the Gaussian witness -----------------------------------------------------------------------------------
 
-def test_chi_lower_tail():
-    """`trained_attention_chi_lower`: P(sum_i Z_i^2 <= n/2) <= (e^(1/4)/sqrt 2)^n, e^(1/4)/sqrt 2 = 0.908... < 1."""
-    base = math.exp(0.25) / math.sqrt(2.0)
-    assert 0.9 < base < 0.92
-    rng = np.random.default_rng(0)
-    for n in (4, 8, 16, 32, 64):
-        z = rng.standard_normal((200000, n))
-        freq = float(((z ** 2).sum(axis=1) <= n / 2).mean())
-        assert freq <= base ** n * 1.001 + 3e-5, (n, freq, base ** n)
-    # the bound is not vacuous growth: it decays geometrically
-    assert base ** 64 < 3e-3
-
-
-class GaussWitness:
-    """Python transcription of `Rules.TrainedAttn.Gw.net` (GaussNet.lean) for any shape (T tokens, H heads), batched over
-    draws, float64: T >= 2 positions holding the T distinct tokens (token s at position s), H heads, D = ceil(N) + 1,
-    d_model = H D, the query row the last position. Stop at scores, value aggregation, or logits. Raw projection
-    recordings hold at most the first 100 matrices of each requested projection."""
-
-    def __init__(self, N: float, B: int, seed: int, T: int = 2, H: int = 2, *, through="logits", record_qk=True):
-        self.N, self.B, self.T, self.H = N, B, T, H
-        self.D = math.ceil(N) + 1
-        self.V = T
-        self.n = H * self.D
-        g = torch.Generator().manual_seed(seed)
-        n = self.n
-
-        self.Ze = torch.randn(B, n, self.V, generator=g, dtype=D64)
-        self.h = self.Ze.transpose(1, 2).contiguous()                        # (B, T, n): token s at position s, ke = sE = 1
-        ms = (self.h ** 2).mean(-1, keepdim=True)
-        self.xh = self.h / torch.sqrt(ms + 1.0)                              # RMS norm, gain 1, eps 1
-        keep = 100 if record_qk else 0
-        q, self.Zq_head = self._project(g, "bij,bj->bi", self.xh[:, T - 1], keep)
-        k, self.Zk_head = self._project(g, "bij,bsj->bsi", self.xh, keep)
-        self.q, self.k = q, k
-        self.kappa = 1.0 / self.D
-        qh = q.view(B, H, self.D)
-        kh = k.view(B, T, H, self.D)
-        self.S = self.kappa * torch.einsum("bhd,bshd->bhs", qh, kh)          # (B, H, T)
-        if through == "scores":
-            return
-        self.P = torch.softmax(self.S, dim=-1)                               # the query row (last) attends all T keys
-        self.v, self.Zv_head, self.Z = self._draw_values(g)
-        if through == "values":
-            return
-        self.o, self.Zo_head = self._project(g, "bij,bj->bi", self.Z)
-        self.Zu = torch.randn(B, self.V, n, generator=g, dtype=D64)
-        self.res = self.h[:, T - 1] + self.o
-        self.y = self.res / torch.sqrt((self.res ** 2).mean(-1, keepdim=True) + 1.0)
-        self.lg = torch.einsum("bvj,bj->bv", self.Zu / N, self.y)
-
-    def _project(self, gen, spec, x, keep=100):
-        """Project one block at a time with the original Gaussian draw order and copy the requested raw prefix."""
-        block, out, head = 64, [], []
-        sh = 1.0 / math.sqrt(self.N)
-        start = 0
-        for w in randn_blocks(self.B, (self.n, self.n), block, gen, D64):
-            out.append(torch.einsum(spec, w * sh, x[start:start + len(w)]))
-            if start < keep:
-                head.append(w[:keep - start].clone())
-            start += len(w)
-            del w
-        return torch.cat(out), torch.cat(head) if head else None
-
-    def _draw_values(self, gen, keep=100):
-        """Draw values and aggregate them with the fixed embeddings and attention weights."""
-        v, head = self._project(gen, "bij,bsj->bsi", self.xh, keep)
-        vh = v.view(self.B, self.T, self.H, self.D)
-        Z = torch.einsum("bhs,bshd->bhd", self.P, vh).reshape(self.B, self.n)
-        return v, head, Z
-
-    def score_event(self):
-        return (self.S.abs() <= 1.0).flatten(1).all(-1)
-
-    def event_failures(self):
-        """Per draw: the norm-input lower-bound event `LowEv` (ms(embed) >= 1/2 at every position, ms(res) >= 1/16) and the
-        score event `ScEv` (every score at most 1 in modulus) as booleans (True = holds)."""
-        low = ((self.h ** 2).mean(-1) >= 0.5).all(-1) & ((self.res ** 2).mean(-1) >= 1.0 / 16)
-        return low, self.score_event()
-
-
 def _prob_bound(N, T, H):
     """`Rules.TrainedAttn.Gw.probBound` (GaussProb.lean), as a float."""
     D_ = math.ceil(N) + 1
@@ -574,143 +484,6 @@ def _exact_crossing(T, H, level=0.5):
     while _prob_bound(N, T, H) > level:
         N += 1
     return N
-
-
-@pytest.mark.parametrize("T,H", [(2, 2), (4, 2), (2, 3)])
-def test_gaussian_witness_network(T, H):
-    """The witness network of `Rules.TrainedAttn.Gw` for several shapes: the attention weights are nonzero and not uniform,
-    the second moments E[q_i^2], E[S^2], E[lg^2] are below the proved bounds (with the true constants: ratios of order 1,
-    the bounds are not vacuous), Jensen's ms(Z) <= sum_s ms(v_s) holds, the operator-norm event holds."""
-    ratios = {}
-    for N in (16, 32, 64):
-        w = GaussWitness(float(N), 1000, seed=N + 10 * T + H, T=T, H=H)
-        n, D_, Nf = w.n, w.D, float(N)
-        assert float(w.S.abs().mean()) > 0
-        assert float((w.P - 1.0 / T).abs().max()) > 0                         # not uniform
-        eq = float((w.q ** 2).mean())                                          # E q_i^2 <= n / N
-        assert eq <= n / Nf, (N, eq, n / Nf)
-        eS = float((w.S ** 2).mean())                                          # E S^2 <= kappa^2 D n^2 / N^2
-        bS = w.kappa ** 2 * D_ * n ** 2 / Nf ** 2
-        assert eS <= bS, (N, eS, bS)
-        elg = float((w.lg ** 2).mean())                                        # E ms(lg) <= n / N^2
-        assert elg <= n / Nf ** 2, (N, elg, n / Nf ** 2)
-        ratios[N] = (eq / (n / Nf), eS / bS, elg / (n / Nf ** 2))
-        msv = (w.v ** 2).mean(-1)                                              # (B, T)
-        msZ = (w.Z ** 2).mean(-1)
-        assert float((msZ - msv.sum(-1)).max()) <= 1e-9                        # Jensen: ms(Z) <= sum_s ms(v_s)
-        for arr in (w.Zq_head[:20], w.Zv_head[:20], w.Zo_head[:20], w.Ze[:20]):             # the operator-norm event
-            m, nn_ = arr.shape[1], arr.shape[2]
-            assert float((torch.linalg.matrix_norm(arr, ord=2) ** 2).max()) <= 64 * (m + nn_)
-    for N, (a, b, c) in ratios.items():
-        assert 0.05 < a <= 1 and 0.005 < b <= 1 and 0.05 < c <= 1, (N, a, b, c, T, H)
-
-
-def test_value_independence_is_one_over_T():
-    """The conditional Gaussian row identity and the resulting truncated expectation have no head factor."""
-    scaled = {}
-    for T, H in ((2, 2), (2, 4), (4, 2), (8, 3)):
-        N = 64
-        ratios = []
-        for seed in range(3):
-            w = GaussWitness(float(N), 300, seed=100 * T + seed, T=T, H=H, through="values", record_qk=False)
-            msv = (w.v ** 2).mean(-1)[:, -1]
-            msZ = (w.Z ** 2).mean(-1)
-            ratios.append(float(msZ.mean() / msv.mean()))
-            n = w.n
-            q5 = max(1.0, 128 * n / N)
-            sc = w.score_event()
-            assert float((msZ * sc).mean()) <= 8 * q5 / T                     # the theorem is an expectation bound
-            # the deterministic chain with measured operator norms (any draw, scores bounded by m)
-            opZv = torch.linalg.matrix_norm(w.Zv_head[:100], ord=2) ** 2
-            opZe = torch.linalg.matrix_norm(w.Ze[:100], ord=2) ** 2
-            m = w.S[:100].abs().flatten(1).max(-1).values
-            bound = H * (1.0 / N) * opZv * opZe * torch.exp(2 * m) / T
-            assert bool(((w.Z[:100] ** 2).sum(-1) <= bound * (1 + 1e-9)).all())
-        scaled[T, H] = float(np.mean(ratios))
-    for (T, H), r in scaled.items():
-        assert 0.8 / T <= r <= 1.6 / T, (T, r)                                 # ~ 1/T, with T-independent constants
-    assert scaled[8, 3] < 0.6 * scaled[2, 2]                                   # and it does decay (not Jensen's constant)
-
-
-def _assert_conditional_value_moments(rows, expected, z_good):
-    indicator = z_good[:, None]
-    observed = rows.square().mean(dim=(0, 3)) * indicator
-    truncated_expected = expected * indicator
-    assert torch.allclose(observed, truncated_expected, rtol=0.1, atol=0.01), (observed, truncated_expected)
-
-
-def test_gaussian_value_row_identity_is_headwise():
-    """With embeddings and attention fixed (checked unchanged after the draws), fresh value matrices obey the truncated
-    identity for each draw and head."""
-    N, T, H = 16, 2, 4
-    w = GaussWitness(float(N), 12, seed=902, T=T, H=H, through="values")
-    coeff = torch.einsum("bht,btn->bhn", w.P, w.xh)
-    expected = coeff.square().sum(-1) / N
-    embedding_op = torch.linalg.matrix_norm(w.Ze, ord=2).square() <= 64 * (w.n + w.V)
-    z_good = embedding_op & w.score_event()
-    assert 2 <= int(z_good.sum()) < len(z_good)
-
-    trunk = ("Ze", "Zq_head", "Zk_head", "P")
-    before = {name: getattr(w, name).clone() for name in trunk}
-    samples = []
-    for value_seed in range(903, 1159):
-        _, _, Z = w._draw_values(torch.Generator().manual_seed(value_seed), keep=0)
-        samples.append(Z.reshape(w.B, H, w.D))
-    for name in trunk:
-        assert torch.equal(getattr(w, name), before[name]), name
-    rows = torch.stack(samples)
-    assert not torch.equal(rows[0], rows[1])                                 # the draws are fresh
-    _assert_conditional_value_moments(rows, expected, z_good)
-
-    heads = rows.clone()
-    heads[:, :, 1] = torch.sqrt(heads[:, :, 0].square() + heads[:, :, 1].square())
-    heads[:, :, 0] = 0
-    with pytest.raises(AssertionError):
-        _assert_conditional_value_moments(heads, expected, z_good)
-
-    first, second = z_good.nonzero().flatten()[:2]
-    draws = rows.clone()
-    draws[:, second] = torch.sqrt(draws[:, first].square() + draws[:, second].square())
-    draws[:, first] = 0
-    with pytest.raises(AssertionError):
-        _assert_conditional_value_moments(draws, expected, z_good)
-
-
-@pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
-def test_cross_term_second_moment(T, H):
-    """`Gw.ho_sq`: E<h, o>^2 = N^-1 E[|h|^2 |Z|^2] <= T d^3 / N^2 (<h, o> = sum_i h_i (res_i - h_i), the residual's cross term).
-    The identity over 64 seeds by the bootstrap-t (at eight the t band rejected at 2.9x its level: skewed seeds)."""
-    for N in (24, 48):
-        lhs, rhs, n = [], [], None
-        for seed in range(64):
-            w = GaussWitness(float(N), 1500, seed=7 * N + seed + T, T=T, H=H)
-            n = w.n
-            ho = (w.h[:, T - 1] * w.o).sum(-1)
-            lhs.append(float((ho ** 2).mean()))
-            rhs.append(float(((w.h[:, T - 1] ** 2).sum(-1) * (w.Z ** 2).sum(-1)).mean()) / N)
-        lhs_m, rhs_m = float(np.mean(lhs)), float(np.mean(rhs))
-        low, high = bands.ratio_bootstrap(lhs, rhs, 1.0, tests=2)          # the glin identity, seeds as replicates
-        assert low <= lhs_m / rhs_m <= high, (N, lhs_m, rhs_m, low, high)
-        assert lhs_m <= T * n ** 3 / N ** 2, (N, lhs_m, T * n ** 3 / N ** 2)   # the proved bound
-        assert lhs_m >= 0.02 * T * n ** 3 / N ** 2 / T ** 2                    # not vacuous: the bound loses <= ~T^2 (Jensen) and ms(xh) ~ 1/2
-
-
-@pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
-def test_score_event_bound(T, H):
-    """Check `Gw.score_compl` and a sharper finite-sample bound from the conditional Gaussian score tails."""
-    for N in (16, 64):
-        w = GaussWitness(float(N), 3000, seed=N + T + H, T=T, H=H, through="scores", record_qk=False)
-        sc = w.score_event()
-        frac = float((~sc).double().mean())
-        bound = H * T * (1.0 / w.D) ** 2 * w.D * (w.n ** 2 / N ** 2)
-        assert frac <= bound
-
-        # Given q and the embeddings, each score is centered Gaussian; union-bound over heads and positions.
-        q_norm = w.q.view(w.B, H, w.D).norm(dim=-1, keepdim=True)
-        score_sd = w.kappa * q_norm * w.xh.norm(dim=-1)[:, None, :] / math.sqrt(N)
-        tail_bound = float(torch.erfc(1 / (math.sqrt(2) * score_sd)).sum(dim=(1, 2)).clamp(max=1).mean())
-        slack = math.sqrt(math.log(1e6) / (2 * w.B))                         # one-sided Hoeffding, independent draws
-        assert frac <= tail_bound + slack < 1, (N, T, H, frac, tail_bound)
 
 
 def test_lower_event_bound_has_proved_mass_at_realistic_widths():
@@ -736,35 +509,6 @@ def test_lower_event_bound_has_proved_mass_at_realistic_widths():
     # the bound tends to 0 and is monotone from the Lean threshold on
     vals = [_prob_bound(float(N), 2, 2) for N in (300, 600, 1200, 2400, 4800, 1e5, 1e7)]
     assert all(x >= y for x, y in zip(vals, vals[1:])) and vals[-1] < 1e-5
-
-
-@pytest.mark.parametrize("T,H,widths", [(2, 2, (12, 24, 48, 96, 200)), (4, 2, (24, 48, 96, 200)), (2, 3, (24, 48, 96))])
-def test_probability_bound_exceeds_monte_carlo(T, H, widths):
-    """The proved bound on P(E_N^c) against a Monte Carlo estimate of P(not LowEv or not ScEv) (3 seeds, chunks of draws):
-    the bound is valid at every width (it is above the estimate; the failure of the operator-norm event has probability
-    < 1e-6 at these sizes and is checked on a few draws), and it is nontrivial (below 1) from N ~ 100-200 on."""
-    fails = {}
-    for N in widths:
-        bad = total = 0
-        for seed in range(3):
-            for chunk in range(4):
-                B = max(20, int(6e6 / (6 * (H * (math.ceil(N) + 1)) ** 2)))
-                B = min(B, 400)
-                w = GaussWitness(float(N), B, seed=1000 * seed + 17 * chunk + N, T=T, H=H)
-                low, sc = w.event_failures()
-                bad += int((~(low & sc)).sum())
-                total += B
-                if chunk == 0 and seed == 0:
-                    for arr in (w.Zq_head[:10], w.Zk_head[:10], w.Zv_head[:10], w.Zo_head[:10]):
-                        assert float((torch.linalg.matrix_norm(arr, ord=2) ** 2).max()) <= 64 * (arr.shape[1] + arr.shape[2])
-        freq = bad / total
-        bound = _prob_bound(float(N), T, H)
-        # a binomial slack of 4 standard errors keeps the test deterministic-in-spirit for the small widths
-        assert freq <= bound + 4 * math.sqrt(max(freq * (1 - freq), 1e-4) / total) + 1e-9, (T, H, N, freq, bound)
-        fails[N] = (freq, bound)
-    assert fails[widths[-1]][0] <= 0.05
-    if (T, H) == (2, 2):
-        assert fails[200][1] < 0.6                                              # nontrivial proved mass at N = 200
 
 
 def _cited_assumptions(text):

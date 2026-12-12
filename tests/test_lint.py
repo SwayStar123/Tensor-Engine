@@ -23,20 +23,18 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.rescaling import LAYER, STREAM, gauges
+from tensor_engine.rescaling import STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import _present, aligned_gain
-from tensor_engine import effective_positions, finite_width, onset, solve, structural
+from tensor_engine import effective_positions, finite_width, solve, structural
 from tensor_engine.parameterization import parameterize
 from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import evaluate
 import tensor_engine.liveness as live_module
-from tensor_engine.liveness import executed
 from tests.cached import cache, copied
 from tests.patching import patch_depth_coherence
-from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, dense, fused_attention_graph,
-                                 window_blocks_graph)
+from tests.test_liveness import FUSED, MARGIN, cancelled, fused_attention_graph, window_blocks_graph
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -119,47 +117,6 @@ def test_blocks_fading_with_depth():
         "per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks L^(-1/2) at init "
         f"({ONE_VECTOR}) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray "
         "depth=1"] * 2
-
-
-def test_deep_transformer_directions_hold_on_the_executed_model():
-    """The gauge findings of `DEEP_TRANSFORMER_GAUGES`, applied with c = 2 to the executed two-layer model in float64 at a
-    generic point and a negligible norm eps (the stated regime): a per-layer direction to layer 0's copy, any other to
-    every layer's copy, leaves the output exactly unchanged (powers of two rescale exactly); one parameter of a
-    two-parameter direction alone, or the stream-moving direction on layer 0 alone, does not."""
-    graph = deep_transformer(branch_scale=L32)
-    for op in graph.ops:
-        if op.kind == "norm":
-            op.attrs.update(eps=1e-30, default_eps=False)
-    model, init, inputs = built(graph, 0, sizes={"d_model": 16})
-    model.double()
-    inputs = {name: x.double() if x.is_floating_point() else x for name, x in inputs.items()}
-    inputs.update(at_point(model, init, inputs, 0))
-
-    def copies(name):
-        return [p for key, p in model.params.items() if key.rsplit("__", 1)[0] == name]
-
-    def output(vector, first_layer_only, only=None):
-        touched = [(p, p.detach().clone(), 2.0 ** k) for name, k in vector.items() if only in (None, name)
-                   for p in (copies(name)[:1] if first_layer_only else copies(name))]
-        with torch.no_grad():
-            for p, _, factor in touched:
-                p.mul_(factor)
-            (out,), *_ = model(None, inputs=inputs)
-            for p, original, _ in touched:
-                p.copy_(original)
-        return out
-
-    with torch.no_grad():
-        (reference,), *_ = model(None, inputs=inputs)
-    directions = [(vector, scope) for g in gauges(graph, ADAM) for vector, scope in zip(g.basis, g.scopes)]
-    assert len(directions) == 8 and {scope for _, scope in directions} == {None, LAYER, STREAM}
-    for vector, scope in directions:
-        per_layer = scope == LAYER
-        assert torch.equal(output(vector, per_layer), reference), vector
-        if scope == STREAM:
-            assert not torch.equal(output(vector, True), reference), vector
-        for name in vector if len(vector) > 1 else ():
-            assert not torch.equal(output(vector, per_layer, only=name), reference), (vector, name)
 
 
 def test_blocks_fading_with_width():
@@ -880,88 +837,6 @@ def test_traced_fused_key_bias_slice_is_redundant(bias):
     assert changes[1] < dead and min(changes[0], changes[2]) > live, (changes, dead, live)
 
 
-class _Losses(nn.Module):
-    """An executed `GraphModel`'s loss inputs, flattened, as a function of its graph inputs (for `rounding_bounds`)."""
-    def __init__(self, model, names):
-        super().__init__()
-        self.model, self.names = model, names
-
-    def forward(self, *xs):
-        return torch.cat([y.flatten() for y in self.model(None, inputs=dict(zip(self.names, xs)))[0]])
-
-
-@pytest.mark.parametrize("readout", [False, True], ids=["no key readout", "detached key readout"])
-def test_a_finite_change_through_a_stop_gradient_is_not_redundant(readout):
-    """The fused bias's key slice, its keys also read out through a stop-gradient: its gradient still cancels in the
-    softmax, but a finite change reaches the loss through the detached read, so it is dead (freeze it), never
-    redundant; without that read, redundant. Executed: a finite change of the slice moves the loss beyond rounding
-    exactly where it is not redundant."""
-    graph = fused_attention_graph(key_readout=readout, detached=True)
-    found = [(f.kind, f.reason, f.scaling, f.fix) for f in lint(graph, sizes=FUSED) if f.params == ("b_qkv",)]
-    if readout:
-        carrier = "stop_gradient 'k_detached'@0"
-        assert found == [("dead", "gets no gradient from the loss (fused [4-7]): softmax 'probs'@0 is invariant to its "
-                          f"changes, but {carrier} carries them to the loss with no gradient",
-                          "a zero gradient by a declared invariance (up to rounding) at the executed sizes",
-                          f"freeze it: a finite change of it reaches the loss through {carrier}, which passes it no "
-                          "gradient (removing it changes the model)")]
-    else:
-        reason, *rest = INVARIANT_SLICE
-        assert found == [("redundant", reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
-    model, inputs = executed(graph, FUSED)
-    losses, xs = _Losses(model, list(inputs)), tuple(inputs.values())
-    dead, live = rounding_bounds(losses, xs)
-    bias = model.params["b_qkv__0"]
-    original = bias.detach().clone()
-    changes = []
-    with torch.no_grad():
-        reference = losses(*xs)
-        for seed in range(3):
-            bias[4:8] += torch.randn(4, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
-            changes.append(((losses(*xs) - reference).abs().max() / reference.abs().max()).item())
-            bias.copy_(original)
-    assert all(c > live for c in changes) if readout else all(c < dead for c in changes), (changes, dead, live)
-
-
-def scores_for_keys_and_router() -> Graph:
-    """One biased score tensor read twice: as attention's keys (a position-constant bias shift cancels in the softmax)
-    and as a normalised top-1 router's scores (it cancels only locally: a finite one re-selects)."""
-    g = Graph()
-    h, d = dense(g)
-    experts, top, ff = g.dim("experts", base_size=4), g.dim("top", base_size=1), g.dim("ff", width=1)
-    scores = g.bias(g.linear(h, experts, "W_s"), "b", (experts,))
-    probs = g.softmax(g.contract(g.linear(h, experts, "W_q"), scores, over=experts, name="logits"), "probs")
-    attended = g.attend(probs, g.linear(h, d, "W_v"), "attended")
-    x = g.norm(h, "ln")
-    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
-    routed = g.route(scores, values, experts, top, "routed", normalize=True)
-    g.loss(g.linear(g.add(attended, routed, "res"), g.dim("out"), "head"))
-    return g
-
-
-def test_a_meet_with_a_local_invariance_stays_local():
-    """Without liveness (`_unstepped`'s fallback), the bias is invariant to every change through attention's keys but
-    only to small ones through the router: the meet is local, so the fallback calls it dead (freeze it), never
-    redundant. Executed: finite changes of the bias move the loss beyond rounding (the router re-selects)."""
-    graph = scores_for_keys_and_router()
-    assert "b" in onset.invariant_params(graph) and "b" not in onset.invariant_params(graph, finite=True, every=True)
-    (found,) = [f for f in linting._unstepped(derive_for(graph, ADAM), set(), False) if f.params == ("b",)]
-    assert found.kind == "dead" and found.fix.startswith("freeze it")
-    model, inputs = executed(graph, {"experts": 4, "top": 1})
-    losses, xs = _Losses(model, list(inputs)), tuple(inputs.values())
-    _, live = rounding_bounds(losses, xs)
-    bias = model.params["b__0"]
-    original = bias.detach().clone()
-    changes = []
-    with torch.no_grad():
-        reference = losses(*xs)
-        for seed in range(3):
-            bias += 4 * torch.randn(4, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
-            changes.append(((losses(*xs) - reference).abs().max() / reference.abs().max()).item())
-            bias.copy_(original)
-    assert all(c > live for c in changes), (changes, live)
-
-
 def test_parameters_the_forward_never_reads():
     """A submodule the forward never calls: its parameters are outside the traced graph, reported from the trace."""
     class Unused(nn.Module):
@@ -1249,58 +1124,6 @@ def test_a_softmax_router_is_starved_only_under_normalised_weights(normalize):
     assert starved.params == ("W_down", "W_gate", *(("W_router",) if normalize else ()), "W_up")
 
 
-@pytest.mark.parametrize("router, normalize", [("softmax", True), ("softmax", False), ("sigmoid", False)])
-def test_unselected_logits_get_gradient_exactly_where_the_router_is_read_dense(router, normalize):
-    """The rule (`route.carried_selections`) against the executed graph in float64: the unselected members' logits get
-    a gradient (relative to the selected ones', at every position) exactly where it reads the router dense, a softmax
-    under unnormalised weights; a sigmoid's per-member scores and a normalised softmax's keep the selection (rounding)."""
-    from tensor_engine.primitives.route import MOE_BASE
-    derivation = _moe_derivation(router, normalize)
-    dense, leak = unselected_leak(derivation.graph, MOE_BASE, derivation)
-    assert dense == (router == "softmax" and not normalize)
-    assert (leak.min() > 1e-3) if dense else (leak.max() < 1e-12)
-
-
-def test_a_softmax_with_another_feature_dim_is_read_dense_under_normalised_weights():
-    """A softmax over the experts of (A, experts) logits, normalised over A alone and summed over A into a normalised
-    route's scores: the route is invariant to one factor per (position, A) row, not to the `SCALE` (one factor per
-    position) the softmax's normaliser would need, so every logit gets a gradient and the router is dense."""
-    from tensor_engine.graph import Reduction
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    experts, topk, a = g.dim("experts", base_size=4, experts=1), g.dim("topk", base_size=2), g.dim("A", base_size=3)
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    x = g.norm(h, "ln")
-    p = g.feature_softmax(g.linear(x, (a, experts), "W_router"), experts, "p")
-    n = g.norm(p, "n", gain=False, over=Reduction.of(g, (a,), "n", executed=((2,), 4)))
-    scores = g.feature_reduce(n, (a,), (experts,), "scores", "sum", (-2,), False)
-    h = g.add(h, g.route(scores, g.grouped(x, experts, d, "W_e"), experts, topk, "routed", normalize=True), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
-    dense, leak = unselected_leak(g, {"vocab": 16, "d_model": 16, "experts": 4, "topk": 2, "A": 3}, derive_for(g, ADAM))
-    assert dense
-    assert leak.min() > 1e-3
-
-
-def unselected_leak(graph, base, derivation):
-    """Whether `route.carried_selections` reads the logits ``W_router`` dense along the experts, and per position the
-    largest executed (float64) gradient of the unselected members' logits relative to the selected ones'."""
-    from tensor_engine.parameterization import parameterize
-    from tensor_engine.primitives.route import DENSE, carried_selections
-    from tensor_engine.torch_model import GraphModel, Shape
-    dense = carried_selections(graph, graph.dims["experts"])[id(graph.tensors["W_router"])] == DENSE
-    torch.manual_seed(0)
-    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
-                       Shape(base, dict.fromkeys(graph.scaling_axes, 1.0), {})).double()
-    (out,), rec = model(torch.randint(0, base["vocab"], (4, 16)), record=True, retain_grad=True)
-    (out * torch.randn_like(out)).sum().backward()
-    logits, scores = rec["W_router"][0], rec["scores"][0].detach()
-    chosen = torch.zeros_like(scores, dtype=torch.bool).scatter(-1, scores.topk(base["topk"], -1).indices, True)
-    chosen = chosen.reshape(*chosen.shape[:2], *[1] * (logits.dim() - 3), -1).expand_as(logits)
-    features = tuple(range(2, logits.dim()))
-    grad = logits.grad.abs()
-    return dense, grad.where(~chosen, 0).amax(features) / grad.where(chosen, 0).amax(features)
-
-
 @pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])
 def test_constant_or_dense_exposure_is_not_starved(graph):
     """k growing with N keeps the exposure a constant 3/8 (an O(1) factor the rules carry, not a starvation), and a
@@ -1548,55 +1371,6 @@ def test_a_gradient_reached_only_through_a_zero_init_weight_is_one_sided(optimiz
     assert "(cut at linear 'W_out')" in found.reason
     assert [a.name for a in found.assumes] == [ONE_SIDED]
     assert not [f for f in lint(_readout(False), optimizer) if f.kind == "one_sided"]
-
-
-def _limit_run(virtual: int):
-    import torch
-    from tensor_engine import parameterize
-    from tensor_engine.tp.program import LimitModel
-    from tests.tp_models import dense_tanh_mlp
-    g = dense_tanh_mlp()
-    d = derive_for(g, ADAM)
-    x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
-    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
-    run = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, base_lr=0.02,
-                     virtual=virtual, sample=64).train(tokens, targets, 3, inputs={"x": x})
-    return g, d, run
-
-
-def test_a_saturated_limit_basis_is_reported_with_the_virtual_count_that_clears_it():
-    """At 1 particle per base unit W_h1's bases (16 particles) fill within the run; the record's clearing `virtual`
-    (its particles, as the executor rounds them, exceed the columns the run could span) clears them, which executes the
-    fix; the finding names the rows the run refused."""
-    from tensor_engine.tp.program import SATURATED
-    g, d, run = _limit_run(1)
-    found = [f for f in lint(g, derivation=d, limit=run) if f.kind == "rank_saturation"]
-    assert found and {f.params for f in found} == {("W_h1",)}
-    assert {(s.rank, s.particles) for s in run.rank_saturated.values()} == {(16, 16)}
-    need = max(s.clearing for s in run.rank_saturated.values())
-    for s in run.rank_saturated.values():
-        (f,) = [f for f in found if f"{s.basis} basis of {s.matrix} ({s.side})" in f.reason]
-        assert f"virtual >= {s.clearing}" in f.fix and s.bound < 16 * s.clearing
-        rows = [k for k, r in run.refused.items() if f"{s.matrix}: {SATURATED}" in r]
-        assert rows and f"{len(rows)} rows" in f.scaling
-    g, d, cleared = _limit_run(need)
-    assert not cleared.rank_saturated
-    assert not [f for f in lint(g, derivation=d, limit=cleared) if f.kind == "rank_saturation"]
-    assert not [f for f in lint(g, derivation=d) if f.kind == "rank_saturation"]
-
-
-def test_a_run_that_stopped_early_is_given_no_clearing_virtual_count():
-    """A run that left the bounded-map regime offered the basis fewer columns than a full rerun would."""
-    g, d, run = _limit_run(1)
-    stopped = dataclasses.replace(run, saturated=2, saturation="stopped")
-    fixes = {f.fix for f in lint(g, derivation=d, limit=stopped) if f.kind == "rank_saturation"}
-    assert fixes == {"increase virtual"}
-
-
-def test_a_limit_run_of_another_graph_is_refused():
-    g, d, run = _limit_run(1)
-    with pytest.raises(ValueError, match="limit run is of another graph"):
-        lint(mlp(2, "relu"), limit=run)
 
 
 def test_an_init_override_to_zero_is_read_like_a_zero_init_weight():

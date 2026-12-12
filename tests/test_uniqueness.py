@@ -563,7 +563,7 @@ def test_a_single_layer_is_determined():
 
 def test_the_residual_multipliers_are_determined_on_depth():
     """alpha[res_attn] and alpha[res_mlp] are determined at L^-1 on depth, with no pivot: the non-laziness desideratum
-    decides what the order used to (`test_uniqueness_anomalies.py` has the same model without it)."""
+    decides what the order used to."""
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     depth = [s for s in d.uniqueness().solves if s.call.axis == "depth"][0]
     assert depth.pivots == [] and {Var("alpha", "res_attn"), Var("alpha", "res_mlp")} <= set(depth.determined)
