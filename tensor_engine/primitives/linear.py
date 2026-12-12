@@ -664,13 +664,17 @@ class Linear(BaseValue, InitRows, MatrixUse):
         from .. import torch_ops
         p, x = op.param, op.inputs[0]
         over = op.attrs.get("support_over")
+        transpose = bool(op.attrs.get("transpose"))
+        kernel = op.attrs.get("kernel")
+        dims = {side: getattr(p, side) for side in ("group_dims", "out_dims", "in_dims")}
+        if kernel is None:      # its sides span its input's and output's dims (a raw view uses a block of the parameter)
+            for side, t in zip(("out_dims", "in_dims") if transpose else ("in_dims", "out_dims"), (x, op.output)):
+                dims[side] = t.dims[len(t.dims) - len(dims[side]):]
         sides = {side: tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if d == over else None)
-                             for j, d in enumerate(getattr(p, side))) for side in ("group_dims", "out_dims", "in_dims")}
+                             for j, d in enumerate(ds)) for side, ds in dims.items()}
         w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
                                                       for j in range(len(labels))))
-        transpose = bool(op.attrs.get("transpose"))
         read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
-        kernel = op.attrs.get("kernel")
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
             patches = term.Window((term.B, *read[:-1], term.P, read[-1]),
                                   term.Input((term.B, *read[:-1], term.P), 0), read[-1], lambda ctx: spatial(op, ctx),
