@@ -95,6 +95,68 @@ theorem floor_premised_read (env : Env) (own : Own) (a b : Expr) (m : Bool) (hp 
     (Expr.ite (.flag .floorBound) a b).decided env own m = a.decided env own m ++ b.decided env own m := by
   simp [Expr.decided, Flag.decided, hp]
 
+/-! ### The saturation read -/
+
+theorem run_bind_ok {α β : Type} {m : RuleM α} {k : α → RuleM β} {s s1 : Effects} {a : α}
+    (h : m.run s = .ok (a, s1)) : (m >>= k).run s = (k a).run s1 := by
+  rw [StateT.run_bind, h]
+  rfl
+
+theorem run_bind_error {α β : Type} {m : RuleM α} {k : α → RuleM β} {s : Effects} {e : String}
+    (h : m.run s = .error e) : (m >>= k).run s = .error e := by
+  rw [StateT.run_bind, h]
+  rfl
+
+theorem oneTerm_run {ts : List Exp} {x : Exp} {s s2 : Effects} (h : (oneTerm ts).run s = .ok (x, s2)) :
+    ts = [x] ∧ s2 = s := by
+  rcases ts with _ | ⟨t, _ | ⟨u, r⟩⟩
+  · simp [oneTerm, StateT.run, throw, throwThe, MonadExceptOf.throw, StateT.lift] at h
+  · simp only [oneTerm] at h
+    have h' : Except.ok (t, s) = Except.ok (x, s2) := h
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h'
+    exact ⟨by rw [h'.1], h'.2.symm⟩
+  · simp [oneTerm, StateT.run, throw, throwThe, MonadExceptOf.throw, StateT.lift] at h
+
+/-- A saturation evaluates one operand's term: at least the minimum at every point (either over-states it). -/
+theorem eval_saturate_operand (env : Env) (a b : Expr) (xs : List Exp) (s s' : Effects)
+    (h : (eval env (.saturate a b)).run s = .ok (xs, s')) :
+    ∃ x, xs = [x] ∧ ((∃ ts, (eval env.atExact a).run' s = .ok ts ∧ ts = [x]) ∨
+      ∃ ys s₁, (eval env b).run' s₁ = .ok ys ∧ ys = [x]) := by
+  simp only [eval] at h
+  rcases ha : (eval env.atExact a).run s with e | ⟨ts, s1⟩
+  · rw [run_bind_error ha] at h
+    cases h
+  · rw [run_bind_ok ha] at h
+    rcases ho : (oneTerm ts).run s1 with e | ⟨x, s2⟩
+    · rw [run_bind_error ho] at h
+      cases h
+    · obtain ⟨rfl, rfl⟩ := oneTerm_run ho
+      rw [run_bind_ok ho] at h
+      rcases hb : (eval env b).run s1 with e | ⟨ys, s3⟩
+      · rw [run_bind_error hb] at h
+        cases h
+      · rw [run_bind_ok hb] at h
+        rcases ho2 : (oneTerm ys).run s3 with e | ⟨y, s4⟩
+        · rw [run_bind_error ho2] at h
+          cases h
+        · obtain ⟨rfl, rfl⟩ := oneTerm_run ho2
+          rw [run_bind_ok ho2] at h
+          have h' : Except.ok ([if x.le y then x else y], s4) = Except.ok (xs, s') := h
+          simp only [Except.ok.injEq, Prod.mk.injEq] at h'
+          obtain ⟨h1, -⟩ := h'
+          by_cases hxy : x.le y = true
+          · refine ⟨x, by rw [← h1]; simp [hxy], Or.inl ⟨[x], ?_, rfl⟩⟩
+            show (fun p => p.1) <$> (eval env.atExact a).run s = _
+            rw [ha]; rfl
+          · refine ⟨y, by rw [← h1]; simp [hxy], Or.inr ⟨[y], _, ?_, rfl⟩⟩
+            show (fun p => p.1) <$> (eval env b).run _ = _
+            rw [hb]; rfl
+
+/-- An inexact saturation names its read in a non-monotone position and covers it in a monotone one. -/
+theorem saturate_decided (env : Env) (own : Own) (a b : Expr) (h : saturateExact env a b = false) :
+    "saturate (a minimum over unknowns)" ∈ (Expr.saturate a b).decided env own false ∧
+    (Expr.saturate a b).decided env own true = a.decided env own ++ b.decided env own := by
+  simp [Expr.decided, h]
 end TensorEngine.Rules
 
 namespace TensorEngine.Core.Cert

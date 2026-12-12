@@ -100,6 +100,8 @@ namespace TensorEngine.Rules
 #print axioms floor_read_decided
 #print axioms floor_read_overstated
 #print axioms floor_premised_read
+#print axioms eval_saturate_operand
+#print axioms saturate_decided
 
 #print axioms Exp.subst_add
 #print axioms Exp.subst_sub
