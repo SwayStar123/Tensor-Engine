@@ -2525,6 +2525,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   non-Gaussian laws), act backward lowers → `ACT_GRADIENT_INDEPENDENCE`, `reshape_backward_scatter` →
   `INJECTIVE_SELECTION` (decided), backward random/aligned → their regimes, `propagation_split` → unbuilt change
   independence. Dropped `_stated`'s seed of every op's declared premises (rows export their own). No exponent moved.
+- **Centred norms and correlated writes (O27).** Exact affine lineage refutes a dominant uniform input to LayerNorm
+  and a normalised residual write dominated by a signed copy of its stream. The affected rules are not derived.
 - **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
   `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
   downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).
@@ -2534,3 +2536,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
   per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
   an unrolled model the last block's attention output, its MLP and the head.
+- **Generated executed run (2026-12-11, R10 G3).** `AdamNet/Fwd*.lean`: a forward IR `FNet` (maps with their
+  derivatives) generates its AdamNet net by reverse mode; `FNet.hasDerivAt_lossW` proves its gradients are the loss
+  derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
+  (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
+  `ExecBwd.lean`, the step bridge and the Python backward transcription.

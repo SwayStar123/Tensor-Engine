@@ -12,11 +12,24 @@ namespace TensorEngine
 #print axioms equicorrelated_sum_scaling_holds
 #print axioms centred_mean_square_identity_holds
 #print axioms Ops.sumFin_eq_sum
-#print axioms integral_sq_sum
+#print axioms Gram.pairInt_of_memLp
+#print axioms Gram.entry_indep
+#print axioms Gram.entry_indep_sq
+#print axioms Gram.entry_orth_of_indep_centred
+#print axioms Gram.indepFun_pair
+#print axioms Gram.entry_vec_indep
+#print axioms Gram.pairInt_vec_indep
+#print axioms Gram.expand
+#print axioms Gram.expand_sum
+#print axioms Gram.expand_orth
+#print axioms Gram.expand_ge_diag
+#print axioms Gram.expand_rows
+#print axioms Gram.expand_affine
+#print axioms Gram.expand_affine_orth
+#print axioms Gram.expand_mean_noise
+#print axioms Gram.mean_noise_moment
 #print axioms uncorrelated_of_iIndepFun
-#print axioms second_moment_random_weights
 #print axioms second_moment_weighted_uncorr
-#print axioms weighted_mean_plus_noise_uncorr
 #print axioms sum_of_mean_plus_noise_independent
 #print axioms equicorrelated_sum_uniform
 
