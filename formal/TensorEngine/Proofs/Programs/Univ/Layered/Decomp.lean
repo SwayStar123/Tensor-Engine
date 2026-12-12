@@ -2,7 +2,6 @@
    earlier ones use matrices < m, then in the family `join m a ω` (block m = a, the other matrices = ω) the G-vars
    of the first K0 instructions and the inputs X_j of the last B uses depend on ω only, and the row i of the whole
    program is `Fin.append (prefix row) (rowS X (a i))`. -/
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Univ.Layered.Defs
 import TensorEngine.Proofs.Programs.Univ.Layered.Rows
 

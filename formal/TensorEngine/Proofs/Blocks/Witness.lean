@@ -5,6 +5,7 @@
    (the Ż term of the transposed use carries the ratio d = n_out / n_in), and ms(g1) → 1; the block master
    theorem's limit of the test function "coordinate of g2" is therefore d, not 0 (the gradient-independence
    prediction). -/
+import TensorEngine.Proofs.Limits.MLP
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic

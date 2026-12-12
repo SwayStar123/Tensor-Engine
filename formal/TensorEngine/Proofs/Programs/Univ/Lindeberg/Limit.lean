@@ -4,7 +4,6 @@
    under P to the Gaussian limit. Proof: bump h = 1 - ρ around the limit, the Gaussian master theorem, Markov. -/
 import Mathlib.Analysis.Calculus.BumpFunction.FiniteDimension
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.Programs.General.X.RowWise
 import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.Programs.Univ.PolySmooth
 
