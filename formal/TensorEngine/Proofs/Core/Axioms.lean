@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
@@ -186,7 +187,7 @@ namespace TensorEngine.Core.Separable
 
 #print axioms of_certifies
 #print axioms step_agrees
-#print axioms run_agrees
+#print axioms TensorEngine.Core.Separable.run_agrees
 #print axioms chain_witness
 #print axioms mixing_witness
 
@@ -205,6 +206,7 @@ end TensorEngine.Core.Interval
 namespace TensorEngine.Core.Moment
 
 #print axioms sound
+#print axioms TensorEngine.Core.Moment.run_agrees
 #print axioms sem_eq
 #print axioms integral_denote
 #print axioms relu_second

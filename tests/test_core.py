@@ -12,8 +12,8 @@ import pytest
 import torch
 from scipy.integrate import quad
 
-from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
-                           rule_memo, separable, solve, vanish)
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, constants, copies, core, derive_for, gauss_quad, index_maps,
+                           lint, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
@@ -23,7 +23,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
-from tests.lean_runner import FORMAL, lake, requires_lean
+from tests.lean_runner import FORMAL, lake, lean_file, requires_lean
 
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -78,8 +78,6 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
-    for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
-        assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
                                                           "balanced 1 -1", "spectral width", "sign")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
@@ -237,6 +235,22 @@ def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     with pytest.raises(core.TimeOverstep) as refused:
         core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, (), core.TimeState())
     assert refused.value.updates == {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}
+
+
+@requires_lean
+def test_moment_request_matches_lean_encoding(tmp_path, monkeypatch):
+    """The request from the activation family through `exact_second_moment` matches `run_agrees`'s input."""
+    log = tmp_path / "core.log"
+    monkeypatch.setenv("TE_CORE_LOG", str(log))
+    core.half_line_moments.__wrapped__.cache_clear()
+    assert constants.exact_second_moment("leaky_relu@0.375") == Fraction(73, 128)
+    probe = tmp_path / "Encode.lean"
+    probe.write_text('import TensorEngine.Core.MomentApi\n'
+                     '#eval IO.println (" ".intercalate (TensorEngine.Core.MomentApi.encode (.pow (.leaky (3/8)) 2)))\n',
+                     encoding="utf-8")
+    result = lean_file(probe)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert log.read_text(encoding="utf-8").split("\t")[0] == result.stdout.strip()
 
 
 @pytest.mark.parametrize("term, executed", [

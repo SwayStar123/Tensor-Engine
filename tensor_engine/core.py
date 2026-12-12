@@ -400,9 +400,10 @@ def _no_moments(term: str) -> None:
 @verified(_no_moments)
 @lru_cache(maxsize=None)
 def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
-    """The Gaussian moments of a half-line term (`Core/MomentApi.lean`'s prefix syntax, e.g. `pow relu 2`): E t(Z) =
+    """The Gaussian moments of a half-line term (`Core/MomentApi.lean`: prefix syntax, canonical decimals and reduced
+    fractions, e.g. `pow leaky 1 5 2`): E t(Z) =
     sum_j m_j tau^j kappa_j for Z ~ N(0, tau^2), kappa_j = 1 (j even), 1 / sqrt(2 pi) (j odd); returns (whether the
-    moments hold at tau = 0 too, m). `Core/Moment.lean`, `Proofs/Core/Moment.lean`: `sound`."""
+    moments hold at tau = 0 too, m). `Moment.sound` proves the decision, `Moment.run_agrees` the token protocol."""
     first, count, *numbers = map(int, ask(f"moment {term}").split())
     if len(numbers) != 2 * count:
         raise CoreError(f"moment answered {len(numbers)} integers for {count} moments")
