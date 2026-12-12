@@ -106,7 +106,7 @@ def grade_cases(a: Fraction = EMA_GAP, steps: int = SCALE_UP * FUZZ_STEPS, seeds
                 quad: Quadratic = Quadratic()) -> tuple[Case, ...]:
     """An EMA of gap 1 - beta ~ (B/D)^a (alpha = a, docs/research/optimizer_calculus.md): sign after it, Adam's
     numerator over a concentrated sqrt(v) and heavy ball, the chain declaring the clock; the engine derives each
-    (`sde._squared_weight_ratio` reads alpha off the executed filter) and each is judged against its rivals, the
+    (`time.filter` reads alpha off the executed filter) and each is judged against its rivals, the
     engine's rules at the fixed and slow clocks (the sign rule at this clock for Adam). Lion with beta1 = 1/2 fixed and
     beta2 slow, planted: its argument's alpha = min(2 a1, a2) = 0 (p15 (7.20)), the engine's fixed-memory rule. Sign's
     claim is pro answer p16's lr ~ (h B / D)^1/2 (`tests/references.py`, `P16_NORMALISED_EMA_LR`)."""

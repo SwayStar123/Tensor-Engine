@@ -198,7 +198,7 @@ def clear_cache() -> None:
     _descriptor_reply.cache_clear()
     _sign_reply.cache_clear()
     clock_reading.__wrapped__.cache_clear()
-    _filter.cache_clear()
+    encode_filter.cache_clear()
     _filter_report.cache_clear()
 
 
@@ -454,7 +454,7 @@ def _base_gaps(betas) -> str:
 
 
 @lru_cache(maxsize=1024)
-def _filter(filt) -> str:
+def encode_filter(filt) -> str:
     from .symbolic_betas import as_gaps
     tails = [(as_gaps(c), as_gaps(r)) for c, r in filt.tails]
     heads = [as_gaps(tap) + sum(c * r ** k for c, r in tails) if k else as_gaps(tap)
@@ -473,7 +473,12 @@ def filter_report(clocks: tuple[Mono, Mono], betas, filt) -> FilterReport | str:
 def _filter_report(clocks, betas, filt):
     if betas is not None and (len(betas) != 2 or not all(0 <= b < 1 for b in betas)):
         return f"base betas {betas} are not in [0, 1)"
-    text = " ".join(["time.filter", *map(_mono, clocks), _optional(betas, _base_gaps), _filter(filt)])
+    from .symbolic_betas import NotEvaluated
+    try:
+        encoded = encode_filter(filt)
+    except NotEvaluated as reason:
+        return f"not evaluated at symbolic betas ({reason})"
+    text = " ".join(["time.filter", *map(_mono, clocks), _optional(betas, _base_gaps), encoded])
     tokens = iter(ask(text).split())
     answer = filter_reply(tokens, clocks)
     if next(tokens, None) is not None:
@@ -500,14 +505,23 @@ def _time_reply(text):
     return iter(ask(text).split())
 
 
+def clip_binds(bounded: bool, rms: Mono | None) -> bool:
+    return _truth(next(_time_reply(f"time.clip {int(bounded)} {_optional(rms, _mono)}")))
+
+
 def dominant(scale, noise: Mono, axis: Mono):
+    from .claims.core import log_computed
+    from .claims.schedules import SDE_MOMENT_CANDIDATE
+    log_computed((SDE_MOMENT_CANDIDATE.name,))
     return _time_reply(f"time.dominant {_demand(scale)} {_mono(noise)} {_mono(axis)}")
 
 
 def schedule(data, scale, batch, tokens, exposure, clocks, betas, eps, parameter, zero_init, output, filters,
-             follows, dominant_eps, stationary, entries, gaussian, window, sums):
+             dominant_eps, stationary, entries, gaussian, window, sums):
     """The schedule instruction stream's reply, including the premises in order (Core/TimeProgramApi.lean)."""
     from .calculus import StepForm
+    from .claims.core import log_computed
+    from .claims.schedules import PROGRAM_FORMS
 
     def pair(values):
         return " ".join(_number(v) for v in values)
@@ -519,13 +533,14 @@ def schedule(data, scale, batch, tokens, exposure, clocks, betas, eps, parameter
         return pair((g.first, g.second))
 
     t = data.transform
-    damped = frozenset(g for quantity in data.damping or () for g in quantity.grades)
+    damped = [g for quantity in data.damping or () for g in quantity.grades]
     skew = (scale.rho3, scale.eps_bias)
     text = " ".join([
         "time.schedule", _demand(scale), _mono(scale.token_noise), _mono(scale.displacement), _mono(batch),
         _mono(tokens), _mono(exposure.scale), str(data.memory_class), _mono(clocks.first), _mono(clocks.second),
-        _optional(betas, _base_gaps), *("_" if isinstance(f, str) else _filter(f) for f in filters),
-        flags(follows, data.bias_corrected, t.executable, data.second_moment_sized, t.step_form is StepForm.ADAM,
+        _optional(betas, _base_gaps), *filters,
+        flags(t.separate_damping, data.second_moment_bias_corrected, eps == 0,
+              data.bias_corrected, t.executable, data.second_moment_sized, t.step_form is StepForm.ADAM,
               eps is not None and eps > 0, data.uncorrected_damped_moment),
         grade(output.grade) if output.homogeneous else "_", str(len(damped)), *map(grade, damped),
         flags(dominant_eps), stationary or "_", _optional(scale.stationary_mean_response, _mono),
@@ -537,6 +552,7 @@ def schedule(data, scale, batch, tokens, exposure, clocks, betas, eps, parameter
         flags(zero_init, bool(data.centring_claims), data.entrywise), _fraction(exposure.constant),
         "_" if None in skew else pair(skew), _optional(sums, pair),
     ])
+    log_computed(c.name for c in PROGRAM_FORMS)
     return _time_reply(text)
 
 

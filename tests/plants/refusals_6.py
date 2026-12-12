@@ -167,7 +167,7 @@ SDE = {
         Plant(lambda: parameter_schedules(mlp_derivation(SLOW_RANK_ONE), SLOW_RANK_ONE, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError)),
     "tensor_engine.sde:schedule": tuple(Plant(lambda a=a: _schedule(**a), _schedule, raises=ValueError) for a in (
-        {"exposure": 1},
+        {"exposure": 1}, {"betas": (0.5,)},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(width=1), H))},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono(), H))},
         {"transform": transform_rule_data(Elementwise(damped=False), memory_class="hybrid")},
@@ -220,7 +220,7 @@ SYMBOLIC = {
     "tensor_engine.symbolic_betas:Gaps.__pow__": guards(lambda x, n: x ** n, (GAP1, 2), [(GAP1, 0.5), (ZERO_GAP, -1)],
                                                         (NotRational, ZeroGap)),
     "tensor_engine.symbolic_betas:Gaps.__truediv__": guards(lambda x: GAP1 / x, (GAP2,), [(ZERO_GAP,)], ZeroGap),
-    "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n), (2,), [(1000,)], NotEvaluated),
+    "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n, GAP1.size), (2,), [(1000,)], NotEvaluated),
 }
 
 

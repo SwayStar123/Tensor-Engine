@@ -74,8 +74,8 @@ class Filter:
     def __add__(self, other: Filter) -> Filter:
         n = max(len(self.taps), len(other.taps))
         taps = tuple(a + b for a, b in zip(self.taps + (0.0,) * n, other.taps + (0.0,) * n))[:n]
-        tails = {r: c for c, r in self.tails}
-        for c, r in other.tails:
+        tails = {}
+        for c, r in self.tails + other.tails:
             tails[r] = tails.get(r, 0.0) + c
         return Filter(taps, tuple((c, r) for r, c in tails.items()))
 

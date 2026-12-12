@@ -97,7 +97,7 @@ def test_dominance_is_exact():
         low = float(m * m) if rng.random() < 0.5 else float(rng.randint(1, m * m))
         axes = (("batch", low, float(m * m)), ("tokens", 1.0, 1.0))
         scale = TrainingScale(Mono.of(batch=Fraction(-1, 2)), axis_ranges=axes, mean_noise_ratio=r)
-        picked, error = scale._dominant("x", Mono())
+        picked, error, _ = scale._dominant("x", Mono())
         points = [{"batch": x, "tokens": 1.0} for x in (low, float(m * m))]
         signs = _corner_signs(r, {"batch": Fraction(-1, 2)}, points)
         if 0 in signs:

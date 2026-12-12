@@ -278,7 +278,7 @@ def test_named_cases_run_end_to_end(band):
 
 @pytest.mark.slow
 def test_an_ema_clock_between_fixed_and_slow_follows_the_engines_alpha():
-    """The engine's rule at the readout's alpha (`sde._squared_weight_ratio`, docs/research/optimizer_calculus.md),
+    """The engine's rule at the readout's alpha (`time.filter`, docs/research/optimizer_calculus.md),
     judged on heavy ball's closed-form null at the declared clock: the measured exponent is the engine's, its rivals'
     (the engine's fixed and slow rules; the sign rule for Adam) are rejected, and sign meets p16's claim."""
     band, _ = optim.grade_null()

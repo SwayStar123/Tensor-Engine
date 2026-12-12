@@ -1,7 +1,6 @@
 """Batch and duration exponents derived from training scales and transform data."""
 from __future__ import annotations
 
-import itertools
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -19,7 +18,7 @@ from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefix
 from .exponents import Mono, Scale
 from .grades import MARK, Expression
 from .param_geometry import UNRECORDED, op_share
-from .symbolic_betas import Gaps, NotEvaluated, as_gaps, depends_on
+from .symbolic_betas import Gaps, NotEvaluated, as_gaps
 from .graph import ONE_HOT, Graph
 from .param_geometry import is_lookup_input
 
@@ -480,24 +479,20 @@ class TrainingScale:
             raise ValueError("innovations are a symmetric law; the skew certificate inputs (rho3, eps_bias) and a "
                              "skewed stationary response describe a skewed one: pass innovations=None")
 
-    def _dominant(self, label: str, noise: Mono, axis: Mono = Mono()) -> tuple[Mono | None, str | None]:
-        reply = core.dominant(self, noise, axis)
-        next(reply)
-        return self._pick(label, reply)
-
-    @staticmethod
-    def _pick(label, reply):
+    def _dominant(self, label: str, axis: Mono):
+        reply = core.dominant(self, self.token_noise, axis)
+        equal = next(reply) == "true"
         tag = next(reply)
         if tag == "ok":
-            return core.read_mono(reply), None
-        return None, f"{label}: {_dominance_error(tag, reply)}"
+            return core.read_mono(reply), None, equal
+        error = _REASONS[tag] if tag != "missing" else _REASONS[tag].format(axes=core.read_names(reply))
+        return None, f"{label}: {error}", equal
 
     def moments(self, *, batch: Mono = B, tokens: Mono = D,
                 require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
-        a, error_a = self._dominant("first moment a", self.token_noise, tokens)
-        reply = core.dominant(self, self.token_noise, batch)
-        assumption = self.dominance(next(reply) == "true")
-        b, error_b = self._pick("root second moment b", reply)
+        a, error_a, _ = self._dominant("first moment a", tokens)
+        b, error_b, equal = self._dominant("root second moment b", batch)
+        assumption = self.dominance(equal)
         return a, b, assumption, (error_a if require_first else None) or error_b
 
     def dominance(self, equal: bool) -> Stated:
@@ -670,13 +665,16 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     return transform_rule_data(transform)
 
 
-FILTER_BASE = "filter reading"
+FILTER_BASE = Stated(
+    "filter reading",
+    "The filter's orders and signs are valid at the group's base betas. A reading outside the uniform "
+    "open-box guarantee binds the rule to the base at which it was decided.")
 
 
 def filter_record(betas, eps) -> Decided:
     # Preserve the exact rational values even if a caller supplied non-float reals.
     pair = ", ".join(str(Fraction(b)) for b in betas)
-    return Decided(FILTER_BASE, Decision.DERIVED, f"filter read at base betas ({pair})")
+    return Decided(FILTER_BASE.name, Decision.DERIVED, f"filter read at base betas ({pair})")
 
 
 def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
@@ -707,24 +705,23 @@ def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    "e^((c2 - 2 c1)/2)), under `run within its declared steps`")
 
 
-def _dominance_error(tag, tokens):
-    if tag == "missing":
-        return f"A and noise have different exponents but no range is stated for {core.read_names(tokens)}"
-    return {
-        "boundary": "A and noise meet at a boundary of the stated axis ranges",
-        "crossing": "A and noise cross inside the stated axis ranges",
-        "missingRatio": "A/sigma at the base point is not stated",
-        "undecided": "the exact product comparison is undecided",
-    }[tag]
+def _symbolic(data, orders, betas):
+    # On the zero-beta boundary the core binds the reading to these betas. Substitute fixed zeros before
+    # convolution: shifting a geometric tail by m taps would otherwise introduce a spurious beta^(-m) pole.
+    symbols = Gaps.betas()
+    if betas is not None and len(betas) == len(symbols):
+        symbols = tuple(as_gaps(0) if order is GapOrder.FIXED and beta == 0 else symbol
+                        for symbol, order, beta in zip(symbols, orders, betas))
 
+    def read(make):
+        try:
+            return core.encode_filter(make(symbols)), None
+        except UnsupportedMeasurementError:
+            return "_", "no executed filter is declared"
+        except NotEvaluated as reason:
+            return "_", f"not evaluated at symbolic betas ({reason})"
 
-def _symbolic(data, step, symbols):
-    try:
-        return (data.step_scale_filter if step else data.momentum_filter)(symbols)
-    except UnsupportedMeasurementError:
-        return "no executed filter is declared"
-    except NotEvaluated as reason:
-        return f"not evaluated at symbolic betas ({reason})"
+    return tuple(zip(read(data.momentum_filter), read(data.step_scale_filter)))
 
 
 OWN_BATCH = Stated(
@@ -737,6 +734,15 @@ CUSTOM_LIMIT = Stated(
     "requires this limit on both sides and at the crossing.")
 
 _PREMISES = {
+    "convergence": Stated(
+        "declared response convergence",
+        "Normalised coefficients, covariance and corrector drift converge under the declared response. "
+        "The response supplies its own matching law, not the gradient iso-horizon restriction."),
+    "hybridGeneral": Stated(
+        "general hybrid limit",
+        "The parameters and moving second moment converge jointly with the fixed-memory readout averaged "
+        "at the declared scales. With mean dominance only the drift is matched. Assumed, not the positive-eps "
+        "linear hybrid theorem."),
     "ownBatch": OWN_BATCH, "customLimit": CUSTOM_LIMIT,
     "iso": ISO_HORIZON, "forgetting": FORGETTING_CONDITION, "displacement": DISPLACEMENT_READING,
     "kept": BETA_CLOCK_KEPT, "moving": MOVING_BETA_STEP_BOUND, "within": RUN_WITHIN_STEPS,
@@ -752,11 +758,16 @@ _PREMISES = {
 BASE_RECORDS = {
     MOVING_BETA_STEP_BOUND.name: {"clock": clock_bound_record, "run": horizon_bound_record,
                                   "equal": equal_betas_record},
-    FILTER_BASE: {"filterBase": filter_record},
+    FILTER_BASE.name: {"filterBase": filter_record},
 }
 _DECISIONS = {tag: record for choices in BASE_RECORDS.values() for tag, record in choices.items()}
 _MOMENTS = {"first": "first moment a", "second": "root second moment b", "rms": "step RMS: filtered first moment"}
 _REASONS = {
+    "missing": "A and noise have different exponents but no range is stated for {axes}",
+    "boundary": "A and noise meet at a boundary of the stated axis ranges",
+    "crossing": "A and noise cross inside the stated axis ranges",
+    "missingRatio": "A/sigma at the base point is not stated",
+    "undecided": "the exact product comparison is undecided",
     "off": NO_ISO_HORIZON_FAMILY, "rows": NO_JOINT_DRIFT_DIFFUSION_SCALING, "unread": UNREAD_DURATION_EXPONENT,
     "uncertain": "J/sqrt(Gamma) response ratio is not fixed",
     "skew": "skewed response below sqrt(duration) has no scalar transfer rule",
@@ -764,8 +775,37 @@ _REASONS = {
     "coupled": "gradient-coupled L2: the force balance is stated for slow and hybrid memory, not for a fixed, "
                "fast-clock or declared response",
     "gain": "sum over the run is not positive",
+    "batchClock": "transform {name}: a batch-only gap does not shrink as the run grows at fixed batch",
+    "tokenExposure": "token-dependent exposure does not preserve the schedule's own duration coordinate",
+    "separateDamping": "transform {name}: a damped first moment has no common step-scale filter and correction",
+    "movement": "a tail's memory moves with batch alone, not uniformly with the run",
+    "ignored": "does not follow its declared first-moment clock {first}",
+    "beyond": (
+        "transform {name}: its uncorrected running second moment under a clock outlasting the run "
+        "(gap smaller than B/D) is set by its zero init (pro answer p15 Lemma 3, unverified)"),
+    "custom": (
+        "transform {name}: nonstandard memory clocks off the weak force require a declared "
+        "response and covariance"),
+    "stationary": "transform {name} fixed-beta stationary response is explicitly undetermined",
+    "carrier": (
+        "a run-long tail may carry its DC gain while its "
+        "squared-weight ratio is faster, so a parameter-only diffusion is not established (P47 4: it "
+        "fails for Lion's argument at p2 = 1, 0 < p1 < 1/2; unproved elsewhere)"),
+    "ball": (
+        "transform {name}: its readout is monotone but no unit ball's LMO, so its "
+        "mean susceptibility is only positive semidefinite"),
+    "relative": (
+        "transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
+        "displacement {delta} may outgrow it (`RELATIVE_WEIGHT_SCALE`)"),
+    "init": (
+        "decay: the displacement {delta} moves, and whether the parameter starts "
+        "at zero (its trained scale) is not given"),
+    "trained": "decay: the displacement {delta} and the init's scale cross",
+    "nonlinear": "step diffusion: transform {name} is not linear in its filtered first moment",
 }
 _STATED = {
+    "outside": "the response claims hold uniformly over the window only when {scope.window} ({scope.window_why}), "
+               "and the betas {betas} violate it",
     "statedInputs": "the declared response and covariance win",
     "statedCentred": "the user states the response as centred, which wins (the offset is still certified)",
     "symmetric": "the response claims need Gaussian innovations, and only a sign-symmetric law is stated",
@@ -782,7 +822,7 @@ class _Text:
     betas: tuple | None
     clocks: MemoryClocks
     labels: list[str]
-    filters: tuple
+    errors: tuple
     output: Expression
 
     def taps(self):
@@ -793,11 +833,12 @@ class _Text:
                 + (f", at base betas {self.betas} where a sign depends on them" if self.betas else ""))
 
     def reason(self, tag, tokens):
-        if tag in _REASONS:
-            return _REASONS[tag]
-        if tag in _MOMENTS:
-            return f"{_MOMENTS[tag]}: {_dominance_error(next(tokens), tokens)}"
         name = self.data.transform.name
+        if tag in _REASONS:
+            return _REASONS[tag].format(name=name, first=self.clocks.first, delta=self.scale.displacement,
+                                        axes=core.read_names(tokens) if tag == "missing" else "")
+        if tag in _MOMENTS:
+            return f"{_MOMENTS[tag]}: {self.reason(next(tokens), tokens)}"
         first = self.clocks.first
         memory = self.data.memory_class
         match tag:
@@ -808,10 +849,8 @@ class _Text:
                 why = core.filter_reply(tokens, (first, self.clocks.second))
                 prefix = {"filter": "", "total": "sum over the run: ", "squares": "squared-weight ratio: "}
                 return prefix[tag] + (why.removeprefix("the sum ") if tag == "total" else why)
-            case "batchClock":
-                return f"transform {name}: a batch-only gap does not shrink as the run grows at fixed batch"
             case "noStep" | "noMomentum":
-                return self.filters[tag == "noStep"]
+                return self.errors[tag == "noStep"]
             case "cancel":
                 return f"terms of the sum at order {core.read_mono(tokens)} may cancel"
             case "growing":
@@ -820,31 +859,12 @@ class _Text:
                 clock = "a moving memory clock" if first == Mono() else "memory clock 1"
                 return (f"a tail has {clock}, but the declared "
                         f"{memory.value} first-moment clock is {first}")
-            case "movement":
-                return "a tail's memory moves with batch alone, not uniformly with the run"
-            case "ignored":
-                return f"does not follow its declared first-moment clock {first}"
-            case "beyond":
-                return (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
-                        "(gap smaller than B/D) is set by its zero init (pro answer p15 Lemma 3, unverified)")
-            case "custom":
-                return (f"transform {name}: nonstandard memory clocks off the weak force require a declared "
-                        "response and covariance")
-            case "stationary":
-                return f"transform {name} fixed-beta stationary response is explicitly undetermined"
             case "heterogeneous":
                 return f"transform {name}: its step is {self.output.spread}"
-            case "carrier":
-                return ("a run-long tail may carry its DC gain while its "
-                        "squared-weight ratio is faster, so a parameter-only diffusion is not established (P47 4: it "
-                        "fails for Lion's argument at p2 = 1, 0 < p1 < 1/2; unproved elsewhere)")
             case "underived":
                 clock = ("fixed-beta" if memory is MemoryClass.FIXED else "fixed-beta1" if first == Mono()
                          else "fast-clock")
                 return f"transform {name} {clock} stationary response and integrated covariance are underived"
-            case "ball":
-                return (f"transform {name}: its readout is monotone but no unit ball's LMO, so its "
-                        "mean susceptibility is only positive semidefinite")
             case "law":
                 law = "no law is declared" if self.scale.innovations is None else "only a sign-symmetric law is stated"
                 return (f"transform {name}: its readout's susceptibility certificate needs Gaussian innovations, "
@@ -856,20 +876,10 @@ class _Text:
                          "a part whose sign is not certified")
                 return (f"transform {name}: its readout filter has {found} ({self.taps()}) on a clock between fixed "
                         "and the run, where Mehler's lower bound on its accumulated covariance fails")
-            case "relative":
-                return (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
-                        f"displacement {self.scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
             case "damping":
-                scales = {core.read_mono(tokens) for _ in range(int(next(tokens)))}
+                scales = [core.read_mono(tokens) for _ in range(int(next(tokens)))]
                 return (f"transform {name}: its one eps is added to quantities whose scales cross "
                         f"({', '.join(map(str, scales))})")
-            case "init":
-                return (f"decay: the displacement {self.scale.displacement} moves, and whether the parameter starts "
-                        "at zero (its trained scale) is not given")
-            case "trained":
-                return f"decay: the displacement {self.scale.displacement} and the init's scale cross"
-            case "nonlinear":
-                return f"step diffusion: transform {name} is not linear in its filtered first moment"
             case "clip" | "clipUnknown":
                 if tag == "clip":
                     rms = core.read_mono(tokens)
@@ -896,7 +906,8 @@ class _Text:
             case "exponents":
                 return Stated("declared fixed-memory response exponents",
                               f"The stationary mean response m={scale.stationary_mean_response} and integrated "
-                              f"covariance Gamma={scale.integrated_covariance} are stated inputs.")
+                              f"covariance Gamma={scale.integrated_covariance} are stated inputs. "
+                              "The offset R(0) = O(sqrt(B/D)) has a limit.")
             case "degree":
                 grade = self.output.grade
                 return Stated("transform response degree",
@@ -925,8 +936,7 @@ class _Text:
                 return eps_premise(data, tag == "dominant")
             case "duration":
                 return asserted_duration_exponent(scale.duration_exponent, Fraction(next(tokens)))
-        why = (f"the response claims hold uniformly over the window only when {scope.window} ({scope.window_why}), "
-               f"and the betas {betas} violate it") if tag == "outside" else _STATED[tag]
+        why = _STATED[tag].format(scope=scope, betas=betas)
         return Stated("Gaussian response not derived",
                       f"The response claims under iid Gaussian innovations are not used: {why}.")
 
@@ -937,7 +947,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              zero_init: bool | None = None) -> ScheduleExponents:
     """Match drift and diffusion in units of Delta at the weak force. The user may set the matched lr's duration
     power; otherwise it stays open. Mean dominance admits only drift, on standard moving clocks. Off the iso-horizon
-    family a declared response is required. The core returns the premises and refusals with the exponents."""
+    family a declared response is required. ``betas`` and ``eps`` are the group's base values; ``summed`` marks a
+    batch sum instead of a mean. ``zero_init`` tells decay whether the displacement alone sets the trained size."""
     if not isinstance(exposure, Exposure):
         raise ValueError("exposure must be an Exposure")
     if not core.available():
@@ -945,6 +956,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, assumes=(core.UNAVAILABLE,),
                                  response_source="underived", corrector_status=scale.corrector_status)
     betas = None if betas is None else tuple(betas)
+    if betas is not None and len(betas) != 2:
+        raise ValueError("base betas must contain two values")
     data = _rule_data(transform)
     memory = checked_memory_class(data.transform.name, data.memory_class, data.keeps_second_moment)
     clocks = data.memory_clocks or MemoryClocks.default(memory)
@@ -977,26 +990,19 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         ball = data.transform.unit_ball()
     except DerivationError:
         ball = None
-    # On the zero-beta boundary the core binds the reading to these betas. Substitute fixed zeros before
-    # convolution: shifting a geometric tail by m taps would otherwise introduce a spurious beta^(-m) pole.
-    symbols = Gaps.betas()
-    if betas is not None and len(betas) == len(symbols):
-        symbols = tuple(as_gaps(0) if order is GapOrder.FIXED and beta == 0 else symbol
-                        for symbol, order, beta in zip(symbols, orders, betas))
-    filters = _symbolic(data, False, symbols), _symbolic(data, True, symbols)
-    momentum = filters[0]
-    follows = isinstance(momentum, str) or any(depends_on(as_gaps(x), 0)
-                                               for x in itertools.chain(momentum.taps, *momentum.tails))
+    filters, errors = _symbolic(data, orders, betas)
     sums = None
     if betas is not None and scale.rho3 is not None and scale.eps_bias is not None and data.entrywise:
         sums = _filter_power_sums(data, betas)
     entries = None if ball is None else ball.blocks == "entries"
     try:
         reply = core.schedule(data, scale, batch, tokens, exposure, clocks, betas, eps, parameter_scale, zero_init,
-                              output, filters, follows, dominant, stationary, entries, gaussian, window, sums)
+                              output, filters, dominant, stationary, entries, gaussian, window, sums)
     except core.CoreError as error:
-        raise ValueError(str(error)) from error
-    text = _Text(data, scale, betas, clocks, labels, filters, output)
+        if str(error).startswith("time.schedule: memory_clocks:"):
+            raise ValueError(str(error)) from error
+        raise
+    text = _Text(data, scale, betas, clocks, labels, errors, output)
     steps, beta1, beta2 = (core.read_mono(reply) for _ in range(3))
     source = next(reply)
 

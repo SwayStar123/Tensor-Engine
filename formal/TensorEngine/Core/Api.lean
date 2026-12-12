@@ -67,7 +67,7 @@ def proved : List (String × List String) :=
 def call (request : String) : String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   let other := fun (_ : Unit) => match tokens.head? with
-    | some "time.schedule" | some "time.dominant" => TimeProgramApi.run.run' tokens
+    | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens

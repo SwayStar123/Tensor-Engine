@@ -123,7 +123,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if found and not any(found == [make(base_betas, base_eps)] for make in constructors.values()):
                 raise ValueError(f"{name}: its rule's {obligation} was decided at other betas or eps "
                                  f"({found[0].reason}) than base_betas {base_betas} and base_eps {base_eps}")
-            if obligation == FILTER_BASE and not found and rule.memory_class is not None:
+            if obligation == FILTER_BASE.name and not found and rule.memory_class is not None:
                 if not all(0 < beta < 1 for beta in base_betas):
                     raise ValueError(f"{name}: filter orders without a base require both base betas in (0, 1)")
         horizon = horizon_bound_record(base_betas, base_eps)

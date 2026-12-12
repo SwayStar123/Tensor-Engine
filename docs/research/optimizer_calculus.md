@@ -161,11 +161,12 @@ It refuses crossing orders and possible cancellations. Even on fixed clocks the 
 A nonlinear readout of a filter faster than the run, in every class (hybrid too), derives only under the certificate
 (degree 0, declared monotone, a unit ball's LMO, nonnegative weights at leading order, or on a fixed filter a stated
 nonzero long-run covariance). Derived now: fixed Lion / sign / `Dual(sign / rows / columns)` (one ball, no max of
-uses) / exact-polar Muon / MARS-Lion at given betas, intermediate clocks. Refused: quintic NS (its refutation
+uses) / exact-polar Muon / fixed MARS-Lion, intermediate clocks. Refused: quintic NS (its refutation
 stated; the isotropic-law option is not built), hybrid NorMuon / AdaMuon (no monotone map declared), MARS-Lion where
 its second weight (1 + g) β1 (1 − β2) − g (1 − β1) leads negative (a1 < a2) or with a sign set by the base betas
 (a1 = a2 < 1, unless they are given and make it positive). On the iso-horizon family with the mean dominant the
-per-class rules stand (p15 (4.7)); off it every class is refused (`NO_ISO_HORIZON_FAMILY`).
+moving default clocks allow drift alone (p15 (4.7)); off it only a declared response can supply the match.
+The core prefers open-box readings; an exact-base reading binds the rendered rule to those betas.
 
 ## Open (task 79)
 

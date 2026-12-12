@@ -604,6 +604,7 @@ class Transform:
     # the quantities its one eps is added to, nodes of its output (`grades`), each with where it and its eps are formed
     # in its execution (`grades.Formed`); None: undamped
     damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
+    separate_damping = False    # a first-grade damping site may read another filter than step_scale_filter
     # claims its executed step rests on beyond those its entry and eps read (`beta_domain`): SOAP's flat model reads
     # none of its own, yet its step is Adam in the rotated slots (`rotated_damping`'s bound)
     also_reads: tuple[Claim, ...] = ()
@@ -958,6 +959,7 @@ class Wrapper(Transform):
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damped_quantities = _inner("damped_quantities")
+    separate_damping = _inner("separate_damping")
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
     descriptor = _inner("descriptor")
@@ -3126,6 +3128,12 @@ class Grafted(Transform):
                                for key, found in parts.items() for statistic in found)
 
     @property
+    def separate_damping(self):
+        # The norm supplies the step scale. The direction's first moment need not have that filter or correction.
+        direction_first = any(g.first for q in self.direction.damping or () for g in q.grades)
+        return self.norm.separate_damping or (direction_first and not self.fixed_multiple)
+
+    @property
     def damped_quantities(self):
         parts = tuple(q for part in (self.norm, self.direction) for q in part.damped_quantities or ())
         return parts or None
@@ -3369,14 +3377,15 @@ def clip_binds(transform: Transform, rms) -> str | None:
     uncapped rules hold: no clip, a gradient-free step (bounded: the clip meets its constant or not, stated) or an RMS
     growing along no axis."""
     premise = transform.clip_premise
-    if premise is None or transform.gradient_free_step:
+    if premise is None:
+        return None
+    if not core.clip_binds(transform.gradient_free_step, rms if is_mono(rms) else None):
         return None
     if not is_mono(rms):
         why = f"its step RMS is not derived ({rms.reason})"
-    elif grows := [axis for axis in sorted(rms.axes) if rms.get(axis) > 0]:
-        why = f"its step RMS grows like {rms} along {', '.join(grows)}"
     else:
-        return None
+        grows = [axis for axis, power in rms.powers if power > 0]
+        why = f"its step RMS grows like {rms} along {', '.join(grows)}"
     return f"transform {transform.name}: {why}, so its clip may bind (`{premise.name}`)"
 
 

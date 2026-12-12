@@ -241,7 +241,3 @@ def as_gaps(x, size: int = 2) -> Gaps:
     if not isinstance(x, numbers.Real):
         raise TypeError(f"a filter coefficient {x!r} is neither real nor a gap function")
     return Gaps({(0,) * size: Fraction(x)}, size=size)
-
-
-def depends_on(x: Gaps, i: int) -> bool:
-    return any(k[i] for k in (*x.num, *x.den))

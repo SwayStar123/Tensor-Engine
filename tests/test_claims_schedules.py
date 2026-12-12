@@ -6,6 +6,26 @@ from tensor_engine.calculus import Elementwise, Identity
 from tensor_engine.sde import TrainingScale, schedule
 
 
+def test_schedules_charge_the_forms_the_core_reads():
+    import re
+    from tensor_engine import claim_readers, claims
+    from tensor_engine.claims.core import claims_computed
+
+    program = claims.FORMAL / "TensorEngine" / "Core" / "TimeProgram.lean"
+    called = {"sde_" + name for name in re.findall(r"Forms\.(\w+)", program.read_text(encoding="utf-8"))}
+    with claims_computed() as used:
+        schedule(Elementwise(), TrainingScale.noise_dominated(duration_exponent=0))
+    assert used == called == {n for n, sites in claim_readers.readers().items() if "core.schedule" in sites}
+
+
+def test_training_rules_charge_the_compiled_schedule_claims():
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.model_zoo.models import mlp
+    d = derive_for(mlp(), ADAM)
+    rules = parameterize(d, ADAM, training=TrainingScale.noise_dominated(duration_exponent=0))
+    assert "sde_filtered_noise" in rules["W_h1"].verification["lr"].uncredited
+
+
 def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta1():
     from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
     from tensor_engine.calculus import MemoryClocks, transform_rule_data

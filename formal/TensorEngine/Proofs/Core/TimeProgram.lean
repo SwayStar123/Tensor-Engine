@@ -15,8 +15,8 @@ def K := steps [("tokens", 1)] [("batch", 1)]
 private theorem K_eq : K = Exp.neg H := by
   apply eq_of_canon (e := K) (g := Exp.neg H) (canon_build _ _) (canon_build _ _)
   intro k
-  change (Exp.sub [("tokens", 1)] [("batch", 1)]).get k = _
-  rw [get_sub, get_neg, H, get_sub, neg_sub]
+  change K.get k = (Exp.neg (Exp.neg K)).get k
+  rw [get_neg, get_neg, neg_neg]
 
 /-- Both rows for a joint match, only the drift row when no covariance is imposed. -/
 def Meets (m : Exp) (cov : Option Exp) (d x : Exp) : Prop :=
@@ -184,13 +184,13 @@ theorem limit_total (i : Input) :
     cases hp : prepare i with
     | error e =>
       obtain ⟨_, _, _⟩ := e
-      simp [schedule, hp, refuse, output, Except.isOk, Except.toBool] at h
+      simp [schedule, hp, refuse, Except.isOk, Except.toBool] at h
     | ok r =>
       refine ⟨r, rfl, (applies ..).mpr rfl, ?_⟩
       intro hg
       cases he : r.check i with
       | mk answer ps =>
         cases answer <;> simp
-        simp [schedule, hp, issue, hg, he, refuse, output, Except.isOk, Except.toBool] at h
+        simp [schedule, hp, issue, hg, he, refuse, Except.isOk, Except.toBool] at h
 
 end TensorEngine.Core.Time.Program

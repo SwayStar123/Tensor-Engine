@@ -227,7 +227,7 @@ def test_fractional_power_corner_is_a_dominance_boundary():
     regimes cross inside the range (decided exactly, no log tolerance)."""
     def dominant(ratio):
         return TrainingScale(Mono.of(batch="1/3"), axis_ranges=(("batch", 1, 1000),),
-                             mean_noise_ratio=ratio)._dominant("x", Mono())
+                             mean_noise_ratio=ratio)._dominant("x", Mono())[:2]
     assert dominant(Fraction(1, 10)) == (None, "x: A and noise meet at a boundary of the stated axis ranges")
     assert dominant(0.1) == (None, "x: A and noise cross inside the stated axis ranges")
 

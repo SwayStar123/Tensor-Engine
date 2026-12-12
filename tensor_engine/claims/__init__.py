@@ -363,14 +363,16 @@ def root_lean() -> str:
     return "\n".join(lines) + "\n"
 
 
-def generated_files() -> dict[Path, str]:
+def generated_files(areas: list[str] | None = None) -> dict[Path, str]:
     """Every generated file and its expected content."""
-    files = {ROOT: root_lean()}
-    for area in AREAS:
+    files = {ROOT: root_lean()} if areas is None else {}
+    for area in AREAS if areas is None else areas:
         files[GENERATED_DIR / f"{area}.lean"] = generated_lean(area)
         for library in libraries(area):
             files[AXIOMS_DIR / f"{proof_stem(area, library)}.lean"] = axioms_lean(area, library)
         files.update(getattr(AREAS[area], "extra_generated_files", lambda: {})())
+    if areas is not None:
+        return files
     files[GENERATED_DIR / "CoefficientReadoutBrackets.lean"] = coefficients.readout_bracket_instances_lean()
     files[GENERATED_DIR / "Rests.lean"] = rests.lean()
     from .attainment import readings_lean       # (it reads the primitives, which import the claims)
@@ -388,10 +390,7 @@ def write(areas: list[str] | None = None) -> list[Path]:
     """Write the generated files whose content changed (only those: an unchanged file is not touched, so
     Lake does not rebuild it), and remove stale ones. ``areas``: only these areas' files."""
     changed = []
-    stems = None if areas is None else {proof_stem(area, library) for area in areas for library in libraries(area)}
-    for path, text in generated_files().items():
-        if stems is not None and (path == ROOT or path.stem not in stems):
-            continue
+    for path, text in generated_files(areas).items():
         if not path.exists() or path.read_text(encoding="utf-8") != text:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")
