@@ -2469,3 +2469,40 @@ def test_compound_torch_binding_has_no_special_primitive():
     traced = _trace(lambda m, x: F.tanhshrink(x), check=True)
     assert _kinds(traced) == ["linear", "act", "scale", "add", "linear"]
     assert traced.graph.ops[1].attrs["fn"] == "tanh"
+
+
+def test_registered_function_reports_a_missing_axis_by_name():
+    from tensor_engine import register_definition, term as t
+
+    def missing(x, *, shift):
+        return t.Defn(t.red("mean", (x.labels[4],), x))
+
+    original = _custom_gate
+    remove = register_definition(original, missing)
+    try:
+        with pytest.raises(FrontendError, match="_custom_gate"):
+            _trace(lambda m, x: _custom_gate(x))
+    finally:
+        remove()
+    assert _custom_gate is original
+
+
+def _pair_average(x):
+    return x.mean(dim=-1)
+
+
+def test_registered_reduction_preserves_the_other_feature_axis():
+    from tensor_engine import register_definition, term as t
+
+    class Model(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda m, x: _pair_average(x.unflatten(-1, (-1, 2))))
+            self.proj = nn.Linear(width, 2 * width, bias=False)
+
+    remove = register_definition(_pair_average, lambda x: t.Defn(t.red("mean", (x.labels[-1],), x)))
+    try:
+        traced = trace(Model, TOKENS, (8, 16), {"x": "BTF"}, check=True)
+        assert _kinds(traced) == ["linear", "reshape", "feature_reduce", "linear"]
+        assert derive_for(traced.graph, ADAM).scales["out.weight"].trained
+    finally:
+        remove()

@@ -144,7 +144,7 @@ for _ in range(100):
     optimizer.step()
 ```
 
-For a pure Python function or a stateless module class, register a labelled definition before tracing.
+For a pure module-level Python function or a stateless module class, register a labelled definition before tracing.
 For example, with `from tensor_engine import register_definition, term as t`, use
 `remove = register_definition(MyGate, lambda x: t.Defn(t.co("sigmoid", x)))` for a sigmoid gate.
 The factory takes the forward arguments without `self`, with tensors replaced by labelled inputs.
