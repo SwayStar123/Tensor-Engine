@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Channels-first index maps fixed at the root: positions are the layout's grid, row-major
+
+Cause: `spatial_pool` and `spatial_transform` read physical axis 1 (the channels) as positions; counts and the oracle
+read every axis neither an example axis nor a feature (`counts.position_axes`, now shared). Pool, crop, roll, nearest
+resize and spatial unfold relate grid positions; a window covers only where `spatial_pool.covers` proves it at every
+shape, never through a max (its backward reaches the argmax only). Only `reads` consumed them (extents and liveness
+unaffected). Pool conformance graph: the average's covering window floors its output (`_floors`), its reads become
+proven and W_in, W_avg, W_max drop `eps-damped onset`. Transform graph: `nearest`, read at every position under the
+old map though the crop drops its first row and column, now reads TOP. Traced frontend graphs (68 with these ops):
+max pools, non-covering pools, pads and strided unfolds lose proven reads, average pools and resizes gain them. One
+coefficient move: `test_fixed_grid_queries_attend_fixed_gathered_keys` (conv, AdaptiveAvgPool2d(7), attention), Adam
+eps of conv and q n^(-1/2) -> n^-1. The proven reads let the onset recurrence reach the init gradient below the
+trained one, and `solve.size_eps` sizes eps there (stated: `eps below the trained gradient`). Before, the step was
+undetermined and eps stayed at the trained reading. No derivation-grid graph has these ops.
+
 ## 2026-12-12 — Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores
 
 A floored divisor's branch and an inexact `saturate` are over-statements: covered in monotone positions, never in a
