@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Program
 import TensorEngine.Proofs.Programs.Rate.Fast
 

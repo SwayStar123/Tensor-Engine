@@ -1,4 +1,7 @@
+import Mathlib.Analysis.Convex.PathConnected
+import Mathlib.Topology.Connected.Clopen
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
+import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -30,10 +33,35 @@ def SurrogateContinuity (K : ℕ) (R : ℝ) : Prop :=
     if P.pivot (P.balanced r) j = 0 ∧ a.val ∈ P.keep (P.balanced r) j (cls P.mat P.tr j) then
       P.coef (P.balanced r) j a else 0) (ratioBox R)
 
-/-- A fixed event can be used whenever the zero-pivot pattern is fixed. -/
-lemma rank_event_constant (hz : ConstantZeros P K R) (ha : a ∈ ratioBox R) (hb : b ∈ ratioBox R) :
+/-- A fixed event can be used when the zero pattern and the retained-basis moment requirements hold. -/
+lemma rank_event_constant {a b : C → ℝ} (hz : ConstantZeros P K R) (ha : a ∈ ratioBox R) (hb : b ∈ ratioBox R)
+    (hA : RestrictedHyp P (P.balanced a) K) (hB : RestrictedHyp P (P.balanced b) K) :
     ∀ n, P.rankEvent (P.balanced a) .source n K = P.rankEvent (P.balanced b) .source n K := by
-  sorry
+  have hA' := valid_jointBorel (q := .restricted) hA
+  have hB' := valid_jointBorel (q := .restricted) hB
+  have hpos (r : C → ℝ) (j : ℕ) : 0 < P.pivot (P.balanced r) j ↔ P.pivot (P.balanced r) j ≠ 0 :=
+    ⟨fun hp => hp.ne',fun hn => lt_of_le_of_ne (integral_nonneg fun _ => sq_nonneg _) hn.symm⟩
+  have hkeep (k : ℕ) (hk : k < K) (w : Fin (2*M)) :
+      P.keep (P.balanced a) k w = P.keep (P.balanced b) k w := by
+    ext j
+    rw [mem_keep_iff_positive hA' (fun i hi => restricted_frozen_growth hA hi) hk,
+      mem_keep_iff_positive hB' (fun i hi => restricted_frozen_growth hB hi) hk]
+    constructor
+    · rintro ⟨hj,hw,hp⟩
+      exact ⟨hj,hw,(hpos b j).2 (fun hzb => (hpos a j).1 hp ((hz a ha b hb j (hj.trans hk)).2 hzb))⟩
+    · rintro ⟨hj,hw,hp⟩
+      exact ⟨hj,hw,(hpos a j).2 (fun hza => (hpos b j).1 hp ((hz a ha b hb j (hj.trans hk)).1 hza))⟩
+  intro n
+  ext W
+  constructor
+  · intro he j hj hzb
+    have H := he j hj ((hz a ha b hb j hj).2 hzb)
+    rw [hkeep j hj] at H
+    exact H
+  · intro he j hj hza
+    have H := he j hj ((hz a ha b hb j hj).1 hza)
+    rw [← hkeep j hj] at H
+    exact H
 
 /-- Weighted L¹ continuity of innovation densities and H2(b) cutoffs give population continuity even on null events. -/
 lemma restricted_population_continuity (hz : ConstantZeros P K R)
@@ -52,7 +80,35 @@ def RankBoxCorollaries (A : ∀ n : PosProfile C, Set (Draw M n)) : Prop :=
 
 lemma restricted_box_corollaries {A : ∀ n : PosProfile C, Set (Draw M n)} (h : BoxTails P R c f A) :
     RankBoxCorollaries P c f (R := R) A := by
-  sorry
+  let centre (n : PosProfile C) := P.balanced (minimumRatios n.1)
+  let bad (ε : ℝ) (n : PosProfile C) : Set (Draw M n) :=
+    {W | ε ≤ |P.average .source n c f W - P.realLimit (centre n) c f| ∨
+      ε ≤ ‖P.parameters .source n K W - (P.pop (centre n) K).θ‖}
+  have hsplit (ε : ℝ) (n : PosProfile C) :
+      matsLaw M (Width n) (bad ε n) ≤
+        matsLaw M (Width n) (A n ∩ bad ε n) + matsLaw M (Width n) (A n)ᶜ := by
+    refine (measure_mono ?_).trans (measure_union_le _ _)
+    intro x hx
+    by_cases hxa : x ∈ A n
+    · exact Or.inl ⟨hxa,hx⟩
+    · exact Or.inr hxa
+  constructor
+  · intro hb ε hε s
+    obtain ⟨D,hD,hd⟩ := h ε hε s
+    obtain ⟨D',hD',hd'⟩ := hb s
+    refine ⟨D+D',ENNReal.add_ne_top.2 ⟨hD,hD'⟩, ?_⟩
+    filter_upwards [hd,hd'] with n hn hn'
+    rw [ENNReal.add_div]
+    simpa only [allDraws, Set.univ_inter] using (hsplit ε n).trans (add_le_add hn hn')
+  · intro n hn hm ha ε hε
+    obtain ⟨D,hD,hd⟩ := h ε hε 1
+    have ht := ENNReal.Tendsto.const_div (ENNReal.tendsto_nat_nhds_top.comp hm) (Or.inr hD)
+    have hsum : Tendsto (fun j => D / (minDim (n j).1 : ℝ≥0∞) +
+        matsLaw M (Width (n j)) (A (n j))ᶜ) atTop (𝓝 0) := by
+      simpa only [Function.comp_apply, ENNReal.div_top, zero_add] using ht.add ha
+    apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => bot_le)
+    intro j
+    exact (hsplit ε (n j)).trans (add_le_add (by simpa only [pow_one] using Filter.eventually_principal.1 hd (n j) (hn j)) le_rfl)
 
 /-- P449 6.4: fixed-pattern continuity independent of the probability of the fixed rank event. -/
 theorem vardim_rank_box {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZeros P K R)
@@ -68,7 +124,7 @@ theorem vardim_rank_box {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZe
       P.Tails (comap (fun n : PosProfile C => minimumRatios n.1) (𝓝 r))
         .source K c f (fun _ => P.balanced r) (fun n => P.rankEvent (P.balanced a) .source n K) := by
     have h₀ := (vardim_rank_local.{u} (fun b => zero_lt_one.trans_le (hr.1 b).1) (h r hr) (hf r hr)).1
-    have he := funext (rank_event_constant P hz hr ha)
+    have he := funext (rank_event_constant P hz hr ha (h r hr) (h a ha))
     simpa only [LocalTails, normalise_eq (fun b => (hr.1 b).1) hr.2, he] using h₀
   have ht := moving_of_local P .source c f (balanced_geometry (C := C) R).1
     (balanced_geometry (C := C) R).2.1 hc hl
@@ -103,14 +159,45 @@ lemma rank_zero_clopen (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, M
 
 /-- The nonempty balanced ratio box is connected by segments to the all-one ratio. -/
 lemma balanced_preconnected (R : ℝ) : IsPreconnected (ratioBox (C := C) R) := by
-  sorry
+  by_cases hR : 1 ≤ R
+  · have h1 : (1 : C → ℝ) ∈ ratioBox R :=
+      ⟨fun _ => ⟨le_rfl,hR⟩, Classical.choice ‹Nonempty C›, rfl⟩
+    have hs : StarConvex ℝ (1 : C → ℝ) (ratioBox R) := by
+      intro x hx a b ha hb hab
+      obtain ⟨c,hc⟩ := hx.2
+      refine ⟨fun j => ⟨?_,?_⟩, c, ?_⟩
+      · change 1 ≤ a * 1 + b * x j
+        nlinarith [mul_nonneg hb (sub_nonneg.2 (hx.1 j).1)]
+      · change a * 1 + b * x j ≤ R
+        nlinarith [mul_nonneg ha (sub_nonneg.2 hR), mul_nonneg hb (sub_nonneg.2 (hx.1 j).2)]
+      · change a * 1 + b * x c = 1
+        rw [hc, mul_one, mul_one, hab]
+    exact (hs.isPathConnected h1).isConnected.isPreconnected
+  · have he : ratioBox (C := C) R = ∅ := by
+      apply Set.eq_empty_iff_forall_notMem.2
+      intro x hx
+      obtain ⟨c,hc⟩ := hx.2
+      exact hR ((hx.1 c).1.trans (hx.1 c).2)
+    rw [he]
+    exact isPreconnected_empty
 
 /-- Clopen strata on the connected box give constancy by induction over the prefix. -/
 lemma rank_constant_from_clopen (hc : IsPreconnected (ratioBox (C := C) R))
     (h : ∀ k < K, ConstantZeros P k R →
       IsClopen {r : ↥(ratioBox (C := C) R) | P.pivot (P.balanced r.val) k = 0}) :
     ConstantZeros P K R := by
-  sorry
+  let : PreconnectedSpace ↥(ratioBox (C := C) R) := isPreconnected_iff_preconnectedSpace.1 hc
+  have hall : ∀ k < K, ∀ a ∈ ratioBox R, ∀ b ∈ ratioBox R,
+      P.pivot (P.balanced a) k = 0 ↔ P.pivot (P.balanced b) k = 0 := by
+    intro k
+    induction k using Nat.strong_induction_on with
+    | h k ih =>
+      intro hk a ha b hb
+      let S := {r : ↥(ratioBox (C := C) R) | P.pivot (P.balanced r.val) k = 0}
+      have hS : IsClopen S := h k hk (fun x hx y hy j hj => ih j hj (hj.trans hk) x hx y hy)
+      change (⟨a,ha⟩ : ↥(ratioBox (C := C) R)) ∈ S ↔ ⟨b,hb⟩ ∈ S
+      rcases isClopen_iff.1 hS with hz | hz <;> simp [hz]
+  exact fun a ha b hb k hk => hall k hk a ha b hb
 
 /-- P449 6.5: nonvanishing dominating events force a common zero-pivot pattern. -/
 theorem vardim_dominating_rank_rigidity (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, MeasurableSet (A n))

@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Population
 import TensorEngine.Proofs.Programs.Measurable.ZeroInnovation
 
@@ -15,12 +14,6 @@ open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC limLaw)
 
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
-
-/-- Regression uniqueness and local invertibility identify the exact zero-step coefficients at the center. -/
-lemma continuous_exact_coeff (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k < K) (hz : P.pivot k = 0) :
-    ∀ a ∈ P.same k, c k (P.pop k).θ a = P.coef k a ∧
-      ContinuousAt (fun t => c k t a) (P.pop k).θ := by
-  sorry
 
 /-- Actual square resampling on the iid prefix array. -/
 def Program.resampled (P : Program M L) {n k : ℕ} (E : Fin n → Row k) : Fin n → Row k :=

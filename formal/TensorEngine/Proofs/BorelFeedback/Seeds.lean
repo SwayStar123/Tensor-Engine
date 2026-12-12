@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Stage
 
 open Finset MeasureTheory
@@ -17,7 +16,7 @@ variable {M L K k : ℕ} {P : Program M L} {q : StagePolicy L}
 def Program.opposite (P : Program M L) (k : ℕ) : Finset ℕ :=
   retained P.mat P.tr 1 P.freeze (P.pop k).law (oppClass P.mat P.tr k)
 
-/-- The seven P446 seed blocks: same/opposite Grams, input correlations, and opposite-row fourth-moment. -/
+/-- Seed tests for same- and opposite-class Grams, input correlations, and opposite-row fourth moments. -/
 def SeedTest (P : Program M L) (k : ℕ) : Set (Row k × Row L → ℝ) :=
   let X := P.same k
   let U := retained P.mat P.tr 1 P.freeze (P.pop k).law (oppClass P.mat P.tr k)
@@ -114,10 +113,5 @@ lemma smoothing_cross_terms (p : ℕ) {α D ψ W Δ τ : ℝ} (hα : α ∈ Set.
         have hh : R^(p+2)*D^(p+1) ≤ α*R^(p+2) + R^(p+2)*(D+D^(p+1)) := by
           nlinarith [mul_nonneg hα.1 (pow_nonneg hR₀ (p+2)), mul_nonneg (pow_nonneg hR₀ (p+2)) hD]
         exact mul_le_mul_of_nonneg_left hh (by positivity)
-
-/-- From the previous common stage, apply the appropriate envelope transfer to seed integrands. -/
-lemma feedback_seed_rates (h : q.Valid P K) (hk : k < K) (hs : q.Invariant P k) :
-    SeedRates P q k := by
-  sorry
 
 end TensorEngine.BorelFeedback
