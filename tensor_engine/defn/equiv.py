@@ -2,6 +2,7 @@
 the operands and scalar literals erased by the read projection."""
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 from numbers import Real
 from typing import NamedTuple
@@ -21,21 +22,28 @@ def _detail(t):
         return "zero"
     if isinstance(t, term.Const) and isinstance(t.value, term.Numeric) and not t.value.op.attrs[t.value.attribute]:
         return "numericZero"
+    if isinstance(t, term.Const) and t.labels and isinstance(t.value, (tuple, list)):
+        data, shape = t.value, []
+        while isinstance(data, (tuple, list)) and data:
+            shape.append(len(data))
+            data = data[0]
+        return " ".join(["literal", str(len(shape)), *map(str, shape)])
     if isinstance(t, term.Red):
         return f"red {t.how} {t.groups}"
     if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.fill:
-        return "infinity" if t.ix.fill == float("-inf") else "fill"
+        return "infinity" if math.isinf(t.ix.fill) and t.ix.fill < 0 else "fill"
     return "_"
 
 
 def _program(op):
     from ..primitives import of
     from ..primitives.base import _definition, _scoped
+    from .scalar import _function
     memo = _scoped("term actions")
     if op not in memo:
         defn = _definition(of(op), op)
-        memo[op] = " ".join((reads._encode(op, defn, "reads.action"), str(int(op.param is not None)),
-                             *map(_detail, term.walk(defn.out))))
+        wire = reads._encode(op, defn, "reads.action", function=_function, visibility=False)
+        memo[op] = " ".join((wire, str(int(op.param is not None)), *map(_detail, term.walk(defn.out))))
     return memo[op]
 
 
@@ -121,17 +129,27 @@ def _pinned(op):
 
 @core.verified(_pinned)
 def scaling(op):
-    from ..assumptions import NORM_EPS_NEGLIGIBLE
     from ..primitives.base import floor_bound, rescaled, slots
+    program = _program(op)
     names = slots(op)
-    tokens = iter(_ask(f"{_program(op)} scale {int(floor_bound(op))}").split())
+    result = _scales(program, names, False)
+    # Only a conditional scale law needs the upstream moment calculation.
+    if result[2] and floor_bound(op):
+        result = _scales(program, names, True)
+    return rescaled(op, *result)
+
+
+@lru_cache(maxsize=4096)
+def _scales(program, names, floor):
+    from ..assumptions import NORM_EPS_NEGLIGIBLE
+    tokens = iter(_ask(f"{program} scale {int(floor)}").split())
 
     def form():
         return {names[int(next(tokens))]: reads._ratio(tokens) for _ in range(int(next(tokens)))}
     degrees = form()
     ties = tuple(form() for _ in range(int(next(tokens))))
     stated = {names[i]: (NORM_EPS_NEGLIGIBLE,) for i in _items(tokens, int)}
-    return rescaled(op, degrees, ties, stated)
+    return degrees, ties, stated
 
 
 @core.verified(lambda op: ())

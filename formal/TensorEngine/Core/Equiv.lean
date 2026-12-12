@@ -11,6 +11,7 @@ open Term
 structure Detail where
   tag : String := ""
   groups : Nat := 1
+  extents : List Nat := []
   deriving Inhabited
 
 structure Program where

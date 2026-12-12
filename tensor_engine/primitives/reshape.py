@@ -71,8 +71,8 @@ def _check_features(t, layout: tuple):
 
 def _unspecified(op):
     """A slice without coordinates can fold positions into features. The kernel refuses a changed feature count."""
-    return op.attrs.get("slice") and not (op.attrs.get("select") or {
-        "position_index", "physical_identity", "physical_shape", "order", "physical_index"} & op.attrs.keys())
+    recorded = {"position_index", "physical_identity", "physical_shape", "order", "physical_index"}
+    return op.attrs.get("slice") and not op.attrs.get("select") and recorded.isdisjoint(op.attrs)
 
 
 def _keeps_positions(op) -> bool:
@@ -138,7 +138,8 @@ def _physical(op, before):
     if "physical_index" in attrs:
         return _pick(term.Input(labels, 0), *attrs["physical_index"])
     shape = tuple(attrs["physical_shape"])
-    extents = tuple(labels[attrs.get("source_batch_axis", 0)] if a == "batch" else a for a in shape)
+    batch = labels[attrs["source_batch_axis"]] if "source_batch_axis" in attrs else term.B
+    extents = tuple(batch if a == "batch" else a for a in shape)
     targets = tuple(replace(l, attr=("physical_shape", j)) if l.dim else l
                     for j, l in enumerate(movement.axes(shape, tag=":out")))
     shared = {i: targets[j] for i, j in row_major_kept(before, shape) if targets[j].dim}
@@ -174,7 +175,7 @@ def _reshape(op):
             rank = len(attrs["order"]) if "order" in attrs else 2 + len(x.dims)
             before = ("batch", *("position",) * (rank - len(x.dims) - 1), *x.dims)
         return _physical(op, before)
-    selected = attrs.get("select") or {}
+    selected = attrs["select"] if "select" in attrs else {}
     lead = (term.B, term.P)
     if "position_index" in attrs:
         pairwise = laid_out_pairwise(x)

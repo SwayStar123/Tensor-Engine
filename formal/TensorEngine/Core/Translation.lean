@@ -73,6 +73,7 @@ def step (p : Program) (slot : Nat) (axis : Axis) (vs : Array Shift) (i : Nat) :
           | .copy => pure ()
           | .radix _ ys => if (axes ++ ys).any held then return .unknown
           | .part l .. => if held l then return .unknown
+          | .roll l .. => if held l && !axes.all held then return .unknown
           | .affine w _ frames =>
             if held w && !(axes.all held && frames.all fun f => f.lo == .lit 0 && f.hi == .lit 0) then
               return .unknown

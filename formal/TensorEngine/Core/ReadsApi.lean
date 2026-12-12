@@ -266,7 +266,8 @@ def showReading (r : Reading) : String :=
 
 def detail : Parser Equiv.Detail := do
   match ← token with
-  | "red" => pure ⟨← token, ← nat⟩
+  | "red" => pure ⟨← token, ← nat, []⟩
+  | "literal" => pure {tag := "literal", extents := ← nats}
   | t => pure { tag := t }
 
 def sign : Parser Equiv.Sign := do
@@ -299,7 +300,8 @@ def actions (p : Equiv.Program) : Parser String := do
   | "shape" =>
     let z := Equiv.shape p
     let x := p.t.nodes[p.t.root]!
-    let ordered := (Term.normalizer p.t x).filter fun r => !r.extra && Equiv.direct p.t r.logits == some 0
+    let ordered := (Term.normalizer p.t x).filter fun r =>
+      !r.extra && Equiv.direct p.t r.logits == some 0 && Equiv.commonShift p r.axis
     let axes := p.y.filter fun (_,l) => z.order || ordered.any (·.axis == l)
     let sum := z.gather && (z.value.isNone || p.t.nodes.any fun n => n matches .move ..)
     return " ".intercalate [showBit (z.degree ≤ 1), showBit sum, showBit (Equiv.history p),

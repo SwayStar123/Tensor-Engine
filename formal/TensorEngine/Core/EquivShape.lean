@@ -30,12 +30,18 @@ def Shape.step (p : Program) (vs : Array Shape) (i : Nat) : Shape := Id.run do
   | .co _ "add" _ | .co _ "sub" _ | .co _ "neg" _ =>
     return { degree := high, gather := args.all Shape.gather }
   | .co _ "div" [a,b] => return if (get b).degree == 0 then {degree := (get a).degree} else top
-  | .co _ "where" [a,_,_] => return if (get a).degree == 0 then {degree := high} else top
+  | .co _ "where" [a,b,c] =>
+    let gather := p.tag c == "zero" && (get b).gather && (node p.t a).labels.all
+      (fun l => (labelOf p.t l).sort != .feature)
+    return if (get a).degree == 0 then {degree := high, gather} else top
   | .co _ f [a] =>
     let monotone := ["leaky_relu","sigmoid","exp","tanh","bounded_decay","softplus","sqrt_softplus","sqrt"].contains f
       || f.startsWith "leaky_relu@"
     return {top with order := monotone && (get a).order}
-  | .red .. => return if ["mean","sum"].contains (p.tag i) then { degree := high } else top
+  | .red _ over a _ =>
+    let gather := (get a).gather && over.all (fun l => (labelOf p.t l).sort == .position) &&
+      (node p.t a matches .co _ "where" _)
+    return if ["mean","sum"].contains (p.tag i) then { degree := high, gather } else top
   | .move ls es =>
     let gather := args.all Shape.gather && !["fill", "infinity"].contains (p.tag i)
     let value := match es with
@@ -94,7 +100,12 @@ def obstructs (p : Program) (l i : Nat) : Bool :=
   let has := fun ls : List Nat => ls.contains l
   match node p.t i with
   | .leaf ls => has ls && p.tag i != "param"
-  | .table ls .. | .pred ls _ | .draw ls => has ls
+  | .table ls .. =>
+    let axes := ls.reverse.takeWhile fun a => (labelOf p.t a).sort == .feature
+    let d := p.detail.getD i {}
+    let singleton := d.tag == "literal" && axes.contains l && d.extents.reverse.getD (axes.idxOf l) 1 == 1
+    has ls && !singleton
+  | .pred ls _ | .draw ls => has ls
   | .red _ over .. => has over && (p.detail.getD i {}).groups != 1
   | .sel _ axis _ => axis == l
   | .move ls es => es.any fun (a,axes,action) =>
@@ -189,12 +200,29 @@ def coordinateMap (p : Program) : Bool := Id.run do
     match x with
     | .input .. => pure ()
     | .move _ [(_,_,.radix xs ys)] =>
-      if !(xs ++ ys).all (fun l => (labelOf p.t l).sort == .feature) then return false
-      regroup := true
+      let axes := xs ++ ys
+      if axes.all (fun l => (labelOf p.t l).sort == .feature) then regroup := true
+      else if axes.any (fun l => (labelOf p.t l).sort == .feature) then return false
+    | .red _ axes .. =>
+      if axes.any (fun l => (labelOf p.t l).sort == .feature) then return false
+      direct := false
+    | .move ls [(j,_,.copy)] =>
+      if ls.any (fun l => (labelOf p.t l).sort == .feature && !(node p.t j).labels.contains l) then return false
     | .move _ [(_,_,.affine ..)] | .move _ [(_,_,.roll ..)] | .co .. | .pred .. | .leaf .. | .table .. =>
       direct := false
     | _ => return false
   if regroup then return direct
   return (p.xs.headD []).map Prod.fst == p.y.map Prod.fst
+
+end TensorEngine.Core.Equiv
+
+namespace TensorEngine.Core.Equiv
+open Term
+
+def commonShift (p : Program) (l : Nat) : Bool := Id.run do
+  let .co _ "div" [e,_] := node p.t p.t.root | return false
+  let .co _ "exp" [a] := node p.t e | return false
+  if let .co _ "sub" [_,s] := node p.t a then return !(node p.t s).labels.contains l
+  return true
 
 end TensorEngine.Core.Equiv

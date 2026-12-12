@@ -4,6 +4,7 @@ core (`Core/Term.lean`, `reads.term`); and which axes index one coordinate space
 one label names). Without the core every read is the top: `index_maps.unknown`, no locality, no key consumed."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -44,7 +45,7 @@ def _inputs(defn: term.Defn) -> dict[int, term.Input]:
     return {t.index: t for t in term.walk(defn.out) if isinstance(t, term.Input)}
 
 
-def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
+def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visibility=True) -> str:
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
     ids = {id(t): k for k, t in enumerate(nodes)}
@@ -126,7 +127,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
             return f"stop {own} {ids[id(t.arg)]}"
         if isinstance(t, term.Fold):
             return f"fold {own} {ids[id(t.step)]} {ids[id(t.stream)]}"
-        if isinstance(t, term.Const) and not t.labels and isinstance(t.value, float) and t.value == float("-inf"):
+        if (isinstance(t, term.Const) and not t.labels and isinstance(t.value, float)
+                and math.isinf(t.value) and t.value < 0):
             return "masked"
         if isinstance(t, term.Const) and t.like is not None:
             return f"shape {own} {ids[id(t.like)]}"
@@ -149,7 +151,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         if isinstance(t, term.Ein):
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
-            return f"co {own} {core._name(t.fn)} {ns(t.args)}"
+            fn = core._name(t.fn) if function is None else function(t)
+            return f"co {own} {fn} {ns(t.args)}"
         if isinstance(t, term.Red):
             tag = "sum" if t.how == "sum" else "red"
             return f"{tag} {own} {ls(t.over)} {ids[id(t.arg)]}"
@@ -198,7 +201,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
     masks = []
-    for i, leaf in leaves.items():
+    for i, leaf in leaves.items() if visibility else ():
         if not any(l.sort == term.POSITION for l in leaf.labels):
             continue
         for k in leaf.labels:

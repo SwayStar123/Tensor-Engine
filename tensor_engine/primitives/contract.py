@@ -188,9 +188,6 @@ class Contract(Primitive):
                      Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained, forward=False)]
         return tuple(sums)
 
-    def carried(self, op):
-        return ()                           # a new space (scores over pairs of positions)
-
     def overlap_carry(self, op, i):
         free = len(op.output.dims)
         return Carry((Role.QUERIES, Role.KEYS)[i], tuple(range(free, len(op.inputs[i].dims))))

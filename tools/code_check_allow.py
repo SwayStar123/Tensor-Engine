@@ -265,8 +265,6 @@ BENIGN: tuple[Site, ...] = (
 
 
 DEFECTS: tuple[Site, ...] = (
-    Site('attrs-default', 'tensor_engine/primitives/reshape.py', 'Reshape.axis_links', "op.attrs.get('select')", 1,
-         NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/route.py', 'refresh_routed_support',
          "op.attrs.setdefault('support_spreads', (SPREAD_ROUTING,))", 1, NEW_ATTR),
     Site('attrs-default', 'tensor_engine/provenance.py', 'reread_params', "op.attrs.get('param_slice')", 1, NEW_ATTR),
@@ -719,6 +717,4 @@ DEFECTS: tuple[Site, ...] = (
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .tp_rmt import *', 1, STAR),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.lineage', "op.attrs.get('param_slice')",
          1, NEW_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/linear.py', 'MatrixUse.invariance', "op.attrs.get('spatial')", 1,
-         NEW_ATTR),
 )
