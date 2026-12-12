@@ -216,6 +216,7 @@ def node : Parser Node := do
       let ls ← nats
       let op ← token
       if op == "1" then return .pred ls (.le (← nat) (← nat))
+      if op == "band" then return .pred ls (.band (← nat) (← nat) (← nat) (← nat) (← size))
       if op == "coord" then return .pred ls (.coord (← nat))
       pure (.pred ls .other)
   | "table" => do

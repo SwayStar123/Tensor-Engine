@@ -11,6 +11,7 @@ from tensor_engine.graph import DENSE, Graph
 from tensor_engine.model_zoo import models
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives import conformance_cases
+from tensor_engine.primitives.keymask import conformance_graph as masked_keys
 from tensor_engine.validate import draw_inputs
 from tests.frontend_cases_layout import AXES, MaskedAttention, attention_example
 from tests.test_batch_norm_statistics import CASES as STATISTICS
@@ -89,6 +90,71 @@ def channels():
                param_dims=(g.dim("packed", base_size=6),))
     y.producer.attrs["channel_axis"] = 1
     g.loss(y, MSE)
+    return g
+
+
+def pair_rows(keys, sink=False):
+    """Multi-axis contraction and fixed key counts, with a shared score table or a window and a sink."""
+    g = Graph()
+    d, a, b = g.dim("d", width=1), g.dim("a"), g.dim("b")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "embed")
+    q, k = (g.linear(h, (a, b), name) for name in ("W_q", "W_k"))
+    scores = g.contract(q, k, over=(a, b), name="scores", key_count=keys)
+    if sink:
+        window = g.keymask(scores, "window", "window", count=g.dim("span", base_size=2))
+        probs = g.sink_softmax(window, "p", zero_init=False)
+    else:
+        index = tuple(tuple((i + j) % 2 for j in range(keys)) for i in range(keys))
+        scores = g.score_bias(scores, "biased", g.dim("rows", base_size=2), index, zero_init=False)
+        probs = g.softmax(scores, "p", mask="none", key_count=keys)
+    g.loss(g.linear(g.attend(probs, h, "attended"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def empty_pool():
+    g = Graph()
+    d = g.dim("feature")
+    x = g.input("x", d, encoding=DENSE)
+    pooled = g.pool(x, x, g.dim("block", base_size=4), "pooled", bias=False)
+    scores = g.contract(x, pooled, d, "scores")
+    probs = g.sink_softmax(scores, "p")
+    g.loss(g.attend(probs, pooled, "y"), MSE)
+    return g
+
+
+def single_key():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding=DENSE)
+    scores = g.contract(x, x, d, "scores", key_count=1)
+    g.loss(g.attend(g.softmax(scores, "p"), x, "y"), MSE)
+    return g
+
+
+def per_head():
+    g = Graph()
+    dims = (g.dim("heads"), g.dim("feature"))
+    x = g.input("x", dims, encoding=DENSE)
+    g.loss(g.feature_softmax(x, dims[-1], "p"), MSE)
+    return g
+
+
+def grouped_rows(axis):
+    g = Graph()
+    d = g.dim("feature")
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.seq, d) if axis == 1 else (g.seq, "batch", d)
+    g.loss(g.group_softmax(x, axis, (0, 2, 0, 1, 2, 2), "p"), MSE)
+    return g
+
+
+def head_selection():
+    g = Graph()
+    d, heads = g.dim("d"), g.dim("heads")
+    x = g.input("x", (heads, d), encoding=DENSE)
+    scores = g.contract(x, x, over=d, name="scores", key_count=g.dim("keys", base_size=5))
+    shown = g.keymask(scores, "shown", "topk", selector=scores, count=g.dim("n", base_size=2))
+    g.loss(g.softmax(shown, "p", mask="none"), MSE)
     return g
 
 
@@ -247,6 +313,15 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "mix_permuted": (permuted_mix, {"n": 3}, transposed("v", 1)),
             "shortconv_growing": (growing_taps, {"h": 2, "taps": 7}, drawn(5)),
             "feature_reduce_axes": (reduced_axes, {"n": 3}, transposed("x", 3)),
+            "softmax_one": (single_key, {}, drawn(1)),
+            "softmax_all": (lambda: pair_rows(4), {}, drawn(4)),
+            "sink_empty": (empty_pool, {}, drawn(3)),
+            "sink_window": (lambda: pair_rows(5, sink=True), {}, drawn(5)),
+            "group_rows": (lambda: grouped_rows(1), {}, drawn(6)),
+            "group_columns": (lambda: grouped_rows(0), {}, lambda model: draw_inputs(model, 6, 2)),
+            "per_head": (per_head, {}, drawn(5)),
+            "head_selection": (head_selection, {}, drawn(5)),
+            "partial_group": (masked_keys, {"block": 2}, drawn(5)),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

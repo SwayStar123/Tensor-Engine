@@ -1202,7 +1202,15 @@ class Primitive:
             if fold.name and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
                 return (Dim(SUMMED, fold.count),)
         averaged = self.dependence(op).averaged
-        return () if averaged is None else (Dim(AVERAGED, averaged),)
+        if averaged is not None:
+            return (Dim(AVERAGED, averaged),)
+        defn = self.defn(op)
+        if defn is None:
+            return ()
+        # A reduction's explicit features already have dims. Name its implicit axes once.
+        axes = {lab for t in term.walk(defn.out) if isinstance(t, term.Red) and t.name
+                for lab in t.over if lab.sort in (term.BATCH, term.POSITION, term.KEY) and lab.count is not None}
+        return (Dim(SUMMED, sum((lab.count for lab in axes), ONE)),) if axes else ()
 
     def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
@@ -2606,6 +2614,25 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
+
+
+def own_unmasked_pairs(t) -> bool:
+    """The input is unrestricted and its key coordinates coincide with its queries."""
+    return visible_keys(t) is None and _own_pairs(t)
+
+
+def _own_pairs(t) -> bool:
+    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
+    both positions (anything not derived: possibly not)."""
+    from . import of
+    op = t.producer
+    if op is None:
+        return False
+    if of(op).contracts_pairs:
+        return key_position_count(op) is None
+    maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
+    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
+                                for i in passed)
 
 
 def emptied_rows(op: Op) -> bool:

@@ -301,6 +301,7 @@ namespace TensorEngine.Core.Term
 #print axioms settle_sound
 #print axioms passes_shared
 #print axioms localAlong_true
+#print axioms Test.coversPair_sound
 #print axioms analyse_upper
 #print axioms analyse_certain
 #print axioms time_upper

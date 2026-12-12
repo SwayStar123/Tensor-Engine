@@ -31,17 +31,16 @@ import numpy as np
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono, mono_max
+from ..defn import term
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
-from ..rulelang import semantics
 from . import softmax
-from ..index_maps import IndexMap, Map
-from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, same_axes, visible_counts,
+from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive,
+                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
                    visible_keys, weight_gradient, use_positions)
-from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_forward, softmax_pairs, softmax_sums
+from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
 
@@ -54,28 +53,21 @@ class SinkSoftmax(Primitive):
     unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice
-    layout_preserving = True
 
-    def keeps_entries(self, op):
-        return False
+    def defn(self, op):
+        dims = term.features(op.param.out_dims)
+        sink = term.Param(dims, tuple(("out_dims", k) for k in range(len(dims))))
 
-    def key_inputs(self, op):
-        return (0,)                         # each query's row of keys normalised: the probabilities keep them
+        def execute(xs, w, ctx):
+            scores = xs[0].movedim((1, 2), (-2, -1))
+            return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
 
-    def index_map(self, op):
-        # over the keys of each query, those at or before it under a causal mask
-        return IndexMap((Map(keys="prefix" if op.attrs["mask"] == "causal" else "all"),), None)
-
-    def axis_links(self, op):
-        rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims
-        return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]
+        return term.Defn(softmax.row_weights(op, sink), execute)
 
     assumes = (SPREAD_ATTENTION,)
     normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
 
     builders = ("sink_softmax",)
-
-    sums = Sums.DECLARED
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: Mask = "none",
@@ -93,9 +85,6 @@ class SinkSoftmax(Primitive):
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    def local_along(self, op, dim, index):
-        return True       # normalises a query's scores over its keys: the query position is kept
-
     rule_set = rulelang.RuleSet(
         "sink_softmax",
         forward=Do(Regime(0, "input"),
@@ -130,12 +119,6 @@ class SinkSoftmax(Primitive):
                 terms.append(grads[0] + relative)
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
-
-    def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(softmax.VISIBLE, op))
-
-    def count_dims(self, op):
-        return softmax.softmax_counts(op)
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
@@ -198,10 +181,6 @@ class SinkSoftmax(Primitive):
         return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        scores = xs[0].movedim((1, 2), (-2, -1))
-        return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
-
     def predict(self, op, xs, ctx):
         # the sink logit at init: zero, or a draw of mean zero (a typical value)
         ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx).with_sink(0.0))

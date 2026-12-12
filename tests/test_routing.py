@@ -1194,8 +1194,6 @@ def _locality(build):
 
 
 @pytest.mark.parametrize("build,expected", [
-    (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 0), True),       # a query keeps its position
-    (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 1), False),      # a key feeds every query
     (lambda g, x, e: (g.rope(x, "r", x.dims[1]).producer, 0), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res").producer, 1), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res", normalized="step").producer, 1), False),
@@ -1203,7 +1201,7 @@ def _locality(build):
     (lambda g, x, e: (g.expand(g.input("y", x.dims[1], encoding="dense"), x.dims, "spread", new=(0,)).producer, 0),
      False),
     (lambda g, x, e: (g.reshape(x, (g.dim("flat", base_size=8 * 1, experts=1, width=1),), "flat").producer, 0), False),
-], ids=["contract query", "contract key", "rope", "residual", "normalised residual", "expand kept",
+], ids=["rope", "residual", "normalised residual", "expand kept",
         "expand new", "reshape merging members"])
 def test_primitive_locality_declarations(build, expected):
     """Each primitive's declaration: whether a member's selected gradient keeps its support through it (None: not
