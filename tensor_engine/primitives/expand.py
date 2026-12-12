@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..defn import term
 from .. import lineage, rulelang
 from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
@@ -35,11 +36,6 @@ class Expand(BaseValue, Gather, Primitive):
 
     def keeps_entries(self, op):
         return False
-
-    def axis_links(self, op):
-        x, out = op.inputs[0].dims, op.output.dims      # an axis copying its input's own dim (a repeat is not)
-        return [[("out", j), ("in", 0, i)] for j, i in enumerate(op.attrs["sources"])
-                if i is not None and out[j] == x[i]]
 
     def permutes(self, op, axis):
         """Not along a repeat (an output axis repeating another input axis's features): permuting one side alone."""
@@ -66,9 +62,6 @@ class Expand(BaseValue, Gather, Primitive):
 
     def index_map(self, op):
         return position_wise(op)  # copies features within a position
-
-    def forward_sums(self, op):
-        return ()                           # its gradient sums the copies; the forward copies
 
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""
@@ -190,8 +183,27 @@ class Expand(BaseValue, Gather, Primitive):
                 out = op.output.dims[j]
                 check_repeat(f"expand {op.output.name}", x[i], out, ctx.size(x[i]), ctx.size(out))
 
-    def run(self, op, xs, w, ctx):
-        return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
+
+        features = term.features(op.inputs[0].dims)
+        out = term.Input((term.B, term.P, *features), 0)
+        for j, (src, dim) in enumerate(zip(op.attrs["sources"], op.output.dims)):
+            if src is not None and features[src].dim == dim:
+                continue
+            axis = term.feature(dim, f":out{j}")
+            at = j + 2
+            left, right = out.labels[:at], out.labels[at:]
+            if src is None:
+                out = term.move((*left, axis, *right), term.Bc(axis, dim), out, grads=("copies gradient",))
+            else:
+                source = features[src]
+                copy = term.Label(f"copy{j}", term.FEATURE, count=dim.size - source.dim.size)
+                copies = term.Bc(copy, ("floordiv", dim, source))
+                out = term.move((*left, source, copy, *right[1:]), copies, out, grads=("copies gradient",))
+                out = term.move((*left, axis, *right[1:]), term.Radix((source, copy), (axis,)), out)
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         return xs[0]
