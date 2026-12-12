@@ -47,9 +47,10 @@ reading: `Generated/Readings.lean`), and its own change reads no update unless t
 covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
 inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested). The
 nondegenerate desideratum (`Cert.nondegenerateRows`) is rebuilt per op from its forward call's taken regime reads: each
-the engine enforces (saturating, or of a `Generated.desideratumKinds` kind) as `operand + gain ≥ 0`, the operand an input
-at its exact scale (the call rerun there) or the parameter's init scale, a narrower witness than the engine's, met by
-`x*` or rejected; refused where an enforced read's operand has no exact scale. Trusted: that an op's reads are alike at
+the engine enforces (saturating, or a `Generated.desideratumReads` one) as `operand + gain ≥ 0`, the operand an input
+at its exact scale (the call rerun there) or the parameter's init scale, met by `x*` or rejected; refused where an
+enforced read's operand has no exact scale, and for a delta rule's reads. Trusted: that alternative is one of the
+engine's witnessed ones (`forward_typed` is the exact scale). Trusted: that an op's reads are alike at
 every point its rules run (`semantics.regime_reads`). Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
 lowers them (a weaker disjunction, met by `x*` or refused).
 
@@ -67,8 +68,9 @@ lowers them (a weaker disjunction, met by `x*` or refused).
 A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns not of the op's own tensors, noise
 channels, a read the engine decided, an `orElse` whose first operand compares an unknown, and any claim (untaken `ite`
 conditions and an empty `orElse` first operand included) whose premise is unstated or decided. A `prune` over unknowns
-is read as the terms it keeps where no unknown decides a comparison (`pruneKept`: a dropped term is below another by a
-difference reading no unknown, `pruneKept_drops`), else refused.
+is read as the terms `rules._prune` keeps (`pruneKept`: a dropped term is below another by a difference reading no
+unknown, `pruneKept_drops`); a term kept that the rule model's `prune` drops is below another, so the terms' max is
+unchanged.
 
 ## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Verdict.lean`, `Proofs/Core/Replay.lean`)
 

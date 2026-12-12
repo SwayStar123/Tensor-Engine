@@ -426,15 +426,13 @@ def Exp.below (a b : Exp) : Bool := Exp.one.le (b.sub a)
 /-- `b - a` reads no unknown: on every ray `b - a` is that exponent, whatever the unknowns' values. -/
 def Exp.knownGap (a b : Exp) : Bool := (b.sub a).all fun (k, q) => q == 0 || !k.startsWith "$"
 
-/-- The indices `prune` keeps of `ts` where no unknown decides a comparison: each pair's difference reads no unknown,
-    or neither is below the other. There it is `rules._prune`'s symbolic prune, which drops a term only below another
-    on every ray (`Proofs/Core/Prune.lean`; none: an unknown decides one). -/
-def pruneKept (ts : List Exp) : Option (List Nat) :=
+/-- The indices of `ts` that `rules._prune` keeps: a term is dropped only below another by a difference reading no
+    unknown (`pruneKept_drops`). It keeps each term the rule model's `prune` keeps, and any other only below one (by
+    `Exp.le`, as `prune` reads it), so the terms' max is `prune`'s. -/
+def pruneKept (ts : List Exp) : List Nat :=
+  let le := fun (a b : Exp) => a.knownGap b && a.below b
   let idx := ts.zipIdx
-  if idx.all fun (t, i) => idx.all fun (u, j) => i == j || t.knownGap u || (!t.below u && !u.below t) then
-    some (idx.filterMap fun (t, i) =>
-      if idx.any fun (u, j) => j != i && t.below u && (decide (j < i) || !u.below t) then none else some i)
-  else none
+  idx.filterMap fun (t, i) => if idx.any fun (u, j) => j != i && le t u && (decide (j < i) || !le u t) then none else some i
 
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
     `orElse`'s empty first operand's). -/
@@ -503,10 +501,10 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
   | .prune b => do
     let b ← b.specialize env own tainted
     if !b.tainted tainted then return .prune b
-    -- over unknowns: the terms `prune` keeps, selected (`pruneKept`), each evaluating `b` once more
+    -- over unknowns: the terms `rules._prune` keeps, selected (`pruneKept`), each evaluating `b` once more
     if b.has fun | .emit .. | .require .. | .regime .. => true | _ => false then throw "a prune over effects"
     let ts ← eval env b
-    let some kept := pruneKept ts | throw "a prune compares an unknown"
+    let kept := pruneKept ts
     return kept.foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w

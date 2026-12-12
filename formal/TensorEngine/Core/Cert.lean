@@ -176,24 +176,21 @@ abbrev Exact := Except String (Option Exp)
 def inputExacts (known : List (String × Exact)) (g : GOp) : Except String (List (Option Exp)) :=
   g.ins.mapM fun t => (known.lookup t).getD (pure (some Exp.one))
 
-/-- Op `j`'s exact scale: its forward call's one distinct term, rerun with each input that has an exact scale at it,
-    where its forward reads are not split and the term reads no unknown of the other inputs' (its value at any of
-    theirs); else none. -/
+/-- Op `j`'s exact scale: its forward call's one distinct term, rerun at its inputs' exact scales where they all have
+    one and its forward reads are not split; else none. -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
+  let some xs := (← inputExacts known g).mapM id | return Option.none
   if g.split then return Option.none
   let some k := (recipeCalls c "F" j "forward").head? |
     throw s!"no forward call of {g.out} reads its inputs at their forward scales"
   let some call := c.calls[k]? | throw s!"no call {k}"
-  let given ← inputExacts known g
-  let own ← Protocol.list call.fields "xs"
-  let others := ((given.zip own).filter (·.1.isNone)).flatMap fun (_, x) => (x.map (·.1)).filter (·.startsWith "$")
-  match replay c k call (some ((given.zip own).map fun (e, x) => e.getD x)) with
+  match replay c k call (some xs) with
   | .ok rp =>
     if let some why := boundRead c rp then throw s!"call {k} at its inputs' exact scales {why}"
     pure (match rp.terms.eraseDups with
-      | [t] => if t.any (others.contains ·.1) then Option.none else some t
+      | [t] => some t
       | _ => Option.none)
-  | .error e => if others.isEmpty then throw s!"call {k} at its inputs' exact scales: {e}" else pure Option.none
+  | .error e => throw s!"call {k} at its inputs' exact scales: {e}"
 
 /-- Each op output's exact scale, in graph order. -/
 def exacts (c : Cert) : List (String × Exact) :=
@@ -326,23 +323,28 @@ def covered (c : Cert) (rs : List Replay) : List String :=
       | .ok l => if (uncovered c rs g l).isNone then some g.out else Option.none
       | .error _ => Option.none
 
-/-- A regime operand whose value witnesses the engine's nondegenerate read: an input (at its exact scale in an exact
-    rerun) or the parameter's init scale. -/
-def witnessed : Expr → Bool
-  | .input _ | .item .input _ | .var .sigma => true
-  | _ => false
+/-- A regime operand's key in `Generated.desideratumReads` (the input's index or name, `param` the parameter) and
+    whether its value is one of the engine's witnessed alternatives: an input (at its exact scale in an exact rerun) or
+    the parameter's init scale. -/
+def operandKey : Expr → String × Bool
+  | .input i => (toString i, true)
+  | .item .input (some s) => (s, true)
+  | .var .sigma => ("param", true)
+  | .var .grown => ("param", false)
+  | _ => ("", false)
 
 /-- Op `j`'s nondegenerate rows (`solve`'s `nondegenerate` desiderata): per regime read the engine enforces
-    (saturating, or of a `Generated.desideratumKinds` kind), `operand + gain ≥ 0` at the operand's exact scale, from
-    its forward call rerun at its inputs' exact scales. The engine keys a read by its tensor, so the forward call's
-    reads are the op's at every point its rules run (`semantics.regime_reads`, trusted). -/
+    (saturating, or a `Generated.desideratumReads` one), `operand + gain ≥ 0` at the operand's exact scale (its forward
+    call rerun at its inputs' exact scales), the engine's forward alternative (`forward_typed` is the exact scale).
+    Trusted: an op's reads are alike wherever its rules run (`semantics.regime_reads`). -/
 def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) :
     Except String (List (String × Row)) := do
   let kind := Protocol.str g.fields "kind" ""
   let some k := (recipeCalls c "F" j "forward").head? | throw "no forward call reads its inputs at their forward scales"
   let some call := c.calls[k]? | throw s!"no call {k}"
   let main ← (rs.getD k (.error "")).mapError (s!"call {k}: " ++ ·)
-  let enforced := fun (r : RegimeRead) => r.saturates || Generated.desideratumKinds.contains kind
+  let enforced := fun (r : RegimeRead) =>
+    r.saturates || Generated.desideratumReads.contains (kind, (operandKey r.operand).1)
   let declared ← main.regimes
   if !declared.any enforced then return []
   let some xs := (← inputExacts ex g).mapM id | throw "an input's exact scale is unknown"
@@ -352,10 +354,22 @@ def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)
   if reads.map (fun r => (r.gain, r.saturates)) != declared.map (fun r => (r.gain, r.saturates)) then
     throw "its regime reads differ at its inputs' exact scales"
   (reads.filter enforced).mapM fun r => do
-    if !witnessed r.operand then throw "a regime read of neither an input nor the parameter's init scale"
+    let (key, witnessed) := operandKey r.operand
+    if !witnessed then throw "a regime read of neither an input nor the parameter's init scale"
     let some row := termRow c.axis (Exp.one.sub (r.value.add r.gain)) [] |
       throw "a regime read of a key neither the axis nor an unknown"
-    pure (s!"the nondegenerate read of {g.out}", row)
+    pure (s!"the nondegenerate read of {g.out}'s {key}", row)
+
+/-- Op `j`'s nondegenerate rows, or why they are not rebuilt. -/
+def nondegenerateEntries (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : List Entry :=
+  let kind := Protocol.str g.fields "kind" ""
+  let refuse := fun (why : String) => [(.error s!"the nondegenerate desideratum covers {g.out}'s regime reads: {why}" : Entry)]
+  if (Gen.deltaRules kind).any (·.delta.has regime) then refuse "its delta rule reads one, not rebuilt by the checker"
+  else match Gen.forwardRules kind with
+    | Option.none => refuse "its forward rule is not in the rule model"
+    | some r => if !r.forward.has regime then [] else match nondegenerateRows c rs ex j g with
+      | .ok rows => rows.map .ok
+      | .error e => refuse e
 
 /-- The rows of the desiderata the derivation enables (`assume ds`). -/
 def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
@@ -366,12 +380,7 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
       | some g => if g.stream.isEmpty then lazyEntries c rs ex j g else []
       | Option.none => []
     else if family == "nondegenerate" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
-      | some g => match Gen.forwardRules (Protocol.str g.fields "kind" "") with
-        | some r => if !r.forward.has regime then [] else match nondegenerateRows c rs ex j g with
-          | .ok rows => rows.map .ok
-          | .error e => [.error s!"the nondegenerate desideratum covers {g.out}'s regime reads: {e}"]
-        | Option.none => [.error s!"the nondegenerate desideratum covers {g.out}'s regime reads: its forward rule \
-            is not in the rule model"]
+      | some g => nondegenerateEntries c rs ex j g
       | Option.none => []
     else [.error s!"which tensors the {family} desideratum covers: not rebuilt by the checker"]
 
