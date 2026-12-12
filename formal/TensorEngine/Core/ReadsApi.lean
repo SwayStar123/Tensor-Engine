@@ -199,6 +199,10 @@ def movement : Parser Movement := do
     | t => throw s!"expected an index instruction, got '{t}'"
   pure (a, axes, ix)
 
+/-- Structural support is an upper bound. Only use normal half-range literals as lower witnesses. -/
+def cellSupport (q : Rat) : Int :=
+  if q == 0 then 0 else if q > -1/16384 && q < 1/16384 then -1 else 1
+
 def node : Parser Node := do
   match ← token with
   | "in" => do let i ← nat; .input i <$> nats
@@ -221,13 +225,19 @@ def node : Parser Node := do
       if op == "coord" then return .pred ls (.coord (← nat))
       if op == "0" then return .pred ls .other
       throw "unknown predicate"
-  | "table" => do
+  | "buffer" => do
       let ls ← nats
       let rows ← optInt
-      let cell := do
-        let q ← rat
-        pure (if q == 0 then (0 : Int) else if q > -1/16384 && q < 1/16384 then -1 else 1)
-      .table ls (rows.map Int.toNat) <$> repeatP (do repeatP cell (← nat)) (← nat)
+      if rows.any (· ≤ 0) then throw "invalid buffer row count"
+      return .table ls (rows.map Int.toNat) []
+  | tag@"matrix" | tag@"fixed" => do
+      let ls ← nats
+      let rows ← repeatP (do repeatP rat (← nat)) (← nat)
+      let width := (rows.head?.getD []).length
+      unless width > 0 && rows.all (fun r => r.length == width) do throw "invalid table"
+      if tag == "fixed" then return .table ls (some rows.eraseDups.length) []
+      unless ls.length == 2 do throw "invalid matrix rank"
+      return .table ls (some rows.length) (rows.map fun row => row.map cellSupport)
   | "stop" => do let ls ← nats; .stop ls <$> nat
   | "draw" => .draw <$> nats
   | "opaque" => do let ls ← nats; .opaque ls <$> nats

@@ -104,17 +104,25 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         return f"{edge} gather {labels[ix.out]} {len(ix.ids)} " + " ".join(map(str, ix.ids))
 
     def table(t, own):
-        rows = op.attrs.get("table_rows")
         data = t.value
-        matrix = []
-        if isinstance(data, (tuple, list)) and data and isinstance(data[0], (tuple, list)) and len(t.labels) == 2:
-            if all(isinstance(x, (int, float, Fraction)) and math.isfinite(x) for row in data for x in row):
-                matrix = [" ".join([str(len(row)), *(core._fraction(Fraction(x)) for x in row)]) for row in data]
-        if isinstance(t, term.Const) and not callable(data) and t.labels:
-            from ..primitives.offset import table_rows
-            if "table_value" in op.attrs:
-                rows = table_rows(op)
-        return " ".join([f"table {own}", "_" if rows is None else str(rows), str(len(matrix)), *matrix])
+        if isinstance(t, term.Const) and not callable(data):
+            import torch
+            values = torch.as_tensor(data, dtype=torch.float64, device="cpu")
+            if values.ndim == len(t.labels) and values.numel() and values.isfinite().all():
+                matrix = len(t.labels) == 2 and all(l.sort == term.POSITION for l in t.labels)
+                if not matrix:
+                    slots = [j for j, lab in enumerate(t.labels) if lab.sort != term.FEATURE]
+                    features = [j for j, lab in enumerate(t.labels) if lab.sort == term.FEATURE]
+                    rows = math.prod(values.shape[j] for j in slots)
+                    values = values.permute(*slots, *features).reshape(rows, -1)
+                entries = values.tolist()
+                tag = "matrix" if matrix else "fixed"
+                return " ".join([tag, own, str(len(entries)),
+                                 *(" ".join([str(len(row)), *(core._fraction(Fraction(x)) for x in row)])
+                                   for row in entries)])
+        # A buffer is sized by its declaration, not by inspecting a run.
+        rows = op.attrs.get("table_rows")
+        return f"buffer {own} " + ("_" if rows is None else str(rows))
 
     bands = set()
 
