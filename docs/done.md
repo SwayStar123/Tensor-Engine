@@ -2540,3 +2540,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
   are countable when K is (`FNet.badTimes_subset_hit`). `transformer_adam_gradient` drops `NormPos`: relu-type act and
   zero RMS mean squares are covered again.
+- **Shared adaptive Gaussian conditioning (2026-12-12, task 136).** `Proofs/Gaussian/AdaptiveQueries/`, claims
+  `adaptive_gaussian`, `adaptive_matrix_gaussian`: the conditional law of a Gaussian vector given adaptive linear
+  queries, and of a Gaussian matrix (entries N(m, b²)) given forward and transposed adaptive products in any order:
+  known part + b (I − P_V) Z (I − P_U), Borel in the transcript, also with an independent random mark. One proof for
+  the G10 transcript chain, VarDim β* conditioning and the Borel-feedback induction.
