@@ -265,6 +265,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); the derivative-Parseval lower
     tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
     derivative program).
+    Cost (2026-12-12): the derivation grid makes no core quadrature request; tests pay ~35 s per (fn, r) Hermite
+    request (`_energies`, degree 20), ~9.5 s per `act_abs_bound`, per process, and float-noise r (1 ± ulps) repeats
+    them (gate set: 3.1 ks of 16.3 ks). Next: certified enclosures on a fixed r grid, generated once and checked by
+    the core at build, with an enclosure over an r interval (the core taking an interval scale) for r off the grid.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
