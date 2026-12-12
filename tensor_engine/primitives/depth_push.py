@@ -121,9 +121,6 @@ class DepthPush(Gather, Primitive):
     def forward_zero(self, op, z, pz):
         return z[0] and z[1]
 
-    def backward_zero(self, op, z, pz):
-        return [False, False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 

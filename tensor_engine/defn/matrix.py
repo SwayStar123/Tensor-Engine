@@ -9,14 +9,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Abs
                         Else, Emit, Expr, Flag, If, Le, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale,
                         Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
                         str_eq)
-from . import structure, term
+from . import structure
 from .rules import Transfer
-
-
-def operands():
-    """Formal label bundles for the input side, output side and parameter. Prefix labels pass through."""
-    i, o = term.Label("in", term.FEATURE), term.Label("out", term.FEATURE)
-    return term.Input((i,), 0), term.Param((o, i), (("out_dims", 0), ("in_dims", 0))), (o,)
 
 
 def contracts(product):

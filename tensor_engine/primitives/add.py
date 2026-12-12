@@ -7,20 +7,20 @@ from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
-from ..defn.rules import X, Y, derive
+from ..defn import rules as exponents
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
                    mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
-def _expression(a=X, b=Y):
+def _expression(a, b):
     return term.co("add", a, b)
 
 
 class Add(BaseValue, InitRows, Primitive):
     kind = "add"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("add"))
     claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
@@ -118,15 +118,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
-
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])

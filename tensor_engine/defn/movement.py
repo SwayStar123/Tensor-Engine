@@ -29,7 +29,7 @@ def axes(before, pairwise=False, tag=""):
 
 
 def physical_labels(x):
-    labels = term.laid_out(x, term.features(x.dims), split=True)
+    labels = term.laid_out(x, term.features(x.dims))
     return tuple(replace(lab, count=size if is_mono(size) else ONE) if lab.sort == term.POSITION else lab
                  for lab, size in zip(labels, x.physical_layout, strict=True))
 

@@ -35,6 +35,7 @@ structure Label where
   plain : Bool := false
   nonempty : Bool := false
   many : Bool := false
+  cap : Option Nat := none
   deriving Repr, Inhabited, BEq
 
 inductive Test where
@@ -151,13 +152,18 @@ def below (t : Term) (roots : List Nat) (zero : Option Nat := none) : List Nat :
       | nd, _ => nd.operands
     args ++ seen) roots
 
+/-- A lower witness must be live, cover the whole join and begin at its first claimed position. -/
+def Hit.witness (x : Hit) (ctx : Ctx) (lag : Nat) : Bool :=
+  (x.realized && sameCtx ctx x.ctx) && (!x.sel && x.lag == lag)
+
 /-- All users' contributions to a node. A lower witness survives only if one contributor attained the join. -/
 def merge (h : Hit) (hs : List Hit) : Hit :=
   let ctx := hs.foldl (fun c h => joinCtx c h.ctx) h.ctx
-  {node := h.node, ctx, sel := (h :: hs).all (·.sel), lag := hs.foldl (fun n h => min n h.lag) h.lag,
+  let lag := hs.foldl (fun n h => min n h.lag) h.lag
+  {node := h.node, ctx, sel := (h :: hs).all (·.sel), lag,
    zero := (h :: hs).all (·.zero), partner := (h :: hs).all (·.partner),
    indices := hs.foldl (fun xs a => joinIndices xs a.indices) h.indices,
-   realized := (h :: hs).any fun x => x.realized && sameCtx ctx x.ctx}
+   realized := (h :: hs).any fun x => x.witness ctx lag}
 
 /-- Process a node once, after all its users. Keep the incoming edges for the final leaf queries. -/
 def distribute (send : Hit → List Hit) (n : Nat) (hits : List Hit) : List Hit :=
@@ -221,6 +227,29 @@ def normalizers (t : Term) : List (Nat × Option Nat) :=
 def singleton (t : Term) (n : Node) : Bool :=
   (normalizer t n).any fun r => !r.extra && (labelOf t r.axis).extent == .lit 1
 
+/-- The diagonal satisfies i ≤ j ∧ m < n + width for aligned axes and a positive width. -/
+def Test.coversPair (key query : Nat) : Test → Bool
+  | .band i j m n width =>
+    i == key && j == query && m == query && n == key && match width with
+      | .lit w => 0 < w
+      | .dim _ => true
+      | _ => false
+  | _ => false
+
+/-- A mask may supply a lower witness only through a constant complement.
+    For a diagonal band the axes must be aligned; for a prefix the row anchors its bound. -/
+def Test.exposes (test : Test) (t : Term) (source other : Nat) : Bool :=
+  let ls := (node t source).labels
+  match test, node t other with
+  | .le i j, .leaf [] => ls.contains i && !ls.contains j && (labelOf t j).extent == .axis i
+  | .le i j, .masked => ls.contains i && ls.contains j &&
+      (labelOf t i).sort == .key && (labelOf t j).sort == .position
+  | .band i j .., .masked =>
+    let k := labelOf t i
+    ls.contains i && ls.contains j && (labelOf t j).sort == .position && k.sort == .key &&
+      k.plain && k.extent == .axis j && test.coversPair i j
+  | _, _ => false
+
 /-- Each operand sees a substitution for its coordinates. -/
 structure Arc where
   arg : Nat
@@ -231,13 +260,17 @@ structure Arc where
 
 def arcs (t : Term) : Node → List Arc
   | .input .. | .slot _ | .leaf _ | .masked | .draw _ | .pred .. | .table .. | .recur .. => []
-  | .ein ls args => args.map fun a => {arg := a, action := fun l => if ls.contains l then .copy else tableAction t ls args l}
+  | .ein ls args =>
+    let weak := args.any fun a => match node t a with
+      | .table _ _ data => data.any (fun row => row.any (· < 0))
+      | _ => false
+    args.map fun a => {arg := a, guarded := weak, action := fun l => if ls.contains l then .copy else tableAction t ls args l}
   | .co _ "where" [p, a, b] =>
     let test := match node t p with | .pred _ test => test | _ => Test.other
     let whenTrue := fun l => match test with
       | .le i j => if l == i then Action.earlier j else .copy
       | _ => .copy
-    [{arg := p}, {arg := a, action := whenTrue, guarded := true}, {arg := b, guarded := true}]
+    [{arg := p}, {arg := a, action := whenTrue, guarded := !test.exposes t a b}, {arg := b, guarded := true}]
   | .co _ "mul" args =>
     let zs := firstZeros t
     args.map fun a => {arg := a, zero := args.any fun b => a != b && zs.getD b false}
@@ -320,6 +353,9 @@ def send (t : Term) (body : Body) (h : Hit) : List Hit :=
       let later := body next fix
       let free := below t [next, out] (some state)
       let reaches := (below t [out]).contains next
+      let seeds := below t [next] (some state)
+      let seeded := at_.any seeds.contains
+      let live := fun (n : Nat) (h : Hit) => h.node == n && h.realized && !h.sel
       (args.zip at_).map fun (a, sl) =>
         let hits := (fromOut ++ later).filter (·.node == sl)
         let own := hits.foldl (fun c h => joinCtx c h.ctx) (onLabels (node t sl).labels fun _ => .point)
@@ -329,7 +365,11 @@ def send (t : Term) (body : Body) (h : Hit) : List Hit :=
         let c := onLabels (node t a).labels fun l =>
             if some l == p then pm.then time.mode
             else own.get l
-        {node := a, ctx := c, sel := sel || (!hits.isEmpty && hits.all (·.sel)), realized := h.realized,
+        let carried := seeded && later.any (live state) && fromOut.any (live next)
+        let witness := (if time.writes then later else fromOut).any fun b =>
+          live sl b && sameCtx own b.ctx
+        {node := a, ctx := c, sel := sel || (!hits.isEmpty && hits.all (·.sel)),
+         realized := h.realized && witness && (!time.writes || carried),
          lag := time.lag lag}
   | nd => (arcs t nd).map fun e => e.emit t h
 
@@ -357,9 +397,9 @@ def reach (t : Term) (hits : List Hit) (i : Nat) : Option Reach :=
   match mine with
   | [] => none
   | h :: hs =>
-    let ctx := hs.foldl (fun c h => joinCtx c h.ctx) h.ctx
-    some {ctx, indices := (merge h hs).indices, partner := (merge h hs).partner, live := mine.any (!·.sel), lag := hs.foldl (fun n h => min n h.lag) h.lag,
-          realized := (h :: hs).any fun h => h.realized && sameCtx ctx h.ctx}
+    let m := merge h hs
+    some {ctx := m.ctx, indices := m.indices, partner := m.partner, live := mine.any (!·.sel),
+          lag := m.lag, realized := m.realized}
 
 def analyse (t : Term) : List Hit :=
   analyseFrom t (t.nodes.size + 1) t.root (onLabels (node t t.root).labels fun _ => .point)
@@ -400,6 +440,68 @@ def keys (t : Term) (ls : List Nat) (ctx : Ctx) : String :=
 
 /-- An input's feature dims and the output's, each a dim name and its label. -/
 abbrev Dims := List (String × Nat)
+
+/-- Every node reference in an ordinary instruction or a loop header. -/
+def Node.refs (n : Node) : List Nat :=
+  match n with
+  | .recur _ args s slots nx out => args ++ s :: nx :: out :: slots
+  | .fold _ a stream => [a, stream]
+  | .shape _ a => [a]
+  | _ => n.operands
+
+def Size.valid (count : Nat) : Size → Bool
+  | .axis l | .round l _ => l < count
+  | .add a b | .mul a b | .div a b => a.valid count && b.valid count
+  | _ => true
+
+def Action.valid (ls axes : List Nat) (count : Nat) : Action → Bool
+  | .affine w tap fs =>
+    ls.contains w && tap.all ls.contains && !fs.isEmpty && fs.all fun f =>
+      [f.lo, f.hi, f.stride, f.dilation, f.kernel].all (·.valid count)
+  | .roll out s _ => ls.contains out && s.valid count
+  | .slice out .. | .gather out .. => ls.contains out
+  | .part out i parts => ls.contains out && i < parts.length && parts.all (· < count)
+  | .radix ins outs => ins == axes && outs.all ls.contains
+  | .copy => axes.isEmpty
+  | .pick .. => axes.length == 1
+  | _ => false
+
+def Test.valid (ls : List Nat) (count : Nat) : Test → Bool
+  | .le a b => ls.contains a && ls.contains b
+  | .coord l => ls.contains l
+  | .band i j k l w => [i,j,k,l].all ls.contains && w.valid count
+  | .other => true
+
+def Node.valid (t : Term) (xs : List Dims) (i : Nat) (n : Node) : Bool :=
+  let has := fun a => (node t a).labels.contains
+  let slot := fun a => match node t a with | .slot _ => true | _ => false
+  n.labels.all (· < t.labels.size) && n.labels.eraseDups.length == n.labels.length &&
+  n.refs.all (· < i) && match n with
+  | .input j ls => j < xs.length && (xs.getD j []).all (fun d => ls.contains d.2)
+  | .co _ fn args =>
+      args.length == (if fn == "where" then 3 else
+        if ["mul","pow","add","sub","div","max","min"].contains fn then 2 else 1)
+  | .sel ls l a => ls.contains l && has a l
+  | .red ls over a _ => over.all (has a) && ls.all (has a)
+  | .move ls es => !es.isEmpty && es.all fun (a,axes,ix) =>
+      axes.all (has a) && ix.valid ls axes t.labels.size
+  | .pred ls test => test.valid ls t.labels.size
+  | .recur _ args s slots _ _ => slot s && slots.all slot && args.length == slots.length &&
+      !args.isEmpty && !slots.contains s && slots.eraseDups.length == slots.length
+  | .stop ls a | .shape ls a | .fold ls a _ => ls == (node t a).labels
+  | .ein _ args => !args.isEmpty
+  | .opaque .. => false
+  | _ => true
+
+def wellFormed (t : Term) (xs : List Dims) (y : Dims) : Bool :=
+  let inputs := t.nodes.toList.filterMap fun n => match n with | .input i _ => some i | _ => none
+  let dim := fun d : String × Nat => d.2 < t.labels.size && (labelOf t d.2).sort == .feature
+  t.root + 1 == t.nodes.size && t.labels.all (fun l => l.extent.valid t.labels.size) &&
+    t.masks.all (fun m => m.1 < t.labels.size && (labelOf t m.1).sort == .key) &&
+    (xs ++ [y]).all (fun ds => ds.all dim) && y.all (fun d => (node t t.root).labels.contains d.2) &&
+    inputs.eraseDups.length == inputs.length &&
+    t.nodes.toList.zipIdx.all fun (n,i) => n.valid t xs i
+
 
 def names (ds : Dims) : List String := ds.map (·.1)
 
@@ -443,6 +545,9 @@ def feature (t : Term) (r : Reach) (y : Dims) (d : String) (l : Nat) : Option Fe
     | [.apply _ (.affine w _ [f]) (.output v)] => do
       guard (w == v)
       let (a,b) ← cut l f
+      let axis := labelOf t l
+      guard (axis.scale == 1 && axis.base > 0)
+      guard ((a * axis.base).den == 1 && (b * axis.base).den == 1)
       pure ("take", w, a, b)
     | [.apply _ (.part w i axes) (.output v)] => do
       guard (w == v)
@@ -570,31 +675,14 @@ def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
   | none => r
   | some row =>
     let k := labelOf t row.axis
-    let one := !row.extra && k.nonempty && k.extent == .lit 1
-    let needsTwo := !one && !row.extra && !(k.plain && k.many)
+    let empty := k.extent == .lit 0 || k.cap == some 0
+    let atMostOne := k.extent == .lit 1 || k.cap == some 1
+    let one := !row.extra && k.nonempty && atMostOne
+    let needsTwo := !empty && !atMostOne && !row.extra && !(k.plain && k.many)
     let lag := if row.causal && !row.extra && !one then 1 else 0
     let ks := if one then "identity" else if row.causal then "prefix" else "all"
-    {r with keys := ks, needsTwo, map := {r.map with lag, detached := one, unsure := false}}
-
-/-- The diagonal satisfies i ≤ j ∧ m < n + width for aligned axes and a positive width. -/
-def Test.coversPair (key query : Nat) : Test → Bool
-  | .band i j m n width =>
-    i == key && j == query && m == query && n == key && match width with
-      | .lit w => 0 < w
-      | .dim _ => true
-      | _ => false
-  | _ => false
-
-/-- A direct masked read from an unrestricted row on the query's own positions. -/
-def coversRow (t : Term) (i : Nat) : Bool := Id.run do
-  let .co out "where" [p, a, b] := node t t.root | return false
-  let .input j ls := node t a | return false
-  let .masked := node t b | return false
-  let .pred _ test := node t p | return false
-  let some q := lead t ls | return false
-  let some k := key t ls | return false
-  let axis := labelOf t k
-  return i == j && ls == out && axis.plain && axis.extent == .axis q && test.coversPair k q
+    let unsure := r.map.unsure || empty || (!row.extra && atMostOne && !k.nonempty)
+    {r with keys := ks, needsTwo, map := {r.map with lag, detached := one || empty, unsure}}
 
 def through (t : Term) (i : Nat) : Bool :=
   match node t t.root with
@@ -606,6 +694,17 @@ def through (t : Term) (i : Nat) : Bool :=
 def consumed (t : Term) (ls : List Nat) (ks : String) (xs : Indices) : Bool :=
   (key t ls).any fun l => !(node t t.root).labels.contains l && (ks == "all" ||
     match lookup xs l with | [.apply _ (.pick _) _] => true | _ => false)
+
+/-- A nonlocal batch statistic or a selection of a retained axis is not evidence that
+    every member on that axis participates. -/
+def locality (t : Term) (ls : List Nat) (r : Reach) (ctx : Ctx) (x y : Dims) (d : String) : Option Bool :=
+  if ls.any (fun l => (labelOf t l).sort == .batch && r.ctx.get l != .point) then none else
+  let partialAxis := fun l => (lookup r.indices l).any fun e => match e with
+    | .apply _ (.affine ..) _ | .apply _ (.slice ..) _ | .apply _ (.pick ..) _
+    | .apply _ (.gather ..) _ | .unknown => true
+    | _ => false
+  if (names y).contains d && x.any (fun (name,l) => name == d && r.ctx.get l == .top && partialAxis l)
+  then none else localAlong t ls ctx x (some d)
 
 def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
   let ls := match t.nodes.toList.find? (fun n => match n with | .input j _ => j == i | _ => false) with
@@ -645,7 +744,8 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     let spatial := es.any fun e => match e with
       | .apply _ (.radix ins outs) _ => (ins ++ outs).all fun l => (labelOf t l).sort == .position
       | _ => false
-    let rel := if spatial || (reordered && base == .identity) then Rel.regroup else
+    let batchMove := ls.any fun l => (labelOf t l).sort == .batch && r.ctx.get l == .top
+    let rel := if batchMove then Rel.top else if spatial || (reordered && base == .identity) then Rel.regroup else
       if block.isSome then Rel.block else if second.isSome && own then .identity else
       if regroup && direct.isNone then .window true else direct.getD
       (if removed && ((lead t out).isNone || kept || (lead t out).any ls.contains) then .reduce else base)
@@ -664,6 +764,13 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     let pass := !shape && (passes r.ctx x y || (!fs.isEmpty &&
       (x.filter fun (d,_) => !skip.contains d && (names x).count d == 1 && (names y).count d == 1).all fun (d,l) =>
         (y.find? (·.1 == d)).map (·.2) == some l && r.ctx.get l == .point))
+    let missing := x.filter fun (d,l) => !skip.contains d && r.ctx.get l == .point &&
+        (names x).count d == 1 && (names y).count d == 1 && y.contains (d,l)
+    let fs := if pass || shape then fs else fs ++ missing.map fun (d,_) => ⟨"take",d,d,0,1⟩
+    let widened := x.any fun (d,l) => r.ctx.get l == .top && !skip.contains d &&
+      (lookup r.indices l).any fun e => match e with
+        | .apply _ (.affine ..) _ | .apply _ (.slice ..) _ | .apply _ (.gather ..) _ => true
+        | _ => false
     let fixed := es.all fun e => match e with
       | .apply _ (.affine _ (some tap) [f]) _ => !causalFrame f || (labelOf t tap).scale == 1
       | _ => true
@@ -678,17 +785,11 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     let same := match es with
       | [.apply _ (.affine w _ [f]) (.output j)] => w == j && causalFrame f && rel == .window true
       | _ => false
-    let certainPrefix := match node t t.root with
-      | .red _ [a] n _ => match node t n with
-        | .co _ "where" [pr, v, _] => match node t pr, node t v with
-          | .pred _ (.le u w), .input j _ => a == u && i == j && out.contains w && (labelOf t w).extent == .axis a
-          | _, _ => false
-        | _ => false
-      | _ => false
     {map := {rel, features := fs, passes := pass, detached := !r.live, lag := r.lag,
-             unsure := unsure || (!r.realized && !certainPrefix && !coversRow t i)},
+             unsure := unsure || widened || (r.live && !r.realized)},
      keys := if same then "identity" else ks, keyConsumed := consumed, block, kept, same,
-     local_ := x.map fun (d, _) => localAlong t ls localCtx x (some d), absent := localAlong t ls localCtx x none}
+     local_ := x.map fun (d, _) => locality t ls r localCtx x y d,
+     absent := localAlong t ls localCtx x none}
 
 def rowFactor (t : Term) : Node → Option Nat
   | .draw _ => none

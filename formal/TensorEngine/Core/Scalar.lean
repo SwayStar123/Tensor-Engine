@@ -33,12 +33,12 @@ inductive Precision
 
 def Precision.halfUlp : Precision → Rat
   | .exact => 0
-  | .half => 1 / 2^25
-  | .brain => 1 / 2^134
+  | .half => 1 / 2^25 + 1 / 2^49
+  | .brain => 1 / 2^134 + 1 / 2^150
   | .single => 1 / 2^150
   | .double => 1 / 2^1075
 
-/-- The tie rounds to zero. A smaller positive addend still precludes a negative floor. -/
+/-- Include the half-step of the intermediate binary32 conversion at the half/bfloat tie. -/
 def literal (p : Precision) (x : Rat) : Sign :=
   ⟨decide (0 ≤ x), decide (x ≤ 0), decide (p.halfUlp < x), decide (x < -p.halfUlp)⟩
 
@@ -62,7 +62,7 @@ def activation (fn : String) (x : Range) : Range :=
   | "hardsigmoid" => { sign := nn, bounds := some (0, 1) }
   | "relu6" => { sign := nn, bounds := some (0, 6) }
   | "relu" | "abs" | "sq" => { sign := { nn with np := x.sign.nn && x.sign.np } }
-  | "sqrt" => { sign := { nn := x.sign.nn, np := x.sign.nn && x.sign.np, pos := x.sign.pos }, finite := x.sign.nn }
+  | "sqrt" | "sqrt0" => { sign := { nn := x.sign.nn, np := x.sign.nn && x.sign.np, pos := x.sign.pos }, finite := x.sign.nn }
   | "sin" | "tanh" => { bounds := some (-1, 1) }
   | "neg" => { sign := x.sign.flip }
   | "identity" => x
@@ -78,15 +78,18 @@ def flat (fn : String) (x : Rat) : Option Rat :=
   | "hardswish" => if x ≤ -3 then some 0 else none
   | _ => none
 
+def uniformValues (fn : String) (values : List Rat) := values.mapM (flat fn)
+
 /-- A positive, non-empty selection can lose strictness entrywise, but not in its sum. -/
 structure Selection where
   axis : Nat
-  chosen : Sign
+  source : Nat
 
 /-- Shape of a normalising expression. Indices name shared nodes in the DAG. -/
 inductive Form
   | other
   | fixed
+  | literal (nonzero nonneg : Bool)
   | square (source : Nat)
   | statistic (source : Nat) (rms : Bool)
   | shifted (source : Nat) (rms floor : Bool)
@@ -103,6 +106,7 @@ structure Fact where
   floor : Option Bool := none
   dominated : Bool := false
   raw : Bool := false
+  zeroSlice : Bool := false
   deriving Inhabited
 
 def top : Fact := { range := unknown, safe := false }
@@ -114,30 +118,45 @@ def combine (x y : Fact) : Fact :=
 
 def product (i j : Nat) (x y : Fact) : Fact :=
   let form := match x.form, y.form with
-    | .selector a, _ => Form.selected ⟨a, y.sign⟩
-    | _, .selector a => .selected ⟨a, x.sign⟩
+    | .selector a, _ => Form.selected ⟨a, j⟩
+    | _, .selector a => .selected ⟨a, i⟩
     | _, .inverse k true => if k == i && x.raw then .normalized else .other
     | .inverse k true, _ => if k == j && y.raw then .normalized else .other
-    | .normalized, .fixed | .fixed, .normalized => .normalized
+    | .normalized, .fixed | .fixed, .normalized
+    | .normalized, .literal true _ | .literal true _, .normalized => .normalized
     | _, _ => .other
   { combine x y with form, range := ⟨x.sign.mul y.sign, x.range.finite && y.range.finite, false, none⟩ }
 
 def add (x y : Fact) (sub : Bool) : Fact :=
   let b := if sub then y.sign.flip else y.sign
-  let form := match x.form with
-    | .statistic k m => Form.shifted k m b.pos
-    | _ => .other
+  let form := match x.form, y.form with
+    | .statistic k m, .literal _ true => Form.shifted k (m && !sub) b.pos
+    | _, _ => .other
   { combine x y with form, range := ⟨x.sign.add b, x.range.finite && y.range.finite, false, none⟩ }
 
-def reduce (x : Fact) (axes : List Nat) (mean localOnly : Bool) (row : Option Sign) : Fact :=
+def Fact.hasZeroSlice (x : Fact) : Bool := x.zeroSlice || (x.sign.nn && x.sign.np)
+
+def cat (x y : Fact) : Fact :=
+  { combine x y with
+    range := { sign := x.sign.join y.sign, finite := x.range.finite && y.range.finite }
+    zeroSlice := x.hasZeroSlice || y.hasZeroSlice }
+
+/-- A selected sum reduces a nonempty subrow of the unmasked operand. -/
+def source (get : Nat → Fact) (i : Nat) (axes : List Nat) (groups : Nat) : Nat :=
+  match (get i).form with
+  | .selected sel => if groups == 1 && axes == [sel.axis] then sel.source else i
+  | _ => i
+
+def reduce (get : Nat → Fact) (i : Nat) (axes : List Nat) (mean localOnly : Bool) (groups : Nat) (row : Option Sign) : Fact :=
+  let x := get i
+  let base := get (source get i axes groups)
   let form := match x.form with
     | .square k => Form.statistic k (mean && localOnly)
     | _ => .other
   let s := match x.form with
-    | .selected sel => if axes == [sel.axis] then sel.chosen else x.sign
-    | .square _ => row.getD x.sign
-    | _ => x.sign
-  { x with form, raw := false, range := { sign := s, finite := x.range.finite } }
+    | .square _ => row.getD base.sign
+    | _ => base.sign
+  { x with form, raw := false, zeroSlice := false, range := { sign := s, finite := base.range.finite } }
 
 def reciprocalRoot (x : Fact) (statZero : Bool) : Fact :=
   let (form, floor) := match x.form with

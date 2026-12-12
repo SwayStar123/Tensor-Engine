@@ -40,15 +40,6 @@ class Unfold(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     @staticmethod
     def unfold(graph, x, dims, name, config):
         layout = x.physical_layout

@@ -21,8 +21,8 @@ from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
-from ..defn import term
-from ..defn.rules import W, X, derive
+from ..defn import accumulate, normalise as radial, term
+from ..defn import rules as exponents
 from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read, mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value)
 
@@ -188,60 +188,53 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
-def _labels(op) -> tuple[tuple, tuple]:
-    """A norm's input labels in executed axis order and those its statistic reduces: a reduced batch or position
-    count's label counts it (positions one label); the order is the recorded layout's, else, where the reduction
-    names executed axes that place every label, theirs with the unreduced dims on the others in order, else the
-    engine's (batch, positions, *dims) (a module's axes, an image's, name its own layout, not the executed one;
-    `tests/test_defn.py` runs each against its kernel)."""
+def _reduction_layout(x, reduction):
+    """Where the reduction itself records all the axes, use its executed rank even for an implicit position."""
+    rank = reduction.rank
+    if rank is None:
+        return x.physical_layout
+    axes = [None] * rank
+    axes[0] = "batch"
+    for axis, e in zip(reduction.axes, reduction.extents, strict=True):
+        axes[axis] = e if isinstance(e, Dim) else "batch" if e.expr == "batch" else "position"
+    for layout in (x.physical_layout, x.placement):
+        if layout is None or len(layout) != rank:
+            continue
+        roles = tuple(d if d == "batch" or isinstance(d, Dim) else "position" for d in layout)
+        if all(roles[i] == axes[i] for i in reduction.axes):
+            return layout
+    if rank == 1 + len(x.dims):
+        return ("batch", *x.dims)
+    remaining = list(x.dims)
+    for d in axes:
+        if isinstance(d, Dim):
+            remaining.remove(d)
+    if not remaining:
+        return tuple("position" if d is None else d for d in axes)
+    if len(remaining) != axes.count(None):
+        raise DerivationError(f"{x.name}: the executed placement of the reduced axes is unknown")
+    other = iter(remaining)
+    return tuple(next(other) if d is None else d for d in axes)
+
+
+def _labels(op):
     x, reduction = op.inputs[0], op.attrs["over"]
-    labels = term.features(x.dims)
-    counts, extents = {}, {}
-    for e in reduction.extents:
-        if isinstance(e, Count):
-            name = "b" if e.expr == "batch" else "p"
-            counts[name] = counts.get(name, ONE) + e.scale
-            extents[name] = ("mul", extents.get(name, 1), e.expr)
-    b = term.Label("b", term.BATCH, count=counts.get("b"), extent=extents.get("b", "infer"))
-    p = term.Label("p", term.POSITION, count=counts.get("p"), extent=extents.get("p", "infer"))
-    reduced = [_reduced(x, labels, k, reduction) if isinstance(e, Dim) else
-               (b if e.expr == "batch" else p, None) for k, e in enumerate(reduction.extents)]
-    named: dict = {}
-    for lab, a in reduced:
-        named.setdefault(lab, a)
-    over, axes = tuple(named), tuple(named.values())
-    reduced = [lab for lab, _ in reduced]
-    default = term.laid_out(x, labels, b, p)
-    if x.physical_layout is not None or reduction.axes is None:
-        return default, over, axes
-    at = dict(zip(reduction.axes, reduced))
-    unreduced = [lab for lab in labels if lab not in over]
-    if b not in over:
-        at.setdefault(0, b)
-    if op.attrs.get("channel_axis") is not None and len(unreduced) == 1:
-        at[op.attrs["channel_axis"]] = unreduced[0]
-    if set(at) != set(range(len(at))) or not {b, *labels} <= set(at.values()):
-        return default, over, axes
-    order = [at[k] for k in range(len(at))]
-    return tuple(lab for k, lab in enumerate(order) if k == 0 or lab != order[k - 1]), over, axes
+    layout = _reduction_layout(x, reduction)
+    labels = list(term.laid_out(x, term.features(x.dims), layout=layout))
+    axes = reduction.executed(len(labels))
+    for axis, e in zip(axes, reduction.extents, strict=True):
+        label = labels[axis]
+        if isinstance(e, Dim):
+            if label.sort != term.FEATURE or label.dim != e:
+                raise DerivationError(f"{x.name}: axis {axis} does not hold reduced feature {e}")
+        else:
+            if label.sort != (term.BATCH if e.expr == "batch" else term.POSITION):
+                raise DerivationError(f"{x.name}: axis {axis} does not hold reduced count {e}")
+            labels[axis] = replace(label, count=e.scale, extent=e.expr)
+    return tuple(labels), tuple(labels[i] for i in axes), reduction.axes or ()
 
 
-def _reduced(x, labels, k: int, reduction) -> tuple:
-    """The label of the reduction's ``k``-th extent (a dim) and the executed axis naming it: the occurrence of it at
-    its named axis of the executed layout, where that axis holds it; else by its occurrence among the extents (None)."""
-    d, layout = reduction.extents[k], x.physical_layout or ("batch", "positions", *x.dims)
-    a = None if reduction.axes is None else reduction.axes[k] % len(layout)
-    if a is None or layout[a] != d:
-        return _occurrence(labels, d, k, reduction.extents), None
-    return [lab for lab in labels if lab.dim == d][layout[:a].count(d)], a
-
-
-def _occurrence(labels, d, k: int, dims) -> "term.Label":
-    """The label of ``dims[k]`` (a dim), by its occurrence among ``dims``."""
-    return [lab for lab in labels if lab.dim == d][dims[:k].count(d)]
-
-
-def _expression(kind, x=X, over=(), groups=1, axes=(), gain=W, eps=term.Const(()), clamp=None):
+def _expression(kind, x, over, groups, axes, gain, eps, clamp):
     if kind == "layer":
         mean = term.red("mean", over, x, "mean", groups, axes)
         x = term.co("sub", x, mean)
@@ -268,7 +261,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         labels, over, axes = _labels(op)
         gain = None
         if op.param is not None:
-            dims = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
+            channel = op.attrs.get("channel_axis")
+            dims = labels[-len(op.param.out_dims):] if channel is None else (labels[channel],)
+            if channel is not None and tuple(lab.dim for lab in dims) != op.param.out_dims:
+                raise DerivationError(f"{op.output.name}: the executed gain axes do not match its weight")
             gain = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
         y = _expression(kind, term.Input(labels, 0), over, reduction.groups, axes, gain,
                         term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op)), _eps(op) if op.attrs.get("clamp") else None)
@@ -276,9 +272,38 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
-    rule_set, assumes, own_stated = derive(kind, {k: _expression(k) for k in KINDS})
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
+
+    def sum_rule(self, op, d):
+        from .. import rules
+        from ..assumptions import Coherence, LAYER_NORM_UNCORRELATED, SHARED_BATCH_MEAN
+        from .base import Accumulation, backward_sum, gradient_formed, undeclared, use_positions, weight_gradient
+
+        if reason := _centred_share_failure(op, d):
+            why, ray = reason
+            where = f" on ray {ray}" if ray else ""
+            undeclared(op.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
+        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        sums = []
+        for t, site in forward:
+            law = accumulate.coherence(t)
+            assumes = ()
+            if law is None:
+                # The centring mean: examples may share a mean, feature coordinates are assumed uncorrelated.
+                if couples_slots(op):
+                    law, assumes = Coherence.ALIGNED, (SHARED_BATCH_MEAN,)
+                else:
+                    law, assumes = Coherence.INDEPENDENT, (LAYER_NORM_UNCORRELATED,)
+            sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), assumes, forward=True))
+        for site in backward:
+            if site.port is None:
+                spans = next(accumulate.slot_count(t) for t, _ in forward if isinstance(t, term.Red))
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=spans))
+            else:
+                sums.append(backward_sum(site.what, site.length, d))
+        return tuple(sums)
 
     builders = ("norm",)
 
@@ -326,6 +351,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise ValueError(f"unknown norm kind {kind!r}")
         if eps < 0:
             raise ValueError(f"norm {name}: eps {eps} < 0 (eps >= 0: eps = 0 is the only exactly scale-free divisor)")
+        if clamp and default_eps:
+            raise ValueError(f"norm {name}: a clamped norm requires an explicit epsilon")
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):

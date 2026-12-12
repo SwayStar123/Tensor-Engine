@@ -13,7 +13,7 @@ from .rules import Transfer
 
 def rank_one(t):
     """S' = A S + w vᵀ, y = qᵀ S'. An erasure uses the same write w and the same decayed state."""
-    if len(t.at) < 3 or len(t.args) != len(t.at):
+    if t.reverse or len(t.at) < 3 or len(t.args) != len(t.at):
         return False
     q, k, v, *gates = t.at
     if (q.labels != k.labels or q.labels[:-1] != v.labels[:-1] or t.state.labels != (*k.labels, v.labels[-1])

@@ -280,12 +280,6 @@ class Sinkhorn(Primitive):
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
 
-    def forward_zero(self, op, z, pz):
-        return False                        # positive entries
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 

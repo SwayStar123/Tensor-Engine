@@ -3,9 +3,8 @@
 A Transfer reads the ports of one node. Reading holds those ports' producers, so an effect (Emit, Acting,
 Require, Regime) stays in its own scope. Only a single node can be exported as a single RuleSet.
 
-A term builder can leave its operands formal (X, Y, W) where their labels do not affect the rule. The same
-builder gets concrete labelled operands for execution. A claim summarising several instructions must match the
-whole pattern, including repeated uses. No rule is selected by the name given to the resulting RuleSet.
+The registry declares a static claim program for Lean. Instantiation reads the actual term and must return
+that very program. Compound programs are checked one wire at a time; no rule is selected by a kind name.
 """
 from __future__ import annotations
 
@@ -23,10 +22,8 @@ from . import contractions, program, structure, term
 from .mask import Inverted
 from .program import Reading, dims, require
 
-X, Y, W = term.Input((), 0), term.Input((), 1), term.Param(())
 
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Transfer:
     """The forward and change terms, and a pullback yielding (input index, gradient) for each path."""
     value: r.Expr
@@ -79,7 +76,7 @@ def broadcast(x=None):
     return r.broadcast_pick(summed, (UNCORRELATED_COPY_GRADIENTS,))
 
 
-def _diagonal(a):
+def diagonal(a):
     change = present("GAIN_DELTA", sigma=Var("sigma"), dx=a.change, mu=Var("mu"), x=a.value, grown=Var("grown"))
     return Transfer(claim("GAIN_FORWARD", sigma=SIGMA, x=a.value),
                    Acting(change, init=(0,), grown=(2,), decorrelates=False),
@@ -90,7 +87,7 @@ def _diagonal(a):
 TO_END = r.Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 
-def _interpolate(a, b):
+def interpolate(a, b):
     """a + w (b - a): one mean-zero map acts on both changes. Its VJP reaches a twice."""
     change = present("LERP_DELTA", da=a.change, db=b.change, sigma=Var("sigma"), mu=Var("mu"),
                      a=a.value, b=b.value, grown=Var("grown"))
@@ -140,9 +137,10 @@ def _activation_stated(self, op, assumptions=None):
     return own + premises
 
 
-def _activation(x):
+@cache
+def _activation(table):
     """The registered function's growth profile, change bound and derivative under its input regime."""
-    table = tuple(sorted(ACTIVATIONS.items()))
+    x = _port(0)
     limited = r.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input"))
     regime = r.If(limited, r.Regime(x.value.index, "input"), r.NOTHING)
     bound = r.If(limited, r.If(r.Absent(x.change), r.NOTHING, r.Require(x.change, r.BOUNDED_CHANGE)), r.NOTHING)
@@ -160,12 +158,13 @@ def _fixed_stated(self, op, assumptions=None):
     return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
 
 
-def _fixed(a):
+def fixed(a):
     return Transfer(claim("GAIN_FORWARD", sigma=r.K, x=a.value),
                    present("GAIN_FORWARD", sigma=r.K, x=a.change),
                    lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=r.K)), stated=_fixed_stated)
 
 
+@cache
 def _port(i):
     """Operands are local ports, not expressions in the parent op's environment."""
     return Transfer(r.Input(i), r.Change(i), lambda g: ((i, g),))
@@ -187,9 +186,44 @@ def _broadcast_parameter(b):
 
 
 @cache
-def _summary(transfer, arity):
+def summary(transfer, arity):
     """Intern the closed program for an instruction family; only the port bindings vary."""
     return transfer(*map(_port, range(arity)))
+
+
+def activation():
+    return _activation(tuple(sorted(ACTIVATIONS.items())))
+
+
+@cache
+def binary(fn):
+    return _binary(fn, _port(0), _port(1))
+
+
+@cache
+def shift():
+    scale = r.Else(Var("sigma"), r.Need(Var("grown"), "grown"))
+    added = _binary("add", _port(0), Transfer(scale, r.UPDATE, lambda g: ()))
+    return replace(added, parameter=broadcast())
+
+
+@cache
+def offset():
+    return _binary("add", _port(0), Transfer(ONE_, r.NOTHING, lambda g: ()))
+
+
+@cache
+def stopped():
+    return replace(_port(0), pull=lambda g: ())
+
+
+@cache
+def zero():
+    return Transfer(r.X, r.NOTHING, lambda g: ())
+
+
+def identity():
+    return _port(0)
 
 
 def _softmax(t):
@@ -222,7 +256,7 @@ def _contraction(t, product, visit):
         local = replace(product, args=(port, weight))
         require(matrix.contracts(local), t, "a full input and output side for the matrix action")
         source = a.args[0] if isinstance(a, term.Move) and isinstance(a.ix, term.Aff) else a
-        return Reading(t, (visit(source),), program.matmul(product, scaled), matrix.contraction(_port(0)), b)
+        return Reading(t, (visit(source),), program.matmul(product, scaled), summary(matrix.contraction, 1), b)
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
@@ -234,7 +268,7 @@ def _contraction(t, product, visit):
     args = visit(a), visit(b)
     if not scaled and key_sum.over_keys(product, a, b):
         return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
-                       key_sum.key_sum(_port(0), _port(1)))
+                       summary(key_sum.key_sum, 2))
     over = contractions.summed(product)
     if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
             and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
@@ -244,35 +278,31 @@ def _contraction(t, product, visit):
     require(False, t, "a Gram law for this contraction and its two adjoint sums")
 
 
-def _fold(t, visit, variant):
+def _fold(t, visit):
     from . import fold
     x = visit(t.stream)
-    if t.step is t.stream and variant is None:
-        return Reading(t, (x,), lambda g, n, k, a: g.stream(a, n, t.count), _port(0))
+    if t.step is t.stream:
+        return Reading(t, (x,), lambda g, n, k, a: g.stream(a, n, t.count), identity())
     write = fold.write(t)
     if write is not None:
         b, weight = write
-        require(variant is None or variant == (weight is not None), t, "matching projected write arms")
         return Reading(t, (x, visit(b)),
                        lambda g, n, k, a, b: g.residual(a, b, n, scale=k, normalized=n if weight else None),
-                       _summary(fold.writes, 2), weight)
-    require(variant is None and t.step.labels == t.stream.labels, t,
+                       summary(fold.writes, 2), weight)
+    require(t.step.labels == t.stream.labels, t,
             "a transport bound for repeated non-additive writes")
     return Reading(t, (x, visit(t.step)), lambda g, n, k, a, b: g.stream_map(a, b, n),
-                   fold.through(_port(0), _port(1)))
+                   summary(fold.through, 2))
 
 
-def _coordinate(t, visit, variant):
+def _coordinate(t, visit):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
-        require(variant is None or normalise.matches(variant, parts), t, "matching divisor regimes")
-        return Reading(t, (visit(x),), program.projection(t, parts), _summary(normalise.normalise, 1), gain)
+        return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain)
     if parts := selection.parts(t):
         s, v, *_ = parts
-        require(variant is None or selection.matches(variant, parts), t, "matching selection regimes")
-        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), _summary(selection.selected, 2))
-    require(variant is None, t, "a common claim for all variants")
+        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2))
     if pair := _softmax(t):
         x, axis = pair
         if axis.sort == term.KEY:
@@ -280,58 +310,53 @@ def _coordinate(t, visit, variant):
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     match t.fn, t.args:
-        case fn, (x,) if fn is FN or structure.activation(replace(t, args=(X,))):
-            return Reading(t, (visit(x),), program.activation(fn), _activation(_port(0)))
+        case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
+            return Reading(t, (visit(x),), program.activation(fn), activation())
         case "mul", (term.Ein(args=(a, b)) as e, term.Fac()) if isinstance(a, term.Param) or isinstance(b, term.Param):
             return _contraction(t, e, visit)
         case "mul", (x, term.Draw(law=Inverted() as law) as draw) if draw.labels in (x.labels, x.labels[:1]):
             from .mask import masked
             per = "coordinate" if draw.labels == x.labels else "example"
-            return Reading(t, (visit(x),), program.mask(t, law, per), masked(_port(0)), draw)
+            return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw)
         case "mul", (term.Co(fn="mul" | "div" as op, args=(x, c)), term.Fac()) if (
                 all(isinstance(a, (term.Const, term.Buf, term.Co)) for a in term.walk(c))):
-            return Reading(t, (visit(x),), program.constant(t, c, op, scaled=True), _fixed(_port(0)))
+            return Reading(t, (visit(x),), program.constant(t, c, op, scaled=True), summary(fixed, 1))
         case "mul", (x, term.Fac()) | (term.Fac(), x):
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.scale(a, k, n), _fixed(_port(0)))
+            return Reading(t, (visit(x),), lambda g, n, k, a: g.scale(a, k, n), summary(fixed, 1))
         case "add", (a, term.Co(fn="mul", args=(term.Param() as w, term.Co(fn="sub", args=(b, start))))) if (
                 start is a and a.labels == b.labels and set(w.labels) <= set(a.labels)):
             return Reading(t, (visit(a), visit(b)), lambda g, n, k, x, y: g.lerp(x, y, n, n, dims(w)),
-                           _interpolate(_port(0), _port(1)), w)
+                           summary(interpolate, 2), w)
         case "mul", (x, term.Param() as w) | (term.Param() as w, x) if set(w.labels) <= set(x.labels):
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.gain(a, n, dims(w)), _diagonal(_port(0)), w)
+            return Reading(t, (visit(x),), lambda g, n, k, a: g.gain(a, n, dims(w)), summary(diagonal, 1), w)
         case "add", (x, w) if set(w.labels) <= set(x.labels) and _broadcast_parameter(w):
-            scale = r.Else(Var("sigma"), r.Need(Var("grown"), "grown"))
-            added = _binary("add", _port(0), Transfer(scale, r.UPDATE, lambda g: ()))
-            return Reading(t, (visit(x),), program.shift(t, w), replace(added, parameter=broadcast()), w)
+            return Reading(t, (visit(x),), program.shift(t, w), shift(), w)
         case "add", (x, (term.Const() | term.Buf()) as c):
-            return Reading(t, (visit(x),), program.constant(t, c, t.fn),
-                           _binary("add", _port(0), Transfer(ONE_, r.NOTHING, lambda g: ())))
+            return Reading(t, (visit(x),), program.constant(t, c, t.fn), offset())
         case "mul" | "div", (x, (term.Const() | term.Buf()) as c):
-            return Reading(t, (visit(x),), program.constant(t, c, t.fn), _fixed(_port(0)))
+            return Reading(t, (visit(x),), program.constant(t, c, t.fn), summary(fixed, 1))
         case "add" | "mul" as fn, (a, b) if a.labels == b.labels:
             build = (lambda g, n, k, x, y: g.add(x, y, n)) if fn == "add" else program.product(t)
-            return Reading(t, (visit(a), visit(b)), build, _binary(fn, _port(0), _port(1)))
+            return Reading(t, (visit(a), visit(b)), build, binary(fn))
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit, variant):
+def _instruction(t, visit):
     match t:
         case term.Input():
             return Reading(t)
         case term.Co():
-            return _coordinate(t, visit, variant)
+            return _coordinate(t, visit)
         case term.Rec():
             from .scan import rank_one, unroll
             require(rank_one(t), t, "a differentiated transition bound for this recurrence")
-            return Reading(t, tuple(map(visit, t.args)), program.unroll(t), unroll())
+            return Reading(t, tuple(map(visit, t.args)), program.unroll(t), summary(unroll, 0))
         case term.Stop(arg=x):
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n),
-                           replace(_port(0), pull=lambda g: ()))
+            return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
         case term.Const(value=0, like=term.Input() as x):
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.zero(a, n),
-                           Transfer(r.X, r.NOTHING, lambda g: ()))
+            return Reading(t, (visit(x),), lambda g, n, k, a: g.zero(a, n), zero())
         case term.Fold():
-            return _fold(t, visit, variant)
+            return _fold(t, visit)
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum", arg=term.Co(fn="mul", args=(a, b)), groups=1) if (
@@ -360,21 +385,38 @@ def read(t: term.Term) -> Reading:
 
     def visit(node):
         if node not in known:
-            known[node] = _instruction(node, visit, None)
+            cell = _instruction(node, visit)
+            known[node] = cell if cell.node is node else replace(cell, original=node)
         return known[node]
     return visit(t)
 
 
-def derive(name: str, t: term.Term | dict[str | bool, term.Term], forward_homogeneity=None):
-    """Export one instruction. A compound program needs Graph.define to retain internal rule environments."""
+def declare(name: str, result: Transfer, forward_homogeneity=None):
+    return _export(name, result, forward_homogeneity)
+
+
+@cache
+def _export(name, result, forward_homogeneity):
+    """The rule language and premise readers of an instruction, shared by export and instantiation."""
     from ..primitives.base import Primitive
-    cells = [_instruction(v, read, k) for k, v in t.items()] if isinstance(t, dict) else [read(t)]
-    result = cells[0].transfer
-    for cell in cells:
-        require(result is not None and cell.transfer is result
-                and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
-                cell.node, "Graph.define to compose local environments")
     rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
                       forward_homogeneity=forward_homogeneity, reads_logits=result.reads_logits,
                       ranks=result.ranks, source=result.pull.__module__)
     return rules, result.assumes, result.stated or Primitive.own_stated
+
+
+def instantiate(op, out, declared, *, requested=None):
+    """Select the local theorem on the actual node. A lowering must supply the same theorem."""
+    if declared.source is None:
+        if requested is not None:
+            require(requested.transfer is None, out, "the declared hand rule, not an instruction transfer")
+        return declared
+    cell = read(out)
+    require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
+            and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
+            out, "one local instruction with the op's actual input ports")
+    if requested is not None:
+        require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
+    result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
+    require(result is declared, out, "the registered instruction's claim and premises")
+    return result

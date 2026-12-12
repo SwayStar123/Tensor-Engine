@@ -9,18 +9,18 @@ from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
-from ..defn.rules import X, Y, derive
-from .base import (first_order, CARRIES, NARROWED, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian, weaker, NONPOSITIVE)
+from ..defn import rules as exponents
+from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+                   rescaled, scaled_tail, subgaussian)
 
 
-def _expression(a=X, b=Y):
+def _expression(a, b):
     return term.co("mul", a, b)
 
 
 class Mul(Primitive):
     kind = "mul"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("mul"))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
@@ -52,21 +52,6 @@ class Mul(Primitive):
         # a bounded factor keeps the other's tail (`heavier`: independent where both are, if their random sources are
         # disjoint); two sub-Gaussian ones make a sub-exponential (h * h)
         return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
-
-    def entry_floor(self, op, floors):
-        # a product of even powers of shared factors is nonnegative (h * h); of floored factors, at least their floors'
-        if op.has_factor:
-            return None
-        if all(k % 2 == 0 for k in _powers(op.output).values()):
-            return weaker(*floors) if None not in floors else NONNEGATIVE
-        return weaker(*floors)
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a product of one-signed factors, an odd number of them nonpositive
-        signs = [1 if f is not None else -1 if c is not None else None for f, c in zip(floors, ceilings)]
-        if op.has_factor or None in signs:
-            return None
-        return NONPOSITIVE if signs.count(-1) % 2 else None
 
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
@@ -117,16 +102,6 @@ class Mul(Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (xs[1], xs[0]), "times the other operand, a random factor")
-
-    # ----- structural zeros: a * b ---------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])

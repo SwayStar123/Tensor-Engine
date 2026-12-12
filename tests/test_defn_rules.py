@@ -82,3 +82,108 @@ def test_a_definition_is_enough(case):
         assert str(compiled.value) == str(reference.value)
     else:
         assert _program(case, True) == _program(case, False)
+
+
+def test_a_weighted_parameter_differential_cannot_lower_to_a_plain_weight():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    y = t.Input((t.B, t.P, t.feature(d)), 0)
+    w = t.Param(y.labels[-1:], (("out_dims", 0),))
+    assert g.define(t.Defn(t.co("mul", y, w)), [x], "plain").dims == x.dims
+    masked = t.Param(w.labels, w.slots, differential=t.Const((), 0.))
+    with pytest.raises(DerivationError, match="weighted parameter differential"):
+        g.define(t.Defn(t.co("mul", y, masked)), [x], "masked")
+
+
+def _repeated():
+    graph = Graph()
+    d = graph.dim("d", base_size=2)
+    i, j = t.features((d, d))
+    x, y = [graph.input(name, (d, d), encoding="dense") for name in ("x", "y")]
+    return graph, (x, y), t.Input((t.B, t.P, i, j), 0)
+
+
+@pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
+def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op):
+    graph, inputs, a = _repeated()
+    w = t.Param((a.labels[2],))
+    if op == "lerp":
+        b = t.Input(a.labels, 1)
+        out = t.co("add", a, t.co("mul", w, t.co("sub", b, a)))
+    elif op == "norm":
+        square = t.red("mean", a.labels[2:], t.co("sq", a))
+        out = t.co("mul", t.co("mul", a, t.co("rsqrt", t.co("add", square, t.Const((), 1e-5)))), w)
+    else:
+        out = t.co("mul" if op == "gain" else "add", a, w)
+    with pytest.raises(DerivationError, match="axis occurrences"):
+        graph.define(t.Defn(out), inputs, "wrong")
+    assert not graph.params and not graph.ops
+
+
+@pytest.mark.parametrize("root", ["sqrt", "sqrt0"])
+def test_clamping_a_shifted_root_cannot_drop_the_shift(root):
+    graph, inputs, a = _repeated()
+    square = t.red("sum", a.labels[2:], t.co("sq", a))
+    length = t.co(root, t.co("add", square, t.Const((), 9.)))
+    out = t.co("div", a, t.co("clamp", length, attr=1.))
+    with pytest.raises(DerivationError, match="div"):
+        graph.define(t.Defn(out), inputs, "shifted")
+
+
+def test_lowering_preserves_the_physical_axes_not_just_output_dims():
+    graph, inputs, a = _repeated()
+    i, j = a.labels[2:]
+    k = t.feature(graph.dim("k", base_size=3))
+    for out in (t.Co((t.B, t.P, j, i), "relu", (a,)),
+                t.move((t.B, k, t.P, i, j), t.Bc(k, 3), a)):
+        with pytest.raises(DerivationError, match="labelled axes"):
+            graph.define(t.Defn(out), inputs, "permuted")
+    inputs[0].layout = ("batch", 2, 3, i.dim, j.dim)
+    with pytest.raises(DerivationError, match="physical input axis"):
+        graph.define(t.Defn(t.red("sum", (t.P,), a)), inputs, "collapsed")
+
+
+def test_fold_count_is_checked_against_the_stream():
+    graph, (x, y), a = _repeated()
+    depth = Mono.of(depth=1)
+    stream = graph.stream(x, "stream", depth)
+    step = t.co("add", a, t.co("mul", t.Input(a.labels, 1), t.Fac()))
+    with pytest.raises(DerivationError, match="Fold"):
+        graph.define(t.Defn(t.Fold(a.labels, step, a, Mono())), (stream, y), "update")
+    result = graph.define(t.Defn(t.Fold(a.labels, step, a, depth)), (stream, y), "update")
+    assert result.producer.attrs["depth"] == depth
+
+
+def test_reverse_scan_is_not_a_forward_prefix():
+    from dataclasses import replace
+    from tensor_engine.primitives.delta_rule import _expression
+    graph = Graph()
+    dk, dv = [graph.dim(key, base_size=1) for key in ("dk", "dv")]
+    inputs = [graph.input(key, d, encoding="dense") for key, d in zip("qkv", (dk, dk, dv))]
+    rec = _expression(("q", "k", "v"), False, False, dk=t.feature(dk), dv=t.feature(dv), memory=Mono())
+    with pytest.raises(DerivationError, match="transition"):
+        graph.define(t.Defn(replace(rec, reverse=True)), inputs, "backwards")
+    assert graph.define(t.Defn(rec), inputs, "forward").dims == (dv,)
+
+
+def test_an_erased_transfer_cannot_be_bound():
+    from dataclasses import replace
+    from tensor_engine.defn.rules import read
+    graph, inputs, a = _repeated()
+    circuit = read(t.co("relu", t.co("add", a, t.Const((), 1.))))
+    with pytest.raises(DerivationError, match="transfer"):
+        replace(circuit, transfer=None).bind(graph, inputs, "y")
+    assert not graph.ops and "y_0" not in graph.tensors
+
+
+def test_builtin_rule_is_instantiated_on_the_actual_expression(monkeypatch):
+    from tensor_engine.primitives import of
+    graph, (x, y), a = _repeated()
+    op = graph.add(x, y, "sum").producer
+    primitive = of(op)
+    assert primitive._rules(op) is primitive.rule_set
+    changed = t.Defn(t.co("mul", a, t.Input(a.labels, 1)))
+    monkeypatch.setattr(primitive, "defn", lambda op: changed)
+    with pytest.raises(DerivationError, match="registered instruction"):
+        primitive._rules(op)

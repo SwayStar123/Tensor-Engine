@@ -21,15 +21,62 @@ REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward
             "predict")
 
 
+@pytest.fixture(scope="module")
+def sample_ops():
+    from tests.defn_corpus import corpus, graph
+    samples = {}
+    for make, _, _ in corpus(primitives.KINDS).values():
+        for op in graph(make).ops:
+            samples.setdefault(op.kind, op)
+        if samples.keys() == primitives.KINDS:
+            break
+    return samples
+
+
+def _prediction(op):
+    """One position and unit input moments, including the notes passed by a normalizer."""
+    from tensor_engine.torch_ops import Context
+
+    def extent(dim):
+        return dim.base_size or 4
+
+    ctx = Context(size=extent, base_size=extent, factor=lambda _: 1.0, init_scale=lambda _: 1.0,
+                  multiplier=lambda _: 1.0, base_residuals=lambda _: 1, base_std={}, seq_len=1, batch=1)
+
+    def predict(node):
+        return primitives.of(node).predict(node, [(1.0, 0.0)] * len(node.inputs), ctx)
+
+    for x in op.inputs:
+        if x.producer and primitives.of(x.producer).normalises:
+            predict(x.producer)
+    return predict(op)
+
+
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
-def test_every_primitive_defines_the_required_rules(kind):
+def test_every_primitive_defines_the_required_rules(kind, sample_ops):
     primitive = primitives.PRIMITIVES[kind]
+    op = sample_ops[kind]
     assert primitive.kind == kind
+    assert callable(primitive.defn(op).executes_as)
+    z = [False] * len(op.inputs)
+    pz = False if op.param else None
     for name in REQUIRED:
-        derived = name in ("run", "predict", "forward_zero", "backward_zero", "changes") and type(primitive).defn is not Primitive.defn
-        defines = primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not getattr(
-            Primitive, name)
-        assert derived or defines, f"{kind} does not define {name}"
+        if name in DIRECTIONS:
+            assert primitive.defines(name)
+        elif getattr(type(primitive), name) is getattr(Primitive, name):
+            if name == "predict":
+                rms, rho = _prediction(op)
+                assert math.isfinite(rms) and math.isfinite(rho)
+            elif name == "forward_zero":
+                assert isinstance(primitive.forward_zero(op, z, pz), bool)
+            elif name == "backward_zero":
+                inputs, weight = primitive.backward_zero(op, z, pz)
+                assert len(inputs) == len(z) and all(isinstance(v, bool) for v in inputs)
+                assert isinstance(weight, bool) if op.param else weight is None
+            elif name == "changes":
+                assert isinstance(primitive.changes(op, z, z, z, False, pz), bool)
+            else:
+                assert name == "run", f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
 
 

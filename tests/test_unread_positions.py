@@ -573,14 +573,15 @@ def test_a_feature_concat_records_its_joined_axis_once_even_where_its_dim_repeat
     from tensor_engine import Graph
     from tensor_engine.primitives import of
     from tensor_engine.primitives.base import attr_axes
-    from tensor_engine.primitives.concat import _placed
     g = Graph()
     n, h1, h2 = g.dim("n", width=1, base_size=3), g.dim("h1", width=1, base_size=2), g.dim("h2", width=1, base_size=1)
     parts = [g.input(name, (n, h), encoding="dense") for name, h in (("a", h1), ("b", h2))]
     op = g.concat(parts, (n, n), "joined").producer
     prim = of(op)
     assert op.attrs["joined"] == 1 and attr_axes(prim, op, None, "axis") == (1,)
-    assert [relation[1:3] for relation in _placed(prim, op)] == [(n, h1), (n, h2)]
+    out = prim.defn(op).out
+    assert out.ix.out is out.labels[-1] and out.ix.out.dim == n
+    assert tuple(l.dim for l in out.ix.axes) == (h1, h2)
     xs = [torch.zeros(2, 3, 2), torch.ones(2, 3, 1)]
     assert torch.equal(prim.run(op, xs, None, None), torch.cat(xs, dim=2))
 

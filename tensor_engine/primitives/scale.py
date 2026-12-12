@@ -8,7 +8,7 @@ from ..errors import FirstStepRefused
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
@@ -48,7 +48,7 @@ def _multiplier_sign(op) -> int | None:
     return None if "buffer" in op.attrs or None in signs else signs[0] * signs[1]
 
 
-def _expression(x=X, table=None, divide=False):
+def _expression(x, table=None, divide=False):
     if table is not None:
         x = term.co("div" if divide else "mul", x, table)
     return term.co("mul", x, term.Fac())
@@ -56,7 +56,7 @@ def _expression(x=X, table=None, divide=False):
 
 class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
@@ -172,9 +172,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)

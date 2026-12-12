@@ -38,7 +38,6 @@ from ..objectives import CROSS_ENTROPY
 import dataclasses
 import functools
 import math
-import sys
 from collections.abc import Callable, Iterator, Mapping
 from fractions import Fraction
 from types import MappingProxyType
@@ -58,7 +57,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
 from ..defn import selection
-from ..defn.rules import derive
+from ..defn import rules as exponents
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..defn import term
@@ -324,8 +323,7 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
     "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
     "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
-    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative",
-    consequence=("mul_delta",))
+    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative")
 
 NORMALIZER_EPS = Stated(
     "normaliser eps",
@@ -349,9 +347,9 @@ def _flips(op, assumptions) -> bool:
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
 
 
-def _expression(normalize, n, s, values, out, *, bias=None, top=None, count=None, every=False, eps=None, scale=None):
+def _expression(normalize, n, s, values, out, *, bias=None, count=None, eps=None, scale=None):
     ranking = term.co("add", s, bias) if bias is not None else s
-    selected = term.Sel(s.labels, ranking, n, top, count, every)
+    selected = term.Sel(s.labels, ranking, n, count)
     weights = term.co("mul", s, selected)
     if normalize:
         total = term.red("sum", (n,), weights, "normaliser")
@@ -379,13 +377,12 @@ class Route(Primitive):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
         selected scores' sum, normalised) times their value."""
         scores, values = op.inputs
-        n = term.feature(scores.dims[0])
-        d = tuple(map(term.feature, values.dims[1:]))
+        n, *d = term.features(values.dims)
         s = term.Input(term.laid_out(scores, (n,)), 0)
         v = term.Input(term.laid_out(values, (n, *d)), 1)
         bias = term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)) if op.attrs["selection_bias"] else None
-        out = _expression(op.attrs["normalize"], n, s, v, term.laid_out(op.output, d), bias=bias,
-                          top=op.attrs["top"], count=lambda ctx: executed_k(op, ctx), every=op.attrs["selects_all"],
+        out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
+                          count=_selection_count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         def execute(xs, w, ctx):
@@ -395,8 +392,31 @@ class Route(Primitive):
 
         return term.Defn(out, execute)
 
-    rule_set, assumes, own_stated = derive(kind, {k: _expression(k, *selection.operands()) for k in (False, True)})
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(selection.selected, 2))
     claims = rule_set.claims()
+
+    def sum_rule(self, op, d):
+        from ..assumptions import TRAINED_GAIN_READING
+        from ..defn import accumulate
+        from .base import Accumulation, backward_sum, derived_factor, gradient_formed
+
+        scores, values = (x.name for x in op.inputs)
+        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        sums = []
+        for t, site in forward:
+            if isinstance(t, term.Red):
+                # The spread premise bounds the selected sum relative to one score.
+                gain = semantics.quantity(selection.NORMALIZER, op, [d.forward[scores]]) - d.forward[scores]
+                assumes = spreads(op)
+            else:
+                weight = semantics.quantity(selection.WEIGHT, op, [d.trained(scores)])
+                gain = d.trained(op.output.name) - derived_factor(op, d) - weight - d.trained(values)
+                trained = (TRAINED_GAIN_READING,) if d.delta.get(op.output.name) is not None else ()
+                assumes = (UNCORRELATED_MEMBERS,) + trained
+            sums.append(Accumulation(site.what, site.length, gain, assumes, forward=True))
+        for site in backward:
+            sums.append(backward_sum(site.what if site.statistic else "score gradient", site.length, d))
+        return tuple(sums)
 
     builders = ("route",)
 
@@ -1006,24 +1026,15 @@ def members_sum(weights, values):
     return (weights.reshape(*weights.shape, *([1] * (values.dim() - weights.dim()))) * values).sum(lead)
 
 
+def _selection_count(op):
+    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
+
+
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    top_dim = op.attrs.get("top_dim")
-    if top_dim is not None:
-        k = ctx.size(top_dim)
-    else:
-        top = op.attrs["top"]
-        try:
-            v = reference_top(op) * top.value(ctx.ratios)
-            # each factor ratio**p errs by about (2 + |p| / 2 + |p ln ratio|) eps (pow's ulp, the ratio's and p's rounding)
-            tolerance = sys.float_info.epsilon * abs(v) * sum(
-                2 + abs(float(p)) * (0.5 + abs(math.log(ctx.ratios[a]))) for a, p in top.powers)
-        except KeyError as e:
-            raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
-        if abs(v - round(v)) > tolerance:
-            raise ValueError(f"route {op.output.name}: the top count is {v}, not an integer, at this shape")
-        k = round(v)
+    count = _selection_count(op)
+    k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:
         raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")

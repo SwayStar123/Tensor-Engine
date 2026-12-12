@@ -7,7 +7,7 @@ from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
 
@@ -57,13 +57,13 @@ def _largest_bound(rhos: tuple, blocks: int) -> float | None:
     return low
 
 
-def _expression(x=X, depth=None):
+def _expression(x, depth=None):
     return term.Fold(x.labels, x, x, depth, "depth")
 
 
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
-    rule_set, assumes, own_stated = derive(kind, _expression(),
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.identity(),
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
     unit_constant = False
@@ -151,15 +151,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def own_gains(self, op):
         return own_first()
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

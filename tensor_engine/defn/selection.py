@@ -10,11 +10,6 @@ from . import term
 from .rules import Transfer
 
 
-def operands():
-    n, d = term.Label("members", term.FEATURE), term.Label("values", term.FEATURE)
-    return n, term.Input((n,), 0), term.Input((n, d), 1), (d,)
-
-
 def parts(t):
     """A selected sum, optionally divided by the sum of those same scores."""
     match t:

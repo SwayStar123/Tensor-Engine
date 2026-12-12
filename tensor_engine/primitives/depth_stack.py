@@ -111,23 +111,14 @@ class DepthStack(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    # ----- structural zeros: the first entry is x --------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
     def defn(self, op):
         x = term.Input((term.B, term.P, *term.features(op.output.dims)), 0)
         first = _entry(x)
-        return term.Defn(first, lambda xs, w, ctx: depth_stack(xs[0]))
+        start = term.Fold(first.labels, first, first, op.attrs["depth"], None)
+        return term.Defn(start, lambda xs, w, ctx: depth_stack(xs[0]))
 
     def predict(self, op, xs, ctx):
         ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)

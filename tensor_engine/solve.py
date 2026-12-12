@@ -6151,8 +6151,9 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
             except UndeclaredSums:
                 continue
             unknown = ()
-            if not core_available() and (defn := primitives.of(op).defn(op)) is not None:
+            if not core_available():
                 from .defn import term
+                defn = primitives.of(op).defn(op)
                 # No normaliser proof: an exponential may require fixed sums on any of its inputs.
                 if any(isinstance(t, term.Co) and t.fn == "exp" for t in term.walk(defn.out)):
                     unknown = op.inputs

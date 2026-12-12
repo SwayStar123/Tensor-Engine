@@ -16,7 +16,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..overlap import Carry, Role
-from ..defn.rules import FN, X, derive
+from ..defn import rules as exponents
 from ..defn import term
 from .base import (ALL, BOUNDED, CARRIES, POSITIVE, BaseValue,
                    ConditionalMean, Dependence, centred_write,
@@ -165,7 +165,7 @@ def _lipschitz_claim(fn: str):
     return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
 
 
-def _expression(fn=FN, x=X):
+def _expression(fn, x):
     return term.co(fn, x)
 
 
@@ -179,7 +179,7 @@ def _registered() -> tuple:
     """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
     Lean rule cover the registry at import and generation time)."""
     if _Registry.rules is None or _Registry.snapshot != ACTIVATIONS:
-        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), derive("act", _expression())
+        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), exponents.declare("act", exponents.activation())
     return _Registry.rules
 
 
