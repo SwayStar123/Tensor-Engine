@@ -285,15 +285,19 @@ section FormPL
 variable {net} (hreg : net.RegPW) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
 include hreg hO
 
-/-- **The limit outer average of a regular use is Lipschitz in the own factors**: its rows are measurable with
-    polynomial growth (`pw0_prog`), whatever the kernels of the row expressions. -/
+/-- The outer rows of a regular use are measurable with polynomial growth along the limit rows (`pw0_prog`),
+    whatever the kernels of the row expressions. -/
+lemma oRow_pb (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (t : ℕ) :
+    ∀ c, NonSmooth.PB fun ξ => net.oRow k tr e t (net.uStar T Of ξ) (net.zStar T Of ξ) c := fun c =>
+  (pw0_prog hreg hO).pb_row (mat := net.pMat T) (tr := net.pTr) (σ := fun _ => 1) (K := net.K T)
+    (q := fun u z => net.oRow k tr e t u z c)
+    (pw0_oRow (net.idealZ Of) (fun j => pw0_idealZ hreg hO j) hreg k tr he t c)
+
+/-- **The limit outer average of a regular use is Lipschitz in the own factors.** -/
 lemma Form_pl (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (t : ℕ) :
     ∃ L, PseudoLipschitz (net.Form T Of k tr e t) L 0 := by
   obtain ⟨B, L, -, hQ⟩ := (net.oQ_regular hreg k t).2
-  exact NonSmooth.outerLim_pl_of_pb (fun c => (pw0_prog hreg hO).pb_row (mat := net.pMat T) (tr := net.pTr) (σ := fun
-      _ => 1)
-    (K := net.K T) (q := fun u z => net.oRow k tr e t u z c)
-    (pw0_oRow (net.idealZ Of) (fun j => pw0_idealZ hreg hO j) hreg k tr he t c)) hQ pad_pl
+  exact NonSmooth.outerLim_pl_of_pb (oRow_pb hreg T hO k tr he t) hQ pad_pl
 
 end FormPL
 

@@ -33,8 +33,8 @@ lemma lip_of_stepFree {d : ℕ} : ∀ {e : PExpr d}, e.LipWF → e.StepFree → 
       choose M hM0 hM using fun i => lip_of_stepFree (h.2 i) (hs i)
       refine ⟨|L| * ∑ i, M i, mul_nonneg (abs_nonneg _) (Finset.sum_nonneg fun i _ => hM0 i), fun x y => ?_⟩
       have hv : ‖(fun i => (args i).eval x) - fun i => (args i).eval y‖ ≤ (∑ i, M i) * ‖x - y‖ := by
-        refine (pi_norm_le_iff_of_nonneg (mul_nonneg (Finset.sum_nonneg fun i _ => hM0 i) (norm_nonneg _))).2 fun i =>
-            ?_
+        have hb : 0 ≤ (∑ i, M i) * ‖x - y‖ := mul_nonneg (Finset.sum_nonneg fun i _ => hM0 i) (norm_nonneg _)
+        refine (pi_norm_le_iff_of_nonneg hb).2 fun i => ?_
         simpa [Real.norm_eq_abs] using (hM i x y).trans (mul_le_mul_of_nonneg_right
           (Finset.single_le_sum (fun j _ => hM0 j) (Finset.mem_univ i)) (norm_nonneg _))
       have := hL (fun i => (args i).eval x) fun i => (args i).eval y

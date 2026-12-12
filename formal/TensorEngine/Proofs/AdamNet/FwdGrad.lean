@@ -104,7 +104,8 @@ lemma LipAt.hasDerivAt_comp {g u : ℝ → ℝ} {s : ℝ} (hg : LipAt g (u s)) (
   obtain ⟨C, hC⟩ := hg
   have h1 := hasDerivAt_iff_isLittleO.1 hu
   rw [hasDerivAt_iff_isLittleO]
-  refine Asymptotics.IsBigO.trans_isLittleO (g := fun x => u x - u s) (Asymptotics.IsBigO.of_bound C ?_) (by simpa using h1)
+  refine Asymptotics.IsBigO.trans_isLittleO (g := fun x => u x - u s) (Asymptotics.IsBigO.of_bound C ?_)
+    (by simpa using h1)
   filter_upwards [hu.continuousAt.eventually hC] with x hx
   simpa using hx
 

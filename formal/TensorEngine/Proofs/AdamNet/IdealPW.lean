@@ -83,9 +83,9 @@ include hEv hreg
 /-- Every regular row expression of the net is piecewise at the zero measure. -/
 lemma pw0_reR (t : ℕ) {e : RE Tag Vec} (he : e.RegPW net.Bdd) : PW0 (a := a) Ev fun u z => net.reR u z t e :=
   Net.reR_c1 (pwClass _ _ Ev) hEv hreg t (P := fun _ => True) (fun _ _ _ _ => trivial)
-    (Net.PrevSites.of_reg hreg (fun p _ _ _ => noAtom0 Ev p _) t) (Net.RowSites.of_reg hreg (fun p _ _ _ => noAtom0 Ev
-        p _) t _)
-    he (RE.reads_true e) (RE.RegWith.sites (fun p _ _ _ => noAtom0 Ev p _) e he)
+    (Net.PrevSites.of_reg hreg (fun p _ _ _ => noAtom0 Ev p _) t)
+    (Net.RowSites.of_reg hreg (fun p _ _ _ => noAtom0 Ev p _) t _) he (RE.reads_true e)
+    (RE.RegWith.sites (fun p _ _ _ => noAtom0 Ev p _) e he)
 
 lemma pw0_oRow (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (t : ℕ)
     (c : Fin (t * net.oP k + t * net.oP k + 1)) : PW0 (a := a) Ev fun u z => net.oRow k tr e t u z c :=
@@ -106,13 +106,11 @@ theorem pw0_idealZ (j : ℕ) :
 
 /-- **The ideal program is well formed** (`ProgWF`): every input and moment is a piecewise expression. -/
 theorem pw0_prog : ProgWF (net.idealPhi Of) (net.idealPsi Of) where
-  phi0 j := Net.phiR_slot (pwClass _ _ (net.idealZ Of)) (fun e => pw0_idealZ (a := j) hreg hO e) hreg (Pa := fun _ _
-      => True)
-    (fun _ _ _ _ _ => trivial) (fun a => Ins.reads_true _) j
+  phi0 j := Net.phiR_slot (pwClass _ _ (net.idealZ Of)) (fun e => pw0_idealZ (a := j) hreg hO e) hreg
+    (Pa := fun _ _ => True) (fun _ _ _ _ _ => trivial) (fun _ => Ins.reads_true _) j
     fun a t _ => Net.SlotSites.of_reg hreg (fun p _ _ _ => noAtom0 _ p _) a t
-  psi0 j := Net.psiR_slot (pwClass _ _ (net.idealZ Of)) (fun e => pw0_idealZ (a := j) hreg hO e) hreg (Pa := fun _ _
-      => True)
-    (fun _ _ _ _ _ => trivial) (fun a => Ins.reads_true _) j
+  psi0 j := Net.psiR_slot (pwClass _ _ (net.idealZ Of)) (fun e => pw0_idealZ (a := j) hreg hO e) hreg
+    (Pa := fun _ _ => True) (fun _ _ _ _ _ => trivial) (fun _ => Ins.reads_true _) j
     fun a t _ => Net.SlotSites.of_reg hreg (fun p _ _ _ => noAtom0 _ p _) a t
 
 end TensorEngine.Programs.AdamNet

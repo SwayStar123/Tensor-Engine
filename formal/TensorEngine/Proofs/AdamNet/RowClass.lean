@@ -63,9 +63,9 @@ lemma Reads.mono {P P' : Tag → Prop} (h : ∀ b, P b → P' b) : ∀ e : RE Ta
   | bmul _ e e', hr => ⟨Reads.mono h e hr.1, Reads.mono h e' hr.2⟩
   | vmul _ e, hr => Reads.mono h e hr
 
-/-- The kernel sites of a regular expression satisfy any `S` holding for Lipschitz-well-formed kernels in `K`. -/
-lemma RegWith.sites {K : PExpr 1 → Prop} {bdd : Vec → Prop} (hS : ∀ p e, p.LipWF → K p → S p e) :
-    ∀ e : RE Tag Vec, e.RegWith K bdd → e.Sites S
+/-- The kernel sites of a regular expression satisfy any `S` holding for Lipschitz-well-formed kernels in `ker`. -/
+lemma RegWith.sites {ker : PExpr 1 → Prop} {bdd : Vec → Prop} (hS : ∀ p e, p.LipWF → ker p → S p e) :
+    ∀ e : RE Tag Vec, e.RegWith ker bdd → e.Sites S
   | row _, _ | vpar _, _ | cst _, _ => trivial
   | sum es, h => fun i => RegWith.sites hS (es i) (h i)
   | scl _ _ e, h => RegWith.sites hS e h.2
@@ -103,15 +103,15 @@ def Net.Sites [Fintype Tag] (net : Net Tag Mat Vec) (S : PExpr 1 → RE Tag Vec 
 
 namespace Ins
 
-lemma RegWith.sites {S : PExpr 1 → RE Tag Vec → Prop} {K : PExpr 1 → Prop} {bdd : Vec → Prop}
-    (hS : ∀ p e, p.LipWF → K p → S p e) : ∀ i : Ins Tag Mat Vec, i.RegWith K bdd → i.Sites S
+lemma RegWith.sites {S : PExpr 1 → RE Tag Vec → Prop} {ker : PExpr 1 → Prop} {bdd : Vec → Prop}
+    (hS : ∀ p e, p.LipWF → ker p → S p e) : ∀ i : Ins Tag Mat Vec, i.RegWith ker bdd → i.Sites S
   | .fwd _ e, h | .bwd _ e, h | .row e, h => RE.RegWith.sites hS e h
   | .mom e e', h => ⟨RE.RegWith.sites hS e h.1, RE.RegWith.sites hS e' h.2⟩
 
 end Ins
 
 lemma Net.RegWith.sites [Fintype Tag] {net : Net Tag Mat Vec} {S : PExpr 1 → RE Tag Vec → Prop}
-    {K : PExpr 1 → Prop} (hS : ∀ p e, p.LipWF → K p → S p e) (hreg : net.RegWith K) : net.Sites S :=
+    {ker : PExpr 1 → Prop} (hS : ∀ p e, p.LipWF → ker p → S p e) (hreg : net.RegWith ker) : net.Sites S :=
   ⟨fun a => Ins.RegWith.sites hS _ (hreg.ins a), fun k p => ⟨RE.RegWith.sites hS _ (hreg.mgrad k p).1,
     RE.RegWith.sites hS _ (hreg.mgrad k p).2⟩, fun v p => ⟨RE.RegWith.sites hS _ (hreg.vgrad v p).1,
     RE.RegWith.sites hS _ (hreg.vgrad v p).2⟩⟩

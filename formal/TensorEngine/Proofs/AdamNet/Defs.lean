@@ -111,17 +111,17 @@ def Reads (P : Tag → Prop) : RE Tag Vec → Prop
   | bmul _ e e' => e.Reads P ∧ e'.Reads P
   | vmul _ e => e.Reads P
 
-/-- The maps are regular: σ pseudo-Lipschitz, g Lipschitz, a `bmul` kernel bounded, Lipschitz-well-formed and in `K`,
+/-- The maps are regular: σ pseudo-Lipschitz, g Lipschitz, a `bmul` kernel bounded, Lipschitz-well-formed and in `ker`,
     `vmul` of a bounded parameter. -/
-def RegWith (K : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) : RE Tag Vec → Prop
+def RegWith (ker : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) : RE Tag Vec → Prop
   | row _ => True
   | vpar _ => True
   | cst _ => True
-  | sum es => ∀ i, (es i).RegWith K bdd
-  | scl σ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ e.RegWith K bdd
-  | lip g e => Lip g ∧ e.RegWith K bdd
-  | bmul p e e' => (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ p.LipWF ∧ K p ∧ e.RegWith K bdd ∧ e'.RegWith K bdd
-  | vmul v e => bdd v ∧ e.RegWith K bdd
+  | sum es => ∀ i, (es i).RegWith ker bdd
+  | scl σ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ e.RegWith ker bdd
+  | lip g e => Lip g ∧ e.RegWith ker bdd
+  | bmul p e e' => (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ p.LipWF ∧ ker p ∧ e.RegWith ker bdd ∧ e'.RegWith ker bdd
+  | vmul v e => bdd v ∧ e.RegWith ker bdd
 
 /-- Regular with step-free kernels. -/
 abbrev Reg (bdd : Vec → Prop) (e : RE Tag Vec) : Prop := e.RegWith NonSmooth.PExpr.StepFree bdd
@@ -129,8 +129,8 @@ abbrev Reg (bdd : Vec → Prop) (e : RE Tag Vec) : Prop := e.RegWith NonSmooth.P
 /-- Regular, a `bmul` kernel may have steps (relu'). -/
 abbrev RegPW (bdd : Vec → Prop) (e : RE Tag Vec) : Prop := e.RegWith (fun _ => True) bdd
 
-lemma RegWith.mono {K K' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, K p → K' p) {bdd : Vec → Prop} :
-    ∀ {e : RE Tag Vec}, e.RegWith K bdd → e.RegWith K' bdd
+lemma RegWith.mono {ker ker' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, ker p → ker' p) {bdd : Vec → Prop} :
+    ∀ {e : RE Tag Vec}, e.RegWith ker bdd → e.RegWith ker' bdd
   | row _, _ | vpar _, _ | cst _, _ => trivial
   | sum es, hr => fun i => RegWith.mono h (hr i)
   | scl _ _ _, hr => ⟨hr.1, RegWith.mono h hr.2⟩
@@ -138,7 +138,7 @@ lemma RegWith.mono {K K' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, K p → K' p)
   | bmul _ _ _, hr => ⟨hr.1, hr.2.1, h _ hr.2.2.1, RegWith.mono h hr.2.2.2.1, RegWith.mono h hr.2.2.2.2⟩
   | vmul _ _, hr => ⟨hr.1, RegWith.mono h hr.2⟩
 
-lemma RegWith.pw {K : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} {e : RE Tag Vec} (h : e.RegWith K bdd) :
+lemma RegWith.pw {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} {e : RE Tag Vec} (h : e.RegWith ker bdd) :
     e.RegPW bdd := h.mono fun _ _ => trivial
 
 /-- The kernel of a regular `bmul` is Lipschitz. -/
@@ -146,7 +146,11 @@ lemma ker_lip {p : NonSmooth.PExpr 1} (h : p.LipWF) (hs : p.StepFree) : Lip fun 
   obtain ⟨L, hL0, hL⟩ := NonSmooth.PExpr.lip_of_stepFree h hs
   refine ⟨L, hL0, fun x y => ?_⟩
   have h : ‖(![x] - ![y] : Fin 1 → ℝ)‖ = |x - y| := by
-    rw [show (![x] - ![y] : Fin 1 → ℝ) = fun _ => x - y from by ext i; fin_cases i; rfl]
+    have e : (![x] - ![y] : Fin 1 → ℝ) = fun _ => x - y := by
+      ext i
+      fin_cases i
+      rfl
+    rw [e]
     simp [pi_norm_const]
   have := hL ![x] ![y]
   rwa [h] at this
@@ -173,30 +177,30 @@ def Reads (P : Tag → Prop) : Ins Tag Mat Vec → Prop
   | row e => e.Reads P
   | mom e e' => e.Reads P ∧ e'.Reads P
 
-def RegWith (K : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) : Ins Tag Mat Vec → Prop
-  | fwd _ e => e.RegWith K bdd
-  | bwd _ e => e.RegWith K bdd
-  | row e => e.RegWith K bdd
-  | mom e e' => e.RegWith K bdd ∧ e'.RegWith K bdd
+def RegWith (ker : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) : Ins Tag Mat Vec → Prop
+  | fwd _ e => e.RegWith ker bdd
+  | bwd _ e => e.RegWith ker bdd
+  | row e => e.RegWith ker bdd
+  | mom e e' => e.RegWith ker bdd ∧ e'.RegWith ker bdd
 
 /-- Regular with step-free kernels. -/
 abbrev Reg (bdd : Vec → Prop) (i : Ins Tag Mat Vec) : Prop := i.RegWith NonSmooth.PExpr.StepFree bdd
 
-lemma RegWith.mono {K K' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, K p → K' p) {bdd : Vec → Prop} :
-    ∀ {i : Ins Tag Mat Vec}, i.RegWith K bdd → i.RegWith K' bdd
+lemma RegWith.mono {ker ker' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, ker p → ker' p) {bdd : Vec → Prop} :
+    ∀ {i : Ins Tag Mat Vec}, i.RegWith ker bdd → i.RegWith ker' bdd
   | fwd _ _, hr | bwd _ _, hr | row _, hr => RE.RegWith.mono h hr
   | mom _ _, hr => ⟨RE.RegWith.mono h hr.1, RE.RegWith.mono h hr.2⟩
 
 end Ins
 
-def Outer.RegWith (K : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) (g : Outer Tag Vec) : Prop :=
-  ∀ p, (g.l p).RegWith K bdd ∧ (g.r p).RegWith K bdd
+def Outer.RegWith (ker : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) (g : Outer Tag Vec) : Prop :=
+  ∀ p, (g.l p).RegWith ker bdd ∧ (g.r p).RegWith ker bdd
 
 /-- Regular with step-free kernels. -/
 abbrev Outer.Reg (bdd : Vec → Prop) (g : Outer Tag Vec) : Prop := g.RegWith NonSmooth.PExpr.StepFree bdd
 
-lemma Outer.RegWith.mono {K K' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, K p → K' p) {bdd : Vec → Prop}
-    {g : Outer Tag Vec} (hr : g.RegWith K bdd) : g.RegWith K' bdd :=
+lemma Outer.RegWith.mono {ker ker' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, ker p → ker' p) {bdd : Vec → Prop}
+    {g : Outer Tag Vec} (hr : g.RegWith ker bdd) : g.RegWith ker' bdd :=
   fun p => ⟨RE.RegWith.mono h (hr p).1, RE.RegWith.mono h (hr p).2⟩
 
 variable [Fintype Tag] (net : Net Tag Mat Vec)
@@ -210,15 +214,15 @@ def WF : Prop := ∀ a, (net.ins a).Reads fun b => net.N.rk b < net.N.rk a
 def Bdd (v : Vec) : Prop := (net.vinit v).isSome
 
 /-- The regularity hypotheses: 0 < β₂ < 1 (β₁ is any real), every ε > 0, every map of every row expression regular,
-    the `bmul` kernels in `K`. -/
-structure RegWith (K : NonSmooth.PExpr 1 → Prop) : Prop where
+    the `bmul` kernels in `ker`. -/
+structure RegWith (ker : NonSmooth.PExpr 1 → Prop) : Prop where
   β₂pos : 0 < net.β₂
   β₂lt : net.β₂ < 1
   meps : ∀ k, 0 < net.meps k
   veps : ∀ v, 0 < net.veps v
-  ins : ∀ a, (net.ins a).RegWith K net.Bdd
-  mgrad : ∀ k, (net.mgrad k).RegWith K net.Bdd
-  vgrad : ∀ v, (net.vgrad v).RegWith K net.Bdd
+  ins : ∀ a, (net.ins a).RegWith ker net.Bdd
+  mgrad : ∀ k, (net.mgrad k).RegWith ker net.Bdd
+  vgrad : ∀ v, (net.vgrad v).RegWith ker net.Bdd
 
 /-- Regular with step-free kernels. -/
 abbrev Reg : Prop := net.RegWith NonSmooth.PExpr.StepFree
@@ -226,13 +230,13 @@ abbrev Reg : Prop := net.RegWith NonSmooth.PExpr.StepFree
 /-- Regular, the `bmul` kernels of the net may have steps (relu'). -/
 abbrev RegPW : Prop := net.RegWith fun _ => True
 
-lemma RegWith.mono {net : Net Tag Mat Vec} {K K' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, K p → K' p)
-    (hr : net.RegWith K) : net.RegWith K' :=
+lemma RegWith.mono {net : Net Tag Mat Vec} {ker ker' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, ker p → ker' p)
+    (hr : net.RegWith ker) : net.RegWith ker' :=
   ⟨hr.β₂pos, hr.β₂lt, hr.meps, hr.veps, fun a => (hr.ins a).mono h, fun k => (hr.mgrad k).mono h,
     fun v => (hr.vgrad v).mono h⟩
 
-lemma RegWith.pw {K : NonSmooth.PExpr 1 → Prop} {net : Net Tag Mat Vec} (h : net.RegWith K) : net.RegPW := h.mono fun
-    _ _ => trivial
+lemma RegWith.pw {ker : NonSmooth.PExpr 1 → Prop} {net : Net Tag Mat Vec} (h : net.RegWith ker) : net.RegPW :=
+  h.mono fun _ _ => trivial
 
 /-! ### The rows at one coordinate -/
 

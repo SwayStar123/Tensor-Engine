@@ -151,7 +151,7 @@ theorem vownDirMean_cont {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → 
     fun x x' hx => by
       obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
       have h := vdir_seq (T := T) (Λ := Λ) hreg.pw hwf (NoAtom.of_reg (scaleLr_reg hreg _) T _) hx hΛ hΛ₀ ht vs hrs
-          pl_coord_one
+        pl_coord_one
       beta_reduce at h
       exact h
 

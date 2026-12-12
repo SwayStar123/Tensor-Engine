@@ -91,7 +91,7 @@ variable (net) in
 abbrev scaleLr (η : ℝ) : Net Tag Mat Vec :=
   { net with mlr := fun k => η * net.mlr k, vlr := fun v => η * net.vlr v }
 
-lemma scaleLr_reg {K : PExpr 1 → Prop} (hreg : net.RegWith K) (η : ℝ) : (net.scaleLr η).RegWith K :=
+lemma scaleLr_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (η : ℝ) : (net.scaleLr η).RegWith ker :=
   ⟨hreg.β₂pos, hreg.β₂lt, hreg.meps, hreg.veps, hreg.ins, hreg.mgrad, hreg.vgrad⟩
 
 lemma scaleLr_wf (hwf : net.WF) (η : ℝ) : (net.scaleLr η).WF := hwf
@@ -192,16 +192,16 @@ variable {net Kk lr}
 lemma PrevSites.mono {t t' : ℕ} (h : net.PrevSites Kk lr t) (ht : t' ≤ t) : net.PrevSites Kk lr t' :=
   fun r hr => h r (hr.trans_le ht)
 
-/-- The kernel sites of a regular net are fine when every Lipschitz-well-formed kernel in `K` is, along any row
+/-- The kernel sites of a regular net are fine when every Lipschitz-well-formed kernel in `ker` is, along any row
     functional. -/
-lemma RowSites.of_reg {K : PExpr 1 → Prop} (hreg : net.RegWith K) (hS : ∀ p q, p.LipWF → K p → Kk p q) (t : ℕ)
+lemma RowSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, p.LipWF → ker p → Kk p q) (t : ℕ)
     (P : Tag → Prop) : net.RowSites Kk lr t P := fun a e _ hI =>
   RE.RegWith.sites (fun p _ hp hk => hS p _ hp hk) e (by
     have h := hreg.ins a
     rw [hI] at h
     exact h)
 
-lemma PrevSites.of_reg {K : PExpr 1 → Prop} (hreg : net.RegWith K) (hS : ∀ p q, p.LipWF → K p → Kk p q) (t : ℕ) :
+lemma PrevSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, p.LipWF → ker p → Kk p q) (t : ℕ) :
     net.PrevSites Kk lr t := fun r _ =>
   ⟨RowSites.of_reg hreg hS r _, fun k p => ⟨RE.RegWith.sites (fun p _ hp hk => hS p _ hp hk) _ (hreg.mgrad k p).1,
       RE.RegWith.sites (fun p _ hp hk => hS p _ hp hk) _ (hreg.mgrad k p).2⟩,
@@ -253,7 +253,7 @@ def SlotSites (a : Tag) (t : ℕ) : Prop :=
 
 variable {net Kk Pa}
 
-lemma SlotSites.of_reg {K : PExpr 1 → Prop} (hreg : net.RegWith K) (hS : ∀ p q, p.LipWF → K p → Kk p q) (a : Tag)
+lemma SlotSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, p.LipWF → ker p → Kk p q) (a : Tag)
     (t : ℕ) : net.SlotSites Kk Pa a t :=
   ⟨PrevSites.of_reg hreg hS t, RowSites.of_reg hreg hS t _,
     Ins.RegWith.sites (fun p _ hp hk => hS p _ hp hk) _ (hreg.ins a)⟩
@@ -453,8 +453,8 @@ lemma mom_c1 (hreg : net.RegPW) {Pa : Tag → Tag → Prop}
   have hr := hrd a
   have hse := hs.2.2
   rw [hi] at he hr hse
-  exact ⟨reR_c1 hC hev hreg t (hP a) hs.1 hs.2.1 he.1 hr.1 hse.1, reR_c1 hC hev hreg t (hP a) hs.1 hs.2.1 he.2 hr.2
-      hse.2⟩
+  exact ⟨reR_c1 hC hev hreg t (hP a) hs.1 hs.2.1 he.1 hr.1 hse.1,
+    reR_c1 hC hev hreg t (hP a) hs.1 hs.2.1 he.2 hr.2 hse.2⟩
 
 /-- The input of slot j is in the class, given the slot sites of its instruction. -/
 lemma phiR_slot (hreg : net.RegPW) {Pa : Tag → Tag → Prop}
@@ -534,9 +534,8 @@ lemma close_eval (hK : CloseCls C Kk A Z A' Z' U Zs) {bdd : Vec → Prop} {P : T
     ∀ e : RE Tag Vec, e.RegPW bdd → e.Reads P →
       e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) →
       RowClose A Z A' Z' fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
-  have hcP := fun (e : RE Tag Vec) he hs => hK.cls.eval (bdd := bdd) (P := fun _ => True) (fun b _ => hρP b) hμP hωP e
-      he
-    (RE.reads_true e) hs
+  have hcP := fun (e : RE Tag Vec) he hs => hK.cls.eval (bdd := bdd) (P := fun _ => True) (fun b _ => hρP b) hμP hωP
+    e he (RE.reads_true e) hs
   intro e
   induction e with
   | row a => exact fun _ hr _ => hρ a hr
