@@ -1638,7 +1638,7 @@ class Elementwise(Transform):
             block = gaussian_block_step(law, rows=self.moment is SecondMoment.ROWS)
             if block is not None:
                 return block
-        if not self.moment.sign_first_step(law) or (law.joint and law.matrix and law.uses > 1):
+        if not self.moment.sign_first_step(law) or (law.matrix and law.uses > 1 and law.needs_draw(fixed_norm=True)):
             return drawn_step(law, self, betas)
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
@@ -3294,7 +3294,7 @@ class Grafted(Transform):
         Q1's and the gain is Q1's size times Q2's gain per unit step (both read on the same fixed draw of the gradient's
         spectrum, so the ratio is taken within one realisation, not of independent means)."""
         from .step_constants import StepResponse
-        law = law.on_draw()
+        law = law.on_draw(paired=True)
         norm, direction = self.norm.first_step(law, betas), self.direction.first_step(law, betas)
         return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)  # boundary: float — numeric first-step constants
 

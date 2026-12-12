@@ -667,10 +667,14 @@ class GradientLaw:
     mean_sd: float = 0.0
     # where a step states its matrix model (`GAUSSIAN_STEP`, `DRAWN_STEP`)
     context: StepContext | None = field(default=None, compare=False, repr=False)
-    joint: bool = False      # take nonlinear combinations before averaging
+    joint: str | None = None      # own norm rescaling or paired with another step on this draw
 
-    def on_draw(self):
-        return replace(self, joint=True)
+    def on_draw(self, *, paired=False):
+        return replace(self, joint="pair" if paired else self.joint or "norm")
+
+    def needs_draw(self, *, fixed_norm: bool):
+        """A fixed norm factors out of a rescaling, not out of a pairing with another random norm."""
+        return self.joint == "pair" or (self.joint == "norm" and (not fixed_norm or self.tokens))
 
     @property
     def tokens(self):
@@ -1131,8 +1135,8 @@ def _many(law: GradientLaw) -> bool:
     return round(law.uses) > 8 * max(law.rows, int(law.cols)) and _independent(law)
 
 
-def _iid_shape(law: GradientLaw) -> tuple[int, int] | None:
-    if law.joint or law.mean or law.mean_sd or law.tokens:
+def _iid_shape(law: GradientLaw, *, fixed_norm: bool = False) -> tuple[int, int] | None:
+    if law.needs_draw(fixed_norm=fixed_norm) or law.mean or law.mean_sd or law.tokens:
         return None
     if law.x is None:
         cols = _lookup_colour(law)
@@ -1153,7 +1157,7 @@ def gaussian_block_step(law: GradientLaw, rows: bool) -> StepResponse | None:
     """A block of d live coordinates out of D has mean norm L E chi_d / E chi_D at fixed radius L
     (Gaussian radius independent of direction). RMS division uses the stored width, including dead entries."""
     _coordinate_law(law)
-    shape = _iid_shape(law)
+    shape = _iid_shape(law, fixed_norm=True)
     if shape is None:
         return None
     count, width = shape if rows else shape[::-1]
@@ -1805,7 +1809,7 @@ class _Entry:
 
     def response(self, law: GradientLaw, sc: StepContext) -> tuple[StepResponse, float]:
         """The transform's first step on ``law`` and its action ratio (a step read on a draw states it in ``sc``)."""
-        in_context = replace(law, context=sc, joint=self.sphere)
+        in_context = replace(law.on_draw() if self.sphere else law, context=sc)
         return self.transform.first_step(in_context, self.betas), self.transform.action_ratio(in_context, self.betas)
 
     def step(self, key: tuple[str, int], law: GradientLaw, sc: StepContext) -> ParamStep:
