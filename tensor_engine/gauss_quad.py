@@ -92,7 +92,7 @@ class Program:
 
     def derivative(self, slot: int, wrt: int) -> int:
         """The slot of d(``slot``)/d(slot ``wrt``) by forward-mode differentiation, every other slot (``x`` too) held
-        fixed: one rule per instruction kind. `inv` of a vanishing `sqrt` (a kink) makes the core refuse the cell."""
+        fixed: one rule per instruction kind. `inv` of a vanishing `sqrt` or `abs` (a kink) makes the core refuse the cell."""
         tangents: dict[int, int | None] = {}
 
         def tangent(k: int) -> int | None:
@@ -123,6 +123,7 @@ class Program:
             return None
         half = Fraction(1, 2)
         slope = {"neg": lambda: self.rat(-1),
+                 "abs": lambda: self.mul(i, self.inv(k)),
                  "sq": lambda: self.scaled(2, i),
                  "inv": lambda: self.neg(self.sq(k)),
                  "sqrt": lambda: self.inv(self.scaled(2, k)),
