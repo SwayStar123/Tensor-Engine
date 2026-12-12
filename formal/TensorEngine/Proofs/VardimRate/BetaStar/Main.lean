@@ -1,7 +1,10 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.SampleTail
+import TensorEngine.Proofs.VardimRate.BetaStar.GoodProbability
 import TensorEngine.Proofs.VardimRate.BetaStar.Anchor
+import TensorEngine.Proofs.VardimRate.BetaStar.Remainder
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessLinear
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessSpike
+import TensorEngine.Proofs.ProgramsModes.ClassRows
 
 open MeasureTheory Finset
 open scoped ENNReal
@@ -56,13 +59,7 @@ theorem vardim_beta_star_rate (P : Program C) {p q : ℕ} (hp : P.Valid p q)
   have hK := K.positive P.T
   obtain ⟨M, hM, hgood⟩ := P.good_probability p q hp hD R (K.radius P.T) hR hK
   obtain ⟨B, hB, hdec⟩ := P.decompose p q hp hD R hR K M hM
-  have hexact : ∀ ρ, Program.RatioBox R ρ → ∀ θ : P.Params, P.Stein ρ θ →
-      P.ApproxEquations ρ θ 0 → P.rowMean P.testClass (P.rowTest θ) = P.center ρ := by
-    intro ρ hρ θ hs hg
-    have hpρ : ∀ c, 0 < ρ c := fun c => zero_lt_one.trans_le (hρ.1 c).1
-    exact (P.exact_stage p q hp ρ hpρ θ hs hg
-      (fun t r hr => P.zdot_normal p q hp ρ hpρ θ hs hg t r hr)).2.2.2
-  obtain ⟨η, hη, hanchor⟩ := P.anchor p q hp R (K.radius P.T) ε hR hK hε hexact
+  obtain ⟨η, hη, hanchor⟩ := P.anchor p q hp R (K.radius P.T) ε hR hK hε
   let δ := min 1 (min η (ε/4) / B)
   have hδ : 0 < δ := lt_min zero_lt_one (div_pos (lt_min hη (by positivity)) hB)
   have hδ₁ : δ ≤ 1 := min_le_left _ _
