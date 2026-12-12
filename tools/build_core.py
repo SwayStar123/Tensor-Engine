@@ -8,7 +8,8 @@ compiler, gmp and libuv headers). Windows: the release's runtime links into a DL
 clang and static MinGW libraries; the DLL needs only system DLLs (`icu.dll`: Windows 10 1903 or later).
 
 ``python tools/build_core.py --windows <Lean Windows toolchain dir>`` cross-builds the DLL on Linux, running the
-toolchain's clang.exe under Wine: the Windows path, checked off Windows."""
+toolchain's clang.exe under Wine: the Windows path, checked off Windows. A native build then checks the generated
+quadrature table against the new library (`check_table`); a cross-built DLL leaves it unstamped (unread)."""
 from __future__ import annotations
 
 import os
@@ -153,10 +154,18 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
     return target
 
 
+def check_table() -> None:
+    """The core checks its generated quadrature table (`tensor_engine/quad_table.py`: recomputed, compared, stamped)."""
+    done = subprocess.run([sys.executable, "-m", "tensor_engine.quad_table", "--check"], cwd=ROOT)
+    if done.returncode:
+        sys.exit(done.returncode)
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--windows"] and len(sys.argv) == 3:
         print(build(windows=Path(sys.argv[2]).resolve()))
     elif len(sys.argv) == 1:
         print(build())
+        check_table()
     else:
         sys.exit("usage: python tools/build_core.py [--windows <Lean Windows toolchain dir>]")

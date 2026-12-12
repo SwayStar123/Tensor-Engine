@@ -1,11 +1,12 @@
 /- The Gaussian expectation op's protocol (`Core/Api.lean` dispatches `quad` here; `Core/Gauss.lean` checks).
 
-   `quad <ninstr> <instr>… <nslots> <k_1> … <G> <npts> <n_0> … <n_(npts-1)>` answers `<lo_num> <lo_den> <hi_num>
-   <hi_den>` per slot k_i: an enclosure of E g(Z), Z ~ N(0, 1), g = slot k_i at var = Z, over the cells
+   `quad <nparams> (<lo_num> <lo_den> <hi_num> <hi_den>)… <ninstr> <instr>… <nslots> <k_1> … <G> <npts> <n_0> …
+   <n_(npts-1)>` answers `<lo_num> <lo_den> <hi_num> <hi_den>` per slot k_i: an enclosure of E g(Z), Z ~ N(0, 1),
+   g = slot k_i at var = Z, valid for every parameter i in [lo_i, hi_i] (`expectRat_sound`), over the cells
    [n_i, n_(i+1)]·2^−G and the tails beyond (`expectMany`: the program runs once per cell).
-   An instruction is `r <num> <den>`, `pi`, `x`, `+ <i> <j>`, `- <i> <j>`, `* <i> <j>`, `neg <i>`, `sq <i>`, `inv <i>`,
-   `sqrt <i>`, `exp <i>`, `tanh <i>`, `erf <i>`, `sin <i>` or `softplus <i>` (`Instr`'s constructors in order, less
-   `param`), its slots earlier ones. -/
+   An instruction is `r <num> <den>`, `pi`, `p <i>` (parameter i < nparams), `x`, `+ <i> <j>`, `- <i> <j>`,
+   `* <i> <j>`, `neg <i>`, `sq <i>`, `inv <i>`, `sqrt <i>`, `exp <i>`, `tanh <i>`, `erf <i>`, `sin <i>` or
+   `softplus <i>` (`Instr`'s constructors in order), its slots earlier ones. -/
 import TensorEngine.Core.Gauss
 import TensorEngine.Core.Protocol
 
@@ -13,10 +14,15 @@ namespace TensorEngine.Core.GaussApi
 
 open TensorEngine.Core.Protocol TensorEngine.Core.Interval
 
-def instr : Parser Instr := do
+/-- An instruction whose parameters are below `params`. -/
+def instr (params : Nat) : Parser Instr := do
   match ← token with
   | "r" => .rat <$> rat
   | "pi" => pure .pi
+  | "p" => do
+    let i ← nat
+    if params ≤ i then throw s!"no parameter {i}"
+    pure (.param i)
   | "x" => pure .var
   | "+" => .add <$> nat <*> nat
   | "-" => .sub <$> nat <*> nat
@@ -57,9 +63,10 @@ def showEnd (n : Int) : String :=
   let q := mkRat n (Nat.pow 2 P)
   s!"{q.num} {q.den}"
 
-/-- `<ninstr> <instr>…`: a program reading only earlier slots (also `vanish`'s and `parity`'s). -/
-def program : Parser (List Instr) := do
-  let prog ← repeatP instr (← nat)
+/-- `<ninstr> <instr>…`: a program reading only earlier slots and parameters below `params` (also `vanish`'s and
+    `parity`'s). -/
+def program (params : Nat) : Parser (List Instr) := do
+  let prog ← repeatP (instr params) (← nat)
   if !backward 0 prog then throw "an instruction reads a later slot"
   pure prog
 
@@ -82,13 +89,18 @@ def grid : Parser (Nat × List Int) := do
   if !(← get).isEmpty then throw "trailing input"
   pure (G, pts)
 
+/-- `<nparams> (<lo> <hi>)…`: each parameter's rational range. -/
+def box : Parser (List (Rat × Rat)) := do
+  repeatP (do pure (← rat, ← rat)) (← nat)
+
 def run : Parser String := do
   let op ← token
   if op != "quad" then throw s!"unknown op '{op}'"
-  let prog ← program
+  let bs ← box
+  let prog ← program bs.length
   let ks ← slots prog
   let (G, pts) ← grid
-  let Is ← StateT.lift (expectMany prog ks [] G pts)
+  let Is ← StateT.lift (expectMany prog ks (ratBox bs) G pts)
   pure (" ".intercalate (Is.map fun I => s!"{showEnd I.lo} {showEnd I.hi}"))
 
 end TensorEngine.Core.GaussApi

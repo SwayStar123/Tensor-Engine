@@ -52,4 +52,4 @@ class CoreWheel(bdist_wheel):
 
 
 setup(cmdclass={"build_py": BuildPy, "bdist_wheel": CoreWheel}, distclass=CoreDistribution,
-      package_data={"tensor_engine": ["_core/*.so", "_core/*.dylib", "_core/*.dll"]})
+      package_data={"tensor_engine": ["_core/*.so", "_core/*.dylib", "_core/*.dll", "quad_table.json"]})
