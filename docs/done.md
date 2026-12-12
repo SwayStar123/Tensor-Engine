@@ -2554,3 +2554,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   queries, and of a Gaussian matrix (entries N(m, b²)) given forward and transposed adaptive products in any order:
   known part + b (I − P_V) Z (I − P_U), Borel in the transcript, also with an independent random mark. One proof for
   the G10 transcript chain, VarDim β* conditioning and the Borel-feedback induction.
+- **Transformer on the generated net (2026-12-12, R10).** Every Transformer limit theorem and claim runs on
+  `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
+  (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
+  fields are `Fld.adj`.
