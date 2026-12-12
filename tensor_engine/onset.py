@@ -1271,9 +1271,10 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     """By trained parameter, what its readings rest on: where some step passed a rule falling in an input or a kink
     (`Orders.interval_inputs`), the parameters upstream of each such input, then every parameter whose later gradient
     reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params` states
-    that). In the staircase class (both brackets, `_staircase`) without `BOX_CORNER_PEAK`: the box's largest value is
-    an upper enclosure, which no coefficient reads there (every update is `mu` at readings at or above eps); its
-    lower edge's premises size eps too and stay. The run still states it (`Orders.stated`)."""
+    that). In the staircase class (both brackets, `_staircase`) without `BOX_CORNER_PEAK` where eps is not sized at a
+    boxed reading (`_sized_off_box`): the box's largest value is an upper enclosure, which no other coefficient reads
+    there (every update is `mu` at readings at or above eps); its lower edge's premises size eps too and stay. The run
+    still states it (`Orders.stated`)."""
     try:
         out = orders(derivation, optimizer)
     except DerivationError:
@@ -1281,10 +1282,20 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     staircase = out.bracketed and _staircase(out) and _staircase(out.lower)
     found: dict[str, tuple[Stated, ...]] = {}
     for t, stated in out.interval_inputs.items():
-        kept = tuple(s for s in stated if not (staircase and s is BOX_CORNER_PEAK))
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
+            drop = staircase and _sized_off_box(derivation, out, p)
+            kept = tuple(s for s in stated if not (drop and s is BOX_CORNER_PEAK))
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
     return {p: stated for p, stated in found.items() if stated}
+
+
+def _sized_off_box(derivation, run: Orders, p: str) -> bool:
+    """Whether ``p``'s eps (none sized: true) is at or above a reading no box raises: its steady gradient or a lower
+    bracket's (`solve.labelled_eps_readings` sizes it at their smallest)."""
+    eps = derivation.params[p].eps_gradient
+    reads = [derivation.params[p].grad, *(step.get(p) for step in run.lower.grad),
+             *(g for step in run.lower.layer_grad for g in step.get(p, ()))]
+    return eps is None or any(r is not None and r.le(eps) for r in reads)
 
 
 def _moved_by(graph, params: set[str]) -> set[str]:

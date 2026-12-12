@@ -171,6 +171,9 @@ def test_the_box_peak_reaches_coefficients_only_outside_the_staircase_class(opti
     found = {p: {s.name for s in stated} for p, stated in interval_params(e, optimizer).items()}
     expected = edge if optimizer is ADAM else edge | {BOX_CORNER_PEAK.name}
     assert found == {"M": expected, "V": expected}
+    if optimizer is ADAM:       # planted: eps below every unboxed reading, so sized at a boxed one, keeps the peak
+        e.params["M"].eps_gradient = n(-5)
+        assert BOX_CORNER_PEAK.name in {s.name for s in interval_params(e, ADAM)["M"]}
 
 
 def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeypatch):
@@ -297,6 +300,9 @@ def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu, r
     breaks (h - h cancels; relu(-relu(h)) has no symmetric input). Cor 3b (N1) is read off those rows, so Z states
     `NORMALISER_INIT_ROWS` and the row premise that fails, in the staircase class too (Adam): eps is sized there."""
     d = derive_for(_cancelled_norm_input(dead_relu), optimizer)
+    run = orders(d, optimizer)
+    in_class = run.bracketed and onset_module._staircase(run) and onset_module._staircase(run.lower)
+    assert in_class is (optimizer is ADAM)
     assert NORMALISER_INIT_ROWS in d.param_stated["Z"]
     assert row_premise.name in {s.name for s in d.param_stated["Z"]}      # stated in a variant naming its reads
 
