@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionModel
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowStep
 
