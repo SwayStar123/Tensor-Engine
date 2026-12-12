@@ -12,6 +12,7 @@ bilinearly: the own part at u's correlation, the rest at h's.
 from __future__ import annotations
 
 import math
+from collections.abc import Container
 from dataclasses import dataclass
 
 from .assumptions import Stated
@@ -87,6 +88,12 @@ class OwnRow:
         ms = LINEAR_INIT_COHERENT.evaluate(k=ctx.factor(t), c=math.sqrt(own), n=n, s=sigma,
                                            m4=ENTRY_KURTOSIS[law] * sigma ** 4, z=n * (x[0] ** 2 - own * sigma ** 2))
         return math.sqrt(ms), (clt ** 2 * rho + (ms - clt ** 2) * u[1]) / ms
+
+
+def unit_rescales(op: Op, own: Container[str], fact_producers: Container[Op] = ()) -> bool:
+    """Unit gauge divides these outputs by their predicted RMS when nonzero.
+    Without execution-specific value exemptions, consider every potential rescaling."""
+    return (of(op).unit_constant or op.output.name in own) and op not in fact_producers
 
 
 def own_rows(graph: Graph, prov: InitProvenance) -> dict[str, OwnRow]:

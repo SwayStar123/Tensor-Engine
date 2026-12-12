@@ -48,6 +48,7 @@ def _live_source(t, d, base):
 def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
     """Pull coordinate maps to the leaves: pointwise functions commute with reindexing."""
     from .entrywise_cones import scalar_cone_op
+    from .own_rows import own_rows, unit_rescales
     from .primitives import of
     from .primitives.base import declared_base
     rows = measurable.rows(d)
@@ -63,7 +64,7 @@ def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
                 break
         coord = 0 if held == original else maps.setdefault((held, path if held is None else ()), len(maps) + 1)
         key = ids.setdefault(t, len(ids) + 1)
-        if opaque or (t is not stream and any(of(op).unit_constant for op in d.graph.upstream_ops((t,)))):
+        if opaque or (t is not stream and any(unit_rescales(op, own) for op in d.graph.upstream_ops((t,)))):
             return core.lineage_opaque(key, coord)
         if energy and _live_source(t, d, declared_base(t, d.graph)):
             live.add(key)
@@ -86,7 +87,7 @@ def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
         p = of(op)
         # Unit gauge can rescale a whole homogeneous output, never a summand
         # whose relative coefficient the checker would use for cancellation.
-        if p.stream_role is not None or p.unit_constant and not whole:
+        if p.stream_role is not None or not whole and unit_rescales(op, own):
             return source(t, path)
         if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
             return read(op.inputs[0], path, whole)
@@ -114,6 +115,8 @@ def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
         return source(t, path)
 
     with provenance.scoped(rows.init):
+        own = provenance.cached(("lineage own rows",), d.graph,
+                                lambda: own_rows(d.graph, provenance.init_provenance(d.graph)))
         term = read(x)
     return term, live
 

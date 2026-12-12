@@ -144,6 +144,34 @@ def test_unit_activation_scale_can_cancel_a_shift(scale, constant):
             assert seen["sum"][0].var(dim=-1).min() > 0
 
 
+@pytest.mark.parametrize("unit", [False, True])
+def test_unit_own_row_rescaling_can_undo_a_shrinking_summand(unit):
+    g = Graph()
+    vocab, h, k = g.dim("vocab", base_size=8), g.dim("h", width=1, base_size=64), g.dim("k", base_size=8)
+    x = g.linear(g.input("tokens", vocab, encoding="one_hot"), h, "W")
+    small = g.scale(x, Mono.of(depth=-1), "small")
+    tied = g.linear(small, vocab, "tied", shared="W", parameter_transpose=True)
+    y = g.norm(g.offset(tied, "shift", value=1), "y", kind="layer", eps=1e-6)
+    g.loss(g.linear(y, k, "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert not d.refuted_premises
+    assert BOUNDED_CENTRED_SHARE in d.stated
+    rules = parameterize(d, ADAM, UnitInit()) if unit else parameterize(d, ADAM)
+    base = {n: dim.base_size for n, dim in g.dims.items()}
+    for depth in (1, 16, 256):
+        shape = Shape(base, {"width": 1, "depth": depth}, {})
+        model_at_depth = GraphModel(g, d, rules, shape, unit=unit, seq_len=1)
+        if depth == 1:
+            initial = model_at_depth.state_dict()
+        else:
+            model_at_depth.load_state_dict(initial)
+        _, seen = model_at_depth(torch.arange(base["vocab"]).view(-1, 1), record=True)
+        if depth == 1:
+            reference = seen["tied"][0]
+            assert reference.var(dim=-1).min() > 0
+        assert torch.equal(seen["tied"][0], reference if unit else reference / depth)
+
+
 @pytest.mark.parametrize("written", [False, True])
 def test_cancelled_source_is_not_a_nonzero_witness(written):
     g = Graph()

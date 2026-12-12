@@ -37,7 +37,7 @@ from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
 from . import roles
 from . import torch_ops as ops
-from .own_rows import OwnNumbers, OwnRow, own_rows
+from .own_rows import OwnNumbers, OwnRow, own_rows, unit_rescales
 from .primitives import of
 from .primitives.base import Moments, weight_std
 from .primitives.route import Run
@@ -371,8 +371,7 @@ class GraphModel(torch.nn.Module):
                 y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
-            if (make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed
-                    and op not in self._fact_producers):
+            if make_unit and y[0] > 0 and not fixed and unit_rescales(op, self.own_rows, self._fact_producers):
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
