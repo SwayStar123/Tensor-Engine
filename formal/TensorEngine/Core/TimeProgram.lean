@@ -13,26 +13,28 @@ inductive Memory where | fixed | hybrid | slow deriving DecidableEq
 inductive Response where | auto | centred | undetermined | critical | below deriving DecidableEq
 inductive Regime where | declared | weak | drift | off deriving DecidableEq
 inductive Limit where | fixed | declared | fast | slow | hybrid deriving DecidableEq
-inductive Moment where | first | second | rms deriving Repr
-inductive Source where | dominance | transform | stated | derived | transform_declared | underived deriving Repr
+inductive Moment where | first | second | rms
+inductive Source where | dominance | transform | stated | derived | transform_declared | underived
 inductive Premise where
-  | iso | dominance | memory | forgetting | displacement | kept | moving | clock | equal | run | within | representable
+  | iso | dominance | sameOrders | memory | forgetting | displacement | kept | moving | clock | equal | run | within | representable
   | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
-  | monotonicity | sign | norm | innovations | mehler | negative | unknown | offset
+  | monotonicity | sign | norm | innovations | mehler | negative | unknown
+  | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | openOffset
+  | offset (pass : Bool) (lhs : List (Rat × Rat))
   | balance | rms | diffusion | clip | dominant | coscaled | shared | duration (matched : Rat)
   | statedInputs | statedCentred | symmetric | fixedEps | outside | noJoint
-deriving Repr
+
 
 inductive Reason where
   | missingRatio | missing (axes : List String) | boundary | crossing | undecided
   | moment (which : Moment) (why : Reason)
   | off | uncertain | beyond | custom | stationary | skew | heterogeneous
-  | unavailable (step : Bool) | filter (why : Refusal) | movement | mismatch | ignored | gain | growing | carrier
+  | unavailable (step : Bool) | filter (why : Refusal) | movement | mismatch | ignored | gain | cancel (o : Order) | growing (v : Order) | carrier
   | scale (why : Reason) | readout (why : Reason) | average (why : Refusal)
   | underived | law | unbounded | ball | weight (negative : Bool)
   | incomplete | rows | unread | relative | unasserted (effective : Exp)
   | damping (scales : List Exp) | init | trained | coupled | nonlinear | clipUnknown (why : Reason) | clip (rms : Exp)
-deriving Repr
+
 
 abbrev Grade := Rat × Rat
 abbrev Result := Except Reason Exp
@@ -74,6 +76,11 @@ structure Input extends Demand where
   duration : Option Rat
   parameter : Option Exp
   zeroInit : Option Bool
+  centring : Bool
+  entrywise : Bool
+  constant : Rat
+  skew : Option (Rat × Rat)
+  sums : Option (Rat × Rat)
 
 structure Output where
   lr : Result
@@ -113,6 +120,26 @@ def dominant (d : Demand) (noise : Exp) : Result := do
   if signs.contains 1 && signs.contains (-1) then throw .crossing
   return if signs.contains 1 then d.mean else noise
 
+/-- At the corner maximizing sqrt(D)/B, compare the sufficient offset bound exactly. -/
+def offset (i : Input) : Premise := Id.run do
+  if i.gaussian.isSome && i.centring then return .exactOffset
+  if !i.entrywise then return .cumulants
+  if i.clocks.base.isNone then return .noBetas
+  let some (rho, eps) := i.skew | return .noInputs
+  let axes := Exp.sortAxes (i.batch.axes ++ i.tokens.axes)
+  let missing := axes.filter fun a => (i.ranges.lookup a).isNone
+  if !missing.isEmpty then return .noRanges missing
+  let some (s3, s2) := i.sums | return .noSums
+  if rho == 0 then return .offset true []
+  let corner := axes.map fun a =>
+    let q := i.tokens.get a / 2 - i.batch.get a
+    let (lo, hi) := (i.ranges.lookup a).getD (1, 1)
+    (if q ≤ 0 then lo else hi, q)
+  let lhs := [(2*rho, 1), (s3, 1), (s2, -3/2), (i.constant, -1/2)] ++ corner
+  if eps == 0 then return .offset false lhs
+  let .ok sign := signLog ((eps, -1) :: lhs) | return .openOffset
+  return .offset (sign ≤ 0) lhs
+
 def regime (i : Input) (b : Exp) : Regime :=
   if i.declared then .declared else if i.mean != moment_candidate i.noise i.tokens then .off
   else if b == i.stepNoise then .weak else .drift
@@ -122,12 +149,13 @@ private def whenP (b : Bool) (p : Premise) : List Premise := if b then [p] else 
 def clockPremises (i : Input) : List Premise :=
   let x := i.seen i.clocks.first
   let y := i.seen i.clocks.second
-  let base : List Premise := [.iso, .dominance, .memory] ++ whenP i.change .forgetting ++
+  let dom := if i.mean == i.stepNoise then Premise.sameOrders else .dominance
+  let base : List Premise := [.iso, dom, .memory] ++ whenP i.change .forgetting ++
     whenP (i.delta != []) .displacement ++ whenP (x != [] || y != []) .kept
   if !i.sized || y == [] then base else
   base ++ match i.clocks.base with
   | some (a,b) =>
-    if !i.positiveEps || !i.adamForm || x != y then [.moving]
+    if !i.positiveEps || !i.adamForm || x != y || !(0 < a && a ≤ 1 && 0 < b && b ≤ 1) then [.moving]
     else if a > b then [.clock, .representable]
     else if a == b then [.equal, .representable]
     else if x == H && b ≤ 1/2 then [.run, .within, .representable] else [.moving]
@@ -145,7 +173,7 @@ def checkMemory (i : Input) (r : Filter.Report) : Except Reason Unit := do
 def gain (i : Input) (g : Grade) (r : Except Reason Filter.Report) : Result := do
   if i.corrected || i.fixed || (g.1 == 0 && i.damping.all (·.1 == 0)) then return []
   let s ← (← r).total.mapError .filter
-  if s.sign != .pos then throw .gain
+  if s.sign != .pos then throw (if s.sign == .neg then .gain else .cancel s.order)
   return i.seen s.order
 
 def ratio (i : Input) (g : Grade) (r : Except Reason Filter.Report) : Except Reason (Exp × Option Bool) := do
@@ -153,8 +181,8 @@ def ratio (i : Input) (g : Grade) (r : Except Reason Filter.Report) : Except Rea
   if i.clocks.first != .zero && !i.follows then throw .ignored
   let f ← r
   let v ← f.ratio.mapError .filter
-  if !v.le .zero then throw .growing
-  return (i.seen v, f.nonneg)
+  if !v.le .zero then throw (.growing v)
+  return (ofOrder v, f.nonneg)
 
 def limit (i : Input) (v : Option Exp) (p : Rat) : Limit :=
   if i.fixed then .fixed else if i.declared then .declared
@@ -291,7 +319,7 @@ def issue (i : Input) (r : Reading) : Output :=
     | _ =>
       let src := if i.stationary == .centred then Source.stated else
         match answer with | .derived => .derived | _ => .transform_declared
-      finish i r src (ps ++ whenP i.fixed .offset)
+      finish i r src (if i.fixed then ps ++ [offset i] else ps)
   else if i.declared then finish i r .stated (ps ++ [.exponents])
   else finish i r .transform ps
 
@@ -311,6 +339,9 @@ def prepare (i : Input) : Except (Reason × Source × List Premise) Reading := d
   let src := if i.fixed && i.stationary == .undetermined then Source.underived else .dominance
   if i.dominant.isNone then throw (.uncertain, src, ps)
   if let some e := err then throw ((if mode == .off then .off else e), src, ps)
+  if i.uncorrected then
+    for x in [i.clocks.first, i.clocks.second] do
+      if let .error e := top x .horizon then throw (.filter e, src, ps)
   if i.uncorrected && beyond then throw (.beyond, src, ps)
   if custom && mode != .weak && !i.declared then throw (.custom, src, ps)
   let ps := ps ++ whenP (!i.fixed && !i.executable) .filter
@@ -327,9 +358,9 @@ def prepare (i : Input) : Except (Reason × Source × List Premise) Reading := d
   let k := gainResult.toOption.getD []
   let ratioResult := if mode == .weak then (ratio i g mom).map some else .ok none
   let measured := ratioResult.toOption.join
-  let v := measured.map (·.1)
+  let v := measured.map fun r => shiftMono i.exposure r.1
   let carrier : Except Reason Unit := do
-    if v.any (· != H) then
+    if measured.any (·.1 != H) then
       if ← (← mom).carried.mapError .filter then throw .carrier
   let f := (v.elim (if i.fixed then root else a.toOption.getD []) (filtered_noise root)) + k
   let u := read f root g

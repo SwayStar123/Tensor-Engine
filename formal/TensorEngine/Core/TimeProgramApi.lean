@@ -1,9 +1,9 @@
-/- time.dominant <demand> <noise> <axis> compares the mean to noise / sqrt(axis).
+/- time.dominant <demand> <noise> <axis> answers whether orders tie, then the dominance result.
    time.schedule <demand> <noise> <delta> <batch> <tokens> <exposure> <memory> <clock pair> <base gaps?>
      <momentum filter?> <step filter?> <follows> <corrected> <executable> <sized> <adamForm> <positiveEps>
      <uncorrected> <grade?> <damping grades> <dominant?> <stationary> <meanResponse?> <covariance?>
      <centred> <monotone?> <entryBall?> <gaussian?> <window?> <change> <relative> <boundedClip?>
-     <duration?> <parameter?> <zeroInit?>
+     <duration?> <parameter?> <zeroInit?> <centring> <entrywise> <exposure constant> <rho3 and eps_bias?> <S3 S2?>
    Demand: mean monomial, optional rational ratio, list of (name, low, high). All data sizes and gradient
    monomials already in the parameter's units. Clocks and filters as in TimeFilterApi. Lists start with
    their length, flags are 0/1, ? allows _, grades are pairs of rationals. Answers: steps, rendered clocks,
@@ -54,7 +54,8 @@ def input : Parser Input := do
   return ⟨d, noise, delta, batch, tokens, exposure, c, ← optional TimeFilterApi.filter, ← optional TimeFilterApi.filter,
     ← flag, ← flag, ← flag, ← flag, ← flag, ← flag, ← flag, ← optional pair, ← repeatP pair (← nat),
     ← optional flag, ← stationary, ← optional mono, ← optional mono, ← flag, ← optional flag, ← optional flag,
-    ← optional flag, ← optional flag, ← flag, ← flag, ← optional flag, ← optional rat, ← optional mono, ← optional flag⟩
+    ← optional flag, ← optional flag, ← flag, ← flag, ← optional flag, ← optional rat, ← optional mono, ← optional flag,
+    ← flag, ← flag, ← rat, ← optional pair, ← optional pair⟩
 
 def reason : Reason → String
   | .missing axes => "missing " ++ " ".intercalate (toString axes.length :: axes.map escape)
@@ -84,7 +85,8 @@ def reason : Reason → String
   | .mismatch => "mismatch"
   | .ignored => "ignored"
   | .gain => "gain"
-  | .growing => "growing"
+  | .cancel x => "cancel " ++ TimeFilterApi.showOrder x
+  | .growing x => "growing " ++ TimeFilterApi.showOrder x
   | .carrier => "carrier"
   | .underived => "underived"
   | .law => "law"
@@ -140,7 +142,17 @@ def premise : Premise → String
   | .mehler => "mehler"
   | .negative => "negative"
   | .unknown => "unknown"
-  | .offset => "offset"
+  | .sameOrders => "sameOrders"
+  | .exactOffset => "exactOffset"
+  | .cumulants => "cumulants"
+  | .noBetas => "noBetas"
+  | .noInputs => "noInputs"
+  | .noSums => "noSums"
+  | .openOffset => "openOffset"
+  | .noRanges xs => "noRanges " ++ " ".intercalate (toString xs.length :: xs.map escape)
+  | .offset pass lhs =>
+    " ".intercalate ([if pass then "passed" else "failed", toString lhs.length] ++
+      lhs.flatMap fun (v, p) => [Exp.ratToString v, Exp.ratToString p])
   | .balance => "balance"
   | .rms => "rms"
   | .diffusion => "diffusion"
@@ -168,7 +180,10 @@ def answer (i : Input) : String :=
 def run : Parser String := do
   let reply ← match ← token with
     | "time.schedule" => answer <$> input
-    | "time.dominant" => do return result (dominant (← demand) (Forms.moment_candidate (← mono) (← mono)))
+    | "time.dominant" => do
+      let d ← demand
+      let noise := Forms.moment_candidate (← mono) (← mono)
+      return toString (d.mean == noise) ++ " " ++ result (dominant d noise)
     | _ => throw "unknown schedule op"
   if !(← get).isEmpty then throw "trailing input"
   return reply
