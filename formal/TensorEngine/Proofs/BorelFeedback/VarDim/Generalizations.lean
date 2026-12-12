@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeFrozen
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowEnvelope
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 
@@ -14,25 +16,12 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 variable (P : Program C M L) (c : C) (f : Row K × Row L → ℝ)
 
-/-- H1 with jointly Borel subquadratic exponential envelopes. -/
-def HCtrl {k l : ℕ} (μ : Measure (Row k)) (θ : Row l) (g : Row k × Row l → ℝ) : Prop :=
-  Measurable g ∧ ∃ r₀ > (0 : ℝ), ∃ H : Row k → ℝ, Controlled H ∧
-    (∀ u t, ‖t - θ‖ ≤ r₀ → |g (u,t)| ≤ H u) ∧
-    ∃ D : ℝ → Row k → ℝ, (∀ r, 0 < r → r ≤ r₀ → Measurable (D r) ∧
-      Integrable (D r) μ ∧ ∀ u, 0 ≤ D r u ∧ D r u ≤ H u) ∧
-    Tendsto (fun r => ∫ u, D r u ∂μ) (𝓝[Set.Ioi 0] 0) (𝓝 0) ∧
-    ∃ N : Set (Row k), MeasurableSet N ∧ μ N = 0 ∧ ∀ r, 0 < r → r ≤ r₀ →
-      ∀ u ∉ N, ∀ t, ‖t-θ‖ ≤ r → |g (u,t) - g (u,θ)| ≤ D r u
-
 /-- Controlled feedback uses exact reduction and never mixes orientations of a matrix. -/
 def CtrlHyp (p : Scales) : Prop :=
   ∃ b, ExactCore P p K ∅ b ∧
     let admitted := fun k (g : Row k × Row L → ℝ) => Measurable g ∧
       HCtrl (P.reducedLaw p k) (P.pop p k).θ (fun x => g (P.embed p ∅ b k x.2 x.1 0, x.2))
     P.integrands admitted K ∧ admitted K (P.classTest c f)
-
-/-- The forward-only and one-orientation regimes share the unit-scale population recursion. -/
-def unitScales : Scales := ⟨1, 1⟩
 
 /-- One orientation per matrix, restricted to the executed prefix. -/
 def OneOrientation (K : ℕ) : Prop := ∀ a < K, ∀ b < K, P.mat a = P.mat b → P.tr a = P.tr b
@@ -72,18 +61,6 @@ theorem vardim_controlled_forward (h : CtrlHyp P c f unitScales) (hf : ∀ k < K
     (fun a ha b hb _ => (hf a ha).trans (hf b hb).symm)
     (fun j hj => by simp [Program.normalizer, Program.inputClass, hf j hj])
   exact ⟨hg, ht, lattice_as_of_tails.{u} P c f (by simpa only [Filter.principal_univ] using ht)⟩
-
-/-- Freeze each gate at its prefix's population scalars. -/
-def Program.frozen (p : Scales) : Program C M 0 where
-  mat := P.mat
-  tr := P.tr
-  time := Fin.elim0
-  ordered := fun j => Fin.elim0 j
-  scalar := fun j => Fin.elim0 j
-  φ := fun k x => P.freeze p k x.1
-  source := P.source
-  target := P.target
-  momentClass := Fin.elim0
 
 /-- On small empirical squared discrepancies, H-cont permits comparison with a frozen-law sample. -/
 lemma rankfree_window_transfer {p : Scales} {v : Convention} {F : Filter (PosProfile C)}

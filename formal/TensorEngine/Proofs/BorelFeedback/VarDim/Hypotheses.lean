@@ -11,6 +11,9 @@ open Programs Programs.Measurable VardimRate VardimReal VardimReal.Forward
 
 variable {C : Type} [DecidableEq C] {M L K : ℕ} (P : Program C M L) (p : Scales)
 
+/-- The forward-only and one-orientation regimes share the unit-scale population recursion. -/
+def unitScales : Scales := ⟨1, 1⟩
+
 /-- Positive output coordinates of a population prefix. -/
 def Program.pos (k : ℕ) : Finset (Fin k) := Finset.univ.filter (fun j => 0 < P.pivot p j)
 

@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.Modes
 import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 
@@ -13,36 +14,6 @@ universe u
 open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (c : C) (f : Row K × Row L → ℝ)
-
-/-- A directed window ratio is indexed by its input/output pair. -/
-abbrev Edge (C : Type) := C × C
-
-/-- The edge of an instruction, including same-width self-loops. -/
-def Program.edge (k : ℕ) : Edge C := (P.inputClass k, P.outputClass k)
-
-/-- Instructions with an earlier opposite-orientation use. -/
-def Program.hasOpp (k : ℕ) : Prop := ∃ j < k, cls P.mat P.tr j = oppClass P.mat P.tr k
-
-/-- The directed edges whose ratios enter the Stein corrections. -/
-def Program.steinEdges (K : ℕ) : Set (Edge C) := {e | ∃ k < K, P.hasOpp k ∧ e = P.edge k}
-
-/-- Every used input-to-output edge, for the RMS-to-RMS norm control. -/
-def Program.allEdges (K : ℕ) : Set (Edge C) := {e | ∃ k < K, e = P.edge k}
-
-/-- Profiles whose input-to-output width quotients are bounded on E. -/
-def directedBox (E : Set (Edge C)) (R : ℝ) : Set (PosProfile C) :=
-  {n | ∀ e ∈ E, (n.1 e.1 : ℝ) ≤ R * n.1 e.2}
-
-/-- The square-root ratios; coordinates off E are fixed to zero. -/
-def edgeRatios (E : Set (Edge C)) (n : PosProfile C) : Edge C → ℝ :=
-  fun e => if e ∈ E then √((n.1 e.1 : ℝ) / n.1 e.2) else 0
-
-/-- The compact closure of realizable directed ratios. -/
-def gammaBox (E : Set (Edge C)) (R : ℝ) : Set (Edge C → ℝ) :=
-  closure (edgeRatios E '' directedBox E R)
-
-/-- Convention II has unit marginal scales and edge-based Stein factors. -/
-def Program.edgeScales (g : Edge C → ℝ) : Scales := ⟨1, fun k => g (P.edge k)⟩
 
 /-- The three local conclusions share a population at an arbitrary nonnegative ratio vector. -/
 def DirectedLocal (E : Set (Edge C)) (g : Edge C → ℝ) : Prop :=
@@ -69,21 +40,6 @@ lemma directed_local {E : Set (Edge C)} (hE : P.steinEdges K ⊆ E) (g : Edge C 
     exact active_master (q := .hybrid dead b) ⟨he,hi⟩ hl c hf
   · intro h hf
     exact active_master (q := .restricted) h hl c hf
-
-/-- Scaling an integer profile keeps its edge ratios and yields arbitrarily large minimum width. -/
-lemma directed_geometry (E : Set (Edge C)) (R : ℝ) :
-    IsCompact (gammaBox E R) ∧ IsPreconnected (gammaBox E R) ∧
-      (∀ n ∈ directedBox E R, edgeRatios E n ∈ gammaBox E R) ∧
-    ∀ g ∈ gammaBox E R, ∀ U ∈ 𝓝 g, ∀ m : ℕ,
-      ∃ n : PosProfile C, edgeRatios E n ∈ U ∧ m ≤ minDim n.1 := by
-  sorry
-
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
-/-- The all-ones integer profile satisfies any directed bound R ≥ 1. -/
-lemma unit_profile_directed (E : Set (Edge C)) {R : ℝ} (hR : 1 ≤ R) :
-    (⟨1, fun _ => Nat.zero_lt_one⟩ : PosProfile C) ∈ directedBox E R := by
-  intro e he
-  simpa [directedBox] using hR
 
 /-- T7(2a) population continuity and moving-centre tails. -/
 def DirectedBoxRate (E : Set (Edge C)) (R : ℝ) : Prop :=

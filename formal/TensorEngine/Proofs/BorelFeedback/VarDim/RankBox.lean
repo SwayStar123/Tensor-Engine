@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
 import TensorEngine.Proofs.BorelFeedback.RankModel
@@ -170,13 +171,6 @@ theorem vardim_feedback_rank_box {R : ℝ} (hR : 1 ≤ R)
   have hl := feedback_tube_transfer P c hR h hz
   exact ⟨he, hz, relations_from_zero P .source c hz, hg, hl, feedback_tube_gram P c hR h hl⟩
 
-/-- Moment-free gates give the constant-c* exactness hypothesis, including Borel gates. -/
-lemma moment_free_constant (P₀ : Program C M 0) (p : Scales)
-    (hm : ∀ k < K, Measurable (fun u => P₀.gate k u 0))
-    (hg : ∀ k < K, PolyBounded (fun u => P₀.gate k u 0)) (hs : ∀ k, p.σ k ≠ 0) :
-    ConstantHyp P₀ p K := by
-  sorry
-
 /-- Convert a program with no scalars to the existing moment-free VarDim execution. -/
 def Program.toMomentFreeSpec (P₀ : Program C M 0) : Spec C where
   M := M
@@ -212,8 +206,8 @@ theorem vardim_borel_rank_box (P₀ : Program C M 0) {R : ℝ} (hR : 1 ≤ R)
     RelationsStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
     GramStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) := by
   have h (r : C → ℝ) (hr : r ∈ ratioBox R) : ConstantHyp P₀ (P₀.balanced r) K :=
-    moment_free_constant P₀ _ hm hg (fun k => (Real.sqrt_pos.2 (div_pos
-      (zero_lt_one.trans_le (hr.1 _).1) (zero_lt_one.trans_le (hr.1 _).1))).ne')
+    moment_free_constant P₀ _ hm hg
+      (balanced_class_scales P₀ (fun b => zero_lt_one.trans_le (hr.1 b).1))
   obtain ⟨hm', hg'⟩ := moment_free_design_hyps P₀ hm hg
   have hΩ : ∀ r ∈ ratioBox R, ∀ s, LocalPrefixSupport P₀.toMomentFreeSpec K r s := by
     intro r hr s
