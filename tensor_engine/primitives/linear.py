@@ -173,6 +173,33 @@ def _base_size(dims) -> int | None:
     return None if None in sizes else math.prod(sizes)
 
 
+def fan_counts(op, graph, summed, other, selects):
+    """Update fans and rank caps for a matrix read, per member of a stack."""
+    fan_in = ONE if selects else total_size(summed)
+    fan_out = total_size(other)
+    fans = (1 if selects else _base_size(summed), _base_size(other))
+    over = op.attrs.get("support_over")
+    uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
+    # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
+    # unrecorded share leaves its base unknown
+    terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
+    counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
+                        fans[0]),
+              BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
+              # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
+              # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
+              BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
+              BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
+              BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
+                        None if None in fans else min(fans))]
+    if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
+        top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
+            over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
+        counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
+                   BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
+    return tuple(counts)
+
+
 def fan_dims(op) -> tuple[tuple, tuple]:
     """The dims a use sums over and the other side of its parameter's (its fan-in's and fan-out's)."""
     return summed_side(op), op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
@@ -517,32 +544,6 @@ class MatrixUse(Primitive):
         reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
-
-    def base_counts(self, op, graph):
-        fan_in, fan_out = read_fans(op)
-        summed, other = fan_dims(op)
-        selects = semantics.condition(Flag("selects"), op)
-        fans = (1 if selects else _base_size(summed), _base_size(other))
-        over = op.attrs.get("support_over")
-        uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
-        # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
-        # unrecorded share leaves its base unknown
-        terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
-        counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
-                            fans[0]),
-                  BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
-                  # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
-                  # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
-                  BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
-                  BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
-                  BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
-                            None if None in fans else min(fans))]
-        if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-            top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
-                over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
-            counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
-                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
-        return tuple(counts)
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
     def lipschitz_layouts(self, op):

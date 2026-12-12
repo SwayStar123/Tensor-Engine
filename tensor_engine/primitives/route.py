@@ -527,15 +527,6 @@ class Route(Primitive):
                 + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
-    def base_counts(self, op, graph):
-        over, values = op.inputs[0].dims[0], op.output.dims
-        sizes = [d.base_size for d in values]
-        top = top_base(op)
-        return (BaseCount("top", f"members selected of {over.name}", op.attrs["top"],
-                          int(top) if top.denominator == 1 else None),
-                BaseCount("size", f"value coordinates {' x '.join(d.name for d in values)}", op.output.size,
-                          None if None in sizes else math.prod(sizes)))
-
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,

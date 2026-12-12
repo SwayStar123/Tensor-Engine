@@ -661,6 +661,9 @@ class Primitive:
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
         count none of them is has an unknown base value.
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
+        if defn := self.defn(op):
+            from ..defn.bases import base_counts
+            return tuple(base_counts(op, graph, defn))
         return ()
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":

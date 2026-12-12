@@ -67,6 +67,7 @@ class Attend(Primitive):
         probs, v = op.inputs
         shown = visible_keys(probs)
         key = term.Label("k", term.KEY, count=op.attrs["keys"],
+                         extent=op.attrs.get("position_count") if shown is None else "infer",
                          shows=("all",) if shown is None else ("window", shown.empty or shown.pairs is None))
         query = term.position(op.attrs["queries"])
         heads = tuple(map(term.feature, probs.dims))

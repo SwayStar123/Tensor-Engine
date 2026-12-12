@@ -73,6 +73,9 @@ class Grouped(MatrixUse):
     def gradient_positions(self, op, graph):
         return linear.semantics.quantity(linear.POSITIONS, op)
 
+    def base_counts(self, op, graph):
+        return linear.fan_counts(op, graph, *linear.fan_dims(op), _selects(op))
+
     def sum_rule(self, op, d):
         return linear.grouped_sums(op, d)
 

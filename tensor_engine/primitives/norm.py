@@ -226,12 +226,14 @@ def _labels(op) -> tuple[tuple, tuple]:
     `tests/test_defn.py` runs each against its kernel)."""
     x, reduction = op.inputs[0], op.attrs["over"]
     labels = term.features(x.dims)
-    counts = {}
+    counts, extents = {}, {}
     for e in reduction.extents:
         if isinstance(e, Count):
             name = "b" if e.expr == "batch" else "p"
             counts[name] = counts.get(name, ONE) + e.scale
-    b, p = term.Label("b", term.BATCH, count=counts.get("b")), term.Label("p", term.POSITION, count=counts.get("p"))
+            extents[name] = ("mul", extents.get(name, 1), e.expr)
+    b = term.Label("b", term.BATCH, count=counts.get("b"), extent=extents.get("b", "infer"))
+    p = term.Label("p", term.POSITION, count=counts.get("p"), extent=extents.get("p", "infer"))
     reduced = [_reduced(x, labels, k, reduction) if isinstance(e, Dim) else
                (b if e.expr == "batch" else p, None) for k, e in enumerate(reduction.extents)]
     named: dict = {}
