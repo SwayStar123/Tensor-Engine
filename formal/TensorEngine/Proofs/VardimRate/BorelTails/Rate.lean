@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.ForwardIdentification
 import TensorEngine.Proofs.VardimRate.BorelTails.DepthBudget
 import TensorEngine.Proofs.VardimRate.BorelTails.ForwardBudget
 import TensorEngine.Proofs.VardimRate.BorelWitness
@@ -276,7 +277,24 @@ lemma forward_transfer (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : P.
     (R X : ℕ → ℝ → ℝ) (hI : BorelTailInvariant (allPositiveDesign P hp hf) H G R X P.D)
     (hT : G P.D (classTest P.spec P.cls P.test)) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1)) H.eval ε := by
-  sorry
+  let A := allPositiveDesign P hp hf
+  by_cases hv : Cheap A H (fun _ => 1)
+  · obtain ⟨K,hK,a,ha,hu⟩ := hv
+    refine ⟨K,hK,a,ha,fun n hn => ?_⟩
+    exact prob_le_one.trans (eventually_top.1 hu ⟨n,hn⟩)
+  have hzero : rowGate P.spec P.D P.D = 0 := by
+    funext u
+    simp [rowGate]
+  have hi (j : ℕ) (hj : j ≤ P.D) := hI.prior_inputs (measurable_rowGate P.spec hp) hv hzero hj
+  have hc := forward_integral P.spec hp hf hi P.cls hm
+  have htr : ∀ k < P.D, false = P.spec.tr k := fun k hk => (hf k hk).symm
+  have had := adm_classTest (S := P.spec) (tr := fun _ => false) htr hp
+    (fun _ => one_ne_zero) (allPositiveLimits P) P.cls P.test
+  obtain ⟨K,hK,a,ha,hu⟩ := hI.growth _ (measurable_classTest P.spec P.cls hm) hT P.cls had ε hε
+  refine ⟨K,hK,a,ha,fun n hn => ?_⟩
+  dsimp only
+  rw [executed_tail_eq_resampled P hp hm _ htr n hn,center,← hc]
+  exact eventually_top.1 hu ⟨n,hn⟩
 
 /-- P453 polynomial Borel forward upper bound at every positive profile. -/
 theorem vardim_borel_stretched_forward (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)

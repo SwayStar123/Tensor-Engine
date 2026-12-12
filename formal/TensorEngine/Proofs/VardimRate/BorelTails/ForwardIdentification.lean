@@ -56,6 +56,7 @@ private lemma forwardLaw_hats (hp : MeasProgram S T) (hi : ForwardL2 S T) :
   rw [hh]
   exact (he T le_rfl).symm
 
+omit [Fintype C] in
 private lemma forward_row (hf : S.Forward T) {k : ℕ} (hk : k ≤ T)
     (u : Fin k → ℝ) :
     S.row (S.stage (fun _ => 1) k).coef (padHats (WithLp.toLp 2 u)) k = u := by
@@ -110,7 +111,7 @@ private lemma forward_map (hp : MeasProgram S T) (hi : ForwardL2 S T)
     dsimp only [Function.comp_apply]
     apply congrArg (WithLp.toLp 2)
     funext i
-    simp only [Function.comp_apply,hatVec,ite_eq_left (i.isLt.trans_le hk),
+    simp only [hatVec,ite_eq_left (i.isLt.trans_le hk),
       localScale_one,localTheta_one]
     rfl
   rw [heq,he]
