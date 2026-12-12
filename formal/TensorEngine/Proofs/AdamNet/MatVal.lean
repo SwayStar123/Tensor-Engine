@@ -1,7 +1,6 @@
 /- The limit of a NETSOR⊤+ program reads its matrices only through which instructions share one: two matrix
    assignments with the same values below the horizon (they may differ in their range `Fin M`) give the same limit
    row map and limit parameters. -/
-import TensorEngine.Proofs.Programs.General.X.Congr
 import TensorEngine.Proofs.Programs.NonSmooth.Defs
 
 open MeasureTheory Finset

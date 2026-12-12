@@ -2,14 +2,12 @@
    from `tensor_engine/claims/adam_batch.py`). One `<claim>_identity_holds` per claim.
 
    The lemmas (`Proofs/AdamBatch/`): `Net` (the batch network and its batch-mean gradients), `Defs` (configuration,
-   layout, row functions, executed and ideal events, the executed Adam run), `Layout` (slots, instructions),
-   `Congr` (causality), `Exec` (the run IS the executed program), `Grad` (the gradients are those of the batch-mean
-   loss), `IdealPL` (pseudo-Lipschitz calculus; the ideal program is NETSOR⊤+), `OuterDefs` (the outer forms, regular),
-   `Consistent` (the limit outer functions), `IdealProg` (the frozen ideal program at width n), `RowPW` / `IdealPW`
-   (act' a piecewise expression: the frozen ideal program is piecewise and its rows obey the LLN with no rank
-   hypothesis), `Exist` (the constructed pair is Lipschitz), `CloseBase` / `CloseInd` (executed vs ideal: induction
-   over the steps), `Limit` (the limit theorems), `Pivots` and the pivot files (the limit pivots of the moment-reading ideal program). They generalize
-   `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
+   layout, row functions, ideal events, the executed Adam run), `Layout` (slots, instructions), `Congr` (causality),
+   `Grad` (the gradients are those of the batch-mean loss), `IdealPL` (pseudo-Lipschitz calculus; the ideal program is
+   NETSOR⊤+), `OuterDefs` (the outer forms, regular), `Consistent` (the limit outer functions' defining equations),
+   `NetBridge` / `NetRun` / `NetLimit` (the batch MLP as an `AdamNet.Net`: its limit outer functions, run and limit
+   theorems are the generic ones), `Pivots` and the pivot files (the limit pivots of the moment-reading ideal
+   program). They generalize `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamBatch
 import TensorEngine.Proofs.AdamBatch.DiagThm
@@ -93,17 +91,10 @@ theorem adam_batch_gradient_identity_holds : adam_batch_gradient_identity := by
     fun i j => Programs.AdamBatch.gradW_hasDerivAt hact B xs hℓ W U v i j,
     fun i j => Programs.AdamBatch.gradU_hasDerivAt hact B xs hℓ W U v i j⟩
 
-theorem adam_batch_executed_identity_holds : adam_batch_executed_identity := by
-  intro d c T n Ws
-  refine ⟨fun k hk i => Programs.AdamBatch.aA_col c T Ws hk i, fun i t b hb =>
-    ⟨Programs.AdamBatch.aZ_fwd c T Ws i hb, Programs.AdamBatch.aZ_out c T Ws i hb,
-      Programs.AdamBatch.aZ_bwd c T Ws i hb⟩, fun t ht => ?_⟩
-  exact Programs.AdamBatch.run_identity (c := c) (T := T) (Ws := Ws) ht
-
 theorem adam_batch_outer_consistent_identity_holds : adam_batch_outer_consistent_identity := by
-  intro d c T e hc he hde
-  exact ⟨(Programs.AdamBatch.outerPL_star hc he hde T).1, (Programs.AdamBatch.outerPL_star hc he hde T).2,
-    Programs.AdamBatch.consistent_star c T⟩
+  intro d c T e hc hdb he hde
+  exact ⟨(Programs.AdamBatch.outerPL_star hc hdb he hde).1, (Programs.AdamBatch.outerPL_star hc hdb he hde).2,
+    Programs.AdamBatch.AsNet.consistent_star T⟩
 
 theorem adam_batch_pw_limit_identity_holds : adam_batch_pw_limit_identity := by
   intro d c T e hc hdb he hde hk

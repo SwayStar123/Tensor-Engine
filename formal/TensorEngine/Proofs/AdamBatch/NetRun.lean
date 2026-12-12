@@ -1,5 +1,6 @@
 /- The executed batch Adam run is the net's executed run (`run_toIR`), through `toIR`: U's columns and v are the net's
    vector parameters, W its matrix. -/
+import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.AdamBatch.NetBridge
 
 open Finset
@@ -186,18 +187,6 @@ omit he in
 lemma ι_injective (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) : Function.Injective (ι c e T) :=
   fun _ _ h => Fin.ext (by have := congrArg Fin.val h; exact this)
 
-/-- The initial network: U's columns and v are the row sums of the matrices 1, ..., d + 1 on the constant 1. -/
-def initD (c : Cfg d) (T : ℕ) {n : ℕ} (Ws : Idx (K c.B d T + 1) n → ℝ) : AdamBatch.Net n d where
-  U := fun i j => Ops.linear (1 / Real.sqrt n) (blk Ws ⟨j + 1, by have := j.isLt; unfold K; omega⟩) (fun _ => 1) i
-  W := blk Ws 0
-  v := fun i => Ops.linear (1 / Real.sqrt n) (blk Ws ⟨d + 1, by unfold K; omega⟩) (fun _ => 1) i
-  mU := 0
-  wU := 0
-  mW := 0
-  wW := 0
-  mv := 0
-  wv := 0
-
 omit he in
 lemma ι_zero : ι c e T ⟨0, by omega⟩ = (net c e).matIdx T () :=
   Fin.ext (by simp [ι, AdamNet.Net.matIdx])
@@ -213,7 +202,7 @@ lemma ι_fresh {k : ℕ} (hk : k ≤ d) (hK : k + 1 < K c.B d T + 1) :
 
 omit he in
 theorem toIR_init (Ws : Idx ((net c e).nMat T) n → ℝ) :
-    toIR (initD c T (res c e T Ws)) = (net c e).init ((net c e).W0 T Ws) ((net c e).g0 T Ws) := by
+    toIR (init c T (res c e T Ws)) = (net c e).init ((net c e).W0 T Ws) ((net c e).g0 T Ws) := by
   refine congrArg₂ AdamNet.State.mk (funext fun _ => ?_) (funext fun v => ?_)
   · show (⟨blk (res c e T Ws) 0, 0, 0⟩ : MatrixState n n) = matrixInit (blk Ws ((net c e).matIdx T ()))
     rw [← ι_zero]
@@ -242,7 +231,7 @@ theorem toIR_init (Ws : Idx ((net c e).nMat T) n → ℝ) :
 omit he in
 /-- **The executed batch run from the net's arrays is the net's executed run**, at every step and width. -/
 theorem run_toIR (he : ∀ x, e.eval ![x] = c.dact x) (Ws : Idx ((net c e).nMat T) n → ℝ) :
-    ∀ t, toIR (run c (initD c T (res c e T Ws)) t) = (net c e).exRun T Ws t
+    ∀ t, toIR (run c (init c T (res c e T Ws)) t) = (net c e).exRun T Ws t
   | 0 => toIR_init Ws
   | t + 1 => by
       rw [AdamBatch.run, toIR_step _ he, run_toIR he Ws t]
@@ -263,11 +252,13 @@ omit he
 
 section Reg
 
-variable {ker : NonSmooth.PExpr 1 → Prop} (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hk : ker e)
-  (hde : ∀ x, e.eval ![x] = c.dact x)
-include hc hdb hl hk hde
+variable {ker : NonSmooth.PExpr 1 → Prop}
 
 lemma regH1 (b : Fin c.B) : (H1 (d := d) c b).RegWith ker (net c e).Bdd := fun _ => ⟨lip_const_mul _, trivial⟩
+
+variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hk : ker e)
+  (hde : ∀ x, e.eval ![x] = c.dact x)
+include hc hdb hl hk hde
 
 lemma regDD (b : Fin c.B) : (DD c e b).RegWith ker (net c e).Bdd := by
   obtain ⟨B, hB⟩ := hdb
@@ -284,19 +275,19 @@ theorem net_reg : (net c e).RegWith ker where
     rcases h3 with h3 | h3 | h3
     · obtain ⟨b, rfl⟩ : ∃ b, a = h2T c b := ⟨bT c a, Fin.ext (by simp [h2T, bT]; omega)⟩
       rw [ins_h2]
-      exact ⟨hc.act, regH1 hc hdb hl hk hde b⟩
+      exact ⟨hc.act, regH1 b⟩
     · obtain ⟨b, rfl⟩ : ∃ b, a = oT c b := ⟨bT c a, Fin.ext (by simp [oT, bT]; omega)⟩
       rw [ins_o]
       exact ⟨trivial, hc.act, trivial⟩
     · obtain ⟨b, rfl⟩ : ∃ b, a = d1T c b := ⟨bT c a, Fin.ext (by simp [d1T, bT]; omega)⟩
       rw [ins_d1]
       exact regDD hc hdb hl hk hde b
-  mgrad _ := fun p => ⟨regDD hc hdb hl hk hde p, lip_const_mul _, hc.act, regH1 hc hdb hl hk hde p⟩
+  mgrad _ := fun p => ⟨regDD hc hdb hl hk hde p, lip_const_mul _, hc.act, regH1 p⟩
   vgrad v := by
     show (vgrad c e v).RegWith _ _
     unfold vgrad
     split_ifs
-    · exact fun p => ⟨⟨⟨hdb.choose, fun x => by rw [hde]; exact hdb.choose_spec x⟩, hl, hk, regH1 hc hdb hl hk hde p, trivial⟩, trivial⟩
+    · exact fun p => ⟨⟨⟨hdb.choose, fun x => by rw [hde]; exact hdb.choose_spec x⟩, hl, hk, regH1 p, trivial⟩, trivial⟩
     · exact fun p => ⟨⟨pl_dl (hc.dl p p.isLt), hc.act, trivial⟩, trivial⟩
 
 end Reg

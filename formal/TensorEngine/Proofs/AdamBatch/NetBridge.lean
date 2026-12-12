@@ -1,7 +1,8 @@
 /- The batch MLP of `AdamBatch` as an `AdamNet.Net` with the SAME slot layout (tags h2_b, o_b, d1_b = 3b, 3b + 1,
    3b + 2; h1 and δh2 are inlined as row expressions), and its vector parameters as the batch rows `hh` / `vv`. -/
+import TensorEngine.Proofs.AdamBatch.Congr
+import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamNet.IdealProg
-import TensorEngine.Proofs.AdamBatch.ReluLimit
 import TensorEngine.Proofs.AdamNet.MatVal
 import TensorEngine.Proofs.AdamNet.Unique
 
@@ -503,10 +504,39 @@ lemma ofPair_d1 (Fs Gs : OuterFns c.B) (b : Fin c.B) (t : ℕ) (x : Fin (t * c.B
   have h : (d1T c b).val % 3 = 2 := by simp [d1T]
   simp [ofPair, h, bT_d1]
 
-/-- **A consistent pair of AdamBatch is a consistent family of the net.** -/
-theorem consistent_ofPair (T : ℕ) (Fs Gs : OuterFns c.B) (hcons : Consistent c T Fs Gs) :
-    (net c e).Consistent T (ofPair Fs Gs) := by
-  intro a k e₀ tr h t x
+/-- The net's form at h2_b is AdamBatch's `Fform`. -/
+lemma form_h2 (T : ℕ) (Fs Gs : OuterFns c.B) (b : Fin c.B) (t : ℕ) (x : Fin (t * c.B) → ℝ) :
+    (net c e).Form T (ofPair Fs Gs) () false (.lip c.act (H1 c b)) t x = Fform c T Fs Gs t b x := by
+  simp only [AdamNet.Net.Form, Fform, Outer.outerLim]
+  refine integral_stdPi_cast (K_eq (e := e) T) _ _ fun ξ ξ' hξ => ?_
+  obtain ⟨hu, -⟩ := limit_ab he T Fs Gs ξ ξ' hξ
+  refine (oQ_fwd _ _ _ he b x).trans ?_
+  rw [zStar_ab he T Fs Gs ξ ξ' hξ, hu]
+  rfl
+
+/-- The net's form at d1_b is AdamBatch's `Gform` (the 1/B sits on the gradient factor). -/
+lemma form_d1 (T : ℕ) (Fs Gs : OuterFns c.B) (b : Fin c.B) (t : ℕ) (x : Fin (t * c.B) → ℝ) :
+    (net c e).Form T (ofPair Fs Gs) () true (DD c e b) t x = Gform c T Fs Gs t b (fun i => x i * c.B) := by
+  simp only [AdamNet.Net.Form, Gform, Outer.outerLim]
+  refine integral_stdPi_cast (K_eq (e := e) T) _ _ fun ξ ξ' hξ => ?_
+  obtain ⟨hu, -⟩ := limit_ab he T Fs Gs ξ ξ' hξ
+  refine (oQ_bwd _ _ _ he b x).trans ?_
+  rw [zStar_ab he T Fs Gs ξ ξ' hξ, hu]
+  rfl
+
+/-- **A pair is consistent for AdamBatch iff its net family is consistent.** -/
+theorem consistent_ofPair (T : ℕ) (Fs Gs : OuterFns c.B) :
+    (net c e).Consistent T (ofPair Fs Gs) ↔ Consistent c T Fs Gs := by
+  refine ⟨fun h => ⟨fun t b hb x => ?_, fun t b hb x => ?_⟩, fun hcons a k e₀ tr h t x => ?_⟩
+  · have := h (h2T c ⟨b, hb⟩) () _ false (Or.inl ⟨ins_h2 _, rfl⟩) t x
+    rwa [ofPair_h2, form_h2 he] at this
+  · have hB : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
+    have hx : (fun i => x i / c.B * c.B) = x := funext fun i => div_mul_cancel₀ _ hB
+    have := h (d1T c ⟨b, hb⟩) () _ true (Or.inr ⟨ins_d1 _, rfl⟩) t (fun i => x i / c.B)
+    have h' := (ofPair_d1 (e := e) Fs Gs ⟨b, hb⟩ t (fun i => x i / c.B)).symm.trans this
+    have h2 := form_d1 he T Fs Gs ⟨b, hb⟩ t (fun i => x i / c.B)
+    simp only [hx] at h' h2
+    exact h'.trans h2
   have h3 : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
   rcases h3 with h3 | h3 | h3
   · obtain ⟨b, rfl⟩ : ∃ b, a = h2T c b := ⟨bT c a, Fin.ext (by simp [h2T, bT]; omega)⟩
@@ -516,14 +546,7 @@ theorem consistent_ofPair (T : ℕ) (Fs Gs : OuterFns c.B) (hcons : Consistent c
       · simpa [h'] using h
       · cases h
     subst hk he₀
-    refine (ofPair_h2 Fs Gs b t x).trans ?_
-    rw [hcons.1 t b b.isLt x]
-    simp only [AdamNet.Net.Form, Fform, Outer.outerLim]
-    refine (integral_stdPi_cast (K_eq (e := e) T) _ _ fun ξ ξ' hξ => ?_).symm
-    obtain ⟨hu, -⟩ := limit_ab he T Fs Gs ξ ξ' hξ
-    refine (oQ_fwd _ _ _ he b x).trans ?_
-    rw [zStar_ab he T Fs Gs ξ ξ' hξ, hu]
-    rfl
+    exact (ofPair_h2 Fs Gs b t x).trans ((hcons.1 t b b.isLt x).trans (form_h2 he T Fs Gs b t x).symm)
   · obtain ⟨b, rfl⟩ : ∃ b, a = oT c b := ⟨bT c a, Fin.ext (by simp [oT, bT]; omega)⟩
     rw [ins_o] at h
     rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> cases h
@@ -534,28 +557,61 @@ theorem consistent_ofPair (T : ℕ) (Fs Gs : OuterFns c.B) (hcons : Consistent c
       · cases h
       · simpa [h'] using h
     subst hk he₀
-    refine (ofPair_d1 Fs Gs b t x).trans ?_
-    rw [hcons.2 t b b.isLt]
-    simp only [AdamNet.Net.Form, Gform, Outer.outerLim]
-    refine (integral_stdPi_cast (K_eq (e := e) T) _ _ fun ξ ξ' hξ => ?_).symm
-    obtain ⟨hu, -⟩ := limit_ab he T Fs Gs ξ ξ' hξ
-    refine (oQ_bwd _ _ _ he b x).trans ?_
-    rw [zStar_ab he T Fs Gs ξ ξ' hξ, hu]
-    rfl
+    exact (ofPair_d1 Fs Gs b t x).trans ((hcons.2 t b b.isLt _).trans (form_d1 he T Fs Gs b t x).symm)
 
-/-- **AdamBatch's limit outer functions are the net's.** -/
-theorem ofPair_star (T : ℕ) : ofPair (e := e) (Fstar c T) (Gstar c T) = (net c e).Ostar T := by
-  refine AdamNet.Net.consistent_unique net_wf (consistent_ofPair he T _ _ (consistent_star c T))
-    (AdamNet.Net.consistent_star T net_wf) fun a k t hf hb => ?_
+omit he in
+lemma ostar_o (T : ℕ) (b : Fin c.B) (t : ℕ) : (net c e).Ostar T (oT c b) () t = 0 :=
+  AdamNet.Net.Ostar_nonuse net_wf () t (fun _ _ => by rw [ins_o]; simp) fun _ _ => by rw [ins_o]; simp
+
+omit he in
+/-- AdamBatch's limit outer functions: the net's `Ostar` read at h2_b and at d1_b (undoing its 1/B). -/
+def _root_.TensorEngine.Programs.AdamBatch.Fstar (c : Cfg d) (T : ℕ) : OuterFns c.B := fun t b x =>
+  if h : b < c.B then (net c (NonSmooth.fnE c.dact (.var 0))).Ostar T (h2T c ⟨b, h⟩) () t x else 0
+
+omit he in
+def _root_.TensorEngine.Programs.AdamBatch.Gstar (c : Cfg d) (T : ℕ) : OuterFns c.B := fun t b x =>
+  if h : b < c.B then
+    (net c (NonSmooth.fnE c.dact (.var 0))).Ostar T (d1T c ⟨b, h⟩) () t (fun i => x i / c.B) else 0
+
+omit he in
+lemma ofPair_star₀ (T : ℕ) :
+    ofPair (e := NonSmooth.fnE c.dact (.var 0)) (Fstar c T) (Gstar c T) =
+      (net c (NonSmooth.fnE c.dact (.var 0))).Ostar T := by
+  funext a k t x
+  cases k
   have h3 : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
   rcases h3 with h3 | h3 | h3
   · obtain ⟨b, rfl⟩ : ∃ b, a = h2T c b := ⟨bT c a, Fin.ext (by simp [h2T, bT]; omega)⟩
-    exact absurd (ins_h2 (e := e) b) (hf _)
-  · funext x
-    rw [AdamNet.Net.Ostar_nonuse net_wf k t (fun _ e' => hf e') fun _ e' => hb e']
-    simp [ofPair, h3]
+    refine (ofPair_h2 _ _ b t x).trans ?_
+    simp [Fstar]
+  · obtain ⟨b, rfl⟩ : ∃ b, a = oT c b := ⟨bT c a, Fin.ext (by simp [oT, bT]; omega)⟩
+    rw [ostar_o]
+    simp [ofPair, oT]
   · obtain ⟨b, rfl⟩ : ∃ b, a = d1T c b := ⟨bT c a, Fin.ext (by simp [d1T, bT]; omega)⟩
-    exact absurd (ins_d1 (e := e) b) (hb _)
+    have hB : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
+    refine (ofPair_d1 _ _ b t x).trans ?_
+    simp [Gstar, hB]
+
+omit he in
+/-- **The limit pair is consistent.** -/
+theorem consistent_star (T : ℕ) : Consistent c T (Fstar c T) (Gstar c T) :=
+  (consistent_ofPair (e := NonSmooth.fnE c.dact (.var 0)) (fun _ => rfl) T _ _).1
+    (ofPair_star₀ T ▸ AdamNet.Net.consistent_star T net_wf)
+
+/-- **AdamBatch's limit outer functions are the net's.** -/
+theorem ofPair_star (T : ℕ) : ofPair (e := e) (Fstar c T) (Gstar c T) = (net c e).Ostar T :=
+  AdamNet.Net.consistent_unique net_wf ((consistent_ofPair he T _ _).2 (consistent_star T))
+    (AdamNet.Net.consistent_star T net_wf) fun a k t hf hb => by
+      have h3 : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
+      rcases h3 with h3 | h3 | h3
+      · obtain ⟨b, rfl⟩ : ∃ b, a = h2T c b := ⟨bT c a, Fin.ext (by simp [h2T, bT]; omega)⟩
+        exact absurd (ins_h2 (e := e) b) (hf _)
+      · obtain ⟨b, rfl⟩ : ∃ b, a = oT c b := ⟨bT c a, Fin.ext (by simp [oT, bT]; omega)⟩
+        rw [ostar_o]
+        funext x
+        simp [ofPair, oT]
+      · obtain ⟨b, rfl⟩ : ∃ b, a = d1T c b := ⟨bT c a, Fin.ext (by simp [d1T, bT]; omega)⟩
+        exact absurd (ins_d1 (e := e) b) (hb _)
 
 /-! ### No atom -/
 
