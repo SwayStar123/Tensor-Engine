@@ -12,7 +12,7 @@ from tensor_engine.primitives import of
 from tests.defn_corpus import corpus, graph
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "add", "attend", "gain", "lerp", "mul", "delta_rule", "linear", "norm", "route")
+KINDS = ("act", "add", "attend", "delta_rule", "gain", "lerp", "linear", "mul", "norm", "offset", "route", "scale")
 
 
 @pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
@@ -22,7 +22,10 @@ def test_term_runs_as_its_kernel(make, base, inputs):
     model = build(g, base=own if base is None else base)
     model.tape = []
     torch.manual_seed(1)
-    model(None, inputs=inputs(model))
+    batch = inputs(model)
+    state = torch.get_rng_state()
+    model(None, inputs=batch)
+    torch.set_rng_state(state)     # replay the same draws in tape order
     checked = 0
     for op, layer, xs, out in model.tape:
         defn = of(op).defn(op)
