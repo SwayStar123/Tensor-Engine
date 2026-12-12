@@ -18,11 +18,13 @@ lemma weightLaw_map_active_column {n r : ℕ} (hr : r ≤ n) :
     (Limits.weightLaw n (k+1)).map (fun E (i : Fin r) => E (Fin.castLE hr i) (Fin.last k)) = stdPi r := by
   let f (E : Fin n → Row (k+1)) := fun i => E i (Fin.last k)
   let e (u : Row n) := fun i : Fin r => u (Fin.castLE hr i)
-  have hf : Measurable f := measurable_pi_iff.2 fun i =>
-    (measurable_pi_apply (Fin.last k)).comp (measurable_pi_apply i)
+  have hf : MeasurePreserving f (Limits.weightLaw n (k+1)) (stdPi n) :=
+    measurePreserving_pi (fun _ : Fin n => stdPi (k+1)) (fun _ => gaussianReal 0 1)
+      (f := fun _ x => x (Fin.last k))
+      (fun _ => measurePreserving_eval (fun _ => gaussianReal 0 1) (Fin.last k))
   have he : Measurable e := measurable_pi_iff.2 fun _ => measurable_pi_apply _
   change (Limits.weightLaw n (k+1)).map (e ∘ f) = stdPi r
-  rw [← Measure.map_map he hf, weightLaw_map_last_column, stdPi_map_castLE n r hr]
+  rw [← Measure.map_map he hf.measurable, hf.map_eq, stdPi_map_castLE n r hr]
 
 /-- A fresh-column power cutoff costs the active width, never the auxiliary padded width. -/
 lemma fresh_active_column_bound (p : ℕ) :
@@ -30,7 +32,7 @@ lemma fresh_active_column_bound (p : ℕ) :
       ∀ (n : PosProfile C) (c : C),
         Limits.weightLaw (Width n) (k+1) {E | H ≤ winAvg (n.1 c) (fun i => |E i (Fin.last k)|^p)} ≤
           A / (minDim n.1 : ℝ≥0∞)^s := by
-  obtain ⟨H,hH,hCut⟩ := iid_gaussian_power_cutoff p
+  obtain ⟨H,hH,hCut⟩ := fresh_column_power_cutoff k p
   refine ⟨H,hH,fun s => ?_⟩
   obtain ⟨A,hA,h⟩ := hCut s
   refine ⟨A,hA,fun n c => ?_⟩
@@ -46,7 +48,14 @@ lemma fresh_active_column_bound (p : ℕ) :
     rw [winAvg_eq (show r ≤ Width n from hr)]
   have hμ := Measure.le_map_apply (μ := Limits.weightLaw (Width n) (k+1)) hG.aemeasurable
     {u | H ≤ avg (fun i => |u i|^p)}
-  rw [weightLaw_map_active_column hr] at hμ
+  have hm : Measurable (fun (E : Fin r → Row (k+1)) (i : Fin r) =>
+      E (Fin.castLE (le_refl r) i) (Fin.last k)) := by fun_prop
+  have hs : MeasurableSet {u : Row r | H ≤ avg (fun i => |u i|^p)} := by
+    refine measurableSet_le measurable_const ?_
+    simp only [avg, winAvg_self]
+    fun_prop
+  rw [weightLaw_map_active_column hr, ← weightLaw_map_active_column (k := k) (le_refl r),
+    Measure.map_apply hm hs] at hμ
   rw [hpre]
   exact (hμ.trans (h r (n.2 c))).trans (ENNReal.div_le_div_left
     (pow_le_pow_left' (by exact_mod_cast minDim_le n.1 c) _) _)
