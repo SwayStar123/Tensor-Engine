@@ -506,10 +506,11 @@ BOREL_FEEDBACK_IDENTIFICATION = Claim(
     used_by="No rule reads it: population recursion for Borel programs with moment feedback",
     statement=("For square n×n Gaussian programs with arbitrary transposes, inputs read earlier G-vars and "
                "moment/map scalars. Schedule every scalar by K and require Borel frozen inputs. "
-               "This identity does not assert integrability. Every prefix law equals limLaw with inputs frozen at their causal "
-               "population scalars. The terminal law is the law of TP3’s Z (zRow applied to a standard Gaussian "
-               "row). Each scalar is its map of earlier scalars or its moment under the frozen law at its "
-               "instruction time."),
+               "Each prefix law equals limLaw with inputs frozen at their causal population scalars. The terminal "
+               "law is the pushforward of a standard Gaussian row by the frozen zRow. Scalars follow their maps "
+               "or integrate their moment slices against the frozen law at instruction time. These recursions use "
+               "Lean’s total integrals. With Borel, polynomially bounded frozen inputs and moment slices (in "
+               "particular under Standing), zRow represents TP3’s Z and the moment integrals are ordinary moments."),
     terms=(),
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L}

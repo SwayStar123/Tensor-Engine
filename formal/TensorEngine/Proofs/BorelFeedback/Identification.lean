@@ -45,7 +45,9 @@ lemma frozen_tp3_law (hm : ∀ k < K, Measurable (P.freeze k)) :
         (fun a ha => if_pos (ha.trans_lt hk))]
   rw [← limLaw_clipFrozen P K K le_rfl, Programs.Measurable.limLaw_eq_map_zRow (measurable_clipFrozen hm), hz K le_rfl]
 
-/-- Identify the frozen law with the TP3 normal-equations row. -/
+/-- The frozen law equals the `zRow` pushforward; it and the scalar recursion use Lean’s total integrals.
+Borel, polynomially bounded frozen inputs and moment slices (in particular under `Standing`)
+give the TP3 Z and ordinary moment interpretation. -/
 theorem borel_feedback_identification (htime : ∀ j, P.time j ≤ K)
     (hm : ∀ k < K, Measurable (P.freeze k)) :
     (∀ k ≤ K, (P.pop k).law = limLaw P.mat P.tr 1 P.freeze 1 k) ∧
