@@ -84,7 +84,7 @@ class Uses:
     def shared(self, c: str) -> bool:
         """Whether any module may hold its own copy of c: a shared auxiliary constant, or one realized for an external
         declaration."""
-        return bool(SHARED.search(c) or REALIZED.search(c) and self.owner(c) == c)
+        return bool(SHARED.search(c) or REALIZED.search(c) and self.owner(c) == c and self.lines[c] == (0, 0))
 
     def uses(self, c: str) -> set[str]:
         """The declarations c uses, looking through shared constants."""
