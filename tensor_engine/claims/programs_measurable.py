@@ -149,7 +149,7 @@ NETSOR_MEASURABLE_RANK_STABILITY = Claim(
     statement=("Zero stability with C independent of f (f needs no measurability or growth bound), at rate "
                "n⁻ˢ and eventually a.s. under any coupling. TP3's rank stability is f = y − Σ_j b_j y^j, each "
                "vector a function of the G-row; μ_K is the law of TP3's Z "
-               "(`netsor_measurable_zdot_identification`). Proof (P446 Thm 2.1): on the prefix event, restricted "
+               "(`netsor_measurable_zdot_identification`). On the prefix event, restricted "
                "absolute continuity (5.2) keeps every row out of a μ_K-null Borel set containing {f ≠ 0}; first "
                "Borel–Cantelli."),
     terms=(),
@@ -181,7 +181,7 @@ NETSOR_MEASURABLE_GRAM_RANK_STABILITY = Claim(
              "matrix; image and rank follow) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`"),
     statement=("K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ, K* = E_μ_K ψψᵀ. Not in Lean: equal kernels give equal ranks and "
                "images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j "
-               "(E f² = 0); P446 also covers ψ without growth bound. Proof (P446 Thm 2.1(3)): ker K* ⊆ ker K_n by "
+               "(E f² = 0); the result also covers ψ without growth bound. The inclusion ker K* ⊆ ker K_n follows by "
                "zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise "
                "close to K* (`netsor_measurable_master_rate` on ψ_aψ_b)."),
     terms=(),
@@ -452,7 +452,7 @@ BOREL_FEEDBACK_IDENTIFICATION = Claim(
     name="borel_feedback_identification",
     used_by="Identification of the population recursion for square Borel programs with moment feedback.",
     statement=("For every prefix of the square Borel feedback program the population row law equals the law "
-               "with input functions frozen at their causal population scalars (P446 Proposition 1.5). "
+               "with input functions frozen at their causal population scalars. "
                "The terminal law is the image of a standard Gaussian row under the existing TP3 limit-row "
                "map. Each population scalar is its map of earlier scalars or its moment under the "
                "corresponding frozen prefix law."),
@@ -471,7 +471,7 @@ BOREL_FEEDBACK_SELECTOR = Claim(
     statement=("The factorial-spaced dyadic code is Borel, has a Gaussian oscillation envelope, and is linearly "
                "independent over the rationals on the open unit interval. Sorted finite samples can be recovered "
                "from their code averages by a Borel inverse. A Borel selector produces an arbitrarily small "
-               "common dilation into the fixed dense null set (P446 Lemma 1.5)."),
+               "common dilation into the fixed dense null set."),
     terms=(),
     lean_identity="""
 ∀ (q : ℕ ≃ ℚ),
