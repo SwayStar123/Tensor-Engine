@@ -173,7 +173,7 @@ def test_an_erased_transfer_cannot_be_bound():
     graph, inputs, a = _repeated()
     circuit = read(t.co("relu", t.co("add", a, t.Const((), 1.))))
     with pytest.raises(DerivationError, match="transfer"):
-        replace(circuit, transfer=None).bind(graph, inputs, "y")
+        replace(circuit, transfer=None).bind(graph, inputs, "out")
     assert not graph.ops and "y_0" not in graph.tensors
 
 
