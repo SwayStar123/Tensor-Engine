@@ -41,10 +41,13 @@ def LatticeAS (v : Convention) (B : Set (PosProfile C)) (p : PosProfile C → Sc
       |P.average v n c f (W n ω) - P.realLimit (p n) c f| < ε ∧
       ‖P.parameters v n K (W n ω) - (P.pop (p n) K).θ‖ < ε
 
-/-- Polynomial counting and the first Borel–Cantelli lemma lift profile tails to uniform lattice tracking. -/
-lemma lattice_as_of_tails {v : Convention} {B : Set (PosProfile C)} {p : PosProfile C → Scales}
-    (h : P.Tails (Filter.principal B) v K c f p (allDraws M)) : LatticeAS.{u} P c f v B p := by
-  intro D hD Ω _ μ W hW hLaw
+/-- A common counting argument for the coupled error and the conditional error. -/
+lemma ae_lattice_of_rate {B : Set (PosProfile C)} {D : ℝ} (hD : 1 ≤ D)
+    {Ω : Type u} [MeasurableSpace Ω] (μ : Measure Ω) (err : PosProfile C → Ω → ℝ)
+    (ht : ∀ ε > (0 : ℝ), ∀ s : ℕ, ∃ A : ℝ≥0∞, A ≠ ⊤ ∧ ∀ n ∈ B ∩ lattice D,
+      μ {w | ε ≤ err n w} ≤ A / (minDim n.1 : ℝ≥0∞)^s) :
+    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ m : ℕ,
+      ∀ n ∈ B ∩ lattice D, m ≤ minDim n.1 → err n ω < ε := by
   classical
   obtain ⟨d, hd⟩ := exists_nat_gt D
   have hd1 : 1 ≤ d := by exact_mod_cast (hD.trans hd.le)
@@ -61,21 +64,12 @@ lemma lattice_as_of_tails {v : Convention} {B : Set (PosProfile C)} {p : PosProf
       exact_mod_cast hb.trans ((Real.rpow_le_rpow_of_exponent_le hbase hd.le).trans_eq (Real.rpow_natCast _ _))
     have hpow : 0 < minDim n ^ d := Nat.pow_pos hpos
     omega) le_rfl
-  let err (n : PosProfile C) (w : Draw M n) : ℝ :=
-    max |P.average v n c f w - P.realLimit (p n) c f|
-      ‖P.parameters v n K w - (P.pop (p n) K).θ‖
-  have hU := ae_uniform_of_profile_tails hsum μ (fun n ω => err (prof n) (W (prof n) ω)) (by
+  have hU := ae_uniform_of_profile_tails hsum μ (fun n => err (prof n)) (by
     intro ε hε
-    obtain ⟨A,hA,hRate⟩ := h ε hε s
+    obtain ⟨A,hA,hRate⟩ := ht ε hε s
     refine ⟨A,hA,fun n => ?_⟩
-    have hnB : prof n ∈ B := n.property.choose_spec.1
-    have hRn := Filter.eventually_principal.1 hRate (prof n) hnB
-    have hE := Measure.le_map_apply (μ := μ) (hW (prof n)).aemeasurable {w | ε ≤ err (prof n) w}
-    rw [hLaw] at hE
-    refine hE.trans ?_
     rw [← ENNReal.inv_pow, ← div_eq_mul_inv]
-    simp only [err, le_max_iff]
-    simpa only [allDraws, Set.univ_inter] using hRn)
+    exact hRate (prof n) n.property.choose_spec)
   filter_upwards [hU] with ω hω
   intro ε hε
   obtain ⟨m,hm⟩ := hω ε hε
@@ -83,9 +77,27 @@ lemma lattice_as_of_tails {v : Convention} {B : Set (PosProfile C)} {p : PosProf
   let n' : {n // Q n} := ⟨n.val, ⟨n.property, hn⟩⟩
   have hprof : prof n' = n := Subtype.ext rfl
   have hE := hm n' hnmin
-  change err (prof n') (W (prof n') ω) < ε at hE
-  rw [hprof] at hE
-  exact max_lt_iff.1 hE
+  change err (prof n') ω < ε at hE
+  rwa [hprof] at hE
+
+/-- Polynomial counting and the first Borel–Cantelli lemma lift profile tails to uniform lattice tracking. -/
+lemma lattice_as_of_tails {v : Convention} {B : Set (PosProfile C)} {p : PosProfile C → Scales}
+    (h : P.Tails (Filter.principal B) v K c f p (allDraws M)) : LatticeAS.{u} P c f v B p := by
+  intro D hD Ω _ μ W hW hLaw
+  let err (n : PosProfile C) (w : Draw M n) : ℝ :=
+    max |P.average v n c f w - P.realLimit (p n) c f|
+      ‖P.parameters v n K w - (P.pop (p n) K).θ‖
+  have hU := ae_lattice_of_rate (B := B) hD μ (fun n ω => err n (W n ω)) (by
+    intro ε hε s
+    obtain ⟨A,hA,hRate⟩ := h ε hε s
+    refine ⟨A,hA,fun n hn => ?_⟩
+    have hRn := Filter.eventually_principal.1 hRate n hn.1
+    have hE := Measure.le_map_apply (μ := μ) (hW n).aemeasurable {w | ε ≤ err n w}
+    rw [hLaw] at hE
+    refine hE.trans ?_
+    simp only [err, le_max_iff]
+    simpa only [allDraws, Set.univ_inter] using hRn)
+  simpa only [err,max_lt_iff] using hU
 
 /-- Near a fixed normalized ratio, each width is at most a fixed multiple
     of the minimum, so both RMS quotients are bounded. -/

@@ -181,6 +181,75 @@ lemma conditional_tail_second {Ω : Type*} [mΩ : MeasurableSpace Ω] {μ : Meas
   rw [ENNReal.ofReal_add (by positivity) (by positivity),ENNReal.ofReal_mul (by positivity),
     measureReal_def,ENNReal.ofReal_toReal (measure_ne_top μ E)]
 
+/-- The conditional rate is uniform in the coupling and sub-σ-algebra, for any profile index. -/
+lemma polynomial_conditional_rate {ι : Type} (hp : P.jointBorel K) (hm : Measurable (P.classTest c f))
+    (h : P.globalPoly K) (hf : GlobalPoly f)
+    (n : ι → PosProfile C) (p : ι → Scales)
+    (hE : EnvelopeMoments P v c (K := K) n)
+    {A : ℝ} (hA : 0 ≤ A) (hc : ∀ j, |P.realLimit (p j) c f| ≤ A)
+    (hTail : ∀ ε > (0 : ℝ), ∀ s : ℕ, ∃ B : ℝ≥0∞, B ≠ ⊤ ∧ ∀ j,
+      matsLaw M (Width (n j)) {W | ε ≤ |P.average v (n j) c f W-P.realLimit (p j) c f|} ≤
+        B/(minDim (n j).1 : ℝ≥0∞)^s)
+    {Ω : Type u} [m : MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (W : ∀ j, Ω → Draw M (n j))
+    (hW : (∀ j, Measurable (W j)) ∧ ∀ j, μ.map (W j) = matsLaw M (Width (n j)))
+    (B : ι → MeasurableSpace Ω) (hB : ∀ j, B j ≤ m) (ε : ℝ) (hε : 0 < ε) (s : ℕ) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ j,
+      (μ {w | ε ≤ |(μ[(fun z => P.average v (n j) c f (W j z)) | B j]) w -
+        P.realLimit (p j) c f|}).toReal ≤ C*((minDim (n j).1 : ℝ)⁻¹)^s := by
+  obtain ⟨H,hH,hMom⟩ := centered_envelope_moments n p hp hm h hf hE hA hc 2
+  let X (j : ι) (w : Ω) := P.average v (n j) c f (W j w)
+  let a (j : ι) := P.realLimit (p j) c f
+  let Y (j : ι) (w : Ω) := (μ[X j | B j]) w-a j
+  have hXm (j : ι) : Measurable (X j) := (measurable_active_average hp hm (n j)).comp (hW.1 j)
+  have hCouple (j : ι) : MeasurePreserving (W j) μ (matsLaw M (Width (n j))) := ⟨hW.1 j,hW.2 j⟩
+  have hM₂ (j : ι) : Integrable (fun w => |X j w-a j|^2) μ :=
+    (hCouple j).integrable_comp_of_integrable (hMom j).1
+  have hM₂' (j : ι) : (∫ w, |X j w-a j|^2 ∂μ) ≤ H := by
+    have hm : Measurable (fun w => |P.average v (n j) c f w-a j|^2) :=
+      ((measurable_active_average hp hm (n j)).sub measurable_const).abs.pow_const _
+    have he := integral_map (μ := μ) (hW.1 j).aemeasurable hm.aestronglyMeasurable
+    rw [hW.2 j] at he
+    exact he.symm.trans_le (hMom j).2
+  have hI (j : ι) : Integrable (X j) μ := by
+    have hX : Integrable (fun w => X j w-a j) μ := by
+      refine ((integrable_const 1).add (hM₂ j)).mono' ((hXm j).sub measurable_const).aestronglyMeasurable
+        (ae_of_all _ fun w => ?_)
+      rw [Real.norm_eq_abs,Pi.add_apply]
+      nlinarith [sq_nonneg (|X j w-a j|-1)]
+    exact (hX.add (integrable_const (a j))).congr (ae_of_all _ fun _ => sub_add_cancel _ _)
+  obtain ⟨C₀,hC₀,hZero⟩ := hTail (ε/2) (half_pos hε) (2*s)
+  let t (j : ι) : ℝ := (minDim (n j).1 : ℝ)^s
+  let C := C₀.toReal/(ε/2)+H/(ε/2)
+  have hC : 0 ≤ C := by dsimp [C]; positivity
+  have hp (j : ι) : 0 < (minDim (n j).1 : ℝ) := Nat.cast_pos.2 (minDim_pos (n j).2)
+  have hPt (j : ι) : (μ {w | ε ≤ |Y j w-0|}).toReal ≤
+      C*((minDim (n j).1 : ℝ)⁻¹)^s := by
+    let E := {w | ε/2 ≤ |X j w-a j|}
+    have hRaw := Measure.le_map_apply (μ := μ) (hW.1 j).aemeasurable
+      {W | ε/2 ≤ |P.average v (n j) c f W-a j|}
+    rw [hW.2 j] at hRaw
+    have hE : μ E ≤ C₀/(minDim (n j).1 : ℝ≥0∞)^(2*s) := hRaw.trans (hZero j)
+    have hδ : (minDim (n j).1 : ℝ≥0∞)^(2*s) ≠ 0 :=
+      pow_ne_zero _ (Nat.cast_ne_zero.2 (minDim_pos (n j).2).ne')
+    have hE' := ENNReal.toReal_mono (ENNReal.div_ne_top hC₀ hδ) hE
+    rw [ENNReal.toReal_div,ENNReal.toReal_pow,ENNReal.toReal_natCast] at hE'
+    have ht : 0 < t j := pow_pos (hp j) _
+    have hBnd := conditional_tail_second (hB j) (hXm j) (hI j) (a j) hH ht hε (hM₂ j) (hM₂' j)
+    have hFin : ENNReal.ofReal (t j/(ε/2)) * μ E + ENNReal.ofReal (H/(t j*(ε/2))) ≠ ⊤ :=
+      ENNReal.add_ne_top.2 ⟨ENNReal.mul_ne_top ENNReal.ofReal_ne_top
+      (measure_ne_top μ E),ENNReal.ofReal_ne_top⟩
+    have hBnd' := ENNReal.toReal_mono hFin hBnd
+    simp only [ENNReal.toReal_add (ENNReal.mul_ne_top ENNReal.ofReal_ne_top (measure_ne_top μ E))
+      ENNReal.ofReal_ne_top,ENNReal.toReal_mul,ENNReal.toReal_ofReal (div_nonneg ht.le (half_pos hε).le),
+      ENNReal.toReal_ofReal (div_nonneg hH (mul_nonneg ht.le (half_pos hε).le))] at hBnd'
+    simp only [sub_zero,Y]
+    refine hBnd'.trans ((add_le_add (mul_le_mul_of_nonneg_left hE' (by positivity)) le_rfl).trans_eq ?_)
+    dsimp only [t,C]
+    rw [show 2*s=s+s by omega,pow_add,inv_pow]
+    field_simp [(hp j).ne',hε.ne'] <;> ring
+  exact ⟨C,hC,fun j => by simpa only [sub_zero] using hPt j⟩
+
 /-- For polynomial tests, higher moments and two tail orders control
     conditional almost-sure tracking along the same summable schedule. -/
 lemma polynomial_conditional_of_profile_rates (hp : P.jointBorel K) (hm : Measurable (P.classTest c f))
@@ -194,59 +263,12 @@ lemma polynomial_conditional_of_profile_rates (hp : P.jointBorel K) (hm : Measur
     (hSum : ∃ s : ℕ, Summable (fun j => ((minDim (n j).1 : ℝ)⁻¹)^s)) :
     ConditionalAS.{u} P v c f n p := by
   obtain ⟨s,hs⟩ := hSum
-  obtain ⟨H,hH,hMom⟩ := centered_envelope_moments n p hp hm h hf hE hA hc 2
   intro Ω _ μ _ W hW B hB
-  let X (j : ℕ) (w : Ω) := P.average v (n j) c f (W j w)
-  let a (j : ℕ) := P.realLimit (p j) c f
-  let Y (j : ℕ) (w : Ω) := (μ[X j | B j]) w-a j
-  have hXm (j : ℕ) : Measurable (X j) := (measurable_active_average hp hm (n j)).comp (hW.1 j)
-  have hCouple (j : ℕ) : MeasurePreserving (W j) μ (matsLaw M (Width (n j))) := ⟨hW.1 j,hW.2 j⟩
-  have hM₂ (j : ℕ) : Integrable (fun w => |X j w-a j|^2) μ :=
-    (hCouple j).integrable_comp_of_integrable (hMom j).1
-  have hM₂' (j : ℕ) : (∫ w, |X j w-a j|^2 ∂μ) ≤ H := by
-    have hm : Measurable (fun w => |P.average v (n j) c f w-a j|^2) :=
-      ((measurable_active_average hp hm (n j)).sub measurable_const).abs.pow_const _
-    have he := integral_map (μ := μ) (hW.1 j).aemeasurable hm.aestronglyMeasurable
-    rw [hW.2 j] at he
-    exact he.symm.trans_le (hMom j).2
-  have hI (j : ℕ) : Integrable (X j) μ := by
-    have hX : Integrable (fun w => X j w-a j) μ := by
-      refine ((integrable_const 1).add (hM₂ j)).mono' ((hXm j).sub measurable_const).aestronglyMeasurable
-        (ae_of_all _ fun w => ?_)
-      rw [Real.norm_eq_abs,Pi.add_apply]
-      nlinarith [sq_nonneg (|X j w-a j|-1)]
-    exact (hX.add (integrable_const (a j))).congr (ae_of_all _ fun _ => sub_add_cancel _ _)
+  let Y (j : ℕ) (w : Ω) :=
+    (μ[(fun z => P.average v (n j) c f (W j z)) | B j]) w - P.realLimit (p j) c f
   have hTail' (ε : ℝ) (hε : 0 < ε) : (∑' j, μ {w | ε ≤ |Y j w-0|}) ≠ ⊤ := by
-    obtain ⟨C₀,hC₀,hZero⟩ := hTail (ε/2) (half_pos hε) (2*s)
-    let t (j : ℕ) : ℝ := (minDim (n j).1 : ℝ)^s
-    let C := C₀.toReal/(ε/2)+H/(ε/2)
-    have hC : 0 ≤ C := by dsimp [C]; positivity
-    have hp (j : ℕ) : 0 < (minDim (n j).1 : ℝ) := Nat.cast_pos.2 (minDim_pos (n j).2)
-    have hPt (j : ℕ) : (μ {w | ε ≤ |Y j w-0|}).toReal ≤
-        C*((minDim (n j).1 : ℝ)⁻¹)^s := by
-      let E := {w | ε/2 ≤ |X j w-a j|}
-      have hRaw := Measure.le_map_apply (μ := μ) (hW.1 j).aemeasurable
-        {W | ε/2 ≤ |P.average v (n j) c f W-a j|}
-      rw [hW.2 j] at hRaw
-      have hE : μ E ≤ C₀/(minDim (n j).1 : ℝ≥0∞)^(2*s) := hRaw.trans (hZero j)
-      have hδ : (minDim (n j).1 : ℝ≥0∞)^(2*s) ≠ 0 :=
-        pow_ne_zero _ (Nat.cast_ne_zero.2 (minDim_pos (n j).2).ne')
-      have hE' := ENNReal.toReal_mono (ENNReal.div_ne_top hC₀ hδ) hE
-      rw [ENNReal.toReal_div,ENNReal.toReal_pow,ENNReal.toReal_natCast] at hE'
-      have ht : 0 < t j := pow_pos (hp j) _
-      have hBnd := conditional_tail_second (hB j) (hXm j) (hI j) (a j) hH ht hε (hM₂ j) (hM₂' j)
-      have hFin : ENNReal.ofReal (t j/(ε/2)) * μ E + ENNReal.ofReal (H/(t j*(ε/2))) ≠ ⊤ :=
-        ENNReal.add_ne_top.2 ⟨ENNReal.mul_ne_top ENNReal.ofReal_ne_top
-        (measure_ne_top μ E),ENNReal.ofReal_ne_top⟩
-      have hBnd' := ENNReal.toReal_mono hFin hBnd
-      simp only [ENNReal.toReal_add (ENNReal.mul_ne_top ENNReal.ofReal_ne_top (measure_ne_top μ E))
-        ENNReal.ofReal_ne_top,ENNReal.toReal_mul,ENNReal.toReal_ofReal (div_nonneg ht.le (half_pos hε).le),
-        ENNReal.toReal_ofReal (div_nonneg hH (mul_nonneg ht.le (half_pos hε).le))] at hBnd'
-      simp only [sub_zero,Y]
-      refine hBnd'.trans ((add_le_add (mul_le_mul_of_nonneg_left hE' (by positivity)) le_rfl).trans_eq ?_)
-      dsimp only [t,C]
-      rw [show 2*s=s+s by omega,pow_add,inv_pow]
-      field_simp [(hp j).ne',hε.ne'] <;> ring
+    obtain ⟨C,_,hPt⟩ := polynomial_conditional_rate hp hm h hf n p hE hA hc hTail μ W hW B hB ε hε s
+    simp only [sub_zero]
     have hs' : Summable (fun j => C*((minDim (n j).1 : ℝ)⁻¹)^s) := hs.mul_left C
     apply ne_top_of_le_ne_top hs'.tsum_ofReal_ne_top
     apply ENNReal.tsum_le_tsum
