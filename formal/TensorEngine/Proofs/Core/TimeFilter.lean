@@ -228,6 +228,116 @@ theorem report_moves (hc : k.Base c) (h : report k f = .ok r) :
       exact beq_iff_eq.mp (by assumption)
     exact ⟨a, ha, he.mono fun _ _ _ _ g => by simpa [hz] using g.1⟩
 
+private theorem matched {α β : Type} {P : α → β → Prop} {xs : List α} {ys : List β} {x : α}
+    (h : List.Forall₂ P xs ys) (hm : x ∈ xs) : ∃ y ∈ ys, P x y := by
+  induction h with
+  | nil => contradiction
+  | cons h _ ih =>
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact ⟨_, List.mem_cons_self, h⟩
+    obtain ⟨t, ht, h⟩ := ih hm
+    exact ⟨t, List.mem_cons_of_mem _ ht, h⟩
+
+private theorem read_neg {g : ℝ → ℝ → ℝ} {x : Lead} (h : Reads g x) (hg : x.sign = .neg) :
+    Late fun B K => g B K < 0 := by
+  unfold Reads at h
+  rw [hg] at h
+  obtain ⟨a, ha, _, hb⟩ := h
+  exact hb.mono fun B hB K hK e => neg_pos.mp ((mul_pos ha (x.order.val_pos hB hK)).trans_le e.1)
+
+/-- A negative part need not give a negative weight: tails can cancel. -/
+theorem report_negative (hc : k.Base c) (h : report k f = .ok r) (hn : r.nonneg = some false) :
+    (∃ x ∈ f.heads, Late fun B K => x.eval (k.gaps c B K) < 0) ∨
+    (∃ t ∈ f.tails, Late fun B K => t.1.eval (k.gaps c B K) < 0) := by
+  obtain ⟨_,_,s⟩ := report_spec hc h
+  rw [s.signs] at hn
+  simp only [nonneg, List.contains_iff_mem, List.mem_append, List.mem_map] at hn
+  split at hn
+  · rename_i e
+    rcases e with ⟨l,hl,he⟩ | ⟨t,ht,he⟩
+    · obtain ⟨x,hx,h⟩ := matched s.read.flip hl
+      exact Or.inl ⟨x, (List.mem_filter.mp hx).1, read_neg h he⟩
+    · obtain ⟨x,hx,h⟩ := matched s.valid.flip ht
+      exact Or.inr ⟨x, (List.mem_filter.mp hx).1, read_neg h.read he⟩
+  · split at hn <;> contradiction
+
+private theorem carrier_false {s : Lead} {ts : List Tail} (h : carrier s ts = .ok false) :
+    s.sign.exact ∧ ∀ t ∈ ts, Order.horizon.below t.gap ∨
+      ∃ a, runSum t.coefficient t.gap = .ok a ∧ a.order.below s.order := by
+  simp only [carrier] at h
+  split at h
+  · contradiction
+  rename_i e
+  refine ⟨by simpa using e, ?_⟩
+  obtain ⟨bs, hb, he⟩ := bind_ok.mp h
+  change Except.ok (bs.any id) = _ at he
+  have hn := List.any_eq_false.mp (Except.ok.inj he)
+  clear h he
+  induction ts generalizing bs with
+  | nil => simp
+  | cons t ts ih =>
+    rw [List.forall_mem_cons]
+    rw [List.mapM_cons] at hb
+    obtain ⟨b, ht, he⟩ := bind_ok.mp hb
+    obtain ⟨xs, hx, he⟩ := bind_ok.mp he
+    cases he
+    obtain ⟨a, ha, he⟩ := bind_ok.mp ht
+    cases he
+    rw [List.forall_mem_cons] at hn
+    refine ⟨?_, ih xs hx hn.2⟩
+    have hh := hn.1
+    simp at hh
+    cases hi : Order.horizon.below t.gap
+    · exact Or.inr ⟨a, ha, hh hi⟩
+    · exact Or.inl rfl
+
+private theorem smaller {u v : ℝ → ℕ → ℝ} {a s : Lead} (hu : ReadsRun u a) (hv : ReadsRun v s)
+    (hs : s.sign.exact) (h : a.order.below s.order) {ε : ℝ} (hε : 0 < ε) :
+    LateRun fun B n => |u B n| ≤ ε * |v B n| := by
+  obtain ⟨U,hu,eu⟩ := hu
+  obtain ⟨V,hv,ev⟩ := hv
+  obtain ⟨b,hb,hU⟩ := hu.upper
+  obtain ⟨d,hd,hV⟩ := hv.lower hs
+  have ho := Order.below_val h (div_pos (mul_pos hε hd) hb)
+  refine ((eu.and ev).and ((hU.and hV).and ho).run).mono ?_
+  rintro B n ⟨⟨eu,ev⟩,⟨hU,hV⟩,ho⟩
+  rw [eu, ev]
+  calc
+    _ ≤ b * (ε * d / b * s.order.val B n) := hU.trans (mul_le_mul_of_nonneg_left ho hb.le)
+    _ = ε * (d * s.order.val B n) := by field_simp
+    _ ≤ _ := mul_le_mul_of_nonneg_left hV hε.le
+
+/-- A clear carrier check: each tail forgets faster than the horizon, or its entire
+    finite-run contribution is negligible compared with the executed sum. -/
+theorem report_carried (hc : k.Base c) (h : report k f = .ok r) (he : r.carried = .ok false) :
+    ∀ x ∈ f.tails,
+      (∀ ε : ℝ, 0 < ε → Late fun B K => K⁻¹ ≤ ε * (1 - x.2.eval (k.gaps c B K))) ∨
+      (∀ ε : ℝ, 0 < ε → LateRun fun B n =>
+        |contribution k c f.heads.length x B n| ≤ ε * |f.run (k.gaps c B n) 1 n|) := by
+  obtain ⟨_,_,spec⟩ := report_spec hc h
+  rw [spec.carried] at he
+  obtain ⟨s, hs, hno⟩ := bind_ok.mp he
+  obtain ⟨exactS, clear⟩ := carrier_false hno
+  intro x hx
+  obtain ⟨_ | l, hl⟩ := spec.tails x hx
+  · right
+    intro ε hε
+    refine ⟨1, fun B hb n hn => ?_⟩
+    have hz := Clocks.lead_zero hc hl B (zero_lt_one.trans_le hb) n (by exact_mod_cast (show 0 < n by omega))
+    simp only [contribution, hz, zero_mul, abs_zero]
+    positivity
+  have hm : x ∈ f.tails.filter (fun t => live k t.1) := List.mem_filter.mpr ⟨hx, by simp [live, hl]⟩
+  obtain ⟨t, ht, hv⟩ := matched spec.valid hm
+  rcases clear t ht with fast | ⟨a,ha,small⟩
+  · left
+    intro ε hε
+    obtain ⟨b,hb,_,hgap⟩ := hv.mem.gap
+    refine ((Order.below_val fast (mul_pos hε hb)).and hgap).mono fun B _ K _ e => ?_
+    have hle := e.1
+    rw [mul_assoc] at hle
+    simpa [Order.val, Order.horizon, Real.rpow_neg_one] using hle.trans (mul_le_mul_of_nonneg_left e.2.1 hε.le)
+  · exact Or.inr fun _ hε => smaller (hv.mem.runSum hv.read ha _) (report_total hc h hs) exactS small hε
+
 /-- Adam's EMA on two horizon clocks. -/
 theorem ema_ratio :
     let g : Gaps := ⟨[((1,0),1)], [((0,0),1)]⟩

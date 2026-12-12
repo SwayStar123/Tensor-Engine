@@ -1,4 +1,4 @@
-/- Finite geometric tails, including memory comparable to or longer than the run. -/
+/- Clock classes against the horizon and finite geometric tails on those clocks. -/
 import Mathlib.Analysis.SpecificLimits.Normed
 import TensorEngine.Proofs.Core.TimeHeads
 
@@ -60,7 +60,7 @@ private theorem dominates (hr : Reads r ⟨x, .pos⟩) (hs : Reads s ⟨y, .pos�
   exact add_le_add h.2.1.2 (h.2.2.2.trans (mul_le_mul (le_abs_self d) (Order.le_val hy hb hk)
     (y.val_pos hb hk).le (abs_nonneg _)))
 
-theorem reads_top (hr : Reads r ⟨x, .pos⟩) (hs : Reads s ⟨y, .pos⟩) (ht : top x y = .ok z)
+private theorem reads_top (hr : Reads r ⟨x, .pos⟩) (hs : Reads s ⟨y, .pos⟩) (ht : top x y = .ok z)
     (hu : Late fun B K => max (r B K) (s B K) ≤ u B K ∧ u B K ≤ r B K + s B K) : Reads u ⟨z, .pos⟩ := by
   unfold top at ht
   split_ifs at ht with h h'
@@ -120,12 +120,12 @@ private theorem geometric_bounds {r : ℝ} (hr : 0 < r) (hr' : r ≤ 1) {L n : �
 
 private noncomputable def cutoff (r : ℝ → ℝ → ℝ) (B K : ℝ) := max (1 - r B K) K⁻¹
 
-private theorem cutoff_reads (hr : Memory r x) (ht : top x .horizon = .ok z) :
-    Reads (cutoff r) ⟨z, .pos⟩ := by
+private theorem average_reads (hg : Reads r ⟨x, .pos⟩) (ht : top x .horizon = .ok z) :
+    Reads (fun B K => max (r B K) K⁻¹) ⟨z, .pos⟩ := by
   have hh : Reads (fun _ K => K⁻¹) ⟨.horizon, .pos⟩ :=
     ⟨1, one_pos, 1, Late.of_all fun B _ K _ => by simp [Order.val, Order.horizon, Real.rpow_neg_one]⟩
-  apply reads_top hr.gap hh ht
-  exact hr.gap.positive.mono fun B _ K hk h => ⟨le_rfl, max_le (le_add_of_nonneg_right (by positivity))
+  apply reads_top hg hh ht
+  exact hg.positive.mono fun B _ K hk h => ⟨le_rfl, max_le (le_add_of_nonneg_right (by positivity))
     (le_add_of_nonneg_left h.le)⟩
 
 private theorem normalized (hr : Memory r x) (L : ℕ) :
@@ -158,7 +158,8 @@ theorem Memory.runSum {f : ℝ → ℝ → ℝ} {a l : Lead} (hr : Memory r x) (
   have hd : (a.mul ⟨.zero, .pos⟩).div ⟨z, .pos⟩ = .ok ⟨a.order.sub z, a.sign⟩ := by
     rcases a with ⟨o,s⟩
     cases s <;> simp [Lead.div, Lead.mul, Order.add, Order.zero, Sgn.mul, Sgn.exact]
-  refine ⟨_, Lead.div_reads (Lead.mul_reads hf hF) (cutoff_reads hr ht) hd, ?_⟩
+  have havg : Reads (cutoff r) ⟨z, .pos⟩ := average_reads hr.gap ht
+  refine ⟨_, Lead.div_reads (Lead.mul_reads hf hF) havg hd, ?_⟩
   refine (e.and hr.gap.positive.run).mono fun B n h => ?_
   have hp : 0 < cutoff r B n := lt_max_of_lt_left h.2
   rw [← h.1, ← mul_assoc, mul_div_cancel_right₀ _ hp.ne']
@@ -213,4 +214,209 @@ theorem Memory.residual {f : ℝ → ℝ → ℝ} {a : Lead} (hr : Memory r .zer
   · rw [abs_zero]
     exact (mul_pos (div_pos hb hd) (Order.val_pos _ hB hK)).le
 
+section Clocks
+
+variable {kind : ClockKind}
+
+private theorem read_spec (h : classify x = .read kind z) :
+    x.le .zero ∧ top x .horizon = .ok z ∧
+      kind = (if x == .zero then .fixed else if x == .horizon then .slow else if x == z then .fast else .beyond) := by
+  unfold classify at h
+  split at h
+  · contradiction
+  rename_i e
+  cases ht : top x .horizon with
+  | error =>
+    rw [ht] at h
+    split_ifs at h
+  | ok o =>
+    rw [ht] at h
+    cases h
+    exact ⟨by simpa using e, rfl, rfl⟩
+
+private theorem horizon_val (B K : ℝ) : Order.horizon.val B K = K⁻¹ := by
+  simp [Order.val, Order.horizon, Real.rpow_neg_one]
+
+theorem clock_average (h : classify x = .read kind z) {c : ℝ} (hc : 0 < c) :
+    Reads (fun B K => max (c * x.val B K) K⁻¹) ⟨z, .pos⟩ := by
+  have hx : Reads (fun B K => c * x.val B K) ⟨x, .pos⟩ :=
+    ⟨c, hc, c, Late.of_all fun _ _ _ _ => ⟨le_rfl, le_rfl⟩⟩
+  exact average_reads hx (read_spec h).2.1
+
+/-- Beyond includes equality of step powers with a negative batch power: equality at B = 1
+    need not mean equality on the interior. -/
+theorem clock_class (h : classify x = .read kind z) :
+    match (generalizing := false) kind with
+    | .fixed => ∀ B K, x.val B K = 1
+    | .slow => ∀ B K, x.val B K = K⁻¹
+    | .fast => (∀ ε > 0, Late fun B K => x.val B K ≤ ε) ∧ (∀ ε > 0, Late fun B K => K⁻¹ ≤ ε * x.val B K)
+    | .beyond => (∀ B ≥ 1, ∀ K ≥ 1, x.val B K ≤ K⁻¹) ∧ ∀ B > 1, ∀ K > 1, x.val B K < K⁻¹ := by
+  obtain ⟨hx,ht,rfl⟩ := read_spec h
+  split_ifs with h0 hs hf
+  · rw [beq_iff_eq.mp h0]
+    exact zero_val
+  · rw [beq_iff_eq.mp hs]
+    exact horizon_val
+  · have eq := beq_iff_eq.mp hf
+    subst z
+    have le : Order.horizon.le x := by
+      unfold top at ht
+      split_ifs at ht with h1 h2
+      · cases ht
+        simp at hs
+      · exact h2
+    have lt : x.below .zero ∧ Order.horizon.below x := by
+      rcases x with ⟨b,s⟩
+      simp [Order.le, Order.zero, Order.horizon, Order.below] at hx le h0 hs ⊢
+      grind
+    constructor
+    · intro ε he
+      simpa using Order.below_val lt.1 he
+    · intro ε he
+      simpa only [horizon_val] using Order.below_val lt.2 he
+  · have le : x.le .horizon := by
+      unfold top at ht
+      split_ifs at ht with h1 h2
+      · exact h1
+      · cases ht
+        simp at hf
+    constructor
+    · exact fun B hb K hk => (Order.le_val le hb hk).trans_eq (horizon_val B K)
+    intro B hb K hk
+    rw [← horizon_val B]
+    have lt : x.batch < Order.horizon.batch ∨ x.steps < Order.horizon.steps := by
+      rcases x with ⟨b,s⟩
+      simp [Order.le, Order.horizon] at le hs ⊢
+      grind
+    simp only [Order.le, Bool.and_eq_true, decide_eq_true_eq] at le
+    unfold Order.val
+    rcases lt with lt | lt
+    · exact mul_lt_mul_of_pos_of_nonneg'
+        (Real.rpow_lt_rpow_of_exponent_lt hb (by exact_mod_cast lt))
+        (Real.rpow_le_rpow_of_exponent_le hk.le (by exact_mod_cast le.2)) (by positivity) (by positivity)
+    · exact mul_lt_mul_of_nonneg_of_pos'
+        (Real.rpow_le_rpow_of_exponent_le hb.le (by exact_mod_cast le.1))
+        (Real.rpow_lt_rpow_of_exponent_lt hk (by exact_mod_cast lt)) (by positivity) (by positivity)
+
+private theorem crosses (h : classify x = .crossing ∨ classify x = .batch) :
+    x.batch < 0 ∧ -1 < x.steps ∧ x.steps ≤ 0 ∧ (classify x = .batch ↔ x.steps = 0) := by
+  simp only [classify, top, Order.le, Order.horizon, Order.zero, Bool.and_eq_true, Bool.not_eq_true',
+    Bool.and_eq_false_imp] at *
+  split_ifs at * <;> simp_all <;> grind
+
+theorem clock_crossing_moves (h : classify x = .crossing) {ε : ℝ} (he : 0 < ε) :
+    Late fun B K => x.val B K ≤ ε := by
+  obtain ⟨hb,_,hs,eq⟩ := crosses (Or.inl h)
+  rw [h] at eq
+  have ht := hs.lt_of_ne (fun e => Clock.noConfusion (eq.mpr e))
+  have below : x.below .zero := by simp [Order.below, Order.zero, hb.le, ht]
+  simpa using Order.below_val below he
+
+theorem clock_batch (h : classify x = .batch) :
+    (∀ B K, x.val B K = x.val B 1) ∧ ∀ B > 1, x.val B 1 < 1 := by
+  obtain ⟨hb,_,_,he⟩ := crosses (Or.inr h)
+  simp [Order.val, he.mp h]
+  exact fun _ h => Real.rpow_lt_one_of_one_lt_of_neg h (by exact_mod_cast hb)
+
+theorem clock_crossing (h : classify x = .crossing ∨ classify x = .batch) :
+    0 < x.meeting .horizon ∧ ∀ K : ℝ, 1 < K →
+    let M := K ^ (x.meeting .horizon : ℝ)
+    1 < M ∧ x.val M K = K⁻¹ ∧
+      (∀ B ≥ 1, B < M → K⁻¹ < x.val B K) ∧ ∀ B > M, x.val B K < K⁻¹ := by
+  obtain ⟨hb,hs,_⟩ := crosses h
+  have hp : 0 < x.meeting .horizon := by
+    simp only [Order.meeting, Order.horizon, sub_zero]
+    exact div_pos_of_neg_of_neg (sub_neg.mpr hs) hb
+  refine ⟨hp, fun K hk => ?_⟩
+  have hk' := zero_lt_one.trans hk
+  let M := K ^ (x.meeting .horizon : ℝ)
+  have hm : 1 < M := Real.one_lt_rpow hk (by exact_mod_cast hp)
+  have eq : x.val M K = K⁻¹ := by
+    have e : (x.meeting .horizon : ℝ) * x.batch + x.steps = -1 := by
+      simp [Order.meeting, Order.horizon, div_mul_cancel₀ _ (by exact_mod_cast hb.ne : (x.batch : ℝ) ≠ 0)]
+    unfold Order.val M
+    rw [← Real.rpow_mul hk'.le, ← Real.rpow_add hk', e, Real.rpow_neg_one]
+  refine ⟨hm, eq, ?_, ?_⟩
+  · intro B hB hl
+    rw [← eq]
+    exact mul_lt_mul_of_pos_right (Real.rpow_lt_rpow_of_neg (zero_lt_one.trans_le hB) hl
+      (by exact_mod_cast hb)) (Real.rpow_pos_of_pos hk' _)
+  · intro B hB
+    rw [← eq]
+    exact mul_lt_mul_of_pos_right (Real.rpow_lt_rpow_of_neg (zero_lt_one.trans hm) hB
+      (by exact_mod_cast hb)) (Real.rpow_pos_of_pos hk' _)
+
+private theorem large {p : ℝ} (hp : 0 < p) (L : ℝ) {a : ℝ} (ha : 0 < a) :
+    ∃ B ≥ L, 1 ≤ B ∧ a < B ^ p := by
+  obtain ⟨B,hB⟩ := exists_gt (max (max 1 L) (a ^ p⁻¹))
+  obtain ⟨h,hh⟩ := max_lt_iff.mp hB
+  obtain ⟨hb,hl⟩ := max_lt_iff.mp h
+  exact ⟨B,hl.le,hb.le,(Real.rpow_inv_lt_iff_of_pos ha.le (by linarith) hp).mp hh⟩
+
+theorem clock_growing (h : classify x = .growing) {c : ℝ} (hc : 0 < c) (K₀ : ℝ) :
+    ∃ B ≥ 1, ∃ K ≥ max 1 K₀, 1 < c * x.val B K := by
+  have grow : 0 < x.batch ∨ 0 < x.steps := by
+    unfold classify at h
+    split at h
+    · rename_i e
+      simp [Order.le, Order.zero] at e
+      grind
+    · split at h
+      · split_ifs at h
+      · contradiction
+  rcases grow with hb | hs
+  · let K := max 1 K₀
+    have hk : 1 ≤ K := le_max_left ..
+    obtain ⟨B,_,hB,h⟩ := large (by exact_mod_cast hb : (0 : ℝ) < x.batch) 1
+      (a := 1 / c / K ^ (x.steps : ℝ)) (by positivity)
+    refine ⟨B,hB,K,le_rfl,?_⟩
+    rwa [div_lt_iff₀ (by positivity), div_lt_iff₀ hc, mul_comm _ c] at h
+  · obtain ⟨K,hK,_,h⟩ := large (by exact_mod_cast hs : (0 : ℝ) < x.steps) (max 1 K₀)
+      (a := 1 / c) (by positivity)
+    exact ⟨1,le_rfl,K,hK,by simpa [Order.val,mul_comm] using (div_lt_iff₀ hc).mp h⟩
+
+/-- A crossing prevents even a constant-factor monomial approximation to the averaging order. -/
+theorem clock_no_average (h : classify x = .crossing ∨ classify x = .batch) {c : ℝ} (hc : 0 < c) (o : Order) :
+    ¬Reads (fun B K => max (c * x.val B K) K⁻¹) ⟨o, .pos⟩ := by
+  intro hr
+  obtain ⟨a,ha,b,K₀,h₀,hr⟩ := hr
+  have hp := zero_lt_one.trans_le h₀
+  have hb : 0 < b := pos_of_mul_pos_left
+    ((mul_pos ha (o.val_pos le_rfl h₀)).trans_le ((hr 1 le_rfl K₀ le_rfl).1.trans (hr 1 le_rfl K₀ le_rfl).2))
+    (o.val_pos le_rfl h₀).le
+  have hbatch : 0 ≤ (o.batch : ℝ) := by
+    by_contra! hneg
+    obtain ⟨B,hB,_,he⟩ := large (neg_pos.mpr hneg) 1
+      (a := b * K₀ ^ (o.steps : ℝ) * K₀) (by positivity)
+    have hle := (le_max_right ..).trans (hr B hB K₀ le_rfl).2
+    rw [Real.rpow_neg (zero_le_one.trans hB)] at he
+    unfold Order.val at hle
+    field_simp at he hle
+    linarith
+  have hs : -1 < (x.steps : ℝ) := by exact_mod_cast (crosses h).2.1
+  obtain ⟨K,hK,_,he⟩ := large (by linarith : 0 < (x.steps : ℝ) + 1) (K₀ + 1)
+    (a := b * (c+1) / (a*c)) (by positivity)
+  have hk : 1 < K := by linarith
+  have hk₀ : K₀ ≤ K := by linarith
+  let M := K ^ (x.meeting .horizon : ℝ)
+  obtain ⟨hm,eq,_⟩ := (clock_crossing h).2 K hk
+  have mono : o.val 1 K ≤ o.val M K := by
+    simp only [Order.val, Real.one_rpow]
+    exact mul_le_mul_of_nonneg_right (Real.one_le_rpow hm.le hbatch) (by positivity)
+  have lo : c * K ^ (x.steps : ℝ) ≤ b * o.val 1 K := by
+    simpa [Order.val] using (le_max_left ..).trans (hr 1 le_rfl K hk₀).2
+  have hi : a * o.val M K ≤ (c + 1) * K⁻¹ := by
+    refine (hr M hm.le K hk₀).1.trans ?_
+    change max (c * x.val M K) K⁻¹ ≤ _
+    rw [eq, add_mul, one_mul]
+    exact max_le (le_add_of_nonneg_right (by positivity)) (le_add_of_nonneg_left (by positivity))
+  have bound : c * K ^ (x.steps : ℝ) * a ≤ b * ((c + 1) * K⁻¹) := by
+    refine (mul_le_mul_of_nonneg_right (lo.trans (mul_le_mul_of_nonneg_left mono hb.le)) ha.le).trans ?_
+    rw [mul_assoc, mul_comm (o.val M K)]
+    exact mul_le_mul_of_nonneg_left hi hb.le
+  rw [Real.rpow_add (by positivity), Real.rpow_one, div_lt_iff₀ (by positivity)] at he
+  field_simp at bound
+  linarith
+
+end Clocks
 end TensorEngine.Core.Time
