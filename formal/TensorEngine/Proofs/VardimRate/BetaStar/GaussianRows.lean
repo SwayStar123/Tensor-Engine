@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.AdaptiveProgramResidual
+import TensorEngine.Proofs.VardimRate.BetaStar.ResidualProgram
 import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInnovation
 import TensorEngine.Proofs.VardimRate.BetaStar.Empirical
 
@@ -22,7 +22,7 @@ theorem innovation_columns (n : C → ℕ) (p q : ℕ) (hp : P.Valid p q) (hn : 
       Measure.pi (fun t : Fin P.T => Measure.pi fun _ : Fin (n (P.spec.outputClass t)) =>
         gaussianReal 0 1) := by
   have hobs := P.innovation_observed n p q hp
-  have hind := P.innovation_law n p q hp hn (P.residual_law n p q hp hn)
+  have hind := P.innovation_law n p q hp hn
   sorry
 
 /-- Rearrange rectangular innovation columns into class rows. -/
@@ -48,7 +48,7 @@ theorem column_row_map (n : C → ℕ) (c : C) :
 theorem gaussian_coordinates_measurable (n : C → ℕ) (p q : ℕ) (hp : P.Valid p q)
     (hn : ∀ c, 0 < n c) (c : C) :
     Measurable (P.innovationColumn n) ∧ Measurable (P.columnsToRows n c) := by
-  have h := P.innovation_law n p q hp hn (P.residual_law n p q hp hn)
+  have h := P.innovation_law n p q hp hn
   refine ⟨Measurable.of_eval (fun t => (h t).1), ?_⟩
   refine Measurable.of_eval fun i => Measurable.of_eval fun t => ?_
   by_cases ht : c = P.spec.outputClass t

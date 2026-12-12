@@ -381,15 +381,5 @@ theorem residual_zero : P.ResidualEq n 0 := by
   rw [← Measure.map_map hF (measurable_fst.comp measurable_fst),
     ← Measure.map_map hF measurable_snd, hleft, hright]
 
-/-- The exact Gaussian innovations are independent of the entire observed prefix. -/
-theorem innovation_law (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c)
-    (hr : ∀ t ≤ P.T, P.ResidualEq n t)
-    (t : Fin P.T) :
-    let c := P.spec.outputClass t
-    let g := fun x : P.Sample n => fun i : Fin (n c) => (P.G n x t).ofLp ⟨c, i⟩
-    Measurable g ∧ (P.sampleLaw n).map g = (Measure.pi fun _ : Fin (n c) => gaussianReal 0 1) ∧
-      IndepFun g (fun x => P.observations n x.1 (P.noise n x) t) (P.sampleLaw n) := by
-  sorry
-
 end Program
 end TensorEngine.VardimReal.BetaStar
