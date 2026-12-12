@@ -1,4 +1,5 @@
 """Coordinates and fixed affine maps of individual entries."""
+from ..errors import DerivationError
 from ..graph import exact_count, parameter_axes
 from . import term
 
@@ -27,13 +28,16 @@ def _singleton(tensor, axis):
     return isinstance(index, (tuple, list)) and len(index) == 1
 
 
+def _labels(x, channel_axis):
+    features = term.features(x.dims)
+    if term.placement(x) is None and channel_axis == 1 and len(features) == 1:
+        return (term.B, *features, term.UNPLACED)
+    return term.laid_out(x, features)
+
+
 def inputs(op) -> tuple[term.Term, ...]:
     x = next((t for t in op.inputs if t.physical_layout is not None), op.inputs[0])
-    features = term.features(x.dims)
-    channel = op.attrs.get("channel_axis")
-    labels = term.laid_out(x, features)
-    if x.physical_layout is None and x.placement is None and channel == 1:
-        labels = (term.B, *features, term.UNPLACED)
+    labels = _labels(x, op.attrs.get("channel_axis"))
     if len(op.inputs) == 1:
         return (term.Input(labels, 0),)
     singles = [{k for k, lab in enumerate(labels) if lab.sort in (term.BATCH, term.POSITION)
@@ -86,18 +90,28 @@ def copies(op, graph, axes):
     return count
 
 
-def weight(op) -> term.Param:
-    """A learned multiplier or shift along the input axes it indexes, matching repeated dims from the right."""
-    x = op.inputs[0]
+def parameter_labels(x, dims, channel_axis=None):
+    """Match logical occurrences to the axes the executor will broadcast against, not just to equal sizes."""
     features = term.features(x.dims)
-    channel = op.attrs.get("channel_axis")
-    # A logical singleton position need not have an executed axis (a batch of vectors).
-    layout = x.placement or x.physical_layout
-    if channel is not None and layout is not None and (layout[channel],) == op.param.out_dims:
-        labels = (term.laid_out(x, features)[channel],)
-    else:
-        axes = parameter_axes(x.dims, op.param.out_dims, op.output.name)
-        labels = tuple(features[k] for k in axes)
+    labels = _labels(x, channel_axis)
+    if channel_axis is not None:
+        if len(dims) == 1 and -len(labels) <= channel_axis < len(labels):
+            channel = labels[channel_axis]
+            before = labels[:channel_axis] if channel_axis >= 0 else labels[channel_axis:]
+            if term.UNPLACED not in before and channel.sort == term.FEATURE and channel.dim == dims[0]:
+                return (channel,)
+        raise DerivationError(f"{x.name}: channel axis {channel_axis} does not bind the parameter's feature")
+    # Gain inserts singleton axes among the logical features; bias and lerp only allow a suffix.
+    axes = parameter_axes(x.dims, dims, x.name)
+    start = len(labels) - len(features)
+    if any(start + k < 0 or labels[start + k] != features[k] for k in axes):
+        raise DerivationError(f"{x.name}: parameter broadcast would not read the declared feature axes "
+                              "in the executed layout")
+    return tuple(features[k] for k in axes)
+
+
+def weight(op) -> term.Param:
+    labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"))
     return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
 
 

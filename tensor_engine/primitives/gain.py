@@ -64,12 +64,16 @@ class Gain(BaseValue, Primitive):
         return term.Defn(out, execute)
 
     @staticmethod
-    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
+    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None,
+             *, channel_axis: int | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
-        are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
+        are the dims of x the parameter varies along (any subset, possibly empty for a scalar).
+        ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
+        pointwise.parameter_labels(x, dims, channel_axis)
+        attrs = {} if channel_axis is None else {"channel_axis": channel_axis}
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
-                         uses=graph._parameter_uses(x, dims, name=name))
+                         uses=graph._parameter_uses(x, dims, name=name), **attrs)
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
