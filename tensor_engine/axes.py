@@ -267,16 +267,18 @@ class AxisProg:
         else:
             raise Unbound(f"a Size from {key}")
 
-    def extents(self, n, first: int = 1, count: int | None = None) -> list:
+    def extents(self, n, first: int = 1, count: int | None = None, keyword: str = "size") -> list:
         """``n``'s size arguments from position ``first`` (``count`` of them; varargs, one tuple or a traced
-        `torch.Size`) as extent trees, "?" for a -1."""
+        `torch.Size`), else its ``keyword`` argument, as extent trees, "?" for a -1."""
         rest = list(n.args[first:None if count is None else first + count])
+        paths = [(first + k,) for k in range(len(rest))]
+        if not rest and keyword in n.kwargs:
+            rest, paths = [n.kwargs[keyword]], [(keyword,)]
         if len(rest) == 1 and isinstance(rest[0], fx.Node) and rest[0].name in self.sizes:
             return list(self.sizes[rest[0].name])
-        nested = len(rest) == 1 and isinstance(rest[0], (tuple, list))
-        rest = list(rest[0]) if nested else rest
-        return ["?" if type(a) is int and a == -1 else self.scalar(n, (first, k) if nested else (first + k,), a)
-                for k, a in enumerate(rest)]
+        if len(rest) == 1 and isinstance(rest[0], (tuple, list)):
+            rest, paths = list(rest[0]), [(*paths[0], k) for k in range(len(rest[0]))]
+        return ["?" if type(a) is int and a == -1 else self.scalar(n, path, a) for path, a in zip(paths, rest)]
 
     # ----- bindings ---------------------------------------------------------------------------------------------
     def ix(self, name: str, source: str, instructions: list[str], values=None) -> None:
@@ -888,7 +890,7 @@ def _reshape(prog: AxisProg, n, values):
     elif key in ("view_as", "reshape_as"):
         outs = [("s", n.args[1].name, k) for k in range(prog.rank(n.args[1]))]
     else:
-        outs = prog.extents(n)
+        outs = prog.extents(n, keyword="shape")
     prog.ix(n.name, source.name, [_radix(outs)], values)
 
 
@@ -995,7 +997,7 @@ def _pad(prog: AxisProg, n, values):
 def _repeat(prog: AxisProg, n, values):
     """A tile: per axis repeated r times, extent r·v, coordinate c reading c mod v (`mod`); extra leading repeats are
     new axes of their extents (`bc`)."""
-    source, repeats = n.args[0], prog.extents(n)
+    source, repeats = n.args[0], prog.extents(n, keyword="repeats")
     rank = prog.rank(source)
     new = len(repeats) - rank
     if new < 0 or "?" in repeats:

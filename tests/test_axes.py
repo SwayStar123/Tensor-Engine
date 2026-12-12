@@ -394,14 +394,18 @@ KEYWORD_FORMS = {    # name -> (input kind, keyword form, positional form)
     "squeeze": ("tok", lambda x, m: x[:1, None].squeeze(dim=1), lambda x, m: x[:1, None].squeeze(1)),
     "unsqueeze": ("tok", lambda x, m: x.unsqueeze(dim=1), lambda x, m: x.unsqueeze(1)),
     "unflatten": ("tok", lambda x, m: x.unflatten(dim=2, sizes=(2, 3)), lambda x, m: x.unflatten(2, (2, 3))),
+    "expand": ("tok", lambda x, m: x[:, :1].expand(size=(-1, x.shape[1], -1)),
+               lambda x, m: x[:, :1].expand(-1, x.shape[1], -1)),
+    "repeat": ("tok", lambda x, m: x.repeat(repeats=(1, 2, 1)), lambda x, m: x.repeat(1, 2, 1)),
+    "reshape": ("tok", lambda x, m: x.reshape(shape=(x.shape[0], -1)), lambda x, m: x.reshape(x.shape[0], -1)),
+    "zeros": ("tok", lambda x, m: x + torch.zeros(size=(1, 1, 6)), lambda x, m: x + torch.zeros(1, 1, 6)),
 }
 
 
 @pytest.mark.parametrize("op", sorted(KEYWORD_FORMS))
 def test_a_keyword_argument_binds_as_its_positional_form(op):
     kind, keyword, positional = KEYWORD_FORMS[op]
-    bodies = [(lambda prog: prog.bodies[[n for n in prog.bodies if not n.startswith("x")][-1]])(_direct(fn, kind)[0])
-              for fn in (keyword, positional)]
+    bodies = [_direct(fn, kind)[0].bodies for fn in (keyword, positional)]
     assert bodies[0] == bodies[1]
 
 
