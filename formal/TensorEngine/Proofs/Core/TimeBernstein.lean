@@ -1,6 +1,8 @@
 /- A strict sign of Bernstein coefficients, allowing zeros, certifies a strict sign inside the box. -/
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Basic.Real.Basic
 import Mathlib.Data.Nat.Choose.Sum
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.LinearCombination
 import TensorEngine.Core.TimeFilter
 
 namespace TensorEngine.Core.Time
