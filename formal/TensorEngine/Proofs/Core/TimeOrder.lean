@@ -42,7 +42,16 @@ theorem Order.le_val {x y : Order} (h : x.le y = true) {B K : ℝ} (hB : 1 ≤ B
     (Real.rpow_le_rpow_of_exponent_le hK (by exact_mod_cast h.2)) (by positivity) (by positivity)
 
 theorem Order.below_val {x y : Order} (h : x.below y = true) {ε : ℝ} (hε : 0 < ε) :
-    Late fun B K => x.val B K ≤ ε * y.val B K := sorry
+    Late fun B K => x.val B K ≤ ε * y.val B K := by
+  simp only [below, Bool.and_eq_true, decide_eq_true_eq] at h
+  have hd : (x.steps : ℝ) - y.steps < 0 := sub_neg.mpr (by exact_mod_cast h.2)
+  refine ⟨max 1 (ε ^ ((x.steps : ℝ) - y.steps)⁻¹), le_max_left .., fun B hB K hK => ?_⟩
+  have hK' : 0 < K := zero_lt_one.trans_le ((le_max_left ..).trans hK)
+  have hk := (Real.rpow_inv_le_iff_of_neg hε hK' hd).mp ((le_max_right ..).trans hK)
+  rw [Real.rpow_sub hK', div_le_iff₀ (by positivity)] at hk
+  dsimp only [val]
+  rw [mul_left_comm ε]
+  exact mul_le_mul (Real.rpow_le_rpow_of_exponent_le hB (by exact_mod_cast h.1)) hk (by positivity) (by positivity)
 
 /-- The sum of `fs`, each read by the term at its place, is read by `Lead.sum`. -/
 theorem Lead.sum_reads {fs : List (ℝ → ℝ → ℝ)} {ts : List Lead} (h : List.Forall₂ Reads fs ts) {l : Lead}
