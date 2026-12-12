@@ -1,7 +1,9 @@
 -- owner: S-G5sq
 import Mathlib.Data.Rat.Denumerable
-import TensorEngine.Proofs.BorelFeedback.Modes
-import TensorEngine.Proofs.BorelFeedback.Rank
+import TensorEngine.Proofs.Blocks.Witness
+import TensorEngine.Proofs.BorelFeedback.ModeGeometry
+import TensorEngine.Proofs.BorelFeedback.Counterexamples
+import TensorEngine.Proofs.BorelFeedback.RankModel
 import TensorEngine.Proofs.BorelFeedback.Transfer
 
 open Finset Filter MeasureTheory ProbabilityTheory
@@ -49,10 +51,16 @@ def g4Test : Row 2 × Row 1 → ℝ := fun x => x.1 1
 lemma witness_11b :
     HybridHyp g4 2 ∅ g4Coef ∧ ¬ ConstantHyp g4 2 ∧
       Measurable g4Test ∧ H1 (g4.reducedLaw 2) (g4.pop 2).θ (g4.comp g4Coef g4Test) := by
-  sorry
+  refine ⟨g4_strict.1, g4_strict.2, (measurable_pi_apply 1).comp measurable_fst, ?_⟩
+  change H1 (g4.reducedLaw 2) (g4.pop 2).θ (g4.comp g4Coef (fun x : Row 2 × Row 1 => x.1 1))
+  simpa only [Fin.append_left] using
+    packed_pseudoLipschitz_comp g4_strict.1 (Blocks.pl_coord (Fin.castAdd 1 (1 : Fin 2)))
 
 lemma witness_11b_rel : exactWitness.osc witnessTest ∧ ConstantHyp exactWitness 3 := by
-  sorry
+  refine ⟨?_, witness_11a.1⟩
+  change exactWitness.osc (fun x : Row 3 × Row 1 => x.1 2)
+  simpa only [Fin.append_left] using
+    packed_pseudoLipschitz_osc witness_11a.1.standing (Blocks.pl_coord (Fin.castAdd 1 (2 : Fin 3)))
 
 /-- One-sided perturbation of a population-zero pivot, followed by a third use of A. -/
 def prefixWitness : Program 1 1 where
@@ -122,7 +130,7 @@ lemma witness_24 :
   sorry
 
 private lemma standing_exactWitness : Standing exactWitness 3 := by
-  refine ⟨?_, ?_, fun _ => by decide, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro k _
     simp only [exactWitness]
     split_ifs
@@ -136,11 +144,16 @@ private lemma standing_exactWitness : Standing exactWitness 3 := by
     · exact (PolyBounded.const _).mul (polyBounded_eg 0)
     · exact PolyBounded.const 1
   · intro j
+    change 1 ≤ 3
+    decide
+  · intro j
+    change Measurable (fun x : Row 1 × Row j.val => x.1 0) ∧
+      PolyBounded (fun u : Row 1 => u 0)
     have hm : Measurable (fun x : Row 1 × Row j.val => x.1 0) :=
       (measurable_pi_apply _).comp measurable_fst
     refine ⟨hm, 1, 1, fun u => ?_⟩
-    simpa only [pow_one, one_mul, Real.norm_eq_abs] using
-      (norm_le_pi_norm u 0).trans (le_add_of_nonneg_left (by norm_num : 0 ≤ (1:ℝ)))
+    rw [← Real.norm_eq_abs, pow_one, one_mul]
+    exact (norm_le_pi_norm u (0 : Fin 1)).trans (le_add_of_nonneg_left zero_le_one)
 
 lemma witness_interp : PolyMoments (exactWitness.pop 3).law ∧
     H1 (exactWitness.pop 3).law (exactWitness.pop 3).θ witnessTest := by
@@ -160,8 +173,9 @@ lemma witness_cutoff :
       fun r _ _ => integrable_const _, ?_⟩
     · simp only [D,pow_zero,mul_one]
       constructor <;> linarith
-    · have h : Tendsto (fun r : ℝ => 2*r) (𝓝[Set.Ioi 0] 0) (𝓝 0) := by
-        simpa using ((continuous_const.mul continuous_id).tendsto (0:ℝ)).mono_left nhdsWithin_le_nhds
+    · have hc : Continuous (fun r : ℝ => 2*r) := continuous_const.mul continuous_id
+      have h : Tendsto (fun r : ℝ => 2*r) (𝓝[Set.Ioi 0] 0) (𝓝 0) := by
+        simpa only [mul_zero] using (hc.tendsto (0:ℝ)).mono_left nhdsWithin_le_nhds
       simpa [D,ν,integral_const] using h
   have hMe : Measurable (fun x : (Row 1 × Row 1) × Row 1 => x.1.2 0 + x.2 0) :=
     ((measurable_pi_apply _).comp (measurable_snd.comp measurable_fst)).add
@@ -176,10 +190,14 @@ lemma witness_cutoff :
   · intro r hr hr₁ u hu v t hv ht
     have hv' : ‖v‖ ≤ r := by simpa using hv
     have ht' : ‖t‖ ≤ r := by simpa using ht
-    have h₁ := (norm_le_pi_norm v 0).trans hv'
-    have h₂ := (norm_le_pi_norm t 0).trans ht'
+    have h₁ : |v 0| ≤ r := by
+      simpa only [Real.norm_eq_abs] using (norm_le_pi_norm v (0 : Fin 1)).trans hv'
+    have h₂ : |t 0| ≤ r := by
+      simpa only [Real.norm_eq_abs] using (norm_le_pi_norm t (0 : Fin 1)).trans ht'
     simp only [ContinuousLinearMap.zero_apply, Pi.zero_apply, add_zero, sub_zero]
-    exact (abs_add_le _ _).trans (by rw [← Real.norm_eq_abs, ← Real.norm_eq_abs]; dsimp [D]; linarith)
+    exact (abs_add_le _ _).trans (by
+      dsimp [D]
+      linarith only [h₁, h₂])
 
 lemma witness_smoothing :
     Measurable (fun x : Row 1 × ℝ => if 0 < x.2 then (1 : ℝ) else 0) ∧
