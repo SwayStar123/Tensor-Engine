@@ -168,7 +168,7 @@ class Report:
     """The core's report of one certificate: the blocker families a what-if accepted (empty: the strict check; else
     not a verdict), rows justified of all, the assumptions and premises it echoes, why each rejected row is (by
     index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
-    family of that rejection (`Cert.familyOf`) with whether a what-if may accept it and, for a certified one, the
+    family of that rejection (`Cert.Rejection`) with whether a what-if may accept it and, for a certified one, the
     claims its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
     (`Expr.substFrag`), and the tensors it shows the non-laziness desideratum covers."""
     accepted: frozenset
@@ -200,13 +200,13 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
         elif op is not None:
             whys.append(f"require {candidates}")
         else:
-            whys.append("none " + _token(f"no rule emitted it: {reason}"))
+            whys.append("none unemitted " + _token(f"no rule emitted it: {reason}"))
     plain = [(d, level) for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
     for k, reason in enumerate(cert.whys[len(rows):]):
         if k >= len(plain):
-            whys.append("none " + _token(f"{reason}: a union piece, its uniqueness not in the certificate"))
+            whys.append("none union " + _token(f"{reason}: a union piece, its uniqueness not in the certificate"))
         elif plain[k][1] != 0:
-            whys.append("none " + _token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
+            whys.append("none relaxed " + _token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
         else:
             whys.append(f"desideratum {plain[k][0].family}")
     return whys

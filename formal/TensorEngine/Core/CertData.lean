@@ -13,13 +13,24 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules TensorEngine.Solver
 
+/-- The family controls what-if acceptance. Neither names nor prose determine it. -/
+structure Rejection where
+  family : String
+  text : String
+
+def Rejection.other (text : String) : Rejection := ⟨"other", text⟩
+def Rejection.prefixed (e : Rejection) (context : String) : Rejection := { e with text := context ++ e.text }
+instance : ToString Rejection := ⟨Rejection.text⟩
+
+abbrev Checked := Except Rejection
+
 /-- How the certificate justifies one row. -/
 inductive Why
   | rule (var : Nat) (calls : List Nat)   -- a term of a call's replay minus the variable `var` bounding it
   | require (calls : List Nat)            -- a call's `require_le(e, b)`: `e - b ≤ 0`
   | bound (var : Nat)                     -- the recipe's Θ(1) bound `var ≤ 0`
   | desideratum (family : String)        -- a recipe desideratum, rebuilt from one op's calls
-  | none (reason : String)                -- the certificate holds no justification (the reason the emitter gives)
+  | none (reason : Rejection)                -- the certificate holds no justification (the reason the emitter gives)
 
 /-- One op of the graph IR. -/
 structure GOp where
@@ -69,7 +80,7 @@ structure Cert where
     or an unclassified refusal. -/
 def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
-/-- Whether a what-if (`cert-whatif`) names blocker `family` (`familyOf`); none does in the strict check. A refusal
+/-- Whether a what-if (`cert-whatif`) names blocker `family`; none does in the strict check. A refusal
     family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `union piece`,
     `relaxed desideratum`; a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
 def Cert.accepts (c : Cert) (family : String) : Bool := !refusedFamilies.contains family && c.whatIf.contains family
@@ -77,29 +88,6 @@ def Cert.accepts (c : Cert) (family : String) : Bool := !refusedFamilies.contain
 /-- `accepts`, or a what-if naming `decided`: every decision of the engine's Python (decided reads and call fields,
     attained updates, copy deviations). -/
 def Cert.acceptsDecided (c : Cert) (family : String) : Bool := c.accepts family || c.whatIf.contains "decided"
-
-/-- Whether `s` contains `part`. -/
-def has (s part : String) : Bool := (s.splitOn part).length > 1
-
-/-- The text of `s` after its first `pre`, up to the next `post`. -/
-def between (s pre post : String) : Option String :=
-  ((s.splitOn pre)[1]?).bind fun rest => (rest.splitOn post).head?
-
-/-- The blocker family of a rejection, as a what-if names it: a decided read or call field by its decider label or
-    key, a kind the rebuild refuses by its kind, else by what the checker refuses. -/
-def familyOf (why : String) : String :=
-  let table := [("union piece", "union piece"), ("no rule emitted", "unemitted"),
-    ("desideratum relaxed", "relaxed desideratum"), ("pinned", "pinned"), ("compares an unknown", "symbolic branch"),
-    ("update as attained", "update attained"),
-    ("desideratum covers", "desideratum coverage"), ("copy deviations are decided", "copy deviations"),
-    ("exactly unit", "unit tensor"), ("forward reads are split", "split reads"),
-    ("negatively (the engine", "negative read"), ("noise channel", "noise channel"), ("not stated", "unstated premise"),
-    ("decided by the engine (", "decided premise"),
-    ("a row the recipe imposes", "recipe row"), ("x* violates", "infeasible"), ("LP certificate", "LP")]
-  if has why "decided by the engine: no core fact checker" then
-    ((between why " reads " " (").orElse fun _ => between why " sets " " (").getD "decided"
-  else if has why "whose rows the checker does not rebuild" then s!"kind {(between why "of kind " ",").getD "?"}"
-  else ((table.find? fun (part, _) => has why part).map (·.2)).getD "other"
 
 /-! ### Calls -/
 
@@ -227,26 +215,27 @@ def Cert.floorPremised (c : Cert) (g : GOp) (f : Protocol.Fields) : Bool :=
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/
-def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol.Fields × Own) := do
-  let g ← (c.ops[call.op]?).elim (throw s!"no op {call.op}") pure
+def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Fields × Own) := do
+  let g ← (c.ops[call.op]?).elim (throw (Rejection.other s!"no op {call.op}")) pure
   if let some (key, _) := call.fields.find? fun (key, _) => !callKeys.contains key then
-    throw s!"call {k} sets {key}, a field of its op"
+    throw (Rejection.other s!"call {k} sets {key}, a field of its op")
   if let some (key, _) := call.fields.find? fun (key, v) => !dollar.contains key && hasDollar v then
-    throw s!"call {k}: an unknown in {key}, which the linearity guard reads as known"
-  let some channel := call.fields.lookup "channel" | throw s!"call {k} names no channel"
+    throw (Rejection.other s!"call {k}: an unknown in {key}, which the linearity guard reads as known")
+  let some channel := call.fields.lookup "channel" | throw (Rejection.other s!"call {k} names no channel")
   if noiseChannels.contains channel then
-    throw s!"call {k} is in a noise channel: its assumptions (rules.noise_assumptions) are not rebuilt by the checker"
+    throw (Rejection.mk "noise channel"
+      s!"call {k} is in a noise channel: its assumptions (rules.noise_assumptions) are not rebuilt by the checker")
   let factor ← match g.factor with
     | Option.none => pure "_"
     | some (some e) => pure e.toStr
     | some Option.none => match (List.range c.vars.length).find? (isVar c · (· == "alpha") g.out) with
       | some i => pure s!"${i}:1"
-      | Option.none => throw s!"no multiplier variable of {g.out}"
+      | Option.none => throw (Rejection.other s!"no multiplier variable of {g.out}")
   let entries := (Protocol.str c.assume "aas" "-").splitOn "|"
   let own := entries.findSome? fun e => match e.splitOn ">" with
     | [n, v] => if n == g.out then some v else Option.none
     | _ => Option.none
-  let some global := c.assume.lookup "aa" | throw "the assumptions name no activation alignment (aa)"
+  let some global := c.assume.lookup "aa" | throw (Rejection.other "the assumptions name no activation alignment (aa)")
   let f := callFields c g call factor (own.getD global)
   let n := Protocol.str f "pname" "_"
   pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
@@ -269,7 +258,7 @@ structure Replayed where
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
   dropped : Bool := false
 
-abbrev Replay := Except String Replayed
+abbrev Replay := Checked Replayed
 
 /-- The assumptions with each `xf` line's parameter at the core's structure, read over its `st` entry (`structureOf`:
     the last entry wins). -/
@@ -311,14 +300,14 @@ def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × Strin
 
 /-- Why the (claim, premise) pairs a replay rests on are not all stated (`none`: they are). A premise the engine's
     Python decided is not stated, even if also listed stated: the core has no checker for that decision yet. -/
-def unstated (c : Cert) (rests : List (String × String)) : Option String :=
+def unstated (c : Cert) (rests : List (String × String)) : Option Rejection :=
   let missing := rests.find? fun (_, premise) => !c.stated.contains premise || (c.decided.lookup premise).isSome
   missing.map fun (claim, premise) =>
     match c.decided.lookup premise with
     | some how =>
       let also := if c.stated.contains premise then ", and listed stated" else ""
-      s!"{claim} rests on {premise}, decided by the engine ({how}){also}: no core fact checker"
-    | Option.none => s!"{claim} rests on {premise}, not stated"
+      ⟨"decided premise", s!"{claim} rests on {premise}, decided by the engine ({how}){also}: no core fact checker"⟩
+    | Option.none => ⟨"unstated premise", s!"{claim} rests on {premise}, not stated"⟩
 
 /-- The channels whose terms a variable of this kind bounds: `F` a forward scale, `D<c>` / `A<c>` a change in `c`, a
     stream's `Sprop` its init-map change, `S` its grown-map and own changes (`solve`'s stream rows). -/
@@ -435,7 +424,13 @@ def why : List String → Except String Why
   | ["require", ks] => do pure (.require (← nats ks))
   | ["bound", v] => do pure (.bound (← nat v))
   | ["desideratum", family] => pure (.desideratum family)
-  | ["none", n] => do pure (.none (← Protocol.pctDecode n))
+  | ["none", tag, n] => do
+    let family ← match tag with
+      | "unemitted" => pure "unemitted"
+      | "union" => pure "union piece"
+      | "relaxed" => pure "relaxed desideratum"
+      | _ => throw s!"unknown rejection {tag}"
+    pure (.none ⟨family, ← Protocol.pctDecode n⟩)
   | ts => throw s!"bad justification {ts}"
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
@@ -501,8 +496,9 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 def parse (text : String) : Except String Cert := do
-  let empty : Cert := { graph := [], ops := [], vars := [], axis := "", order := [], lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
-                        calls := [], whys := [], assume := [], stated := [], decided := [] }
+  let empty : Cert := { graph := [], ops := [], vars := [], axis := "", order := [],
+                        lp := ⟨[], [], 0, [], [], [], [], [], []⟩, calls := [], whys := [],
+                        assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)

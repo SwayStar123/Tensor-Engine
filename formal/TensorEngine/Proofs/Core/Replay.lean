@@ -10,8 +10,9 @@
    Covered: input, change, var, item, each, attr, unit, none, sum, sub, scale, times, cat, orElse, claim, term, ite,
    case, need, letE, ref, require, fail, regime, emit, deviation, acting, actingClaim, seq; conditions absent, flag,
    strIn, deviatingAlong, onCopies, fixedSums, not, and, or.
-   Unproved (rows through them are certified as they replay syntactically): maxOf, prune, effectiveCount, saturate,
-   updateGains, sumGains, propagationGain; condition le. -/
+   Outside the fragment: maxOf, prune, effectiveCount, saturate, updateGains, sumGains, propagationGain; condition le.
+   For result-position saturations `pairedTerms_min` proves the separate pointwise comparison law; `eval_min_iff`
+   characterizes when substituting into the symbolic comparison would give the same result. -/
 import TensorEngine.Core.Linear
 import TensorEngine.Proofs.RuleCheck.Exp
 
@@ -833,5 +834,83 @@ private def orElseRefused (a : Expr) : Bool :=
 
 #guard orElseRefused (.maxOf (.var .sigma))
 #guard !orElseRefused (.var .sigma)
+
+/-! ### Minima at the result -/
+
+/-- The model's own comparison is one instance of projection. -/
+theorem projectMin_eval (env : Env) (e : Expr) :
+    projectMin (fun a b => if a.le b then a else b) env e = eval env e := by
+  fun_induction projectMin (fun a b => if a.le b then a else b) env e with
+  | case1 => simp_all only [eval]
+  | case2 => simp_all only [eval]
+  | case3 => simp_all only [eval]
+  | case4 => simp only [eval]
+  | case5 => simp
+
+/-- Fusing both projections preserves the terms and effects, including those of the unselected arm. -/
+theorem projectMin_map {α : Type} (pick : Exp → Exp → α) (env : Env) (e : Expr) :
+    projectMin pick env e = (do
+      let pairs ← pairedTerms env e
+      pure (pairs.map fun p => pick p.1 p.2)) := by
+  unfold pairedTerms
+  fun_induction projectMin pick env e with
+  | case1 => simp_all only [projectMin, bind_assoc]
+  | case2 => simp_all only [projectMin, bind_assoc, pure_bind, List.map_append]
+  | case3 =>
+    simp_all only [projectMin, bind_assoc]
+    congr 1
+    funext b
+    split <;> rfl
+  | case4 => simp only [projectMin, bind_assoc, pure_bind, List.map_cons, List.map_nil]
+  | case5 =>
+    rw [projectMin]
+    simp [List.map_map, Function.comp_def]
+    all_goals assumption
+
+/-- At every real valuation, compare the operands at that point, not their symbolic coefficients.
+    The two projections align exactly and the value of every result is their pointwise minimum. -/
+theorem pairedTerms_min (env : Env) (e : Expr) {s s' : Effects} {ps : List (Exp × Exp)}
+    (h : (pairedTerms env e).run s = .ok (ps, s')) (v : Exp → ℝ) :
+    ∃ left right, (projectMin (fun a _ => a) env e).run s = .ok (left, s') ∧
+      (projectMin (fun _ b => b) env e).run s = .ok (right, s') ∧
+      left.length = right.length ∧ left.zip right = ps ∧
+      (projectMin (fun a b => if v a ≤ v b then v a else v b) env e).run s =
+        .ok ((left.zip right).map (fun p => min (v p.1) (v p.2)), s') := by
+  have hz : (ps.map Prod.fst).zip (ps.map Prod.snd) = ps := by
+    clear h
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => simp [ih]
+  refine ⟨ps.map Prod.fst, ps.map Prod.snd, ?_, ?_, by simp, ?_, ?_⟩
+  · rw [projectMin_map, StateT.run_bind, h]
+    rfl
+  · rw [projectMin_map, StateT.run_bind, h]
+    rfl
+  · exact hz
+  · rw [projectMin_map, StateT.run_bind, h, hz]
+    simp only [min_def]
+    rfl
+
+/-- Exactly when reading the symbolic model at `v` also gives the pointwise minimum.
+    In particular a tie never needs agreement on the choice. -/
+theorem eval_min_iff (env : Env) (e : Expr) {s s' : Effects} {ps : List (Exp × Exp)}
+    (h : (pairedTerms env e).run s = .ok (ps, s')) (v : Exp → ℝ) :
+    ((eval env e).run' s).map (List.map v) = .ok (ps.map fun p => min (v p.1) (v p.2)) ↔
+      ∀ p ∈ ps, if p.1.le p.2 then v p.1 ≤ v p.2 else v p.2 ≤ v p.1 := by
+  have hm : (eval env e).run s = .ok
+      (ps.map (fun p => if p.1.le p.2 then p.1 else p.2), s') := by
+    rw [← projectMin_eval, projectMin_map, StateT.run_bind, h]
+    rfl
+  change Except.map (List.map v) (Prod.fst <$> (eval env e).run s) = _ ↔ _
+  rw [hm]
+  change Except.ok (ε := String)
+    ((ps.map fun p => if p.1.le p.2 then p.1 else p.2).map v) = _ ↔ _
+  rw [Except.ok.injEq, List.map_map, List.map_inj_left]
+  apply forall_congr'
+  intro p
+  apply forall_congr'
+  intro _
+  dsimp only [Function.comp_apply]
+  split <;> simp
 
 end TensorEngine.Rules

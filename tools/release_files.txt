@@ -490,6 +490,7 @@ formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Gradient.lean
+formal/TensorEngine/Core/Lazy.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean

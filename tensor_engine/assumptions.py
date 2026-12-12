@@ -433,13 +433,11 @@ class BroadcastMean:
     carried: bool = field(default=False, compare=False)
 
 
-def attained_divisors(names) -> Stated:
-    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`); ``names``
-    in graph order."""
-    return Stated("attained divisors",
-                  f"Rules divide by the forward scales of {', '.join(names)}, which rest on a claim whose bound "
-                  "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
-                  "than derived.")
+def attained_divisors(name: str) -> Stated:
+    """The forward scale of one divisor whose upper bound is not known to be attained (`solve.build`)."""
+    return per_op("attained divisors", name,
+                  f"Rules divide by the forward scale of {name}, read as attained. Its bound is not shown attained; "
+                  "below that bound, the quotient is larger than derived.", ())
 
 
 def attained_change_uncancelled(uses) -> Stated:

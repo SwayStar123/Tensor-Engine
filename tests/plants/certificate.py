@@ -15,7 +15,7 @@ from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
-from tensor_engine import ADAM, MUON, Assumptions, certificate, core, derive_for, rulecheck_fields
+from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron
@@ -115,7 +115,7 @@ def _appended(lines: list[str], row: str, why: str, target: int, dual: str) -> l
 
 
 def _verdict(report, name: str) -> str:
-    return report.verdicts[_emitted().variables[_index(name)]]
+    return next(w for v, w in report.verdicts.items() if str(v) == name)
 
 
 def _uncertified(name, reason: str = ""):
@@ -399,6 +399,24 @@ def _union_relabelled():
 
 
 @cache
+def _norm() -> certificate.Emitted:
+    graph = Graph()
+    d, w = graph.dim("d"), graph.dim("w", width=1)
+    a = graph.linear(graph.input("x", d), w, "a")
+    graph.loss(graph.linear(graph.norm(a, "n", gain=False), d, "b"))
+    return certificate.emit(lambda: derive_for(graph, ADAM, Assumptions(desiderata=("non_lazy",))))[1][0]
+
+
+def _zero_divisor(zero):
+    """State the forward claim's premises and attainment at b only. The norm reads a, not b."""
+    lines = [line.replace("zero=0", f"zero={int(zero)}", 1) if line.startswith("op 0 ") else line
+             for line in _norm().text.splitlines() if not line.startswith("decided ")]
+    lines.extend("stated " + quote(p) for p in ("random forward independence", "unbuilt change independence",
+                                               "vanishing Z-dot", "attained divisors at b"))
+    return _checked(lines, frozenset({"kind M"}), rebound=True, of=_norm)
+
+
+@cache
 def _attention() -> certificate.Emitted:
     return certificate.emit(lambda: derive_for(M.attention_block(), ADAM))[1][0]
 
@@ -609,6 +627,9 @@ PLANTS = {
               silent=lambda r: not _capped_unreplayed(r), core=True),
         Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
+        Plant(lambda: _zero_divisor(True), lambda: _zero_divisor(False),
+              fired=_uncertified("mu[a]", "rests on attained divisors at a, not stated"),
+              silent=_certified("mu[a]"), core=True),
         # the update-attainment decision reads the bound loss inputs: none, no update is shown attained
         Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),

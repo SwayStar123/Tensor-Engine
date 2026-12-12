@@ -1249,20 +1249,15 @@ def _rule_renamed(rule, tensors, params):
     parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
-        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
+        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at") or s.family == "attained divisors"
         else _held_renamed(s, params) if s.name == "inits held on joint rays"
         else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
         if s.name == "one-sided gradient coefficients"
         else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
         if s.name == "attained change not cancelled"
-        else dataclasses.replace(s, statement=re.sub(_GRAPH_ORDER_LISTS[s.name], lambda m: _renamed(m[0], tensors),
+        else dataclasses.replace(s, statement=re.sub(r"^[^:]*", lambda m: _renamed(m[0], tensors),
                                                      s.statement, count=1))
-        if s.name in _GRAPH_ORDER_LISTS else s for s in rule.assumes))
-
-
-# the statements listing tensors in graph order (renaming keeps it): the list's pattern
-_GRAPH_ORDER_LISTS = {"consumer-sum noncancellation": r"^[^:]*",
-                      "attained divisors": r"(?<=forward scales of ).*?(?=, which rest on)"}
+        if s.name == "consumer-sum noncancellation" else s for s in rule.assumes))
 
 
 _NAME_LIST = re.compile(r"(the exchange of |under the pinned values of )([\w\[\]]+(?:, [\w\[\]]+)*)")

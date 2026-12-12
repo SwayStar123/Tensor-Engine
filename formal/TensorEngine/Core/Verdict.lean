@@ -23,7 +23,7 @@ partial def reach (lp : Certificate) (todo seen : List Nat) : List Nat :=
 def closure (lp : Certificate) (k : Nat) : List Nat := ((reach lp (reads lp k) []).insert k).mergeSort (· ≤ ·)
 
 /-- The rows with each rejected one replaced by `0 ≤ 0`. -/
-def masked (rows : List Row) (errors : List (Option String)) : List Row :=
+def masked (rows : List Row) (errors : List (Option Rejection)) : List Row :=
   (rows.zip errors).map fun (r, e) => if e.isSome then ⟨[], 0⟩ else r
 
 /-- Coefficient `k`'s LP: the masked rows, step `k` and the steps it reads, no pins. -/
@@ -41,18 +41,19 @@ def pinRead (c : Cert) (k : Nat) : Option Nat :=
 
 /-- Why coefficient `k` is not certified (`none`: it is): a row `x*` violates, a pin its steps read, the first
     rejected row its LP's duals read, the LP, or `recipe` (`unmet c`, computed once per report). -/
-def verdict (c : Cert) (errors : List (Option String)) (recipe : Option String) (k : Nat) : Option String :=
+def verdict (c : Cert) (errors : List (Option Rejection)) (recipe : Option Rejection) (k : Nat) : Option Rejection :=
   match violated c.lp with
-  | some i => some s!"x* violates row {i}"
+  | some i => some ⟨"infeasible", s!"x* violates row {i}"⟩
   | Option.none =>
     let lp := sub c (masked c.lp.rows errors) k
     if check lp then recipe
     else match pinRead c k with
-      | some v => some s!"reads pinned variable {v} (a previous solve's value: no chained certificate)"
+      | some v =>
+        some ⟨"pinned", s!"reads pinned variable {v} (a previous solve's value: no chained certificate)"⟩
       | Option.none =>
         let used := (lp.steps.flatMap (·.dual.map (·.1))).mergeSort (· ≤ ·)
         match used.find? (errors.getD · none |>.isSome) with
-        | some i => some s!"row {i}: {(errors.getD i none).getD ""}"
-        | Option.none => some "the LP certificate does not check"
+        | some i => some (((errors.getD i none).getD (.other "")).prefixed s!"row {i}: ")
+        | Option.none => some ⟨"LP", "the LP certificate does not check"⟩
 
 end TensorEngine.Core.Cert

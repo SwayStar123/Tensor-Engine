@@ -1,6 +1,6 @@
 """Which blocker families stand between the derivation certificates and coverage (what-ifs, never verdicts). Per
 coefficient of each model's certificates under Adam, its stack: the families it needs, found by accepting its blocker's
-family (`Cert.familyOf`) and re-checking until it is certified or its blocker is one no what-if accepts. Then the
+family (`Cert.Rejection`) and re-checking until it is certified or its blocker is one no what-if accepts. Then the
 smallest family sets (over those stacks; greedy, and marked so, past `SEARCH` candidates) whose stacks certify at least
 each target count, each pruned by joint re-checks (the core's `cert-whatif`, duals re-solved over the rows it accepts:
 `certificate.redual`): a stack is one coefficient's path, and a joint set's re-solved duals can need fewer families.

@@ -90,7 +90,8 @@ structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List 
   desired : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
     ∀ j g l, c.ops[j]? = some g → g.stream.isEmpty = true →
     lazyRead () j g = .ok l → uncovered c rs g l = none →
-    ∀ alts ∈ lazyRows c g l, ∀ ys, alts.mapM id = some ys → ys ≠ [] → ∃ t ∈ ys, evalR t.form y ≤ t.bound
+    ∀ alts, some alts ∈ lazyRows c g l → alts ≠ [] →
+      ∃ choice ∈ alts, ∀ t ∈ choice, evalR t.form y ≤ t.bound
 
 variable {lower : Lower} {lazyRead : LazyRead} {read : Read}
 
@@ -129,7 +130,14 @@ theorem matching_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
 theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead c rs s y) {w : Why}
     (h : rowCheck lower lazyRead c rs r w = .ok read) : evalR r.form y ≤ r.bound := by
   cases w with
-  | rule | require => exact matching_implied hs hy h
+  | require => exact matching_implied hs hy h
+  | rule =>
+    simp only [rowCheck, bind, Except.bind] at h
+    split at h
+    · split at h
+      · cases h
+      · exact matching_implied hs hy h
+    · cases h
   | none => cases h
   | bound i =>
     simp only [rowCheck, bind, Except.bind] at h
@@ -145,7 +153,7 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
         · cases h
     · cases h
   | desideratum f =>
-    simp only [rowCheck, bind, Except.bind] at h
+    simp only [rowCheck, lazyCheck, bind, Except.bind] at h
     split at h
     · cases h
     rename_i enabled
@@ -184,9 +192,10 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
               · cases hcov
               · simpa using (by assumption : ¬(!a.stream.isEmpty) = true)
             obtain ⟨z, hz, hle⟩ := hy.desired (by simpa using enabled) i a l' hg hempty hl hcov
-              _ halt [t] rfl (by simp)
+              _ halt (by simp)
             rw [List.mem_singleton.mp hz] at hle
-            exact sameRow_implied ha hle
+            obtain ⟨r', hr, hs⟩ := List.any_eq_true.mp ha
+            exact sameRow_implied hs (hle r' hr)
           · cases ha
         · cases he
     · cases h
@@ -324,7 +333,7 @@ theorem entry_scales {w : String} (h : entry c (scales c rs) d = .ok (w, r)) {e 
 
 /-! ### The solved divisor scales are capped too -/
 
-private theorem mem_flatMapM {α β : Type} {xs : List α} {ys : List β} {f : α → Except String (List β)}
+private theorem mem_flatMapM {α β : Type} {xs : List α} {ys : List β} {f : α → Checked (List β)}
     (h : xs.flatMapM f = .ok ys) {b : β} (hb : b ∈ ys) : ∃ a ∈ xs, ∃ zs, f a = .ok zs ∧ b ∈ zs := by
   induction xs generalizing ys with
   | nil =>
@@ -340,7 +349,7 @@ private theorem mem_flatMapM {α β : Type} {xs : List α} {ys : List β} {f : �
     · obtain ⟨x, hx, z, hz⟩ := ih ht hm
       exact ⟨x, by simp [hx], z, hz⟩
 
-private theorem mem_mapM {α β : Type} {xs : List α} {ys : List β} {f : α → Except String β}
+private theorem mem_mapM {α β : Type} {xs : List α} {ys : List β} {f : α → Checked β}
     (h : xs.mapM f = .ok ys) {b : β} (hb : b ∈ ys) : ∃ a ∈ xs, f a = .ok b := by
   induction xs generalizing ys with
   | nil =>
@@ -408,13 +417,11 @@ private theorem forward_demand {j i : ℕ} {g : GOp} {ps : List (Row × Row)} {p
   · cases hz
   have hm' : ∃ a ∈ inChannels ["forward"] rp, operandRows c [] a = some p := by
     split at hz
-    case' isTrue => split at hz
-    all_goals try cases hz
-    all_goals
-      obtain ⟨a, ha, he⟩ := mem_mapM hz hm
-      refine ⟨a, ha, ?_⟩
-      cases hs : operandRows c [] a <;> rw [hs] at he <;> cases he
-      rfl
+    · cases hz
+    obtain ⟨a, ha, he⟩ := mem_mapM hz hm
+    refine ⟨a, ha, ?_⟩
+    cases hs : operandRows c [] a <;> rw [hs] at he <;> cases he
+    rfl
   obtain ⟨a, ha, hs⟩ := hm'
   have hn : "F".startsWith "A" = false := by
     rw [String.startsWith_string_eq_false_iff]

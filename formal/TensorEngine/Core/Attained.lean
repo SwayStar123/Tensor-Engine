@@ -2,12 +2,11 @@
    (`attainedAt`; `Core/Cert.lean`'s `replay` reads both), and the nodes of the update-attainment decision
    (`gradNode`, `Core/Gradient.lean`).
 
-   A claim reading at an op is attained (`claims.attainment.Unattained`: it reaches its terms as a lower bound) unless the
-   claim's unattainment is the op's decision (`Claim.unattained`), or it is an UPPER claim one of whose terms has, among
-   `positivity.ATTAINS`' rows of the op's kind, direction, variant and result slot naming only its operands, none, or one
-   neither attained (exact, lower or conditional with no structural gate, on a stated premise) nor of the role of an
-   attained row (`Generated/Readings.lean`; trusted: a role, slot included, is its term's value). The op's variant (an activation's subgaussian or
-   nonpositive reading) is decided by the engine: every variant of its `fn` must attain the reading. -/
+   A reading is attained unless `Claim.unattained` is the op's decision, or an UPPER claim has a term
+   without a witness in `positivity.ATTAINS`. A witness matches the kind, direction, variant and result slot,
+   names only the operands and is attained (exact, lower or conditional with no structural gate, on a stated
+   premise) or shares an attained row's role (`Generated/Readings.lean`; trusted: role and slot fix the value).
+   Every variant must attain it: the engine decides the variant. -/
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
 import TensorEngine.Rules.Gen
@@ -173,7 +172,7 @@ def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Op
   | .error _ => false
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
-    scales, its parameter zero at init where it has no `sigma` variable. An edge is attained where the op sends a gradient
+    scales, its parameter zero at init without a `sigma` variable. An edge is attained where the op sends a gradient
     there outside a bounded copy sum and its backward rule gives one there on attained claims (`attainedRun`); its use
     where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does. What does
     not evaluate is not attained. -/
@@ -183,7 +182,7 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
     { ins := g.ins, out := g.out, loss := g.loss, pass := g.ins.map (fun _ => false), attains := false,
       param := if pname == "_" then Option.none else some pname }
   let built : Except String Gradient.Node := do
-    let (_, f, own) ← fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩
+    let (_, f, own) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).mapError Rejection.text
     let op ← Protocol.opInfo f
     let ctx ← Protocol.context f
     let a := c.withRanks (c.withStructures ctx.assumptions)
