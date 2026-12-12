@@ -39,7 +39,7 @@ TRANSPORT = Stated(
 
 
 def _expression(stream, value, depth=None):
-    return term.Fold(value.labels, value, stream, depth, "depth")
+    return term.Fold(value.labels, value, stream, depth)
 
 
 class StreamMap(Primitive):
