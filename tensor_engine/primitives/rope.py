@@ -6,6 +6,7 @@ from fractions import Fraction
 
 import numpy as np
 
+from ..defn import term
 from .. import lineage, rulelang
 from ..capture import Law
 from ..errors import DerivationError
@@ -13,7 +14,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
-from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled, same_axes
+from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -47,9 +48,6 @@ class Rope(Primitive):
 
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
 
     sums = Sums.NONE  # rotates pairs: two-term sums
 
@@ -191,13 +189,39 @@ class Rope(Primitive):
         pair = first | second
         return zero_unless(torch.cat([pair, pair], -1), step.out_shape)
 
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        position_axis = op.attrs.get("position_axis", 1)
-        value = xs[0].movedim(position_axis, 1)
-        value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE), op.attrs.get("inverse", False),
-                               op.attrs.get("position_scale", 1), _frequencies(op, ctx))
-        return value.movedim(1, position_axis)
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            position_axis = op.attrs.get("position_axis", 1)
+            value = xs[0].movedim(position_axis, 1)
+            value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE), op.attrs.get("inverse", False),
+                                   op.attrs.get("position_scale", 1), _frequencies(op, ctx))
+            return value.movedim(1, position_axis)
+
+        attrs = op.attrs
+        labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims))
+        x = term.Input(labels, 0)
+        position = labels[attrs.get("position_axis", 1)]
+        d = next(lab for lab in reversed(labels) if lab != position)
+        half = ("floordiv", d, 2)
+        pair = term.Label("pair", term.FEATURE, extent=half)
+        if "buffer" in attrs:
+            freq = term.Buf((pair,), lambda ctx: ctx.buffer(attrs["buffer"]))
+        elif "frequencies" in attrs:
+            freq = term.Const((pair,), attrs["frequencies"])
+        else:
+            power = term.co("div", term.co("neg", term.coord(pair)), term.size(pair))
+            freq = term.co("pow", term.Const((), attrs.get("base", ROPE_BASE)), power)
+        tiled = term.move((d,), term.Mod(pair, d, extent=d), freq)
+        time = term.co("mul", term.coord(position), term.Const((), attrs.get("position_scale", 1)))
+        angle = term.co("mul", time, tiled)
+        sine = term.co("sin", angle)
+        first = term.pred(("<", d, ("floordiv", ("size", d), 2)))
+        signed = term.co("where", first, term.co("neg", sine), sine)
+        other = term.move(labels, term.Mod(d, d, shift=half), x)
+        out = term.co("sub" if attrs.get("inverse") else "add",
+                      term.co("mul", x, term.co("cos", angle)), term.co("mul", other, signed))
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         # a copy two positions share (ids' collisions, a shared mean) keeps each plane's energy and turns by the planes'
