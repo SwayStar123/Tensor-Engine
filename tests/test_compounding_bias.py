@@ -9,6 +9,7 @@ from scipy import special, stats
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
+from tests.summed_objective import objective_factor, reduce_batch
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import ROW_STEP_HITS
 from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
@@ -573,3 +574,17 @@ def test_an_atom_zero_at_the_base_holds_everywhere_and_leaves_the_others_to_set_
     alone = _onset(((width, 0.25, 1.0),), "width", 64.0)        # (exponent, value^2, threshold^2)
     assert _onset(((width, 0.0, 1.0), (width, 0.25, 1.0)), "width", 64.0) == alone == 128.0
     assert _onset(((width, 0.0, 1.0),), "width", 64.0) is None
+
+
+def test_a_batch_summed_objective_moves_the_stored_gradient_by_its_loss_factor():
+    """A sum is B times the mean (`objective_factor`): the stored gradient, and so the flush onset it sets, carries that
+    factor; the step's clocks (`freeze`) do not."""
+    found = {}
+    for batch in ("mean", "sum"):
+        graph = reduce_batch(mlp(biases=False), batch)
+        found[batch] = objective_factor(graph), exponents(derive_for(graph, ADAM), ADAM, training=MATCHED_SCALE)["W_h1"]
+    shift = found["sum"][0] - found["mean"][0]
+    assert shift == Mono.of(batch=1)
+    mean, summed = found["mean"][1], found["sum"][1]
+    assert summed.flush == mean.flush + shift
+    assert summed.freeze == mean.freeze

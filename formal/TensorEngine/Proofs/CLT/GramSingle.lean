@@ -3,7 +3,6 @@
 import TensorEngine.Proofs.CLT.LayerTestCovariance
 import TensorEngine.Proofs.CLT.LayeredGram
 import TensorEngine.Proofs.CLT.ScaledGaussianDerivative
-import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Rates.Hom
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology

@@ -112,10 +112,11 @@ def built(traced, derivation, rules, scale: dict, seed: int, base_lr: float, top
     """The model at ``scale`` and its optimizer, for a run of ``steps`` steps at every build (as `step` runs)."""
     torch.manual_seed(seed)
     model = MoE(scale["width"], top)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
+                             derivation=derivation)
     traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, base_lr=base_lr, base_eps=1e-8, base_betas=BETAS,
                                  optimizer=ADAM, reference=traced.bases, base_steps=(steps, steps))
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     return model, EngineOptimizer(groups)
 
 

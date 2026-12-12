@@ -4,10 +4,10 @@ requests, are `proved`'s (the certificate checker's LP layer is proved too, its 
 parser and the decoding here (through `exponents.normal`) are not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
-platform. A request is text (`Core/Api.lean` gives the protocol); replies are cached per process, by the scales as
-written (equal scales written differently are separate entries), and read at every call. With
-``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated line;
-``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
+platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
+cached per process, by the scales as written (equal scales written differently are separate entries), and read at every
+call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
+line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
 Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
 at import): it proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
@@ -275,6 +275,23 @@ def update_rank(descriptor: str) -> Mono | str | None:
     `RankSpec.deterministic`)."""
     answer = _descriptor_reply("rank", descriptor)
     return None if answer == "_" else EXACT if answer == EXACT else _rank_mono(answer)
+
+
+def _no_moments(term: str) -> None:
+    """The fallback decider: no moments (a caller reads another path and states `UNAVAILABLE`)."""
+    return None
+
+
+@verified(_no_moments)
+@lru_cache(maxsize=None)
+def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
+    """The Gaussian moments of a half-line term (`Core/MomentApi.lean`'s prefix syntax, e.g. `pow relu 2`): E t(Z) =
+    sum_j m_j tau^j kappa_j for Z ~ N(0, tau^2), kappa_j = 1 (j even), 1 / sqrt(2 pi) (j odd); returns (whether the
+    moments hold at tau = 0 too, m). `Core/Moment.lean`, `Proofs/Core/Moment.lean`: `sound`."""
+    first, count, *numbers = map(int, ask(f"moment {term}").split())
+    if len(numbers) != 2 * count:
+        raise CoreError(f"moment answered {len(numbers)} integers for {count} moments")
+    return bool(first), tuple(Fraction(n, d) for n, d in zip(numbers[::2], numbers[1::2]))
 
 
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:

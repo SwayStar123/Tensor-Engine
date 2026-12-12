@@ -22,7 +22,9 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # `Proofs/Core/Replay.lean`; 2026-12-09): 30012, 32599, 33317, 2500, 48915. With the checker's recipe-row proofs, its
 # model-free parts out of `Core/Cert.lean` (`Core/CertData.lean`, `Core/Attained.lean`, `Core/Verdict.lean`) and its
 # axiom checks out of `Proofs/Core/Axioms.lean` (`Proofs/Core/CertAxioms.lean`; 2026-12-11): 30182, 32769, 33487
-# (Rules.Delta, 13 under budget), 2505, 48920; 26222 (Generated.Norm).
+# (Rules.Delta, 13 under budget), 2505, 48920; 26222 (Generated.Norm). With the propagation share's coverage (#727)
+# and the scale ops' protocol out of `Core/Api.lean` (`Core/ScaleApi.lean`): 30146, 32743, 33451, 2505, 48920;
+# 26222 (Generated.Norm).
 BUDGETS = {"TensorEngine.Rules.Model": 31000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33500,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
 GENERATED_BUDGET = 27000

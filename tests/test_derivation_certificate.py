@@ -47,7 +47,8 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict = certificate.check(emitted)
-    assert all("decided by the engine" in strict.verdicts[v] for v in certified), strict.verdicts
+    assert {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"} == {
+        f"mu[{p}]" for p in ("W_in", "b_in", "W_h1", "b_h1", "W_out", "b_out")}, strict.verdicts
 
 
 @needs_core
@@ -80,27 +81,23 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
 
 
 @needs_core
-def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows():
+def test_a_strict_step_reading_no_decided_fact_certifies():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
-    decided fact, so its rows and LP check strictly; the recipe's rows keep it uncertified: `W_in`'s non-lazy row
-    rebuilds its own change from a delta call reading the decided propagation share (the core decides its structure
-    and rank)."""
+    decided fact; with the recipe's rows rebuilt from facts the core decides, it certifies."""
     report = plants._strict_clean()
     assert not report.accepted
-    assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == (
-        "uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 1: the delta rule of linear reads "
-        "propagation share (Assumptions.propagation), decided by the engine: no core fact checker")
+    assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == "certified"
 
 
 @needs_core
 def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
-    """`redual`: mlp's biases' strict LPs check as emitted, held back only by the recipe's rows, where the
-    solve's duals (`plants._emitted`) weigh a rejected row."""
+    """`redual`: these strict LPs certify as emitted, where the solve's duals (`plants._emitted`) weigh a rejected
+    row."""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
-    for name in ("mu[b_in]", plants.CLEAN, "mu[b_out]"):
+    for name in ("mu[b_in]", "mu[W_h1]", "mu[b_out]"):
         v = emitted.variables[plants._index(name)]
-        assert strict.verdicts[v].startswith("uncertified: the recipe's rows are not rebuilt"), strict.verdicts[v]
+        assert strict.verdicts[v] == "certified", strict.verdicts[v]
         assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
 
 

@@ -13,9 +13,10 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
-from typing import Iterable, Mapping, Union
+from typing import Annotated, Collection, Iterable, Mapping, Union
 
 from . import certified
+from .checks import Record
 from .fork_locks import fork_held
 from .errors import DerivationError, OpenBranchConstants, ScaleTooComplex, SearchExhausted
 
@@ -650,6 +651,31 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     if _SWEPT.get():
         _read(ray is None, x, y)        # monomials differing by d: the ray, found on the axes of d, is alike too
     return None if ray is None else dict(ray)
+
+
+def nonnegative_ray(x: Scale, axes: Collection[str]) -> Annotated[dict[str, Fraction] | None, Record]:
+    """A nonzero nonnegative ray with x >= 0. LP proposals are checked at exact rational rates."""
+    from .lp import Inexact, Polyhedron, rational_point
+    axes = tuple(sorted(set(axes) | x.axes))
+    if not axes:
+        return None
+    zero, one = Fraction(0), Fraction(1)
+    total = dict.fromkeys(range(len(axes)), one)
+    nonnegative = [({i: -one}, zero) for i in range(len(axes))]
+    for group in _groups(x):
+        rows = nonnegative + [({i: -m.get(axis) for i, axis in enumerate(axes) if m.get(axis)}, zero)
+                              for m in group]
+        proposed = Polyhedron(rows, len(axes)).maximize({}, equalities=[(total, one)])
+        if not proposed.optimal:
+            continue
+        try:
+            point = rational_point(rows + [(total, one), (dict.fromkeys(total, -one), -one)], {}, proposed.x)
+        except Inexact:
+            continue
+        ray = {axis: rate for axis, rate in zip(axes, point) if rate}
+        if ray and all(rate >= 0 for rate in ray.values()) and x.at(ray) >= 0:
+            return ray
+    return None
 
 
 def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:

@@ -1,6 +1,6 @@
 /- The RMS of a standard Gaussian vector and conditional Chebyshev for ⟨a, Z⟩. -/
 import Mathlib.MeasureTheory.Order.Group.Lattice
-import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Soundness.Defs
@@ -21,12 +21,9 @@ lemma memLp_sq_gauss : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 1) := by
   simp only [id, Real.norm_eq_abs]
   rw [← pow_mul, show 2 * 2 = 4 by norm_num, pow_abs, abs_of_nonneg (by positivity)]
 
-/-- `E Z² = 1` for `Z ~ N(0, 1)`. -/
-lemma integral_sq_gauss : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by simpa using ActLower.integral_sq_gauss 1
-
 lemma cvP_rms_gauss : CvP (fun n => stdG (Fin n)) (fun _ g => rms g) 1 := by
   have h := (CvP.pi_mean (gaussianReal 0 1) memLp_sq_gauss).sqrt
-  rw [integral_sq_gauss, Real.sqrt_one] at h
+  rw [integral_sq_std, Real.sqrt_one] at h
   exact h
 
 /-! ### Gaussian dot products -/

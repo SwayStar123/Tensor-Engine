@@ -14,7 +14,6 @@ namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Programs
 open Instance (d q q_pos integrable_bounded)
-open Rates (integral_sq_std)
 
 variable {n : ℕ}
 

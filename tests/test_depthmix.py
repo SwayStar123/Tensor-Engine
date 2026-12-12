@@ -700,12 +700,13 @@ def _unwritten_read(frozen: bool = False, partial: bool = False) -> Graph:
     return g
 
 
-def test_a_trained_read_no_source_survives_the_projection_of_is_refused():
-    """The read of a one-entry stack is that entry's direction: its query's gradient, orthogonal to it, sees no
-    source (`solve.state_reads` refuses, not a silent state reading). A frozen query is derived."""
-    with pytest.raises(DerivationError, match="no source survives the projection"):
-        derive_for(_unwritten_read(), ADAM)
-    assert "read" in derive_for(_unwritten_read(frozen=True), ADAM).params
+def test_a_read_of_an_unwritten_stack_holds_its_query():
+    """A softmax over the one entry of an unwritten stack weighs it 1 whatever the query: its gradient is exactly zero
+    and the output does not depend on it (`DepthRead.flat_at`), so a zero-init query is held at zero, never stepped,
+    as a frozen one is."""
+    for frozen in (False, True):
+        d = derive_for(_unwritten_read(frozen=frozen), ADAM)
+        assert d.params["read"].mu is None and not d.graph.params["read"].trainable
 
 
 def test_an_unwritten_stack_beside_its_own_partial_reads_the_partial():

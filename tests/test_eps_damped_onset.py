@@ -171,10 +171,10 @@ def test_an_eps_above_the_earliest_layers_reading_damps_that_copy_alone(monkeypa
     assert not onset._damps_nothing(d, ADAM, free)
     calls, real = [], onset.state
 
-    def spy(derivation, scales, a, forward=None, layers=True, forward_at=None, earliest=None):
+    def spy(derivation, scales, a, forward=None, layers=True, forward_at=None, earliest=None, **interval):
         if layers:
             calls.append((scales["read_attn0"].grown, (earliest or scales)["read_attn0"].grown))
-        return real(derivation, scales, a, forward, layers, forward_at, earliest)
+        return real(derivation, scales, a, forward, layers, forward_at, earliest, **interval)
     monkeypatch.setattr(onset, "state", spy)
     damped = onset.orders(d, ADAM)
     mu = d.scales["read_attn0"].mu

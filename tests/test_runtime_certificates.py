@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Mono, derive, derive_for, format_table, parameterize
-from tensor_engine.assumptions import Checked
+from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
@@ -88,10 +88,10 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
     original = solver._couplings
 
     def corrupt(*args, **kwargs):
-        envelopes, sampled, unchecked, floated = original(*args, **kwargs)
+        envelopes, sampled, unchecked, floated, face_readings = original(*args, **kwargs)
         key = next(iter(envelopes))
         envelopes[key] = envelopes[key] + Mono.of(width=1)
-        return envelopes, sampled, unchecked, floated
+        return envelopes, sampled, unchecked, floated, face_readings
 
     monkeypatch.setattr(solver, "_couplings", corrupt)
     with pytest.raises(DerivationError, match=r"sampled rule mu\[W_\w+\]: rendered"):
@@ -218,7 +218,7 @@ def test_search_gradient_samples_use_the_certified_result(corruption):
         certificate = solver._certify_branches(rows, [variable], [variable], "width", {},
                                                (either,), {variable: Fraction(1)}, (("grad[weight]",), evaluator))
         rule = SimpleNamespace(mu=Mono.of(width=1), grad=Mono.of(width=1))
-        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={"mu[weight]": "sampled"})
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={"mu[weight]": Verdict(Checked.SAMPLED, ("weight",), "certified point")})
         assert verify(certificate) == [] and certificate.samples == {"grad[weight]": Fraction(1)}
         if corruption == "sample":
             certificate.samples["grad[weight]"] += 1
@@ -243,7 +243,7 @@ def test_each_sampled_rule_certificate_must_reproduce_all_returned_rules():
     rule_a = SimpleNamespace(mu=Mono.of(width=1), grad=Mono())
     rule_b = SimpleNamespace(mu=Mono.of(depth=1), grad=Mono())
     derivation = SimpleNamespace(params={"a": rule_a, "b": rule_b}, factors={},
-                                 coupled={"mu[a]": "sampled", "mu[b]": "sampled"})
+                                 coupled={f"mu[{name}]": Verdict(Checked.SAMPLED, (name,), "certified point") for name in ("a", "b")})
 
     def certificate(label, weights, point, order):
         return SimpleNamespace(label=label, names=["mu[a]", "mu[b]"], weights=weights, point=point,

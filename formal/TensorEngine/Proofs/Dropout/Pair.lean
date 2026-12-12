@@ -25,14 +25,6 @@ lemma mask_div_bound {m : Ω → ℝ} {q : ℝ} (hq : 0 < q) (h01 : ∀ ω, m ω
     |m ω / q| ≤ 1 / q := by
   rcases h01 ω with h | h <;> simp [h, abs_of_pos hq, hq.le]
 
-/-- `|m / q - 1| ≤ 1 / q + 1`. -/
-lemma centred_bound {m : Ω → ℝ} {q : ℝ} (hq : 0 < q) (h01 : ∀ ω, m ω = 0 ∨ m ω = 1) (ω : Ω) :
-    |m ω / q - 1| ≤ 1 / q + 1 := by
-  calc |m ω / q - 1| ≤ |m ω / q| + |(1 : ℝ)| := abs_sub _ _
-    _ ≤ 1 / q + 1 := by
-      rw [abs_one]
-      linarith [mask_div_bound hq h01 ω]
-
 /-- The mean of the product of two independent normalised masks is 1. -/
 lemma mask_pair_integral {m m' : Ω → ℝ} {q : ℝ} (hq : 0 < q) (hm : Measurable m)
     (hm' : Measurable m') (hmq : ∫ ω, m ω = q) (hmq' : ∫ ω, m' ω = q) (hind : IndepFun m m') :

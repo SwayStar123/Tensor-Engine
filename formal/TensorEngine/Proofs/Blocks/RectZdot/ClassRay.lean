@@ -6,7 +6,6 @@
    limits in probability are unique, so the block limit is d_0 / d_1 (`class_ray_witness_block`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
 import TensorEngine.Proofs.Blocks.RectZdot.RectRay
-import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

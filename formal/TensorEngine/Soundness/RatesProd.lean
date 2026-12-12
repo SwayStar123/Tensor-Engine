@@ -78,7 +78,7 @@ private lemma chi2_fibre {n : ℕ} (hn : 0 < n) (c : Fin n → ℝ) {ε : ℝ} (
         exact (hmem i).aestronglyMeasurable)
     rw [hE.map_eq] at h
     simp only [g]
-    rw [← h, integral_const_mul, integral_sq_gauss, mul_one]
+    rw [← h, integral_const_mul, integral_sq_std, mul_one]
   have hmean : (stdG (Fin n))[Y] = (∑ i, c i ^ 2) / n := by
     simp_rw [hYa]
     rw [integral_finsetSum _ fun i _ => (hcomp i).integrable one_le_two]

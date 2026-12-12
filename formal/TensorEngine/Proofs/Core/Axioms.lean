@@ -1,12 +1,16 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.AxesEval
+import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
-import TensorEngine.Proofs.Core.Rank
+import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
+import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.Vanish
@@ -124,8 +128,28 @@ namespace TensorEngine.Core.Cert
 #print axioms rankOf_withRanks
 #print axioms fieldsOf_rank
 #print axioms decided_rank_core
+#print axioms shareOf_replay
+#print axioms decided_whole_share
+#print axioms whole_share_bound
+#print axioms propagationGain_le_whole
+#print axioms lower_share_le
+#print axioms propagationGainPart_share_free
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Coherence
+
+#print axioms decide_sound
+#print axioms initCoherent_decided
+
+end TensorEngine.Core.Coherence
+
+namespace TensorEngine.Core.Gradient
+
+#print axioms attained_sound
+#print axioms updateAttained_sound
+
+end TensorEngine.Core.Gradient
 
 namespace TensorEngine.Core.Lookup
 
@@ -218,7 +242,9 @@ end TensorEngine.Core.Separable
 
 namespace TensorEngine.Core.Interval
 
-#print axioms expect_sound
+#print axioms expectMany_sound
+#print axioms parity_sound
+#print axioms parity_odd_expectation
 #print axioms vanish_none
 #print axioms vanish_simple
 
@@ -325,3 +351,14 @@ namespace TensorEngine.Core.Ix
 #print axioms typed_reads
 
 end TensorEngine.Core.Ix
+
+namespace TensorEngine.Core.Moment
+
+#print axioms sound
+#print axioms sem_eq
+#print axioms integral_denote
+#print axioms relu_second
+#print axioms abs_second
+#print axioms leaky_second
+
+end TensorEngine.Core.Moment

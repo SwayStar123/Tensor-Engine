@@ -12,6 +12,7 @@ import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseClaims
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -1071,7 +1072,10 @@ theorem mul_forward_scaling_holds : mul_forward_scaling := by
 
 theorem mul_forward_identity_holds : mul_forward_identity := by
   intro Ω _ _ X Y hX hY hind
-  exact indep_sq_integral X Y hX hY hind
+  have hind2 : IndepFun (fun ω => X ω ^ 2) (fun ω => Y ω ^ 2) :=
+    hind.comp (φ := fun t : ℝ => t ^ 2) (ψ := fun t : ℝ => t ^ 2) (by fun_prop) (by fun_prop)
+  simp only [Ops.mulElem, mul_pow]
+  exact Gram.entry_indep hind2 hX.integrable_sq.aestronglyMeasurable hY.integrable_sq.aestronglyMeasurable
 
 theorem mul_backward_scaling_holds : mul_backward_scaling := by
   intro N γ β hN
@@ -1080,7 +1084,7 @@ theorem mul_backward_scaling_holds : mul_backward_scaling := by
 
 theorem mul_backward_identity_holds : mul_backward_identity := by
   intro Ω _ _ DY B hDY hB hind
-  exact indep_sq_integral DY B hDY hB hind
+  exact Gram.entry_indep_sq hind hDY hB
 
 theorem mul_backward_adjoint_identity_holds : mul_backward_adjoint_identity := by
   intro n dy a b v w
@@ -1141,23 +1145,17 @@ theorem add_forward_identity_holds : add_forward_identity := by
   intro Ω _ _ X Y c
   constructor
   · intro hX hY hXY
-    have hint : Integrable (fun ω => X ω * Y ω) := hX.integrable_mul hY
-    have hexp : ∀ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (X ω ^ 2 + 2 * (X ω * Y ω)) + Y ω ^ 2 := fun ω => by
-      simp only [biasAdd]; ring
-    simp_rw [hexp]
-    have h1 : Integrable (fun ω => X ω ^ 2 + 2 * (X ω * Y ω)) := hX.integrable_sq.add (hint.const_mul 2)
-    rw [integral_add h1 hY.integrable_sq, integral_add hX.integrable_sq (hint.const_mul 2),
-      integral_const_mul, hXY]
-    simp
+    let Z : Fin 2 → Ω → ℝ := ![X, Y]
+    have hZ : ∀ i, MemLp (Z i) 2 := fun i => by fin_cases i <;> simpa [Z]
+    have hO : ∀ i j, i ≠ j → ∫ ω, Z i ω * Z j ω = 0 := fun i j hij => by
+      fin_cases i <;> fin_cases j <;>
+        first | exact absurd rfl hij | simpa [Z] using hXY | simpa [Z, mul_comm] using hXY
+    have h := Gram.expand_orth Z (fun _ => 1) (Gram.pairInt_of_memLp hZ) hO
+    simpa [Z, Ops.biasAdd, Fin.sum_univ_two] using h
   · intro hX hmean
-    have hexp : ∀ ω, (Ops.offsetBy (X ω) c) ^ 2 = (X ω ^ 2 + (2 * c) * X ω) + c ^ 2 := fun ω => by
-      simp only [offsetBy]; ring
-    simp_rw [hexp]
-    have hXi : Integrable X := hX.integrable one_le_two
-    have h1 : Integrable (fun ω => X ω ^ 2 + (2 * c) * X ω) := hX.integrable_sq.add (hXi.const_mul (2 * c))
-    rw [integral_add h1 (integrable_const _), integral_add hX.integrable_sq (hXi.const_mul (2 * c)),
-      integral_const_mul, hmean]
-    simp
+    have h := Gram.expand_affine_orth (fun _ : Unit => X) (fun _ => 1) c (fun _ => hX)
+      (fun i j hij => absurd (Subsingleton.elim i j) hij) fun _ => hmean
+    simpa [Ops.offsetBy, add_comm] using h
 
 /-- The earlier, independence form of `add_forward_identity` (independent X, Y with E[X] = 0), a corollary of
     the orthogonal form. -/
@@ -1220,25 +1218,17 @@ theorem broadcast_backward_adjoint_identity_holds : broadcast_backward_adjoint_i
     refine h.congr_deriv ?_
     simp only [expandVjp_eq, Finset.sum_mul]
 
-/-! #### Second moments of sums of pairwise-uncorrelated terms (only second moments enter)
-
-Local versions of `second_moment_weighted` / `mean_plus_noise_weighted` (Proofs/Common.lean) whose
-hypothesis is pairwise orthogonality `E[W_i W_j] = 0` (i ≠ j) instead of `iIndepFun`; with mean zero this is
-pairwise uncorrelatedness. `Elementwise.orth_of_iIndepFun` recovers the independent case. -/
-
 theorem broadcast_backward_sum_scaling_holds : broadcast_backward_sum_scaling := by
   intro N k μ σ hN
   simp only [← Real.rpow_add hN, rpow_sq_eq hN]
   congr 2 <;> ring
 
 theorem broadcast_backward_sum_identity_holds : broadcast_backward_sum_identity := by
-  intro Ω _ _ K n m ξ j hL2 horth hmean
-  have h := Elementwise.mean_plus_noise_weighted_orth K (fun _ => (1 : ℝ)) m ξ hL2 horth hmean
-  simp only [one_mul, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one,
-    one_pow] at h
-  constructor
-  · simpa only [biasVjpB_eq] using h
-  · simpa only [expandVjp_eq] using h
+  intro Ω _ _ K n m ξ j hξ horth hmean
+  have key : ∫ ω, (∑ c, 1 * (m + ξ c ω)) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + ∑ c, ∫ ω, (ξ c ω) ^ 2 := by
+    rw [Gram.expand_mean_noise (fun _ => 1) (fun _ => m) ξ hξ horth hmean]
+    simp [mul_pow]
+  refine ⟨?_, ?_⟩ <;> simpa [Ops.biasVjpB_eq, Ops.expandVjp_eq] using key
 
 /-- `broadcast_backward_sum_identity` for a common second moment s² (the round-2 statement). -/
 theorem broadcast_backward_sum_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]
@@ -1269,14 +1259,12 @@ theorem gain_param_gradient_scaling_holds : gain_param_gradient_scaling := by
   congr 2 <;> ring
 
 theorem gain_param_gradient_identity_holds : gain_param_gradient_identity := by
-  intro Ω _ _ K n m ξ x j hL2 horth hmean
-  have h := Elementwise.mean_plus_noise_weighted_orth K (fun c => x c j) m ξ hL2 horth hmean
-  simp only [gainVjpW_eq]
-  rw [← h]
-  congr 1
-  ext ω
-  congr 1
-  exact Finset.sum_congr rfl fun c _ => mul_comm _ _
+  intro Ω _ _ K n m ξ x j hξ horth hmean
+  have e : ∀ ω, Ops.gainVjpW (fun c _ => m + ξ c ω) x j = ∑ c, x c j * (m + ξ c ω) := fun ω => by
+    rw [Ops.gainVjpW_eq]; exact Finset.sum_congr rfl fun c _ => mul_comm _ _
+  simp_rw [e]
+  rw [Gram.expand_mean_noise (fun c => x c j) (fun _ => m) ξ hξ horth hmean, ← Finset.sum_mul]
+  ring
 
 /-- `gain_param_gradient_identity` for a common second moment s² (the round-2 statement). -/
 theorem gain_param_gradient_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]
@@ -1308,22 +1296,11 @@ theorem residual_forward_scaling_holds : residual_forward_scaling := by
   congr 2 <;> ring
 
 theorem residual_forward_identity_holds : residual_forward_identity := by
-  intro Ω _ _ L a x0 b hL2 horth hmean
-  have hsum := Elementwise.second_moment_weighted_orth L b (fun _ => a) hL2 horth
-  have hXL2 : MemLp (fun ω => ∑ l, b l ω * a) 2 := memLp_finsetSum _ fun l _ => (hL2 l).mul_const a
-  have hXint : Integrable (fun ω => ∑ l, b l ω * a) := hXL2.integrable one_le_two
-  have hXmean : ∫ ω, ∑ l, b l ω * a = 0 := by
-    rw [integral_finsetSum _ fun l _ => ((hL2 l).integrable one_le_two).mul_const _]
-    simp [integral_mul_const, hmean]
-  simp only [residualStack_eq]
-  have hexp : ∀ ω, (x0 + ∑ l, b l ω * a) ^ 2
-      = x0 ^ 2 + (2 * x0) * (∑ l, b l ω * a) + (∑ l, b l ω * a) ^ 2 := fun ω => by ring
-  simp_rw [hexp]
-  have h1 : Integrable (fun ω => x0 ^ 2 + (2 * x0) * (∑ l, b l ω * a)) :=
-    (integrable_const _).add (hXint.const_mul _)
-  rw [integral_add h1 hXL2.integrable_sq, integral_add (integrable_const _) (hXint.const_mul _),
-    integral_const, integral_const_mul, hXmean, hsum, Finset.mul_sum]
-  simp only [probReal_univ, one_smul, mul_zero, add_zero]
+  intro Ω _ _ L a x0 b hb horth hmean
+  have e : ∀ ω, Ops.residualStack a x0 (fun l => b l ω) = x0 + ∑ l, a * b l ω := fun ω => by
+    rw [Ops.residualStack_eq]; simp [mul_comm]
+  simp_rw [e]
+  rw [Gram.expand_affine_orth b (fun _ => a) x0 hb horth hmean, Finset.mul_sum]
 
 /-- `residual_forward_identity` for a common second moment s² (the round-2 statement). -/
 theorem residual_forward_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]

@@ -1,7 +1,6 @@
 /- A nondegenerate witness for the history CLT: a two-instruction program whose test statistic has a
    nonzero propagated (history) covariance term. -/
 import TensorEngine.Proofs.CLT.NetsorCLT
-import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
 

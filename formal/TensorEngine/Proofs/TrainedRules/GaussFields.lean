@@ -7,7 +7,7 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.FunProp
-import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.GaussMoments
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
