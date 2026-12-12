@@ -1,6 +1,6 @@
 /- K4: the used-once NETSOR master theorem (`Limits.netsor_master`: nested product sample space `PSpace`,
    law `progLaw`, limit `gaussIter`/`progVar`) as a special case of the general theorem with matrix reuse
-   (`netsor_master_reuse`: flat family `matsLaw`, limit `limStage`).
+   (`netsor_master_reuse_free`: flat family `matsLaw`, limit `limStage`).
 
    * `matsLaw_map_toPS`: the first k matrices of the flat family, nested, have the law `progLaw` when the first
      k instructions use distinct matrices (`toPS`); hence `progLaw_map_gvars`: the two sample-space
@@ -8,13 +8,13 @@
    * `limStage_used_once`: for such programs the limit coefficient matrix is diagonal with diagonal
      √(progVar) (the limit G-vars are independent N(0, progVar)); `integral_limStage_used_once`: the two
      presentations of the limit agree, E ψ(limStage ξ) = gaussIter (progVar) ψ.
-   * `netsor_master_of_reuse`: `Limits.netsor_master`, re-derived from `netsor_master_reuse`. -/
+   * `netsor_master_of_reuse`: `Limits.netsor_master`, re-derived from `netsor_master_reuse_free`. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.MasterThm
+import TensorEngine.Proofs.Programs.Degenerate.Special
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -262,10 +262,7 @@ lemma usedOnceMat_inj (k : ℕ) : ∀ s j, s < j → j < k → usedOnceMat k s �
   simp only [usedOnceMat] at this
   omega
 
-/-- **`Limits.netsor_master` as a corollary of `netsor_master_reuse`** (K4): the master theorem for
-    NETSOR programs in which every matrix is used once, with its nested sample space and its limit
-    `gaussIter (progVar)`, follows from the general theorem with matrix reuse (whose nondegeneracy hypothesis
-    is vacuous here) through the law equality of the sample spaces and the diagonal limit. -/
+/-- The used-once theorem with nested weights and the diagonal Gaussian limit. -/
 theorem netsor_master_of_reuse (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p) :
     ∀ k (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz ψ L p → ∀ ε > 0,
       Tendsto (fun n => Limits.progLaw n k {ω | ε ≤ |(∑ i, ψ (Limits.gvars σ φ n k ω i)) / n
@@ -275,8 +272,7 @@ theorem netsor_master_of_reuse (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLips
     obtain ⟨L', p', h'⟩ := hφ m
     exact h'.continuous
   have hinj := usedOnceMat_inj k
-  have h := netsor_master_reuse (usedOnceMat k) σ φ hφ k
-    (nonDegenerate_of_used_once (usedOnceMat k) σ φ hinj) ψ L p hψ ε hε
+  have h := netsor_master_reuse_free (usedOnceMat k) σ φ hφ k ψ L p hψ ε hε
   rw [integral_limStage_used_once (usedOnceMat k) σ φ hφ k hinj hψ] at h
   refine h.congr' (Eventually.of_forall fun n => ?_)
   set c := Limits.gaussIter k (Limits.progVar σ φ k) ψ

@@ -96,10 +96,4 @@ def limStage {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) 
       (cholRec mat (limGram σ φ (limStage mat σ φ k)) k t)
       (fun a' => if h : (t : ℕ) < k then limStage mat σ φ k a' ⟨t, h⟩ else 0) a
 
-/-- Nondegeneracy of the first K instructions (a hypothesis of this proof, not of the theorem in general):
-    every limit pivot that a later use (before K) of the same matrix divides by is nonzero. Vacuous when the
-    first K instructions use distinct matrices. -/
-def NonDegenerate {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ) : Prop :=
-  ∀ j s, s < j → j < K → mat s = mat j → cholRec mat (limGram σ φ (limStage mat σ φ j)) s s ≠ 0
-
 end TensorEngine.Programs
