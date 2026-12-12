@@ -19,7 +19,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
-from . import program, structure, term
+from . import contractions, program, structure, term
 from .mask import Inverted
 from .program import Reading, dims, require
 
@@ -227,7 +227,7 @@ def _contraction(t, product, visit):
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
             return visit(multiplied)
-        bound = tuple(lab for lab in multiplied.labels if lab not in product.labels)
+        bound = contractions.summed(product)
         reduced = term.red("sum", bound, multiplied)
         require(reduced.labels == product.labels, t, "a supported output permutation for this contraction")
         return visit(reduced)
@@ -235,7 +235,7 @@ def _contraction(t, product, visit):
     if not scaled and key_sum.over_keys(product, a, b):
         return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
                        key_sum.key_sum(_port(0), _port(1)))
-    over = tuple(l for l in a.labels if l not in product.labels)
+    over = contractions.summed(product)
     if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
             and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
             and product.labels == (*a.labels[:2], *a.labels[2 + len(over):], *b.labels[2 + len(over):])):
