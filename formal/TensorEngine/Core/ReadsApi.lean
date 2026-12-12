@@ -278,6 +278,13 @@ def showReading (r : Reading) : String :=
     showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, (if r.needsTwo then r.keys ++ "2" else r.keys), showBit r.keyConsumed,
     showBit r.through, showVerdict r.absent, showList showVerdict r.local_]
 
+def origin : Parser Origin := do
+  match ← token with
+  | "pair" => pure .pair
+  | "unknown" | "separate" => pure .unknown
+  | "via" => .via <$> repeatP (do pure (← nat, ← token, ← token)) (← nat)
+  | t => throw s!"expected a pair origin, got '{t}'"
+
 def op : Parser String := do
   match ← token with
   | "reads.pull" =>
@@ -303,6 +310,7 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
+  | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
   | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" => do
       let labels ← repeatP label (← nat)
       let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)

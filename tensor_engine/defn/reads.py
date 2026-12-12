@@ -203,12 +203,15 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         if isinstance(extent, Dim) and extent.extent is not None:
             extent = extent.extent
         if lab.sort == term.KEY and lab in bands:
-            from ..primitives.base import own_unmasked_pairs
+            from ..primitives.base import own_pairs, visible_keys
             sources = [x for x in leaves.values() if lab in x.labels]
-            if len(sources) == 1 and own_unmasked_pairs(op.inputs[sources[0].index]):
+            if len(sources) == 1:
                 q = next((l for l in sources[0].labels if l.sort == term.POSITION), None)
+                source = op.inputs[sources[0].index]
                 if q is not None:
-                    return f"pair {base} {scale} {size(q)} 1 1 0 _"
+                    coord = size(q) if own_pairs(source) else "_"
+                    plain = int(visible_keys(source) is None)
+                    return f"pair {base} {scale} {coord} {plain} 0 0 _"
         attrs = op.attrs
         if lab.sort == term.KEY and "plain_rows" in attrs:
             from ..exponents import ONE
@@ -236,6 +239,11 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
     return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
                      str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
+
+
+def aligned(records: list[str]) -> bool:
+    """Aligned pairs require a contraction on one coordinate space and identity on all intervening edges."""
+    return core.available() and ask(" ".join(["reads.pairs", str(len(records)), *records])) == "1"
 
 
 @core.verified(lambda op, defn, nodes: {})

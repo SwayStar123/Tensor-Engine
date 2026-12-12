@@ -1113,7 +1113,7 @@ def test_a_window_over_queries_joined_past_its_keys_may_show_a_row_none(monkeypa
     from tensor_engine.primitives import base, keymask
     (masked,) = [site for site in sites()["joined window"] if site.op.kind == "keymask"]
     assert not keymask.shows_every_row(masked.op) and soundness.check_index_map(masked) == []
-    monkeypatch.setattr(base, "own_unmasked_pairs", lambda scores: True)
+    monkeypatch.setattr(base, "own_pairs", lambda scores: True)
     assert keymask.shows_every_row(masked.op)
     assert soundness.check_index_map(masked)
 

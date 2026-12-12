@@ -1287,4 +1287,22 @@ theorem readings_sound (t : Term) (b : Build) (xs : List Dims) (y : Dims) :
         exact ⟨he,by simpa using hk⟩
       · contradiction
 
+/-- All links on a certified aligned pair lead back to earlier nodes and copy both axes.
+    Induction over the certificate therefore ends at a contraction, never at an unknown source. -/
+theorem aligned_sound {nodes : List Origin} (h : aligned nodes = true) :
+    ∀ x ∈ nodes.zipIdx, match x.1 with
+      | .pair => True
+      | .unknown => False
+      | .via edges => edges ≠ [] ∧ ∀ e ∈ edges, e.1 < x.2 ∧ e.2.1 = "identity" ∧ e.2.2 = "identity" := by
+  intro x hx
+  obtain ⟨n,i⟩ := x
+  have hn := List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 (n,i) hx
+  cases n with
+  | pair => trivial
+  | unknown => contradiction
+  | via edges =>
+    simp [Origin.keeps, List.all_eq_true] at hn
+    simp [and_assoc] at hn ⊢
+    exact hn
+
 end TensorEngine.Core.Term

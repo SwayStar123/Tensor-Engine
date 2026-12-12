@@ -17,6 +17,20 @@ namespace TensorEngine.Core.Term
 
 open TensorEngine.Core.Reads
 
+/-- The subgraph carrying a pair of axes, from contractions to a mask's input. -/
+inductive Origin where
+  | pair
+  | unknown
+  | via (links : List (Nat × String × String))
+
+def Origin.keeps (i : Nat) : Origin → Bool
+  | .pair => true
+  | .unknown => false
+  | .via links => !links.isEmpty && links.all fun (j, p, k) => j < i && p == "identity" && k == "identity"
+
+def aligned (nodes : List Origin) : Bool :=
+  !nodes.isEmpty && nodes.zipIdx.all fun (n,i) => n.keeps i
+
 inductive Kind where
   | batch | position | key | feature | entries
   deriving Repr, Inhabited, BEq
@@ -839,9 +853,10 @@ def tableRows (t : Term) : Option Nat :=
 def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat :=
   let hits := analyse t
   let rs := (List.range xs.length).zip xs |>.map fun (i, x) => reading t hits i x y
+  let required := (node t t.root).labels.filter fun l => (labelOf t l).sort == .key
   let pointwise := (List.range xs.length).all fun i => match reach t hits i with
     | none => false
-    | some r => r.ctx.all fun (l, m) =>
+    | some r => required.all (sourceLabels t i r).contains && r.ctx.all fun (l, m) =>
       let sort := (labelOf t l).sort
       sort == .feature || sort == .entries || m == .point || squeezed t r.indices l
   let constant := (keyRow t 0).isSome && rs.all (·.map.detached)
