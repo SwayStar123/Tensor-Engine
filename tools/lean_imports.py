@@ -81,15 +81,20 @@ class Uses:
     def home(self, c: str) -> str:
         return self.module[self.owner(c)]
 
+    def shared(self, c: str) -> bool:
+        """Whether any module may hold its own copy of c: a shared auxiliary constant, or one realized for an external
+        declaration."""
+        return bool(SHARED.search(c) or REALIZED.search(c) and self.owner(c) == c and self.lines[c] == (0, 0))
+
     def uses(self, c: str) -> set[str]:
-        """The declarations c uses, looking through shared auxiliary constants."""
+        """The declarations c uses, looking through shared constants."""
         if c not in self._uses:
             self._uses[c] = set()
             out = set()
             for u in self.raw[c]:
                 if u not in self.module:
                     continue
-                out |= self.uses(u) if SHARED.search(u) else {self.owner(u)}
+                out |= self.uses(u) if self.shared(u) else {self.owner(u)}
             self._uses[c] = out
         return self._uses[c]
 
@@ -124,7 +129,7 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
     """
     used = defaultdict(set)      # module -> project declarations its declarations use
     for c in uses.raw:
-        if not SHARED.search(c):
+        if not uses.shared(c):
             used[uses.home(c)] |= uses.uses(c)
     out = {m: {uses.module[u] for u in used[m]} - {m} for m in paths}
     sources = {m: p.read_text(encoding="utf-8").splitlines() for m, p in paths.items()}

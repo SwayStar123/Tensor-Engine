@@ -127,7 +127,7 @@ PLANTS = {
                                                raises=gauss_quad.core.CoreError, core=True),
     "tensor_engine.gauss_quad:act_corr_bound": (
         Plant(lambda: act_corr_bound("tanh", 1.0, 1.5), lambda: act_corr_bound("tanh", 1.0, 0.5), raises=ValueError,
-              slow=True, core=True),
+              core=True),
         Plant(lambda: act_corr_bound("identity", 0, 0.5), lambda: act_corr_bound("tanh", 1.0, 0.5),
-              raises=DerivationError, slow=True, core=True)),
+              raises=DerivationError, core=True)),
 }

@@ -1,4 +1,4 @@
-"""The rulecheck protocol's fields (`formal/TensorEngine/Rules/Protocol.lean` gives their syntax, `Rules/Fields.lean`
+"""The rulecheck protocol's fields (`formal/TensorEngine/Rules/Query.lean` gives their syntax, `Rules/Fields.lean`
 parses them): an op, its parameter, context and assumptions as the Lean rule model reads them. Written for
 `tests/test_rulecheck_differential*.py` (monomials) and for derivation certificates (`certificate`), whose values are
 affine forms on one solve's ray (an `Along` encoder)."""
@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from types import SimpleNamespace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from . import rules
 from .assumptions import Assumptions, ExactRank, Propagation
@@ -85,13 +85,24 @@ def monos(ms, enc: Along | None = None) -> str:
 
 @functools.cache
 def token(name: str) -> str:
-    """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
-    return quote(name, safe="")
+    """A name distinct from list separators and the `-` and `_` sentinels (`Rules.Protocol.pctEncode`)."""
+    if not name:
+        return "%_"
+    if name in ("-", "_"):
+        return f"%{ord(name):02X}"
+    return quote(name, safe="").replace("~", "%7E")
 
 
-def assumption_fields(a: Assumptions, enc: Along | None = None) -> dict:
+def untoken(text: str) -> str:
+    return "" if text == "%_" else unquote(text, errors="strict")
+
+
+def assumption_fields(a: Assumptions, op, enc: Along | None = None) -> dict:
+    """The queried ``op``'s own coherent entry is read off ``op``, as its rules read it: a recorded call's assumptions
+    may hold another copy of it (the rulecheck corpus snapshots the op alone). ``op`` is None for a query of no op."""
     def entry(t) -> str:
-        return ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(t.producer, a))
+        owner = op if op is not None and t.name == op.output.name else t.producer
+        return ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(owner, a))
     ic = "_" if a.init_coherent is None else "|".join(f"{token(t.name)}>{entry(t)}" for t, _ in a.init_coherent) or "-"
     prop = a.propagation or Propagation()
     return {"ua": a.update_alignment, "st": "|".join(f"{token(n)}>{h}" for n, h in a.structures) or "-",
@@ -166,11 +177,11 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     over = at.get("support_over")
     f["support_over"] = "_" if over is None else mono(over.size, enc)
     f["batched"] = "1" if at.get("batched") else "0"
-    f["slots"] = "|".join(at["slots"]) if "slots" in at else "-"
+    f["slots"] = ("|".join(map(token, at["slots"])) or "-") if "slots" in at else "-"
     f["memory"] = opt(at.get("memory"), enc)
     f["erase"] = "1" if at.get("erase") else "0"
     f["defect"] = opt(at.get("defect"), enc)
-    f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"
+    f["copy_axis"] = token(at["copy_axis"].name) if "copy_axis" in at else "-"
     f["copy_axis_size"] = opt(at["copy_axis"].size, enc) if "copy_axis" in at else "_"
     fixed = [str(int(fixes_sums(op, i, "copy_axis"))) for i in range(len(op.inputs))] if "copy_axis" in at else []
     f["fixed_sums"] = ";".join(fixed) or "-"

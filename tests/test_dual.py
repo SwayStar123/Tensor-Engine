@@ -11,7 +11,9 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
-from tensor_engine.sde import TrainingScale, _filter_gain
+from tensor_engine.sde import TrainingScale
+from tensor_engine.symbolic_betas import Gaps
+from tensor_engine import core
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -313,7 +315,6 @@ def _clean_shape(graph, kwargs: dict, axis: str, ratios) -> dict:
     raise AssertionError(f"no batch and sequence below the run's reads no exempt row along {axis}")
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
@@ -358,7 +359,6 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
     assert stale(runs, own, case.allowance) == []
 
 
-@pytest.mark.slow
 def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     """The grouped crossover settles: from 64 to 256 heads W_o's output change has the engine's exponent
     (0) within SETTLED_SIZES."""
@@ -393,12 +393,14 @@ def test_slow_memory_executes_and_declares_the_emitted_beta1(transform, betas):
 
 
 def test_slow_muon_and_slow_dual_derive_from_their_executed_beta1():
-    """The executed momentum is geometric in beta1, so `_filter_gain` accepts it (checked directly: `schedule` skips it
+    """The executed momentum is geometric in beta1, so its leading sum is positive (checked directly: `schedule` skips
     for Dual(sign)): slow Muon and every slow Dual kind derive (they were refused, or derived from a filter that never
     ran)."""
     scale = TrainingScale.noise_dominated(duration_exponent=None)
     for transform in (param.values[0] for param in SLOW_MOMENTUM):
-        assert _filter_gain(transform_rule_data(transform), (Mono.of(batch=1, tokens=-1),) * 2, None)[1] is None
+        filt = transform.step_scale_filter(Gaps.betas())
+        report = core.filter_report((Mono.of(batch=1, tokens=-1),) * 2, None, filt)
+        assert report.total[0] == "pos"
         rule = ref.at_matched_horizon(transform_rule_data(transform), scale)
         assert rule.lr == Mono.of(batch=1, tokens=-1) and rule.one_minus_beta1 == Mono.of(batch=1, tokens=-1)
         assert rule.weight_decay == Mono()

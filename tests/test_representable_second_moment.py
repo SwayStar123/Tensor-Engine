@@ -82,7 +82,7 @@ def test_the_shipped_path_decides_the_bound_at_the_base_and_states_representabil
     unbased = parameterize(d, ADAM, training=training)
     assert all(MOVING_BETA_STEP_BOUND in rule.assumes for rule in unbased.values() if rule.lr is not None)
     rules = parameterize(d, ADAM, training=training, base=base)
-    record = clock_bound_record(base.betas, base.eps)
+    record = clock_bound_record(base.betas)
     stepped = {name: rule for name, rule in rules.items() if rule.lr is not None}
     assert stepped
     for rule in stepped.values():
@@ -109,7 +109,7 @@ def test_a_rule_decided_at_equal_base_betas_renders_only_at_that_base():
                if rule.lr is not None}
     assert stepped
     for rule in stepped.values():
-        assert equal_betas_record(base.betas, base.eps) in rule.decided and MOVING_BETA_STEP_BOUND not in rule.assumes
+        assert equal_betas_record(base.betas) in rule.decided and MOVING_BETA_STEP_BOUND not in rule.assumes
     ratios = defaultdict(lambda: 1.0)
     params = {name: torch.zeros(1, requires_grad=True) for name in stepped}
     groups = param_groups(params, stepped, ratios, 1e-3, base.eps, optimizer=ADAM, graph=graph, base_betas=base.betas)

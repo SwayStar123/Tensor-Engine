@@ -6,7 +6,7 @@ A reply is read only for the very request it answers (r inside the same `gauss_q
 and level; keyed by the request's SHA-256), so every value read is the core's enclosure for it, never a snapped point;
 any other request goes to the core. The table records the digest of the `quad` op's Lean sources it was generated
 from (`tools/build_core.py`'s `sources_digest`) and is read only when the stamp `build_core` writes names that digest
-and the library's own; `tests/test_gauss_quad.py` checks the digest and (slow) that the core reproduces every reply.
+and the library's own; `tests/test_gauss_quad.py` checks the digest and that the core reproduces sampled replies.
 
     python -m tensor_engine.quad_table --write    # regenerate the replies of the table's cells from the built core
 """

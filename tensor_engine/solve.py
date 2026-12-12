@@ -74,7 +74,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts,
                primitives, rule_memo, rules)
-from .core import UNAVAILABLE, available as core_available
+from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -141,7 +141,7 @@ from .rulelang.semantics import unrecorded
 from .rulelang.vocabulary import earliest as at_earliest
 
 if TYPE_CHECKING:
-    from .sde import Undetermined
+    from .sde import Exposure, Undetermined
     from .exchange import Certificate as ExchangeCertificate
     from .roles import Block
 
@@ -364,6 +364,12 @@ class RayBinding(NamedTuple):
     moved: dict[str, frozenset[Var]]
 
 
+class IdMemo(dict):
+    """A memo keyed on object ids: a pickle or a copy of the memo starts empty, since its keys name this process's
+    objects (a shallow copy of its owner shares it)."""
+
+    def __reduce__(self):
+        return IdMemo, ()
 @dataclass(frozen=True)
 class RayLimit:
     """A derivation reading ``output`` is undetermined wherever ``growth`` is positive."""
@@ -501,7 +507,6 @@ class Derivation(DesiderataReport):
     # equal to ``forward``: its scale is attained at init. Empty for an evaluation
     attained_forward: dict[str, Mono] = field(default_factory=dict)
     refusal_only_attainment: frozenset[str] = frozenset()     # extra attained rows unavailable to ordinary floor reads
-    row_floors: object | None = field(default=None, repr=False, compare=False)     # `measurable.rows`' memo
     # the stepped parameters a coefficient of whose step is read from the gradient's scale (`_use_crossovers`)
     gradient_sized: frozenset[str] = frozenset()
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
@@ -542,7 +547,7 @@ class Derivation(DesiderataReport):
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
     # `onset.orders` and readings memoised on this derivation; every copy (`dataclasses.replace`) starts its own, since
     # the keys do not read every field a copy may change
-    orders_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+    orders_memo: dict = field(default_factory=IdMemo, init=False, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # its unsettled reasons (`size_eps`, `_steps_hold`), dropped by a copy for another (`eps_sized_for`)
     eps_unsettled: tuple[str, ...] = field(default=(), repr=False, compare=False)
@@ -565,8 +570,7 @@ class Derivation(DesiderataReport):
     ray_binding: list[RayBinding] = field(default_factory=list, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
-    desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
-    desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
+    desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
@@ -585,6 +589,12 @@ class Derivation(DesiderataReport):
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
+
+    @cached_property
+    def row_floors(self):
+        """`measurable.Rows` of this derivation, built once (a shallow copy or a pickle carries the built one)."""
+        from .measurable import Rows    # cycle: measurable imports provenance, which imports this module
+        return Rows(self)
 
     @property
     def settled(self) -> bool:
@@ -607,6 +617,14 @@ class Derivation(DesiderataReport):
         stepped = self.stepped
         return frozenset(op.output.name for op in self.graph.ops if op.param is not None
                          and op.param.name in stepped and op.output.name in self.gradient_uses)
+
+    @cached_property
+    def schedule_exposures(self) -> tuple[dict[str, Exposure], dict[str, str]]:
+        """The exposures and gradient-unit refusals shared by all schedules on this derivation."""
+        from .sde import exposure_unit_errors, parameter_exposures
+        uses = self.trained_uses
+        exposures = parameter_exposures(self.graph, uses)
+        return exposures, exposure_unit_errors(self, exposures, uses)
 
     @property
     def dropped(self) -> frozenset[str]:
@@ -3730,8 +3748,8 @@ def _warning_without_core(entry):
             while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
                 caller = caller.f_back
             warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
-                "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
-                "(see Derivation.stated); build it from a clone with `python tools/build_core.py` (README, Install)",
+                f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts are refused; "
+                "fallback coefficients may differ (see Derivation.stated). Build with `python tools/build_core.py`.",
                 CoreUnavailableWarning,
                 caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
         token = _deriving.set(True)
@@ -4134,7 +4152,11 @@ def _size_all_eps(d: Derivation, optimizer) -> None:
     names = eps_params(d, optimizer)
     with scoped(zero_set(d)):       # its own zero set, not an enclosing scope's (`parameterize` inside another)
         other = _at_other_scale(d) if names else None
-        _state_eps_damped(d, size_eps(d, optimizer, names, other))
+        damped = size_eps(d, optimizer, names, other)
+        # Discard only stale onsets. Re-established ones keep their place among the premises.
+        d.param_stated = {n: items if n in damped else tuple(s for s in items if s is not EPS_DAMPED_ONSET)
+                          for n, items in d.param_stated.items()}
+        _state_eps_damped(d, damped)
 
 
 def eps_sized_for(d: Derivation, optimizer) -> Derivation:
@@ -4146,8 +4168,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
         return d
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
-    out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
-                        for name, items in d.param_stated.items()}
+    out.param_stated = d.param_stated.copy()
     out.unsettled = tuple(u for u in d.unsettled if u not in d.eps_unsettled)
     out.issues = [i for i in d.issues if not (isinstance(i, str) and i in d.eps_unsettled)]
     out.eps_unsettled = ()
@@ -6150,7 +6171,7 @@ def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction]
 
     def grows(m: Mono) -> bool:
         terms = [(Fraction(rates[a]), power) for a, power in m.powers if a in rates and rates[a] != 1]
-        return bool(terms) and certified.sign_of_log(terms) > 0
+        return bool(terms) and sign_of_product(terms) > 0
 
     return tuple(limit for limit in limits if any(all(grows(m) for m in g) for g in _monomial_groups(limit.growth)))
 
@@ -6270,6 +6291,21 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     return derivation
 
 
+def _given_pins(graph: Graph, axis: str, variables, independent, initial) -> dict[Var, Fraction]:
+    """Single-axis inputs only. A parameter acting as a multiplier stays free under init independence."""
+    steps = {op.param.name for op in graph.ops
+             if op.param is not None and primitives.of(op).param_is_multiplier(op)}
+    pinned = {v: Fraction(0) for v in variables if v.kind == "sigma" and axis in independent
+              and v.owner not in steps and not graph.params[v.owner].pretrained}
+    pinned.update({Var("sigma", n): m.get(axis) for n, m in initial.items()
+                   if is_mono(m) and not graph.params[n].pretrained})
+    pinned.update({Var("sigma", n): Fraction(0) for n in graph.fixed_inits if not graph.params[n].pretrained})
+    for op in graph.free_scales:
+        if op.free_axes is not None and axis not in op.free_axes and not op.attrs.get("pretrained"):
+            pinned[Var("alpha", op.output.name)] = Fraction(0)
+    return pinned
+
+
 def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
                 couplings: bool = False, pinned_factors: dict[str, Mono] | None = None, hold_inits: bool = False,
                 every_level: bool = True, unproved: str = "", builds: list | None = None, *, limits=()) -> Derivation:
@@ -6319,17 +6355,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             pinned.update({Var("alpha", name): m.at(axis)
                            for name, m in (pinned_factors or {}).items()})
             return pinned
-        # init_independent_of fixes init scales, not multipliers: a parameter acting as a multiplier (e.g. a
-        # normalised residual's learned step, `Primitive.param_is_multiplier`) stays free
-        steps = {op.param.name for op in graph.ops
-                 if op.param is not None and primitives.of(op).param_is_multiplier(op)}
-        pinned = {v: Fraction(0) for v in order
-                  if v.kind == "sigma" and axis in init_independent_of and v.owner not in steps}
-        pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
-        for op in graph.free_scales:
-            free_axes = op.free_axes
-            if free_axes is not None and axis not in free_axes:
-                pinned[Var("alpha", op.output.name)] = Fraction(0)
+        pinned = {Var("sigma", n): m.get(axis) for n, m in fixed.items() if graph.params[n].pretrained}
+        pinned.update(_given_pins(graph, axis, order, init_independent_of, fixed))
         pinned.update({Var("alpha", name): m.get(axis) for name, m in (pinned_factors or {}).items()})   # pretrained
         pinned.update({v: x[axis] for v, x in attained.items() if axis in x})
         return pinned
@@ -6357,7 +6384,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     # order's, unchanged, and where nothing better is found the order's solution stays and `Derivation.unmet` says
     # which desideratum it violates.
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
-    final: list[Build] = []      # the desiderata build, made on first use
+    final: list[Build] = []      # the desiderata build: made by the first desiderata solve, else for the report
 
     def mandatory(axis) -> tuple[Desideratum, ...]:
         along = {axis} if isinstance(axis, str) else set(axis)
@@ -6367,9 +6394,6 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         if not final:
             final.append(_built(graph, assumptions, known, zero, grown, True, structure))
         return final[0]
-
-    def desiderata() -> tuple[Desideratum, ...]:
-        return desiderata_build().desiderata
 
     def enforced() -> tuple[Desideratum, ...]:
         """The desiderata with the case splits that make them exact (`_term_splits`; those the build holds are in its
@@ -6565,10 +6589,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.refusal_only_attainment = built.refusal_only_attainment
     if unattained_divided:
         from .findings import nearest_params
-        statement = attained_divisors([t for t in graph.tensors if t in unattained_divided])     # in graph order
-        derivation.stated += (statement,)
-        for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
+        for t in graph.tensors:
+            if t not in unattained_divided:
+                continue
+            statement = attained_divisors(t)
+            derivation.stated += (statement,)
+            for name in nearest_params(graph, t):
+                derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
@@ -6577,9 +6604,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                                      for axis, found in probe_bound.items()})
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
-    derivation.desiderata_builder = desiderata
-    derivation.pruning = desiderata_build().pruning
-    derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met
+    build = desiderata_build()
+    derivation.desiderata_built, derivation.pruning = build.desiderata, build.pruning
+    derivation.carried_reads, derivation.met = build.carried_reads, build.met
     if not couplings:
         return derivation
     derivation.ray_limits = limits

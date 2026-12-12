@@ -10,7 +10,7 @@ namespace TensorEngine
 
 universe u
 
-/-- `vardim_modes` beyond proportional widths: on every schedule with n_c(m)/w_m → ρ_c > 0 and w_m → ∞ (any real normaliser, not necessarily monotone), for jointly PL moment feedback with transposes and no rank hypothesis, class rows with broadcast moments are exchangeable, PL averages converge to the limit at ρ in every real L^r, r ≥ 1, single-row means converge uniformly in the row, conditional means given any B_m converge in L¹ under any coupling, and distinct rows converge jointly in law to iid limit rows uniformly over the selected indices (P444 T2(i), from `vardim_feedback_balanced_rate` and `uniform_moments_feedback`). No almost-sure clause.
+/-- `vardim_modes` beyond proportional widths: on every schedule with n_c(m)/w_m → ρ_c > 0 and w_m → ∞ (any real normaliser, not necessarily monotone), for jointly PL moment feedback with transposes and no rank hypothesis, class rows with broadcast moments are exchangeable, PL averages converge to the limit at ρ in every real L^r, r ≥ 1, single-row means converge uniformly in the row, conditional means given any B_m converge in L¹ under any coupling, and distinct rows converge jointly in law to iid limit rows uniformly over the selected indices (from `vardim_feedback_balanced_rate` and `uniform_moments_feedback`). No almost-sure clause.
     Used by: No rule consumes this claim. -/
 def vardim_ratio_modes_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {S : VardimReal.Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
@@ -28,14 +28,14 @@ def vardim_ratio_modes_as_identity : Prop :=
     (hw : Tendsto w atTop atTop) (c : C) {s : ℕ} (hs : Summable fun m => (w m)⁻¹ ^ s),
     ProgramsModes.RowModel.Modes.{u} (ProgramsModes.classRowModel S T c ρ n)
 
-/-- TP3's modes uniformly over the balanced box (class widths in [ν, Rν], empty unless R ≥ 1) as ν = min n → ∞, each profile centred at `classRowLimit` at its own ratios n/ν: the modes of `vardim_ratio_modes`, and conditional means a.s. uniformly in ν with one draw per profile (P444 T2(ii)).
+/-- TP3's modes uniformly over the balanced box (class widths in [ν, Rν], empty unless R ≥ 1) as ν = min n → ∞, each profile centred at `classRowLimit` at its own ratios n/ν: the modes of `vardim_ratio_modes`, and conditional means a.s. uniformly in ν with one draw per profile.
     Used by: No rule consumes this claim. -/
 def vardim_box_modes_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
     (P : VardimReal.FeedbackPLProgram S T L p) (c : C) (R : ℝ),
     ProgramsModes.BoxModes.{u} S T c R ∧ ProgramsModes.BoxConditionalAS.{u} S T c R
 
-/-- For fixed marginals μ_m, measurable X_m and moving centres ℓ_m, three conditions are equivalent: X_m − ℓ_m → 0 almost surely under every coupling (on a space in the marginals' universe), under the independent product coupling (`Measure.infinitePi`), and complete convergence Σ_m μ_m(|X_m − ℓ_m| ≥ ε) < ∞ for every ε > 0 (P444 T1(c), first and second Borel–Cantelli). So a.s. convergence for every coupling is complete convergence.
+/-- For fixed marginals μ_m, measurable X_m and moving centres ℓ_m, three conditions are equivalent: X_m − ℓ_m → 0 almost surely under every coupling (on a space in the marginals' universe), under the independent product coupling (`Measure.infinitePi`), and complete convergence Σ_m μ_m(|X_m − ℓ_m| ≥ ε) < ∞ for every ε > 0 (first and second Borel–Cantelli). So a.s. convergence for every coupling is complete convergence.
     Used by: No rule consumes this claim. -/
 def every_coupling_equivalence_identity : Prop :=
   ∀ {A : ℕ → Type u} [∀ m, MeasurableSpace (A m)] (μ : ∀ m, Measure (A m)) [∀ m, IsProbabilityMeasure (μ m)]
@@ -44,7 +44,7 @@ def every_coupling_equivalence_identity : Prop :=
       ∀ᵐ ω ∂Measure.infinitePi μ, Tendsto (fun m => X m (ω m) - ℓ m) atTop (𝓝 0)) ∧
     (ProgramsAS.EveryCouplingAS μ X ℓ ↔ ∀ ε > 0, ∑' m, μ m {a | ε ≤ |X m a - ℓ m|} ≠ ⊤)
 
-/-- The summability in `vardim_ratio_modes_as` cannot be dropped: on the schedule ⌊log(k + 3)⌋ (ρ = 1, Σ w⁻ˢ = ∞) the encoded two-layer witness of `vardim_shared_vs_product` fails `RowModel.Modes` (product coupling, second Borel–Cantelli). Under P72's shared innovations it converges a.s. to 1/2, yet one-set fields keep its conditional means δ away infinitely often, a.s. (P444 Prop T2.CE, B's typewriter).
+/-- The summability in `vardim_ratio_modes_as` cannot be dropped: on the schedule ⌊log(k + 3)⌋ (ρ = 1, Σ w⁻ˢ = ∞) the encoded two-layer witness of `vardim_shared_vs_product` fails `RowModel.Modes` (product coupling, second Borel–Cantelli). Under shared innovations it converges a.s. to 1/2, yet one-set fields keep its conditional means δ away infinitely often, a.s. (typewriter construction).
     Used by: No rule consumes this claim. -/
 def vardim_shared_adversarial_fields_identity : Prop :=
   (∀ s : ℕ, ¬ Summable fun k => ((ProgramsModes.logProfile k true : ℝ))⁻¹ ^ s) ∧

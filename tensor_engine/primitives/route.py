@@ -43,7 +43,7 @@ from collections.abc import Callable, Iterator, Mapping
 from fractions import Fraction
 from types import MappingProxyType
 
-from .. import certified, claims as claim_set, provenance, rulelang, rules
+from .. import certified, claims as claim_set, core, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
@@ -55,7 +55,7 @@ from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
-from ..graph import AVERAGED, Dim, Graph, Op, Tensor
+from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
@@ -63,10 +63,10 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from ..index_maps import position_wise
+from ..defn import term
 from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
-from .base import ForwardSum, forward_accumulation
+from .base import forward_accumulation
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -331,8 +331,7 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
     "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
     "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
-    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative",
-    consequence=("mul_delta",))
+    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative")
 
 NORMALIZER_EPS = Stated(
     "normaliser eps",
@@ -424,9 +423,29 @@ class Route(Primitive):
     def dead_entries(self, op):
         return not op.attrs["selects_all"]      # an unselected member passes no gradient
 
-    def axis_links(self, op):
-        # scores (over,), values (over, *d), output (*d)
-        return [[("in", 0, 0), ("in", 1, 0)]] + [[("out", k), ("in", 1, k + 1)] for k in range(len(op.output.dims))]
+    def defn(self, op):
+        """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
+        selected scores' sum, normalised) times their value."""
+        from .. import torch_ops
+        scores, values = op.inputs
+        n = term.feature(scores.dims[0])
+        d = tuple(map(term.feature, values.dims[1:]))
+        s = term.Input(term.laid_out(scores, (n,)), 0)
+        biased = s if not op.attrs["selection_bias"] else term.co(
+            "add", s, term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)))
+        selected = term.Sel(s.labels, biased, n, op.attrs["top"], lambda ctx: executed_k(op, ctx),
+                            op.attrs["selects_all"])
+        weights = term.co("mul", s, selected)
+        if op.attrs["normalize"]:
+            total = term.red("sum", (n,), weights, "normaliser")
+            weights = term.co("div", weights, term.co("add", total, term.Const((), lambda ctx: op.attrs["eps"])),
+                              grads=(None, "normaliser gradient"))
+        out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
+                       name="forward", grads=("score gradient", None))
+        scale = term.co("mul", term.Const((), lambda ctx: op.attrs["base_scale"]), term.Fac())
+        return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: torch_ops.route(
+            xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
+            bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"]))
 
     rule_set = rulelang.RuleSet(
         "route",
@@ -439,11 +458,6 @@ class Route(Primitive):
     builders = ("route",)
 
     sums = Sums.DECLARED
-
-    def index_map(self, op):
-        # selects members per position (the balancing bias is fixed within a step); capacity-based token dropping
-        # would not
-        return position_wise(op)
 
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
@@ -609,9 +623,6 @@ class Route(Primitive):
         return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
                 + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
 
-    def local_along(self, op, dim, index):
-        return dim != op.inputs[0].dims[0]          # sums over its group's members
-
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
             return Law.UNKNOWN
@@ -644,13 +655,6 @@ class Route(Primitive):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
-
-    def forward_sums(self, op):
-        # sum_e w_e v_e and a normalised weight's denominator add the k selected members of ``over``
-        top = semantics.quantity(TOP, op)
-        axes = (("in", 0, 0),) if op.attrs["selects_all"] else None
-        sums = (ForwardSum("forward", top, False, axes, count_alias=AVERAGED if axes else None),)
-        return sums + ((ForwardSum("normaliser", top, False, axes),) if op.attrs["normalize"] else ())
 
     # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
     # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there
@@ -711,11 +715,6 @@ class Route(Primitive):
         return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
-                               bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"])
-
     def predict(self, op, xs, ctx):
         (s, _), (v, rho) = xs
         k = executed_k(op, ctx)
@@ -975,7 +974,7 @@ def _moved(reference, target, orders) -> Terms:
 
 def _moves(reference, target, orders) -> bool:
     """Whether a quantity of ``orders`` differs between builds ``reference`` and ``target``."""
-    return not certified.product_is_one(_moved(reference, target, orders))
+    return core.sign_of_product(_moved(reference, target, orders)) != 0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1007,7 +1006,7 @@ class SelectionTail:
         """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region, decided on
         certified intervals (`certified.sign`; on its boundary, which it holds, where undecided)."""
         every = _at(self.selected, ratios) + [(x, -g) for x, g in _at(self.positions, ratios)]
-        if certified.product_is_one(every):     # k = N: c = P
+        if core.sign_of_product(every) == 0:     # k = N: c = P
             return True
         selected = certified.enclosure(_at(self.selected, ratios))
         union = certified.log_enclosure([*_at(self.members, ratios), *steps, (TAIL_CHANCE, Fraction(-1))])

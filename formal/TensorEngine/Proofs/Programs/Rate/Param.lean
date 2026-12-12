@@ -3,9 +3,7 @@
    empirical pivot only on events in I (`cholRec_cvI_deg`, `inv_pivot_cvI_deg`) and entrywise `CvI` of parameter
    arrays giving convergence in norm (`cvI_norm_parGM`). Their in-probability versions are the instances
    I = `ProbRate` (`lln_param`, `cholRec_cvp_deg`, `cholRec_cvp`, `inv_pivot_cvp_deg`, at the end). -/
-import TensorEngine.Proofs.Programs.General.X.MDefs
-import TensorEngine.Proofs.Programs.Transpose.LocPL
-import TensorEngine.Proofs.Programs.Rate.Rows
+import TensorEngine.Proofs.Programs.Rate.MomentLLN
 
 open MeasureTheory Filter Topology Finset
 open scoped ENNReal
@@ -14,83 +12,18 @@ noncomputable section
 
 namespace TensorEngine.Rate
 
-open Limits (PseudoLipschitz)
 open Programs (LocPL stdPi cholRec cholRec_lt_same cholRec_lt_ne cholRec_diag cholRec_gt)
 
 /-- **LLN with a parameter converging with rate I.** If the parameter leaves every δ-ball around θ₀ only on events
     in I and F is LocPL at θ₀, then (1/n) Σ_i F(θ n E, E i) → E F(θ₀, ξ) with bad events in I. -/
-theorem lln_param_I {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ}
+theorem lln_param_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ}
     {F : Θ → (Fin K → ℝ) → ℝ} {θ₀ : Θ} (hF : LocPL F θ₀) (θ : ∀ n, (Fin n → Fin K → ℝ) → Θ)
     (hθ : ∀ δ > 0, I fun n => Limits.weightLaw n K {E | δ ≤ ‖θ n E - θ₀‖}) :
-    CvI I (fun n => Limits.weightLaw n K) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) := by
-  intro ε hε
-  obtain ⟨L, p, hL, h⟩ := hF.abs
-  set c := ∫ ξ, F θ₀ ξ ∂(stdPi K)
-  set B : (Fin K → ℝ) → ℝ := fun u => (1 + ‖u‖) ^ (p + 1) with hBdef
-  have hB : PseudoLipschitz B (p + 1) p := Limits.pseudoLipschitz_one_add_norm_pow p
-  have hF0 : PseudoLipschitz (F θ₀) L p := by
-    intro e e'
-    have := h θ₀ θ₀ e e' (by simp) (by simp)
-    simpa using this
-  set mB := ∫ u, B u ∂(stdPi K)
-  set K1 : ℝ := L * 2 ^ p with hK1
-  have hK1nn : 0 ≤ K1 := by positivity
-  set η : ℝ := min 1 (ε / (2 * (K1 * (|mB| + 1) + 1))) with hη
-  have hη0 : 0 < η := lt_min one_pos (div_pos hε (by positivity))
-  have hη1 : η ≤ 1 := min_le_left _ _
-  have hηK : K1 * η * (|mB| + 1) ≤ ε / 2 := by
-    have h1 : η ≤ ε / (2 * (K1 * (|mB| + 1) + 1)) := min_le_right _ _
-    have hpos : 0 ≤ K1 * (|mB| + 1) := by positivity
-    calc K1 * η * (|mB| + 1) = (K1 * (|mB| + 1)) * η := by ring
-      _ ≤ (K1 * (|mB| + 1)) * (ε / (2 * (K1 * (|mB| + 1) + 1))) := mul_le_mul_of_nonneg_left h1 hpos
-      _ ≤ ε / 2 := by
-          rw [mul_div_assoc', div_le_div_iff₀ (by positivity) (by norm_num)]
-          nlinarith
-  have hpt : ∀ θ1 : Θ, ‖θ1 - θ₀‖ < η → ∀ e, |F θ1 e - F θ₀ e| ≤ K1 * η * B e := by
-    intro θ1 h1 e
-    have := h θ1 θ₀ e e (h1.le.trans hη1) (by simp)
-    simp only [sub_self, norm_zero, add_zero] at this
-    refine this.trans ?_
-    have hs : 1 + ‖e‖ + ‖e‖ ≤ 2 * (1 + ‖e‖) := by linarith
-    calc L * (1 + ‖e‖ + ‖e‖) ^ p * ‖θ1 - θ₀‖ ≤ L * (2 * (1 + ‖e‖)) ^ p * η := by
-          gcongr
-      _ = K1 * η * (1 + ‖e‖) ^ p := by rw [hK1, mul_pow]; ring
-      _ ≤ K1 * η * B e := by
-          gcongr
-          exact pow_le_pow_right₀ (by linarith [norm_nonneg e]) (Nat.le_succ p)
-  set E1 : ∀ n, Set (Fin n → Fin K → ℝ) := fun n => {E | η ≤ ‖θ n E - θ₀‖}
-  set E2 : ∀ n, Set (Fin n → Fin K → ℝ) := fun n => {E | 1 ≤ |(∑ i, B (E i)) / n - mB|}
-  set E3 : ∀ n, Set (Fin n → Fin K → ℝ) := fun n => {E | ε / 2 ≤ |(∑ i, F θ₀ (E i)) / n - c|}
-  have hsub : ∀ n, 0 < n → {E : Fin n → Fin K → ℝ | ε ≤ |(∑ i, F (θ n E) (E i)) / n - c|}
-      ⊆ E1 n ∪ E2 n ∪ E3 n := by
-    intro n hn E hE
-    by_contra hc
-    simp only [Set.mem_union, not_or, E1, E2, E3, Set.mem_ofPred_eq, not_le] at hc
-    obtain ⟨⟨h1, h2⟩, h3⟩ := hc
-    simp only [Set.mem_ofPred_eq] at hE
-    have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-    have hdiff : |(∑ i, F (θ n E) (E i)) / n - (∑ i, F θ₀ (E i)) / n| ≤ K1 * η * ((∑ i, B (E i)) / n) := by
-      rw [← sub_div, abs_div, abs_of_pos hn', ← sum_sub_distrib, mul_div_assoc', mul_sum]
-      exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans
-        (sum_le_sum fun i _ => hpt (θ n E) h1 (E i))) hn'.le
-    have hBavg : (∑ i, B (E i)) / n ≤ |mB| + 1 := by
-      have := (abs_lt.mp h2).2
-      linarith [le_abs_self mB]
-    have hK : K1 * η * ((∑ i, B (E i)) / n) ≤ ε / 2 :=
-      (mul_le_mul_of_nonneg_left hBavg (by positivity)).trans hηK
-    have := abs_sub_le ((∑ i, F (θ n E) (E i)) / n) ((∑ i, F θ₀ (E i)) / n) c
-    linarith
-  have hE1 := hθ η hη0
-  have hE2 := lln_rows_I hI hB 1 one_pos
-  have hE3 := lln_rows_I hI hF0 (ε / 2) (by linarith)
-  refine hI.mono_eventually (fun n => prob_le_one) ((eventually_gt_atTop 0).mono fun n hn => ?_) (hI.add (hI.add hE1 hE2) hE3)
-  simp only [Pi.add_apply]
-  refine (measure_mono (hsub n hn)).trans ((measure_union_le _ _).trans ?_)
-  gcongr
-  exact measure_union_le _ _
+    CvI I (fun n => Limits.weightLaw n K) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) :=
+  lln_param_reg_I hI (Programs.GenX.NonSmooth.LocReg.of_locPL hF) θ hθ
 
 /-- Entrywise `CvI` of parameter arrays gives convergence in norm with bad events in I. -/
-lemma cvI_norm_parGM {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) {Ω : ℕ → Type*}
+lemma cvI_norm_parGM {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {Ω : ℕ → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {k : ℕ}
     {θ : ∀ n, Ω n → Programs.GenX.ParG k}
     {θ₀ : Programs.GenX.ParG k} (h : ∀ s t q, CvI I μ (fun n ω => θ n ω s t q) (θ₀ s t q)) :
@@ -114,7 +47,7 @@ variable {M : ℕ} (mat : ℕ → Fin M)
 
 /-- Continuity of `cholRec` with bad events in I, zero pivots allowed: every pivot of the same matrix before
     instruction k is nonzero in the limit or nonzero empirically only on events in I. -/
-theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) {Ω : ℕ → Type*}
+theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {Ω : ℕ → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     (Γ : ∀ n, Ω n → ℕ → ℕ → ℝ) (Γs : ℕ → ℕ → ℝ) (hΓ : ∀ a b, CvI I μ (fun n ω => Γ n ω a b) (Γs a b))
     (k : ℕ) (hpiv : ∀ u < k, mat u = mat k → cholRec mat Γs u u ≠ 0 ∨
@@ -170,7 +103,7 @@ theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
 
 /-- The inverse pivot converges with bad events in I when the pivot is nonzero in the limit or nonzero
     empirically only on events in I (then both sides are 0⁻¹ = 0). -/
-theorem inv_pivot_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) {Ω : ℕ → Type*}
+theorem inv_pivot_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {Ω : ℕ → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {P : ∀ n, Ω n → ℝ} {p : ℝ}
     (hP : CvI I μ P p)
     (h : p ≠ 0 ∨ I fun n => μ n {ω | P n ω ≠ 0}) :

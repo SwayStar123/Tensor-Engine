@@ -188,6 +188,6 @@ theorem normRpow_complete (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
   cvI_normRpow (Programs.GenX.continuous_zGM mat tr σ hφ _) (fun _ _ _ hf => by
       obtain ⟨L, p, hfZ⟩ := (Programs.GenX.locPL_comp_zGM mat tr σ φ hφ (thetaStarG mat tr σ φ ψ K K) hf).pl_at
       exact integrable_stdPi_of_growth hfZ.continuous.aestronglyMeasurable hfZ.growth)
-    (master_complete_of_momBdd mat tr σ φ ψ hφ hψ K hB).1 hq
+    (master_complete_of_momBdd mat tr σ φ ψ Rate.rateIdeal_invSqRate hφ hψ K hB).1 hq
 
 end TensorEngine.ProgramsAS
