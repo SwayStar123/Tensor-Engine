@@ -2,19 +2,16 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from ..defn import term
+from ..defn import movement, term
 from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from ..physical_layout import PhysicalLayout, expanded
+from ..physical_layout import PhysicalLayout
 from ..index_maps import IndexMap, Map
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
-from .reshape import _axes
 from .spatial_pool import _pair, covers
-
-EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
 def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
@@ -58,6 +55,11 @@ class Unfold(Gather, Primitive):
 
     @staticmethod
     def unfold(graph, x, dims, name, config):
+        layout = x.physical_layout
+        if config["kind"] == "tensor" and layout is not None:
+            axis = layout[config["dimension"]]
+            if isinstance(axis, Dim) or axis == "batch":
+                raise DerivationError(f"{name}: unfold requires a fixed position axis")
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
 
     def index_map(self, op):
@@ -71,29 +73,6 @@ class Unfold(Gather, Primitive):
         before, after = op.inputs[0].physical_layout, self.output_layout(op)
         _require_layouts(op, before, after)
         return super().axis_links(op)
-
-    def output_layout(self, op):
-        # a spatial gather with split taps: (batch, channel, tap, window); a tensor unfold replaces its axis by the
-        # window count and appends the taps (extents in the language of `Reshape.run`'s physical shapes)
-        config, taps = op.attrs["unfold"], op.output.dims[-1]
-        layout = op.inputs[0].physical_layout
-        if layout is None:
-            return None
-        if config["kind"] == "tensor":
-            axis, size, step = config["dimension"], config["size"], config["step"]
-            axis %= len(layout)
-            if isinstance(layout[axis], Dim) or layout[axis] == "batch":
-                raise DerivationError(f"{op.output.name}: unfold requires a fixed position axis")
-            windows = ("add", ("floordiv", ("add", layout[axis], -size), step), 1)
-            return (*layout[:axis], windows, *layout[axis + 1:], taps)
-        if len(layout) != 4 or layout[0] != "batch" or tuple(expanded(layout)[1:2]) != op.inputs[0].dims:
-            return None
-        extents = [("conv", layout[2 + a], *(_pair(config.get(k, d))[a] for k, d in EXTENT_DEFAULTS.items()))
-                   for a in range(2)]
-        windows = ("mul", *extents)
-        if config.get("split_taps"):
-            return (layout[0], layout[1], taps, windows)
-        return (layout[0], ("mul", layout[1], taps), windows)
 
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
@@ -145,7 +124,7 @@ class Unfold(Gather, Primitive):
         x = op.inputs[0]
         tap = term.feature(op.output.dims[-1], ":tap")
         if config["kind"] == "tensor":
-            labels = _axes(x.physical_layout or ("batch", "position", *x.dims))
+            labels = movement.axes(x.physical_layout or ("batch", "position", *x.dims))
             axis = labels[config["dimension"]]
             window = term.Label("window", term.POSITION)
             ix = term.Aff(axis, window, tap, stride=config["step"], kernel=config["size"])

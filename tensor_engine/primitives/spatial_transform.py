@@ -2,19 +2,18 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from ..defn import term
+from ..defn import movement, term
 from .. import lineage, provenance, rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
-from ..physical_layout import PhysicalLayout, factors, fixed_extent
+from ..physical_layout import PhysicalLayout, factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .offset import runtime_leaf
-from .reshape import _axes
 
 
 def inserts_constant(transform) -> bool:
@@ -55,9 +54,14 @@ def _nearest(x, i, scale):
     if int(scale) == scale:
         copy = term.Label(f"repeat{i}", term.POSITION)
         copies = term.move((*x.labels, copy), term.Bc(copy, int(scale)), x)
-        return term.move(labels, term.Radix((src, copy), (dst,), ("infer",)), copies)
-    n, d = scale.as_integer_ratio()
-    mask = term.pred(("=", src, ("floordiv", ("mul", dst, d), n)))
+        return term.move(labels, term.Radix((src, copy), (dst,)), copies)
+    mask = term.pred(("=", src, ("floor32", dst, 1 / scale)))
+    if len(labels) == 4:
+        # The 2D nearest kernel uses exact copy and doubling when the rounded extents match.
+        n, m = ("size", src), ("size", dst)
+        doubled = term.pred(("=", src, ("floordiv", dst, 2)))
+        mask = term.co("where", term.pred(("=", m, ("mul", 2, n))), doubled, mask)
+        mask = term.co("where", term.pred(("=", m, n)), term.pred(("=", src, dst)), mask)
     selected = term.Co((*labels, src), "where", (mask, x, term.Const((), 0.)))
     return term.red("sum", (src,), selected)
 
@@ -72,26 +76,6 @@ class SpatialTransform(Gather, Primitive):
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
-
-    def output_layout(self, op):
-        shape = list(op.attrs["input_shape"] or op.inputs[0].physical_layout or ())
-        if not shape:
-            return None
-        transform = op.attrs["transform"]
-        if transform[0] == "pad":
-            for k, (before, after) in enumerate(zip(transform[1][::2], transform[1][1::2])):
-                if before != 0 or after != 0:
-                    axis = len(shape) - 1 - k
-                    if shape[axis] == "batch" or any(isinstance(d, Dim) for d in factors(shape[axis])):
-                        return None
-                    shape[axis] = fixed_extent(("add", shape[axis], before, after))
-        elif transform[0] == "interpolate":
-            scales = transform[1] if isinstance(transform[1], (tuple, list)) else [transform[1]] * (len(shape) - 2)
-            for axis, scale in enumerate(scales, 2):
-                if any(isinstance(d, Dim) for d in factors(shape[axis])):
-                    return None
-                shape[axis] = fixed_extent(("resize", shape[axis], scale))
-        return tuple(shape)
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
 
@@ -214,7 +198,7 @@ class SpatialTransform(Gather, Primitive):
 
         x = op.inputs[0]
         shape = op.attrs["input_shape"] or x.physical_layout or ("batch", *x.dims, "height", "width")
-        out = term.Input(_axes(shape), 0)
+        out = term.Input(movement.axes(shape), 0)
         transform = op.attrs["transform"]
         if transform[0] == "roll":
             for shift, axis in zip(transform[1], transform[2]):

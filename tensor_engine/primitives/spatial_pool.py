@@ -2,14 +2,13 @@
 from ..objectives import CROSS_ENTROPY
 import math
 
-from ..defn import term
+from ..defn import movement, term
 from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from ..physical_layout import PhysicalLayout, factors, fixed_extent
+from ..physical_layout import PhysicalLayout, factors
 from ..index_maps import IndexMap, Map
 from .base import first_order, Dependence, Primitive, Sums, passes, rescaled
-from .reshape import _axes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -158,13 +157,13 @@ def _fixed(x, config, maximum):
     value, divisor = x, term.Const((), 1.)
     taps = []
     for i, (src, k, s, p, d) in enumerate(zip(x.labels[2:], kernel, stride, padding, dilation)):
-        window = term.Label(f"window{i}", term.POSITION)
+        extent = ("pool", src, k, s, p, d, bool(config.get("ceil_mode")))
+        window = term.Label(f"window{i}", term.POSITION, extent=extent)
         tap = term.Label(f"tap{i}", term.FEATURE, extent=k)
         taps.append(tap)
         hi = p
         if config.get("ceil_mode"):
-            count = ("pool", src, k, s, p, d, True)
-            hi = ("add", ("mul", s, count), d * (k - 1) + 1 - s - p, ("mul", -1, src))
+            hi = ("add", ("mul", s, extent), d * (k - 1) + 1 - s - p, ("mul", -1, src))
         ix = term.Aff(src, window, tap, lo=p, hi=hi, stride=s, dilation=d, kernel=k, fill=-math.inf if maximum else 0.)
         labels = tuple(window if lab == src else lab for lab in value.labels)
         value = term.move((*labels, tap), ix, value)
@@ -221,18 +220,6 @@ class SpatialPool(Primitive):
         return any(d)
 
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
-
-    def output_layout(self, op):
-        shape, config = op.attrs["input_shape"], op.attrs["spatial_pool"]
-        if config["kind"].startswith("adaptive"):
-            sizes = tuple(old if new is None else new for old, new in zip(shape[2:], _pair(config["output_size"])))
-        else:
-            kernel = _pair(config["kernel_size"])
-            stride = _pair(config.get("stride") or config["kernel_size"])
-            padding, dilation = _pair(config.get("padding", 0)), _pair(config.get("dilation", 1))
-            sizes = tuple(fixed_extent(("pool", shape[i + 2], kernel[i], stride[i], padding[i], dilation[i],
-                                        bool(config.get("ceil_mode", False)))) for i in range(2))
-        return (*shape[:2], *sizes)
 
     @staticmethod
     def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):
@@ -301,7 +288,7 @@ class SpatialPool(Primitive):
 
         config = op.attrs["spatial_pool"]
         maximum = "max" in config["kind"]
-        out = term.Input(_axes(op.attrs["input_shape"]), 0)
+        out = term.Input(movement.axes(op.attrs["input_shape"]), 0)
         if config["kind"].startswith("adaptive"):
             for i, size in enumerate(_pair(config["output_size"]), 2):
                 out = _adaptive(out, i, size, maximum)

@@ -9,7 +9,7 @@ from numbers import Integral
 
 import numpy as np
 
-from ..defn import reads, term
+from ..defn import movement, reads, term
 from .. import coordinates, lineage, rulelang
 from ..capture import Law
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
@@ -110,24 +110,6 @@ def _positions_from_positions(op) -> bool:
     return layout is None or len(attrs["order"]) == len(layout)
 
 
-def _axes(before, pairwise=False, tag=""):
-    """A distinct label for each storage axis, with packed feature axes naming their factors."""
-    dims = tuple(d for d in expanded(before) if isinstance(d, Dim))
-    features = iter(replace(f, name=f.name + tag) for f in term.features(dims))
-    labels = []
-    for i, a in enumerate(before):
-        if a == "batch":
-            label = term.B
-        elif isinstance(a, Dim):
-            label = next(features)
-        elif len(factors(a)) > 1:
-            label = term.Label(f"packed{i}{tag}", term.FEATURE, extent=a, packed=tuple(next(features) for _ in factors(a)))
-        else:
-            label = term.Label(f"p{i}{tag}", term.KEY if pairwise and i == 2 else term.POSITION)
-        labels.append(label)
-    return tuple(labels)
-
-
 def _pick(x, axis, index):
     src = x.labels[axis]
     if isinstance(index, Integral):
@@ -154,7 +136,7 @@ def _regroup(x, before, after, targets, extents):
 
 def _physical(op, before):
     attrs = op.attrs
-    labels = _axes(before)
+    labels = movement.axes(before)
     if "order" in attrs:
         return term.move(tuple(labels[j] for j in attrs["order"]), term.Radix((), ()), term.Input(labels, 0))
     if "physical_index" in attrs:
@@ -162,7 +144,7 @@ def _physical(op, before):
     shape = tuple(attrs["physical_shape"])
     extents = tuple(labels[attrs.get("source_batch_axis", 0)] if a == "batch" else a for a in shape)
     targets = tuple(replace(l, attr=("physical_shape", j)) if l.dim else l
-                    for j, l in enumerate(_axes(shape, tag=":out")))
+                    for j, l in enumerate(movement.axes(shape, tag=":out")))
     shared = {i: targets[j] for i, j in row_major_kept(before, shape) if targets[j].dim}
     x = term.Input(tuple(shared.get(i, lab) for i, lab in enumerate(labels)), 0)
     return _regroup(x, before, shape, targets, extents)
@@ -171,7 +153,7 @@ def _physical(op, before):
 def _view(op):
     """An unchanged physical channel with a different factorization."""
     x, y = op.inputs[0], op.output
-    labels = _axes(x.physical_layout or ("batch", "position", *x.dims))
+    labels = movement.axes(x.physical_layout or ("batch", "position", *x.dims))
     value = term.Input(labels, 0)
     channels = tuple(l for l in labels if l.sort == term.FEATURE)
     if x.dims == y.dims:
@@ -197,7 +179,7 @@ def _reshape(op):
     if "position_index" in attrs:
         pairwise = laid_out_pairwise(x)
         layout = x.physical_layout or (("batch", "position", "key") if pairwise else ("batch", "position")) + x.dims
-        lead = _axes(layout[:len(layout) - len(x.dims)], pairwise)
+        lead = movement.axes(layout[:len(layout) - len(x.dims)], pairwise)
     features = term.features(x.dims)
     value = term.Input(lead + features, 0)
     for k, (lo, hi) in selected.items():
