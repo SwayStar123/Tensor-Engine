@@ -8,6 +8,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
+variable {order : ℕ}
+
 open Rate NonSmooth
 variable {M : ℕ} (p : Spec M) {I : (ℕ → ℝ≥0∞) → Prop}
 
@@ -127,7 +129,7 @@ lemma classA_clamp (h : ClassALoc p) {δ : ℝ} (hδ : 0 < δ) (hr : CommonRadiu
     fun a ha => hreg ha.le (h.input a ha) (hr.1 a ha),
     fun b hb => hreg hb (h.moment b hb) (hr.2 b hb)⟩
 
-lemma escapeI_of_moments (hI : RateIdeal I 2) {q : Spec M} {k u : ℕ} {δ : ℝ} (hδ : 0 < δ)
+lemma escapeI_of_moments (hI : RateIdeal I order) {q : Spec M} {k u : ℕ} {δ : ℝ} (hδ : 0 < δ)
     (hm : ∀ b < u, CvI I (matsLaw M) (q.moment k b) (p.mstar b)) :
     I (fun n => matsLaw M n (escape p q k u δ n)) := by
   refine hI.mono (fun n => ?_) (hI.finset_sum (Finset.range u) fun b hb => hm b (Finset.mem_range.1 hb) δ hδ)
@@ -138,7 +140,7 @@ lemma escapeI_of_moments (hI : RateIdeal I 2) {q : Spec M} {k u : ℕ} {δ : ℝ
   exact Set.mem_iUnion₂.2 ⟨b, Finset.mem_range.2 hb, h⟩
 
 /-- At step u use only the moments strictly before u, then transfer the next pivot. -/
-lemma pivotsOKI_clamp_prefix (hI : RateIdeal I 2) (hG : GlobalStage I) {δ : ℝ} (hδ : 0 < δ)
+lemma pivotsOKI_clamp_prefix (hI : RateIdeal I order) (hG : GlobalStage I) {δ : ℝ} (hδ : 0 < δ)
     (hA : (p.clamped δ).Global) :
     ∀ u ≤ p.K, p.pivots I u → (p.clamped δ).pivots I u ∧ I (fun n => matsLaw M n (escape p (p.clamped δ) u u δ n)) := by
   let q := p.clamped δ
@@ -168,7 +170,7 @@ lemma pivotsOKI_clamp_prefix (hI : RateIdeal I 2) (hG : GlobalStage I) {δ : ℝ
   exact ⟨hp, escapeI_of_moments p hI hδ (fun b hb =>
     ((hG q hA u hu hp).1 b hb.le).congr_lim ((thetaStarG_clamp p hδ).2 b (hb.le.trans hu)))⟩
 
-lemma pivotsOKI_clamp (hI : RateIdeal I 2) (hG : GlobalStage I) {δ : ℝ} (hδ : 0 < δ)
+lemma pivotsOKI_clamp (hI : RateIdeal I order) (hG : GlobalStage I) {δ : ℝ} (hδ : 0 < δ)
     (hA : (p.clamped δ).Global) (hR : p.rank I) :
     ∀ u ≤ p.K, (p.clamped δ).pivots I u ∧ I (fun n => matsLaw M n (escape p (p.clamped δ) u u δ n)) := by
   intro u hu
@@ -179,7 +181,7 @@ lemma pivotsOKI_clamp (hI : RateIdeal I 2) (hG : GlobalStage I) {δ : ℝ} (hδ 
   · exact Or.inl h
 
 /-- Transport the readout using the minimum of the program and test radii, including m_K. -/
-lemma local_readout_of_clamp (hI : RateIdeal I 2) (hG : GlobalStage I) {δ : ℝ} (hδ : 0 < δ)
+lemma local_readout_of_clamp (hI : RateIdeal I order) (hG : GlobalStage I) {δ : ℝ} (hδ : 0 < δ)
     (hA : (p.clamped δ).Global) (hP : (p.clamped δ).pivots I p.K)
     (hE : I (fun n => matsLaw M n (escape p (p.clamped δ) p.K p.K δ n))) :
     LocalConclusion p I := by
@@ -253,7 +255,7 @@ lemma rank_of_top_pivots (q : Spec M) (hP : q.pivots I q.K) : q.rank I := by
   exact (hP u j hu hj (hu.trans hj) hm).resolve_left (fun h => h hz)
 
 /-- A common clamp radius and reduction to the abstract global stage theorem. -/
-theorem clamp_reduction (hI : RateIdeal I 2) (hG : GlobalStage I)
+theorem clamp_reduction (hI : RateIdeal I order) (hG : GlobalStage I)
     (h : ClassALoc p) (hR : p.rank I) :
     (∃ δ > 0, CommonRadius p δ ∧ (p.clamped δ).Global ∧ (p.clamped δ).rank I ∧
       (∀ k ≤ p.K, (p.clamped δ).star k = p.star k ∧ (p.clamped δ).row k = p.row k) ∧
@@ -272,7 +274,7 @@ theorem clamp_reduction (hI : RateIdeal I 2) (hG : GlobalStage I)
     (exec_eq_clamp_of_not_bad p hδ le_rfl hW).2.1⟩
 
 /-- Moment and test readouts under local growth in a rate ideal. -/
-theorem local_master_rate (hI : RateIdeal I 2) (h : ClassALoc p) (hR : p.rank I) :
+theorem local_master_rate (hI : RateIdeal I order) (h : ClassALoc p) (hR : p.rank I) :
     LocalConclusion p I :=
   (clamp_reduction p hI (global_stage_rate hI).1 h hR).2
 

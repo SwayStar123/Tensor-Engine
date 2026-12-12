@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.ParamControlled.LLNRate
+import TensorEngine.Proofs.Programs.Rate.MomentLLN
 import TensorEngine.Proofs.Programs.NonSmooth.Master
 
 open MeasureTheory
@@ -7,6 +7,8 @@ open scoped ENNReal
 noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
+
+variable {order : ℕ}
 
 open Rate NonSmooth
 
@@ -37,7 +39,7 @@ structure Regular (ψ : V → StageMap) (v₀ : V) : Prop where
     (zG mat tr σ (φ v) k (get v) ξ)) v₀
 
 variable {I : (ℕ → ℝ≥0∞) → Prop} {μ : ∀ n, Measure (Fin n → Fin (k+1) → ℝ)}
-  (hI : RateIdeal I 2) (ψ : V → StageMap) (v₀ : V)
+  (hI : RateIdeal I order) (ψ : V → StageMap) (v₀ : V)
   (vhat : ∀ n, (Fin n → Fin (k+1) → ℝ) → V)
 
 /-- The boundary supplies concentration of regular Gaussian averages. -/
@@ -73,7 +75,7 @@ abbrev CholCvI :=
     (cholRec (cls mat tr) (popGram mat tr σ get φ v₀) k t)
 
 include hI in
-set_option maxHeartbeats 1500000 in
+set_option maxHeartbeats 1000000 in
 lemma cholesky (K : ℕ) (hk : k < K)
     (hInput : ∀ j, LocReg (input mat tr σ get φ j) v₀)
     (hAvg : Average (I := I) (μ := μ) v₀ vhat)
@@ -86,7 +88,7 @@ lemma cholesky (K : ℕ) (hk : k < K)
   exact cholRec_cvI_deg (cls mat tr) hI Γ Γ₀ hΓ k
     (fun u hu hc => hPiv u hu.le (usedLater_of mat hu hk ((cls_eq_iff mat tr).1 hc).1.symm))
 
-set_option maxHeartbeats 1500000 in
+set_option maxHeartbeats 1000000 in
 include hI in
 lemma noiseSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
     (hAvg : Average (I := I) (μ := μ) v₀ vhat) (t : Fin (k+1))
@@ -107,7 +109,7 @@ lemma noiseSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
   · simp only [ite_eq_right ht]
     exact CvI.const hI 0
 
-set_option maxHeartbeats 1500000 in
+set_option maxHeartbeats 1000000 in
 include hI in
 lemma transposeSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
     (hAvg : Average (I := I) (μ := μ) v₀ vhat) (t : Fin (k+1))
@@ -142,7 +144,7 @@ lemma transposeSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
   · simp only [ite_eq_right ht]
     exact CvI.const hI 0
 
-set_option maxHeartbeats 1500000 in
+set_option maxHeartbeats 1000000 in
 include hI in
 lemma inverseSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
     (hAvg : Average (I := I) (μ := μ) v₀ vhat) (t : Fin (k+1))
@@ -159,7 +161,7 @@ lemma inverseSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
   · simp only [ite_eq_right ht]
     exact CvI.const hI 0
 
-set_option maxHeartbeats 1500000 in
+set_option maxHeartbeats 1000000 in
 include hI in
 lemma momentSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
     (hAvg : Average (I := I) (μ := μ) v₀ vhat) (t : Fin (k+1))
@@ -176,7 +178,7 @@ lemma momentSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
     exact CvI.const hI 0
 
 
-set_option maxHeartbeats 2200000 in
+set_option maxHeartbeats 1000000 in
 include hI in
 /-- The same five-slot calculation works on unrestricted or rate-restricted width laws. -/
 theorem newRow (K : ℕ) (hk : k < K) (reg : Regular mat tr σ get φ ψ v₀)

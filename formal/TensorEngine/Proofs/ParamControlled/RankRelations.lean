@@ -13,6 +13,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
+variable {order : ℕ}
+
 open Rate NonSmooth
 
 variable {M : ℕ} (p : Spec M) {I : (ℕ → ℝ≥0∞) → Prop}
@@ -111,7 +113,7 @@ def ExactInI (I : (ℕ → ℝ≥0∞) → Prop) (u : ℕ) (β : ℕ → ℝ) : 
   I fun n => matsLaw M n {W | ¬ ∀ i, p.input u u n W i =
     ∑ s ∈ ProgramsAS.earlier p.mat p.tr u, β s * p.input u s n W i}
 
-lemma limit_grel_A (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < p.K)
+lemma limit_grel_A (hI : RateIdeal I order) (hA : p.Global) {u : ℕ} (hu : u < p.K)
     (hOK : p.pivots I (u+1)) {β : ℕ → ℝ} (hb : ExactInI p I u β) :
     ∀ᵐ ξ ∂(stdPi (u+1)), eg (p.row (u+1) ξ) u =
       ∑ s ∈ ProgramsAS.earlier p.mat p.tr u, β s * eg (p.row (u+1) ξ) s := by
@@ -158,7 +160,7 @@ lemma limit_grel_A (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < p.K)
   filter_upwards [h0] with ξ hξ
   exact sub_eq_zero.mp (mul_self_eq_zero.mp hξ)
 
-lemma exactInI_implies_pivot {u : ℕ} {β : ℕ → ℝ} (hI : RateIdeal I 2)
+lemma exactInI_implies_pivot {u : ℕ} {β : ℕ → ℝ} (hI : RateIdeal I order)
     (h : ExactInI p I u β) : I (fun n => matsLaw M n {W | p.pivot n u W ≠ 0}) := by
   refine hI.mono (b := fun n => matsLaw M n {W | ¬ ∀ i, p.input u u n W i =
     ∑ s ∈ ProgramsAS.earlier p.mat p.tr u, β s * p.input u s n W i}) ?_ h

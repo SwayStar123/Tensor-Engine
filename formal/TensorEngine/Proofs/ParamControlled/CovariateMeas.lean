@@ -7,7 +7,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
-variable {M l : ℕ} (e : ExtSpec M l)
+variable {M l : ℕ} (e : ExtSpec M l) {order : ℕ}
 
 section JointMoments
 
@@ -129,10 +129,10 @@ lemma integrate_off_rank_joint (he : ExtLocal e) (hΘ : ∀ n, Measurable (Θ n)
     (f : e.Test) (hf : e.LocalTest f) (ε δ : ℝ) (C : ℝ≥0∞)
     (hb : ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
       matsLaw M n ({W | ε ≤ |e.average f θ n W - e.expect f|} \ e.badRank θ e.K n)
-        ≤ C / (n : ℝ≥0∞)^2) :
+        ≤ C / (n : ℝ≥0∞)^order) :
     ∀ n ≥ 1, P ({ω | ε ≤ |e.average f (Θ n ω) n (W.weights n ω) - e.expect f|} \
       ({ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n} ∪ {ω | δ ≤ ‖Θ n ω - e.center‖}))
-      ≤ C / (n : ℝ≥0∞)^2 := by
+      ≤ C / (n : ℝ≥0∞)^order := by
   intro n hn
   let S : Set ((Fin l → ℝ) × (Idx M n → ℝ)) :=
     {x | ε ≤ |e.average f x.1 n x.2 - e.expect f|} \
@@ -146,7 +146,7 @@ lemma integrate_off_rank_joint (he : ExtLocal e) (hΘ : ∀ n, Measurable (Θ n)
   rw [← Measure.map_apply hm hS, (hInd n).map_prod_eq_prod_map_map
     (hΘ n).aemeasurable (W.measurable n).aemeasurable, W.marginal n, Measure.prod_apply hS]
   have hsection (θ : Fin l → ℝ) :
-      matsLaw M n (Prod.mk θ ⁻¹' S) ≤ C / (n : ℝ≥0∞)^2 := by
+      matsLaw M n (Prod.mk θ ⁻¹' S) ≤ C / (n : ℝ≥0∞)^order := by
     by_cases ht : ‖θ - e.center‖ < δ
     · refine (measure_mono ?_).trans (hb θ ht n hn)
       intro W hW

@@ -16,7 +16,7 @@ variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasur
 
 open DrivenTightAux
 
-set_option maxHeartbeats 1800000 in
+set_option maxHeartbeats 1000000 in
 /-- Exact resampling of the parameter-free selected prefix supplies the new tight coordinate. -/
 lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center)
     {a : ℕ} (ha : a < e.K) {S : Set ℕ} (h : DrivenStage e W Θ S a)

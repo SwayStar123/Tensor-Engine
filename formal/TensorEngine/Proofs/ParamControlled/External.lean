@@ -7,6 +7,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
+variable {order : ℕ}
+
 open Rate NonSmooth
 
 variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
@@ -26,7 +28,7 @@ private lemma readExt_diff_le (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     (Finset.sum_le_sum fun i _ => hU _ _ hn)) hn'
 
 /-- Transfer via a countable family of envelopes, for either a rate ideal or pathwise convergence. -/
-lemma transfer_test_envelopes (hI : RateIdeal I 2)
+lemma transfer_test_envelopes (hI : RateIdeal I order)
     (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     (hF : Measurable (f d.center) ∧ RegAt (f d.center) d.limit)
     (hE : ∀ η > 0, ∃ r > 0, ∃ U : (Fin k → ℝ) → ℝ, Measurable U ∧ RegAt U d.limit ∧
@@ -138,7 +140,7 @@ lemma ext_envelopes (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     exact ⟨r, hr, _, hPB.1, ⟨hPB.2, ae_of_all _ fun _ => hc.continuousAt⟩, hrs, hdom⟩
 
 /-- Transfer to external-parameter tests given integrable polynomial bounds on the limiting rows. -/
-theorem external_test_transfer (hI : RateIdeal I 2) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
+theorem external_test_transfer (hI : RateIdeal I order) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     (hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi k))
     (hf : (ParamControl f d.center ∧ Measurable (f d.center) ∧ RegAt (f d.center) d.limit) ∨
       LocalRegAt f d.center d.limit) :
@@ -171,13 +173,13 @@ lemma moment_projection_local (he : ExtLocal e) (b : Fin (e.K+1)) :
   exact h.trans (add_le_add hb le_rfl)
 
 /-- Rate transfer from the off-rank and off-parameter-tail estimate. -/
-lemma rate_of_independent_bound (hI : RateIdeal I 2) (hΘ : ParamCvI I P Θ e.center)
+lemma rate_of_independent_bound (hI : RateIdeal I order) (hΘ : ParamCvI I P Θ e.center)
     (hR : I fun n => P {ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n})
     (f : e.Test)
     (hb : ∀ ε > 0, ∃ δ > 0, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n ≥ 1,
       P ({ω | ε ≤ |e.average f (Θ n ω) n (W.weights n ω) - e.expect f|} \
         ({ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n} ∪ {ω | δ ≤ ‖Θ n ω - e.center‖}))
-        ≤ C / (n : ℝ≥0∞)^2) :
+        ≤ C / (n : ℝ≥0∞)^order) :
     CvI I (fun _ => P) (fun n ω => e.average f (Θ n ω) n (W.weights n ω)) (e.expect f) := by
   intro ε hε
   obtain ⟨δ, hδ, C, hC, hC'⟩ := hb ε hε
@@ -194,7 +196,7 @@ lemma rate_of_independent_bound (hI : RateIdeal I 2) (hΘ : ParamCvI I P Θ e.ce
   · exact Or.inl h
   · exact Or.inr ⟨hω, h⟩
 
-lemma moments_of_ext_tests {J : (ℕ → ℝ≥0∞) → Prop} (hJ : RateIdeal J 2) (he : ExtLocal e)
+lemma moments_of_ext_tests {J : (ℕ → ℝ≥0∞) → Prop} (hJ : RateIdeal J order) (he : ExtLocal e)
     (h : ∀ f : e.Test, e.LocalTest f → CvI J (fun _ => P)
       (fun n ω => e.average f (Θ n ω) n (W.weights n ω)) (e.expect f)) :
     ExtConclusion e J W Θ := by
@@ -213,7 +215,7 @@ lemma moments_of_ext_tests {J : (ℕ → ℝ≥0∞) → Prop} (hJ : RateIdeal J
     Finset.card_univ, Fintype.card_fin, mul_div_cancel_left₀ _ hn', hK] using hω
 
 /-- Rate convergence for independent parameters with a driven-program rank-failure bound. -/
-theorem internal_independent_rate (he : ExtLocal e) (hI : RateIdeal I 2)
+theorem internal_independent_rate (he : ExtLocal e) (hI : RateIdeal I order)
     (hm : ∀ n, Measurable (Θ n)) (hi : ∀ n, IndepFun (Θ n) (W.weights n) P)
     (hΘ : ParamCvI I P Θ e.center)
     (hR : I fun n => P {ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n}) :
@@ -303,7 +305,7 @@ lemma internalize_local (he : ExtLocal e) (H : (k : ℕ) → (Fin k → ℝ) →
     fun k hk => ⟨hs k hk, hz k hk⟩⟩
 
 /-- Internalize the parameter by Borel stage maps continuous at the frozen center. -/
-theorem internal_moments_rate (he : ExtLocal e) (hI : RateIdeal I 2)
+theorem internal_moments_rate (he : ExtLocal e) (hI : RateIdeal I order)
     (H : (k : ℕ) → (Fin k → ℝ) → Fin l → ℝ) (hm : ∀ a, Measurable (H a))
     (hH : ∀ a ≤ e.K, ContinuousAt (H a) (fun b => e.limit.mstar b) ∧
       H a (fun b => e.limit.mstar b) = e.center)

@@ -107,7 +107,7 @@ lemma chartCoordinate_measurable (hA : p.Global) (i : Fin n) (k : ℕ) :
       (measurable_fst.prodMk (measurable_snd.comp measurable_snd))).sub
       (hb.comp (measurable_fst.comp measurable_snd))).div_const _
 
-set_option maxHeartbeats 1500000 in
+set_option maxHeartbeats 1000000 in
 lemma chartGood_measurable (hA : p.Global) (i : Fin n) (k : ℕ) :
     MeasurableSet (chartGood p i k) := by
   let F (c : Fin n → ℝ) (E : Fin n → Fin k → ℝ) :=

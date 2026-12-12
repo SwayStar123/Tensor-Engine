@@ -9,6 +9,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
+variable {order : ℕ}
+
 open Rate NonSmooth
 
 variable {M : ℕ} (p : Spec M) {I : (ℕ → ℝ≥0∞) → Prop}
@@ -18,9 +20,9 @@ def EarlierLimitRelations (u : ℕ) (β : ℕ → ℕ → ℝ) : Prop :=
   ∀ a < u, p.pivotStar a = 0 → ∀ᵐ ξ ∂(stdPi (a+1)), eg (p.row (a+1) ξ) a =
     ∑ s ∈ ProgramsAS.earlier p.mat p.tr a, β a s * eg (p.row (a+1) ξ) s
 
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 1000000 in
 /-- Rate-ideal control of the chart exclusions by the finite-column union. -/
-lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < p.K)
+lemma chartBad_in_rate (hI : RateIdeal I order) (hA : p.Global) {u : ℕ} (hu : u < p.K)
     (hOK : p.pivots I u) (β : ℕ → ℕ → ℝ)
     (hb : ∀ a < u, p.pivotStar a = 0 → ExactInI p I a (β a))
     (hL : EarlierLimitRelations p u β) :
@@ -185,7 +187,7 @@ lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < 
       (add_le_add ((measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl)) le_rfl))
 
 /-- Off a rate-ideal event, each resampled row has a Gaussian preimage avoiding the given null set. -/
-lemma gaussian_preimages_off_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < p.K)
+lemma gaussian_preimages_off_rate (hI : RateIdeal I order) (hA : p.Global) {u : ℕ} (hu : u < p.K)
     (hOK : p.pivots I u) (β : ℕ → ℕ → ℝ)
     (hb : ∀ a < u, p.pivotStar a = 0 → ExactInI p I a (β a))
     (hL : EarlierLimitRelations p u β) (N : Set (Fin u → ℝ))
@@ -210,7 +212,7 @@ lemma gaussian_preimages_off_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ}
   exact (measure_mono (μ := μ) hsub).trans ((measure_union_le _ _).trans_eq (by rw [hQ, add_zero]))
 
 /-- On a row admitting a nonexceptional Gaussian preimage, moment independence transfers the limit input relation. -/
-lemma exact_from_preimages (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < p.K)
+lemma exact_from_preimages (hI : RateIdeal I order) (hA : p.Global) {u : ℕ} (hu : u < p.K)
     (hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K) (hz : p.pivotStar u = 0)
     (β : ℕ → ℝ)
     (hpre : ∀ (N : Set (Fin u → ℝ)), MeasurableSet N → stdPi u N = 0 →

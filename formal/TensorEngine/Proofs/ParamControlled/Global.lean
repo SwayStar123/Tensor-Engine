@@ -8,12 +8,14 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
+variable {order : ℕ}
+
 open Rate NonSmooth
 
 variable {M : ℕ} {p : Spec M} {I : (ℕ → ℝ≥0∞) → Prop}
 
 /-- Assemble convergence stage by stage from the independent new-row slots. -/
-lemma thetaHatA_cvI (hI : RateIdeal I 2) (hA : p.Global) {k : ℕ} (hk : k ≤ p.K)
+lemma thetaHatA_cvI (hI : RateIdeal I order) (hA : p.Global) {k : ℕ} (hk : k ≤ p.K)
     (hP : p.pivots I k) :
     ∀ k' ≤ k, StageCvI p I k' := by
   intro k' hk'
@@ -54,7 +56,7 @@ private lemma resampled_mom_lt {n k b : ℕ} (hk : k ≤ p.K) (hb : b < k) (E : 
   have h := rowInv_all p.mat p.tr p.σ p.φ p.ψ (K := p.K) k hk E
   rw [h.1, h.2.2.2.2.2.2 b hb]
 
-private lemma resampled_mom_top_cvI (hI : RateIdeal I 2) (hA : p.Global) {k : ℕ}
+private lemma resampled_mom_top_cvI (hI : RateIdeal I order) (hA : p.Global) {k : ℕ}
     (hk : k ≤ p.K) (hθ : StageCvI p I k) :
     CvI I (fun n => Limits.weightLaw n k)
       (fun _ E => momF p.ψ (resGen p.mat p.tr (xM p.σ p.φ p.ψ) k E) k) (p.mstar k) := by
@@ -73,7 +75,7 @@ private lemma resampled_mom_top_cvI (hI : RateIdeal I 2) (hA : p.Global) {k : �
   exact (hrow.2.2.2.2.2.2 b b.isLt).symm
 
 /-- Stagewise moment readout from convergence of its resampled parameter array. -/
-lemma moment_cvI_of_theta (hI : RateIdeal I 2) (hA : p.Global) {k : ℕ} (hk : k ≤ p.K)
+lemma moment_cvI_of_theta (hI : RateIdeal I order) (hA : p.Global) {k : ℕ} (hk : k ≤ p.K)
     (hθ : ∀ s t q, CvI I (fun n => Limits.weightLaw n k)
       (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k E s t q) (p.star k s t q)) :
     ∀ b ≤ k, CvI I (matsLaw M) (p.moment k b) (p.mstar b) := by
@@ -91,7 +93,7 @@ lemma moment_cvI_of_theta (hI : RateIdeal I 2) (hA : p.Global) {k : ℕ} (hk : k
   · exact resampled_mom_top_cvI hI hA hk hθ
 
 /-- Row readout by transport of the regular LLN. -/
-lemma row_cvI_of_theta (hI : RateIdeal I 2) (hA : p.Global) {k : ℕ} (hk : k ≤ p.K)
+lemma row_cvI_of_theta (hI : RateIdeal I order) (hA : p.Global) {k : ℕ} (hk : k ≤ p.K)
     (hθ : ∀ s t q, CvI I (fun n => Limits.weightLaw n k)
       (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k E s t q) (p.star k s t q))
     (f : (Fin k → ℝ) → ℝ) (hm : Measurable f) (hr : RegAt f (p.row k)) :
@@ -110,7 +112,7 @@ lemma row_cvI_of_theta (hI : RateIdeal I 2) (hA : p.Global) {k : ℕ} (hk : k �
   rw [(rowInv_all p.mat p.tr p.σ p.φ p.ψ (K := p.K) k hk E).1]
 
 /-- The moment-reading readout uses ParG K × ℝ, adding the final moment to the stored ones. -/
-lemma readout_cvI_of_theta (hI : RateIdeal I 2) (hA : p.Global)
+lemma readout_cvI_of_theta (hI : RateIdeal I order) (hA : p.Global)
     (hθ : ∀ s t q, CvI I (fun n => Limits.weightLaw n p.K)
       (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K p.K E s t q) (p.star p.K s t q))
     (f : p.Test) (hf : p.GlobalTest f) :
@@ -206,7 +208,7 @@ lemma readout_cvI_of_theta (hI : RateIdeal I 2) (hA : p.Global)
   exact congrArg (f _) (congrFun hrow i).symm
 
 /-- Global stage readouts and convergence of the resampled parameters in a rate ideal. -/
-theorem global_stage_rate (hI : RateIdeal I 2) :
+theorem global_stage_rate (hI : RateIdeal I order) :
     GlobalStage I ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots I k →
       ∀ k' ≤ k, ∀ s t q, CvI I (fun n => Limits.weightLaw n k')
         (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q)) := by

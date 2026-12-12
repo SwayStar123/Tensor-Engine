@@ -128,7 +128,7 @@ private lemma osc_compare {a : ℕ} {g : (Fin a → ℝ) → ℝ} {C : ℝ} {p :
   rw [abs_le, osc]
   constructor <;> linarith
 
-set_option maxHeartbeats 1800000 in
+set_option maxHeartbeats 1000000 in
 private lemma measurable_row_osc {l k : ℕ} {g : (Fin (l+k) → ℝ) → ℝ}
     {C : ℝ} {q : ℕ} (hg : ∀ v, |g v| ≤ C*(1+‖v‖)^q) (m : Fin l → ℝ) (r : ℝ) :
     Measurable (fun u : Fin k → ℝ => osc g (Fin.append m u) r) := by
@@ -145,7 +145,7 @@ private lemma measurable_row_osc {l k : ℕ} {g : (Fin (l+k) → ℝ) → ℝ}
     (g := fun z : (Fin (l+k) → ℝ) × ℝ => osc g z.1 z.2)
     (f := fun u : Fin k → ℝ => (Fin.append m u, r)) ho hm
 
-set_option maxHeartbeats 1600000 in
+set_option maxHeartbeats 1000000 in
 lemma cubeOsc_spec {f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ} (hf : LocalRegAt f d.center d.limit)
     {δ : ℝ} (hδ : 0 < δ) (hG : ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ θ u, ‖θ - d.center‖ ≤ δ →
       |f θ u| ≤ C * (1 + ‖u‖)^q)

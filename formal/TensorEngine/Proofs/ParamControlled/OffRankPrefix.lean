@@ -79,16 +79,6 @@ lemma prefix_off_rank_transport (he : ExtLocal e) (θ : Fin l → ℝ) {j n : �
 def prefixMoment (j : ℕ) (θ : Fin l → ℝ) (n : ℕ) (E : Fin n → Fin j → ℝ) : ℝ :=
   momF (e.atParam θ).ψ (resGen e.mat e.tr (xM e.σ (e.atParam θ).φ (e.atParam θ).ψ) j E) j
 
-lemma prefixMoment_transport (he : ExtLocal e) (θ : Fin l → ℝ) {j n : ℕ} (hj : j ≤ e.K)
-    (ε c : ℝ) :
-    matsLaw M n ({W | ε ≤ |(e.atParam θ).moment j j n W - c|} \ e.badRank θ j n) =
-      Limits.weightLaw n j ({E | ε ≤ |prefixMoment e j θ n E - c|} \ resampledRank e θ j n) := by
-  have hψ (a : ℕ) : Measurable (fun x : (Fin a → ℝ) × (Fin a → ℝ) => (e.atParam θ).ψ a x.1 x.2) :=
-    (he.measPsi a).comp ((measurable_fst.prodMk measurable_const).prodMk measurable_snd)
-  exact prefix_off_rank_transport e he θ hj
-    {G | ε ≤ |momF (e.atParam θ).ψ G j - c|}
-    (measurableSet_le measurable_const (((measurable_momF_of_meas hψ j).sub_const c).abs))
-
 /-- A resampled rank mask is Borel: the diagonal slot is the pivot of the resampled inputs. -/
 lemma measurable_resampledRank (he : ExtLocal e) {k : ℕ} (hk : k ≤ e.K)
     (θ : Fin l → ℝ) (n : ℕ) : MeasurableSet (resampledRank e θ k n) := by

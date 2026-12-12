@@ -102,22 +102,79 @@ lemma ext_global_near_of_clamp (he : ExtLocal e) :
     refine ⟨C,q,hC,fun m θ u hθ => ?_⟩
     exact (h _ _ u (clampBox_dist_le _ _ hr.le) hθ).trans (by gcongr; exact norm_snd_le (m,u))
 
-/-- Moment clamping does not change a limiting pivot. -/
-lemma clamp_starPivot {r : ℝ} (hr : 0 < r) {a : ℕ} (ha : a ≤ e.K) :
-    (e.clampedMoments r).limit.pivotStar a = e.limit.pivotStar a :=
-  pivotStar_clamp e.limit hr ha
+/-- A nearby array stores moments in the unclipped box at every earlier instruction. -/
+lemma stored_clamp {r : ℝ} {k a : ℕ} (ha : a ≤ k) {T : ParG k} (h : ‖T - e.limit.star k‖ ≤ r) :
+    clampBox (fun b : Fin a => e.limit.mstar b) r (fun b => pg T 4 b b) =
+      fun b : Fin a => pg T 4 b b := by
+  apply clampBox_eq
+  refine (pi_norm_le_iff_of_nonneg ((norm_nonneg _).trans h)).2 fun b => ?_
+  simp only [Pi.sub_apply, Real.norm_eq_abs]
+  rw [show e.limit.mstar b = pg (e.limit.star k) 4 b b from
+    (momStar_eq e.mat e.tr e.σ e.limit.φ e.limit.ψ (b.isLt.trans_le ha)).symm]
+  exact (pg_lipM _ _ _ _ _).trans h
 
-/-- Up to the first escape the clamped and original prefixes agree, including every pivot
-read from a common prefix. The common radius is centered at the *limit* parameter slice. -/
-lemma clamp_prefix_agree {r : ℝ} (hr : 0 < r) (θ : Fin l → ℝ)
-    {j n : ℕ} (W : Idx M n → ℝ)
-    (hgood : ∀ b < j, |((e.clampedMoments r).atParam θ).moment j b n W - e.limit.mstar b| < r) :
-    ((e.clampedMoments r).atParam θ).rows j n W = (e.atParam θ).rows j n W ∧
-      (∀ b ≤ j, ((e.clampedMoments r).atParam θ).moment j b n W = (e.atParam θ).moment j b n W) ∧
-      ∀ a ≤ j, ((e.clampedMoments r).atParam θ).pivot n a W = (e.atParam θ).pivot n a W := by
-  let p := e.atParam θ
-  let c := e.limit.mstar
-  have h := exec_rows_clampAt p c hr hgood
-  exact ⟨h.1, h.2, fun a ha => exec_pivot_clampAt p c hr ha hgood h.1 h.2⟩
+/-- Only use clipped maps outside the parameter neighborhood. -/
+def localized (r : ℝ) {k : ℕ} (v : ParG k × (Fin l → ℝ)) : Spec M :=
+  if ‖v - (e.limit.star k, e.center)‖ ≤ r then e.atParam v.2
+  else (e.clampedMoments r).atParam (clampBox e.center r v.2)
+
+lemma localized_agree {r : ℝ} {k : ℕ} (v : ParG k × (Fin l → ℝ)) :
+    let q := (e.clampedMoments r).atParam (clampBox e.center r v.2)
+    AgreeAt (localized e r v).φ q.φ v.1 k ∧ AgreeAt (localized e r v).ψ q.ψ v.1 k := by
+  dsimp only [localized]
+  split_ifs with h
+  · have hθ := clampBox_eq ((norm_snd_le (v - (e.limit.star k, e.center))).trans h)
+    have hm := (norm_fst_le (v - (e.limit.star k, e.center))).trans h
+    rw [hθ]
+    exact ⟨fun a ha u => congrArg (fun m => e.φ a (m,v.2) u) (stored_clamp e ha hm).symm,
+      fun a ha u => congrArg (fun m => e.ψ a (m,v.2) u) (stored_clamp e ha hm).symm⟩
+  · exact ⟨fun _ _ _ => rfl, fun _ _ _ => rfl⟩
+
+lemma localized_eq {r : ℝ} {k : ℕ} {v : ParG k × (Fin l → ℝ)}
+    (h : ‖v - (e.limit.star k, e.center)‖ ≤ r) : localized e r v = e.atParam v.2 :=
+  ite_eq_left h
+
+lemma localized_center {r : ℝ} (hr : 0 < r) (k : ℕ) :
+    localized e r (e.limit.star k, e.center) = e.limit :=
+  localized_eq e (by simpa using hr.le)
+
+open NonSmooth
+
+/-- A common localization regularizes every prefix and agrees with the program near its center. -/
+lemma localized_regular (he : ExtLocal e) :
+    ∃ r > 0, ∀ k ≤ e.K, ExtStageLocReg e k (localized e r) := by
+  obtain ⟨r, hr, hq, hg⟩ := ext_global_near_of_clamp e he
+  refine ⟨r, hr, fun k hk => ?_⟩
+  let q := e.clampedMoments r
+  let F (v : ParG k × (Fin l → ℝ)) := q.atParam (clampBox e.center r v.2)
+  have reg : ExtStageLocReg q k F := extStageLocReg_of_local q hq hr hg hk
+  have eq : q.limit.star k = e.limit.star k := ((thetaStarG_clamp e.limit hr).1 k hk).1
+  have hz (v : ParG k × (Fin l → ℝ)) :
+      zG e.mat e.tr e.σ (localized e r v).φ k v.1 = zG e.mat e.tr e.σ (F v).φ k v.1 :=
+    zG_congr_phi e.mat e.tr e.σ v.1 fun a ha => (localized_agree e v).1 a ha.le
+  constructor
+  · intro i j
+    have h := reg.state i j
+    rw [eq] at h
+    refine LocReg.congr ?_ h
+    intro v ξ
+    exact congrArg (fun S => S ξ i j)
+      (stG_congr_phi e.mat e.tr e.σ (φ := (F v).φ) (φ' := (localized e r v).φ)
+        k v.1 fun a ha u => ((localized_agree e v).1 a ha.le u).symm)
+  · intro a ha haK
+    have h := reg.input a ha haK
+    rw [eq] at h
+    refine LocReg.congr ?_ h
+    intro v ξ
+    dsimp only
+    rw [hz, inpM_congr_phi e.σ v.1 (localized_agree (r := r) e v).1]
+    rfl
+  · have h := reg.moment
+    rw [eq] at h
+    refine LocReg.congr ?_ h
+    intro v ξ
+    dsimp only
+    rw [hz, (localized_agree (r := r) e v).2 k le_rfl]
+    rfl
 
 end TensorEngine.Programs.GenX.ParamControlled

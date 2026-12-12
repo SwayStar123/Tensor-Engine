@@ -7,6 +7,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
+variable {order : ℕ}
+
 open Rate
 
 variable {M : ℕ} (p : Spec M) (I : (ℕ → ℝ≥0∞) → Prop)
@@ -27,7 +29,7 @@ def RowSlotCvI (k : ℕ) (q : Fin 5) : Prop :=
 
 /-- Assemble the old entries, the new row, and zero padding under any width laws. -/
 lemma cvI_growP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    {μ : ∀ n, Measure (Ω n)} (hI : RateIdeal I 2) {k : ℕ}
+    {μ : ∀ n, Measure (Ω n)} (hI : RateIdeal I order) {k : ℕ}
     {T : ∀ n, Ω n → ParG k} {T₀ : ParG k}
     {R : ∀ n, Ω n → Fin (k+1) → Fin 5 → ℝ} {R₀ : Fin (k+1) → Fin 5 → ℝ}
     (h : ∀ s t q, CvI I μ (fun n E => T n E s t q) (T₀ s t q))
@@ -44,7 +46,7 @@ lemma cvI_growP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
       exact h s' t' q
 
 /-- Lift the old entries through column deletion; growth itself is independent of the laws. -/
-lemma stageCvI_grow (hI : RateIdeal I 2) {k : ℕ} (h : StageCvI p I k)
+lemma stageCvI_grow (hI : RateIdeal I order) {k : ℕ} (h : StageCvI p I k)
     (hr : ∀ q, RowSlotCvI p I k q) : StageCvI p I (k+1) := by
   exact cvI_growP I hI
     (T := fun n E => p.hat k n (initCol E)) (T₀ := p.star k)

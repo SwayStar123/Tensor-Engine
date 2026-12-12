@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.OffRankEvents
-import TensorEngine.Proofs.ParamControlled.LLNRate
+import TensorEngine.Proofs.Programs.Rate.MomentLLN
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal
@@ -10,25 +10,25 @@ namespace TensorEngine.Programs.GenX.ParamControlled
 
 open Rate NonSmooth
 
-variable {M l : ℕ} (e : ExtSpec M l)
+variable {M l : ℕ} (e : ExtSpec M l) {order : ℕ}
 
 /-- Uniform off-rank control of the deviation of an arbitrary resampled statistic. -/
-def UniformOff (k : ℕ) (X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → ℝ) (c : ℝ) : Prop :=
+def UniformOff (order k : ℕ) (X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → ℝ) (c : ℝ) : Prop :=
   ∀ ε > 0, ∃ δ > 0, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
-    Limits.weightLaw n k ({E | ε ≤ |X θ n E - c|} \ resampledRank e θ k n) ≤ C / (n : ℝ≥0∞)^2
+    Limits.weightLaw n k ({E | ε ≤ |X θ n E - c|} \ resampledRank e θ k n) ≤ C / (n : ℝ≥0∞)^order
 
-/-- Along a sequence tending to the center, an off-rank bound is ordinary inverse-square
+/-- Along a sequence tending to the center, an off-rank bound is polynomial
 convergence under the restricted width laws. -/
-lemma UniformOff.along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → ℝ} {c : ℝ}
-    (h : UniformOff e k X c)
+lemma UniformOff.along (horder : 1 ≤ order) {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → ℝ} {c : ℝ}
+    (h : UniformOff e order k X c)
     (hB : ∀ θ n, MeasurableSet (resampledRank e θ k n))
     (θ : ℕ → Fin l → ℝ) (hθ : Tendsto θ atTop (𝓝 e.center)) :
-    CvI InvSqRate (fun n => (Limits.weightLaw n k).restrict (resampledRank e (θ n) k n)ᶜ)
+    CvI (InvPowRate order) (fun n => (Limits.weightLaw n k).restrict (resampledRank e (θ n) k n)ᶜ)
       (fun n => X (θ n) n) c := by
   intro ε hε
   obtain ⟨δ, hδ, C, hC, hb⟩ := h ε hε
-  have tail : InvSqRate (fun n => C / (n : ℝ≥0∞)^2) := ⟨C, hC, fun _ _ => le_rfl⟩
-  refine rateIdeal_invSqRate.mono_eventually (fun n => ?_) ?_ tail
+  have tail : (InvPowRate order) (fun n => C / (n : ℝ≥0∞)^order) := ⟨C, hC, fun _ _ => le_rfl⟩
+  refine (rateIdeal_invPow horder).mono_eventually (fun n => ?_) ?_ tail
   · rw [Measure.restrict_apply' (hB (θ n) n).compl]
     exact prob_le_one
   · filter_upwards [hθ.eventually (Metric.ball_mem_nhds _ hδ), eventually_ge_atTop 1] with n hn hn1
@@ -37,12 +37,12 @@ lemma UniformOff.along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → Fin 
     exact hb (θ n) hnear n hn1
 
 /-- A diagonal selection recovers a common radius and bound from all convergent parameter sequences. -/
-lemma UniformOff.of_along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → ℝ} {c : ℝ}
+lemma UniformOff.of_along (horder : 1 ≤ order) {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → ℝ} {c : ℝ}
     (hB : ∀ θ n, MeasurableSet (resampledRank e θ k n))
     (h : ∀ θ : ℕ → Fin l → ℝ, Tendsto θ atTop (𝓝 e.center) →
-      CvI InvSqRate (fun n => (Limits.weightLaw n k).restrict (resampledRank e (θ n) k n)ᶜ)
+      CvI (InvPowRate order) (fun n => (Limits.weightLaw n k).restrict (resampledRank e (θ n) k n)ᶜ)
         (fun n => X (θ n) n) c) :
-    UniformOff e k X c := by
+    UniformOff e order k X c := by
   classical
   intro ε hε
   let mass (y : Fin l → ℝ) (n : ℕ) :=
@@ -50,10 +50,10 @@ lemma UniformOff.of_along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → F
   by_contra hfail
   have pick (j : ℕ) : ∃ y : (Fin l → ℝ) × ℕ,
       ‖y.1 - e.center‖ < 1 / ((j : ℝ) + 1) ∧ 1 ≤ y.2 ∧
-      ((j : ℝ≥0∞) + 1)^2 / (y.2 : ℝ≥0∞)^2 < mass y.1 y.2 := by
+      ((j : ℝ≥0∞) + 1)^order / (y.2 : ℝ≥0∞)^order < mass y.1 y.2 := by
     by_contra hnone
     apply hfail
-    refine ⟨1 / ((j : ℝ) + 1), by positivity, ((j : ℝ≥0∞) + 1)^2, by simp, ?_⟩
+    refine ⟨1 / ((j : ℝ) + 1), by positivity, ((j : ℝ≥0∞) + 1)^order, by simp, ?_⟩
     intro y hy n hn
     exact le_of_not_gt (fun hbad => hnone ⟨(y,n), hy, hn, hbad⟩)
   choose bad hbad using pick
@@ -61,11 +61,11 @@ lemma UniformOff.of_along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → F
     by_contra hj
     have hc : ((bad j).2 : ℝ≥0∞) ≤ (j : ℝ≥0∞) + 1 :=
       (Nat.cast_le.mpr (Nat.le_of_not_gt hj)).trans le_self_add
-    have hpow := pow_le_pow_left' hc 2
-    have hn : ((bad j).2 : ℝ≥0∞)^2 ≠ 0 := by
+    have hpow := pow_le_pow_left' hc order
+    have hn : ((bad j).2 : ℝ≥0∞)^order ≠ 0 := by
       have := (hbad j).2.1
       positivity
-    have hratio : 1 ≤ ((j : ℝ≥0∞)+1)^2 / ((bad j).2 : ℝ≥0∞)^2 := by
+    have hratio : 1 ≤ ((j : ℝ≥0∞)+1)^order / ((bad j).2 : ℝ≥0∞)^order := by
       exact (ENNReal.le_div_iff_mul_le (Or.inl hn) (Or.inl (by simp))).2 (by simpa using hpow)
     exact not_lt_of_ge (show mass (bad j).1 (bad j).2 ≤ 1 from prob_le_one)
       (hratio.trans_lt (hbad j).2.2)
@@ -101,9 +101,9 @@ lemma UniformOff.of_along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → F
   have hθn : θ n = (bad b).1 := dite_eq_left ⟨j, hmem⟩
   have hnb := hbound n (hbad j).2.1
   change ((Limits.weightLaw n k).restrict (resampledRank e (θ n) k n)ᶜ)
-    {E | ε ≤ |X (θ n) n E - c|} ≤ C / (n : ℝ≥0∞)^2 at hnb
+    {E | ε ≤ |X (θ n) n E - c|} ≤ C / (n : ℝ≥0∞)^order at hnb
   rw [Measure.restrict_apply' (hB (θ n) n).compl, hθn] at hnb
-  have hsmall : C ≤ ((b : ℝ≥0∞)+1)^2 := by
+  have hsmall : C ≤ ((b : ℝ≥0∞)+1)^order := by
     have hCj : C ≤ (j : ℝ≥0∞) := by
       have hle := ENNReal.ofReal_le_ofReal hj.le
       simpa [ENNReal.ofReal_toReal hC] using hle
@@ -112,22 +112,21 @@ lemma UniformOff.of_along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → F
       C ≤ (j : ℝ≥0∞) := hCj
       _ ≤ (b : ℝ≥0∞) := Nat.cast_le.2 hjb
       _ ≤ (b : ℝ≥0∞) + 1 := le_self_add
-      _ = 1 * ((b : ℝ≥0∞) + 1) := by simp
-      _ ≤ ((b : ℝ≥0∞)+1)^2 := by rw [pow_two]; gcongr
-  have hlarge : ((b : ℝ≥0∞)+1)^2 / (n : ℝ≥0∞)^2 < mass (bad b).1 n := by
+      _ ≤ ((b : ℝ≥0∞)+1)^order := le_self_pow₀ h1 (by omega)
+  have hlarge : ((b : ℝ≥0∞)+1)^order / (n : ℝ≥0∞)^order < mass (bad b).1 n := by
     simpa only [hb] using (hbad b).2.2
-  exact (not_lt_of_ge ((show mass (bad b).1 n ≤ C / (n : ℝ≥0∞)^2 from hnb).trans
+  exact (not_lt_of_ge ((show mass (bad b).1 n ≤ C / (n : ℝ≥0∞)^order from hnb).trans
     (ENNReal.div_le_div_right hsmall _))) hlarge
 
 /-- The regular LLN transfers uniform off-rank convergence of the parameter to its Gaussian row average. -/
 lemma UniformOff.average {V : Type*} [SeminormedAddCommGroup V] {k : ℕ}
     {X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → V} {c : V}
-    (hx : UniformOff e k (fun θ n E => ‖X θ n E - c‖) 0)
+    (hx : UniformOff e order k (fun θ n E => ‖X θ n E - c‖) 0)
     {F : V → (Fin k → ℝ) → ℝ} (hF : LocReg F c) :
-    UniformOff e k (fun θ n E => (∑ i, F (X θ n E) (E i)) / n)
+    UniformOff e order k (fun θ n E => (∑ i, F (X θ n E) (E i)) / n)
       (∫ ξ, F c ξ ∂(stdPi k)) := by
   intro ε hε
-  obtain ⟨η, hη, D, hD, hlln⟩ := lln_param_reg_off_rank_uniform hF ε hε
+  obtain ⟨η, hη, D, hD, hlln⟩ := lln_param_reg_tail hF order hε
   obtain ⟨δ, hδ, C, hC, hb⟩ := hx η hη
   refine ⟨δ, hδ, C+D, ENNReal.add_ne_top.2 ⟨hC,hD⟩, ?_⟩
   intro θ hθ n hn
@@ -138,8 +137,8 @@ lemma UniformOff.average {V : Type*} [SeminormedAddCommGroup V] {k : ℕ}
 /-- Join the resampled parameter with the external parameter without changing the off-rank rate. -/
 lemma UniformOff.withCovariate {V : Type*} [SeminormedAddCommGroup V] {k : ℕ}
     {X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → V} {c : V}
-    (hx : UniformOff e k (fun θ n E => ‖X θ n E - c‖) 0) :
-    UniformOff e k (fun θ n E => ‖(X θ n E, θ) - (c, e.center)‖) 0 := by
+    (hx : UniformOff e order k (fun θ n E => ‖X θ n E - c‖) 0) :
+    UniformOff e order k (fun θ n E => ‖(X θ n E, θ) - (c, e.center)‖) 0 := by
   intro ε hε
   obtain ⟨δ, hδ, C, hC, hb⟩ := hx ε hε
   refine ⟨min δ ε, lt_min hδ hε, C, hC, fun θ hθ n hn => ?_⟩
@@ -153,16 +152,25 @@ lemma UniformOff.withCovariate {V : Type*} [SeminormedAddCommGroup V] {k : ℕ}
   simpa only [Set.mem_ofPred_eq, sub_zero, abs_of_nonneg (norm_nonneg _)] using
     (le_max_iff.1 hd).resolve_right (not_le_of_gt (hθ.trans_le (min_le_right _ _)))
 
-/-- Shrink the parameter neighborhood to replace a statistic by one equal there. -/
-lemma UniformOff.congrNear {k : ℕ}
+/-- Replace a statistic where a convergent parameter lies in its regularity neighborhood. -/
+lemma UniformOff.congrNear {k : ℕ} {V : Type*} [SeminormedAddCommGroup V]
+    {T : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → V} {v : V}
     {X Y : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → ℝ} {c : ℝ}
-    (hX : UniformOff e k X c) {r : ℝ} (hr : 0 < r)
-    (h : ∀ θ, ‖θ - e.center‖ < r → ∀ n E, X θ n E = Y θ n E) :
-    UniformOff e k Y c := by
+    (hX : UniformOff e order k X c) (hT : UniformOff e order k (fun θ n E => ‖T θ n E - v‖) 0)
+    {r : ℝ} (hr : 0 < r)
+    (h : ∀ θ n E, ‖T θ n E - v‖ ≤ r → X θ n E = Y θ n E) :
+    UniformOff e order k Y c := by
   intro ε hε
   obtain ⟨δ, hδ, C, hC, hb⟩ := hX ε hε
-  refine ⟨min δ r, lt_min hδ hr, C, hC, fun θ hθ n hn => ?_⟩
-  simp only [← h θ (hθ.trans_le (min_le_right _ _)) n]
-  exact hb θ (hθ.trans_le (min_le_left _ _)) n hn
+  obtain ⟨η, hη, D, hD, hd⟩ := hT r hr
+  refine ⟨min δ η, lt_min hδ hη, C+D, ENNReal.add_ne_top.2 ⟨hC,hD⟩, fun θ hθ n hn => ?_⟩
+  rw [ENNReal.add_div]
+  refine (measure_mono ?_).trans ((measure_union_le _ _).trans (add_le_add
+    (hb θ (hθ.trans_le (min_le_left _ _)) n hn) (hd θ (hθ.trans_le (min_le_right _ _)) n hn)))
+  rintro E ⟨he,hR⟩
+  by_cases hv : ‖T θ n E - v‖ ≤ r
+  · exact Or.inl ⟨by rw [Set.mem_ofPred_eq, h θ n E hv]; exact he, hR⟩
+  · exact Or.inr ⟨by simpa only [Set.mem_ofPred_eq, sub_zero, abs_of_nonneg (norm_nonneg _)]
+                      using (le_of_not_ge hv), hR⟩
 
 end TensorEngine.Programs.GenX.ParamControlled

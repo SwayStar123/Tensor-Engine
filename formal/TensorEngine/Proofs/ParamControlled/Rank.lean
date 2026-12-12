@@ -9,6 +9,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
+variable {order : ℕ}
+
 open Rate NonSmooth
 
 variable {M : ℕ} (p : Spec M) {I : (ℕ → ℝ≥0∞) → Prop}
@@ -21,7 +23,7 @@ lemma degMomentFree_clamped (hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K)
   obtain ⟨hU, hS⟩ := hMF u hu ((pivotStar_clamp p hδ hu.le).symm.trans hz)
   exact ⟨fun m m' v => hU _ _ v, fun a ha hc m m' v => hS a ha hc _ _ v⟩
 
-lemma exact_transfer_from_clamp (hI : RateIdeal I 2) {δ : ℝ} (hδ : 0 < δ)
+lemma exact_transfer_from_clamp (hI : RateIdeal I order) {δ : ℝ} (hδ : 0 < δ)
     (hA : (p.clamped δ).Global)
     (he : ∀ u < p.K, (p.clamped δ).pivotStar u = 0 → ∃ β, ExactInI (p.clamped δ) I u β) :
     ∀ u < p.K, p.pivotStar u = 0 → ∃ β, ExactInI p I u β := by
@@ -52,7 +54,7 @@ lemma exact_transfer_from_clamp (hI : RateIdeal I 2) {δ : ℝ} (hδ : 0 < δ)
     exact Finset.sum_congr rfl fun s hs =>
       congrArg (β s * ·) (hx s (ProgramsAS.earlier_cls p.mat p.tr s hs).1 i)
 
-lemma exactInI_global (hI : RateIdeal I 2) (hA : p.Global)
+lemma exactInI_global (hI : RateIdeal I order) (hA : p.Global)
     (hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K) :
     ∀ u < p.K, p.pivotStar u = 0 → ∃ β, ExactInI p I u β := by
   classical
@@ -80,7 +82,7 @@ lemma exactInI_global (hI : RateIdeal I 2) (hA : p.Global)
     exact ⟨c, exact_from_preimages p hI hA hu hMF hz c
       (gaussian_preimages_off_rate p hI hA hu hpiv β hb hL) hc⟩
 
-lemma exactInI_A (hI : RateIdeal I 2) (hA : ClassALoc p)
+lemma exactInI_A (hI : RateIdeal I order) (hA : ClassALoc p)
     (hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K) :
     ∀ u < p.K, p.pivotStar u = 0 → ∃ β, ExactInI p I u β := by
   obtain ⟨δ, hδ, hr⟩ := exists_commonRadius p hA
@@ -88,13 +90,13 @@ lemma exactInI_A (hI : RateIdeal I 2) (hA : ClassALoc p)
   exact exact_transfer_from_clamp p hI hδ hg
     (exactInI_global (p.clamped δ) hI hg (degMomentFree_clamped p hMF hδ))
 
-/-- Moment-free degenerate inputs give the inverse-square rank rate. -/
-theorem rankStableI_invSq_of_degMomentFree_A (hA : ClassALoc p)
-    (hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K) : p.rank InvSqRate := by
+/-- Moment-free degenerate inputs give the rank rate in every polynomial rate ideal. -/
+theorem rankStableI_of_degMomentFree_A (hI : RateIdeal I order) (hA : ClassALoc p)
+    (hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K) : p.rank I := by
   intro u j hu hj _ hz
-  obtain ⟨β, hb⟩ := exactInI_A p rateIdeal_invSqRate hA hMF u (hu.trans hj) hz
-  exact exactInI_implies_pivot p rateIdeal_invSqRate hb
+  obtain ⟨β, hb⟩ := exactInI_A p hI hA hMF u (hu.trans hj) hz
+  exact exactInI_implies_pivot p hI hb
 
-#print axioms rankStableI_invSq_of_degMomentFree_A
+#print axioms rankStableI_of_degMomentFree_A
 
 end TensorEngine.Programs.GenX.ParamControlled

@@ -193,55 +193,16 @@ lemma output_envelopes_as (θ₀ : Fin l → ℝ) (hA : ClassALoc p) (hΘ : Conv
   rw [hread, hlim] at h
   exact h
 
-lemma no_ext_as_from_off_rank (hA : ClassALoc p)
-    (hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0))
-    (hb : ∀ (f : (p.withReadoutParam (0 : Fin 0 → ℝ)).Test),
-      (p.withReadoutParam (0 : Fin 0 → ℝ)).LocalTest f → ∀ ε > 0,
-      InvSqRate (fun n => matsLaw M n
-        ({X | ε ≤ |(p.withReadoutParam (0 : Fin 0 → ℝ)).average f 0 n X -
-          (p.withReadoutParam (0 : Fin 0 → ℝ)).expect f|} \
-          (p.withReadoutParam (0 : Fin 0 → ℝ)).badRank 0 p.K n))) :
-    LocalConclusionAS p W := by
-  let q := p.withReadoutParam (0 : Fin 0 → ℝ)
-  let Z : ℕ → Ω → Fin 0 → ℝ := fun _ _ => 0
-  have he := extLocal_of_readoutOnly p (0 : Fin 0 → ℝ) hA
-  have hZ : ConvergesAS P Z q.center := ae_of_all _ fun _ => tendsto_const_nhds
-  have htests (f : q.Test) (hf : q.LocalTest f) :
-      ConvergesAS P (fun n ω => q.average f 0 n (W.weights n ω)) (q.expect f) := by
-    refine independent_tests_as q W Z he (fun _ => measurable_const)
-      (fun n => indepFun_const_left _ (W.weights n)) hZ hR f hf ?_
-    intro ε hε
-    obtain ⟨C, hC, hC'⟩ := hb f hf ε hε
-    refine ⟨1, one_pos, C, hC, fun n hn => ?_⟩
-    let A := {X | ε ≤ |q.average f 0 n X - q.expect f|} \ q.badRank 0 p.K n
-    have hm := Measure.le_map_apply (μ := P) (W.measurable n).aemeasurable A
-    rw [W.marginal n] at hm
-    have hsub : ({ω | ε ≤ |q.average f (Z n ω) n (W.weights n ω) - q.expect f|} \
-        ({ω | W.weights n ω ∈ q.badRank (Z n ω) q.K n} ∪ {ω | 1 ≤ ‖Z n ω - q.center‖})) ⊆
-        W.weights n ⁻¹' A := fun ω hω => ⟨hω.1, fun hb => hω.2 (Or.inl hb)⟩
-    exact (measure_mono hsub).trans (hm.trans (hC' n hn))
-  have hfull := moments_as_of_ext_tests q W Z he htests
-  exact ⟨hfull.1, fun f hf => htests (fun m => f m.1) (localRegAt_prod_ignore 0 hf)⟩
-
-/-- Off-rank estimates with no parameter neighbourhood to track. -/
-lemma no_ext_off_rank (hA : ClassALoc p)
-    (f : (p.withReadoutParam (0 : Fin 0 → ℝ)).Test)
-    (hf : (p.withReadoutParam (0 : Fin 0 → ℝ)).LocalTest f) (ε : ℝ) (hε : 0 < ε) :
-    InvSqRate (fun n => matsLaw M n
-      ({X | ε ≤ |(p.withReadoutParam (0 : Fin 0 → ℝ)).average f 0 n X -
-        (p.withReadoutParam (0 : Fin 0 → ℝ)).expect f|} \
-        (p.withReadoutParam (0 : Fin 0 → ℝ)).badRank 0 p.K n)) := by
-  obtain ⟨δ, hδ, C, hC, hb⟩ := uniform_off_rank _ (extLocal_of_readoutOnly p 0 hA) f hf ε hε
-  refine ⟨C, hC, hb 0 ?_⟩
-  change ‖(0 : Fin 0 → ℝ) - 0‖ < δ
-  simpa only [sub_self, norm_zero] using hδ
-
 /-- Almost-sure convergence with a dependent parameter appearing only in the readout. -/
 theorem external_readout_as (θ₀ : Fin l → ℝ) (hA : ClassALoc p) (hΘ : ConvergesAS P Θ θ₀)
     (hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0)) :
     ExtConclusionAS (p.withReadoutParam θ₀) W Θ :=
+  let Z : ℕ → Ω → Fin 0 → ℝ := fun _ _ => 0
+  let h := internal_independent_as _ W Z (extLocal_of_readoutOnly p 0 hA)
+    (fun _ => measurable_const) (fun n => indepFun_const_left _ (W.weights n))
+    (ae_of_all _ fun _ => tendsto_const_nhds) hR
   output_envelopes_as p W Θ θ₀ hA hΘ
-    (no_ext_as_from_off_rank p W hA hR (no_ext_off_rank p hA))
+    ⟨h.1, fun f hf => h.2 (fun m => f m.1) (localRegAt_prod_ignore 0 hf)⟩
 
 #print axioms internal_independent_as
 #print axioms external_readout_as

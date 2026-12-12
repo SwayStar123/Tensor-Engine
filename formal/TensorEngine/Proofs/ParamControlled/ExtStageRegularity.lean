@@ -16,19 +16,19 @@ open Rate NonSmooth
 variable {M l : ℕ} (e : ExtSpec M l)
 
 /-- The regularity interface for the starred row with a jointly varying external parameter. -/
-structure ExtStageLocReg (r : ℝ) (k : ℕ) : Prop where
+structure ExtStageLocReg (k : ℕ) (F : ParG k × (Fin l → ℝ) → Spec M) : Prop where
   state : ∀ (s : Fin k) (q : Fin 2),
     LocReg (fun (v : ParG k × (Fin l → ℝ)) ξ =>
-      stG e.mat e.tr e.σ (e.atParam (clampBox e.center r v.2)).φ k v.1 ξ s q)
+      stG e.mat e.tr e.σ (F v).φ k v.1 ξ s q)
       (e.limit.star k, e.center)
   input : ∀ a ≤ k, a < e.K →
     LocReg (fun (v : ParG k × (Fin l → ℝ)) ξ =>
-      let p := e.atParam (clampBox e.center r v.2)
+      let p := F v
       inpM e.σ p.φ v.1 k a (zG e.mat e.tr e.σ p.φ k v.1 ξ))
       (e.limit.star k, e.center)
   moment :
     LocReg (fun (v : ParG k × (Fin l → ℝ)) ξ =>
-      let p := e.atParam (clampBox e.center r v.2)
+      let p := F v
       p.ψ k (fun b => pg v.1 4 b b) (zG e.mat e.tr e.σ p.φ k v.1 ξ))
       (e.limit.star k, e.center)
 
@@ -83,7 +83,8 @@ private lemma ext_ptAt_self (a : ℕ) (ξ : Fin a → ℝ) :
 
 /-- Extend the shared row regularity calculus from the stored slots to the joint parameter. -/
 lemma extStageLocReg_of_local (he : ExtLocal e) {r : ℝ} (hr : 0 < r)
-    (hg : GlobalNear e r) {k : ℕ} (hk : k ≤ e.K) : ExtStageLocReg e r k := by
+    (hg : GlobalNear e r) {k : ℕ} (hk : k ≤ e.K) :
+    ExtStageLocReg e k (fun v => e.atParam (clampBox e.center r v.2)) := by
   let φc := fun θ a m u => e.φ a (m, clampBox e.center r θ) u
   have hcenter : clampBox e.center r e.center = e.center :=
     clampBox_eq (by simpa only [sub_self, norm_zero] using hr.le)

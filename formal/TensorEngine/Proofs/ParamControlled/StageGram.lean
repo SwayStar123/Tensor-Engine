@@ -9,6 +9,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
+variable {order : ℕ}
+
 open Rate NonSmooth
 
 variable {M : ℕ} (p : Spec M) {I : (ℕ → ℝ≥0∞) → Prop}
@@ -44,7 +46,7 @@ lemma fixedStageRegular {k : ℕ} (hA : p.Global) (hk : k < p.K) :
       (regAt_lift p.mat p.tr p.σ k ha).2 (hA.2.2.1 a (ha.trans_lt hk))
   · exact locReg_mom_zGA p.mat p.tr p.σ hA.1 hA.2.1 _ hC (hA.2.2.2 k hk.le)
 
-lemma fixedAverage {k : ℕ} (hI : RateIdeal I 2) (h : StageCvI p I k) :
+lemma fixedAverage {k : ℕ} (hI : RateIdeal I order) (h : StageCvI p I k) :
     StageKernel.Average (I := I) (μ := fun n => Limits.weightLaw n (k+1)) (p.star k) (fixedPrefix p k) := by
   let vhat := fixedPrefix p k
   have hnorm := cvI_norm_parGM hI (θ := vhat)
