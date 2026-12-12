@@ -154,6 +154,8 @@ def labelled(t):
     if len(set(t.labels)) != len(t.labels):
         return False
     if isinstance(t, term.Co):
+        if t.fn == "where" and t.labels == t.args[1].labels:
+            return all(set(a.labels) <= set(t.labels) for a in t.args)
         return t.labels == tuple(dict.fromkeys(l for arg in t.args for l in arg.labels))
     if isinstance(t, term.Red):
         if len(set(t.over)) != len(t.over) or not set(t.over) <= set(t.arg.labels):

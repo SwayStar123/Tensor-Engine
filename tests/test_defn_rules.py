@@ -286,3 +286,15 @@ def test_a_mean_keeps_its_count_divisor(monkeypatch):
     monkeypatch.setattr(graph, "feature_reduce", unscaled)
     with pytest.raises(DerivationError, match="labelled axes"):
         graph.define(out, [x], "wrong")
+
+
+def test_a_softmax_row_must_have_its_own_denominator():
+    from dataclasses import replace
+    graph, inputs, a = _repeated()
+    axis = a.labels[-1]
+    row = t.softmax(a, axis)
+    other = t.softmax(t.Input(a.labels, 1), axis)
+    wrong = replace(row, args=(row.args[0], other.args[1]))
+    with pytest.raises(DerivationError, match="div"):
+        graph.define(t.Defn(wrong), inputs, "wrong")
+    assert graph.define(t.Defn(row), inputs, "weights").dims == inputs[0].dims
