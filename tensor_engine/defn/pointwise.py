@@ -1,22 +1,30 @@
-"""Operands of coordinatewise maps in the input's executed layout."""
+"""Coordinates and fixed affine maps of individual entries."""
 from ..graph import parameter_axes
 from . import term
 
 
 def inputs(op) -> tuple[term.Input, ...]:
     x = op.inputs[0]
-    labels = term.laid_out(x, term.features(x.dims))
-    if x.physical_layout is None and op.attrs.get("channel_axis") == 1:
-        labels = (term.B, *term.features(x.dims), term.P)
+    features = term.features(x.dims)
+    channel = op.attrs.get("channel_axis")
+    labels = term.laid_out(x, features, split=channel is not None)
+    if x.physical_layout is None and channel == 1:
+        labels = (term.B, *features, term.P)
     return tuple(term.Input(labels, i) for i in range(len(op.inputs)))
 
 
 def weight(op) -> term.Param:
     """A learned multiplier or shift along the input axes it indexes, matching repeated dims from the right."""
     x = op.inputs[0]
-    labels = term.features(x.dims)
-    axes = parameter_axes(x.dims, op.param.out_dims, op.output.name)
-    return term.Param(tuple(labels[k] for k in axes), tuple(("out_dims", j) for j in range(len(axes))))
+    features = term.features(x.dims)
+    channel = op.attrs.get("channel_axis")
+    # A logical singleton position need not have an executed axis (a batch of vectors).
+    if channel is not None and x.physical_layout is not None and (x.physical_layout[channel],) == op.param.out_dims:
+        labels = (term.laid_out(x, features, split=True)[channel],)
+    else:
+        axes = parameter_axes(x.dims, op.param.out_dims, op.output.name)
+        labels = tuple(features[k] for k in axes)
+    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
 
 
 def same_coordinates(out: term.Term, *, layout=False) -> bool:
@@ -36,15 +44,24 @@ def same_coordinates(out: term.Term, *, layout=False) -> bool:
     return out in live or layout and isinstance(out, term.Const) and out.like is not None
 
 
-def keeps_entries(out: term.Term) -> bool:
+def keeps_entries(out: term.Term) -> bool | None:
     """One input in place up to fixed multipliers, divisors and offsets."""
-    while isinstance(out, (term.Stop, term.Fold, term.Co)):
-        if isinstance(out, term.Co):
-            if out.fn not in ("add", "mul", "div", "sub") or len(out.args) != 2:
-                return False
-            if any(not isinstance(t, (term.Const, term.Fac, term.Buf, term.Co)) for t in term.walk(out.args[1])):
-                return False
-        if out.labels != out.operands[0].labels:
-            return False
-        out = out.operands[0]
-    return isinstance(out, term.Input)
+    fixed, kept = set(), set()
+    for t in term.walk(out):
+        if isinstance(t, (term.Const, term.Fac, term.Buf)):
+            fixed.add(t)
+        elif isinstance(t, term.Input):
+            kept.add(t)
+        elif isinstance(t, (term.Fold, term.Stop)) and t.operands[0] in kept:
+            kept.add(t)
+        elif isinstance(t, term.Co):
+            if all(a in fixed for a in t.args):
+                fixed.add(t)
+            elif t.fn in ("add", "sub", "mul", "div") and len(t.args) == 2:
+                a, b = t.args
+                if ((b in fixed and a in kept and a.labels == t.labels) or
+                        (t.fn != "div" and a in fixed and b in kept and b.labels == t.labels)):
+                    kept.add(t)
+    if isinstance(out, term.Move):
+        return None
+    return out in kept
