@@ -127,10 +127,9 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Coupling:
     """A backward signal correlated with ``input``, the input of the linear map producing its tensor: that map's gradient
-    energy is ``energy`` times the independent reading's, with Monte Carlo standard error ``energy_se``."""
+    energy is ``energy`` times the independent reading's."""
     input: object
     energy: float
-    energy_se: float = 0.0
 
 
 @dataclass(frozen=True)

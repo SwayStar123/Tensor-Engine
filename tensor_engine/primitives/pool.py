@@ -64,12 +64,10 @@ POOLED_SHARED_INPUT = Stated(
     "pooled values and logits of one input",
     "Conditional on the realised h from a dense Gaussian input through Gaussian maps, fresh value and logit maps "
     "are independent Gaussian (zero logits are allowed). With independent equal-variance output gradients independent "
-    "of the forward draw, the logit-map energy factor F uses fixed-seed Monte Carlo with a delta-method SE at random logits. "
-    "The independent readings for output moments, raw logit and bias gradients, and value-map gradients have no "
-    "derived error bound. A sign step reads F as a uniform variance scale, high by the Jensen gap.")
+    "of the forward draw, the logit map's energy factor is exact at zero logits; random logits are refused. The "
+    "independent readings for output moments, raw logit and bias gradients, and value-map gradients have no derived "
+    "error bound. A sign step reads the factor as a uniform variance scale, high by the Jensen gap.")
 
-GRAM_SAMPLES = 20000          # fixed-seed draws per slot layout
-GRAM_MAX_RELATIVE_SE = 0.03   # 3% energy SE corresponds to 1.5% RMS SE by the delta method
 USE_ROUNDOFF = 8 * np.finfo(np.float64).eps  # float64 covariance normalisation and transport
 
 
@@ -382,7 +380,7 @@ class Pool(BaseValue, Primitive):
         rows = build_score_rows(visible, rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
         coupled = None
         if rows is not None and _sources(op.inputs[0]) & _sources(op.inputs[1]):
-            coupled = _shared_input(op, sc, keys, logits.rms, rows)
+            coupled = _shared_input(op, sc, keys, logits.rms)
             sc.state(POOLED_SHARED_INPUT)
         law = row_law(visible, rms, ATTEND_DEGREE)
         within, across = keys.lift(v.within), keys.lift(v.across_matrix)
@@ -656,8 +654,8 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
     return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), keys, keys), moments))
 
 
-def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
-    """Ratio of the logit map's gradient energy to the independent score-row baseline's."""
+def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
+    """Ratio of the logit map's gradient energy to the independent score-row baseline's (exact at zero logits)."""
     from ..step_constants import Coupling
 
     def refuse(why):
@@ -671,14 +669,8 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
     counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
     layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
     if logit_rms != 0:
-        shared, shared_se = _shared_gram_energy(tuple(layouts.items()), widths, logit_rms)
-        if not math.isfinite(shared_se):
-            refuse(f"Monte Carlo conditional Gram energy has no resolved relative SE at mean {shared:.3g}")
-        if shared_se > GRAM_MAX_RELATIVE_SE:
-            refuse(f"Monte Carlo logit-map energy factor is unresolved "
-                   f"(relative SE {shared_se:.2%}, limit {GRAM_MAX_RELATIVE_SE:.0%})")
-        factor = shared / rows.unit_energy     # over the exact i.i.d. score-row baseline
-        return Coupling(h, factor, factor * shared_se)
+        refuse("the joint law of the normalised Gram and the softmax of logits read through it has no closed form or "
+               "certified enclosure derived (results/pro_prompts/P471)")
 
     a, b = covariance_moments(widths)
     energy = paired = 0.0
@@ -688,61 +680,6 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
         energy += count * diagonal
         paired += count * sum((n * diagonal) ** 2 + n * diagonal ** 2 + n * (n - 1) / slots ** 4 for n in layout)
     return Coupling(h, a + b * paired / energy)
-
-
-def _gram_factor(rng, draws, slots, widths):
-    """A factor L of the normalized Gram C = L L^T through the Gaussian chain."""
-    root, size = None, slots
-    for width in widths:
-        # Bartlett's factor of Z Z^T / width, including the rectangular case width < slots.
-        rank = min(size, width)
-        factor = np.zeros((draws, size, rank))
-        row, col = np.tril_indices(size, k=-1, m=rank)
-        factor[:, row, col] = rng.standard_normal((draws, len(row)))
-        diag = np.arange(rank)
-        factor[:, diag, diag] = np.sqrt(rng.chisquare(width - diag, size=(draws, rank)))
-        factor /= math.sqrt(width)
-        root = factor if root is None else root @ factor
-        size = rank
-    return root
-
-
-@functools.cache
-def _shared_gram_energy(layouts, widths, logit_rms) -> tuple[float, float]:
-    """Mean conditional energy per row and its relative SE."""
-    weighted = [(count, np.concatenate(list(_gram_energy_draws(layout, widths, logit_rms)))) for layout, count in layouts]
-    mean = math.fsum(count * float(draws.mean()) for count, draws in weighted)
-    if not math.isfinite(mean) or mean <= 0.0:
-        return mean, math.inf
-    # Layouts reuse seeds with different draw shapes, so bound their joint SE by the sum of their SEs.
-    se = sum(count * float((draws / mean).std(ddof=1)) / math.sqrt(len(draws)) for count, draws in weighted
-             if len(draws) > 1)
-    return mean / sum(count for _, count in layouts), se
-
-
-def _gram_energy_draws(layout, widths, logit_rms):
-    """Batches of shared row energies at one slot layout."""
-    rng = np.random.default_rng(1)
-    slots = sum(layout)
-    starts = np.cumsum((0, *layout))
-    batch = max(1, min(1024, 2 ** 18 // slots ** 2))
-
-    for start in range(0, GRAM_SAMPLES, batch):
-        draws = min(batch, GRAM_SAMPLES - start)
-        root = _gram_factor(rng, draws, slots, widths)
-        rank = root.shape[-1]
-        # Shared upstream maps couple the halves' Grams. Their separate value and logit map rows make C block diagonal.
-        factor = np.zeros((draws, slots, len(layout) * rank))
-        for i, (lo, hi) in enumerate(zip(starts[:-1], starts[1:])):
-            factor[:, lo:hi, i * rank:(i + 1) * rank] = root[:, lo:hi]
-        z = (factor @ rng.standard_normal((draws, factor.shape[-1], 1)))[..., 0]
-        p = np.exp((z - z.max(axis=1, keepdims=True)) * logit_rms)
-        p /= p.sum(axis=1, keepdims=True)
-        # L^T P L is a weighted covariance. Shift its origin to the heaviest slot before centering at sharp p.
-        centered = factor - factor[np.arange(draws), p.argmax(axis=1), None, :]
-        centered -= (p[..., None] * centered).sum(axis=1, keepdims=True)
-        covariance = centered.swapaxes(-1, -2) @ (p[..., None] * centered)
-        yield (covariance ** 2).sum(axis=(1, 2))
 
 
 def _sources(t: Tensor) -> set:

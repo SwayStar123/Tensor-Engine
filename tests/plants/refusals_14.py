@@ -8,7 +8,6 @@ from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import fx, nn
@@ -25,7 +24,7 @@ from tensor_engine.effective_positions import declared
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import canonical_graph, stream_inputs, stream_positions
 from tensor_engine.fx_rewrites import narrows_as_slices, stacks_as_cat, summed_stacks_promote_nothing
-from tensor_engine.primitives.depth_read import key_share, query_moments
+from tensor_engine.primitives.depth_read import query_moments
 from tensor_engine.primitives.expand import check_repeat
 from tensor_engine.rules_data import _load_conformance
 from tensor_engine.sde import Undetermined
@@ -168,12 +167,7 @@ def _moments(after: int = 1, partial: float = 1.0, written: float = 2.0):
     g, names = _read_stack(after)
     rms = {names["embed"]: [1.0], names["partial"]: [partial], names["written"]: [written]}
     model = SimpleNamespace(graph=g, predicted_rms=lambda seq: rms, ctx=SimpleNamespace(numel=lambda dims: 4))
-    return query_moments(model, names["start"], 8, cosines=False)
-
-
-def _share(rms, features):
-    with np.errstate(invalid="ignore", divide="ignore"):    # a zero share's control variate is 0 / 0
-        return key_share(rms, features)
+    return query_moments(model, names["start"], 8)
 
 
 @functools.cache
@@ -187,9 +181,6 @@ def _range(reading=DecayReading.HORIZON, ratios=None, lr=1e-2):
 
 
 DEPTH_READS = {
-    # one feature: the keys are signs, so two equal sources cancel in some draw; 1 + 2 never does, but its share is 0
-    "tensor_engine.primitives.depth_read:key_share": guards(_share, ([2.0, 2.0], 4), [([1.0, 1.0], 1),
-                                                                                      ([1.0, 2.0], 1)]),
     "tensor_engine.primitives.depth_read:query_moments": guards(_moments, (), [(2,), (1, 2.0, 1.0)]),
     "tensor_engine.solve:state_reads": Plant(
         lambda: state_reads(_unwritten_read(), SimpleNamespace(assumptions=Assumptions())),

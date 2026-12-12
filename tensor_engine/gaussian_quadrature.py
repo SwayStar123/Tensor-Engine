@@ -35,7 +35,3 @@ def normal_stream(dim: int, seed: int):
     sobol = torch.quasirandom.SobolEngine(dim, scramble=True, seed=seed)
     return lambda count: math.sqrt(2.0) * torch.erfinv(2.0 * sobol.draw(count, dtype=torch.float64) - 1.0)
 
-
-def scrambled_normals(dim: int, count: int, seed: int):
-    """The first ``count`` points of `normal_stream`."""
-    return normal_stream(dim, seed)(count)

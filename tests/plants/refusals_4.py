@@ -56,7 +56,6 @@ from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Node
 from tensor_engine.update_norms import Clipped
 from tensor_engine.validate import _ratios_of
-from tests.first_step_mhc_cases import _predict
 from tests.plants import Plant, guards
 from tests.step_constants_cases import _law
 from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB, Net as StackedNet
@@ -667,7 +666,16 @@ def _first_call(primitive, name: str, run, rule_hook: str | None = None):
 
 @cache
 def _hyper_step():
-    return _first_call(HyperResidual, "first_step", lambda: _predict("hyper_1", "adam"))
+    """`conformance_graph`'s hyper_residual with four equal-extent inputs: the engine's run refuses at its Sinkhorn
+    before reaching it."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.step_constants import Stat, StepContext
+    op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
+    sizes = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
+    ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], numel=lambda dims: int(np.prod([sizes[d.name] for d in dims])),
+                          factor=lambda op: 1.0)
+    xs = [Stat(1.0, rho=1.0, along=Along(1.0)) for _ in op.inputs]
+    return HyperResidual(), op, xs, None, StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
 
 
 def _hyper_first_step(underived: bool):

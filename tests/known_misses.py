@@ -633,11 +633,6 @@ MISSES: tuple[Miss, ...] = (
          "todo P0.10.3 'Frontend reach'; "
          "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
          0.2189),
-    # test_first_step_pool: SGD's first-step gains at random logits on an overlapping biased pool (shared input)
-    *(Miss("pool shared input gain gaps", ("sgd", "overlap bias", (name, 0)), f"predicted / measured {ratio}",
-           "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
-           "findings 2026-11-19 'Pool's shared input at random logits'")
-      for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
     # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
     # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
     *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
