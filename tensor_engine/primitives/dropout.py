@@ -28,8 +28,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
-                   weights_logits)
+from .base import first_order, Dependence, Primitive, Sums, own_first, rescaled, weights_logits
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -45,12 +44,6 @@ class Dropout(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
-
-    def entry_ceiling(self, op, floors, ceilings):
-        return ceilings[0]
 
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
@@ -103,9 +96,6 @@ class Dropout(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # m x / q
 
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN
-
     def linear_inputs(self, op):
         return (0,)
 
@@ -122,17 +112,8 @@ class Dropout(Primitive):
         return own_first()                  # the mask's mean is 1, independent of the rows
 
     # ----- structural zeros: m x / q -------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source
-
-    def constants(self, op, step):
-        return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
 
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:

@@ -63,7 +63,7 @@ def activation (fn : String) (x : Range) : Range :=
   | "relu6" => { sign := nn, bounds := some (0, 6) }
   | "relu" | "abs" | "sq" => { sign := { nn with np := x.sign.nn && x.sign.np } }
   | "sqrt" | "sqrt0" => { sign := { nn := x.sign.nn, np := x.sign.nn && x.sign.np, pos := x.sign.pos }, finite := x.sign.nn }
-  | "sin" | "tanh" => { bounds := some (-1, 1) }
+  | "sin" | "cos" | "tanh" => { bounds := some (-1, 1) }
   | "neg" => { sign := x.sign.flip }
   | "identity" => x
   | "gelu" | "gelu_tanh" | "silu" | "hardswish" | "leaky_relu" => {}
@@ -179,5 +179,40 @@ def rowSign (lo hi : Rat) : Sign :=
 /-- A centred statistic must exceed the kernel's rounding residue as well as zero. -/
 def statisticSign (stat residue : Rat) : Sign :=
   if 0 < stat && residue < stat then positive else { nn := true }
+
+/-- Per-entry execution with holes. For a contraction, annihilated means
+    every product has a zero. For division, enabled is a proved guard. -/
+inductive CellOp
+  | eval | product | quotient | difference | selection | weights | guarded
+  deriving BEq
+
+inductive Take
+  | unknown | value | zero | one
+  deriving BEq
+
+structure Evidence where
+  complete : Bool
+  enabled : Bool
+  special : Bool
+  single : Bool
+
+def cell (k : CellOp) (v : Evidence) : Take :=
+  let ordinary := if v.complete then Take.value else .unknown
+  match k with
+  | .eval => ordinary
+  | .selection => if v.special then .zero else .unknown
+  | .product | .difference => if v.enabled && v.special then .zero else ordinary
+  | .quotient => if !v.enabled then .unknown else if v.special then .zero else ordinary
+  | .weights =>
+    if !v.enabled then .unknown
+    else if v.special then .zero
+    else if v.single then .one
+    else ordinary
+  | .guarded => if v.enabled then ordinary else .unknown
+
+def evidenceAt (i : Nat) : Evidence :=
+  ⟨i.testBit 0, i.testBit 1, i.testBit 2, i.testBit 3⟩
+
+def cells (op : CellOp) : List Take := (List.range 16).map (fun i => cell op (evidenceAt i))
 
 end TensorEngine.Core.Scalar

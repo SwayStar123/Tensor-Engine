@@ -205,10 +205,6 @@ class FeatureReduce(Primitive):
             return provenance.own_mixed(xs[0])
         return xs[0]
 
-    def constants(self, op, step):
-        from .dependence import reduced_constants
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
-
     def defn(self, op):
         """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""
         x, axes = op.inputs[0], op.attrs["reduce_axes"]

@@ -104,17 +104,6 @@ def _pool(kind, value, config):
     return functions[kind](value, **config)
 
 
-def _windows(op, shape, out_shape):
-    """Which input index each output index's window covers, along each of the two spatial axes."""
-    from .dependence import windows
-    config = op.attrs["spatial_pool"]
-    adaptive = config["kind"].startswith("adaptive")
-    kernel, padding, dilation = (_pair(config.get(key, default)) for key, default in
-                                 (("kernel_size", 1), ("padding", 0), ("dilation", 1)))
-    stride = _pair(config.get("stride") or kernel)
-    return tuple(windows(shape[i - 2], out_shape[i - 2], kernel[i], stride[i], padding[i], dilation[i], adaptive).any(1)
-                 for i in range(2))
-
 
 def _may_be_empty(op):
     """A dilated maximum can jump from left padding straight into right padding."""
@@ -260,16 +249,6 @@ class SpatialPool(Primitive):
     def flip_parity(self, op, xs, w):
         generic = "max" in op.attrs["spatial_pool"]["kind"]
         return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
-
-    def constants(self, op, step):
-        # An empty maximum is -inf, not a window of zeros.
-        from .dependence import einsum, zero_unless
-        a, b = _windows(op, step.shapes[0], step.out_shape)
-        result = zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
-        if op.attrs["spatial_pool"]["kind"] == "max":
-            present = a.any(1)[:, None] & b.any(1)[None, :]
-            return result.masked_fill(~present, -math.inf)
-        return result
 
     def defn(self, op):
         def execute(xs, w, ctx):

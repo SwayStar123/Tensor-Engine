@@ -321,6 +321,3 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def constants(self, op, step):
-        c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))

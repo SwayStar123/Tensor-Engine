@@ -428,10 +428,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         from ..measurable import odd_in, summed
         return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
 
-    def constants(self, op, step):
-        x, branch = step.constants
-        return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
-
     def predict(self, op, xs, ctx):
         out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
         return (1.0, out[1]) if _normalized(op) else out

@@ -41,11 +41,6 @@ def varying(shape) -> torch.Tensor:
     return torch.full(tuple(shape), float("nan"), dtype=torch.float64)
 
 
-def einsum(spec: str, *masks) -> torch.Tensor:
-    """The boolean einsum: an output entry is set iff some term of the sum has every factor set (exact counts)."""
-    import torch
-    return torch.einsum(spec, *(m.to(torch.float64) for m in masks)) > 0
-
 
 def copies(fn: Callable, shapes: list) -> tuple[list, torch.Tensor]:
     """For a map each of whose output entries is a copy of one entry of its inputs or a constant it inserts (a gather:
@@ -105,81 +100,3 @@ class Gather:
     """The liveness rules of an op without a parameter whose executed function is a gather (`copies`); a mixin listed
     before `Primitive`."""
     flip_sum = True             # each output entry is a sum of input entries (`Primitive.flip_sum`)
-
-    def constants(self, op, step):
-        index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
-        return gather_constants(index, inserted, step.constants)
-
-def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: int = 0, dilation: int = 1,
-            adaptive: bool = False) -> torch.Tensor:
-    """Along one spatial axis: which input index each output index's window reads at each tap, (n_out, taps, n_in)
-    (an adaptive window, PyTorch's [floor(o n_in / n_out), ceil((o + 1) n_in / n_out)), is its own taps)."""
-    import torch
-    o = torch.arange(n_out)[:, None]
-    if adaptive:
-        start, stop = (o * n_in) // n_out, -((-(o + 1) * n_in) // n_out)
-        position = start + torch.arange(-(-n_in // n_out) + 1)[None]
-        position = torch.where(position < stop, position, -1)
-    else:
-        position = o * stride - padding + torch.arange(kernel)[None] * dilation
-    return position[..., None] == torch.arange(n_in)
-
-
-def softmax_constants(finite: torch.Tensor, axis: int, sink: bool = False) -> torch.Tensor:
-    """Structural constants of a softmax's weights: 0 at a -inf logit, 1 at a row's lone finite logit (no sink)."""
-    import torch
-    out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
-    if not sink:
-        out[finite & (finite.sum(axis, keepdim=True) == 1).expand_as(finite)] = 1.0
-    return out
-
-
-def _windows(step: Step, out_shape, kernel_size, stride=1, padding=0, dilation=1, groups: int = 1,
-             padding_mode: str = "zeros", pre_padding=None):
-    """`torch_ops.convolution`'s structure: the (pre-padded) input's nonzero mask, each spatial axis's `windows`, the
-    pre-padding's gather (None: zeros) and the channels per group (out, in)."""
-    import torch.nn.functional as F
-    nonzero, index = step.nonzero(0), None
-    rank = len(kernel_size)
-    if padding_mode != "zeros":            # the pre-padding is a gather of the input (reflect, replicate, circular)
-        (index,), _ = copies(lambda xs: F.pad(xs[0], pre_padding, mode=padding_mode), [step.shapes[0]])
-        nonzero, padding = nonzero.reshape(-1)[index], 0
-    stride, dilation = ((value,) * rank if isinstance(value, int) else value for value in (stride, dilation))
-    if isinstance(padding, str):
-        padding = (0,) * rank if padding == "valid" else tuple(d * (k - 1) // 2 for k, d in zip(kernel_size, dilation))
-    elif isinstance(padding, int):
-        padding = (padding,) * rank
-    axes = tuple(windows(nonzero.shape[2 + i], out_shape[2 + i], kernel_size[i], stride[i], padding[i], dilation[i])
-                 for i in range(rank))
-    return nonzero, axes, index, (out_shape[1] // groups, nonzero.shape[1] // groups)
-
-
-def _window_letters(rank: int) -> tuple[str, str, str, str]:
-    """Einsum letters of a convolution's output positions, taps and input positions (one per spatial axis) and the
-    spec of its per-axis `windows` operands."""
-    positions, taps, inputs = "pqr"[:rank], "tsu"[:rank], "ijk"[:rank]
-    return positions, taps, inputs, ",".join(f"{p}{t}{i}" for p, t, i in zip(positions, taps, inputs))
-
-
-def convolution_constants(step: Step, **spatial) -> torch.Tensor:
-    """A convolution's output is an exact zero where every input entry its window reads in its group is."""
-    import torch
-    nonzero, axes, _, (per_out, per_in) = _windows(step, step.out_shape, **spatial)
-    positions, _, inputs, windows_spec = _window_letters(len(axes))
-    spec = f"{windows_spec},bc{inputs}->b{positions}"
-    groups = step.out_shape[1] // per_out
-    reached = [einsum(spec, *axes, nonzero[:, g * per_in:(g + 1) * per_in]) for g in range(groups)]
-    return zero_unless(torch.stack(reached, 1).repeat_interleave(per_out, 1), step.out_shape)
-
-
-def reduced_constants(step: Step, axes, keepdim: bool) -> torch.Tensor:
-    """A reduction's output is an exact zero where every reduced entry is."""
-    n = len(step.shapes[0])
-    axes = tuple(a % n for a in ((axes,) if isinstance(axes, int) else axes))
-    return zero_unless((step.constants[0] != 0).any(axes, keepdim=keepdim), step.out_shape)
-
-
-def zero_unless(reached: torch.Tensor, shape) -> torch.Tensor:
-    """Structural constants of an output that is an exact zero where no term reaches it (``reached`` False)."""
-    import torch
-    return torch.where(reached, float("nan"), 0.0).to(torch.float64).expand(tuple(shape))

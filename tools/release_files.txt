@@ -4188,6 +4188,7 @@ tensor_engine/defn/contractions.py
 tensor_engine/defn/correspondence.py
 tensor_engine/defn/counts.py
 tensor_engine/defn/diff.py
+tensor_engine/defn/entries.py
 tensor_engine/defn/fold.py
 tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py

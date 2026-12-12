@@ -153,13 +153,6 @@ class Softmax(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import softmax_constants
-        out = softmax_constants(readable(_mask(op), step.constants[0]), 2)
-        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
-
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
         # that reads these probabilities

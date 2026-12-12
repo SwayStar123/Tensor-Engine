@@ -10,8 +10,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian)
+from .base import first_order, Dependence, OwnGains, Primitive, Sums, heavier, rescaled, scaled_tail, subgaussian
 
 
 def _expression(a, b):
@@ -87,9 +86,6 @@ class Mul(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
 
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign
-
     def linear_inputs(self, op):
         return (0, 1)
 
@@ -104,10 +100,6 @@ class Mul(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
-
-    def constants(self, op, step):
-        a, b = step.constants
-        return (a * b).where((a != 0) & (b != 0), 0.0)
 
     def scalar_function(self, op):
         return ()

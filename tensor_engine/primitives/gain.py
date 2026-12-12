@@ -4,10 +4,9 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, param_along, passes, per_entry_support, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
-                   multiplied_ceiling)
+from .base import (first_order, PARAM, POSITION, SUBGAUSSIAN, BaseValue, Dependence, OwnGains, Primitive, Tail,
+                   bounded, constant_start, derived_scale_tail, init_value, param_along, passes, per_entry_support,
+                   rescaled, sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient)
 
 
 def aligned(op, w):
@@ -22,11 +21,6 @@ def aligned(op, w):
     indexed = set(axes)
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
-
-def _map_sign(op) -> int | None:
-    """The sign of the gain's parameter map at every parameter value (`frontend.ParameterMap.sign`; none: unsigned)."""
-    parameter_map = op.attrs.get("parameter_map")
-    return None if parameter_map is None else parameter_map.sign
 
 
 def _expression(a, w):
@@ -88,14 +82,6 @@ class Gain(BaseValue, Primitive):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
 
-    def entry_floor(self, op, floors):
-        # x f(w) >= 0 for x >= 0 through a parameter map f >= 0 at every parameter value (exp(w), `ParameterMap.sign`)
-        return NONNEGATIVE if _map_sign(op) == 1 and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # x f(w) <= 0 through a parameter map of one sign at every parameter value (-exp(w) <= 0)
-        return multiplied_ceiling(_map_sign(op), floors[0], ceilings[0])
-
     def parameter_multiplied_inputs(self, op):
         return (0,)
 
@@ -118,9 +104,6 @@ class Gain(BaseValue, Primitive):
     def gradient_support(self, op):
         return per_entry_support(op)
 
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
-
     def carried(self, op):
         return op.inputs
 
@@ -136,9 +119,6 @@ class Gain(BaseValue, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w multiplies, independent of x: x's oddness holds
-
-    def constants(self, op, step):
-        return step.constants[0].where(step.constants[0] == 0, float("nan"))
 
     def predict(self, op, xs, ctx):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]

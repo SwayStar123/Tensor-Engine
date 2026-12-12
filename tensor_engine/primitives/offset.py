@@ -12,9 +12,8 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes)
+from .base import (first_order, ConditionalMean, conditional_mean, SHIFTS, Dependence, Primitive, Sums, every_entry,
+                   fixed_alike, loaded_table_stated, loaded_table_tail, own_first, passes)
 
 
 def _expression(x, c):
@@ -75,14 +74,6 @@ class Offset(ConditionalMean, Primitive):
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
 
-    def hidden_after(self, op, hidden):
-        value = self.recorded(op)
-        if every_entry(value, lambda c: c == 0):
-            return KEPT                     # the identity
-        if hidden == MASKED:
-            return KEPT if every_entry(value, math.isfinite) else None      # -inf + c = -inf (an infinite c: NaN)
-        return RELEASED if every_entry(value, lambda c: math.isfinite(c) and c != 0) else None   # 0 + c = c
-
     @staticmethod
     def recorded(op):
         """The offset's recorded constant (NaN when it is a buffer's: its entries are not recorded)."""
@@ -126,10 +117,6 @@ class Offset(ConditionalMean, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})
-
-    def constants(self, op, step):
-        c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""

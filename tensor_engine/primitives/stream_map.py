@@ -127,9 +127,6 @@ class StreamMap(Primitive):
     def odd_slots(self, op):
         return (1,)
 
-    def constants(self, op, step):
-        return step.constants[1]
-
     def predict(self, op, xs, ctx):
         return xs[1]
 

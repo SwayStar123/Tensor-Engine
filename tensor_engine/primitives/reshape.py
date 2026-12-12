@@ -19,8 +19,8 @@ from ..lipschitz import UNIT_BOUND, Bound, const, feature_axes, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (first_order, KEPT, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, laid_out_pairwise, own_first, passes, rescaled)
+from .base import (first_order, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows, Primitive,
+                   Sums, Tail, laid_out_pairwise, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -391,11 +391,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def coordinate_scale_input(self, op, dims):
         return 0 if not op.attrs else None
 
-    def hidden_after(self, op, hidden):
-        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries; a position
-        # index, an axis order or a physical shape may move them across pairs
-        return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
-
     def carried(self, op):
         return op.inputs
 
@@ -474,12 +469,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         regroup = not op.attrs.get("slice") and "position_index" not in op.attrs
         kept = features_only or (regroup and (_positions_from_positions(op) or self._executed_order(op) is not None))
         return [passes(out, {POSITION} if kept else ())]
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

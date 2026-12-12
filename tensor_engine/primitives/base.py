@@ -1299,8 +1299,11 @@ class Primitive(TapeLowering):
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
         defn = term_for(self, op)
-        if inputs := derived_keys(op, defn).inputs:
-            return inputs
+        view = derived_keys(op, defn)
+        if view.inputs:
+            return view.inputs
+        if view.flow in ("keys", "queries"):
+            return tuple(range(len(op.inputs)))
         passes = self.elementwise(op) or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
 
@@ -1353,6 +1356,8 @@ class Primitive(TapeLowering):
         """Carry re-selection through scores, a normalizer with a finite slot, or a weighted sum.
         Top: its readers (`keymask`) refuse."""
         view = derived_keys(op, term_for(self, op))
+        if not weights and view.flow == "keys" and t in op.inputs:
+            return ConvexRead(weights=False)
         if not view.read or t is not op.inputs[view.read[0]]:
             return None
         if not weights and len(view.read) == 1:
@@ -1386,8 +1391,26 @@ class Primitive(TapeLowering):
                 return self.pair_restriction(op)
             if view.kind == "weights":
                 return KeyRestriction(PairCounts(view.count, view.queries), ZERO, empty=view.empty)
-        found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        return propagate_keys(op, found)
+        parts = [visible_keys(t) for t in op.inputs]
+        if not any(parts):
+            return None
+        view = derived_keys(op, defn)
+        if view.flow == "union" and all(r is not None and r.hidden == ZERO for r in parts):
+            union = union_restrictions(parts, ZERO, True)
+            signed = (all(entry_floor(t) in (POSITIVE, NONNEGATIVE) for t in op.inputs)
+                      or all(entry_ceiling(t) == NONPOSITIVE for t in op.inputs))
+            return union if signed or union.pairs is None else replace(union, empty=True)
+        if view.flow in ("keys", "queries"):
+            restricted = [r for r in parts if r is not None]
+            hidden = restricted[0].hidden
+            if all(r.hidden == hidden for r in restricted):
+                plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
+                if not plain or hidden == MASKED and None not in plain:
+                    return union_restrictions(restricted + [KeyRestriction(p, MASKED) for p in plain], hidden,
+                                              view.flow == "keys")
+                if hidden == ZERO:
+                    return None
+        return propagate_keys(op, [(r, self.hidden_after(op, r.hidden)) for r in parts if r is not None])
 
     def own_gains(self, op: Op) -> OwnGains | None:
         """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says
@@ -1420,7 +1443,8 @@ class Primitive(TapeLowering):
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
         where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative).
         Top: no entry certified."""
-        return None
+        from ..defn.entries import constants
+        return constants(op, term_for(self, op), step)
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,
@@ -2926,12 +2950,6 @@ def entry_ceiling(t) -> str | None:
                                        [None if x.producer is None else out[x.producer] for x in op.inputs])
     return None if t.producer is None else out[t.producer]
 
-
-def multiplied_ceiling(sign: int | None, floor: str | None, ceiling: str | None) -> str | None:
-    """The ceiling of c x for a multiplier c of one ``sign`` at every step (+1: c >= 0, -1: c <= 0, None: unknown) and
-    x of this ``floor`` and ``ceiling``: NONPOSITIVE for c <= 0 times x >= 0 and for c >= 0 times x <= 0."""
-    held = {1: ceiling, -1: floor}.get(sign)
-    return NONPOSITIVE if held is not None else None
 
 
 def _assumed_data(x) -> bool:

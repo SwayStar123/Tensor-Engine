@@ -153,11 +153,12 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .input k r =>
     let sign := if env.zeros.getD k false then zero else if env.measured == some st.size then env.row.getD r.sign else r.sign
     Contains {r with sign} out
-  | .param k _ => ∃ x, out = some x ∧ (env.zeros.getD k false → x = 0)
+  | .param k _ domain => ∃ x, out = some x ∧ (env.zeros.getD k false → x = 0) ∧ Holds domain x
   | .const q => ∃ x, out = some x ∧ Rounded env.precision q x
   | .epsilon => ∃ x : ℝ, out = some x ∧ 0 < x
   | .mask => out = none
-  | .leaf | .state | .loop => ∃ x, out = some x
+  | .leaf r => Contains r out
+  | .state | .loop => ∃ x, out = some x
   | .partialSel _ | .sel _ | .relation .. => out = some 0 ∨ out = some 1
   | .co "where" => v j out ∨ v (n.args.getD 2 st.size) out
   | .co "add" => ∃ x y, v i (some x) ∧ v j (some y) ∧ out = some (x+y)
@@ -165,6 +166,7 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .co "mul" => ∃ x y z, v i (some x) ∧ v j (some y) ∧ out = some z ∧ RoundProduct x y z
   | .sharedMul => ∃ x z, v i (some x) ∧ v j (some x) ∧ out = some z ∧ RoundProduct x x z
   | .co "div" => ∃ x y z, v i (some x) ∧ v j (some y) ∧ out = some z ∧ RoundProduct x y⁻¹ z
+  | .co "pow" => ∃ x, out = some x
   | .co "rsqrt" => ∃ x : ℝ, out = some x ∧ 0 < x
   | .co fn => ∃ x, v i (some x) ∧ out = some (K.act fn x)
   | .clamp q => ∃ x y, v i (some x) ∧ Rounded env.precision q y ∧ out = some (max x y)
@@ -190,15 +192,15 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
   rcases n with ⟨op,args⟩
   cases op with
   | input => exact exec
-  | param k fixed =>
-    obtain ⟨x,rfl,h⟩ := exec
+  | param k fixed domain =>
+    obtain ⟨x,rfl,h,sign⟩ := exec
     simp only [transfer]
     apply plain
     split
     · rename_i e
       rw [h e]
       exact zero_holds
-    · exact any_real _
+    · exact sign
   | const =>
     obtain ⟨x,rfl,h⟩ := exec
     exact plain (literal_sound h)
@@ -209,7 +211,8 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
     change out = none at exec
     subst out
     rfl
-  | leaf | state | loop =>
+  | leaf => exact exec
+  | state | loop =>
     obtain ⟨x,rfl⟩ := exec
     exact plain (any_real _)
   | partialSel | sel | relation =>
@@ -288,6 +291,11 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
       subst fn
       obtain ⟨x,y,z,a,b,rfl,r⟩ := exec
       exact plain ((model_sign model a).mul (model_sign model b).inv r)
+    · rename_i h
+      injection h with e
+      subst fn
+      obtain ⟨x,rfl⟩ := exec
+      exact plain (any_real _)
     · rename_i h
       injection h with e
       subst fn

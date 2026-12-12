@@ -350,17 +350,6 @@ def _contraction_certificate(tensor: Tensor):
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
-def _state(op, step):
-    """The inputs' nonzero masks by slot, which state columns hold a write by t (batch, positions, *lead, dv), and
-    which held one before t."""
-    import torch
-    nonzero = {slot: step.nonzero(i) for i, slot in enumerate(op.attrs["slots"])}
-    written = nonzero["v"] & nonzero["k"].any(-1, keepdim=True)
-    if "beta" in nonzero:
-        written = written & nonzero["beta"][..., None]
-    held = written.to(torch.uint8).cummax(1).values.bool()
-    return nonzero, held, torch.cat([torch.zeros_like(held[:, :1]), held[:, :-1]], 1)
-
 
 def _scan(op, xs, ctx):
     """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
@@ -644,12 +633,6 @@ class DeltaRule(Primitive):
             else "q and k not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
-
-    def constants(self, op, step):
-        # o_t[v] is an exact zero when q_t is, or when no write s <= t has reached the state's column v
-        from .dependence import zero_unless
-        nonzero, held, _ = _state(op, step)
-        return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
 

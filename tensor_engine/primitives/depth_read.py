@@ -339,13 +339,6 @@ class DepthRead(Primitive):
             return functools.reduce(provenance.par_merge, xs)
         return provenance.par_generic(*xs)
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        sources = source_values(*step.constants)
-        safe = self.divisor_nonzero(op, [None] * len(op.inputs), step)
-        return zero_unless(((sources != 0) | ~torch.as_tensor(safe)).any(2), step.out_shape)
-
     def defn(self, op):
         _, values = appended(op)
         entries, *over = values.labels[2:]

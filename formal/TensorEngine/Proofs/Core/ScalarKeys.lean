@@ -113,7 +113,7 @@ theorem resolve_sound (xs : List Held) : Resolves xs (resolve xs) := by
       rename_i a ha
       obtain ⟨m, lost⟩ := List.mem_filter.mp (List.mem_of_head? ha)
       cases eq
-      exact ⟨representative m, a, m, by cases e : a.action <;> simp [e] at lost <;> first | rfl | contradiction⟩
+      exact ⟨representative m, a, m, by cases e : a.action <;> simp [e] at lost⟩
     all_goals
       rename_i no
       split at eq <;> try contradiction
@@ -127,10 +127,6 @@ theorem resolve_sound (xs : List Held) : Resolves xs (resolve xs) := by
         refine ⟨a,rfl,rfl,?_⟩
         have m : a ∈ xs.filter (fun x => x.action != .released) := by rw [rest]; simp
         have live := (List.mem_filter.mp m).2
-        cases e : a.action <;> simp [e] at live no ⊢ <;> try contradiction
-        · intro wrong
-          change false = true at wrong
-          contradiction
-        · exact Or.inr rfl
+        cases e : a.action <;> simp [e] at live no ⊢
 
 end TensorEngine.Core.Scalar

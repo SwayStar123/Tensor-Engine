@@ -140,6 +140,7 @@ theorem transfer_backed {env st n}
       split <;> simp
     · exact product_origin _ _ (h _) (h _) (seed .rms)
     · exact ⟨⟨(a.combine b).floor, (a.combine b).dominated⟩, by simp [divide, combine]⟩
+    · exact ⟨⟨(a.combine b).floor,(a.combine b).dominated⟩,by simp [combine]⟩
     · cases e : (atNode st (args.getD 0 st.size)).form with
       | shifted k rms floor =>
         simp only [List.getD] at e
@@ -160,7 +161,7 @@ theorem transfer_backed {env st n}
         simp only [unary]
         split <;> simp
       · exact ⟨⟨by simp [top],(a.combine b).dominated⟩,by simp [top]⟩
-  | param _ fixed => cases fixed <;> exact ⟨⟨by simp [transfer],by simp [transfer]⟩,by simp [transfer]⟩
+  | param _ fixed _ => cases fixed <;> exact ⟨⟨by simp [transfer],by simp [transfer]⟩,by simp [transfer]⟩
   | _ => exact ⟨⟨by simp [transfer,top],by simp [transfer,top]⟩,by simp [transfer,top]⟩
 
 theorem signals_sound (e : Env) (ns : List Node) :

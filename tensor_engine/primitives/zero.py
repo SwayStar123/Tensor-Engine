@@ -53,10 +53,6 @@ class Zero(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def constants(self, op, step):
-        import torch
-        return torch.zeros(step.out_shape, dtype=torch.float64)
-
     def predict(self, op, xs, ctx):
         return 0.0, 0.0
 

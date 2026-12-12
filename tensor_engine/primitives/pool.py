@@ -278,14 +278,6 @@ class Pool(BaseValue, Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import zero_unless
-        _, values, _, finite = _slots(op, step)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step))
-        return zero_unless((values & finite).any(2) | ~nonzero, step.out_shape)
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def defn(self, op):
         block, overlap = op.attrs["block"], op.attrs["overlap"]

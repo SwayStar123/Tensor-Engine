@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+from .base import first_order, BaseValue, Dependence, Primitive, Sums, own_first
 
 
 def _expression(x):
@@ -53,9 +53,6 @@ class StopGradient(BaseValue, Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def hidden_after(self, op, hidden):
-        return KEPT                         # the identity forward
-
     def carried(self, op):
         return op.inputs
 
@@ -82,9 +79,6 @@ class StopGradient(BaseValue, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def constants(self, op, step):
-        return step.constants[0]
 
     def scalar_function(self, op):
         return ()

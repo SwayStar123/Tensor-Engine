@@ -246,13 +246,6 @@ class Contract(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import einsum
-        n = len(op.attrs["over"])
-        q, k = (step.nonzero(i).flatten(-n) if n > 1 else step.nonzero(i) for i in (0, 1))
-        return torch.where(einsum("bq...d,bk...d->bqk...", q, k), float("nan"), 0.0).to(torch.float64)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         # the output's positions are operand 0's rows (the layout, `constants`), two of which read one key:

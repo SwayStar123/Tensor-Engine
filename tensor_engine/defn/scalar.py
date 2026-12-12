@@ -65,7 +65,8 @@ def program(op, defn, floors=None, ceilings=None, precision="exact"):
 
 def _encode(op, nodes, floors, ceilings, precision):
     from ..primitives import of
-    from ..primitives.base import unknown_value
+    from ..primitives.base import every_entry, unknown_value
+    from .mask import Inverted
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -105,6 +106,17 @@ def _encode(op, nodes, floors, ceilings, precision):
         from ..index_maps import at_least
         return at_least(lab.extent, 1)
 
+    def signed(value):
+        def numeric(v):
+            return isinstance(v, Real) and math.isfinite(v)
+
+        if not every_entry(value, numeric):
+            return "_ 0 0"
+        lower = ("positive" if every_entry(value, lambda v: v > 0) else
+                 "negative" if every_entry(value, lambda v: v < 0) else
+                 "nonnegative" if every_entry(value, lambda v: v >= 0) else "_")
+        return f"{lower} {int(every_entry(value, lambda v: v <= 0))} 0"
+
     def instruction(t):
         if isinstance(t, term.Input):
             k = t.index
@@ -115,12 +127,15 @@ def _encode(op, nodes, floors, ceilings, precision):
             return f"in {k} {lower or '_'} {int(bool(ceilings and ceilings[k]))} {interval}"
         if isinstance(t, term.Param):
             fixed = not op.param.zero_init and unknown_value(op) is None
-            return f"param {len(op.inputs)} {int(fixed)}"
+            view = op.attrs.get("parameter_map")
+            direction = None if view is None else view.sign
+            lower = "nonnegative" if direction == 1 else "_"
+            return f"param {len(op.inputs)} {int(fixed)} {lower} {int(direction == -1)} 0"
         if isinstance(t, term.Const):
             if t.value is machine_epsilon:
                 return "eps"
             if not isinstance(t.value, Real):
-                return "leaf"
+                return "leaf " + signed(t.value)
             value = t.value
             if math.isinf(value) and value < 0:
                 return "mask"
@@ -130,8 +145,19 @@ def _encode(op, nodes, floors, ceilings, precision):
             l, r = map(coordinate, t.pred[1:])
             if l and r:
                 return f"rel {t.pred[0]} {l[0]} {r[0]} {l[1]} {r[1]}"
-        if isinstance(t, (term.Fac, term.Buf, term.Pred)):
-            return "leaf"
+        if isinstance(t, term.Fac):
+            return "leaf " + signed(op.attrs.get("base_factor", 1.))
+        if isinstance(t, term.Draw) and isinstance(t.law, Inverted):
+            return "leaf nonnegative 0 0"
+        if isinstance(t, term.Pred) and t.pred[0] == "size":
+            lab = t.pred[1]
+            # A nonempty modular read cannot index an empty source.
+            indexed = any(isinstance(n, term.Move) and isinstance(n.ix, term.Mod) and n.ix.axis == lab
+                          and isinstance(n.ix.extent, term.Label) and n.ix.extent.dim is not None for n in nodes)
+            if indexed or positive_extent(lab, extent(lab)):
+                return "leaf positive 0 0"
+        if isinstance(t, (term.Buf, term.Pred)):
+            return "leaf _ 0 0"
         if isinstance(t, term.Co):
             if t.fn == "clamp":
                 q = literal(t.attr)
@@ -168,7 +194,7 @@ def _encode(op, nodes, floors, ceilings, precision):
             return "cat"
         if isinstance(t, term.Move) and isinstance(t.ix, term.Radix):
             return "radix"
-        if isinstance(t, term.Move) and (isinstance(t.ix, term.Bc) or
+        if isinstance(t, term.Move) and (isinstance(t.ix, (term.Bc, term.Gat, term.Drop, term.Mod)) or
                                          isinstance(t.ix, term.Aff) and not t.ix.fill):
             return "patch"
         return "?"

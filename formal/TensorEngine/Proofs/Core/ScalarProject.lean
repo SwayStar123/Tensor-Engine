@@ -1,5 +1,6 @@
 /- Structural witnesses for the whole pair reply. The labelled input layouts
    and alignments, mask literals and count bindings come from the codec. -/
+import Mathlib.Data.List.Induction
 import TensorEngine.Proofs.Core.ScalarKeys
 
 namespace TensorEngine.Core.Scalar
@@ -158,7 +159,118 @@ structure RowContext where
   chosen : Nat → Nat → Prop
   positive : 0 < keys
 
+/-- A held entry has a path from an input, preserving the physical pair
+    through copies. Multiplication and shifts refer to actual operand paths.
+    Absence of such a witness warrants no restriction. -/
+inductive Path (ls : Array Layout) (ns : List Node) : Nat → Flow → Prop
+  | unknown {k} : Path ls ns k .lost
+  | input {k a r} : (ns[k]?.map Node.op) = some (.input a r) → Path ls ns k .source
+  | param {k a fixed s} : ns[k]?.map Node.op = some (.param a fixed s) → Path ls ns k .free
+  | datum {k r} : ns[k]?.map Node.op = some (.leaf r) →
+    Path ls ns k (.fixed r.sign.pos r.sign.nonzero (r.sign.nn && r.sign.np))
+  | literal {k q} : ns[k]?.map Node.op = some (.const q) →
+    Path ls ns k (.fixed (decide (0 < q)) (q != 0) (q == 0))
+  | copy {k n f} : ns[k]? = some n →
+    (n.op = .stop ∨ ((n.op = .patch ∨ n.op = .radix) ∧
+      samePairs (ls[n.args.getD 0 k]?.getD default) (ls[k]?.getD default))) →
+    Path ls ns (n.args.getD 0 k) f → Path ls ns k f
+  | mul {k n f g} : ns[k]? = some n → (n.op = .co "mul" ∨ n.op = .sharedMul) →
+    Path ls ns (n.args.getD 0 k) f → Path ls ns (n.args.getD 1 k) g → Path ls ns k (f.timesBy g)
+  | add {k n f g} : ns[k]? = some n → n.op = .co "add" →
+    Path ls ns (n.args.getD 0 k) f → Path ls ns (n.args.getD 1 k) g → Path ls ns k (f.add g)
+  | div {k n f p z} : ns[k]? = some n → n.op = .co "div" →
+    Path ls ns (n.args.getD 0 k) f → Path ls ns (n.args.getD 1 k) (.fixed p true z) →
+    Path ls ns k (f.scale p true)
+  | cat {k n l old} : ns[k]? = some n → n.op = .cat →
+    (ls[k]?.getD default).rename = some (l, old) →
+    (l ∈ (ls[k]?.getD default).keys ∨ l ∈ (ls[k]?.getD default).queries) →
+    (∀ i ∈ n.args, Path ls ns i .source) → Path ls ns k (.splice ((ls[k]?.getD default).keys.contains l))
+  | remove {k args how axes loc one groups ne} :
+    ns[k]? = some ⟨.red how axes loc one groups ne,args⟩ →
+    Path ls ns (args.getD 0 k) .source →
+    (∃ l ∈ (ls[args.getD 0 k]?.getD default).keys, l ∈ axes) →
+    (ls[k]?.getD default).keys = [] → Path ls ns k .reduced
+
+theorem advance_sound {ls ns} {st : Array Flow} {n}
+    (prev : ∀ i, Path ls ns i (st[i]?.getD .lost)) (atPos : ns[st.size]? = some n) :
+    Path ls ns st.size (advance ls st n) := by
+  rcases n with ⟨op,args⟩
+  have link := congrArg (Option.map Node.op) atPos
+  cases op with
+  | input => exact .input link
+  | param => exact .param link
+  | leaf => exact .datum link
+  | const => exact .literal link
+  | stop => exact .copy atPos (.inl rfl) (prev _)
+  | sharedMul => exact .mul atPos (.inr rfl) (prev _) (prev _)
+  | patch | radix =>
+    simp only [advance]
+    split
+    · exact .copy atPos (.inr ⟨by simp,by assumption⟩) (prev _)
+    · exact .unknown
+  | co fn =>
+    simp only [advance]
+    split <;> try contradiction
+    all_goals try
+      rename_i eq
+      injection eq with name
+      subst fn
+    · exact .mul atPos (.inl rfl) (prev _) (prev _)
+    · exact .add atPos rfl (prev _) (prev _)
+    · split
+      · rename_i eq
+        exact .div atPos rfl (prev _) (eq ▸ prev (args.getD 1 st.size))
+      · exact .unknown
+    · exact .unknown
+  | cat =>
+    simp only [advance]
+    split
+    · rename_i l old e
+      split
+      · rename_i ok
+        simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq,
+          Bool.or_eq_true, List.contains_iff_mem] at ok
+        exact .cat atPos rfl e ok.2 fun i hi => (ok.1 i hi) ▸ prev i
+      · exact .unknown
+    · exact .unknown
+  | red =>
+    simp only [advance]
+    split
+    · rename_i ok
+      simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true,
+        List.contains_iff_mem, List.isEmpty_iff] at ok
+      exact .remove atPos (ok.1.1 ▸ prev (args.getD 0 st.size)) ok.1.2 ok.2
+    · exact .unknown
+  | _ => exact .unknown
+
+theorem paths {ls : Array Layout} {ns pre : List Node} (hpre : pre <+: ns) :
+    ∀ i, Path ls ns i ((flows ls pre)[i]?.getD .lost) := by
+  induction pre using List.reverseRecOn with
+  | nil => exact fun _ => .unknown
+  | append_singleton pre n ih =>
+    obtain ⟨post,rfl⟩ := hpre
+    simp only [List.append_assoc] at *
+    have old := ih ⟨_,rfl⟩
+    have size : (flows ls pre).size = pre.length := by
+      clear old ih
+      induction pre using List.reverseRecOn <;> simp_all [flows,List.foldl_append]
+    intro i
+    have step : flows ls (pre ++ [n]) = (flows ls pre).push (advance ls (flows ls pre) n) := by
+      simp [flows,List.foldl_append]
+    rw [step,Array.getElem?_push]
+    split
+    · rename_i h
+      subst i
+      exact advance_sound old (by simp [size])
+    · exact old i
+
+theorem flow_sound (ls : Array Layout) (ns : List Node) :
+    Path ls ns ((flows ls ns).size - 1) ((flows ls ns).back?.getD .lost) := by
+  rw [Array.back?_eq_getElem?]
+  exact paths (List.prefix_refl _) _
+
 def CorrectKeys (p : Program) (s : List Layout) (own masked empty : Bool) (r : KeyReply) : Prop :=
+  Path s.toArray p.nodes ((flows s.toArray p.nodes).size - 1) r.flow ∧
   Pattern p.nodes.toArray s.toArray r.pair ∧
   (∀ i ∈ r.kept, Trace (s.getLast?.map (·.keys) |>.getD []) s i) ∧
   (∀ l ∈ r.axes, ∃ d ∈ s, l ∈ d.keys ∨ l ∈ d.queries) ∧
@@ -184,7 +296,7 @@ theorem keyReply_sound (p : Program) (s : List Layout) (own masked empty : Bool)
       · exact .unknown
       · exact .none
     | some a => exact project_sound he
-  refine ⟨?_, fun _ h => retained_sound _ h, ?_, ?_, ?_⟩
+  refine ⟨flow_sound _ _, ?_, fun _ h => retained_sound _ h, ?_, ?_, ?_⟩
   · exact pattern
   · intro l h
     generalize (e.getD _) = pair at h

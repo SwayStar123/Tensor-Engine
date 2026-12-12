@@ -150,4 +150,94 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
       split <;> first | exact ⟨rfl,rfl,rfl⟩ | skip
       split <;> exact ⟨rfl,rfl,rfl⟩
 
+/-- The wrapper supplies the labelled products, the divisor witness, the
+    selected finite logits and their unrounded nonnegative weights. A complete
+    ordinary evaluation agrees with the kernel on every completion of its holes. -/
+def CellRun (op : CellOp) (b : Evidence) (executed actual : Option ℝ) : Prop :=
+  (b.complete → actual = executed) ∧
+  match op with
+  | .product => b.enabled → ∃ terms : List (List ℝ),
+      actual = some (terms.map List.prod).sum ∧ (b.special → ∀ t ∈ terms, (0 : ℝ) ∈ t)
+  | .difference => b.enabled → ∃ a c : ℝ, actual = some (a-c) ∧ (b.special → a = c)
+  | .quotient => b.enabled → ∃ a c : ℝ, c ≠ 0 ∧ actual = some (a/c) ∧ (b.special → a = 0)
+  | .selection => ∃ selected : Bool, actual = some (if selected then 1 else 0) ∧
+      (b.special → selected = false)
+  | .weights => b.enabled → ∃ a total : ℝ, 0 < total ∧ actual = some (a/total) ∧
+      (b.special → a = 0) ∧ (b.special = false → b.single → a = total)
+  | _ => True
+
+def Agrees (take : Take) (executed actual : Option ℝ) : Prop :=
+  match take with
+  | .unknown => True
+  | .value => actual = executed
+  | .zero => actual = some 0
+  | .one => actual = some 1
+
+theorem cell_sound {op b x y} (run : CellRun op b x y) : Agrees (cell op b) x y := by
+  obtain ⟨whole,h⟩ := run
+  have ordinary : Agrees (if b.complete then .value else .unknown) x y := by
+    split
+    · exact whole (by assumption)
+    · trivial
+  cases op with
+  | eval => exact ordinary
+  | guarded =>
+    simp only [cell]
+    split <;> first | exact ordinary | trivial
+  | selection =>
+    obtain ⟨selected,rfl,m⟩ := h
+    simp only [cell]
+    split
+    · rename_i ok
+      simp [Agrees,m ok]
+    · trivial
+  | product =>
+    simp only [cell]
+    split
+    · rename_i ok
+      obtain ⟨e,z⟩ := Bool.and_eq_true_iff.mp ok
+      obtain ⟨ts,rfl,killed⟩ := h e
+      have hz : ∀ t ∈ ts, t.prod = (0 : ℝ) := by
+        intro t ht
+        obtain ⟨l,r,eq⟩ := List.mem_iff_append.mp (killed z t ht)
+        simp [eq,List.prod_append]
+      have eq := List.map_congr_left (f := List.prod) (g := fun _ => (0 : ℝ)) hz
+      simp [Agrees,eq]
+    · exact ordinary
+  | difference =>
+    simp only [cell]
+    split
+    · rename_i ok
+      obtain ⟨e,z⟩ := Bool.and_eq_true_iff.mp ok
+      obtain ⟨a,c,rfl,equal⟩ := h e
+      simp [Agrees,equal z]
+    · exact ordinary
+  | quotient =>
+    cases e : b.enabled
+    · simp [cell,e,Agrees]
+    obtain ⟨a,c,_,rfl,z⟩ := h e
+    simp only [cell,e,Bool.not_true, Bool.false_eq_true, ite_false]
+    split
+    · rename_i ok
+      simp [Agrees,z ok]
+    · exact ordinary
+  | weights =>
+    cases e : b.enabled
+    · simp [cell,e,Agrees]
+    obtain ⟨a,c,hc,rfl,z,alone⟩ := h e
+    cases m : b.special
+    · cases k : b.single
+      · simpa [cell,e,m,k] using ordinary
+      · simp [cell,e,m,k,Agrees,alone m k,div_self hc.ne']
+    · simp [cell,e,m,Agrees,z m]
+
+/-- Every entry in the actual SIMD rule table, under the evidence for its bits. -/
+theorem cells_sound (op : CellOp) {i t} (atIndex : (cells op)[i]? = some t)
+    {x y} (run : CellRun op (evidenceAt i) x y) : Agrees t x y := by
+  have hi := List.getElem?_eq_some_iff.mp atIndex
+  have bound : i < 16 := by simpa [cells] using hi.choose
+  rw [cells, List.getElem?_map, List.getElem?_range bound] at atIndex
+  cases atIndex
+  exact cell_sound run
+
 end TensorEngine.Core.Scalar

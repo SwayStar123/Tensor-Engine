@@ -567,17 +567,6 @@ class Route(Primitive):
         # the selection and the weights are a generic (non-odd) function of the scores
         return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        scores, values = step.nonzero(0), step.nonzero(1)
-        lead = scores.dim() - 1
-        rest = [1] * (values.dim() - lead - 1)
-        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step)).expand(scores.shape[:lead])
-        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
-        return zero_unless(reached, step.out_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):
