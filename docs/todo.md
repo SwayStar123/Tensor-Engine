@@ -41,14 +41,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
-    (Transformer), X1 (gradient side: kinks), the Transformer on the generated net. Open: G1 (transport, on
-    `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B; relu' in the limit chain is
-    the limit-side X1, ≈3k).
-  - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
-    `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
-    `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
-    `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
-    tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
+    (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
+    (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
+    relu' `NoAtom` witnesses).
+  - Moment (`moment_calculus/`): the Gram library, the half-line decider with its proved parser and native `abs`
+    landed (done.md). Open: `IV.integral_sum_mul_sum` (the limit library's bilinear expansion) stays a separate copy.
   - Time: research swarm running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
@@ -132,8 +129,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Lean identity, rulelang and goldens, so the gates read its range. The routed gradients' order-statistic factor
     is derived and measured (`experiments/route_selection_gradient.py`, findings 2026-12-02). Next: a derived offset
     on the gradient-sized rows (param, eps, damped) in `route`, replacing the `_SELECTED` deviations it explains.
-    Open: the unnormalised softmax's members (3 SE), granularity, and whether the factor causes #519's router eps
-    rows (it reproduces them only at the replica's measured logit RMS: the engine predicts none there).
+    Open: the unnormalised softmax's members (3 SE) and granularity. Once the replica's logit RMS is derived,
+    test the order-statistic offset against #519's passing router eps slopes (-0.589 and -0.607). It currently
+    reproduces them only at the measured RMS.
     Muon's router change sits ~0.12 below its
     derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
     an elementwise join of a pairwise and a non-pairwise operand is not refused as the residual is (`GraphModel`
@@ -200,9 +198,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
-    - Structure-visible premise violations (O27 done, c2c6387ba3) still open: a uniform shift of same-scale centred
-      rows refutes `LAYER_NORM_UNCORRELATED`; non-affine mean-carrying maps (ReLU of a dominant offset) are not read;
-      the lineage and ray checks are Python (refusal-only): port to the core.
+    - Structure-visible premise violations: further mean maps, joint fixed-row certificates, partially tied
+      leading faces and shared lineage DAGs beyond the expansion budget.
     - A linear sum coherent along every growing summed dim reads `linear_init_coherent` as a lower bound, but a
       fixed summed dim its slices vary along (the slices' coefficients c_r) is outside the claim's single c: the
       slice means' sum is not shown non-cancelling.
@@ -253,21 +250,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_mehler`, Mehler series
-    with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
-    where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
-    series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. Refused until derived (astra prompts): pool's shared-Gram stream at logit RMS > 0
-    (P471), Sinkhorn's first step (P472), `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48
-    (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
-    midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
-    (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
-    agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
-    (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
-    `Program.derivative` (certified; a kink in a derivative program refuses); `gamma_root` 7 % high (exact via the
-    Laplace transform); `block_fractions` (powers of Φ).
-    (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined; the
-    lifted-crossing rank decision (`lag_enclosure`, read by `RankReading.crossovers_at`) is Python: port to the core.
+    (a) Refused until derived (astra prompts): pool's shared-Gram stream at logit RMS > 0
+    (P471), Sinkhorn's first step (P472), `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48,
+    softmax correlations outside the enclosure tolerance (refused); top-k `Visibility.mask` → hypergeometric weights.
+    `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its midpoint within
+    `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
+    (b) `DRAWN_STEP`: integrate multinomial lookup occupancy and nonlinear composites (joint draws today).
+    Coloured matrices and finite products: Stein needs inputs too; negative powers refuse correlated dense
+    laws (SHAMPOO2 first steps on most networks). Balance, factoring, signs, post-moments, action, #235's routed draw.
+    (c) Scalar constants: energy laws beyond Gaussian activations (unknown mixtures still Gamma-matched);
+    non-Gaussian activation inputs' correlation and derivative maps.
+    (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
+    Port larger q, slopes, meeting isolation and rank selection to the core.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
     conditional expectation given the common draw is derived. (h) Certified activation
@@ -277,6 +271,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); the derivative-Parseval lower
     tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
     derivative program).
+    `Program.derivative` is Python: the core encloses the submitted program, not its identity as the derivative.
     Cost (2026-12-12): the derivation grid makes no core quadrature request; tests pay ~35 s per (fn, r) Hermite
     request (`_energies`, degree 20), ~9.5 s per `act_abs_bound`, per process, and float-noise r (1 ± ulps) repeats
     them (gate set: 3.1 ks of 16.3 ks). Next: certified enclosures on a fixed r grid, generated once and checked by
@@ -352,9 +347,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     before the runs needing them: no premise is shown past those windows or init.
     Open: (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E
     m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which
-    retires `upstream floored rows above eps`; (c) an `init="zero"` override of `derive_for` zeroes a parameter at
-    execution without `Param.zero_init`, so `sign_symmetric_draw` and `Linear.base_value` read it as a draw (break-it on
-    #548: base 1.0 EXACT, executed 0); the pool's premise check catches it there, nothing does elsewhere; (d) base
+    retires `upstream floored rows above eps`; (d) base
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
     own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
     placing locations from them (findings 2026-12-01).
@@ -376,7 +369,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     682091aa05): two independent derivations agree a normaliser's local rule holds on any ray (one inverse count of
     the centred logit change); what can fail is summing whole-step powers across axes. Decide attention, sink, pool,
     depth_read and sinkhorn from their premises; recover an exact reading on admitted oblique rays through a skipped
-    diagonal (now refused); the ray-domain check and its closure are Python: port to the core.
+    diagonal (now refused).
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of the rows its rule reads
     (`solve._premises_by_rule`: `rests_on` at the training gradient scale over its uses' rows and gradient row, plus
     the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
@@ -398,6 +391,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
+  (eps / sqrt(v) ~ N^0.42 for w_up), with the unrouted embedding drifting too. Separate the N-dependent trajectory
+  (per-token sigma) and a within-sequence centred covariance of the selected tokens from the exposure law, e.g.
+  at matched loss and with sequences shuffled across steps.
 - **Release gate 2.1's step-conformance executor.** Record each read's change across updates 1/8/16/32 themselves
   (not cumulative from init) of the W configuration on both release models with real batches, its sweep phase,
   collect's reading, and #418's finite-size prediction validated there at ±⅛ with both controls (PROTOCOL "Gate 2.1,
@@ -749,13 +746,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
-  4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
-  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
-  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
-  test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
-  The slow / lean classes of the 51 files above `SPLIT_SECONDS` get per-test rows from the next full
-  `--write-file-times` train run; until then their split units are even-share guesses.
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,583 s, 6,881 s without the
+  memory budget (8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
+  run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units' retained memory, so the
+  high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only fit once others shut down
+  and run last on one worker; a memory-first order helps only at a hand-picked threshold. Units whose item count
+  changed in the 2026-12-12 merges keep their earlier seconds. Interim time rows until a complete reference run:
+  unfinished units are their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
+  share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
+  readers' rows now lack). Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d (`lean_cache`
+  lists the whole R2 prefix, ~200 s, in its setup), claims_positivity, conformance_coverage, routing, disk_cache;
+  grouped-softmax conformance ~1,050 s x 3 (per-seed fx interpretation and fold checks).
+  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against
@@ -948,8 +950,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
-  - `spatial_pool` and `spatial_transform` (crop, roll) declare index maps of physical axis 1 (the channels), while
-    counts read channels-first positions over the grid: declare them over the grid (`tests/test_soundness.py` REFUTED).
   - A concat of a parameter (`param_tensor`, torch order) with float parts stored otherwise (laid out channels-first,
     an unstored inserted axis, the batch off dim 0) crashes in the graph check: lay the parameter out too or refuse.
 - Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
@@ -1044,9 +1044,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Unattributed failed requirements.** A held crossed init reads only `Derivation.violations`; the unit-scale check,
   primitives' `issues` (rope's), `_across_issues`, `_buffer_issues` and gradient rules' checks reach `issues` with no
   row. A case-split row failing at a held per-axis product: no instance known.
-- **Joint-ray exchange midpoint.** An exchange midpoint is a mean of per-axis exponents; where a traded init is solved
-  on joint rays (hand-split q / k along width and heads) the derivation is refused ("joint-ray midpoint not derived").
-  Derive it as the mean of the orders' envelopes on each ray.
+- **Joint-ray exchange midpoint.** Derive the mean of the orders’ envelopes on each admitted ray where a traded
+  init floats (hand-split q / k along width and heads); now refused.
 - **Router inits held on a work budget.** With every init whose dims cross the axes floated, the DeepSeek replicas'
   router atlas exhausts `PARAMETRIC_REGION_BUDGET` before the coupled derivation is evaluated (master evaluated it and
   it failed): same held inits and coefficients, but the reason is a budget, not a derived failure.
@@ -1354,11 +1353,6 @@ Measured at the grown-map operator (executed ||ΔW||_R over μ N^gain, #350): Ad
 "full"; 0.35–0.39 by step 5; step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift); SOAP at a full-rank
 batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 (cause open; a Marchenko–Pastur gradient spectrum is not
 flat, the noisy regime `EIGENBASIS_DIAGONAL_GRADIENT` excludes).
-
-Exposed moments (time-calculus stage 0, 2026-12-11): a declared `stationary_mean_response` / `integrated_covariance` is
-read in global units on an exposed parameter and under a summed objective, while A, sigma and Delta move
-(`sde.seen_scale`): refuse or state it. Where the routed weight's mean-loss factor k / N lives: its derivation `grad`
-carries experts^-1/2 and `b` is the per-member minibatch mean sigma / sqrt(B k / N); check it is not counted twice.
 
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`

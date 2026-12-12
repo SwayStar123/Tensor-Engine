@@ -1,13 +1,13 @@
 """The returned coefficients must not silently rely on a refuted premise."""
 import pytest
+import torch
 
 from dataclasses import replace
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.affine_lineage import polynomial_dominance
+from tensor_engine import ADAM, CoreUnavailableWarning, Graph, UnitInit, core, derive_for, parameterize
 from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, LAYER_NORM_UNCORRELATED, Decision
-from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import ONE, Mono, mono_max
+from tensor_engine.errors import DerivationError, FirstStepRefused
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Reduction
 from tensor_engine.measurable import rows
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -17,6 +17,8 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import UndeclaredSums
 from tensor_engine.primitives.residual import UNCORRELATED_WRITES, _write_correlation_failure
 from tensor_engine.rules_data import _decided, _load_decided
+from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_model import GraphModel, Shape
 from tests.plants.premise_violations import model
 
 
@@ -30,8 +32,11 @@ def test_refuted_premise_refuses_rules(written, eps, residue, premise):
     d = derive_for(model(written=written, eps=eps, residue=residue), ADAM)
     assert premise not in d.stated
     failed = [p for p in d.decided if p.outcome is Decision.FAILED and p.reason.startswith("y:")]
-    assert [(p.name, p.ray) for p in failed] == [(premise.name, None if written else "width=1")]
-    assert not any(p.name == LAYER_NORM_UNCORRELATED.name and p.outcome is Decision.FAILED for p in d.decided)
+    expected = [(premise.name, "width=1" if residue else None)]
+    if not written:
+        expected.append((LAYER_NORM_UNCORRELATED.name, "width=1"))
+        assert LAYER_NORM_UNCORRELATED not in d.stated
+    assert [(p.name, p.ray) for p in failed] == expected
     op = d.graph.tensors["y"].producer
     with pytest.raises(UndeclaredSums, match=premise.name):
         of(op).accumulations(op, d)
@@ -42,11 +47,169 @@ def test_refuted_premise_refuses_rules(written, eps, residue, premise):
             rule_for(rules, name, trainable=True)
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"shrink": ONE}, {"written": True, "shrink": ONE, "wrapper": "opaque"},
-])
-def test_equal_scale_remainder_without_a_cross_moment_proof_is_open(kwargs):
-    d = derive_for(model(**kwargs), ADAM)
+def _row(change, *, growing=True, eps=1e-6):
+    g = Graph()
+    i, k = g.dim("i", base_size=8), g.dim("k", base_size=8)
+    h = g.dim("h", width=int(growing), base_size=8)
+    x = g.linear(g.input("x", i, encoding="dense"), h, "W_in")
+    y = g.norm(change(g, x), "y", kind="layer", eps=eps, gain=True)
+    g.loss(g.linear(y, k, "W_out"), CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def _model(d, rules, *, width=1, with_derivation=True, **kwargs):
+    shape = Shape({n: dim.base_size for n, dim in d.graph.dims.items()}, {"width": width}, {})
+    return GraphModel(d.graph, d if with_derivation else None, rules, shape, **kwargs)
+
+
+@pytest.mark.parametrize("growing,eps", [(True, 1e-6), (True, 1), (False, 1e-6)])
+def test_shift_refutes_the_constant_not_the_exponents(growing, eps):
+    d = _row(lambda g, x: g.offset(x, "shift", value=1), growing=growing, eps=eps)
+    assert d.refuted_premises == {("y", LAYER_NORM_UNCORRELATED.name)}
+    assert LAYER_NORM_UNCORRELATED not in d.stated
+    assert BOUNDED_CENTRED_SHARE in d.stated
+    rules = parameterize(d, ADAM)
+    for name in ("W_in", "y", "W_out"):
+        rule = rule_for(rules, name, trainable=True)
+        assert not rule.refused and LAYER_NORM_UNCORRELATED not in rule.assumes
+    op = d.graph.tensors["y"].producer
+    mean, = [s for s in of(op).accumulations(op, d) if s.what == "mean"]
+    assert mean.gain == mean.length and not mean.assumes
+    for supplied in (True, False):
+        m = _model(d, rules, width=32, with_derivation=supplied)
+        with pytest.raises(FirstStepRefused, match=LAYER_NORM_UNCORRELATED.name):
+            m.predicted_rms(1)
+        with pytest.raises(FirstStepRefused, match=LAYER_NORM_UNCORRELATED.name):
+            step_constants(m, ADAM, betas=(0.9, 0.99))
+        with pytest.raises(FirstStepRefused, match=f"unit constant.*{LAYER_NORM_UNCORRELATED.name}"):
+            _model(d, parameterize(d, ADAM, UnitInit()), with_derivation=supplied, unit=True, seq_len=1)
+
+
+def test_shifted_exact_copies_refute_both_premises():
+    g = Graph()
+    i, h = g.dim("i", base_size=8), g.dim("h", width=1, base_size=8)
+    r, flat = g.dim("r", width=1, base_size=8), g.dim("flat", width=2, base_size=64)
+    u = g.linear(g.input("data", i, encoding="dense"), h, "W_in")
+    x = g.offset(g.expand(u, (h, r), "copy", new=(1,)), "shift", value=1)
+    y = g.norm(x, "y", kind="layer", over=(r,), eps=1e-6)
+    g.loss(g.linear(g.reshape(y, (flat,), "merge"), i, "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    for premise in (BOUNDED_CENTRED_SHARE, LAYER_NORM_UNCORRELATED):
+        assert ("y", premise.name) in d.refuted_premises
+        assert premise not in d.stated
+    assert parameterize(d, ADAM)["W_in"].refused
+
+
+@pytest.mark.parametrize("offset,scale", [(1, -1), (-1, -1), (1, 0)])
+def test_relu_needs_dominance_on_a_nonzero_branch(offset, scale):
+    def change(g, x):
+        z = g.scale(x, Mono.of(width=scale), "scale")
+        return g.act(g.offset(z, "shift", value=offset), "relu", name="activation")
+    d = _row(change)
+    if offset > 0 and scale < 0:
+        assert d.refuted_premises == {("y", p.name) for p in (BOUNDED_CENTRED_SHARE, LAYER_NORM_UNCORRELATED)}
+    else:
+        assert not d.refuted_premises
+
+
+def test_cancelled_shifts_leave_the_premise_open():
+    d = _row(lambda g, x: g.offset(g.offset(x, "positive", value=1), "negative", value=-1))
+    assert not d.refuted_premises
+
+
+def test_a_fixed_size_row_without_a_cross_moment_certificate_is_open():
+    d = _row(lambda g, x: g.offset(g.norm(x, "centered", kind="layer", gain=False), "shift", value=1),
+             growing=False)
+    assert not d.refuted_premises
+
+
+@pytest.mark.parametrize("scale", [ONE, Mono.of(width=-1)])
+@pytest.mark.parametrize("constant", [True, False])
+def test_unit_activation_scale_can_cancel_a_shift(scale, constant):
+    def change(g, x):
+        z = g.offset(g.zero(x, "zero"), "two", value=2) if constant else x
+        branch = g.act(g.scale(z, scale, "scaled"), "abs", name="branch")
+        if constant:
+            return g.add(x, g.offset(branch, "minus", value=-1), "sum")
+        return g.offset(branch, "sum", value=1)
+    d = _row(change)
+    assert not d.refuted_premises
+    rules = parameterize(d, ADAM, UnitInit())
+    for width in (1, 4, 16):
+        m = _model(d, rules, width=width, with_derivation=False, unit=True, seq_len=1)
+        _, seen = m(None, record=True, inputs={"x": torch.ones(2, 1, 8)})
+        if constant:
+            assert torch.equal(seen["sum"][0], seen["W_in"][0])
+        else:
+            assert seen["sum"][0].var(dim=-1).min() > 0
+
+
+@pytest.mark.parametrize("unit", [False, True])
+def test_unit_own_row_rescaling_can_undo_a_shrinking_summand(unit):
+    g = Graph()
+    vocab, h, k = g.dim("vocab", base_size=8), g.dim("h", width=1, base_size=64), g.dim("k", base_size=8)
+    x = g.linear(g.input("tokens", vocab, encoding="one_hot"), h, "W")
+    small = g.scale(x, Mono.of(depth=-1), "small")
+    tied = g.linear(small, vocab, "tied", shared="W", parameter_transpose=True)
+    y = g.norm(g.offset(tied, "shift", value=1), "y", kind="layer", eps=1e-6)
+    g.loss(g.linear(y, k, "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert not d.refuted_premises
+    assert BOUNDED_CENTRED_SHARE in d.stated
+    rules = parameterize(d, ADAM, UnitInit()) if unit else parameterize(d, ADAM)
+    base = {n: dim.base_size for n, dim in g.dims.items()}
+    for depth in (1, 16, 256):
+        shape = Shape(base, {"width": 1, "depth": depth}, {})
+        model_at_depth = GraphModel(g, d, rules, shape, unit=unit, seq_len=1)
+        if depth == 1:
+            initial = model_at_depth.state_dict()
+        else:
+            model_at_depth.load_state_dict(initial)
+        _, seen = model_at_depth(torch.arange(base["vocab"]).view(-1, 1), record=True)
+        if depth == 1:
+            reference = seen["tied"][0]
+            assert reference.var(dim=-1).min() > 0
+        assert torch.equal(seen["tied"][0], reference if unit else reference / depth)
+
+
+@pytest.mark.parametrize("written", [False, True])
+def test_cancelled_source_is_not_a_nonzero_witness(written):
+    g = Graph()
+    i, h = g.dim("i", base_size=8), g.dim("h", width=1, base_size=8)
+    u = g.linear(g.input("x", i, encoding="dense"), h, "W")
+    z = g.add(u, g.scale(u, ONE, "negative", base_factor=-1), "cancel")
+    if written:
+        x = g.stream(g.norm(z, "start", gain=False, eps=1e-6), "stream", depth=ONE)
+        g.base_depths["stream"] = 1
+        fresh = g.linear(g.input("noise", i, encoding="dense"), h, "W_noise")
+        y = g.residual(x, g.add(g.stop_gradient(x, "echo"), fresh, "write"), "y", normalized="step")
+    else:
+        r, flat = g.dim("r", width=1, base_size=8), g.dim("flat", width=2, base_size=64)
+        copied = g.expand(z, (h, r), "copy", new=(1,))
+        y = g.norm(copied, "y", kind="layer", over=(r,), eps=1e-6)
+        y = g.reshape(y, (flat,), "merge")
+    g.loss(g.linear(y, i, "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert not d.refuted_premises
+    if written:
+        op = d.graph.tensors["y"].producer
+        depth, = [s for s in of(op).accumulations(op, d) if s.what == "depth"]
+        assert UNCORRELATED_WRITES in depth.assumes
+    else:
+        assert LAYER_NORM_UNCORRELATED in d.stated and BOUNDED_CENTRED_SHARE in d.stated
+
+
+def test_missing_core_leaves_shift_stated(monkeypatch):
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning):
+        d = derive_for(model(shrink=ONE), ADAM)
+    assert core.UNAVAILABLE in d.stated
+    assert LAYER_NORM_UNCORRELATED in d.stated
+    assert not d.refuted_premises
+
+
+def test_equal_scale_remainder_without_a_cross_moment_proof_is_open():
+    d = derive_for(model(written=True, shrink=ONE, wrapper="opaque"), ADAM)
     assert not d.refuted_premises
     assert not any(rule.refused for rule in parameterize(d, ADAM).values())
 
@@ -72,6 +235,17 @@ def test_exact_rewrites_keep_the_witness(written, wrapper):
     d = derive_for(model(written=written, wrapper=wrapper, residue=False), ADAM)
     premise = UNCORRELATED_WRITES if written else BOUNDED_CENTRED_SHARE
     assert ("y", premise.name) in d.refuted_premises
+
+
+@pytest.mark.parametrize("written,premise", [(False, BOUNDED_CENTRED_SHARE), (True, UNCORRELATED_WRITES)])
+def test_zero_init_override_keeps_the_affine_witness(written, premise):
+    graph = model(written=written, wrapper="bias", residue=False)
+    declared = derive_for(graph, ADAM)
+    graph.params["zero_bias"].zero_init = False
+    drawn = derive_for(graph, ADAM)
+    overridden = derive_for(graph, ADAM, init={"zero_bias": "zero"})
+    assert ("y", premise.name) not in drawn.refuted_premises
+    assert ("y", premise.name) in overridden.refuted_premises == declared.refuted_premises
 
 
 def test_joint_ray_is_recorded_without_a_coordinate_axis_witness():
@@ -132,7 +306,7 @@ def test_a_gradient_cut_stops_upstream_refusal_without_cutting_value_reads():
 
 @pytest.mark.parametrize("write,refuted", [
     ("dominated", False), ("antiparallel", True), ("zero-factor", True), ("free-zero-factor", True),
-    ("cancelled", False),
+    ("cancelled", False), ("opaque-cancelled", True),
 ])
 def test_residual_combines_copy_powers_and_compares_the_remainder(write, refuted):
     g = Graph()
@@ -150,6 +324,9 @@ def test_residual_combines_copy_powers_and_compares_the_remainder(write, refuted
         rest = g.scale(sx, None if write == "free-zero-factor" else ONE, "zero_factor", base_factor=0)
     else:
         rest = g.linear(g.input("noise", i, encoding="dense"), h, "W_write")
+        if write == "opaque-cancelled":
+            u = g.act(rest, "relu", name="opaque")
+            rest = g.add(u, g.scale(u, ONE, "negate", base_factor=-1), "cancel")
     y = g.residual(x, g.add(echo, rest, "write"), "y", normalized="step")
     g.loss(g.linear(y, k, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
@@ -187,19 +364,6 @@ def test_refutation_does_not_remove_another_norms_open_premise():
     assert BOUNDED_CENTRED_SHARE in rules["W_clean"].assumes
     assert BOUNDED_CENTRED_SHARE not in rules["W_in"].assumes
     assert not rules["W_clean"].refused
-
-
-def test_incomparable_copy_powers_do_not_refute_on_their_componentwise_join():
-    width, depth = Mono.of(width=1), Mono.of(depth=1)
-    ray = polynomial_dominance({width: -1, depth: -1}, ONE, width + depth, centred=True)
-    assert ray is None or ray and max(width.at(ray), depth.at(ray)) >= (width + depth).at(ray)
-
-
-def test_centred_remainder_can_tie_only_on_a_nonunit_joint_ray():
-    skew = Mono.of(width=2, heads=-1)
-    upper = mono_max((skew, -skew))
-    ray = polynomial_dominance({ONE: -1}, ONE, upper, centred=True)
-    assert ray and ray["heads"] == 2 * ray["width"]
 
 
 @pytest.mark.parametrize("base_depth", [None, 1, 2], ids=["undeclared", "one-block", "two-blocks"])

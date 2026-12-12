@@ -1,136 +1,140 @@
-"""Exact init affine lineage. These witnesses can only add refusals, never admit a coefficient."""
+"""Translate declared init maps to the verified core's lineage language."""
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from dataclasses import dataclass, replace
-from fractions import Fraction
-from typing import TYPE_CHECKING
 
-from . import coordinates, provenance
-from .exponents import ONE, mono_max, nonnegative_ray, ray_label, witness
+from . import coordinates, core, measurable, provenance
+from .exponents import ONE
 from .jets import Jet
 
-if TYPE_CHECKING:
-    from .exponents import Mono
-    from .graph import Tensor
+
+def _affine(op, primitive):
+    if any(isinstance(v, float) and not math.isfinite(v) for v in op.attrs.values()):
+        return None
+    zeros = [Jet.constant(0) for _ in op.inputs]
+    origin = primitive.jet(op, zeros)
+    slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
+    if origin is None or any(slot is None for slot in slots):
+        return None
+    return origin.value[0], [slot.value[1] for slot in slots]
 
 
-@dataclass(frozen=True)
-class Term:
-    source: Tensor | None              # None: scalar constant
-    power: Mono = ONE
-    coordinates: tuple = ()
+UNIT = core.lineage_source(0, 0, ONE, False)
 
 
-def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
-    """Scalar affine terms at init; coordinate maps stay attached to nonconstant terms."""
-    return _Lineage(zero, stop).read(t)
+def _positive_base(base):
+    from .primitives.base import AT_LEAST, EXACT
+    return base is not None and base.side in (AT_LEAST, EXACT) and base.value > 0
 
 
-class _Lineage:
-    def __init__(self, zero, stop):
-        self.zero, self.stop = zero, stop
-        self.memo = {}
+def _live_source(t, d, base):
+    from .onset import copies_at_init
+    from .primitives import of
+    from .primitives.base import KeepsStreamMoment, declared_base
+    from .primitives.stream import stream_updates
+    if _positive_base(base):
+        return True
+    if t.producer is None or of(t.producer).stream_role not in ("start", "update"):
+        return False
+    start = d.graph.stream_of(t)
+    updates = stream_updates(start, d.graph)
+    if len(updates) != 1 or not isinstance(rule := of(updates[0]), KeepsStreamMoment):
+        return False
+    initial = declared_base(start.producer.inputs[0])
+    zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
+    return _positive_base(initial) and rule.keeps_energy(updates[0], initial, copies_at_init(d.graph, zero))
 
-    def read(self, t):
-        if t not in self.memo:
-            self.memo[t] = self.expand(t)
-        return self.memo[t]
 
-    def expand(self, t):
-        from .entrywise_cones import scalar_cone_op
-        from .primitives import of
+def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
+    """Pull coordinate maps to the leaves: pointwise functions commute with reindexing."""
+    from .entrywise_cones import scalar_cone_op
+    from .own_rows import own_rows, unit_rescales
+    from .primitives import of
+    from .primitives.base import declared_base
+    rows = measurable.rows(d)
+    ids, maps = {stream: 1}, {}
+    live = {0}  # the uniform unit
+    budget = 512  # bound expansion on shared DAGs; an opaque leaf has no size
+
+    def source(t, path, *, opaque=False):
+        original = held = coordinates.source(t.name, t.dims)
+        for op in path:
+            held = of(op).held_coordinates(op, held)
+            if held is None:
+                break
+        coord = 0 if held == original else maps.setdefault((held, path if held is None else ()), len(maps) + 1)
+        key = ids.setdefault(t, len(ids) + 1)
+        if opaque or (t is not stream and any(unit_rescales(op, own) for op in d.graph.upstream_ops((t,)))):
+            return core.lineage_opaque(key, coord)
+        if energy and _live_source(t, d, declared_base(t, d.graph)):
+            live.add(key)
+        parity = rows.facts.parity[t.name]
+        orth = bool(parity.odd) if stream is None else provenance.odd_product(parity, rows.facts.parity[stream.name])
+        base = declared_base(t) if fixed and not coord and t.dims == x.dims else None
+        white = base is not None and bool(over) and set(over) <= base.centred
+        return core.lineage_source(key, coord, d.forward[t.name], orth or white, white)
+
+    def read(t, path=(), whole=True):
+        nonlocal budget
+        budget -= 1
         op = t.producer
-        leaf = {Term(t, coordinates=coordinates.source(t.name, t.dims)): Fraction(1)}
-        if self.zero(t):
-            return {}
-        if t is self.stop or op is None:
-            return leaf
-        p = of(op)
-        if p.stream_role is not None:
-            return leaf
-        if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
-            return self.read(op.inputs[0])
-        if multiplier := p.scalar_multiplier(op):
-            coef, power = multiplier
-            if not coef:
-                return {}
-            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
-        if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
-            affine = self.affine(op, p)
-            return leaf if affine is None else affine
-        if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
-            x = op.inputs[0]
-            if p.held_coordinates(op, coordinates.source(x.name, x.dims)) is None:
-                return leaf
-            out = defaultdict(Fraction)
-            for term, coef in self.read(x).items():
-                mapped = () if term.source is None else p.held_coordinates(op, term.coordinates)
-                if mapped is None:
-                    return leaf
-                out[replace(term, coordinates=mapped)] += coef
-            return {term: coef for term, coef in out.items() if coef}
-        return leaf
-
-    def affine(self, op, primitive):
-        if any(isinstance(value, float) and not math.isfinite(value) for value in op.attrs.values()):
-            return None                    # the exact real jet cannot represent a nonfinite scalar
-        zeros = [Jet.constant(0) for _ in op.inputs]
-        origin = primitive.jet(op, zeros)
-        slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
-        if origin is None or any(slot is None for slot in slots):
+        if rows.zeros[t.name]:
             return None
-        out = defaultdict(Fraction, {Term(None): origin.value[0]})
-        for x, slot in zip(op.inputs, slots):
-            if slot.value[1]:
-                for source, coef in self.read(x).items():
-                    out[source] += slot.value[1] * coef
-        return {source: coef for source, coef in out.items() if coef}
+        if budget < 0:
+            return source(t, path, opaque=True)
+        if t is stream or op is None:
+            return source(t, path)
+        p = of(op)
+        # Unit gauge can rescale a whole homogeneous output, never a summand
+        # whose relative coefficient the checker would use for cancellation.
+        if p.stream_role is not None or not whole and unit_rescales(op, own):
+            return source(t, path)
+        if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
+            return read(op.inputs[0], path, whole)
+        if multiplier := p.scalar_multiplier(op):
+            c, power = multiplier
+            term = read(op.inputs[0], path, whole)
+            return core.lineage_mul(c, power, term) if c and term else None
+        if scalar_cone_op(op) and not op.has_factor:
+            if p.affine and p.scalar_function(op) == () and (affine := _affine(op, p)):
+                offset, slots = affine
+                result = core.lineage_mul(offset, ONE, UNIT) if offset else None
+                single = whole and not offset and sum(map(bool, slots)) == 1
+                for c, arg in zip(slots, op.inputs):
+                    if c and (term := read(arg, path, single)):
+                        part = core.lineage_mul(c, ONE, term)
+                        result = part if result is None else core.lineage_add(result, part)
+                return result
+            if stream is None and (branch := p.half_line_term(op)):
+                term = read(op.inputs[0], path, whole)
+                return core.lineage_bend(branch, term) if term else None
+        if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
+            arg = op.inputs[0]
+            if p.held_coordinates(op, coordinates.source(arg.name, arg.dims)) is not None:
+                return read(arg, (op, *path), whole)
+        return source(t, path)
+
+    with provenance.scoped():
+        own = provenance.cached(("lineage own rows",), d.graph,
+                                lambda: own_rows(d.graph, provenance.init_provenance(d.graph)))
+        term = read(x)
+    return term, live
 
 
-def upper_bound(parts, forward):
-    """Triangle-inequality RMS upper bound on the represented terms."""
-    return mono_max(term.power + (ONE if term.source is None else forward[term.source.name]) for term in parts)
+def lineage(x, d, *, stream=None, size=ONE, fixed=0, over=()):
+    term, _ = _term(x, d, stream=stream, fixed=fixed, over=over)
+    return core.lineage(stream is not None, size, term, fixed) if term else {}
 
 
-def smaller_ray(parts, forward, lower) -> str | None:
-    """An exact ray where the remainder's upper envelope vanishes relative to an attained term."""
-    upper = upper_bound(parts, forward)
-    ray = None if upper is None else witness(ONE, upper - lower)
-    return None if ray is None else ray_label(ray)
-
-
-def polynomial_dominance(coefficients, lower, upper, *, centred):
-    """{} if a nonvanishing copy dominates globally, else one exact witness or None if unproved.
-
-    On a ray, collect powers again after projection: distinct monomials can coincide and cancel there.
-    Centred remainder terms may tie the copy; otherwise they must be strictly smaller.
-    """
-    assert coefficients
-    leading = mono_max(coefficients) + lower
-    same_sign = all(c > 0 for c in coefficients.values()) or all(c < 0 for c in coefficients.values())
-    if same_sign and (upper is None or centred and any(upper.le(power + lower) for power in coefficients)):
-        return {}
-    axes = sorted(leading.axes | (upper.axes if upper is not None else set())
-                  | set().union(*(m.axes for m in coefficients)))
-    rays = [{axis: Fraction(1)} for axis in axes] + [dict.fromkeys(axes, Fraction(1))]
-    for power in coefficients:
-        competitors = [m + lower for m in coefficients if m != power]
-        if upper is not None:
-            competitors.append(upper)
-        if competitors and (ray := witness(power + lower, mono_max(competitors))):
-            rays.append(ray)
-        elif centred and upper is not None and (ray := nonnegative_ray(power + lower - upper, axes)):
-            rays.append(ray)
-    for ray in rays:
-        if not ray:
-            continue
-        lead = defaultdict(Fraction)
-        for power, coefficient in coefficients.items():
-            lead[power.at(ray)] += coefficient
-        order = max((k for k, c in lead.items() if c), default=None)
-        if order is not None and (upper is None or order + lower.at(ray) > upper.at(ray)
-                                  or centred and order + lower.at(ray) == upper.at(ray)):
-            return ray
-    return None
+def energy(x, d):
+    """Peel nonzero row multipliers and exact repetitions; require a surviving positive-energy source."""
+    from .primitives import of
+    from .primitives.base import RowMultiple
+    while (op := x.producer) is not None:
+        p = of(op)
+        if not (isinstance(p, RowMultiple) and p.row_multiple(op, x.dims)
+                or len(op.inputs) == 1 and p.copy_axes(op, repeated=True) and "forward" in p.exact_quantities(op)):
+            break
+        x = op.inputs[0]
+    term, live = _term(x, d, energy=True)
+    return term is not None and core.lineage_energy(term, live)

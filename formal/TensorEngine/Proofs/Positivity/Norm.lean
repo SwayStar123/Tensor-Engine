@@ -13,7 +13,7 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.NormNum
 import TensorEngine.Proofs.Norm
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -213,7 +213,7 @@ lemma integral_vjp_form {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (vo
     simp only [hvar, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     field_simp
   have h2 : ∀ (w : Fin n → ℝ) (e : ℝ), ∫ ω, (∑ j, u j ω * w j) ^ 2 * e = s ^ 2 * (∑ j, w j ^ 2) * e := fun w e => by
-    rw [integral_mul_const, second_moment_weighted_uncorr s u w hL2 horth hvar]
+    rw [integral_mul_const, Gram.expand_orth_uniform (s ^ 2) u w hL2 horth hvar]
   have hI2 : Integrable (fun ω => meanSquare n (fun j => u j ω) / D - (∑ j, u j ω * x j) ^ 2 * c) :=
     hI1.sub (hI x c)
   simp only [hF]

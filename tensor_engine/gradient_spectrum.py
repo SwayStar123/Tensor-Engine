@@ -55,6 +55,7 @@ from fractions import Fraction
 import numpy as np
 
 from .assumptions import Stated
+from .closed_forms import gram_moments, gram_pair
 
 GAUSSIAN_GRADIENT = Stated(
     "gaussian_rotated_gradient",
@@ -83,8 +84,7 @@ def step_samples(other: np.ndarray, positions: int) -> tuple[float, float, float
     """(k, Q, R) of one step's Gram matrix A = X X^T / P for P = ``positions`` inputs of covariance spectrum
     ``other``: Q = E (tr A)^2, R = E tr A^2, k = Q / R, the effective number of independent samples."""
     t1, t2 = float(other.sum()), float((other ** 2).sum())
-    q = t1 ** 2 + 2 * t2 / positions
-    r = t1 ** 2 / positions + (1 + 1 / positions) * t2
+    q, r = gram_moments(t1 ** 2, t2, positions)
     return q / r, q, r
 
 
@@ -157,7 +157,7 @@ def participation(lam: np.ndarray, other: np.ndarray, positions: int, beta: floa
     else:
         steps = steps if steps is not None else math.ceil(8 / (1 - beta))
         total, squares = sample_overlaps(lam, ema_weights(beta, steps, max(1, round(k))))
-    return (total ** 2 / squares * q + 2 * r) / (q + 2 * r)
+    return gram_pair(q, r, total ** 2 / squares, 1, 1) / gram_pair(q, r, 1, 1, 1)
 
 
 def identification(lam: np.ndarray, n_samples: float) -> float:

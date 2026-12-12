@@ -38,9 +38,7 @@ theorem updateAction_independent (m nn : ℝ → ℕ) (kf s : ℝ → ℝ) (D : 
     (hD0 : ∀ i j, ∫ ω, D N i j ω = 0) (hDs : ∀ i j, ∫ ω, (D N i j ω) ^ 2 = s N ^ 2)
     (hind : ∀ i, IndepFun (fun ω j => D N i j ω) (fun ω j => X N ω j)) :
     EQ Ω m (linRV m nn kf (fun N ω i j => D N i j ω) X) N = kf N ^ 2 * s N ^ 2 * ((nn N : ℝ) * EQ Ω nn X N) := by
-  have horth : ∀ i j j', j ≠ j' → ∫ ω, D N i j ω * D N i j' ω = 0 := fun i j j' hjj' => by
-    rw [((hiid i).indepFun hjj').integral_fun_mul_eq_mul_integral (hD2 i j).aestronglyMeasurable
-      (hD2 i j').aestronglyMeasurable, hD0, zero_mul]
+  have horth := fun i => Gram.orth_of_iIndepFun (D N i) (hD2 i) (hiid i) (hD0 i)
   exact EQ_linear_init m nn kf s D X N hm hn hD2 hX2 horth hDs hind
 
 /-- **The flat-spectrum update's action**, from claims.FLAT_UPDATE_ACTION: ΔW = s Q with Q having orthonormal rows at

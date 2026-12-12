@@ -43,12 +43,14 @@ CHANGE_DRAWS = 400      # fixed-seed quadrature draws per size
 CHANGE_SE_BOUND = 0.01  # the model slope's quadrature SE above which it is refused
 
 
-def joint_router(fan_experts: int | Fraction = 0, free: bool = False) -> Graph:
+def joint_router(fan_experts: int | Fraction = 0, free: bool = False, *, graph: Graph | None = None,
+                 axis: str = "experts", fan_width: int = 1) -> Graph:
     """A router whose fan-in grows with the width and members with the experts, read by a vocab readout: its softmax
     has no derived mixed-ray reading."""
-    g = Graph()
-    vocab, members = g.dim("vocab"), g.dim("members", experts=1)
-    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1, experts=fan_experts), "embed"), "ln")
+    g = Graph() if graph is None else graph
+    vocab, members = g.dim("vocab"), g.dim("members", **{axis: 1})
+    source = g.dim("source", width=fan_width, **{axis: fan_experts})
+    x = g.norm(g.linear(g.input("tokens", vocab), source, "embed"), "ln")
     p = g.feature_softmax(g.linear(x, members, "W_logits"), members, "p")
     g.loss(g.linear(g.scale(p, name="free") if free else p, vocab, "unembed"), CROSS_ENTROPY)
     return g
@@ -106,11 +108,12 @@ def _own_step(groups, name: str) -> None:
 
 
 def measured(optimizer, axis: str = "width") -> Mean:
-    """`joint_router`'s change factor along ``axis`` (`swept`) over `RATIOS`: per seed, the least-squares slope of
+    """`joint_router`'s change factor along ``axis`` over `RATIOS`: per seed, the least-squares slope of
     N rms(dp) / rms(ds), ds and dp the logits' and weights' change from one step of the logits' weight alone on
     `validate.measure`'s path (its groups, inputs, targets and mean loss)."""
-    graph, seq, batch = joint_router(), SETTINGS["seq"], SETTINGS["batch"]
-    d, rules = _trial(graph, optimizer, axis, **SETTINGS)
+    seq, batch = SETTINGS["seq"], SETTINGS["batch"]
+    d, rules = _trial(joint_router(), optimizer, axis, **SETTINGS)
+    graph = d.graph
     factors = {r: [] for r in RATIOS}
     for ratio in RATIOS:
         shape = Shape(JOINT_BASE, _rates(axis, ratio), {})
@@ -179,7 +182,7 @@ def _refusal(d, optimizer, op, models, axis: str) -> str | None:
         return f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
     if (why := _scope(d.graph, producer)[1]) is not None:
         return why
-    if (law := init_provenance(d.graph, {}).law.get(producer.inputs[0].name)) != "gaussian":
+    if (law := init_provenance(d.graph).law.get(producer.inputs[0].name)) != "gaussian":
         return f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
     positions = next(c for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
     group = _own_group(models[0], optimizer, param)

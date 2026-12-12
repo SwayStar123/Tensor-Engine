@@ -15,8 +15,6 @@ from fractions import Fraction
 from functools import reduce
 from statistics import NormalDist
 
-from scipy.integrate import quad
-
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import MomentStatistic, Optimizer
 from ..errors import DerivationError
@@ -24,8 +22,8 @@ from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
-from ..sde import (B, TrainingScale, Undetermined, entrywise_batch_law, parameter_moments, parameter_schedules,
-                   row_premises, sums_batch)
+from ..sde import (B, TrainingScale, Undetermined, entrywise_batch_law, parameter_schedules,
+                   row_premises, step_root_moment, sums_batch)
 from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
@@ -230,11 +228,11 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         if name in schedules:
             s = schedules[name]
             group = training[name] if isinstance(training, Mapping) else training
-            _, b, dominance, error = parameter_moments(d.graph, group, s.exposure, require_first=False)
+            b, read, error = step_root_moment(d.graph, group, s)
             batch, rows = entrywise_batch_law(d, name, b, error)
             step, axes = s.update, s.axes
-            moments, schedule = (*loss, dominance), s.assumes
-            stated += [dominance, *rows, *s.assumes]
+            moments, schedule = (*loss, *read), s.assumes
+            stated += [*read, *rows, *s.assumes]
         memory = row_premises(d, name) if rows else ()      # statistics: admitted with the gradient, on memory
         dense = support_premises(r.geometry)       # what the rows reading full or column support rest on
         premises = d.param_stated.get(name, ())
@@ -477,7 +475,7 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
 
 def block_fractions(fmt: BlockScaled, rms: float) -> Fractions:
     """Predicted fractions of a block-scaled tensor's entries that clamp at the element max (overflow), become
-    subnormal or flush, by quadrature over the block amax under the entry law, for the conversion recipe of
+    subnormal or flush, by exact binade masses under the entry law, for the conversion recipe of
     `BlockScaled` (round-to-nearest-even, clamping). Refuses an RMS whose bulk needs a shared exponent outside E8M0's
     range, where that recipe is not specified (`docs/papers/mx.md`)."""
     k, e = fmt.block, fmt.element
@@ -486,30 +484,23 @@ def block_fractions(fmt: BlockScaled, rms: float) -> Fractions:
         raise DerivationError(f"rms {rms:g}: the block amax needs shared exponents outside "
                               f"[{fmt.scale_min_exponent}, {fmt.scale_max_exponent}]")
 
-    def cdf(t: float) -> float:
-        return within(t / rms)
+    # F = within. Omitted scales contribute at most F(1/64)^k + k beyond(16) to each fraction
+    # (union bound; < 4.1e-56 for MX's k=32), apart from floating-point roundoff.
+    # For smaller nonstandard blocks include lower binades down to the shared exponent floor.
+    lo = max(fmt.scale_min_exponent + e.emax, lo - max(0, math.ceil(192 / k) - 6))
+    overflow, normal, flush = map(float, (e.overflow, e.normal, e.flush))
 
-    def density(m: float) -> float:
-        return math.sqrt(2 / math.pi) / rms * math.exp(-0.5 * (m / rms) ** 2)
+    def binade(j):
+        a = 2.0 ** j / rms
+        b = 2 * a
+        scale = 2.0 ** (j - e.emax) / rms
+        # For amax in [a,b), a tagged entry above overflow >= a needs only the other k-1 below b.
+        # An entry below normal <= a needs their maximum in [a,b). Use survival differences in the tail.
+        upper = within(b) ** (k - 1)
+        threshold = min(b, scale * overflow)
+        clamp = (beyond(threshold) - beyond(b) if b > 1 else within(b) - within(threshold)) * upper
+        mass = upper - within(a) ** (k - 1)
+        return clamp, within(scale * normal) * mass, within(scale * flush) * mass
 
-    def scale(m: float) -> float:
-        return 2.0 ** (floor_log2(Fraction(m)) - e.emax)
-
-    def integrate(f) -> float:
-        # over the amax bulk [rms / 64, 16 rms] (outside: probability below 1e-50), split at the powers of two
-        edges = [0.0] + [2.0 ** j for j in range(lo, hi + 1)]
-        return sum(quad(f, a, b, limit=200)[0] for a, b in zip(edges, edges[1:]))
-
-    # the amax m has density k F(m)^(k-1) f(m); given it, the other k-1 entries are i.i.d. with cdf F / F(m) on [0, m],
-    # so a fraction (k-1)/k of entries is non-maximal and lands in (a, b) with probability (F(b) - F(a)) / F(m)
-    def others(band):
-        return (k - 1) * integrate(lambda m: cdf(m) ** (k - 2) * density(m) * band(m))
-
-    def clamps(m):
-        return m >= scale(m) * float(e.overflow)
-
-    maximal = integrate(lambda m: cdf(m) ** (k - 1) * density(m) * clamps(m))
-    overflow = maximal + others(lambda m: max(cdf(m) - cdf(scale(m) * float(e.overflow)), 0.0))
-    subnormal = others(lambda m: cdf(min(scale(m) * float(e.normal), m)))
-    flush = others(lambda m: cdf(min(scale(m) * float(e.flush), m)))
-    return Fractions(overflow, subnormal, flush)
+    bins = [binade(j) for j in range(lo, hi)]
+    return Fractions(*map(math.fsum, zip(*bins)))

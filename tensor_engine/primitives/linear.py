@@ -814,7 +814,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
                  and not op.value_mapped)
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
-        init = op.param.init_use or op
+        init = (op.param.init_use if graph is None else graph.init_use(op.param)) or op
         plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
         drawn = init is op or plain and _same_gain(init, op)
         if not (fresh and drawn) or found is None:
@@ -887,6 +887,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
+                        gaussian_source=independent and growing and not scaled_rows,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
                         gated=True if per_use else None, atom=None, row_atom=row_atom)
 

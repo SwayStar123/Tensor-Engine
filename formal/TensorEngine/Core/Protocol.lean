@@ -15,24 +15,50 @@ def nat : Parser Nat := do
   | some n => pure n
   | none => throw s!"expected a natural number, got '{t}'"
 
+def hexDigit (c : Char) : Option Nat :=
+  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
+  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
+  else none
+
+/-- Assemble large operands in a balanced tree rather than shifting a growing integer once per digit. -/
+private def hex (s : ByteArray) (i n : Nat) : Option Nat := do
+  if n = 0 then none
+  else if n = 1 then hexDigit (Char.ofNat (← s[i]?).toNat)
+  else
+    let k := n / 2
+    return ((← hex s i (n - k)) <<< (4 * k)) + (← hex s (i + n - k) k)
+termination_by n
+decreasing_by all_goals omega
+
 def int : Parser Int := do
   let t ← token
-  match t.toInt? with
-  | some n => pure n
-  | none => throw s!"expected an integer, got '{t}'"
+  if let some n := t.toInt? then return n
+  if t.startsWith "0x" || t.startsWith "-0x" then
+    let neg := t.startsWith "-"
+    let i := if neg then 3 else 2
+    if let some n := hex t.toUTF8 i (t.utf8ByteSize - i) then
+      return if neg then -Int.ofNat n else Int.ofNat n
+  throw "expected an integer"
 
-/-- `<num> <den>`. -/
+/-- `<num> <den>`, decimal or `0x` followed by uppercase hex digits. -/
 def rat : Parser Rat := do
   let num ← int
-  let den ← nat
+  let den ← int
+  if den < 0 then throw "a negative denominator"
   if den == 0 then throw "a zero denominator"
-  pure (mkRat num den)
+  pure (mkRat num den.toNat)
 
 def repeatP {α : Type} (p : Parser α) : Nat → Parser (List α)
   | 0 => pure []
   | k + 1 => do
     let a ← p
     pure (a :: (← repeatP p k))
+
+/-- Bound the depth of recursive consumers as well as that of the parser. -/
+def boundedList {α : Type} (p : Parser α) : Parser (List α) := do
+  let n ← nat
+  if n > 256 then throw "count exceeds 256"
+  repeatP p n
 
 def flag : Parser Bool := do
   match ← token with

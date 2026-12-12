@@ -711,7 +711,6 @@ def _exponents(case, optimizer, steps):
 
 
 # base lrs (O(1) constants): SGD's 0.8 is 0.1 on the 8-position summed loss, as the mean loss's step
-@pytest.mark.slow
 @pytest.mark.parametrize("optimizer, lr", [(ADAM, 0.1), (SGD, 0.8)], ids=["adam", "sgd"])
 @pytest.mark.parametrize("case, steps", [("copy_sum", 0), ("copy_sum_frozen", 0), ("copy_sum", 2),
                                          ("copy_sum_frozen", 2)])
@@ -1263,7 +1262,7 @@ def test_a_prefix_confined_to_a_fixed_rank_span_counts_its_positions_by_that_ran
     from tensor_engine.assumptions import SPAN_RANK_POSITIONS
     g = _span_prefix(fixed, between)
     d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
-    w = g.tensors["W"].producer
+    w = d.graph.tensors["W"].producer
     assert w.attrs.get("span_rank", False) == fixed and (w.attrs["positions"] == ONE or not fixed)
     assert (SPAN_RANK_POSITIONS in d.param_stated["W"]) == fixed
     if not fixed:
@@ -1450,7 +1449,8 @@ def test_an_incomparable_span_cap_refuses_only_a_sign_step():
     from tests.plants.engine import _incomparable_span
     for optimizer in (SGD, MUON):
         g = _incomparable_span()
-        assert derive_for(g, optimizer).params["W"].grad is not None and "incomparable" in g.tensors["W"].producer.attrs
+        derived = derive_for(g, optimizer)
+        assert derived.params["W"].grad is not None and "incomparable" in derived.graph.tensors["W"].producer.attrs
     with pytest.raises(DerivationError, match="a sign step's P_eff"):
         derive_for(_incomparable_span(), ADAM)
 

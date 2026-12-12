@@ -28,7 +28,7 @@ from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import parameterize
+from tensor_engine.parameterization import MultiplierFree, parameterize
 from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
@@ -42,7 +42,8 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
-from tensor_engine.solve import _excluded_cone, _growth_limits, check_ray_domain, excluded_axis, require_ray_domain
+from tensor_engine import core, ray_domain
+from tensor_engine.solve import _growth_limits, excluded_axis, require_ray_domain
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine.tp.nulltest import particle_t
@@ -62,7 +63,7 @@ from tests.softmax_change_audit import SETTINGS, joint_router
 from tests.test_feature_softmax import (OWN_STEP_REFUSALS, Refusal, _producer,
                                         coupled_logits, gated_scan, grouped_logits, mapped_stream, sparse_logits,
                                         stream_start)
-from tests.test_first_step_pool import BASE as POOL_BASE, BATCH, SEQ, pool_graph
+from tests.first_step_graphs import BASE as POOL_BASE, BATCH, SEQ, pool_graph
 from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
 from tests.tp_models import dense_tanh_mlp
@@ -421,13 +422,22 @@ def _stack_derived(coherence: Coherence = Coherence.ALIGNED):
     return derive_for(prenorm_mlp_stack(), ADAM, Assumptions(depth_coherence=coherence))
 
 
+_REAL_SOLUTION = depth_law._solution
+
+
+@functools.cache
+def _stack_solution(coherence: Coherence, how: Coherence):
+    """The pre-norm stack's (derived at ``coherence``) end of the blocks' change sum at ``how``, as `depth_law` solves
+    it for `_depth_factors`."""
+    return _REAL_SOLUTION(_stack_derived(coherence), ADAM, MultiplierFree(), how)
+
+
 def _depth_factors(*depths: int, coherence: Coherence = Coherence.ALIGNED, solution=None):
     """`depth_factors` of the pre-norm stack from ``depths`` (default 4 to 32), the ends' exponents changed by
     ``solution(how, exponents)``."""
-    real = depth_law._solution
-
     def solved(d, optimizer, gauge, how):
-        found, exponents = real(d, optimizer, gauge, how)
+        assert d is _stack_derived(coherence) and optimizer is ADAM and type(gauge) is MultiplierFree
+        found, exponents = _stack_solution(coherence, how)  # the unplanted ends, solved once: the plant edits copies
         return found, exponents if solution is None else solution(how, exponents)
     with mock.patch.object(depth_law, "_solution", solved):
         return depth_law.depth_factors(_stack_derived(coherence), ADAM, *(depths or (4, 32)))
@@ -575,7 +585,31 @@ def _router_build(width: int, experts: int, projected: bool = False):
     return require_ray_domain(limits, {"width": width, "experts": experts}, excluded_axis(g, limits))
 
 
+def _without_core_ray(width):
+    limits = _growth_limits(joint_router(-1))
+    with mock.patch.object(core, "_LIB", None):
+        return ray_domain.violations(limits, {"width": width, "experts": 1})
+
+
+def _build_ray(width):
+    return ray_domain.violations(_growth_limits(joint_router(-1)), {"width": width, "experts": 2}, build=True)
+
+
+def _joint_budget(limit):
+    # Excluding both signs of width covers the joint domain. Two groups deep, but five nodes including siblings.
+    width = Mono.of(width=1)
+    limits = tuple(ray_domain.RayLimit("p", m, "grows") for m in (width, -width))
+    with mock.patch.object(ray_domain, "JOINT_DOMAIN_LIMIT", limit):
+        return ray_domain.joint_remaining(limits, "width", "experts", ())
+
+
 FEATURE_SOFTMAX = {
+    "tensor_engine.ray_domain:joint_remaining": Plant(lambda: _joint_budget(4), lambda: _joint_budget(5),
+                                                      raises=DerivationError, core=True),
+    "tensor_engine.ray_domain:violations": (
+        Plant(lambda: _build_ray(4), lambda: _build_ray(2), fired=lambda v: v.excluded is True, core=True),
+        Plant(lambda: _without_core_ray(1), lambda: _without_core_ray(0),
+              fired=lambda v: isinstance(v.excluded, core.Unknown), silent=lambda v: v.excluded is False)),
     "tensor_engine.primitives.delta_rule:DeltaRule.run": Plant(lambda: _run_scan(torch.float16, 128),
                                                                lambda: _run_scan(torch.float32, 128),
                                                                raises=DerivationError),
@@ -606,13 +640,6 @@ FEATURE_SOFTMAX = {
     "tensor_engine.solve:require_ray_domain": (
         Plant(lambda: _router_build(4, 2), lambda: _router_build(2, 2), raises=DerivationError),
         Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError)),
-    "tensor_engine.solve:_excluded_cone": Plant(
-        lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "experts")),
-        lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "depth")), fired=bool),
-    "tensor_engine.solve:check_ray_domain": Plant(
-        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(2), "experts": Fraction(1)}),
-        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(1), "experts": Fraction(1)}),
-        fired=bool),
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
     # 2 members at ratio 1.25 round to 2: a slope would read the rounding as sharpness
@@ -809,14 +836,31 @@ def _absent(d):
     return dataclasses.replace(d, pruning=dataclasses.replace(d.pruning, before=d.pruning.before + (ABSENT,)))
 
 
+def _conditioned_norms() -> Graph:
+    """Two conditioned norms (scale = offset of a linear of a conditioning, as HDiT's AdaRMSNorm) in a residual stack."""
+    g = Graph()
+    d_cond, d, d_in, d_out = g.dim("d_cond", width=1), g.dim("d", width=1), g.dim("in"), g.dim("out")
+    cond = g.norm(g.linear(g.input("cond", d_cond, encoding="dense"), d_cond, "cond_in"), "cond_norm")
+    h = g.linear(g.input("x", d_in, encoding="dense"), d, "embed")
+    for k in range(2):
+        scale = g.offset(g.linear(cond, d, f"n{k}.linear"), f"n{k}.one_plus")
+        branch = g.mul(g.norm(h, f"n{k}.rms", gain=False), scale, f"n{k}.out")
+        h = g.add(h, g.linear(branch, d, f"b{k}"), f"res{k}")
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+# No certified derivation prunes an alternative or a desideratum. Each graph is a small one reaching its step kind at
+# the solver's pruning site: a routed block's duplicated router alternatives; norms conditioned like HDiT's.
+PRUNING_GRAPHS = {"routed": lambda: moe_block(shared_act=None, normalize=False), "conditioned": _conditioned_norms}
+
+
 @functools.cache
 def _solves(name: str) -> list:
-    """The solves of certified derivation ``name``; of the grid graph ``name`` where it is one (no certified derivation
-    prunes an alternative or a desideratum)."""
-    from tests.derivation_grid import GRAPHS
-    if name not in GRAPHS:
+    """The solves of certified derivation ``name``; of `PRUNING_GRAPHS`'s ``name`` where it is one."""
+    if name not in PRUNING_GRAPHS:
         return certificates(name)[2]
-    return SC.capture(lambda: derive_for(GRAPHS[name](), ADAM))
+    return SC.capture(lambda: derive_for(PRUNING_GRAPHS[name](), ADAM))
 
 
 def _pruned(name: str, kind: str, change=lambda step, call: step, last: bool = False):
@@ -856,14 +900,14 @@ def _unimplied(step, call):
 PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("moe", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
-    (("moe", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
+    (("routed", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
+    (("routed", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
      ValueError),
-    (("moe", "alternative", _misremoved), ValueError),
+    (("routed", "alternative", _misremoved), ValueError),
     (("MlpSgd", "always", _self_implied), ValueError),
-    (("hdit", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
+    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
      AssertionError),
-    (("hdit", "desideratum", lambda step, call: dataclasses.replace(
+    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(
         step, target=dataclasses.replace(step.target, why="in no current state"))), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
     (("MlpSgd", "always", lambda step, call: None, True), ValueError),
@@ -876,7 +920,7 @@ def _lean_pruning(*fault):
     return SC._lean_pruning(0, call)
 
 
-def _shifted_witnesses(name: str = "hdit"):
+def _shifted_witnesses(name: str = "conditioned"):
     """`_lean_pruning` of ``name``'s first desideratum pruning, each witness's target row shifted by one."""
     call = _pruned(name, "desideratum")
     shifted = [dataclasses.replace(w, target=(w.target[0], w.target[1] + 1)) for w in SC.pruning_witnesses(call)]
@@ -960,11 +1004,11 @@ SOLVER_CERTIFICATES = {
               raises=ValueError),
         *(Plant(lambda fault=fault: _lean_pruning(*fault), _lean_pruning, raises=raises)
           for fault, raises in PRUNING_FAULTS),
-        Plant(_shifted_witnesses, lambda: _lean_pruning("hdit", "desideratum"), raises=ValueError)),
+        Plant(_shifted_witnesses, lambda: _lean_pruning("conditioned", "desideratum"), raises=ValueError)),
     "tensor_engine.claims.solver_certificates:_lean_pruning.<locals>.removed_index": Plant(
-        lambda: _lean_pruning("moe", "alternative",
+        lambda: _lean_pruning("routed", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
-        lambda: _lean_pruning("moe", "alternative"), raises=ValueError),
+        lambda: _lean_pruning("routed", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [

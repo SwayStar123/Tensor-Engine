@@ -14,18 +14,20 @@ import pytest
 import torch
 from scipy.integrate import quad
 
-from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
-                           rule_memo, separable, solve, vanish)
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, constants, copies, core, derive_for, gauss_quad, index_maps,
+                           lint, ray_domain, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import SHAMPOO, SOAP, Chain
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity, Orthogonal, read_rank
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.model_zoo.models import transformer
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import ParamGeometry, param_geometry
+from tensor_engine.sde import Exposure, TrainingScale, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
-from tests.lean_runner import FORMAL, lake, requires_lean
+from tests.lean_runner import FORMAL, lake, lean_file, requires_lean
 
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -67,6 +69,17 @@ def test_answers_agree_with_exponents(x, y):
     assert total.le(x + y) and (x + y).le(total)
 
 
+def test_product_comparisons_at_large_exact_endpoints():
+    n = 4 * 10 ** 6
+    delta = Fraction(1, 10 ** 55)
+    for k in (-1, 0, 1):
+        assert core.sign_of_product([(Fraction(1, 1 << n), Fraction(1)),
+                                     (Fraction(np.int64(2)), n + k * delta)]) == k
+    assert core.sign_of_product([(Fraction(3 ** 2001), Fraction(1, 2001)), (Fraction(3), Fraction(-1))]) == 0
+    assert core.sign_of_product([(Fraction(3 ** 2003), Fraction(2001, 2003)),
+                                 (Fraction(3 ** 2001), Fraction(-1))]) == 0
+
+
 def test_axis_names_round_trip():
     odd = Mono.of(**{"a b%c\tä": 1})
     assert core.witness(odd, Mono()) == {"a b%c\tä": 1}
@@ -75,13 +88,15 @@ def test_axis_names_round_trip():
 
 
 def test_malformed_requests_are_refused():
+    for text in ("sign-log 200000", "unit-shift 200000", "unit-shift 0 200000", "unit-shift 0 1 200000"):
+        assert core.request(text) == "error count exceeds 256"
     assert core.request("le 1 0 1 0").startswith("error ")
+    for query in ("point 0 0", "cone 1 0 0", "signs 0"):
+        assert core.request(f"exclusion {query}").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
-    for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
-        assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
                                                           "balanced 1 -1", "spectral width", "sign")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
@@ -162,6 +177,12 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.le(x, y)
         core.witness(y, x)
         core.scale_max(x, y)
+    b, d, u, v = (Fraction(1, 2 ** k - 1) for k in (4095, 4094, 4093, 4091))
+    original = Mono.of(batch=b, tokens=d, experts=u)
+    shifted = core.unit_shift(original, Mono.of(experts=-v))
+    assert shifted.get("experts").denominator.bit_length() > 16000
+    assert core.unit_shift(shifted, Mono.of(experts=v)) == original
+    core.lag_ends(0.2, -1.0, 0.8, (1.0, 1.0), 1, 0, 2 ** -40)
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
@@ -178,12 +199,20 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments",
+        "half_line_moments", "lineage", "lineage_energy", "exclusion", "lag_ends",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
+    batch = Mono.of(batch=1)
+    assert Exposure().seen(batch) is batch
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        Exposure(Mono.of(experts=-1)).seen(batch)
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
+    assert core.lineage(False, Mono(), core.lineage_source(0, 0, Mono(), False)) == {}
+    assert not core.lineage_energy(core.lineage_source(0, 0, Mono(), False), [0])
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):
@@ -208,11 +237,83 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(transformer(), "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
+    x = Mono.of(width=1, depth=-1)
+    limit = ray_domain.RayLimit("p", x, "grows")
+    assert ray_domain.intersection((x,), x.axes) is core.UNKNOWN
+    verdict = ray_domain.violations((limit,), {"width": 1, "depth": 2})  # no cancellation
+    assert verdict.excluded is core.UNKNOWN and verdict.limits == (limit,)
+    assert core.UNAVAILABLE.name in verdict.explain()
+    assert ray_domain.intersection((mono_min((x, -x)),), x.axes) is None
+    assert core.lag_ends(1, 1, 0.5, (1, 1), 1, 0, 0.5) is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
     assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
     assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN
+
+
+@pytest.mark.parametrize("fan", [-1, 0], ids=["cancels", "excluded"])
+def test_one_diagonal_cannot_waive_the_joint_ray_midpoint_check(monkeypatch, fan):
+    from tensor_engine import DerivationError, trace
+    from tests.frontend_cases_heads import Scores, example
+    from tests.softmax_change_audit import joint_router
+
+    graph = trace(Scores, example, None, {"x": "BTF"}, axes={"width": (32, 64), "heads": (2, 4)}).graph
+    joint_router(fan, graph=graph, axis="heads")
+    # For fan=0 even a *decided* hit at 1:1 leaves the signed build (width ×4, heads ×½).
+    limits = solve._growth_limits(graph)
+    assert ray_domain.violations(limits, {"width": 1, "heads": 1}).excluded is (fan == 0)
+    assert ray_domain.violations(limits, {"width": 4, "heads": 0.5}, build=True).excluded is False
+    with pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
+        derive_for(graph, ADAM)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning), pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
+        derive_for(graph, ADAM)
+
+
+def test_only_covering_every_joint_direction_waives_the_midpoint_check():
+    from tensor_engine import DerivationError, parameterize, trace
+    from tensor_engine.parameterization import require_branch
+    from tests.frontend_cases_heads import Scores, example
+    from tests.softmax_change_audit import joint_router
+
+    graph = trace(Scores, example, None, {"x": "BTF"}, axes={"width": (32, 64), "heads": (2, 4)}).graph
+    joint_router(graph=graph, axis="heads")
+    # Three auxiliary outputs complete the four open quadrants. Even outputs outside the loss restrict the graph.
+    for i, (w, h) in enumerate(((1, -1), (-1, 1), (-1, -1))):
+        source = graph.dim(f"source{i}", width=w)
+        members = graph.dim(f"members{i}", heads=h)
+        x = graph.input(f"x{i}", source, encoding="dense")
+        graph.feature_softmax(graph.linear(x, members, f"W{i}"), members, f"p{i}")
+    d = derive_for(graph, ADAM)
+    assert solve.EXCHANGE_MIDPOINT in {item.name for item in d.stated}
+    rule = parameterize(d, ADAM)["q.weight"]
+    require_branch(rule, {"width": 4}, ("lr",))
+    require_branch(rule, {"heads": 2}, ("lr",))
+    for w, h in product((4, 0.5), repeat=2):
+        with pytest.raises(DerivationError, match="outside the rule domain"):
+            require_branch(rule, {"width": w, "heads": h}, ("lr",))
+
+
+def test_a_joint_domain_can_consist_of_just_a_wall():
+    from tensor_engine.exponents import Envelope
+
+    w, h = Mono.of(width=1), Mono.of(heads=1)
+    # Leave only width = heads² in the positive quadrant. Replacing ≤ by < would lose this direction.
+    groups = ((w, -h), (-w, h), (-w, -h), (w, h, w - h * 2), (w, h, h * 2 - w))
+    limits = (ray_domain.RayLimit("scores", Envelope(groups), "outside the stated domain"),)
+    assert ray_domain.joint_remaining(limits, "width", "heads", ()) is True
+
+
+def test_without_the_core_only_a_nonconstant_lift_loses_its_crossing(monkeypatch):
+    width = Mono.of(width=1)
+    geometry = ParamGeometry(width, width, uses=Mono(), base_fan_in=64, base_fan_out=64, base_uses=4)
+    monkeypatch.setattr(core, "_LIB", None)
+    (past,) = read_rank(geometry, Orthogonal()).crossovers_at("W")
+    assert past.regime == "past step one" and past.crossover is None and past.constant is None
+    assert core.UNAVAILABLE in past.under
+    one = read_rank(geometry, Orthogonal(momentum=0))
+    assert not one.crossovers_at("W") and core.UNAVAILABLE not in one.stated
 
 
 def _time_params():
@@ -262,6 +363,22 @@ def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     with pytest.raises(core.TimeOverstep) as refused:
         core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, (), core.TimeState())
     assert refused.value.updates == {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}
+
+
+@requires_lean
+def test_moment_request_matches_lean_encoding(tmp_path, monkeypatch):
+    """The request from the activation family through `exact_second_moment` matches `MomentApi.encode`."""
+    log = tmp_path / "core.log"
+    monkeypatch.setenv("TE_CORE_LOG", str(log))
+    core.half_line_moments.__wrapped__.cache_clear()
+    assert constants.exact_second_moment("leaky_relu@0.375") == Fraction(73, 128)
+    probe = tmp_path / "Encode.lean"
+    probe.write_text('import TensorEngine.Core.MomentApi\n'
+                     '#eval IO.println (" ".intercalate (TensorEngine.Core.MomentApi.encode (.pow (.leaky (3/8)) 2)))\n',
+                     encoding="utf-8")
+    result = lean_file(probe)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert log.read_text(encoding="utf-8").split("\t")[0] == result.stdout.strip()
 
 
 @pytest.mark.parametrize("term, executed", [
@@ -483,3 +600,21 @@ def test_c2_refuses_a_mapped_generator_against_itself():
 def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
     """The core's refusals of malformed C2, `tie` and `separable` requests, and `separable`'s fixed point."""
     assert core.request(request_) == reply
+
+
+def test_lineage_tie_requires_a_nonunit_joint_ray():
+    skew, depth = Mono.of(width=2, heads=-1), Mono.of(depth=-1)
+    noise = core.lineage_source(2, 0, mono_max((skew, -skew)), True)
+    stream = core.lineage_source(1, 0, Mono(), False)
+    unit = core.lineage_source(0, 0, Mono(), False)
+    assert core.lineage(True, Mono(), core.lineage_add(stream, noise)) == {"write": "heads=2, width=1"}
+    shifted = core.lineage_mul(Fraction(1), depth, core.lineage_add(unit, noise))
+    assert core.lineage(False, Mono.of(width=1), shifted) == {"mean": "heads=2, width=1"}
+
+
+@pytest.mark.parametrize("order", [Mono(), Mono.of(width=2)])
+def test_lineage_collects_even_opaque_summands_before_comparing_orders(order):
+    stream = core.lineage_source(1, 0, Mono(), False)
+    noise = core.lineage_source(2, 0, order, False)
+    cancel = core.lineage_add(noise, core.lineage_mul(Fraction(-1), Mono(), noise))
+    assert core.lineage(True, Mono(), core.lineage_add(cancel, stream)) == {"write": None}

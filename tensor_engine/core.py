@@ -1,7 +1,7 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
 into a shared library (`tools/build_core.py`) and called through ctypes. The ops `Proofs/Core` proves sound, on parsed
-requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not); the text protocol, its
-parser and the decoding here (through `exponents.normal`) are not.
+requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not). For `moment` alone,
+`MomentApi.run_ok_iff` also covers token parsing and the reply. Text dispatch and Python decoding remain unproved.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
@@ -9,31 +9,37 @@ cached per process, by the scales as written (equal scales written differently a
 call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
 line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
-Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
-at import): it proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
+Without the library (decided once at import) a core call refuses or uses its conservative fallback (`verified`).
+A fallback proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
 rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import operator
 import os
 import sys
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
 
 from .assumptions import Stated, Structure
-from .exponents import Mono, Scale, _exact, normal, representation
+from .errors import DerivationError
+from .exponents import Mono, Scale, _exact, is_mono, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
     sys.platform, "libtecore.so")
 
+NOT_BUILT = "in the verified core, which is not built"
 UNAVAILABLE = Stated("verified core unavailable",
-                     "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
-                     "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
+                     "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
+                     "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's; ray restrictions "
+                     "ignore cancellation and potentially excluded cones get no atlas; rules derived without the core "
+                     "may keep per-axis products where the core would find a coupling")
+REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
 class CoreError(Exception):
@@ -138,8 +144,21 @@ def _unname(token: str) -> str:
     return out.decode()
 
 
+def _integer(n: int) -> str:
+    return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
+
+
+def _parts(q: Fraction) -> tuple[int, int]:
+    """Normalize before formatting or hashing: Fraction can store non-native integers."""
+    return operator.index(q.numerator), operator.index(q.denominator)
+
+
+def _fraction(q: Fraction) -> str:
+    return " ".join(map(_integer, _parts(q)))
+
+
 def _mono(m: Mono) -> str:
-    return " ".join([str(len(m._powers)), *(f"{_name(a)} {p.numerator} {p.denominator}" for a, p in m._powers)])
+    return " ".join([str(len(m._powers)), *(f"{_name(a)} {_fraction(p)}" for a, p in m._powers)])
 
 
 def encode(groups) -> str:
@@ -148,7 +167,7 @@ def encode(groups) -> str:
 
 
 def read_mono(tokens) -> Mono:
-    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens)), int(next(tokens)))
+    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens), 0), int(next(tokens), 0))
                            for _ in range(int(next(tokens)))})
 
 
@@ -177,7 +196,7 @@ _READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 
 @lru_cache(maxsize=1 << 16)
 def _reply(op: str, fx, fy) -> str:
-    """The core's answer text to ``op`` on two scales' groups; a refusal raises and is not cached."""
+    """Scale op reply before normalisation; a refusal raises and is not cached."""
     return ask(f"{op} {encode(fx)} {encode(fy)}")
 
 
@@ -190,9 +209,37 @@ def _answer(op: str, fx, fy):
     return _READ[op](answer)
 
 
+@lru_cache(maxsize=4096)
+def _exclusion_reply(text: str) -> str:
+    return ask(f"exclusion {text}")
+
+
+@verified(lambda text: UNKNOWN)
+def exclusion(text: str) -> str | Unknown:
+    return _exclusion_reply(text)
+
+
 def clear_cache() -> None:
+    _exclusion_reply.cache_clear()
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
+    _sign_reply.cache_clear()
+
+
+@lru_cache(maxsize=1 << 12)
+def _sign_reply(numbers: tuple[int, ...]) -> int:
+    return int(ask(f"sign-log {len(numbers) // 4} {' '.join(map(_integer, numbers))}"))
+
+
+def sign_of_product(terms: Iterable[tuple[Fraction, Fraction]]) -> int:
+    """Sign of prod r^q - 1 for positive r (`signLog_sound`); DerivationError without the core.
+    ValueError if undecided, past 256 terms or with a cleared exponent of more than 4097 bits."""
+    if not available():
+        raise DerivationError(REQUIRED)
+    try:
+        return _sign_reply(tuple(n for r, q in terms for x in (r, q) for n in _parts(x)))
+    except CoreError as error:
+        raise ValueError(str(error)) from error
 
 
 def _unknown(x: Scale, y: Scale) -> Unknown:
@@ -230,6 +277,19 @@ def scale_max(x: Scale, y: Scale) -> Scale:
 @verified(_exact_sum)
 def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
+
+
+def unit_shift(x: Mono, e: Mono) -> Mono:
+    """A shrinking exposure can revive terms dropped from a normalized envelope. Shift only monomials."""
+    if not is_mono(x) or not is_mono(e):
+        raise TypeError("changing data units requires monomials")
+    if e == Mono():
+        return x
+    if not available():
+        raise DerivationError(REQUIRED)
+    answer = ask(f"unit-shift {_mono(e)} 1 1 {_mono(x)}")
+    ((shifted,),) = read_groups(iter(answer.split()))
+    return shifted
 
 
 @lru_cache(maxsize=None)
@@ -333,8 +393,43 @@ def _optional(value, write: Callable) -> str:
     return "_" if value is None else write(value)
 
 
-def _fraction(q: Fraction) -> str:
-    return f"{q.numerator} {q.denominator}"
+def lineage_source(key: int, coord: int, scale: Scale, orth: bool, white: bool = False) -> str:
+    return f"s {key} {coord} {_scale(scale)} {int(orth)} {int(white)}"
+
+
+def lineage_opaque(key: int, coord: int) -> str:
+    return f"u {key} {coord}"
+
+
+@verified(lambda term, live: False)
+def lineage_energy(term: str, live: Collection[int]) -> bool:
+    """A nonzero multiple of one certified source after collecting all identical terms."""
+    keys = " ".join(map(str, live))
+    return _truth(ask(f"lineage.energy {len(live)} {keys} {term}"))
+
+
+def lineage_mul(c: Fraction, power: Mono, term: str) -> str:
+    return f"* {_fraction(c)} {_mono(power)} {term}"
+
+
+def lineage_add(left: str, right: str) -> str:
+    return f"+ {left} {right}"
+
+
+def lineage_bend(branch: str, term: str) -> str:
+    return f"b {branch} {term}"
+
+
+@verified(lambda write, size, term, fixed=0: {})
+def lineage(write: bool, size: Mono, term: str, fixed: int = 0) -> dict[str, str | None]:
+    """Every refuted init premise and its witness ray; no refutation without the core."""
+    from .exponents import ray_label
+    tokens = iter(ask(f"lineage {int(write)} {_mono(size)} {fixed} {term}").split())
+    failures = {}
+    for name in tokens:
+        ray = read_mono(tokens)._powers
+        failures[name] = ray_label(dict(ray)) if ray else None
+    return failures
 
 
 def _step(d: TimeStep) -> str:
@@ -400,13 +495,30 @@ def _no_moments(term: str) -> None:
 @verified(_no_moments)
 @lru_cache(maxsize=None)
 def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
-    """The Gaussian moments of a half-line term (`Core/MomentApi.lean`'s prefix syntax, e.g. `pow relu 2`): E t(Z) =
-    sum_j m_j tau^j kappa_j for Z ~ N(0, tau^2), kappa_j = 1 (j even), 1 / sqrt(2 pi) (j odd); returns (whether the
-    moments hold at tau = 0 too, m). `Core/Moment.lean`, `Proofs/Core/Moment.lean`: `sound`."""
+    """Gaussian moments of a half-line term (prefix syntax, canonical decimals and reduced fractions, e.g.
+    `pow leaky 1 5 2`). For Z ~ N(0, tau^2), E t(Z) = sum_j m_j tau^j kappa_j, with kappa_j = 1 for even j and
+    1 / sqrt(2 pi) for odd j. Returns (whether the moments also hold at tau = 0, m). See `Moment.sound`."""
     first, count, *numbers = map(int, ask(f"moment {term}").split())
     if len(numbers) != 2 * count:
         raise CoreError(f"moment answered {len(numbers)} integers for {count} moments")
     return bool(first), tuple(Fraction(n, d) for n, d in zip(numbers[::2], numbers[1::2]))
+
+
+@verified(lambda *args: None)
+@lru_cache(maxsize=1 << 14)
+def lag_ends(a: float, c: float, r: float, coefficients: tuple[float, ...], steps: int, lo: float, hi: float
+             ) -> tuple[tuple[Fraction, Fraction], ...] | None:
+    """Low, high and stationary lift over [lo, hi], or no certificate (`Core.Lag.check_sound`)."""
+    def rationals(xs):
+        return " ".join(_fraction(Fraction(x)) for x in xs)
+
+    answer = ask(f"lag {rationals((a, c, r))} {steps} {len(coefficients)} {rationals(coefficients)} "
+                 f"{rationals((lo, hi))}")
+    if answer == "_":
+        return None
+    precision, *ends = map(int, answer.split())
+    return tuple((Fraction(l, 1 << precision), Fraction(h, 1 << precision))
+                 for l, h in zip(ends[::2], ends[1::2], strict=True))
 
 
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
@@ -430,7 +542,8 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ",
+                            "lineage ", "lineage.energy ", "exclusion ", "lag ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

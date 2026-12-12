@@ -32,7 +32,7 @@ from tensor_engine.roles import MEAN_ZERO, _worst
 from tensor_engine.seeded import _between
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import FEWER, check_robust
-from tensor_engine.tp.program import LimitRefusal
+from tensor_engine.tp.program import LimitModel, LimitRefusal
 from tensor_engine.tp.tape import check_regroups
 from tensor_engine.uniqueness import _forward_term_problem
 from tensor_engine.update_norms import ADAFACTOR, Clipped
@@ -40,11 +40,11 @@ from tests.min_width_checks import residual_mlp
 from tests.plants import Plant, calls
 from tests.plants.coverage import CORRUPTIONS, corrupted, export
 from tests.primcheck_audit import replay_test
-from tests.test_lint import _limit_run, _mlp_trace, _readout, top1_graph
+from tests.test_lint import _mlp_trace, _readout, top1_graph
 from tests.test_op_order import pair
 from tests.test_parametric_lp import b6_atlas
-from tests.test_tp_primitives import _buffer_limit_model
-from tests.tp_models import tied_depth_writes
+from tests.tp_primitive_cases import _buffer_limit_model
+from tests.tp_models import dense_tanh_mlp, tied_depth_writes
 from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, certify as coefficient_certify
 from tools.solver_certificates import certificates as solver_certificates, uniqueness as solver_uniqueness
 
@@ -223,11 +223,6 @@ def _split(form_width: int = 1, leaf=0, node=None) -> AtlasSplit:
                       node if node is not None else AtlasLeaf(1))
 
 
-@functools.cache
-def _dead_derivation():
-    return derive_for(_dead_chain(), ADAM)
-
-
 def _dead_chain() -> Graph:
     """W_in's gradient is cut by a stop-gradient: dead."""
     g = Graph()
@@ -236,9 +231,19 @@ def _dead_chain() -> Graph:
     return g
 
 
+def _limit_run(virtual: int):
+    g = dense_tanh_mlp()
+    d = derive_for(g, ADAM)
+    x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    run = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, base_lr=0.02,
+                     virtual=virtual, sample=64).train(tokens, targets, 3, inputs={"x": x})
+    return g, d, run
+
+
 @functools.cache
 def _limit_runs():
-    """`tests.test_lint`'s limit run whose bases saturate, and the run at the particle count that clears them."""
+    """A limit run whose bases saturate, and the run at the particle count that clears them."""
     g, d, run = _limit_run(1)
     return (g, d, run), _limit_run(max(s.clearing for s in run.rank_saturated.values()))
 
@@ -363,8 +368,6 @@ PLANTS = {
               clean=lambda: lint(readout_into_stack(frozen=True, zero_writes=False)),
               fired=lambda found: any(f.kind == "dead" for f in found), silent=lambda found: found == []),
         Plant(fault=lambda: lint(mlp(), scale={"width": 64}), clean=LINTED["batch 256"], raises=ValueError),
-        Plant(fault=lambda: lint(_dead_chain(), derivation=_dead_derivation()),
-              clean=lambda: lint(_dead_derivation().source, derivation=_dead_derivation()), raises=ValueError),
         Plant(fault=lambda: lint(mlp(2, "relu"), limit=_limit_runs()[0][2]), clean=LINTED["saturated"],
               raises=ValueError)),
     "tensor_engine.linting:_one_sided": _lints("_one_sided", "zero readout", "readout", "one_sided"),

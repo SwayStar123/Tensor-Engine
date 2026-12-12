@@ -685,13 +685,13 @@ class Onset:
 
 
 def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
-    """The parameters zero at init: the graph's ``zero_init`` ones plus ``zero`` (as ``derive(init={name: "zero"})``),
+    """The parameters zero at init: the graph's ``zero_init`` ones plus the hypothetical ``zero``,
     but no pretrained one (`Param.pretrained`: it carries what training added)."""
     zero = set(zero)
     unknown = zero - set(graph.params)
     if unknown:
         raise ValueError(f"unknown parameters {sorted(unknown)}")
-    return provenance.zero_params(graph, dict.fromkeys(zero, "zero"))
+    return provenance.zero_params(graph, zero)
 
 
 def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
@@ -1122,7 +1122,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     def limit(v):
         return None if v is None else _vanishing(v, axes)[0]
 
-    with provenance.scoped(provenance.zero_set(derivation)):
+    with provenance.scoped():
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
     return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
                    grad={t: limit(v) for t, v in e.grad.items()},
@@ -1222,7 +1222,7 @@ def _eps_key(derivation, optimizer, damping: bool) -> tuple:
 
 
 def _scoped(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale]) -> Orders:
-    with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+    with rule_memo.scope(), provenance.scoped():
         return _orders(derivation, optimizer, damping, reading, peak)
 
 
@@ -1332,7 +1332,8 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
         if producer is not None and of(producer).renormalises_output(producer):
             found.append(floor_attained("output", t).remainder)
         else:
-            rows = derivation.forward.get(t) == derivation.attained_forward.get(t) == x0
+            rows = (t not in derivation.refusal_only_attainment and
+                    derivation.forward.get(t) == derivation.attained_forward.get(t) == x0)
             strict = isinstance(change, Mono) and isinstance(x0, Mono) and change.strictly_below(x0)
             found.extend([NORMALISER_INIT_ROWS, *forward_premises(derivation, t)] if rows and strict else
                          [s for s, missing in ((NORMALISER_INIT_ATTAINED, not rows),
@@ -1456,7 +1457,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         except core.CoreError as error:
             raise DerivationError(f"orders: the verified core refused the onset recurrence at step {k}: {error}") from None
         if after is core.UNKNOWN:
-            raise DerivationError("orders: the onset recurrence is stepped in the verified core, which is not built")
+            raise DerivationError(f"orders: the onset recurrence is stepped {core.NOT_BUILT}")
         update, update_early = copy(after.update, 0), copy(after.update, 1)
         moved_upper = _upper_reads(graph, {p for p, _ in after.inflated}, trained)
         out.upper.append({"grad": upper["grad"], "tensor_grad": upper["tensor_grad"], "delta": moved_upper["delta"],

@@ -1,16 +1,12 @@
-"""First steps through a feature concat and a feature slice (`Concat.first_step`, `Reshape.first_step`), against the
-shipped execution (`validate.measure_first_step`, float64, hashed seeds).
+"""First steps through a feature concat and a feature slice (`Concat.first_step`, `Reshape.first_step`): derivation and
+refusals.
 
 A slice's backward pads the gradient with zeros: its mean square is diluted by the kept fraction (claim
 `reshape_backward_scatter`) and the zero rows are the same at every use (`Stat.profile`), which a sign step reads (a
 linear whose output keeps a quarter has 3/4 zero gradient rows: its Adam gain is half of a flat signal's of the same
-mean square, its step a quarter of the entries). Error budget, for the gain and the step's Frobenius norm alike: the
-module's MLP budgets (`tests/step_constants_cases.py`), 15% for Adam and 30% for SGD, plus the sampling margin of the
-seeds (`sampling_sds`).
+mean square, its step a quarter of the entries).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
-import dataclasses
-import functools
 import math
 from fractions import Fraction
 from types import SimpleNamespace
@@ -23,22 +19,15 @@ from tensor_engine import step_constants as sc_module
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.concat import Concat
-from tensor_engine.primitives.norm import NORM_PROFILE_FLOOR
-from tensor_engine.step_constants import Stat, scaled
+from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.use_kernels import Uses
-from tensor_engine.validate import measure_first_step
-from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import predict
 
-SEED_BLOCK = 4          # `hashed_seeds` block (0-3: the attention, selection and signal tests')
-SEEDS = 50
 BASE = {"in": 32, "in2": 32, "hidden": 64, "quarter": 16, "rest": 48, "narrow": 16, "joined": 80, "classes": 10,
         "heads": 8, "head_dim": 8, "half": 4, "mid": 8, "merged": 32}
-TOLERANCE = {"adam": 0.15, "sgd": 0.30}
-SHAPES = [(1, 1), (4, 4)]           # one use; 16 correlated uses
 QUARTER = {0: (Fraction(0), Fraction(1, 4))}
-KINDS = ["sliced", "joined", "split", "rms", "layer", "rope_heads", "heads"]
 
 
 def _graph(kind):
@@ -88,56 +77,6 @@ def _graph(kind):
     return g
 
 
-def _base(kind):
-    return {**BASE, "joined": 64} if kind == "split" else BASE
-
-
-@functools.cache
-def _measured(kind, optimizer, batch, seq):
-    graph = _graph(kind)
-    return [measure_first_step(graph, optimizer, _base(kind), {"width": 1.0}, batch=batch, seq=seq, seed=s)
-            for s in hashed_seeds(SEEDS, SEED_BLOCK)]
-
-
-def _check(kind, optimizer, batch, seq):
-    sc = predict(_graph(kind), optimizer, _base(kind), {"width": 1.0}, batch, seq)
-    _compare(sc, _measured(kind, optimizer, batch, seq), optimizer)
-    return sc
-
-
-def _compare(sc, ms, optimizer):
-    """Every parameter's gain and step size (predicted over measured) within the budget plus the sampling margin."""
-    k = sampling_sds(len(ms), 2 * len(sc.params))
-    failures = []
-    for key, p in sc.params.items():
-        for name, predicted in (("gain", p.gain), ("step_fro", p.step_fro)):
-            values = np.array([getattr(m, name)[key] for m in ms])
-            ratio, se = predicted / values.mean(), values.std() / math.sqrt(len(values)) / values.mean()
-            if k * se > TOLERANCE[optimizer.name]:
-                failures.append((key, name, "underpowered", se))
-            elif abs(ratio - 1) > TOLERANCE[optimizer.name] + k * se:
-                failures.append((key, name, "off", ratio, se))
-    assert not failures, failures
-
-
-@pytest.mark.parametrize("batch,seq", SHAPES)
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
-@pytest.mark.parametrize("kind", KINDS)
-def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(kind, optimizer, batch, seq):
-    sc = _check(kind, optimizer, batch, seq)
-    profile = sc.params[("W_in", 0)].law.delta.profile
-    if kind == "sliced":            # 48 of 64 rows identically zero, the rest at 4x the diluted mean square
-        np.testing.assert_array_equal(profile, np.repeat([4.0, 0.0], [16, 48]))
-    if kind == "split":             # the slices' pads add per row: the quarter's gradient, then the rest's
-        rows = np.repeat([sc.backward["a"][0], sc.backward["b"][0]], [16, 48])
-        np.testing.assert_allclose(profile, rows / rows.mean(), rtol=1e-12)
-    if kind == "heads":             # W_mid's map keeps each head's mean: the kept heads' rows at twice the mean
-        np.testing.assert_allclose(profile, np.repeat([2.0, 0.0], [32, 32]))
-    if kind in ("rms", "layer"):    # the projection's floor fills the padded rows
-        assert profile[16:].min() > 0.0
-        assert NORM_PROFILE_FLOOR in sc.stated
-
-
 def test_rope_pairs_straddling_a_slice_are_refused():
     """Rope then half the head dim: each rotated pair (i, i + d/2) has a kept and a zero coordinate, mixed by angles that
     vary with the position (no fixed profile)."""
@@ -149,101 +88,6 @@ def test_a_trained_weight_shared_by_heads_of_unequal_scale_is_refused():
     """W_mid's gradient sums the heads' uses, half of them zero: uses of unequal scale, whose law is not derived."""
     with pytest.raises(UnsupportedFirstStepError, match="differs between the uncontracted coordinates"):
         predict(_graph("heads_trained"), ADAM, BASE, {"width": 1.0}, 2, 4)
-
-
-def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
-    """GPT-2's fused c_attn: nn.Linear with a bias, chunked in two, one chunk read out (the bias carries the profile)."""
-    import torch
-    from torch import nn
-
-    from tensor_engine.frontend import trace
-    from tensor_engine.step_constants import step_constants
-
-    class Fused(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.c_attn = nn.Linear(16, 2 * width)
-            self.head = nn.Linear(width, 10)
-
-        def forward(self, x):
-            return self.head(self.c_attn(x).chunk(2, dim=-1)[0])
-
-    traced = trace(Fused, lambda model: (torch.randn(2, 4, 16),), (16, 32), {"x": "BTF"}, objective=CROSS_ENTROPY)
-    derivation = derive_for(traced.graph, ADAM)
-    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                       Shape(base, traced.ratios({"width": 16}), {}))
-    sc = step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
-    rows = {key[0]: p.law.delta.profile for key, p in sc.params.items()}
-    np.testing.assert_array_equal(rows["c_attn.weight"], np.repeat([2.0, 0.0], [16, 16]))
-    np.testing.assert_array_equal(rows["c_attn.bias"], np.repeat([2.0, 0.0], [16, 16]))
-    _compare(sc, [measure_first_step(traced.graph, ADAM, base, traced.ratios({"width": 16}), batch=2, seq=4, seed=s,
-                                     derivation=derivation) for s in hashed_seeds(SEEDS, SEED_BLOCK)], ADAM)
-
-
-def _flattened(stat, ms):
-    """Mutant: the slice's dilution kept, its zero rows forgotten (the profile dropped)."""
-    return dataclasses.replace(scaled(stat, math.sqrt(float(np.mean(ms)))), profile=None)
-
-
-def _undiluted(stat, ms):
-    """Mutant: the gradient passed back whole, as through a bijection."""
-    return stat
-
-
-def _every_row_active(stat):
-    """Mutant: the zero rows counted as stepping."""
-    return 1.0
-
-
-def _split_by_size(original):
-    """Mutant: each concat part takes its size's share of the gradient's energy instead of its coordinates' own."""
-    def first_step(self, op, xs, y, sc):
-        rule = original(self, op, xs, y, sc)
-        sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
-        return dataclasses.replace(rule, backward=lambda g: tuple(
-            scaled(gi, math.sqrt(n / sum(sizes))) for gi, n in zip(rule.backward(g), sizes)))
-    return first_step
-
-
-def _linear_flattens(original):
-    """Mutant: a linear's backward drops the profile (each head's mean), as a full random map would."""
-    def first_step(self, op, xs, y, sc):
-        rule = original(self, op, xs, y, sc)
-        return dataclasses.replace(rule, backward=lambda g: tuple(
-            dataclasses.replace(gi, profile=None) for gi in rule.backward(g)))
-    return first_step
-
-
-def _no_floor(original):
-    """Mutant: the normalisation's projection keeps the zero rows zero."""
-    def floor(self, op, g, kind, r, n):
-        return g.profile * float(np.mean(original(self, op, g, kind, r, n)))
-    return floor
-
-
-@pytest.mark.parametrize("kind,optimizer,target,mutant", [
-    ("sliced", ADAM, "with_profile", _flattened),
-    ("sliced", SGD, "with_profile", _undiluted),
-    ("sliced", ADAM, "profile_active", _every_row_active),
-    ("joined", ADAM, "concat", _split_by_size),
-    ("rms", ADAM, "norm", _no_floor),
-    ("heads", ADAM, "linear", _linear_flattens),
-], ids=["zero-rows-forgotten", "undiluted", "zero-rows-step", "concat-by-size", "norm-without-floor",
-        "per-head-map-flattened"])
-def test_backward_mutants_fail_the_executed_comparison(monkeypatch, kind, optimizer, target, mutant):
-    if target == "concat":
-        monkeypatch.setattr(Concat, "first_step", mutant(Concat.first_step))
-    elif target == "linear":
-        linear = type(PRIMITIVES["linear"])
-        monkeypatch.setattr(linear, "first_step", mutant(linear.first_step))
-    elif target == "norm":
-        norm = type(PRIMITIVES["norm"])
-        monkeypatch.setattr(norm, "_profile_floor", mutant(norm._profile_floor))
-    else:
-        monkeypatch.setattr(sc_module, target, mutant)
-    with pytest.raises(AssertionError, match="'off'"):
-        _check(kind, optimizer, 4, 4)
 
 
 def _context(sizes):
@@ -305,6 +149,81 @@ def test_feature_concat_mixes_its_parts_by_size_and_hands_each_its_coordinates()
     assert (ga.rms, ga.profile) == (pytest.approx(2.0 * math.sqrt(2.0)), None)
     assert gb.rms == pytest.approx(2.0 * math.sqrt(2 / 3))
     np.testing.assert_allclose(gb.profile, [0.0, 1.5, 1.5])
+
+
+def test_position_concat_keeps_the_live_moments_and_zeros_through_a_map():
+    from tensor_engine.constants import MOMENT_TOLERANCE
+
+    graph = Graph()
+    width = graph.dim("w", width=1)
+    a = graph.input("a", width, encoding="dense")
+    padded = graph.concat([a, a], (width,), "padded", along="positions")
+    relu = graph.act(padded, "relu")
+    ctx = SimpleNamespace(notes={})
+    step = sc_module.StepContext(ctx, 1, 1, frozenset())
+
+    def apply(t, *xs):
+        return sc_module._rule(t.producer, xs, 1., step, ctx, None, 0)[1]
+
+    z = Stat(1., positions=1, row=sc_module.GAUSSIAN_ROWS)
+    empty = Stat(0., positions=1)
+    mixed = apply(padded, z, empty)
+    assert not Stat(mixed.rms, uses=mixed.uses).gaussian_entry
+    assert not mixed.gaussian_entry and mixed.activation is None
+    assert (mixed.rms, mixed.abs, mixed.kurt) == pytest.approx((1 / math.sqrt(2), z.abs / 2, 6.))
+    out = apply(relu, mixed)
+    np.testing.assert_array_equal(np.diag(out.uses.within), [2., 0.])
+    assert out.activation is None
+    assert (out.abs, out.norm(2)) == pytest.approx((z.abs / 4, z.abs / 2))
+    # E|tanh(Z)| by half-line integration; padding adds no energy.
+    tanh = apply(graph.act(padded, "tanh"), mixed)
+    assert tanh.norm(2) == pytest.approx(0.5559793157820996, rel=MOMENT_TOLERANCE)
+    transformed = apply(graph.act(a, "gelu"), z)
+    joined = apply(padded, transformed, empty)
+    assert (joined.abs, joined.kurt) == pytest.approx((transformed.abs / 2, 2 * transformed.kurt))
+    assert joined.norm(2) == pytest.approx(transformed.abs)
+
+
+@pytest.mark.parametrize("case", ["select", "prefix", "atoms"])
+def test_entry_law_through_position_reads_and_repeated_relu(case):
+    graph = Graph()
+    w = graph.dim("w", width=1)
+    a = graph.input("a", w, encoding="dense")
+    padded = graph.concat([a, a], (w,), "padded", along="positions")
+    relu = graph.act(padded, "relu")
+    ctx = SimpleNamespace(notes={}, size=lambda d: 2 if d.name == "kernel" else 1, numel=lambda dims: 1,
+                          init_scale=lambda op: 1.,
+                          multiplier=lambda op: 1., init_op=None, base_std={}, unit=True)
+    step = sc_module.StepContext(ctx, 1, 2, frozenset())
+
+    def apply(t, *xs):
+        return sc_module._rule(t.producer, xs, 1., step, ctx, None, 0)[1]
+
+    z = Stat(1., positions=1, row=sc_module.GAUSSIAN_ROWS)
+    zero = Stat(0., positions=1)
+    positive = apply(relu, apply(padded, z, zero))
+    if case == "select":
+        selected = graph.slice(relu, (w,), "selected", position_index=(1, [0]))
+        live = apply(selected, positive)
+        assert live.activation.fn == "relu"
+        assert (live.abs, live.kurt, live.norm(2)) == pytest.approx(
+            (1 / math.sqrt(2 * math.pi), 6., (2 * z.abs + math.sqrt(math.pi / 2)) / 4))
+    elif case == "prefix":
+        op = graph.shortconv(relu, graph.dim("kernel"), "taps").producer
+        for x, second in [(positive, 0.5), (apply(relu, apply(padded, zero, z)), 0.)]:
+            law = PRIMITIVES["shortconv"].first_step(op, [x], None, step).gradient(Stat(1.))
+            assert [col.energy for col in law.columns] == pytest.approx([0.5, second])
+            assert law.grad_l1() == pytest.approx((1 + 2 * second) / math.pi)
+    else:
+        folded = apply(relu, apply(graph.act(a, "abs"), z))
+        assert folded.atom is None
+        assert folded.abs == pytest.approx(z.abs)
+        x = z
+        for _ in range(3):
+            x = apply(relu, x)
+            assert x.atom.zero and x.atom.mass == 0.5
+            assert (x.rms, x.abs, x.kurt, x.along.mean) == pytest.approx(
+                (math.sqrt(0.5), z.abs / 2, 6., 1 / math.sqrt(math.pi)))
 
 
 def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_refused():

@@ -6,7 +6,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.Calculus.Deriv.Inv
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import TensorEngine.OpsReal.Attention
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -414,6 +414,6 @@ theorem contract_init_forward_independent {Ω : Type*} [MeasureSpace Ω]
     ∫ ω, (Ops.contract factor (fun q' c => a q' c ω) (fun k' c => b k' c ω) q k) ^ 2
       = factor ^ 2 * ((d : ℝ) * (sa ^ 2 * sb ^ 2)) :=
   contract_init_forward_unconditional Tq Tk d factor sa sb a b q k haL2 hbL2
-    (uncorrelated_of_iIndepFun (a q) haL2 hind hmean) hab hva hvb
+    (Gram.orth_of_iIndepFun (a q) haL2 hind hmean) hab hva hvb
 
 end TensorEngine

@@ -139,7 +139,7 @@ theorem readout_norm_bad_le {n : ℕ} (hn : 0 < n) :
   · intro v hv
     change 25 / 16 < (∑ i, v i ^ 2) / n at hv
     change 9 / 16 ≤ |(∑ i, v i ^ 2) / n - ∫ x : ℝ, x ^ 2 ∂gaussianReal 0 1|
-    rw [gaussian_square_mean]
+    rw [integral_sq_std]
     exact (le_abs_self _).trans' (by linarith)
   · apply ENNReal.ofReal_le_ofReal
     rw [gaussian_square_variance]

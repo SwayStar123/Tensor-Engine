@@ -79,9 +79,9 @@ class Facts:
         return bool(grows) and all(any(size.get(a) > 0 for size in sizes) for a in grows)
 
 
-def analyse(graph: Graph, init: dict | None = None) -> Facts:
-    """The facts of every tensor at init (``init``: `derive`'s, default the enclosing `provenance.memoized`'s)."""
-    return provenance._cached("measurable", graph, init, lambda given: _analyse(graph, given))
+def analyse(graph: Graph) -> Facts:
+    """The facts of every tensor at init."""
+    return provenance.cached("measurable", graph, lambda: _analyse(graph))
 
 
 def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
@@ -116,11 +116,11 @@ def _certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
     return frozenset(name for name in draws if any(provenance.count_grows(d.size) for d in graph.params[name].shape))
 
 
-def _analyse(graph: Graph, init: dict) -> Facts:
+def _analyse(graph: Graph) -> Facts:
     from . import onset
     from .roles import blocks
     graph = graph.executed()                # a stream start read after its block is its final stream
-    zero = provenance.zero_params(graph, init)
+    zero = provenance.zero_params(graph, provenance.hypothetical_zeros())
     zeros = onset.zero_at_init(graph, zero)[1]
     streams = blocks(graph)
     values = _values(graph, zero, streams)
@@ -357,10 +357,9 @@ class Rows:
 
     def __init__(self, d):
         from . import onset
-        self.init = provenance.zero_set(d)        # every read below and in the lazy row rules is at d's zero set
-        with provenance.scoped(self.init):
-            self.d, self.facts = d, analyse(d.graph, self.init)
-            self.zeros = onset.zero_at_init(d.graph, provenance.zero_params(d.graph, self.init))[1]
+        with provenance.scoped():
+            self.d, self.facts = d, analyse(d.graph)
+            self.zeros = onset.zero_at_init(d.graph)[1]
         self._found: dict[tuple, str | None] = {}
 
     def of(self, t: Tensor, over: tuple) -> str | None:
@@ -370,7 +369,7 @@ class Rows:
         if key not in self._found:
             rows = bool(over) and t.producer is not None and not self.zeros[t.name] and t.dims[-len(over):] == key[1]
             rule = of(t.producer) if rows else None     # an op without a row rule (`InitRows`): none derived
-            with provenance.scoped(self.init):
+            with provenance.scoped():
                 self._found[key] = rule.init_rows(t.producer, key[1], self) if isinstance(rule, InitRows) else None
         return self._found[key]
 
@@ -394,7 +393,7 @@ class Rows:
         cos^2(x, b) <= 1 / the dim's size and P(x . b >= 0) >= 1/2: EVERY (the dim grows), SOME (a fixed one)."""
         from .primitives import of
         from .primitives.base import RowMultiple
-        with provenance.scoped(self.init):
+        with provenance.scoped():
             while b.producer is not None and isinstance(rule := of(b.producer), RowMultiple) and rule.row_multiple(
                     b.producer, over):
                 b = b.producer.inputs[0]
@@ -424,6 +423,4 @@ class Rows:
 
 def rows(d) -> Rows:
     """`Rows` of ``d``, built once (`Derivation.row_floors`)."""
-    if d.row_floors is None:
-        d.row_floors = Rows(d)
     return d.row_floors

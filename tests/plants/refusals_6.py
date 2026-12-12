@@ -189,7 +189,7 @@ def _rope_op():
 
 @cache
 def _alibi_op():
-    from tests.test_tp_primitives import _alibi_attention
+    from tests.tp_primitive_cases import _alibi_attention
     return _alibi_attention().tensors["scores_alibi"].producer
 
 
@@ -469,7 +469,7 @@ def _fixed_buffer(name, value=None):
 
 @cache
 def _alibi_model():
-    from tests.test_tp_primitives import ALIBI_BASE, _alibi_attention
+    from tests.tp_primitive_cases import ALIBI_BASE, _alibi_attention
     model = _model(_alibi_attention(), ALIBI_BASE)
     model(torch.zeros(1, 3, dtype=torch.long))
     return model
@@ -488,6 +488,17 @@ def _dense_mlp():
     return _model(g, {"in": 4, "out": 3})
 
 
+def _unreached_model(fault=False):
+    """Build on the stepped graph, or attempt to execute a parameter with no derived init."""
+    g = Graph()
+    x = g.input("x", g.dim("in", base_size=4), encoding="dense")
+    out = g.dim("out", base_size=3)
+    g.loss(g.linear(x, out, "W"))
+    g.linear(x, out, "unused")
+    d = derive_for(g, ADAM)
+    return GraphModel(d.source if fault else d.graph, d, parameterize(d, ADAM), Shape({"in": 4, "out": 3}, {}, {}))
+
+
 @cache
 def _tied_heads():
     from tests.test_executor import _BASE, _normed, _refusal, _tied_head
@@ -498,6 +509,7 @@ def _tied_heads():
 TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
 TORCH_MODEL = {
+    "tensor_engine.torch_model:GraphModel.__init__": guards(_unreached_model, (), [(True,)]),
     "tensor_engine.torch_model:GraphModel.__init__.<locals>.validate_lineage": guards(
         _lineage, (1,), [(("input", "ghost", 1),)]),
     "tensor_engine.torch_model:GraphModel._runtime_size": guards(
@@ -816,7 +828,7 @@ def _own_rows():
 
 
 def _coupled_under_muon():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
 
 
@@ -868,7 +880,7 @@ def _clean_result():
 
 @cache
 def _pool_result():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(), ADAM, BASE, {}, BATCH, SEQ)
 
 
@@ -985,6 +997,27 @@ STEP = {
     "tensor_engine.step_constants:_row_scale": guards(
         lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),
         (None,), [(np.arange(16.0, 0.0, -1.0),)], FirstStepRefused),
+    "tensor_engine.step_constants:spectral_law": guards(
+        sc_module.spectral_law, (case_law(uses=256, rows=16, cols=18), -1),
+        [(case_law(uses=256), 15), (_law(uses=8, delta=Stat(1, profile=np.array([1e-36] * 10 + [1] * 6))), -0.25)],
+        FirstStepRefused),
+    "tensor_engine.step_constants:_inverse_support": guards(
+        sc_module._inverse_support, (case_law(uses=256, rows=16, cols=18), -1),
+        [(case_law(uses=256), -1), (case_law(uses=16), -1), (_law(mean=1), -0.25)], FirstStepRefused),
+    "tensor_engine.step_constants:_coordinate_law": guards(
+        sc_module._coordinate_law, (_law(),), [(_law(delta=Stat(1, spectrum=np.arange(16))),)], FirstStepRefused),
+    "tensor_engine.step_constants:_lookup_colour": guards(
+        lambda p, rho=0: sc_module._lookup_colour(_law(x=None, columns=(sc_module.Column(1, 1, 1, p),),
+                                                     delta=Stat(1, rho))),
+        (1,), [(0.25,), (0,), (1, 0.5)], FirstStepRefused),
+    "tensor_engine.step_constants:_token_draw": guards(
+        lambda fixed: sc_module._token_draw(_law(x=None, columns=(sc_module._binomial_column(
+            2, 8, 0.5, Stat(1), fixed=fixed),), coherence=sc_module.coherence(Uses(np.eye(8), 0),
+            Uses(np.ones((8, 8)), 0), 1)), np.random.default_rng(1)),
+        (0,), [(1,)], FirstStepRefused),
+    "tensor_engine.step_spectrum:SpectralLaw.polynomial": guards(
+        lambda steps: sc_module.muon_spectrum_response(case_law(uses=256), steps),
+        (5,), [(6,)], FirstStepRefused),
     "tensor_engine.step_constants:spectral_divergence": guards(_spectral, (np.eye(2),), [
         (np.zeros((2, 2)),), (np.diag([1.0, 0.0]), lambda t: t + 1.0)]),
     "tensor_engine.step_constants:gradient_matrix": guards(lambda rows, cols: gradient_matrix(

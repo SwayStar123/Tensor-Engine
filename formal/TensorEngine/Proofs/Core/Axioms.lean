@@ -1,20 +1,39 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Difference
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.Lag
+import TensorEngine.Proofs.Core.LineageRows
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.SignLog
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeStep
+import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
+
+#print axioms TensorEngine.Core.Lag.check_sound
+#print axioms TensorEngine.Core.Lag.energy_eq
+
+namespace TensorEngine.Core
+
+#print axioms signLog_sound
+
+end TensorEngine.Core
+#print axioms TensorEngine.Core.Lineage.energy_sound
+#print axioms TensorEngine.Core.Lineage.refute_sound
+#print axioms TensorEngine.Core.Lineage.Example.inhabited
+#print axioms TensorEngine.Core.Lineage.Example.fixed_inhabited
 
 namespace TensorEngine.Core.Scale
 
@@ -50,6 +69,12 @@ end TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Time
 
+#print axioms sval_unitShift
+#print axioms wf_unitShift
+#print axioms unitShift_ops
+#print axioms unitShift_fixed
+#print axioms unitShift_horizon
+#print axioms unitShift_mono
 #print axioms staircase_collapse
 #print axioms staircase_feedback
 #print axioms Witness.inClass
@@ -205,6 +230,7 @@ end TensorEngine.Core.Interval
 namespace TensorEngine.Core.Moment
 
 #print axioms sound
+#print axioms TensorEngine.Core.MomentApi.run_ok_iff
 #print axioms sem_eq
 #print axioms integral_denote
 #print axioms relu_second
@@ -212,3 +238,16 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.Exclusion
+
+#print axioms misses
+#print axioms meets
+#print axioms point_iff
+#print axioms hits_iff
+#print axioms covers_iff
+#print axioms mixed_iff
+#print axioms remaining_false
+#print axioms remaining_true
+
+end TensorEngine.Core.Exclusion

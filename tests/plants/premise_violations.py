@@ -1,9 +1,9 @@
 """Structural refutations: the same primitives on fault and clean graphs."""
 from tensor_engine import ADAM, Graph, derive_for
-from tensor_engine.affine_lineage import Term, smaller_ray
-from tensor_engine.exponents import Mono, ONE, mono_max, nonnegative_ray
+from tensor_engine.exponents import Mono, ONE
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.norm import _centred_share_failure
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.primitives.norm import _layer_failures, _require_mean_law
 from tensor_engine.primitives.residual import _write_correlation_failure
 from tests.plants import Plant
 
@@ -45,30 +45,38 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
     return g
 
 
-def _plant(written, reading, **clean):
-    def run(**kwargs):
-        d = derive_for(model(written=written, **kwargs), ADAM)
-        return reading(d.graph.tensors["y"].producer, d)
-    return Plant(run, lambda: run(**clean), fired=bool, silent=lambda reason: not reason)
+def _copy(copied):
+    g = Graph()
+    i, h = g.dim("in", base_size=8), g.dim("h", width=1, base_size=64)
+    r = g.dim("r", width=1, base_size=64)
+    x = g.linear(g.input("x", i, encoding="dense"), h if copied else (h, r), "W_in")
+    if copied:
+        x = g.expand(x, (h, r), "copied", new=(1,))
+    y = g.norm(x, "y", kind="layer", over=(r,), eps=1e-6)
+    flat = g.dim("flat", width=2, base_size=4096)
+    g.loss(g.linear(g.reshape(y, (flat,), "merge"), i, "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    return _layer_failures(d.graph.tensors["y"].producer, d)
 
 
-def _ray(shrink):
-    d = derive_for(model(shrink=shrink), ADAM)
-    return smaller_ray((Term(d.graph.tensors["small"]),), d.forward, ONE)
-
-def _equality_ray(separate):
-    skew = Mono.of(width=2, heads=-1)
-    upper = mono_max((skew, -skew))
-    return nonnegative_ray(-upper - separate, upper.axes)
-
+def _failure(fault, *, written=False, constant=False):
+    from types import SimpleNamespace
+    d = derive_for(model(written=written, fault=fault, shrink=ONE), ADAM)
+    op = d.graph.tensors["y"].producer
+    if written:
+        return _write_correlation_failure(op, d)
+    if constant:
+        ctx = SimpleNamespace(refuted=lambda op, name: (op.output.name, name) in d.refuted_premises)
+        return _require_mean_law(op, ctx)
+    return _layer_failures(op, d)
 
 
 PLANTS = {
-    "tensor_engine.affine_lineage:smaller_ray": Plant(lambda: _ray(Mono.of(width=-1)), lambda: _ray(ONE)),
-    "tensor_engine.exponents:nonnegative_ray": Plant(
-        lambda: _equality_ray(ONE), lambda: _equality_ray(Mono.of(width=1, heads=1)),
-        fired=bool, silent=lambda ray: ray is None),
-    "tensor_engine.primitives.norm:_centred_share_failure": (_plant(False, _centred_share_failure, fault=False),
-                                                       _plant(False, _centred_share_failure, shrink=ONE)),
-    "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True, _write_correlation_failure, fault=False),
+    "tensor_engine.primitives.norm:_layer_failures": (
+        Plant(lambda: _copy(True), lambda: _copy(False), fired=bool),
+        Plant(lambda: _failure(True), lambda: _failure(False), fired=bool, core=True)),
+    "tensor_engine.primitives.residual:_write_correlation_failure": Plant(
+        lambda: _failure(True, written=True), lambda: _failure(False, written=True), fired=bool, core=True),
+    "tensor_engine.primitives.norm:_require_mean_law": Plant(
+        lambda: _failure(True, constant=True), lambda: _failure(False, constant=True), raises=FirstStepRefused, core=True),
 }

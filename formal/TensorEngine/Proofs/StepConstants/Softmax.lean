@@ -2,7 +2,7 @@
    the same for any fixed weights, a sink row's (`sink_softmax_backward_second_moment`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.OpsReal.Attention
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -24,7 +24,7 @@ theorem softmax_backward_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
     simp only [hw, mul_sub, Finset.sum_sub_distrib, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq',
       Finset.mem_univ, ite_true, hp]
   simp_rw [hback, mul_pow]
-  rw [integral_const_mul, second_moment_weighted_uncorr σ dP w hL2 horth hvar]
+  rw [integral_const_mul, Gram.expand_orth_uniform (σ ^ 2) dP w hL2 horth hvar]
   have hsum : ∑ j, w j ^ 2 = 1 - 2 * p k + ∑ j, p j ^ 2 := by
     simp only [hw, sub_sq, Finset.sum_add_distrib, Finset.sum_sub_distrib]
     simp [mul_ite, ite_mul, Finset.sum_ite_eq', ite_pow]
@@ -46,14 +46,14 @@ theorem weighted_backward_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMe
       simp only [hw, mul_sub, Finset.sum_sub_distrib, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq',
         Finset.mem_univ, ite_true]
     simp_rw [hback, mul_pow]
-    rw [integral_const_mul, second_moment_weighted_uncorr σ dP w hL2 horth hvar]
+    rw [integral_const_mul, Gram.expand_orth_uniform (σ ^ 2) dP w hL2 horth hvar]
     have hsum : ∑ j, w j ^ 2 = 1 - 2 * P k + ∑ j, P j ^ 2 := by
       simp only [hw, sub_sq, Finset.sum_add_distrib, Finset.sum_sub_distrib]
       simp [mul_ite, ite_mul, Finset.sum_ite_eq', ite_pow]
     rw [hsum]
     ring
   · simp_rw [mul_pow]
-    rw [integral_const_mul, second_moment_weighted_uncorr σ dP P hL2 horth hvar]
+    rw [integral_const_mul, Gram.expand_orth_uniform (σ ^ 2) dP P hL2 horth hvar]
     ring
 
 end StepConstants

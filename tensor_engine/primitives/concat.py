@@ -341,7 +341,7 @@ class Concat(Gather, Primitive):
         return power ** 0.5, rho
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, restrict_gradient
+        from ..step_constants import StepRule, position_moments, restrict_gradient
         from ..use_kernels import Uses
         if op.attrs.get("along") != "positions":
             return self._features_first_step(op, xs, sc)
@@ -370,8 +370,7 @@ class Concat(Gather, Primitive):
             starts = np.cumsum([0, *extents[:-1]])
             return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n)
                          for start, n in zip(starts, extents))
-        rms = (sum(energy) / total) ** 0.5
-        return StepRule(backward, uses=uses, positions=total, rms=rms)
+        return StepRule(backward, uses=uses, positions=total, **position_moments(xs))
 
     def _features_first_step(self, op, xs, sc):
         """Parts of one mean square side by side: their size-weighted mixture; the backward hands each part its

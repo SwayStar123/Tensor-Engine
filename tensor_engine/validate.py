@@ -94,7 +94,7 @@ from .primitives.route import SelectionTail, eps_selections, selects_every_membe
 from .rules import reselects, update_gains
 from .primitives.keymask import objective
 from .lineage import WHOLE
-from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
+from .provenance import backward_regimes_at, init_provenance, scoped
 from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
@@ -549,8 +549,7 @@ def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allo
 @dataclass(frozen=True)
 class Miss:
     """A known engine miss along ``axis``: measured exponents there disagree with the derivation's beyond what any
-    `Deviation` records (``why``: the mismatches measured and their stated cause). Its runs do not calibrate the fuzz
-    gate's band (`experiments.fuzz.gate.calibration_runs`); the conformance gate is unchanged."""
+    `Deviation` records (``why``: the mismatches measured and their stated cause)."""
     axis: str
     why: str
 
@@ -2185,7 +2184,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     if scales is None and (d.assumptions.held_selection or not holds):
         return d
     assumptions = replace(d.assumptions, held_selection=holds)
-    with scoped(zero_set(d)):
+    with scoped():
         held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
                 reading(d, scales))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
@@ -2311,7 +2310,7 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
         return init_reading(d), regimes
     if own:
         return d, ()
-    with scoped(zero_set(d)):
+    with scoped():
         return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale),
                                  d.evaluated_factors), regimes
 
