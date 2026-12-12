@@ -22,11 +22,10 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
 theorem gvarsT_xM_momentFree {φ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : GenX.MomentFree φ')
     (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (n k : ℕ) :
     GenX.gvarsT mat tr (GenX.xM σ φ' ψ) n k = gvarsT mat tr σ (fun a u => φ' a 0 u) n k := by
-  have hx : (fun {n} => GenX.xM σ φ' ψ (n := n)) = fun {n} => GenX.xM σ (phiMF fun a u => φ' a 0 u) psi0 (n := n) := by
-    funext n a G j
-    exact congrArg (σ a * ·) (hφ a _ 0 _)
-  rw [hx]
-  exact (gvarsT_eq_genX mat tr σ _ n k).symm
+  rw [gvarsT_eq_rowX]
+  congr 1
+  funext n a G j
+  exact congrArg (σ a * ·) (hφ a _ 0 _)
 
 /-- Arrays that converge to the same limit under `P` as under the Gaussian law, and are good under the latter, are
     good under `P`. -/

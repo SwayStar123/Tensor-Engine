@@ -1,14 +1,75 @@
-/- Column splitting with a projection: for a unit vector u, W_w0ᵀ u is a standard Gaussian vector independent
-   of the family with W_w0 replaced by (I − u uᵀ) W_w0 (`col_rest`), and the corresponding push-forward lemma
-   (`map_colSplitT`). The transposed counterpart of `rank_one` / `map_rowSplit`. -/
-import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Transpose.ResampleT
+/- Gaussian splitting along a row or column direction. -/
+import TensorEngine.Proofs.Programs.Gauss
 
 open MeasureTheory ProbabilityTheory Finset
 
 noncomputable section
 
 namespace TensorEngine.Programs
+
+lemma restMap_zero {M n : ℕ} (w0 : Fin M) (W : Idx M n → ℝ) : restMap w0 (0 : Fin n → ℝ) W = W := by
+  funext c
+  obtain ⟨w, i, j⟩ := c
+  simp only [restMap, LinearMap.coe_mk, AddHom.coe_mk, projPerp, Pi.zero_apply, mul_zero, sub_zero]
+  split_ifs with h
+  · subst h
+    simp [mul_ite]
+  · rfl
+
+/-- Rank-one splitting of a push-forward through (W_w0 v, W with W_w0 ↦ W_w0 (I − v vᵀ)): for a unit v the
+    first component can be replaced by an independent standard Gaussian; for v = 0 it is not used. -/
+theorem map_rowSplit {β : Type*} [MeasurableSpace β] {M n : ℕ} (w0 : Fin M) (v : Fin n → ℝ)
+    (H : (Fin n → ℝ) × (Idx M n → ℝ) → β) (hH : Measurable H)
+    (h : (∑ j, v j ^ 2 = 1) ∨ (v = 0 ∧ ∀ a b, H (a, b) = H (0, b))) :
+    (matsLaw M n).map (H ∘ fun W => (rowMap w0 v W, restMap w0 v W))
+      = ((stdPi n).prod (matsLaw M n)).map (H ∘ Prod.map id (restMap w0 v)) := by
+  have hrow : Measurable (rowMap (M := M) w0 v) := (LinearMap.continuous_of_finiteDimensional _).measurable
+  have hrest : Measurable (restMap (M := M) w0 v) := (LinearMap.continuous_of_finiteDimensional _).measurable
+  rcases h with hv | ⟨hv0, hHa⟩
+  · rw [← Measure.map_map hH (hrow.prodMk hrest), ← Measure.map_map hH (measurable_id.prodMap hrest),
+      rank_one w0 v hv, ← Measure.map_prod_map (stdPi n) (matsLaw M n) measurable_id hrest, Measure.map_id]
+  · subst hv0
+    have hH0 : Measurable fun W => H (0, W) := hH.comp (measurable_const.prodMk measurable_id)
+    have e1 : H ∘ (fun W => (rowMap w0 (0 : Fin n → ℝ) W, restMap w0 (0 : Fin n → ℝ) W))
+        = fun W => H (0, W) := by
+      funext W
+      simp only [Function.comp_apply, restMap_zero]
+      exact hHa _ _
+    have e2 : H ∘ Prod.map id (restMap (M := M) w0 (0 : Fin n → ℝ)) = (fun W => H (0, W)) ∘ Prod.snd := by
+      funext q
+      simp only [Function.comp_apply, Prod.map, restMap_zero, id]
+      exact hHa _ _
+    rw [e1, e2, ← Measure.map_map hH0 measurable_snd, Measure.map_snd_prod, measure_univ, one_smul]
+
+/-- x ↦ W_w0ᵀ u (column j: Σ_i W(w0, i, j) u_i), as a linear map. -/
+def colMap {M n : ℕ} (w0 : Fin M) (u : Fin n → ℝ) : (Idx M n → ℝ) →ₗ[ℝ] (Fin n → ℝ) where
+  toFun W j := ∑ i, W (w0, i, j) * u i
+  map_add' W W' := by
+    funext j
+    simp [add_mul, Finset.sum_add_distrib]
+  map_smul' c W := by
+    funext j
+    simp [Finset.mul_sum, mul_assoc]
+
+lemma coefOf_colMap {M n : ℕ} (w0 : Fin M) (u : Fin n → ℝ) (j : Fin n) (a : Idx M n) :
+    coefOf (colMap w0 u) j a = if a.1 = w0 ∧ a.2.2 = j then u a.2.1 else 0 := by
+  obtain ⟨w, i, l⟩ := a
+  simp only [coefOf, colMap, LinearMap.coe_mk, AddHom.coe_mk]
+  by_cases hc : w = w0 ∧ l = j
+  · obtain ⟨rfl, rfl⟩ := hc
+    simp only [and_self, ite_true]
+    rw [Finset.sum_eq_single i]
+    · simp
+    · intro m _ hm
+      simp [Pi.single_apply, Prod.ext_iff, hm]
+    · simp
+  · rw [if_neg hc]
+    refine Finset.sum_eq_zero fun m _ => ?_
+    have : ((w0, m, j) : Idx M n) ≠ (w, i, l) := by
+      intro he
+      simp only [Prod.mk.injEq] at he
+      exact hc ⟨he.1.symm, he.2.2.symm⟩
+    simp [Pi.single_apply, this]
 
 /-- x ↦ the family with matrix w0 replaced by (I − u uᵀ) W_w0, as a linear map. -/
 def restMapT {M n : ℕ} (w0 : Fin M) (u : Fin n → ℝ) : (Idx M n → ℝ) →ₗ[ℝ] (Idx M n → ℝ) where
@@ -48,11 +109,24 @@ lemma coefOf_restMapT {M n : ℕ} (w0 : Fin M) (u : Fin n → ℝ) (c a : Idx M 
 
 lemma map_colMap {M n : ℕ} (w0 : Fin M) (u : Fin n → ℝ) (hu : ∑ i, u i ^ 2 = 1) :
     (matsLaw M n).map (colMap w0 u) = stdPi n := by
-  have h := congrArg (Measure.map Prod.fst) (col_kill w0 u hu)
-  have hm1 : Measurable (colMap (M := M) w0 u) := (LinearMap.continuous_of_finiteDimensional _).measurable
-  have hm2 : Measurable (killMap (M := M) (n := n) w0) := (LinearMap.continuous_of_finiteDimensional _).measurable
-  rw [Measure.map_map measurable_fst (hm1.prodMk hm2), Measure.map_fst_prod, measure_univ, one_smul] at h
-  exact h
+  rw [← stdG_idx, ← stdG_fin]
+  refine map_linear_orthonormal _ fun j j' => ?_
+  simp_rw [coefOf_colMap]
+  rw [Fintype.sum_prod_type, Finset.sum_eq_single w0]
+  · rw [Fintype.sum_prod_type, Finset.sum_comm]
+    rw [Finset.sum_eq_single j]
+    · by_cases hj : j = j'
+      · subst hj
+        simpa [sq] using hu
+      · simp [hj, Ne.symm hj]
+    · intro b _ hb
+      refine Finset.sum_eq_zero fun l _ => ?_
+      simp [hb]
+    · simp
+  · intro b _ hb
+    refine Finset.sum_eq_zero fun x _ => ?_
+    simp [hb]
+  · simp
 
 /-- For a unit vector u, W_w0ᵀ u is a standard Gaussian vector independent of the family with W_w0 replaced by
     (I − u uᵀ) W_w0. -/

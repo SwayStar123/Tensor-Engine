@@ -9,7 +9,6 @@
    every degree-p average of these quantities converges (`AdamAll.lean`, `adam_net_avg_all_degrees`, which also
    treats h2_t: its rows involve W_0 applied to vectors that depend on W_0). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Limit
 import TensorEngine.Proofs.StableDegree.Domination
 import TensorEngine.Proofs.StableDegree.Stable

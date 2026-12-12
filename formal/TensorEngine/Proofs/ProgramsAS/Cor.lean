@@ -25,7 +25,7 @@ open Programs.GenX (mlpMat mlpTr mlpPhi mlpPsi xM gvarsT thetaStarG zG momF pg t
 /-- NETSOR⊤+ with bad events in a rate ideal. -/
 theorem netsor_moment_master_rate : netsor_moment_master_rate_identity := by
   intro M mat tr σ φ ψ hφ hψ K
-  refine ⟨fun I hI hR => ⟨fun f L p hf ε hε => ?_, fun b hb ε hε => ?_⟩, fun hR Ω _ P W hW hlaw => ?_⟩
+  refine ⟨fun I {_} hI hR => ⟨fun f L p hf ε hε => ?_, fun b hb ε hε => ?_⟩, fun hR Ω _ P W hW hlaw => ?_⟩
   · exact netsorGenM_master_I mat tr σ hI hφ hψ le_rfl (pivotsOKI_of_rankStableI mat tr σ hR K) f L p hf ε hε
   · exact netsorGenM_moments_I mat tr σ hI hφ hψ K (pivotsOKI_of_rankStableI mat tr σ hR K) hb ε hε
   · have hS := rateIdeal_summableRate

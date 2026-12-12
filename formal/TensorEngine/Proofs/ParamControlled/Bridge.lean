@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.BridgeAdjoint
-import TensorEngine.Proofs.Programs.General.RowCvp
 
 open Filter MeasureTheory
 
@@ -28,8 +27,7 @@ lemma frozen_last_eq_zRow {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
   let B := l2B u
   let Γ := gramB B X
   let D := gsVec B cl X w
-  have hq (m : ℕ) (ξ : Fin m → ℝ) : p.frozenRow m ξ = q.row m ξ :=
-    zG_rel (rel_thetaStarG_gen p.mat p.tr p.σ (φ := p.frozen) psi0 p.K m) ξ
+  have hq (m : ℕ) (ξ : Fin m → ℝ) : p.frozenRow m ξ = q.row m ξ := rfl
   have hφq (a : ℕ) : Measurable (NonSmooth.stacked (q.φ a)) :=
     (hφ a).comp (measurable_pi_iff.2 fun i => measurable_pi_apply (Fin.natAdd a i))
   have hBase (a : ℕ) : MemLp (fun ξ => inpM q.σ q.φ (q.star k) k a (q.row k ξ)) 2 (stdPi k) := by
@@ -224,9 +222,9 @@ lemma frozen_snoc_ae {k : ℕ} (hk : k < p.K)
       (Programs.measurable_init k).aemeasurable (by rw [Programs.stdPi_map_init]; exact h)
   filter_upwards [hi, hl] with e he hlast
   have hf : Fin.init (p.frozenRow (k+1) e) = p.frozenRow k (Fin.init e) := by
-    change Fin.init (Programs.zG p.mat p.tr p.σ p.frozen (k+1)
-      (Programs.thetaStarG p.mat p.tr p.σ p.frozen p.K (k+1)) e) = _
-    rw [Programs.init_zG] <;> exact congrArg (fun θ => Programs.zG p.mat p.tr p.σ p.frozen k θ (Fin.init e)) (Programs.restP_growP _ _)
+    unfold Spec.frozenRow Programs.zG Programs.thetaStarG
+    rw [init_zGM]
+    exact congrArg (fun θ => zG p.mat p.tr p.σ (phiMF p.frozen) k θ (Fin.init e)) (restP_growP _ _)
   funext j
   refine Fin.lastCases hlast (fun i => ?_) j
   exact congrFun (hf.trans (he.trans (Programs.Measurable.init_zRow (mat := p.mat)

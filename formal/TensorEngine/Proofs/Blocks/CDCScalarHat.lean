@@ -25,14 +25,14 @@ theorem squareHat_eq_scalar_sum (hPL : BlockPL S.blocks) (hMF : BlockMomentFree 
         scalarChol S K j s * eg ξ (subIndex s a b) else 0 := by
     apply sum_congr rfl
     intro s _
-    rw [GenX.eg_of_lt ξ ⟨subIndex s a b, subIndex_lt s.isLt a b⟩]
+    rw [eg_of_lt ξ ⟨subIndex s a b, subIndex_lt s.isLt a b⟩]
   rw [he, GenX.sum_fin_upto (f := fun s => if cls S.mat S.tr s = cls S.mat S.tr j then
       scalarChol S K j s * eg ξ (subIndex s a b) else 0) j.isLt
       (fun s hs => by simp only [scalarChol, cholRec_gt _ _ hs, zero_mul, ite_self])]
   unfold squareHat
   rw [hatG_star_eq _ _ _ _ _ (jointPL_eφ S.blocks hPL)]
   rw [(classReindex_subIndex S a b).sum (subIndex_strictMono a b) j j
-    (fun t => pg (thetaStarG (eMat S.blocks) (eTr S.blocks) (eσ S.blocks) (eφ S.blocks) (eψ S.blocks)
+    (fun t => GenX.pg (thetaStarG (eMat S.blocks) (eTr S.blocks) (eσ S.blocks) (eφ S.blocks) (eψ S.blocks)
       (K * (D * D)) (K * (D * D))) 0 (subIndex j a b) t * eg ξ t)]
   simp only [ite_true]
   congr 1
@@ -78,7 +78,7 @@ theorem blockHat_eq_scalar_prefix (hPL : BlockPL S.blocks) (hMF : BlockMomentFre
     congr 2
     apply sum_congr rfl
     intro b _
-    exact (GenX.eg_of_lt ξ ⟨subIndex s a b, subIndex_lt s.isLt a b⟩).symm
+    exact (eg_of_lt ξ ⟨subIndex s a b, subIndex_lt s.isLt a b⟩).symm
   have hright : (∑ s : Fin k, if cls S.mat S.tr s = cls S.mat S.tr j then
       scalarChol S K j s *
         (∑ b ∈ inputChannels S j, ξ ⟨subIndex s a b, subIndex_lt (s.isLt.trans_le hk) a b⟩) else 0) =
@@ -89,7 +89,7 @@ theorem blockHat_eq_scalar_prefix (hPL : BlockPL S.blocks) (hMF : BlockMomentFre
     congr 2
     apply sum_congr rfl
     intro b _
-    exact (GenX.eg_of_lt ξ ⟨subIndex s a b, subIndex_lt (s.isLt.trans_le hk) a b⟩).symm
+    exact (eg_of_lt ξ ⟨subIndex s a b, subIndex_lt (s.isLt.trans_le hk) a b⟩).symm
   rw [hleft, hright, Fin.sum_univ_eq_sum_range, Fin.sum_univ_eq_sum_range,
     ← sum_range_add_sum_Ico f hk]
   have hz : (∑ s ∈ Ico k K, f s) = 0 := by

@@ -154,58 +154,6 @@ lemma map_linear_gaussian {m d : ℕ} (k : ℝ) (a : Fin d → ℝ) :
   refine h.trans ?_
   simp_rw [map_row_gaussian]
 
-/-- The average of m iid samples (product measure): (1/m) Σ_i ψ(y_i) is square integrable, has mean
-    E_ν ψ and variance Var_ν(ψ)/m. -/
-lemma pi_avg (ν : Measure ℝ) [IsProbabilityMeasure ν] {ψ : ℝ → ℝ} (hψ : MemLp ψ 2 ν) {m : ℕ}
-    (hm : 0 < m) :
-    MemLp (fun y : Fin m → ℝ => (∑ i, ψ (y i)) / m) 2 (Measure.pi fun _ : Fin m => ν) ∧
-    (Measure.pi fun _ : Fin m => ν)[fun y : Fin m → ℝ => (∑ i, ψ (y i)) / m] = ∫ x, ψ x ∂ν ∧
-    Var[fun y : Fin m → ℝ => (∑ i, ψ (y i)) / m; Measure.pi fun _ : Fin m => ν] = Var[ψ; ν] / m := by
-  set P := Measure.pi fun _ : Fin m => ν
-  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
-  set g : Fin m → ℝ → ℝ := fun _ x => (m : ℝ)⁻¹ * ψ x with hg
-  set X : (Fin m → ℝ) → ℝ := ∑ i, fun y => g i (y i) with hXdef
-  have hX : (fun y : Fin m → ℝ => (∑ i, ψ (y i)) / m) = X := by
-    funext y
-    simp [X, g, Finset.sum_apply, Finset.mul_sum, div_eq_inv_mul]
-  rw [hX]
-  have hmem : ∀ i, MemLp (g i) 2 ν := fun i => hψ.const_mul _
-  have hcomp : ∀ i, MemLp (fun y : Fin m → ℝ => g i (y i)) 2 P :=
-    fun i => (hmem i).comp_measurePreserving (measurePreserving_eval _ i)
-  refine ⟨?_, ?_, ?_⟩
-  · rw [hXdef]
-    exact memLp_finsetSum' _ fun i _ => hcomp i
-  · have hint : ∀ i, ∫ y, g i (y i) ∂P = (m : ℝ)⁻¹ * ∫ x, ψ x ∂ν := by
-      intro i
-      have h := integral_map (μ := P) (φ := fun y : Fin m → ℝ => y i) (f := g i)
-        (measurable_pi_apply i).aemeasurable
-        (by rw [(measurePreserving_eval _ i).map_eq]; exact (hmem i).aestronglyMeasurable)
-      rw [(measurePreserving_eval _ i).map_eq] at h
-      rw [← h, integral_const_mul]
-    have hXa : ∀ y, X y = ∑ i, g i (y i) := fun y => by simp [X]
-    show ∫ y, X y ∂P = _
-    simp_rw [hXa]
-    rw [integral_finsetSum _ fun i _ => (hcomp i).integrable one_le_two]
-    simp only [hint, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    field_simp
-  · rw [hXdef, variance_sum_pi hmem]
-    simp only [g, variance_const_mul, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    field_simp
-
-/-- Weak law of large numbers for iid samples, with Chebyshev's rate: under the product of m copies of
-    a probability measure ν, P(|(1/m) Σ_i ψ(y_i) − E_ν ψ| ≥ ε) ≤ Var_ν(ψ) / (m ε²). -/
-lemma lln_pi (ν : Measure ℝ) [IsProbabilityMeasure ν] {ψ : ℝ → ℝ} (hψ : MemLp ψ 2 ν) {m : ℕ}
-    (hm : 0 < m) {ε : ℝ} (hε : 0 < ε) :
-    (Measure.pi fun _ : Fin m => ν) {y | ε ≤ |(∑ i, ψ (y i)) / m - ∫ x, ψ x ∂ν|}
-      ≤ ENNReal.ofReal (Var[ψ; ν] / (m * ε ^ 2)) := by
-  obtain ⟨hL2, hmean, hvar⟩ := pi_avg ν hψ hm
-  have hcheb := meas_ge_le_variance_div_sq hL2 hε
-  rw [hmean, hvar] at hcheb
-  refine hcheb.trans_eq ?_
-  congr 1
-  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
-  field_simp
-
 /-- E Z⁴ = 3 v² for Z ~ N(0, v): the fourth derivative of the mgf exp(v t²/2) at 0. -/
 lemma integral_pow_four_gaussianReal (v : NNReal) :
     ∫ x, x ^ 4 ∂(gaussianReal 0 v) = 3 * (v : ℝ) ^ 2 := by

@@ -119,7 +119,7 @@ theorem sampleGram_succ (n : C → ℕ) {k : ℕ} (E : Seeds n T) {a b : ℕ} (h
   have hx (c : ℕ) (hc : c ≤ k) :
       GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T (k + 1) E) c =
         GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T k E) c :=
-    StableDeg.xin_resGen_succ S.mat (fun _ => false) (X := paddedInput S T n) hc (prefixRows (n := n) (k + 1) E)
+    GenX.xin_resGen_succ S.mat (fun _ => false) (X := paddedInput S T n) hc (prefixRows (n := n) (k + 1) E)
   exact congrArg₂ (ip (n := outerWidth n)) (hx a ha) (hx b hb)
 
 omit [Nonempty C] in

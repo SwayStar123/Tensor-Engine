@@ -3,7 +3,6 @@
    the condition ℓ'(f*_t) ≠ 0 of the pivot theorems can be stated on the executed output's limit (`dl_fLim`). -/
 import TensorEngine.Proofs.Programs.Adam.IdealPW
 import TensorEngine.Proofs.Programs.Adam.Pivots
-import TensorEngine.Proofs.Programs.OddGauss
 
 open MeasureTheory
 

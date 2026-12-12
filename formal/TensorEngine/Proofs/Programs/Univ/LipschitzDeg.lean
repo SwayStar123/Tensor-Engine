@@ -87,11 +87,8 @@ theorem netsor_general_master_univ_lip_deg (hμ : Std μ) (hs : SubG μ)
     netsor_general_master_univ_lip hμ ⟨c, hc⟩ mat tr σ φ (fun k => ⟨Lφ k, hLφ k⟩) K f L' hf ε hε
   have hZ : ∀ j, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz
       (fun ξ => zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ j) L p := fun j => by
-    have hφ' := jointPL_phiMF φ hPL
-    obtain ⟨L, p, h⟩ := (GenX.locPL_stGM mat tr σ (phiMF φ) hφ' K
-      (GenX.thetaStarG mat tr σ (phiMF φ) psi0 K K) j 0).pl_at
-    rw [zG_eq_genX mat tr σ φ K]
-    exact ⟨L, p, h⟩
+    exact (GenX.locPL_stGM mat tr σ (phiMF φ) (jointPL_phiMF φ hPL) K
+      (thetaStarG mat tr σ φ K K) j 0).pl_at
   have hUI : StableDeg.WeakTailUI (p + 1) (fun n (W : Idx M n → ℝ) => gvarsT mat tr σ φ n K W) (iidLaw μ M) :=
     StableDeg.weakTailUI_of_bdd_moment
       (bddInProb_rowMoment hc (measurable_nonlin hPL) hLφ K (m := 2 * (p + 1)) (by omega))

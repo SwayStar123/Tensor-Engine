@@ -1,7 +1,6 @@
 /- Non-vacuity of `netsor_mlp_t_steps_rate`: for one step (T = 1) of the linear MLP every limit pivot is at least
    lam = min(1, |y|, |η y|), every entry of θ* is bounded by Θ, and the limit output is f*_1 = 3 η y (the hypothesis and
    limit conjuncts of `netsor_mlp_t_steps_rate_witness`, from the closed forms of `TrainWitnessRows`). -/
-import TensorEngine.Proofs.RatesGeneral.Defs
 import TensorEngine.Proofs.RatesGeneral.TrainWitnessRows
 
 open MeasureTheory Finset

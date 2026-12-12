@@ -24,7 +24,7 @@ lemma res_bdd_of_answers {k : ℕ} (hX : GenX.Meas P.input)
     change Limits.weightLaw n k (GenX.ansS P.mat P.tr P.input k ⁻¹' S) =
       matsLaw M n (GenX.ansR P.mat P.tr P.input k ⁻¹' S)
     rw [← Measure.map_apply (GenX.measurable_ansS P.mat P.tr P.input hX k) hS,
-      ← answer_law_eq P.mat P.tr P.input hX,
+      ← GenX.ansR_law P.mat P.tr P.input hX k,
       Measure.map_apply (GenX.measurable_ansR P.mat P.tr P.input hX k) hS]
   simpa only [he] using hB
 

@@ -88,7 +88,7 @@ omit hφm in
 lemma abs_comp_snoc_le {f : (Fin (k + 1) → ℝ) → ℝ} {A : ℝ} {p : ℕ} (hA : 0 ≤ A)
     (hp : ∀ w, |f w| ≤ A * (1 + ‖w‖) ^ p) (u : Fin k → ℝ) (y : ℝ) :
     |f (Fin.snoc (α := fun _ => ℝ) u y)| ≤ A * (1 + ‖u‖ + |y|) ^ p :=
-  (hp _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith [norm_snoc_le u y]) p) hA)
+  (hp _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith [Limits.norm_snoc_le u y]) p) hA)
 
 omit hφm in
 /-- ‖x‖ ≤ Σ_i |x_i| on Euclidean space. -/
