@@ -72,7 +72,7 @@ def gaussian_conditioning_rank_one_identity : Prop :=
           ((GaussianCond.law n m v).map (fun W => Matrix.of W * (1 - (∑ j, x j ^ 2)⁻¹ • Matrix.vecMulVec x x)))
 
 /-- Observe scalar linear queries of m + b G, with coefficients measurable in the mark and earlier answers. At a fixed mark the posterior of G, transcript-almost everywhere, is the reconstructed part plus a fresh standard Gaussian projected onto the orthogonal complement of the realised query span.
-    Used by: G10 transcript chain, VarDim beta-star conditioning, and Borel-feedback induction. -/
+    Used by: G10 transcript chain, VarDim beta-star conditioning, and Borel-feedback induction; no engine rule computes from it. -/
 def adaptive_gaussian_identity : Prop :=
   open Gaussian.AdaptiveQueries in
   ∀ {A X : Type} [Fintype A] [DecidableEq A] [MeasurableSpace X]
@@ -91,15 +91,16 @@ def adaptive_gaussian_identity : Prop :=
     (∀ᵐ h ∂(Programs.stdG A).map s, condDistrib id s (Programs.stdG A) h =
       (Programs.stdG A).map fun Z => measuredPart q x m b k h + (residual q x k h).mulVec Z)
 
-/-- Observe interleaved products W u and Wᵀ v, with orientation and input measurable in the mark and earlier products. At a fixed mark the posterior of the standard Gaussian matrix W, transcript-almost everywhere, is the reconstructed part plus fresh Gaussian noise projected on both sides onto the complements of the realised input spans.
-    Used by: G10 transcript chain, VarDim beta-star conditioning, and Borel-feedback induction. -/
+/-- Observe interleaved products W u and Wᵀ v, with orientation and input measurable in the mark and earlier products. At a fixed mark the posterior of the affine Gaussian matrix W with entry means m and scale b > 0 is, transcript-almost everywhere, the reconstructed part plus fresh Gaussian noise of scale b projected on both sides.
+    Used by: G10 transcript chain, VarDim beta-star conditioning, and Borel-feedback induction; no engine rule computes from it. -/
 def adaptive_matrix_gaussian_identity : Prop :=
   open Gaussian.AdaptiveQueries in
-  open scoped Gaussian.AdaptiveQueries in
   ∀ {M N X : Type} [Fintype M] [Fintype N] [DecidableEq M] [DecidableEq N] [MeasurableSpace X]
-      (q : MatrixQueries M N X) (x : X) (k : ℕ),
-    Measurable (q.knownPart x (k := k)) ∧ Measurable (q.inputProjection x (k := k)) ∧
-    Measurable (q.outputProjection x (k := k)) ∧
+      (q : MatrixQueries M N X) (x : X) (m : Matrix M N ℝ) (b : ℝ), 0 < b → ∀ k : ℕ,
+    let μ := matrixEntryLaw m (Real.toNNReal (b ^ 2))
+    Measurable (fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.affineKnownPart z.1 m b z.2) ∧
+    Measurable (fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.inputProjection z.1 z.2) ∧
+    Measurable (fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.outputProjection z.1 z.2) ∧
     (∀ h : Fin (k * matrixWidth M N) → ℝ,
       ProjectsOnto (q.inputProjection x h) (fun i : Fin k => q.u i (x, MatrixQueries.past h i)) ∧
       ProjectsOnto (q.outputProjection x h) (fun i : Fin k => q.v i (x, MatrixQueries.past h i))) ∧
@@ -110,10 +111,11 @@ def adaptive_matrix_gaussian_identity : Prop :=
         Sum.elim (W.mulVec (q.u i p)) (W.transpose.mulVec (q.v i p)) j) ∧
     (∀ W : Matrix M N ℝ,
       let s := q.transcript x k W
-      q.knownPart x s + (1 - q.outputProjection x s) * W * (1 - q.inputProjection x s) = W) ∧
-    (∀ᵐ h ∂(matrixLaw M N).map (q.transcript x k),
-      condDistrib id (q.transcript x k) (matrixLaw M N) h =
-        (matrixLaw M N).map fun Z => q.knownPart x h +
-          (1 - q.outputProjection x h) * Z * (1 - q.inputProjection x h))
+      q.affineKnownPart x m b s +
+        (1 - q.outputProjection x s) * (W - m) * (1 - q.inputProjection x s) = W) ∧
+    (∀ᵐ h ∂μ.map (q.transcript x k),
+      condDistrib id (q.transcript x k) μ h =
+        (matrixLaw M N).map fun Z => q.affineKnownPart x m b h +
+          b • ((1 - q.outputProjection x h) * Z * (1 - q.inputProjection x h)))
 
 end TensorEngine

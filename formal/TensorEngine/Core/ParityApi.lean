@@ -1,0 +1,27 @@
+/- The parity op's protocol (`Core/Api.lean` dispatches `parity` here; `Core/Parity.lean` decides).
+
+   `parity <ninstr> <instr>… <nslots> <k_1> …` answers `odd`, `even` or `unknown` per slot k_i, the program as in
+   `quad` (`Core/GaussApi.lean`). -/
+import TensorEngine.Core.GaussApi
+import TensorEngine.Core.Parity
+
+namespace TensorEngine.Core.ParityApi
+
+open TensorEngine.Core.Protocol TensorEngine.Core.Interval TensorEngine.Core.GaussApi
+
+def name : Parity → String
+  | .odd => "odd"
+  | .even => "even"
+  | .unknown => "unknown"
+
+def run : Parser String := do
+  let op ← token
+  if op != "parity" then throw s!"unknown op '{op}'"
+  let prog ← program
+  let ks ← slots prog
+  if !(← get).isEmpty then throw "trailing input"
+  match parityOps.outs prog ks with
+  | some ps => pure (" ".intercalate (ps.map name))
+  | none => throw "the program did not run"
+
+end TensorEngine.Core.ParityApi

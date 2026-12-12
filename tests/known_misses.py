@@ -65,7 +65,6 @@ _ALPHA_PRE = ("enc.0.attn: fn's own step on the pre rows is null (copies), dm is
 _ROUTER = ("not a refutation of the rule (findings 2026-12-02): the router's own step (-0.26, the declared P_eff's -0.30 "
            "off by 2.6-8.9 SE) plus its input's change through the init weight (n^-1/2, no lr in it); listed until the "
            "own step's P_eff is derived and a check reads a row led by its input's change (todo O21)")
-_JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (
@@ -251,11 +250,6 @@ MISSES: tuple[Miss, ...] = (
     Miss("primitive deviations", ("feature_softmax", "experts", "delta", "scores"),
          "Adam -0.52 for -1 (matches -1 + sigma / sqrt(2 ln N) = -0.51), Muon -0.16",
          "the weights' change: Adam's order statistic, not derived; Muon has no law", _SELECTED_TODO),
-    # test_feature_softmax `joint_router`'s weights' change `delta p`, allowance 0.25
-    Miss("feature softmax joint ray", ("muon", "ray"),
-         "-0.61 ± 0.014 on the (width, experts) ray for the reading's -1 (96 seeds; the test's 24: -0.57 ± 0.033)",
-         "`JOINT_RAY_READING` refuted: the ray sits 0.12 ± 0.020 above the experts alone (-0.73 ± 0.014, Muon has no "
-         "law there; Adam +0.054 ± 0.013, within the band)", _JOINT),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),
     Miss("primitive deviations", ("feature_softmax", "experts", "forward", "routed"),

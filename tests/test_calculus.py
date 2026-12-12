@@ -413,8 +413,6 @@ def test_executability_is_the_transforms_own_answer():
     one = Mono()
     assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
     assert not Rotated(True, False, rank="one").executable and Grafted(Elementwise(), Kronecker()).executable
-    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):
-        Kronecker(block=(one, one)).correlation_map(2, 2)
     assert Kronecker(block=(one, one)).momentum_filter((0.9, 0.99)) == Filter.ema(0.9)     # declared: sde reads it
     assert Kronecker("1/2", "1/4").transposed() == Kronecker("1/4", "1/2")
 

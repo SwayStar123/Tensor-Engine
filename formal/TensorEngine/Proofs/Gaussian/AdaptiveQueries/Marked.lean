@@ -41,14 +41,18 @@ lemma markedPosteriorKernel_apply (q : Queries A X) (m : A → ℝ) (b : ℝ) (k
   rw [markedPosteriorKernel, mapParam_apply _ (measurable_markedDraw q m b k), Kernel.const_apply]
   rfl
 
+lemma measurable_observe_affine (q : Queries A X) (m : A → ℝ) (b : ℝ) (k : ℕ) :
+    Measurable (fun z : X × (A → ℝ) => observe q z.1 (m + b • z.2) k) :=
+  (measurable_observe q k).comp
+    (measurable_fst.prodMk (measurable_const.add (measurable_snd.const_smul b)))
+
 /-- Disintegrate jointly over an independent mark, with no standard-Borel assumption on the mark. -/
 theorem hasCondDistrib_adaptive_marked (ν : Measure X) [IsProbabilityMeasure ν]
     (q : Queries A X) (m : A → ℝ) {b : ℝ} (hb : 0 < b) (k : ℕ) :
     HasCondDistrib Prod.snd (fun z => (z.1, observe q z.1 (m + b • z.2) k))
       (markedPosteriorKernel q m b k) (ν.prod (stdG A)) := by
   let r := fun z : X × (A → ℝ) => observe q z.1 (m + b • z.2) k
-  have hr : Measurable r := (measurable_observe q k).comp
-    (measurable_fst.prodMk (measurable_const.add (measurable_snd.const_smul b)))
+  have hr : Measurable r := measurable_observe_affine q m b k
   apply parameter_update_joint (ν.prod (stdG A)) measurable_fst measurable_snd
     (Kernel.const X (stdG A)) hr (markedPosteriorKernel q m b k)
   · change (ν.prod (stdG A)).map id = _ ⊗ₘ _
@@ -70,20 +74,10 @@ theorem hasCondDistrib_adaptive_indep {Ω : Type*} [MeasurableSpace Ω]
     {b : ℝ} (hb : 0 < b) (k : ℕ) :
     HasCondDistrib G (fun ω => (ξ ω, observe q (ξ ω) (m + b • G ω) k))
       (markedPosteriorKernel q m b k) μ := by
-  let E := fun ω => (ξ ω, G ω)
-  let H := fun z : X × (A → ℝ) => (z.1, observe q z.1 (m + b • z.2) k)
-  have hE : Measurable E := hξ.prodMk hG
-  have hH : Measurable H := measurable_fst.prodMk ((measurable_observe q k).comp
-    (measurable_fst.prodMk (measurable_const.add (measurable_snd.const_smul b))))
-  have hlaw : μ.map E = (μ.map ξ).prod (stdG A) := by
-    rw [← hprior]
-    exact hind.map_prod_eq_prod_map_map hξ.aemeasurable hG.aemeasurable
   have : IsProbabilityMeasure (μ.map ξ) :=
     (Measure.isProbabilityMeasure_map_iff hξ.aemeasurable).2 inferInstance
-  have h := (hasCondDistrib_adaptive_marked (μ.map ξ) q m hb k).map_eq
-  change ((μ.map ξ).prod (stdG A)).map (fun z => (H z, z.2)) =
-    ((μ.map ξ).prod (stdG A)).map H ⊗ₘ markedPosteriorKernel q m b k at h
-  rw [← hlaw, Measure.map_map (hH.prodMk measurable_snd) hE, Measure.map_map hH hE] at h
-  exact ⟨((hH.comp hE).prodMk hG).aemeasurable, h⟩
+  exact hasCondDistrib_of_indepFun_prod hξ hG hind hprior
+    (measurable_fst.prodMk (measurable_observe_affine q m b k))
+    (hasCondDistrib_adaptive_marked (μ.map ξ) q m hb k)
 
 end TensorEngine.Gaussian.AdaptiveQueries

@@ -13,26 +13,29 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize, rules
+from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize, rules, torch_ops
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
+from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
-from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax, joint_growth,
-                                                     joint_ray, sharpness_deviation)
+from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_branch, require_factor_branch
+from tensor_engine.primitives.delta_rule import _rounds_to_unit
+from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSoftmax, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
-                                    seed_mean)
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
+from tensor_engine.rules_data import export_rules, load_rules
+from tensor_engine.sde import Undetermined
+from tensor_engine.solve import _growth_limits, check_ray_domain
+from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, compare, conformance, expect, fired, gate,
+                                    measure, off, seed_mean)
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests import softmax_change_audit as audit
 from tests.cached import cache
-from tests.known_misses import listed
-from tests.slope_null import expected_miss
-from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, swept, tied_router
+from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, tied_router, with_independent_linear
 
 from .slope_checks import slope_check
 
@@ -438,8 +441,6 @@ def test_a_key_norm_rounding_above_the_erasures_bound_is_refused_at_execution(dt
     """The executed L2 norm at eps 0 can round a key to ||k||^2 > 2 (the erasure then amplifies; ``forms``: added eps,
     clamped), so the certified scan refuses it in that dtype (`_rounds_to_unit`), and keeps it at the dtype's default
     eps."""
-    from tensor_engine import torch_ops
-    from tensor_engine.primitives.delta_rule import _rounds_to_unit
     norm = _producer(gated_scan("bounded_decay", True, True, "sigmoid"), "k_unit")
     x = torch.tensor(key, dtype=dtype)
     for clamp in forms:
@@ -537,74 +538,188 @@ def stacked_routers() -> Graph:
     return moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
 
 
-@pytest.mark.parametrize(("build", "softmax", "ray_axes"), [
-    (stacked_routers, "scores1", {"width", "experts"}), (lambda: coupled_logits(False), "p", {"width", "heads"}),
-    (lambda: fixed_router("experts"), "p", None)], ids=["stacked", "separate", "fixed"])
-def test_a_ray_mixing_axes_that_grows_a_sum_with_the_softmax_is_stated(build, softmax, ray_axes):
-    """Where no axis alone grows a sum with N but a ray mixing axes does (the second router's experts with its fan-in's
-    width, a head dim on the width read from a sum over the heads), the softmax derives and states `JOINT_RAY_READING`;
-    on that ray
-    projected to one axis (`Graph.along`, as the derivation reads it) the guard refuses. A router of a fixed-size
-    input states nothing."""
+@pytest.mark.parametrize(("build", "output", "rates"), [
+    (stacked_routers, "scores", {"width": F(1), "experts": F(1)}),
+    (lambda: coupled_logits(False), "p", {"width": F(1), "heads": F(1)}),
+    (lambda: fixed_router("experts"), None, {"width": F(1), "experts": F(1)}),
+    (lambda: joint_router(-1), None, {"width": F(1), "experts": F(1)}),
+    (lambda: joint_router(-1), "p", {"width": F(2), "experts": F(1)}),
+], ids=["stacked", "separate", "fixed", "cancels", "grows"])
+def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(build, output, rates):
     graph = build()
-    op = graph.tensors[softmax].producer
-    ray = joint_ray(op.inputs[0], op.attrs["over"])
-    assert (JOINT_RAY_READING in of(op).own_stated(op)) is (ray_axes is not None)
-    if ray_axes is None:
-        assert ray is None
-        return
-    assert set(ray) == ray_axes
-    projected = graph.along(ray).tensors[softmax].producer
-    assert joint_growth(projected.inputs[0], projected.attrs["over"]) is not None
+    limits = _growth_limits(graph)
+    refused = check_ray_domain(limits, rates)
+    projected = check_ray_domain(_growth_limits(graph.along(rates)), {"t": F(1)})
+    assert {limit.output for limit in refused} == {limit.output for limit in projected}
+    if output is not None:
+        assert output in {limit.output for limit in refused}
+    else:
+        assert not refused
+    assert all(not check_ray_domain(limits, {axis: F(1)}) for axis in rates)
 
 
-def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
-    """The stacked routers' derivation reads rays growing both width and experts (`solve`'s sampled directions,
-    recorded) and states `JOINT_RAY_READING`; a fixed-size router's states nothing."""
-    from tensor_engine import solve
-    read, along = [], solve.along_graph
-    monkeypatch.setattr(solve, "along_graph", lambda graph, rates: read.append(rates) or along(graph, rates))
-    assert JOINT_RAY_READING in derive_for(stacked_routers(), ADAM).stated
-    assert any(rates.get("width", 0) > 0 and rates.get("experts", 0) > 0 for rates in read)
-    assert JOINT_RAY_READING not in derive_for(fixed_router("experts"), ADAM).stated
+def test_bounded_key_scores_keep_their_reading_when_both_counts_grow():
+    g = Graph(seq=Mono.of(seq=1))
+    hd, heads = g.dim("hd", width=1), g.dim("heads")
+    query, key, values = (g.input(name, (heads, hd), encoding="dense") for name in ("query", "key", "values"))
+    q = g.norm(query, "q", gain=False, over=(hd,), kind="l2")
+    k = g.norm(key, "k", gain=False, over=(hd,), kind="l2")
+    weights = g.softmax(g.contract(q, k, hd, "cos"), "p", mask="none")
+    g.loss(g.attend(weights, values, "attend"), MSE)
+    d = derive_for(g, ADAM)
+    ray = {"seq": F(1), "width": F(1)}
+    assert d.exponent_at("forward", weights.name, ray) == d.forward[weights.name].at(ray)
 
 
-JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None: the weights' change row
+def _with_depth(graph):
+    return with_independent_linear(graph, graph.dim("other_in", depth=1), graph.dims["vocab"])
+
+
+@pytest.mark.parametrize("extra_axis", [False, True])
+def test_the_derivation_leaves_the_whole_joint_ray_undetermined(extra_axis):
+    source = joint_router(free=True)
+    if extra_axis:
+        _with_depth(source)
+    d = derive_for(source, MUON)
+    ray = audit.EMPIRICAL_RAY
+    assert isinstance(d.ray_refusal(ray), Undetermined)
+    assert d.exponent_at("forward", "embed", ray) == d.exponent_at("delta", "p", ray) == d.ray_refusal(ray)
+    assert all(not d.ray_refusal(c.weights) for c in d.certificates)
+    rendered = parameterize(d, MUON)
+    table = export_rules(d, rendered, optimizer=MUON, base_sizes={"width": 32, "experts": 32, "depth": 2})
+    for name in source.params:
+        assert not rendered[name].refused
+        assert table["parameters"][name]["entries"]["lr"]["status"] == "restricted"
+    assert table["factors"]["free"]["premises"]
+
+    graph = joint_router(free=True).along(ray)
+    if extra_axis:
+        _with_depth(graph)  # Graph.along freezes unnamed axes; keep a live axis beside the projection.
+    projected = derive_for(graph, MUON)
+    assert graph.scaling_axes == ({"t", "depth"} if extra_axis else {"t"})
+    assert not projected.forward and not projected.params and not projected.certificates
+    assert projected.exponent_at("forward", "p", {"t": F(1)}) == projected.outside_domain
+    rendered = parameterize(projected, MUON)
+    assert set(rendered) == set(graph.params)
+    for rule in rendered.values():
+        assert rule.refused and all(isinstance(getattr(rule, field), Undetermined) for field in COEFFICIENTS)
+    table = export_rules(projected, rendered, optimizer=MUON, base_sizes={"t": 32, "depth": 2})
+    loaded = load_rules(table)
+    assert loaded.rules == rendered and loaded.factors == projected.factors
+    branches = factor_branches(projected)
+    assert isinstance(branches["free"], Undetermined)
+    with pytest.raises(DerivationError, match="undetermined"):
+        require_factor_branch(branches, ("free",), {"t": 2})
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        GraphModel(graph, projected, rendered, Shape({}, {}, {}))
+
+    ratios = (1, 2, 4)
+    name = "unrelated" if extra_axis else "embed"
+    rows = (("forward", name), ("forward", "p"), ("signal", "W_logits"), ("eps", "W_logits"))
+    data = {r: {row: [float(r)] * 4 for row in rows} for r in ratios}
+    for axis in graph.scaling_axes:
+        checks = compare(graph, projected, axis, ratios, data, rendered)
+        assert {(c.quantity, c.name) for c in checks} == set(rows)
+        assert all(c.undetermined == projected.outside_domain.reason and math.isnan(c.engine) for c in checks)
+        assert gate(checks, SMALL_SIZES) == ([], [str(c) for c in checks])
+    checks = conformance(graph, MUON, "t")
+    assert checks and all(c.undetermined == projected.outside_domain.reason for c in checks)
+
+
+def test_concrete_graph_model_and_loaded_rules_refuse_the_mixed_ray():
+    d = derive_for(joint_router(free=True), ADAM)
+    rules = parameterize(d, ADAM)
+    loaded = load_rules(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 32}))
+    assert loaded.ray_limits == d.ray_limits and loaded.rules == rules
+    admitted, excluded = {"width": 2, "experts": 1}, {"width": 2, "experts": 2}
+    GraphModel(d.graph, d, rules, Shape(SETTINGS["base"], admitted, {}))
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        GraphModel(d.graph, d, rules, Shape(SETTINGS["base"], excluded, {}))
+    for branch in (factor_branches(d), loaded.factor_branches):
+        require_factor_branch(branch, ("free",), admitted)
+        with pytest.raises(DerivationError, match="outside the rule domain"):
+            require_factor_branch(branch, ("free",), excluded)
+    require_branch(loaded.rules["W_logits"], admitted, ("lr",))
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        require_branch(loaded.rules["W_logits"], excluded, ("lr",))
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        require_branch(loaded.rules["W_logits"], admitted, ("lr",), reference=excluded)
+    ray = audit.EMPIRICAL_RAY
+    assert d.unsound_along(ray) == d.rules_along(ray) == d.ray_refusal(ray)
+    assert d.rules_along({"width": F(1)})["mu[W_logits]"] == d.exponent_at("mu", "W_logits", {"width": F(1)})
+
+
+def test_certified_face_diagnostics_do_not_enter_exported_application_rules():
+    from tensor_engine.exponents import Var
+    from tensor_engine.solve import FaceAtlas, FaceReadings
+
+    graph = joint_router(-1)
+    d = derive_for(graph, ADAM)
+    sizes = {"width": 32, "experts": 32, "z": 2}
+    ordinary = parameterize(d, ADAM)
+    expected = export_rules(d, ordinary, optimizer=ADAM, base_sizes=sizes)
+    var = Var("mu", "W_logits")
+    atlas = FaceAtlas(("width", "z"), {var: Mono.min(Mono.of(width=1), Mono.of(z=1))})
+    d.face_readings = FaceReadings((frozenset(sizes),), (atlas,), lambda rates: {var: F(1)})
+    assert d.rules_along({"width": F(1), "z": F(1)})[str(var)] == 1
+    assert export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes=sizes) == expected
+    loaded = load_rules(expected)
+    equal = {"width": 2, "experts": 2, "z": 2}
+    require_branch(loaded.rules["W_logits"], equal, ("lr",))
+    assert loaded.rules["W_logits"].lr == ordinary["W_logits"].lr
+
+
+
+def test_frontend_and_codegen_guard_the_build_with_loaded_rules():
+    traced = trace(_Router, lambda m: (torch.randn(2, 3, m.router.in_features),), None, {"x": "BTF"},
+                   axes={"width": (8, 16), "experts": (4, 8)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    loaded = load_rules(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))
+    admitted, excluded = {"width": 16, "experts": 4}, {"width": 16, "experts": 8}
+    traced.engine_model(admitted, loaded.rules)
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        traced.engine_model(excluded, loaded.rules)
+
+    def generated(scale):
+        return generate(traced, _Router(**scale), loaded.rules, scale, 0.001, 1e-8, base_betas=(0.9, 0.999),
+                        reference=traced.bases, premises=loaded.premises, optimizer=ADAM)
+    assert generated(admitted).groups
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        generated(excluded)
+
+
+
+def test_unrelated_coefficients_and_certificates_remain_on_an_admitted_axis():
+    g = joint_router()
+    fan, out = g.dim("other_in", depth=1), g.dim("other_out", width=1)
+    control = Graph()
+    with_independent_linear(control, control.dim("other_in", depth=1), control.dim("other_out", width=1))
+    with_independent_linear(g, fan, out)
+    d, baseline = (derive_for(graph, ADAM) for graph in (g, control))
+    actual, wanted = (parameterize(result, ADAM)["unrelated"] for result in (d, baseline))
+    assert all(getattr(actual, k) == getattr(wanted, k) for k in COEFFICIENTS)
+    ray = {"depth": F(1)}
+    assert d.exponent_at("forward", "unrelated", ray) == baseline.exponent_at("forward", "unrelated", ray)
+    assert any(c.weights == ray and "mu[unrelated]" in c.names for c in d.certificates)
+    ratios = (1, 2, 4)
+    data = {r: {("forward", "unrelated"): [float(r)] * 4} for r in ratios}
+    assert fired(compare(d.graph, d, "depth", ratios, data), SMALL_SIZES)
+
+
 JOINT_RAY_SEEDS = 24
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
 
 @cache
-def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
-    """`joint_router`'s weights' forward and change along ``axis`` (`swept`) over ``ratios``, by (quantity, name), the
-    forward with its derived offset (`sharpness_deviation`) attached, the change with none."""
-    graph, axis = swept(joint_router(), axis)
+def _joint_router_rows(optimizer, ratios: tuple) -> dict:
+    """Width-only router readings, with the derived forward offset."""
+    graph = joint_router()
     kwargs = {"ratios": ratios, **SETTINGS}
-    checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
+    checks = [c for c in conformance(graph, optimizer, "width", seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
-    return {(c.quantity, c.name): c for c in expect(checks, sharpness_deviation(graph, optimizer, "p", axis, **kwargs),
-                                                     axis)}
-
-
-@pytest.mark.parametrize("axis", ["ray", "width"])
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
-    """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
-    (0). The forward, with its derived sharpness offset attached, must pass; the change, whose step includes the
-    input's (the propagated part, not derived), carries no offset and is gated alone, a listed miss xfailing strictly.
-    The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
-    if axis == "ray":
-        assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
-    rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
-    forward, change = rows["forward", "p"], rows["delta", "p"]
-    assert forward.engine == change.engine == (-1 if axis == "ray" else 0), rows
-    assert forward.expected is not None and forward.expected.derived and change.expected is None, rows
-    assert gate([forward], SMALL_SIZES) == ([], []), forward
-    failing, unresolved = gate([change], SMALL_SIZES)
-    assert unresolved == []
-    if (optimizer.name, axis) in JOINT_RAY_MISSES:
-        expected_miss(failing, f"listed miss {(optimizer.name, axis)}")
-    assert failing == []
+    checks = expect(checks, sharpness_deviation(graph, optimizer, "p", "width", **kwargs), "width")
+    return {(c.quantity, c.name): c for c in checks}
 
 
 @pytest.mark.parametrize("ratios", [(1, 2, 4), (16, 32, 64)], ids=["near", "far"])
@@ -615,7 +730,8 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, rat
     offset is -0.22. Both rows conform, the forward at its derived offset two-sided, the change (no offset: its step
     includes the input's) at its upper bound; an exponent 1/2 off fires on either toward a row's closed side (the
     bound's: 1/2 below its measured slope)."""
-    rows = _joint_router_rows(optimizer, "width", ratios)
+    rows = _joint_router_rows(optimizer, ratios)
+    assert rows["forward", "p"].engine == rows["delta", "p"].engine == 0, rows
     checks = [rows["forward", "p"], rows["delta", "p"]]
     if ratios == (1, 2, 4):
         assert checks[0].expected.offset == pytest.approx(-0.22, abs=0.005), checks
@@ -824,7 +940,6 @@ def test_no_change_offset_reaches_a_gate_even_where_the_own_step_is_the_whole_st
 def test_a_normalised_one_hot_row_concentrates_the_softmax():
     """The refusal's ground (`sparse_logits`), on the shipped ops (`torch_ops.norm`, the softmax's own run): the RMS
     norm raises the one entry to sqrt(N), and the softmax puts all but N e^-sqrt(N) of its mass there."""
-    from tensor_engine import torch_ops
     op = sparse_logits(False).producer         # the same softmax, built: the normalised graph is refused
     for half in (32, 128, 512):
         row = torch.zeros(2 * half, dtype=torch.float64)

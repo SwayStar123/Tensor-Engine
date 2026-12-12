@@ -22,7 +22,7 @@ from tensor_engine.lp import Polyhedron
 from tensor_engine.model_zoo import models as M
 from tests.plants import Plant
 
-CLEAN = "mu[b_h1]"      # certified in the emitted certificate's what-if
+CLEAN = "mu[b_h1]"      # certified strictly
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
@@ -151,12 +151,6 @@ def _strict_clean():
 def _strict(edit):
     """`_strict_clean`'s lines edited by ``edit``, checked strictly."""
     return _checked(edit(_strict_clean_lines()), frozenset())
-
-
-def _rows_checked(report) -> bool:
-    """`_strict_clean`'s reading: `CLEAN`'s rows and LP check, the recipe's rows alone (which read decided facts)
-    keeping it uncertified."""
-    return _verdict(report, CLEAN).startswith("uncertified: the recipe's rows are not rebuilt: ")
 
 
 def _without_rows(drop: set[int]) -> certificate.Emitted:
@@ -324,33 +318,22 @@ def _graph_edited():
                      for line in lines])
 
 
-AT_BOUND = "propagation share (at its bound 1, in a lower-bound row)"
-BELOW_ONE = "propagation share (provenance.derive_propagation: a share below 1 or none)"
 COHERENT = frozenset({"init coherence"})
-LIVE = COHERENT | {"update attained"}     # what holds back the replays of mlp's linear calls
-SHARE = LIVE | {"propagation share"}
+BELOW_ONE = "propagation share (provenance.derive_propagation: a share below 1 or none)"
 
 
-def _grown_forward(split: bool, accept: frozenset):
-    """Mlp's certificate with `W_in`'s step variable its grown part's (a pretrained weight, read by its forward call:
-    `Rules.grownRun`), its forward reads split where ``split``."""
+def _contraction(contracts: bool):
+    """Mlp's certificate at a stated share below 1, `W_h1` contracting (fan-out 1) where ``contracts``."""
     def edit(line: str) -> str:
-        if line == f"var {_index('mu[W_in]')} mu W_in":
-            return line.replace(" mu ", " grown ")
-        if line.startswith("call 0 forward "):
-            return line.replace(f"mu=${_index('mu[W_in]')}:1", "mu=_")
-        return line.replace(" split=0", " split=1") if split and line.startswith("op 0 ") else line
-    return _checked([edit(line) for line in _lines()], accept, rebound=True)
+        if line.startswith("assume "):
+            return line.replace("prd=1", "prd=width:-1/2")
+        return line.replace(" pout=width:1", " pout=1", 1) if contracts and line.startswith("op 3 ") else line
+    return _checked([edit(line) for line in _lines()], COHERENT, rebound=True)
 
 
-def _attained_row() -> int:
-    return [line.split()[:3] for line in _of(_lines(), "why ")].index(["why", "rule", str(_index("Ashared[W_h1]"))])
-
-
-def _recipe_attained(report) -> bool:
-    """`CLEAN` held back by a rebuilt attained-change row whose call reads the share at its bound."""
-    verdict = _verdict(report, CLEAN)
-    return verdict.startswith("uncertified: the recipe's rows are not rebuilt: call ") and AT_BOUND in verdict
+def _share_row() -> int:
+    """The row of `W_h1`'s delta call 17 bounding its shared change."""
+    return [line.split()[:3] for line in _of(_lines(), "why ")].index(["why", "rule", str(_index("Dshared[W_h1]"))])
 
 
 def _assume(old: str, new: str, accept: frozenset = certificate.DECIDED, rebound: bool = True):
@@ -601,8 +584,9 @@ PLANTS = {
         Plant(lambda: _assume("rme=1", "rme=$0:1"), _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
         Plant(lambda: _calls(r"channel=", "exact=$0:1 channel="), _clean,
               fired=_uncertified(CLEAN, "an unknown in exact"), silent=_certified(CLEAN), core=True),
-        # hole 9: a decided read names its decider; a premise stated and decided is rejected where read
-        Plant(lambda: _checked(_lines(), frozenset()), lambda: _assume("ic=-", "ic=_", frozenset()),
+        # hole 9: a decided read names its decider (W_in's init coherence, not a draw the core reads CLT); a premise
+        # stated and decided is rejected where read
+        Plant(lambda: _op("draw", "0", frozenset()), lambda: _op("draw", "1", frozenset()),
               fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
         # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
@@ -625,7 +609,8 @@ PLANTS = {
               silent=lambda r: not _capped_unreplayed(r), core=True),
         Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
-        Plant(lambda: _checked(_lines(), frozenset()), _clean,
+        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained
+        Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
         Plant(lambda: _gate(True), lambda: _gate(False),
@@ -635,11 +620,11 @@ PLANTS = {
         Plant(_infeasible, _clean, fired=_uncertified(CLEAN, "x* violates"), silent=_certified(CLEAN), core=True),
         # M2: a call leaves out no change its input has; what the engine decides is no call field in the strict check
         Plant(lambda: _strict(lambda ls: _calls_in(ls, r"dxs=\$\d+:1$", "dxs=_")), _strict_clean,
-              fired=_uncertified(CLEAN, "leaves out the change"), silent=_rows_checked, core=True),
+              fired=_uncertified(CLEAN, "leaves out the change"), silent=_certified(CLEAN), core=True),
         Plant(lambda: _strict(lambda ls: _calls_in(ls, "channel=", "exact=1 channel=")), _strict_clean,
-              fired=_uncertified(CLEAN, "sets exact"), silent=_rows_checked, core=True),
+              fired=_uncertified(CLEAN, "sets exact"), silent=_certified(CLEAN), core=True),
         Plant(lambda: _strict(lambda ls: _calls_in(ls, "deviation_axis=-", "deviation_axis=width")), _strict_clean,
-              fired=_uncertified(CLEAN, "sets deviation_axis"), silent=_rows_checked, core=True),
+              fired=_uncertified(CLEAN, "sets deviation_axis"), silent=_certified(CLEAN), core=True),
         # M1: a row the recipe imposes on the bound graph, left out, is rebuilt and x* checked against it
         Plant(lambda: _missing(missing()), lambda: _missing(set()),
               fired=_uncertified(CLEAN, "x* violates a row the recipe imposes"), silent=_certified(CLEAN), core=True),
@@ -665,28 +650,10 @@ PLANTS = {
                                 for line in _lines()], rebound=True),
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
-        # init coherence accepted, W_in's non-lazy row is held back by the propagation share: read at its bound 1, its
-        # delta call's terms over-state, so they bound no lower-bound row; a stated default other than 1 stays the
-        # engine's
-        Plant(lambda: _checked(_lines(), COHERENT), _clean,
-              fired=_rejected(_desideratum_row, f"(W_in's is not rebuilt: call 1 reads {AT_BOUND}"),
-              silent=_kept, core=True),
-        *(Plant(lambda d=d: _assume("prd=1", f"prd={d}", COHERENT), lambda: _assume("prd=1", "prd=1", COHERENT),
-                fired=_rejected(_desideratum_row, BELOW_ONE), silent=_rejected(_desideratum_row, AT_BOUND), core=True)
-          for d in ("_", "width:-1/2")),
-        # a replay reading the share at its bound bounds no lower-bound row: an exact scale, the non-lazy row's
-        # forward terms, a certificate's attained-change row, the recipe's attained-change rows
-        Plant(lambda: _grown_forward(False, COHERENT), lambda: _grown_forward(False, COHERENT | {"propagation share"}),
-              fired=_rejected(_desideratum_row, f"call 0 at its inputs' exact scales reads {AT_BOUND}"),
-              silent=lambda r: AT_BOUND not in r.rejected[_desideratum_row()], core=True),
-        Plant(lambda: _grown_forward(True, COHERENT), lambda: _grown_forward(True, COHERENT | {"propagation share"}),
-              fired=_rejected(_desideratum_row, f"(W_in's is not rebuilt: call 0 reads {AT_BOUND}"),
-              silent=lambda r: AT_BOUND not in r.rejected[_desideratum_row()], core=True),
-        Plant(lambda: _checked(_lines(), LIVE), lambda: _checked(_lines(), SHARE),
-              fired=_rejected(_attained_row, f": reads {AT_BOUND}"),
-              silent=lambda r: _attained_row() not in r.rejected, core=True),
-        Plant(lambda: _assume("ds=non_lazy|", "ds=", LIVE), lambda: _assume("ds=non_lazy|", "ds=", SHARE),
-              fired=_recipe_attained, silent=lambda r: AT_BOUND not in _verdict(r, CLEAN), core=True),
+        # a share below 1 stays the engine's on a contraction (fan-in past fan-out): W_h1 made one reads it
+        Plant(lambda: _contraction(True), lambda: _contraction(False),
+              fired=_rejected(_share_row, BELOW_ONE), silent=lambda r: "share" not in r.rejected.get(_share_row(), ""),
+              core=True),
         Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
               fired=_rejected(_desideratum_row, "W_in is in stream s"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),

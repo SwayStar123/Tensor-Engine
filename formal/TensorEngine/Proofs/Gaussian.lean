@@ -251,10 +251,11 @@ theorem adaptive_gaussian_identity_holds : adaptive_gaussian_identity := by
     fun G => measuredPart_eq q x m G hb k, adaptive_gaussian q x m hb k⟩
 
 theorem adaptive_matrix_gaussian_identity_holds : adaptive_matrix_gaussian_identity := by
-  intro M N X _ _ _ _ _ q x k
-  exact ⟨q.measurable_knownPart x k, q.measurable_inputProjection x k, q.measurable_outputProjection x k,
+  intro M N X _ _ _ _ _ q x m b hb k
+  exact ⟨q.measurable_affineKnownPart_joint m b k, q.measurable_inputProjection_joint k,
+    q.measurable_outputProjection_joint k,
     fun h => ⟨q.inputProjection_spec x h, q.outputProjection_spec x h⟩,
-    q.transcript_apply x k, q.knownPart_add_residual x k,
-    Gaussian.AdaptiveQueries.adaptive_matrix_gaussian q x k⟩
+    q.transcript_apply x k, q.affineKnownPart_add_residual x m hb k,
+    Gaussian.AdaptiveQueries.adaptive_affine_matrix_gaussian q x m hb k⟩
 
 end TensorEngine

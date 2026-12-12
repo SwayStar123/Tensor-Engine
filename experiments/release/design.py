@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono
+from tensor_engine import Mono, Undetermined
 
 from . import coord
 
@@ -159,7 +159,11 @@ def _row(arm, derivation, key, reached, widths, cache):
     if why:
         record["reasons"].append(f"law undetermined: {why}")
         return record
-    exponent = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
+    exponent = derivation.exponent_at(*key, {"width": Fraction(1)})
+    if isinstance(exponent, Undetermined):
+        record["derived"] = False
+        record["reasons"].append(str(exponent))
+        return record
     shift = coord.decay_shift(direction)
     if mixed:
         signature = json.dumps([str(power), str(exponent), str(shift), [str(d) for d in drops], mix, ratios])
@@ -187,6 +191,10 @@ def certificate(derived, widths, steps):
     cache = {}
     for arm, derivation, positions in _derivations(derived):
         unsound = derivation.unsound_along({"width": Fraction(1)})
+        if isinstance(unsound, Undetermined):
+            records.append({"arm": arm, "quantity": "-", "tensor": "-", "derived": False,
+                            "reasons": [str(unsound)]})
+            continue
         for name in positions:
             for quantity in coord.QUANTITIES:
                 key = (quantity, name)
