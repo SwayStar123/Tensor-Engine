@@ -1,5 +1,6 @@
 /- Round trips of the verified core's tokens. -/
 import TensorEngine.Core.ScaleCodec
+import TensorEngine.Proofs.Except
 import Std.Data.String.ToInt
 
 namespace TensorEngine.Core.Protocol
@@ -108,45 +109,45 @@ namespace TensorEngine.Core.Protocol
 open ScaleCodec
 
 /-- The printed tokens survive splitting and the parser consumes exactly them, with any suffix. -/
-structure Parses {α : Type} (p : Parser α) (ts : List String) (x : α) : Prop where
+structure Encoding {α : Type} (p : Parser α) (ts : List String) (x : α) : Prop where
   clean : ∀ t ∈ ts, Clean t
   run : ∀ tail, p.run (ts ++ tail) = .ok (x, tail)
 
-namespace Parses
+namespace Encoding
 
 variable {α β : Type} {p : Parser α} {ts us : List String} {x : α} {y : β}
 
-theorem bind {f : α → Parser β} (h : Parses p ts x) (g : Parses (f x) us y) :
-    Parses (p >>= f) (ts ++ us) y := by
+theorem bind {f : α → Parser β} (h : Encoding p ts x) (g : Encoding (f x) us y) :
+    Encoding (p >>= f) (ts ++ us) y := by
   refine ⟨List.forall_mem_append.mpr ⟨h.clean, g.clean⟩, fun tail => ?_⟩
   rw [List.append_assoc, StateT.run_bind, h.run]
   exact g.run tail
 
-theorem done (x : α) : Parses (pure x) [] x := ⟨by simp, fun _ => rfl⟩
+theorem done (x : α) : Encoding (pure x) [] x := ⟨by simp, fun _ => rfl⟩
 
-theorem thenPure {f : α → Parser β} (h : Parses p ts x) (g : f x = pure y) :
-    Parses (p >>= f) ts y := by
+theorem thenPure {f : α → Parser β} (h : Encoding p ts x) (g : f x = pure y) :
+    Encoding (p >>= f) ts y := by
   simpa only [List.append_nil] using h.bind (f := f) (us := []) (y := y) (g.symm ▸ done y)
 
-theorem one {s : String} (hs : Clean s) : Parses token [s] s := ⟨by simpa, fun _ => rfl⟩
+theorem one {s : String} (hs : Clean s) : Encoding token [s] s := ⟨by simpa, fun _ => rfl⟩
 
-theorem natural (n : Nat) : Parses nat [toString n] n := by
+theorem natural (n : Nat) : Encoding nat [toString n] n := by
   unfold nat
   apply thenPure (one (clean_nat n))
   erw [Nat.toNat?_repr]
 
-theorem integer (z : Int) : Parses int [toString z] z := by
+theorem integer (z : Int) : Encoding int [toString z] z := by
   unfold int
   apply thenPure (one (clean_int z))
   erw [Int.toInt?_repr]
 
-theorem rational (q : Rat) : Parses rat [toString q.num, toString q.den] q := by
+theorem rational (q : Rat) : Encoding rat [toString q.num, toString q.den] q := by
   unfold rat
   refine (integer q.num).bind (us := [toString q.den]) ?_
   apply thenPure (natural q.den)
   simp [q.den_nz, Rat.mkRat_self]
 
-theorem escaped {s : String} (hs : s ≠ "") : Parses name [escape s] s := by
+theorem escaped {s : String} (hs : s ≠ "") : Encoding name [escape s] s := by
   unfold name
   apply thenPure (one (clean_escape hs))
   rw [unescape_escape]
@@ -154,7 +155,7 @@ theorem escaped {s : String} (hs : s ≠ "") : Parses name [escape s] s := by
   simp [he, hs]
 
 theorem repeated (l : List α) {write : α → List String}
-    (h : ∀ x ∈ l, Parses p (write x) x) : Parses (repeatP p l.length) (l.flatMap write) l := by
+    (h : ∀ x ∈ l, Encoding p (write x) x) : Encoding (repeatP p l.length) (l.flatMap write) l := by
   induction l with
   | nil => exact done _
   | cons a l ih =>
@@ -164,10 +165,62 @@ theorem repeated (l : List α) {write : α → List String}
     rfl
 
 theorem counted (l : List α) {write : α → List String}
-    (h : ∀ x ∈ l, Parses p (write x) x) :
-    Parses (do repeatP p (← nat)) (toString l.length :: l.flatMap write) l :=
+    (h : ∀ x ∈ l, Encoding p (write x) x) :
+    Encoding (do repeatP p (← nat)) (toString l.length :: l.flatMap write) l :=
   (natural l.length).bind (f := repeatP p) (repeated l h)
 
-end Parses
+end Encoding
+
+/-- All successful parses satisfy the postcondition, regardless of the unconsumed suffix. -/
+structure Post {α : Type} (p : Parser α) (P : α → Prop) : Prop where
+  ok : ∀ {ts rest a}, p.run ts = .ok (a, rest) → P a
+
+namespace Post
+
+variable {α β : Type} {p : Parser α} {q : Parser β} {f : α → Parser β} {P : α → Prop} {Q : β → Prop}
+
+theorem bind (hp : Post p P) (h : ∀ a, P a → Post (f a) Q) : Post (p >>= f) Q := by
+  constructor
+  intro ts rest b he
+  rw [StateT.run_bind] at he
+  obtain ⟨⟨a, us⟩, ha, hb⟩ := bind_ok he
+  exact (h a (hp.ok ha)).ok hb
+
+theorem skip (h : ∀ a, Post (f a) Q) : Post (p >>= f) Q :=
+  bind (P := fun _ => True) ⟨fun _ => trivial⟩ fun a _ => h a
+
+theorem done {a : α} (ha : P a) : Post (pure a) P := by
+  constructor
+  intro _ _ _ he
+  cases he
+  exact ha
+
+theorem fail {e : String} : Post (throw e) P := by
+  constructor
+  intro _ _ _ he
+  contradiction
+
+theorem pair (hp : Post p P) (hq : Post q Q) :
+    Post (do pure (← p, ← q)) (fun ab => P ab.1 ∧ Q ab.2) := by
+  apply hp.bind
+  intro a ha
+  apply hq.bind
+  exact fun b hb => done ⟨ha, hb⟩
+
+theorem repeated (hp : Post p P) (n : Nat) : Post (repeatP p n) (fun l => ∀ a ∈ l, P a) := by
+  induction n with
+  | zero => exact done (by simp)
+  | succ n ih =>
+    rw [repeatP]
+    apply hp.bind
+    intro x hx
+    apply ih.bind
+    exact fun xs hxs => done (List.forall_mem_cons.mpr ⟨hx, hxs⟩)
+
+theorem counted (hp : Post p P) : Post (do repeatP p (← nat)) (fun l => ∀ a ∈ l, P a) := by
+  apply skip
+  exact hp.repeated
+
+end Post
 
 end TensorEngine.Core.Protocol
