@@ -34,7 +34,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from ..constants import MOMENT_TOLERANCE, correlation_midpoint
-from ..softmax_moments import KEY, SCORE_RMS_LIMIT, expect, mean_root_energy, pair_estimate
+from ..softmax_moments import KEY, SCORE_RMS_LIMIT, expect, interpolated_pairs, mean_root_energy, pair_estimate
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
@@ -327,8 +327,8 @@ LOGIT_LAW = Stated(
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
     "One- and two-row moments by bounded quadrature (softmax_moments; E Sum sqrt(w) includes a bounded series). "
-    "Quadrature and Taylor bounds (classical facts, cited, not formalised) exclude float roundoff; refused when "
-    "wider than tolerance.")
+    "Quadrature, Taylor and interpolation bounds (classical facts, cited, not formalised) exclude float roundoff; "
+    "refused when wider than tolerance.")
 
 
 @dataclass(frozen=True)
@@ -422,12 +422,13 @@ def pair_moments(n: int, logit_rms: float, rho: float) -> tuple[float, float]:
 def _slope_energy(n, sigma):
     """E ||DJ||², J=diag(p)-ppᵀ. DJ is the third central moment of a categorical draw, hence
     its squared norm is sum_ij p_i p_j (delta_ij - p_i - p_j + sum p²)^3."""
-    if n == 2 and sigma < 0.001:
+    q, r, s = ((KEY ** k).sum() for k in (2, 3, 4))
+    value, error = expect(q + 3 * q ** 2 + 4 * q ** 3 - 6 * r - 12 * q * r + 10 * s, n, 0, sigma)
+    if n == 2 and sigma ** 4 / 2 < error:
         # Avoid cancellation: for x ~ N(0, sigma²/2), twice the energy is tanh²(x) sech⁴(x),
         # between x² - (8/3)x⁴ and x² by |x|-|x|³/3 <= |tanh x| <= |x|.
         return sigma ** 2 / 4 - sigma ** 4 / 2, sigma ** 4 / 2
-    q, r, s = ((KEY ** k).sum() for k in (2, 3, 4))
-    return expect(q + 3 * q ** 2 + 4 * q ** 3 - 6 * r - 12 * q * r + 10 * s, n, 0, sigma)
+    return value, error
 
 
 @cache
@@ -479,7 +480,7 @@ def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = Fals
     pair = pair_moments(n, logit_rms, rho)
     value = pair[int(backward)]
     unit, uncertainty = _unit(n, logit_rms, backward)
-    what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
+    what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho!r}"
     if unit <= uncertainty:
         raise DerivationError(f"{what}: the normaliser is not certified positive")
     if n == 1 or rho >= 1 or not logit_rms:
@@ -501,4 +502,21 @@ def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = Fals
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
     """Vectorised correlation of two uses' weights (or their Jacobians)."""
-    return np.vectorize(lambda rho: pair_correlation(n, logit_rms, float(rho), backward), otypes=[float])
+    def mapped(rhos):
+        x = np.asarray(rhos, dtype=float)
+        inputs, inverse = np.unique(x.ravel(), return_inverse=True)
+        estimates = (interpolated_pairs(n, logit_rms, inputs, backward)
+                     if n > 1 and 0 < logit_rms <= SCORE_RMS_LIMIT else {})
+
+        def at(rho):
+            if rho in estimates:
+                value, error = estimates[rho]
+                unit, bound = _unit(n, logit_rms, backward)
+                # Reintegrate ill-conditioned ratios directly. With this margin the quotient's
+                # width is at most half the gate's allowance on both the value and the gap.
+                if 8 * (error + bound) < MOMENT_TOLERANCE * min(value, unit - value):
+                    return correlation_midpoint(f"softmax interpolation at rho {rho!r}",
+                                                (value - error) / (unit + bound), (value + error) / (unit - bound))
+            return pair_correlation(n, logit_rms, rho, backward)
+        return np.array([at(float(r)) for r in inputs])[inverse].reshape(x.shape)
+    return mapped

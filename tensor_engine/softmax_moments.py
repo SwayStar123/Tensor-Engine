@@ -405,6 +405,50 @@ def pair_estimate(n, sigma, rho):
     return values, tuple(1e-13 * v + 50 * math.exp(-tail) / n for v in values)
 
 
+_PANEL_SIZE = 24
+
+
+@lru_cache(maxsize=256)
+def _panel(n, sigma, center, radius):
+    """Both overlaps at Chebyshev roots. Hermite orthogonality (Mehler) gives h(r)=sum a_k r^k,
+    a_k >= 0, sum a_k = h(1) <= 1. On r=c+d x, the absolute Chebyshev coefficients are majorised
+    by those at |c|+d x (powers of cos have nonnegative cosine coefficients). At x=(4+1/4)/2,
+    |c|+d x <= 1 and T_j(x) >= 4^j/2, so the coefficient tail from m is <= 2/4^m. Interpolation
+    aliases each higher cosine to zero or a signed lower cosine, hence error <= 4/4^m. Discrete
+    orthogonality bounds the node-error multiplier by sqrt(2m-1) (Cauchy-Schwarz on the normalised
+    basis 1, sqrt(2)T_j). As for the nodes themselves these bounds exclude float roundoff."""
+    m = _PANEL_SIZE
+    orders = np.arange(m)
+    angles = math.pi * (orders + 0.5) / m
+    nodes = center + radius * np.cos(angles)
+    values, errors = zip(*(pair_estimate(n, sigma, float(r)) for r in nodes))
+    coefficients = (2 / m) * np.cos(orders[:, None] * angles) @ values
+    coefficients[0] /= 2
+    return coefficients, 4 / 4 ** m + math.sqrt(2 * m - 1) * np.max(errors, axis=0)
+
+
+def interpolated_pairs(n, sigma, rhos, backward):
+    """For many distinct inputs, share one panel per dyadic distance to ±1, evaluating at each
+    original correlation. Sparse panels and endpoints stay on direct quadrature."""
+    if len(rhos) <= _PANEL_SIZE:
+        return {}
+    panels = {}
+    for r in rhos:
+        if 0 < abs(r) < 1:
+            # 1-|r| in [width, 2 width], so 1-|center| = 3 radius.
+            width = min(0.5, 2.0 ** (math.frexp(1 - abs(r))[1] - 1))
+            center = math.copysign(1 - 1.5 * width, r)
+            panels.setdefault((center, width / 2), []).append(r)
+    estimates = {}
+    for (center, radius), inputs in panels.items():
+        if len(inputs) > _PANEL_SIZE:
+            coefficients, error = _panel(n, sigma, center, radius)
+            x = (np.asarray(inputs) - center) / radius
+            values = np.polynomial.chebyshev.chebval(x, coefficients[:, int(backward)])
+            estimates.update((r, (v, error[int(backward)])) for r, v in zip(inputs, values))
+    return estimates
+
+
 def _square_sums(m, log_phi, terms):
     """Coefficients of (phi + sum_{j>=1} terms[j-1] z^j)^m by number of distinguished keys.
     Positive convolutions, with undistinguished keys carried in logs as in _attempt."""

@@ -8,8 +8,10 @@ from scipy.special import expit
 
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT, WEIGHTED_SUM_FOURTH_MOMENT
 from tensor_engine.errors import DerivationError
-from tensor_engine.primitives.feature_softmax import _taylor, member_moments, pair_correlation, pair_moments
-from tensor_engine.softmax_moments import KEY, SCORE_RMS_LIMIT, SINK_LIMIT, TOLERANCE, VARIANCE, expect, pair_overlap, row_moments
+from tensor_engine.primitives.feature_softmax import (_taylor, correlation_map, member_moments, pair_correlation,
+                                                      pair_moments)
+from tensor_engine.softmax_moments import (KEY, SCORE_RMS_LIMIT, SINK_LIMIT, TOLERANCE, VARIANCE, expect,
+                                           interpolated_pairs, pair_overlap, row_moments)
 from tests import bands
 
 
@@ -125,7 +127,7 @@ def test_its_range_edges_are_computed_and_beyond_them_refused():
 
 def _two_key_value(sigma: float, rho: float, backward: bool) -> float:
     """E <F(s), F(t)> for n = 2 by tensor Gauss-Hermite quadrature: p_1 = logistic(d), d = s_1 - s_2 ~ N(0, 2 sigma^2),
-    F = p (forward: 2 L L' - L - L' + 1 over both entries) or diag(p) - p p^T (trace of the product: 4 m m', m = p_1 p_2)."""
+    F = p (forward: 2 L L' - L - L' + 1) or diag(p) - p p^T (trace of the product: 4 m m', m = p_1 p_2)."""
     x, w = np.polynomial.hermite_e.hermegauss(120)
     w = w / w.sum()
     a, b = np.meshgrid(x, x, indexing="ij")
@@ -192,6 +194,8 @@ def test_three_key_anticorrelation_matches_direct_gauss_hermite():
     orders 40 and 56 agree through 15 places (long-double sums)."""
     np.testing.assert_allclose(pair_overlap(3, 0.65, -0.39687), (0.30471722724115267, 0.16777496842554797),
                                rtol=1e-13, atol=0)
+    # The same two contrasts for one row's general root expansion (order 56).
+    assert abs(member_moments(3, 0.65).root - 0.73907853313419221) <= 6e-12
 
 
 @pytest.mark.parametrize("backward", [False, True])
@@ -217,3 +221,31 @@ def test_tiny_anticorrelations_match_a_wider_grid(n, sigma, rho):
     unit = pair_moments(n, sigma, 1.0)
     for i in (0, 1):
         assert pair_correlation(n, sigma, rho, bool(i)) == pytest.approx(wide[i] / unit[i], rel=1e-10, abs=0)
+
+
+def test_nearly_equal_jacobians_against_their_squared_difference():
+    """Compute 1-h directly as E ||J-J'||²/(2 E ||J||²) by Gauss-Hermite. For two keys J is
+    p(1-p) times a fixed matrix; the gap is ~1e-8 (a few parts in 1e8 lost subtracting h)."""
+    sigma, rho = 0.1, 0.9999
+    x, w = np.polynomial.hermite_e.hermegauss(40)
+    w = w / w.sum()
+    p = expit(math.sqrt(2) * sigma * x)
+    q = expit(math.sqrt(2) * sigma * (rho * x[:, None] + math.sqrt(1 - rho ** 2) * x))
+    a, b = p * (1 - p), q * (1 - q)
+    gap = (w @ (a[:, None] - b) ** 2 @ w) / (2 * (w @ a ** 2))
+    assert 1 - pair_correlation(2, sigma, rho, True) == pytest.approx(gap, rel=1e-7, abs=0)
+
+
+@pytest.mark.parametrize("backward", [False, True])
+def test_dense_correlation_panels_match_direct_quadrature(backward):
+    """Two panels, one near each end of the range, without coalescing neighbouring inputs."""
+    inputs = np.linspace(0.76, 0.87, 32)
+    rhos = np.r_[-inputs, inputs]
+    estimates = interpolated_pairs(8, 0.5, rhos, backward)
+    for rho in rhos:
+        value, error = estimates[rho]
+        direct = pair_overlap(8, 0.5, rho)[int(backward)]
+        assert abs(value - direct) <= error + 1e-13 * direct + 1e-15 / 8
+    mapped = correlation_map(8, 0.5, backward)(rhos.reshape(8, 8))
+    reference = [pair_correlation(8, 0.5, r, backward) for r in rhos]
+    np.testing.assert_allclose(mapped.ravel(), reference, rtol=1e-12, atol=0)

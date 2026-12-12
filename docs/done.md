@@ -2593,6 +2593,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
-- **Feature softmax (O17a, 2026-12-12).** Bounded log-Gamma quadrature, relative tail refinement and a Taylor gap
-  enclosure replace the two-row Mehler series; a leave-one-out expansion resolves E Σ√w. Same tolerance gates;
-  score RMS > 48 and unresolved enclosures still refused.
+- **Feature softmax (O17a, 2026-12-12).** Log-Gamma quadrature with relative tails, Taylor gaps and shared Chebyshev
+  panels replaces the two-row Mehler series; a leave-one-out expansion resolves E Σ√w. Score RMS > 48 and enclosures
+  exceeding the existing tolerances still refuse.
