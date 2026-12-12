@@ -4,6 +4,11 @@ import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
+import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
+import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
+import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 import TensorEngine.Proofs.VardimRate.BorelInitial
 import TensorEngine.Proofs.VardimRate.ForwardFeedback
 import TensorEngine.Proofs.VardimRate.SharedRate
@@ -341,6 +346,27 @@ theorem vardim_borel_witness_identity_holds : vardim_borel_witness_identity :=
     VardimRate.transpose_hyps.1.momentFree, VardimRate.transpose_hyps.1.measurable, VardimRate.transpose_hyps.2.1,
     VardimRate.transpose_hyps.2.2.1, VardimRate.transpose_hyps.2.2.2, VardimRate.transpose_profile_balanced,
     fun _ hρ => VardimRate.transpose_realLimit hρ, fun _ _ hε s => VardimRate.transpose_balanced_rate hε s⟩
+
+theorem vardim_companion_identify_identity_holds : vardim_companion_identify_identity := by
+  intro C _ _ _ M L K P σ₀ σ hσ h
+  exact BorelFeedback.VarDim.vardim_companion_identify P σ₀ σ hσ h
+
+theorem vardim_stein_direct_necessity_identity_holds : vardim_stein_direct_necessity_identity := by
+  intro C _ _ _ M U r k hr hread
+  exact BorelFeedback.VarDim.vardim_stein_direct_necessity U hr hread
+
+theorem vardim_counterexample_6a_identity_holds : vardim_counterexample_6a_identity :=
+  BorelFeedback.VarDim.vardim_counterexample_6A
+
+theorem vardim_counterexample_6b_identity_holds : vardim_counterexample_6b_identity :=
+  BorelFeedback.VarDim.vardim_counterexample_6B
+
+theorem vardim_counterexample_76_identity_holds : vardim_counterexample_76_identity :=
+  BorelFeedback.VarDim.vardim_counterexample_76
+
+theorem vardim_stein_monomial_necessity_identity_holds : vardim_stein_monomial_necessity_identity := by
+  intro C _ _ _ M U k r T
+  exact BorelFeedback.VarDim.vardim_stein_monomial_necessity U T
 
 theorem vardim_transpose_spike_degree_identity_holds : vardim_transpose_spike_degree_identity :=
   VardimRate.spikeDegree_le
