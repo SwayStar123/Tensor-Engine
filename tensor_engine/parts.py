@@ -585,7 +585,7 @@ def _paths(readers: dict[str, list[Op]], kept: set[str], t: Tensor) -> list[list
         if _feature_slice(op):
             paths.append([op])
             continue
-        preserving = of(op).elementwise or of(op).keeps_entries(op)
+        preserving = of(op).elementwise(op) or of(op).keeps_entries(op)
         if not preserving or op.inputs != (t,) or (op.param is not None and op.param.out_dims != op.output.dims):
             return None
         below = _paths(readers, kept, op.output)

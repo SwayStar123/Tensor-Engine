@@ -35,6 +35,14 @@ class ScoreBias(AddedParameter):
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
+    layout_preserving = True
+
+    def elementwise(self, op):
+        return True
+
+    def forward_sums(self, op):
+        return ()
+
     def keeps_entries(self, op):
         return False
 

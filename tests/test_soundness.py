@@ -713,7 +713,7 @@ _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a pla
 
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
-    ("elementwise", "softmax", "elementwise", True),
+    ("elementwise", "softmax", "elementwise", _plant(True)),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
     ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map("gather"), Map("gather")), None))),

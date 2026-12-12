@@ -8,10 +8,9 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from ..index_maps import position_wise
+from ..defn import pointwise, term
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
-                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled, same_axes)
-from .base import ForwardSum
+                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
 
 
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
@@ -66,28 +65,19 @@ class Stream(InitRows, BaseValue, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: the identity
-    layout_preserving = True
     equivariant = True
     affine = True
-    elementwise = True
     stream_role = "start"
     keeps_writes = False        # a residual stream: each block adds into it
 
-    def keeps_entries(self, op):
-        return True         # its input, the stream's start
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     builders = ("stream",)
 
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        out = term.Fold(x.labels, x, x, op.attrs["depth"], "depth")
+        return term.Defn(out, lambda xs, w, ctx: xs[0])
+
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
-
-    def forward_sums(self, op):
-        return (ForwardSum("depth", op.attrs["depth"], False, None),)      # the stream at a typical layer: its blocks' writes
-
-    def index_map(self, op):
-        return position_wise(op)
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:
@@ -197,9 +187,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def constants(self, op, step):
         return step.constants[0]
-
-    def run(self, op, xs, w, ctx):
-        return xs[0]
 
     def predict(self, op, xs, ctx):
         return xs[0]

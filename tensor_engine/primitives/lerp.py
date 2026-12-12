@@ -57,13 +57,8 @@ class Lerp(Primitive):
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
-    elementwise = True
-    layout_preserving = True
     affine = True
     sums_operands = True
-
-    def keeps_entries(self, op):
-        return False
 
     builders = ("lerp",)
 

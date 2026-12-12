@@ -27,12 +27,7 @@ class Mul(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
-    elementwise = True
-    layout_preserving = True
     equivariant = True
-
-    def keeps_entries(self, op):
-        return False
 
     builders = ("mul",)
 

@@ -18,8 +18,8 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..rulelang import DX, X
-from ..index_maps import IndexMap, Map
-from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first, same_axes
+from ..defn import pointwise, term
+from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
 
 
 class StopGradient(BaseValue, Primitive):
@@ -29,25 +29,19 @@ class StopGradient(BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
     carries_copies = True                   # the identity forward
-    elementwise = True
-    layout_preserving = True
     affine = True
 
     def base_value(self, op, bases, graph):
         return bases[0]                     # the identity forward
 
-    def keeps_entries(self, op):
-        return True         # its input, detached
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     builders = ("stop_gradient",)
 
-    sums = Sums.NONE  # the identity forward, no backward
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        out = term.Stop(x)
+        return term.Defn(out, lambda xs, w, ctx: xs[0].detach())
 
-    def index_map(self, op):
-        return IndexMap((Map(passes=True, detached=True),))        # no gradient reads its input
+    sums = Sums.NONE  # the identity forward, no backward
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
@@ -122,9 +116,6 @@ class StopGradient(BaseValue, Primitive):
 
     def jet(self, op, xs):
         return xs[0].detached()
-
-    def run(self, op, xs, w, ctx):
-        return xs[0].detach()
 
     def predict(self, op, xs, ctx):
         return xs[0]
