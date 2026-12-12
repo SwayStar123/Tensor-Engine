@@ -914,7 +914,7 @@ def _binding_call(fault, direct=False):
     if fault == "state":
         n = fxg.call_module("m", (x, y))
     shape = {x: (2, 3, 5), y: (2, 4 if fault == "axis" else 3, 5),
-             n: (2, 3, 5 if fault not in ("axis", "layout", "output") else 6)}
+             n: (2, 3, 6 if fault == "output" else 5)}
     builder = SimpleNamespace(g=g, groups={n.name: (n, other if fault == "literal" else n)},
                               modules=[{"m": module}], val=values.__getitem__, shapes=lambda a: [shape[a]],
                               sizes=lambda a, k: (shape[a][k],))

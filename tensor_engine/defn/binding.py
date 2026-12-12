@@ -57,7 +57,7 @@ def _tanhshrink(input):
 
 
 _ROWS = {
-    target: Binding(inspect.signature(make), make)
+    target: Binding(inspect.signature(target if inspect.isfunction(target) else make), make)
     for targets, make in [
         ((operator.neg, torch.neg, torch.negative, "neg", "negative"), _negative),
         ((torch.positive, "positive"), _positive),
