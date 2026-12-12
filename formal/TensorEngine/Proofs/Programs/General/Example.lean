@@ -5,8 +5,8 @@
      coefficient b*_2 = σ_2 (g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.General.Instance
 import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.Transpose.Defs
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -15,12 +15,12 @@ noncomputable section
 namespace TensorEngine.Programs
 
 lemma gramG_const {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
-    {u : ℕ} (θ : ParG u) (hφ : ∀ v, φ u v = 1) : gramG mat tr σ φ u θ u u = σ u * σ u := by
-  unfold gramG
+    {u : ℕ} (θ : ParG u) (hφ : ∀ v, φ u v = 1) : GenX.gramG mat tr σ (phiMF φ) u θ u u = σ u * σ u := by
+  unfold GenX.gramG
   have h : ∀ v : Fin u → ℝ, inp σ φ u u v = σ u := by
     intro v
     simp only [inp, dif_pos le_rfl, hφ, mul_one]
-  simp_rw [h]
+  simp_rw [← inp_eq_inpM σ φ θ, h]
   rw [integral_const]
   simp
 

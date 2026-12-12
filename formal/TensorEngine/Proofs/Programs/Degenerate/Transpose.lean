@@ -8,7 +8,6 @@
    (`netsorT_master_free`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.Programs.General.RowBasic
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -224,7 +223,7 @@ theorem netsorT_master_free (k : ℕ) (hFB : FwdThenBwd mat tr k) :
           - ∫ ξ, ψ (phiT mat σ φ k (thetaStar mat tr σ φ k) ξ) ∂(stdPi k)|}) atTop (𝓝 0) := by
   intro ψ L p hψ ε hε
   have h := netsorGen_master_free mat tr σ φ hφ k ψ L p hψ ε hε
-  rw [zG_eq_genX mat tr σ φ k, zG_eq_phiT mat tr σ φ hφ hFB k le_rfl] at h
+  rw [← zG_eq_phiT mat tr σ φ hφ hFB k le_rfl]
   exact h
 
 end TensorEngine.Programs

@@ -20,11 +20,11 @@ LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Distributions.Gaussian.Real",
                                  "TensorEngine.Proofs.Gelu.Pointwise", "TensorEngine.Proofs.Programs.Degenerate.Defs",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+                                 "TensorEngine.Proofs.Programs.General.Instance",
                                  "TensorEngine.Proofs.Programs.General.X.MMom",
                                  "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
                                  "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
-                                 "TensorEngine.Proofs.Programs.Training.Defs",
-                                 "TensorEngine.Proofs.Programs.Transpose.Defs")
+                                 "TensorEngine.Proofs.Programs.Training.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _PROGRAM = ("Program (`Programs.gvarsR`): M square n x n matrices W_0, ..., W_(M-1) with iid N(0, 1) entries "
@@ -1808,13 +1808,11 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.stdG_map_comp", "Programs.matsLaw_map_blk", "Programs.indepFun_toPS_blk", "Programs.matsLaw_map_toPS",
     "Programs.progLaw_map_gvars", "Programs.integral_scaled_eq_gaussIter", "Programs.limStage_used_once",
     "Programs.integral_limStage_used_once", "Programs.netsor_master_of_reuse",
-    "Programs.col_rest", "Programs.map_colSplitT", "Programs.gvarsT_eq_Fprog", "Programs.ansStep_eq_ansU",
-    "Programs.Umat_snoc", "Programs.Ustep_Umat_fwd", "Programs.Ustep_Umat_bwd", "Programs.fibreG",
-    "Programs.resampleGen_joint", "Programs.resampleGen_law",
-    "Programs.rowInv_succ", "Programs.resGen_eq_rowmap", "Programs.locPL_stG", "Programs.cvp_norm_parG",
-    "Programs.gramG_stage", "Programs.thetaHatG_cvp", "Programs.netsorGen_master", "Programs.limit_unique",
-    "Programs.cholRec_classmap", "Programs.gvarsT_false",
-    "Programs.netsorGen_reduces_to_reuse", "Programs.netsorGen_agrees_fwdThenBwd",
+    "Programs.col_rest", "Programs.map_colSplitT", "Programs.GenX.gvarsT_eq_Fprog", "Programs.GenX.ansStep_eq_ansU",
+    "Programs.GenX.Umat_snoc", "Programs.GenX.Ustep_Umat_fwd", "Programs.GenX.Ustep_Umat_bwd", "Programs.GenX.fibreG",
+    "Programs.GenX.resampleGen_joint", "Programs.resampleGen_law",
+    "Programs.GenX.cvp_norm_parGM", "Programs.GenX.gramGM_stage", "Programs.CvP.unique",
+    "Programs.cholRec_classmap", "Programs.gvarsT_false", "Programs.netsorGen_reduces_to_reuse",
     "Programs.nonDegenerateG_example", "Programs.gia_fails_example",
     "Programs.Training.lln_param", "Programs.Training.outLimit_eq_map",
     "Programs.Training.lln_paramT", "Programs.Training.gaussian_ext_fin", "Programs.Training.ntk_out_tight",

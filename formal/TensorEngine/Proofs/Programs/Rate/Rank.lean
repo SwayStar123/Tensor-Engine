@@ -43,7 +43,7 @@ theorem netsor_general_master_invSq {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
   have hOK := pivotsOKI_of_rankStableI mat tr σ
     (rankStableI_of_degMomentFree (I := InvSqRate) mat tr σ rateIdeal_invSqRate hφ' jointPL_psi0
       (degMomentFree_of_momentFree mat tr σ _ _ (momentFree_phiMF φ) K)) K
-  simp_rw [gvarsT_eq_genX mat tr σ φ, zG_eq_genX mat tr σ φ K]
+  simp_rw [gvarsT_eq_genX mat tr σ φ]
   exact netsorGenM_master_I mat tr σ rateIdeal_invSqRate hφ' jointPL_psi0 le_rfl hOK ψ L p hψ ε hε
 
 end TensorEngine.Rate

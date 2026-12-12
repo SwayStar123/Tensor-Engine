@@ -5,8 +5,7 @@
    factor 1/√n exactly as in the Gaussian theorems (`gvarsT`, `gvarsR`). The Gaussian law is `iidLaw (gaussianReal 0
    1) = matsLaw` (by rfl). -/
 import Mathlib.Probability.Moments.SubGaussian
-import TensorEngine.Proofs.Programs.General.Defs
-import TensorEngine.Proofs.Programs.Transpose.Defs
+import TensorEngine.Proofs.Programs.General.Instance
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ContDiff

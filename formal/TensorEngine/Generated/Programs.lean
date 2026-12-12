@@ -4,11 +4,11 @@ import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Gelu.Pointwise
 import TensorEngine.Proofs.Programs.Degenerate.Defs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
+import TensorEngine.Proofs.Programs.General.Instance
 import TensorEngine.Proofs.Programs.General.X.MMom
 import TensorEngine.Proofs.Programs.General.X.MZdotDefs
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 import TensorEngine.Proofs.Programs.Training.Defs
-import TensorEngine.Proofs.Programs.Transpose.Defs
 open MeasureTheory
 open ProbabilityTheory
 

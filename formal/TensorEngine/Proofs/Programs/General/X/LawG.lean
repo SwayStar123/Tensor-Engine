@@ -1,4 +1,3 @@
-/- (copy for the abstract input map X, namespace `GenX`) -/
 /- General NETSOR⊤, part (I): exact resampling (`resampleGen_law`). Any number of forward and transposed uses of
    each matrix, in any order; every width n; no nondegeneracy hypothesis.
 

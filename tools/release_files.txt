@@ -1837,18 +1837,14 @@ formal/TensorEngine/Proofs/Programs/Fibers.lean
 formal/TensorEngine/Proofs/Programs/GS.lean
 formal/TensorEngine/Proofs/Programs/Gauss.lean
 formal/TensorEngine/Proofs/Programs/General/Algebra.lean
-formal/TensorEngine/Proofs/Programs/General/Answers.lean
 formal/TensorEngine/Proofs/Programs/General/BPLikeDefs.lean
 formal/TensorEngine/Proofs/Programs/General/Defs.lean
 formal/TensorEngine/Proofs/Programs/General/Example.lean
-formal/TensorEngine/Proofs/Programs/General/LawG.lean
-formal/TensorEngine/Proofs/Programs/General/RowAlg.lean
+formal/TensorEngine/Proofs/Programs/General/Instance.lean
 formal/TensorEngine/Proofs/Programs/General/RowBasic.lean
-formal/TensorEngine/Proofs/Programs/General/RowCvp.lean
 formal/TensorEngine/Proofs/Programs/General/RowLoc.lean
 formal/TensorEngine/Proofs/Programs/General/Special.lean
 formal/TensorEngine/Proofs/Programs/General/Split.lean
-formal/TensorEngine/Proofs/Programs/General/Umat.lean
 formal/TensorEngine/Proofs/Programs/General/X/Algebra.lean
 formal/TensorEngine/Proofs/Programs/General/X/Answers.lean
 formal/TensorEngine/Proofs/Programs/General/X/Base.lean
@@ -1876,6 +1872,7 @@ formal/TensorEngine/Proofs/Programs/General/X/MlpT.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTDefs.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTExec.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTanh.lean
+formal/TensorEngine/Proofs/Programs/General/X/RowWise.lean
 formal/TensorEngine/Proofs/Programs/General/X/Umat.lean
 formal/TensorEngine/Proofs/Programs/General/X/YLogistic.lean
 formal/TensorEngine/Proofs/Programs/InProb/Outer.lean

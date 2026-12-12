@@ -1,9 +1,11 @@
+import Mathlib.Algebra.Order.Star.Real
 import Mathlib.Analysis.InnerProductSpace.Adjoint
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.VardimReal.Profile
 

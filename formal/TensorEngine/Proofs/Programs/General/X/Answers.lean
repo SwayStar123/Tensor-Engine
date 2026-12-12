@@ -1,4 +1,3 @@
-/- (copy for the abstract input map X, namespace `GenX`) -/
 /- General NETSOR⊤: the executed program is `Fprog` of its answers (`gvarsT_eq_Fprog`), and the algebra of the
    unrevealed parts Π_Y W Π_X (`Umat`) under one more use. -/
 import Mathlib.Probability.Moments.Basic

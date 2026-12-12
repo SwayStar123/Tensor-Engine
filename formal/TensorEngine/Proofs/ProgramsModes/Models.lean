@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
+import TensorEngine.Proofs.Programs.General.Instance
 import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.ProgramsAS.ExecArrays

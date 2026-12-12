@@ -48,18 +48,10 @@ theorem netsor_tanh_rademacher (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : �
 theorem limit_tanh_one (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) :
     ∫ ξ, (fun u : Fin 1 → ℝ => u 0 ^ 2) (zG mat tr σ tanhNl 1 (thetaStarG mat tr σ tanhNl 1 1) ξ) ∂stdPi 1
       = σ 0 ^ 2 := by
-  have hgram : gramG mat tr σ tanhNl 0 (thetaStarG mat tr σ tanhNl 1 0) 0 0 = σ 0 ^ 2 := by
-    simp [gramG, inp, tanhNl, sq]
-  have hrow : newRowStar mat tr σ tanhNl 1 0 (thetaStarG mat tr σ tanhNl 1 0) 0 0 = |σ 0| := by
-    rw [newRowStar]
-    simp only [Matrix.cons_val_zero]
-    rw [cholRec]
-    simp [hgram, Real.sqrt_sq_eq_abs]
-  have hg : ∀ ξ : Fin 1 → ℝ, zG mat tr σ tanhNl 1 (thetaStarG mat tr σ tanhNl 1 1) ξ 0 = |σ 0| * ξ 0 := by
-    intro ξ
-    have hθ : pg (thetaStarG mat tr σ tanhNl 1 1) 0 0 0 = |σ 0| := by
-      simpa [pg, thetaStarG, growP, Fin.snoc] using hrow
-    simp [zG, stG, newG, aRow, eg, Fin.snoc, hθ]
+  have hg (ξ : Fin 1 → ℝ) : zG mat tr σ tanhNl 1 (thetaStarG mat tr σ tanhNl 1 1) ξ 0 = |σ 0| * ξ 0 := by
+    refine (GenX.zG_first_use mat tr σ (phiMF tanhNl) (k := 0) (by simp) 1 le_rfl _ ξ).trans ?_
+    rw [GenX.pivotStar_first mat tr σ (phiMF tanhNl) psi0 (Nat.lt_succ_self 0) (by simp)]
+    simp [GenX.gramG, GenX.inpM, phiMF, tanhNl, ← sq, Real.sqrt_sq_eq_abs]
   have hsq : ∀ ξ : Fin 1 → ℝ, (|σ 0| * ξ 0) ^ 2 = σ 0 ^ 2 * (ξ 0 * ξ 0) := fun ξ => by
     rw [mul_pow, sq_abs]
     ring

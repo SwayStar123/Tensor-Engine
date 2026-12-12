@@ -22,6 +22,7 @@ from .core import Claim, claim_exports
 AREA = "ProgramsAS"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEngine.Proofs.Blocks.Block",
                                  "TensorEngine.Proofs.NetLaw.Transport",
+                                 "TensorEngine.Proofs.Programs.General.Instance",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.ProgramsAS.StableDefs",
                                  "TensorEngine.Proofs.ProgramsAS.WitnessDefs",

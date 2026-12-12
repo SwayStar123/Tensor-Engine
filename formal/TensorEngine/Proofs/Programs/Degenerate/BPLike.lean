@@ -14,6 +14,7 @@ noncomputable section
 namespace TensorEngine.Programs
 
 open Limits (PseudoLipschitz)
+open GenX (restP newD aRow)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
   (rd : Fin M → Bool)
@@ -94,7 +95,7 @@ theorem stG_flip {K : ℕ} (hBP : BPLike mat tr φ rd K) : ∀ k ≤ K, ∀ (θ 
         funext s
         rw [flipB_apply, (ih s).1]
       refine Fin.lastCases ?_ (fun s' => ?_) s
-      · simp only [stG, Fin.snoc_last, Fin.val_last, hinit, Matrix.cons_val_zero, Matrix.cons_val_one]
+      · simp only [stG, GenX.stG, Fin.snoc_last, Fin.val_last, hinit, Matrix.cons_val_zero, Matrix.cons_val_one]
         constructor
         · rw [newG_cfree hθ, newG_cfree hθ, eg_flipB, mul_add, mul_sum]
           congr 1
@@ -115,9 +116,10 @@ theorem stG_flip {K : ℕ} (hBP : BPLike mat tr φ rd K) : ∀ k ≤ K, ∀ (θ 
             · rw [hS1, ((cls_eq_iff mat tr).1 hc).2]
               ring
             · ring
+          simp only [← inp_eq_inpM σ φ θ]
           rw [hS0, inp_flipB mat tr σ φ rd hBP (Nat.lt_of_succ_le hk), hsum]
           ring
-      · simp only [stG, Fin.snoc_castSucc, Fin.val_castSucc, hinit]
+      · simp only [stG, GenX.stG, Fin.snoc_castSucc, Fin.val_castSucc, hinit]
         exact ih s'
 
 variable {mat tr σ φ rd} in
@@ -138,7 +140,7 @@ lemma integral_opp_zero {K k : ℕ}
 /-- **Every c* of a BP-like program vanishes**: the limit parameters have no h- and c-entries. -/
 theorem thetaStarG_cfree (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ m) L p) {K : ℕ}
     (hBP : BPLike mat tr φ rd K) : ∀ k ≤ K, CFree (thetaStarG mat tr σ φ K k)
-  | 0, _ => fun s t => by simp [pg]
+  | 0, _ => fun s t => by simp [GenX.pg]
   | k + 1, hk => by
       have hkK : k < K := Nat.lt_of_succ_le hk
       have ih := thetaStarG_cfree hφ hBP k hkK.le
@@ -147,11 +149,11 @@ theorem thetaStarG_cfree (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz 
         exact h'.continuous
       set θ := thetaStarG mat tr σ φ K k
       have hzc : Continuous (zG mat tr σ φ k θ) :=
-        continuous_pi fun s => (locPL_stG mat tr σ φ hφ k θ s 0).continuous_at₀
+        GenX.continuous_zGM mat tr σ (jointPL_phiMF φ hφ) θ
       have hz : ∀ ξ, zG mat tr σ φ k θ (flipB (oddG mat tr rd) ξ) = flipB (oddG mat tr rd) (zG mat tr σ φ k θ ξ) :=
         fun ξ => funext fun s => by rw [flipB_apply]; exact (stG_flip mat tr σ φ rd hBP k hkK.le θ ih ξ s).1
-      refine cfree_growP ih fun t => ⟨by simp [newRowStar], ?_⟩
-      simp only [newRowStar, Matrix.cons_val_two, Matrix.tail_cons, Matrix.head_cons]
+      refine cfree_growP ih fun t => ⟨by simp [GenX.newRowStar], ?_⟩
+      simp only [GenX.newRowStar, Matrix.cons_val_two, Matrix.tail_cons, Matrix.head_cons]
       split_ifs with hopp
       · have htk : (t : ℕ) < k := by
           rcases Nat.lt_succ_iff_lt_or_eq.1 t.isLt with h | h
@@ -159,13 +161,13 @@ theorem thetaStarG_cfree (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz 
           · exfalso
             have := (cls_eq_opp_iff mat tr).1 (h ▸ hopp)
             exact this.2 rfl
-        rw [integral_opp_zero hBP hkK ih htk hopp (F := fun ξ => inp σ φ k k (zG mat tr σ φ k θ ξ))
+        erw [integral_opp_zero (σ := σ) hBP hkK ih htk hopp (F := fun ξ => inp σ φ k k (zG mat tr σ φ k θ ξ))
           ((continuous_inp σ φ hφc k k).comp hzc) fun ξ => by rw [hz, inp_flipB mat tr σ φ rd hBP hkK],
           zero_sub, neg_eq_zero]
         refine sum_eq_zero fun u _ => ?_
         split_ifs with hc
-        · rw [integral_opp_zero hBP hkK ih htk hopp (F := fun ξ => sg (stG mat tr σ φ k θ ξ) 1 u)
-            ((locPL_stG mat tr σ φ hφ k θ u 1).continuous_at₀.congr fun ξ => (sg_of_lt _ 1 u).symm)
+        · rw [integral_opp_zero (σ := σ) hBP hkK ih htk hopp (F := fun ξ => sg (stG mat tr σ φ k θ ξ) 1 u)
+            ((GenX.locPL_stGM mat tr σ (phiMF φ) (jointPL_phiMF φ hφ) k θ u 1).continuous_at₀.congr fun ξ => (sg_of_lt _ 1 u).symm)
             fun ξ => by
               rw [sg_of_lt, sg_of_lt, (stG_flip mat tr σ φ rd hBP k hkK.le θ ih ξ u).2,
                 ((cls_eq_iff mat tr).1 hc).2], mul_zero]

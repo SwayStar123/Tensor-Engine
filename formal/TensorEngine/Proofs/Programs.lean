@@ -13,12 +13,8 @@
    one forward and one transposed use per matrix: `Defs`, `ResampleT` (column splitting, masks), `AlgebraT`,
    `ResampleTLaw` (exact resampling), `LocPL` (LLN with a random parameter), `MasterT`); `Stein` (Gaussian integration
    by parts; Yang's Ż formula b*_t = E[∂x̃^t/∂Ẑ_s]), `K4` (the used-once theorem `Limits.netsor_master` as a special
-   case); `General/` (general NETSOR⊤, any number of forward and transposed uses per matrix in any order: `Defs`,
-   `Algebra`, `Split` (column splitting with a projection), `Answers` (the program is a function of its answers),
-   `Umat` (the unrevealed part Π_Y W Π_X), `LawG` (exact resampling), `RowBasic` / `RowAlg` (the resampled
-   program is the row map with empirical parameters), `RowLoc` (the row map is locally uniformly
-   pseudo-Lipschitz), `RowCvp` (convergence of the parameters, the master theorem), `Special` (stages 2 and 3
-   as special cases), `Example` (the hypotheses are satisfiable; GIA fails under them); `General/X/` (NETSOR⊤+,
+   case); `General/` (matrix classes, row lookups, projected column splits and
+   the moment-free instance); `General/X/` (NETSOR⊤+,
    scalar moments as coefficients: `Base`..`LawG` (exact resampling for an abstract measurable input map),
    `MDefs`, `MMom` (moments), `MRowBasic` / `MRowAlg` (row map with stored moments), `MRowLoc`, `MRowCvp` (the
    NETSOR⊤+ master theorem and moment convergence), `MlpDefs` / `MlpStep` (first-of-class pivots; one μP SGD step
@@ -115,8 +111,7 @@ theorem netsor_general_master_theorem_identity_holds : netsor_general_master_the
 theorem netsor_general_special_cases_identity_holds : netsor_general_special_cases_identity := by
   intro M mat σ φ hφ
   exact ⟨fun K => ⟨fun n => Programs.gvarsT_false mat σ φ n K, fun ξ => Programs.zG_false_free mat σ φ hφ K le_rfl ξ⟩,
-    fun tr K hFB ξ => (congrFun (Programs.zG_eq_genX mat tr σ φ K) ξ).trans
-      (congrFun (Programs.zG_eq_phiT mat tr σ φ hφ hFB K le_rfl) ξ)⟩
+    fun tr K hFB ξ => congrFun (Programs.zG_eq_phiT mat tr σ φ hφ hFB K le_rfl) ξ⟩
 
 theorem netsor_hypotheses_satisfiable_identity_holds : netsor_hypotheses_satisfiable_identity :=
   ⟨fun σ φ h0 h1 hσ0 hσ1 => Programs.nonDegenerateG_example σ φ h0 h1 hσ0 hσ1,
