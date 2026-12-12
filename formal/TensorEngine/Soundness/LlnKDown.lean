@@ -116,7 +116,7 @@ include hS
 
 private lemma reg_phiH : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x)) θs := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact LocReg.comp_lipschitz (reg_hUp S u) hK
+  exact (reg_hUp S u).comp_lipschitz hK
 
 private lemma iU1 : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x) ^ 2) θs :=
   (reg_phiH hS u).sq
@@ -138,7 +138,7 @@ private lemma iB2 : LocReg (fun θ (r : Fin (d + 1) → ℝ) => tBot S (lo7 θ) 
 
 private lemma iB3 : LocReg (fun _ (r : Fin (d + 1) → ℝ) => S.φ (hRowK S r) * r (Fin.last d)) θs := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact (LocReg.comp_lipschitz (reg_hRow S hS) hK).mul reg_eta
+  exact ((reg_hRow S hS).comp_lipschitz hK).mul reg_eta
 
 private lemma zU3 {θs : Fin 7 → ℝ} (h2 : θs 2 = 0) : ∫ w, w 0 * tUp S u θs w ∂stdPi 3 = 0 := by
   obtain ⟨h1, h2'⟩ := cont_aux hS

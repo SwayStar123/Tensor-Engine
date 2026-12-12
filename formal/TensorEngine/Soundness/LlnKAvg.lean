@@ -50,7 +50,7 @@ lemma reg_tUp (hS : Hyp S) : LocReg (fun θ w => tUp S u (lo7 θ) w) θs := by
   obtain ⟨K, hK⟩ := hS.lip
   obtain ⟨K', hK'⟩ := hS.lipDeriv
   have hh := reg_hUp S u (θs := θs)
-  exact (((LocReg.comp_lipschitz hh hK').mul ((reg_x 1).add (((reg_th 2).mul (LocReg.comp_lipschitz hh hK)).mul (reg_th 1)))).mul
+  exact (((hh.comp_lipschitz hK').mul ((reg_x 1).add (((reg_th 2).mul (hh.comp_lipschitz hK)).mul (reg_th 1)))).mul
     (reg_th 3)).congr fun _ _ => rfl
 
 lemma reg_h'Up (hS : Hyp S) {Fl : ℝ → ℝ} {L : NNReal} (hFl : LipschitzWith L Fl) :
@@ -58,7 +58,7 @@ lemma reg_h'Up (hS : Hyp S) {Fl : ℝ → ℝ} {L : NNReal} (hFl : LipschitzWith
   have ht := reg_tUp S u hS (θs := θs)
   exact (((LocReg.const (S.c (hidL u, .sigma))).mul ((((((reg_th 4).mul (reg_th 0)).mul (reg_x 0)).add
     ((reg_th 5).mul ht)).add ((reg_th 6).mul (reg_x 2))))).sub
-    ((LocReg.const (S.c (hidL u, .mu))).mul (LocReg.comp_lipschitz ht hFl))).congr fun _ _ => rfl
+    ((LocReg.const (S.c (hidL u, .mu))).mul (ht.comp_lipschitz hFl))).congr fun _ _ => rfl
 
 
 /-! ### Layer-0 rows -/
@@ -70,13 +70,13 @@ lemma reg_tBot (hS : Hyp S) : LocReg (fun θ (r : Fin (d + 1) → ℝ) => tBot S
   obtain ⟨K, hK⟩ := hS.lip
   obtain ⟨K', hK'⟩ := hS.lipDeriv
   have hh := reg_hRow S hS (θs := θs)
-  exact (((LocReg.comp_lipschitz hh hK').mul (reg_eta.add (((reg_th 2).mul (LocReg.comp_lipschitz hh hK)).mul (reg_th 1)))).mul
+  exact (((hh.comp_lipschitz hK').mul (reg_eta.add (((reg_th 2).mul (hh.comp_lipschitz hK)).mul (reg_th 1)))).mul
     (reg_th 3)).congr fun _ _ => rfl
 
 lemma reg_h'Bot (hS : Hyp S) (σ : ℝ) :
     LocReg (fun θ (r : Fin (d + 1) → ℝ) => h'Bot S σ (lo7 θ) r) θs := by
   obtain ⟨K, hK⟩ := lamK_lip S hS
-  exact ((reg_hRow S hS).sub ((LocReg.comp_lipschitz (reg_tBot S hS) hK).const_mul σ)).congr fun _ _ => rfl
+  exact ((reg_hRow S hS).sub (((reg_tBot S hS).comp_lipschitz hK).const_mul σ)).congr fun _ _ => rfl
 
 end Pieces
 
@@ -101,9 +101,10 @@ lemma upΨ_lipF (hS : Hyp S) (hg : PolyLip4 g) {Fl : ℝ → ℝ} {L : NNReal} (
   obtain ⟨Lg, pg, hLg⟩ := hg
   have hZ : LocReg (fun θ x => |θ (Fin.last 7)| + |hUp S u (lo7 θ) x| + |h'Up S u (lo7 θ) Fl x| + |x 1| +
       |tUp S u (lo7 θ) x|) θs :=
-    (((((LocReg.comp_lipschitz (LocReg.coord (Fin.last 7)) lipschitzWith_abs).add (LocReg.comp_lipschitz (reg_hUp S u) lipschitzWith_abs)).add
-      (LocReg.comp_lipschitz (reg_h'Up S u hS hFl) lipschitzWith_abs)).add (LocReg.comp_lipschitz (reg_x 1) lipschitzWith_abs)).add
-      (LocReg.comp_lipschitz (reg_tUp S u hS) lipschitzWith_abs))
+    (((((LocReg.coord (Fin.last 7)).comp_lipschitz lipschitzWith_abs).add
+      ((reg_hUp S u).comp_lipschitz lipschitzWith_abs)).add
+      ((reg_h'Up S u hS hFl).comp_lipschitz lipschitzWith_abs)).add
+      ((reg_x 1).comp_lipschitz lipschitzWith_abs)).add ((reg_tUp S u hS).comp_lipschitz lipschitzWith_abs)
   obtain ⟨Cz, qz, hCz, hb⟩ := hZ.growth
   set cμ := |S.c (hidL u, .mu)| with hcμ
   have hcμ0 : 0 ≤ cμ := abs_nonneg _
