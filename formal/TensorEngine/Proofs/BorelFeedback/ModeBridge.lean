@@ -1,5 +1,6 @@
 -- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
+import TensorEngine.Proofs.BorelFeedback.Master
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -18,7 +19,13 @@ open TensorEngine.ProgramsModes
 
 lemma packed_complete_averages (h : HybridHyp P K ∅ c) (hp : IsProbabilityMeasure (P.pop K).law) (bounded : Bool) :
     (P.modeModel K hp).CompleteAverages (ModeTests P c K bounded) := by
-  sorry
+  intro f hf ε hε
+  let F (x : Row K × Row L) := f (Fin.append x.1 x.2)
+  have hFm : Measurable F := hf.1.comp (Fin.continuous_append K L).measurable
+  have hr := ((borel_feedback_master.{0} h hFm hf.2.2).1 ε hε).invSqRate
+  rw [show (P.modeModel K hp).expectation f = P.center F from rfl]
+  simp only [packed_average_eq_stat]
+  simpa only [Program.badRate, Set.univ_inter, Set.preimage_ofPred_eq, F, Program.modeModel] using hr
 
 lemma bounded_row_modes (h : HybridHyp P K ∅ c) (hp : IsProbabilityMeasure (P.pop K).law)
     (he : AugmentedExchangeable P K) :
