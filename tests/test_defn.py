@@ -186,3 +186,38 @@ def test_fixed_spatial_axes_need_no_scaling_accumulation():
     x.layout = ("batch", d, Mono(), Mono())
     pooled = g.spatial_pool(x, "avg", {"kind": "adaptive_avg", "output_size": (1, 1)})
     assert of(pooled.producer).forward_sums(pooled.producer) == ()
+
+
+def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity():
+    from types import SimpleNamespace
+    from tensor_engine import Assumptions, Graph, Mono
+    from tensor_engine.defn import diff, term as t
+
+    graph = Graph(seq=Mono.of(seq=1))
+    d = graph.dim("d", base_size=1)
+    source = graph.input("x", d, encoding="dense")
+    first = graph.slice(source, (d,), "first", position_index=(1, slice(0, 1)))
+    op = graph.add(source, first, "broadcast").producer
+    ctx = SimpleNamespace(dtype=torch.float64)
+    x = torch.arange(3., dtype=ctx.dtype).reshape(1, 3, 1)
+    y = x[:, :1].clone().requires_grad_()
+    prim = of(op)
+    assert prim.index_map(op).inputs[1].positions != "identity"
+    reading = SimpleNamespace(graph=graph, assumptions=Assumptions(), grad={"first": Mono(), "broadcast": Mono()})
+    total, = prim.accumulations(op, reading)
+    assert not total.forward and total.length == graph.seq
+    dfn = prim.defn(op)
+    u, v = t.Input(dfn.out.labels, 0), t.Input(dfn.out.labels, 1)
+    for definition in (dfn, t.Defn(t.co("add", u, v)), t.Defn(t.ein(u.labels, u, v))):
+        out = interpret(definition, op, [x, y], None, ctx)
+        g = torch.ones_like(out)
+        expected, = torch.autograd.grad(out, y, g)
+        actual = interpret(t.Defn(diff.adjoint(definition)[1]), op, [x, y], None, ctx, seed=g)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        tangent = interpret(t.Defn(diff.tangent(definition, 1)), op, [x, y], None, ctx, seed=torch.ones_like(y))
+        torch.testing.assert_close(tangent, interpret(definition, op, [x, y + 1], None, ctx) - out, rtol=0, atol=0)
+    # The kernel can bind the peer at runtime, but an unrecorded extent cannot give a precision count.
+    from tensor_engine.primitives.base import UndeclaredSums
+    source.layout = None
+    with pytest.raises(UndeclaredSums, match="without a bound extent"):
+        prim.accumulations(op, reading)

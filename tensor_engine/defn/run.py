@@ -29,7 +29,9 @@ def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     """A derivative reads its free Slot from seed, not from a broadcast buffer."""
     interp = _Interpreter(op, xs, w, ctx, seed=seed)
     nodes = walk(defn.out)
-    for t in nodes:
+    # Shape witnesses may be the only reference to an inactive sibling of a broadcast.
+    witnesses = tuple(t.like for t in nodes if isinstance(t, Differential))
+    for t in walk(Ein((), (defn.out, *witnesses))) if witnesses else nodes:
         if isinstance(t, (Input, Param)):
             interp.value(t)
     # A sibling index expression can depend on the directional input's shape.
