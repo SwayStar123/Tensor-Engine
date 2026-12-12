@@ -186,10 +186,15 @@ def premised_json() -> str:
         return json.dumps(_premised_export(patch))
 
 
+LIMIT = {"output": "p", "growth": {"kind": "mono", "exponents": {"width": "1"}},
+         "reason": "planted excluded ray"}
 SCALE = {"op": "fc1", "attribute": "scale", "expression": {"kind": "mono", "exponents": {}}, "reason": "planted"}
 # a malformed field of the export (data, fc1.weight's entry) -> refused on load
 LOAD_FAULTS = (
     lambda data, p: data.update(schema_version=-1),
+    lambda data, p: data.update(ray_limits=[LIMIT]),
+    lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
+        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}]}}),
     lambda data, p: p.update(unit="no"),
     lambda data, p: p["entries"].pop("lr"),
     lambda data, p: p["premises"][0].update(statement="other"),
@@ -225,6 +230,11 @@ def _loaded(damage=lambda data, p: None):
     data = json.loads(premised_json())
     damage(data, data["parameters"]["fc1.weight"])
     return load_rules(data)
+
+
+def _limit(entry):
+    from tensor_engine.rules_data import _load_ray_limit
+    return _load_ray_limit(entry)
 
 
 def _mixed_gauges():
@@ -273,6 +283,8 @@ PLANTS = {
                                                    for fault in EXPORT_FAULTS),
     "tensor_engine.rules_data:load_rules": tuple(
         Plant(fault=lambda damage=damage: _loaded(damage), clean=_loaded, raises=ValueError) for damage in LOAD_FAULTS),
+    "tensor_engine.rules_data:_load_ray_limit": Plant(
+        fault=lambda: _limit(LIMIT | {"reason": ""}), clean=lambda: _limit(LIMIT), raises=ValueError),
     "tensor_engine.rules_data:_load_verification": (
         Plant(fault=lambda: _verification("conformance-failed", misses=["planted miss"]),
               clean=lambda: _verification("proved"), fired=lambda v: v.level is Level.CONFORMANCE_FAILED,

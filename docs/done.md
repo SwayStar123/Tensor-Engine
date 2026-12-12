@@ -2521,6 +2521,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
 - **Centred norms and correlated writes (O27).** Exact affine lineage refutes a dominant uniform input to LayerNorm
   and a normalised residual write dominated by a signed copy of its stream. The affected rules are not derived.
+
+- **Feature softmax ray domain (O29).** Mixed-only exclusions export restricted rules, retaining per-axis coefficients.
+  The graph is undetermined on excluded rays; a projection to such a ray leaves every rule undetermined.
 - **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
   `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
   downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).
