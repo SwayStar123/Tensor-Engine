@@ -47,6 +47,7 @@ def instruction : Parser Op := do
   | "ein" => pure .ein
   | "patch" => pure .patch
   | "fill" => pure .fill
+  | "row" => pure .row
   | "copy" => pure .copy
   | "cat" => pure .cat
   | "radix" => pure .radix
@@ -117,6 +118,11 @@ def scaled : Parser String := do
   let s := scaledFloor r.sign (← flag) (← flag) (← flag)
   if !(← get).isEmpty then throw "trailing input"
   return bit s.nn ++ bit s.pos
+
+def windows : Parser String := do
+  let ok := taps (← nat) (← nat) (← nat) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return bit ok
 
 def powers : Parser String := do
   let ns ← ids

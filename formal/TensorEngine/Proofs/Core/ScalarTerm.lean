@@ -178,6 +178,7 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .fold => if i == j then ∃ x, out = some x else v i out
   | .cat => v i out ∨ ∃ k ∈ n.args.drop 1, v k out
   | .patch => v i out ∨ out = some 0
+  | .row => ∃ a b : ℝ, 0 ≤ a ∧ 0 < b ∧ out = some (a/b)
   | .fill | .unsupported => True
 
 theorem Holds.inv {a x} (h : Holds a x) : Holds a x⁻¹ :=
@@ -261,6 +262,9 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
     · simpa only [cat, transfer, Bool.and_true, Fact.sign] using
         (join_sound (a := atNode st _) (b := {range := {sign := zero}}) (.inl (model _ _ h)))
     · exact plain zero_holds.right
+  | row =>
+    obtain ⟨a,b,ha,hb,rfl⟩ := exec
+    exact plain ⟨fun _ => div_nonneg ha hb.le, by simp, by simp, by simp⟩
   | fill | unsupported => exact unknown_contains _
   | co fn =>
     simp only [Exec, transfer] at *

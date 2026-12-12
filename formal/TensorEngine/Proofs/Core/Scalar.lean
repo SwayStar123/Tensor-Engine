@@ -1,5 +1,6 @@
 /- Scalar transfer obligations, for arbitrary entries. Kernel arithmetic is real except
    for literal conversion, possible underflow to zero, and the centring residue below. -/
+import Mathlib.Data.Nat.Find
 import Mathlib.Algebra.Group.Nat.Even
 import Mathlib.Algebra.Order.BigOperators.Group.List
 import Mathlib.Basic.Real.Basic
@@ -156,5 +157,38 @@ theorem scaledFloor_sound {s : Sign} {fixed positiveGain stable : Bool}
     apply le_trans (mul_le_mul_of_nonneg_right le hm.le)
     rw [mul_assoc]
     exact mul_le_mul_of_nonneg_left row (sign hf hg).le
+
+/-- Python binds the tap geometry from the affine index and an extent lower bound.
+    The window stops before its start would be wholly in the right padding. -/
+theorem taps_sound {p d k bound : Nat} (ok : taps p d k bound) {n start : Nat}
+    (size : bound ≤ n) (last : start < p + n) :
+    ∃ j < k, p ≤ start + j*d ∧ start + j*d < p + n := by
+  simp only [taps, decide_eq_true_eq] at ok
+  obtain ⟨_,hk,right,step⟩ := ok
+  have someTap : ∃ j : Nat, p ≤ start + j*d := ⟨k-1, by omega⟩
+  let j := Nat.find someTap
+  have limit : j ≤ k - 1 := Nat.find_min' someTap (by omega)
+  refine ⟨j, by omega, Nat.find_spec someTap, ?_⟩
+  by_cases zero : j = 0
+  · simpa [zero] using last
+  have before : ¬ p ≤ start + (j-1)*d := Nat.find_min someTap (show j-1 < j by omega)
+  have succ : j*d = (j-1)*d + d := by
+    conv =>
+      lhs
+      lhs
+      rw [show j = (j-1)+1 by omega]
+    rw [Nat.add_mul, Nat.one_mul]
+  omega
+
+/-- Adaptive bins are half-open intervals in units of 1/m. -/
+theorem bin_witness {i m n : Nat} (hi : i < m) (positive : 0 < n) :
+    ∃ j < n, i*n < (j+1)*m ∧ j*m < (i+1)*n := by
+  have hm : 0 < m := by omega
+  refine ⟨i*n/m, (Nat.div_lt_iff_lt_mul hm).mpr ?_, (Nat.div_lt_iff_lt_mul hm).mp (by omega), ?_⟩
+  · rw [Nat.mul_comm n]
+    exact Nat.mul_lt_mul_of_pos_right hi positive
+  · apply lt_of_le_of_lt (Nat.div_mul_le_self _ _)
+    rw [Nat.add_mul, Nat.one_mul]
+    omega
 
 end TensorEngine.Core.Scalar

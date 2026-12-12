@@ -296,7 +296,11 @@ def Flow.add (x y : Flow) : Flow :=
     .shift (if z then .kept else if n then .released else .lost)
   | _, _ => .lost
 
-def samePairs (a b : Layout) : Bool := a.queries == b.queries && a.keys == b.keys
+def samePairs (a b : Layout) : Bool :=
+  let axes := a.queries ++ a.keys
+  a.queries == b.queries && a.keys == b.keys &&
+    axes.all (fun l => a.labels.idxOf l == b.labels.idxOf l) &&
+    !b.rename.any (fun (l,_) => axes.contains l)
 
 def advance (shapes : Array Layout) (st : Array Flow) (n : Node) : Flow :=
   let get := fun (i : Nat) => st[i]?.getD Flow.lost

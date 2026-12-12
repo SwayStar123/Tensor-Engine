@@ -128,7 +128,46 @@ def _encode(op, nodes, floors, ceilings, precision):
                     return payload
         return None
 
+    from .movement import count_mask, winner_source
+    from ..primitives.base import unmasked
+    copies = {}
+    counts = set()
+    rows = {}
+    # Positive entries of a finite, unmasked exponential row stay positive when divided
+    # by any nonempty sum of their own entries. This witness is not a uniform floor.
+    strict = {}
+    for node in nodes:
+        if source := winner_source(op, node):
+            copies[node] = source
+        if count_mask(op, node):
+            counts.add(node)
+        if node is not nodes[-1] and (parts := contractions.normalized(node)):
+            source, axis_label, sink = parts
+            if (sink is None and isinstance(source, term.Input) and axis_label.sort == term.FEATURE
+                    and positive_extent(axis_label, extent(axis_label)) and unmasked(op.inputs[source.index])):
+                rows[node] = source
+                if precision == "exact":
+                    strict[node] = source
+        if precision != "exact":
+            continue
+        match node:
+            case term.Co(fn="add", args=(a, term.Const(labels=(), value=eps))) if a in strict:
+                value = eps.op.attrs[eps.attribute] if isinstance(eps, term.Numeric) else eps
+                if isinstance(value, Real) and math.isfinite(value) and value >= 0:
+                    strict[node] = strict[a]
+            case term.Red(how="sum", arg=a, over=axes, groups=1) if a in strict:
+                if all(positive_extent(l, extent(l)) for l in axes):
+                    strict[node] = strict[a]
+            case term.Co(fn="div", args=(a, b)) if a in strict and strict.get(b) is strict[a]:
+                rows[node] = strict[node] = strict[a]
+
     def instruction(t):
+        if t in copies:
+            return "copy"
+        if t in counts:
+            return "leaf positive 0 0"
+        if t in rows:
+            return "row"
         if isinstance(t, term.Input):
             k = t.index
             producer = op.inputs[k].producer
@@ -225,6 +264,12 @@ def _encode(op, nodes, floors, ceilings, precision):
         return "?"
 
     def args(t):
+        if t in copies:
+            return (copies[t],)
+        if t in counts:
+            return ()
+        if t in rows:
+            return (rows[t],)
         if source := prefix_source(t):
             return (source,)
         if isinstance(t, term.Fold):
@@ -365,7 +410,7 @@ def _measure(request, nodes, step):
     from ..torch_ops import per_group
     from .run import _Interpreter, _aligned, _spread
     for idx, t in enumerate(nodes):
-        if isinstance(t, term.Red) and t.how == "max":
+        if isinstance(t, term.Red) and t.how == "max" and t.first is None:
             # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
             data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
             labels = next(n.labels for n in nodes if isinstance(n, term.Input))
@@ -429,12 +474,45 @@ def _measure(request, nodes, step):
     return _reply(request + "0 0").safe
 
 
+def _window_guard(op, logits, axis, step):
+    """A window normalization has a finite witness in a whole unmasked part or a measured slot."""
+    from ..primitives.base import unmasked
+    if step is None:
+        parts = logits.args if isinstance(logits, term.Move) and isinstance(logits.ix, term.Cat) else (logits,)
+        for part in parts:
+            finite = True
+            for t in term.walk(part):
+                if isinstance(t, term.Input):
+                    finite &= unmasked(op.inputs[t.index])
+                elif isinstance(t, term.Move):
+                    finite &= not isinstance(t.ix, term.Aff) or math.isfinite(t.ix.fill)
+                elif not (isinstance(t, term.Param) or isinstance(t, term.Co) and t.fn == "add"):
+                    finite = False
+            if finite:
+                return True
+        return False
+
+    from .run import _Interpreter, _axis
+    data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
+    w = None if step.w_shape is None else data[0].new_zeros(step.w_shape)
+    if w is None and op.param is not None:
+        return False
+    value = _Interpreter(op, data, w, step.ctx).value(logits)
+    return value.tensor.isfinite().any(_axis(value, axis))
+
+
 def divisor(op, defn, z, step):
     from ..primitives.base import entry_floor
     if step is None:
         require_scalar()
     if not core.available():
         return False
+    out = defn.out
+    if (isinstance(out, term.Red) and out.how == "sum" and isinstance(out.arg, term.Co)
+            and out.arg.fn == "mul" and contractions.window(*out.arg.args)):
+        scores, axis, _ = contractions.normalized(out.arg.args[0])
+        if out.over == (axis,):
+            return _window_guard(op, scores, axis, step)
     ctx = step.ctx if step else None
     precision = str(getattr(ctx, "dtype", "exact")).split(".")[-1]
     nodes, wire, _ = program(op, defn, precision=precision)

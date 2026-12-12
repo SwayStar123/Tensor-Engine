@@ -21,6 +21,7 @@ inductive Op
   | ein
   | patch
   | fill
+  | row
   | copy
   | cat
   | radix
@@ -61,7 +62,7 @@ def Program.valid (p : Program) (count : Nat) : Bool :=
     | .co "add" | .co "sub" | .co "mul" | .co "div" | .co "min" | .co "max"
     | .co "pow" | .sharedMul | .fold | .loop => size == 2
     | .co _ => size > 0
-    | .clamp _ | .patch | .fill | .copy | .radix | .stop | .alias => size == 1
+    | .clamp _ | .patch | .fill | .row | .copy | .radix | .stop | .alias => size == 1
     | .sel a | .partialSel a => size == 1 && src.contains a
     | .relation _ a b .. => size == 0 && ls.contains a && ls.contains b
     | .red _ axes _ _ groups _ => size == 1 && 0 < groups &&
@@ -154,6 +155,7 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
       { x with dominated := x.dominated || (x.floor == some true && y.hasZeroSlice) }
   | .cat => node.args.drop 1 |>.foldl (fun acc k => cat acc (get k)) x
   | .copy | .radix => { x with raw := false, form := .other }
+  | .row => { safe := x.safe, range := { sign := { nn := true } } }
   | .fill => { top with safe := x.safe }
   | .patch => { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite } }
   | .loop => { safe := x.safe && y.safe }

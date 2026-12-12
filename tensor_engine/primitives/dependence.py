@@ -86,14 +86,6 @@ def _decode(out: torch.Tensor, sizes: list, order: torch.Tensor | None = None) -
     return index, torch.where(is_label, float("nan"), out)
 
 
-def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> torch.Tensor:
-    """The output's structural constants: a copied entry's source's, an inserted entry's own value."""
-    out = inserted.clone()
-    for idx, c in zip(index, constants):
-        hit = idx >= 0
-        out[hit] = c.reshape(-1)[idx[hit]]
-    return out
-
 
 class Gather:
     """A parameter-free copy or insertion of entries."""

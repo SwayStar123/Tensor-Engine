@@ -221,4 +221,9 @@ def scaledFloor (s : Sign) (fixed positiveGain stable : Bool) : Sign :=
 def multiplicities (ns : List Nat) : Bool × Bool :=
   (ns.any (fun n => decide (1 < n)), ns.all (fun n => n % 2 == 0))
 
+/-- A window starts at start-padding. Even on the left edge a real tap
+    lands in it if the dilation fits and the final tap reaches the input. -/
+def taps (padding dilation width lower : Nat) : Bool :=
+  decide (0 < dilation ∧ 0 < width ∧ padding ≤ (width-1)*dilation ∧ (padding = 0 ∨ dilation ≤ lower))
+
 end TensorEngine.Core.Scalar

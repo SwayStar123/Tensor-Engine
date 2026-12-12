@@ -124,7 +124,7 @@ def Equation (s : Step) (slot : Nat) (state : Sample A) (v : Nat → Sample A) (
   | .ein => Chain v fixed bilinear n.args z
   | .cat => Chain v nil binary n.args z
   | .stop => z.x = x.x ∧ z.y = x.y ∧ z.d = 0
-  | .fill => unary x z false
+  | .row | .fill => unary x z false
   | .patch | .copy | .alias | .fold | .radix => unary x z true
   | .state => z = state
   | .loop => False
@@ -172,7 +172,7 @@ theorem propagate_good (valid : slot < s.start.length) (st : Tape) (v : Nat → 
     simp only [Equation] at h
     exact ⟨fun p => h.1.trans (Sound.now hx p), fun p => h.2.1.trans (Sound.later hx p),
       fun p => h.1.trans ((Sound.same hx p).trans h.2.1.symm), fun _ => h.2.2⟩
-  | fill => exact unary_good hx h
+  | row | fill => exact unary_good hx h
   | patch | copy | «alias» | fold | radix => exact mapped hx h
   | state =>
     simp only [Equation] at h

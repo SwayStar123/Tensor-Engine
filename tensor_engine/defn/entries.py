@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import torch
 
 from .. import core
-from . import contractions, scalar, term
+from . import contractions, term
 from .run import _Interpreter, _Value, _aligned, _axis, _flat, _spread
 
 _HOLE = float("nan")
@@ -76,7 +76,10 @@ class _Partial(_Interpreter):
         along = _axis(x, axis)
         selected = ~x.tensor.isneginf()
         count = selected.sum(along, keepdim=True) + int(sink is not None)
-        valid = (count > 0) & ~x.tensor.isposinf().any(along, keepdim=True)
+        valid = self._guard()
+        if valid.ndim + 1 == selected.ndim:
+            valid = valid.unsqueeze(along)
+        valid = valid & ~x.tensor.isposinf().any(along, keepdim=True)
         return _cell("weights", out.tensor, valid, ~selected, count == 1).masked_fill(~valid, _INVALID)
 
     def _co(self, t):
@@ -103,11 +106,10 @@ class _Partial(_Interpreter):
         elif t.fn == "div":
             denominator = xs[1]
             valid = denominator.isfinite() & (denominator != 0)
-            if denominator.isnan().any() and isinstance(t.args[1], term.Co):
-                proof = self._guard()
-                if proof.ndim + 1 == a.ndim:
-                    proof = proof.unsqueeze(-1)
-                valid = valid | (denominator.isnan() & proof)
+            if isinstance(t.args[1], term.Co):
+                valid = self._guard()
+                if valid.ndim + 1 == a.ndim:
+                    valid = valid.unsqueeze(-1)
             result = _cell("quotient", result, valid, a == 0).masked_fill(~valid, _INVALID)
         elif t.fn == "rsqrt":
             source = t.args[0]
@@ -116,7 +118,7 @@ class _Partial(_Interpreter):
             if valid.ndim > a.ndim:
                 source = self.value(square.arg)
                 valid = valid.all(tuple(_axis(source, l) for l in square.over if l not in square.labels))
-            result = _cell("guarded", result, valid).masked_fill(~valid, _INVALID)
+            result = _cell("guarded", result.masked_fill(result.isinf(), _HOLE), valid).masked_fill(~valid, _INVALID)
         for x in xs:
             result = result.masked_fill(x.isposinf(), _INVALID)
         return _Value(result, out.axes)
@@ -148,7 +150,13 @@ def constants(op, definition, step):
             xs[t.index] = x
             interp.env[id(t)] = interp._remember(_spread(x, t.labels))
     evidence = replace(step, ctx=ctx, constants=xs, shapes=[tuple(x.shape) for x in xs])
-    interp._guard = lambda: torch.as_tensor(scalar.divisor(op, definition, [False] * len(xs), evidence))
+    from ..primitives import of
+
+    @lru_cache(maxsize=1)
+    def guard():
+        return torch.as_tensor(of(op).divisor_nonzero(op, [False] * len(xs), evidence))
+
+    interp._guard = guard
     for t in nodes:
         if isinstance(t, term.Param):
             if w is None:
