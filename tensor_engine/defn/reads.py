@@ -159,7 +159,10 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         if isinstance(t, term.Co):
             return f"co {own} {core._name(t.fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
-            tag = "sum" if t.how == "sum" else "red"
+            additive = t.how == "sum"
+            if query == "reads.member":
+                additive = t.groups == 1 and t.how in ("sum", "mean")
+            tag = "sum" if additive else "red"
             return f"{tag} {own} {ls(t.over)} {ids[id(t.arg)]}"
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
@@ -260,6 +263,15 @@ def _position(tokens):
 
 def _ratio(tokens):
     return Fraction(int(next(tokens)), int(next(tokens)))
+
+
+@core.verified(lambda op, defn, i, dim: False)
+def covers_members(op, defn, i, dim):
+    """Does the selected output have an additive path over every input member?"""
+    dims = op.inputs[i].dims
+    if defn is None or _unplaced(defn) or dims.count(dim) != 1 or any(x.one_hot for x in _inputs(defn).values()):
+        return False
+    return ask(f"{_encode(op, defn, 'reads.member')} {i} {dims.index(dim)}") == "1"
 
 
 @core.verified(_top)

@@ -62,7 +62,7 @@ from ..defn import selection
 from ..defn.rules import derive
 from ..rulelang import semantics
 from ..sde import Exposure
-from ..defn import term
+from ..defn import reads, term
 from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
                    entry_floor, passes, rescaled)
 
@@ -1004,7 +1004,7 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
     or DENSE (by tensor id). A route gives its scores and values its selection (whatever reaches its output); an op
     local along the group (`Primitive.local_along`), or mixing it only through a change of its output the loss is
     invariant to (`onset.invariances`), passes on its output's; a loss, a tensor without the group, or a member- or
-    position-mixing op makes it dense; dense joined with a selection is dense, two routes' selections (a union) are
+    position-mixing op with a full additive path makes it dense; dense dominates, two routes' selections are
     rejected; an op that passes no gradient (`Primitive.backward_zero`) contributes nothing."""
     from . import of
     from ..onset import invariances
@@ -1029,9 +1029,15 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
                     continue
                 if out is None:
                     continue
-                local = out is not DENSE and of(user).local_along(user, over, index)
+                if out is DENSE or over not in t.dims:
+                    reaching.add(DENSE)
+                    continue
+                prim = of(user)
+                local = prim.local_along(user, over, index)
                 if isinstance(local, str):
                     local = local in unseen[user.output.name]
+                if local is False and not reads.covers_members(user, prim.defn(user), index, over):
+                    local = None
                 if local is None:
                     raise DerivationError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "
                                           f"keeps route {out.output.name}'s selection along {over} (`Primitive.local_along`)")
