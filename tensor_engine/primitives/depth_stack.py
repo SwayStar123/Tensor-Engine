@@ -132,7 +132,8 @@ class DepthStack(Gather, Primitive):
     def defn(self, op):
         x = term.Input((term.B, term.P, *term.features(op.output.dims)), 0)
         first = _entry(x)
-        return term.Defn(first, lambda xs, w, ctx: depth_stack(xs[0]))
+        start = term.Fold(first.labels, first, first, op.attrs["depth"], None)
+        return term.Defn(start, lambda xs, w, ctx: depth_stack(xs[0]))
 
     def predict(self, op, xs, ctx):
         ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)

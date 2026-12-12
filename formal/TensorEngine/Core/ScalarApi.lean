@@ -33,14 +33,19 @@ def instruction : Parser Op := do
   | "mask" => pure .mask
   | "eps" => pure .epsilon
   | "leaf" => pure .leaf
-  | "sel" => .sel <$> nat
-  | "finite" => pure .partialSel
+  | "sel" =>
+    let axis ← nat
+    if (← nat) == 0 then return .partialSel axis
+    return .sel axis
+  | "finite" => .partialSel <$> nat
+  | "square" => pure .sharedMul
   | "rel" => .relation <$> token <*> nat <*> nat <*> nat <*> nat
   | "co" => .co <$> token
   | "clamp" => .clamp <$> rat
-  | "red" => .red <$> token <*> ids <*> flag <*> flag
+  | "red" => .red <$> token <*> ids <*> flag <*> flag <*> nat <*> flag
   | "ein" => pure .ein
   | "patch" => pure .patch
+  | "cat" => pure .cat
   | "radix" => pure .radix
   | "stop" => pure .stop
   | "fold" => pure .fold
@@ -66,37 +71,50 @@ def evidence (f : Rat → Rat → Sign) : Parser (Option Sign) := do
   if ← flag then return some (f (← rat) (← rat))
   return none
 
-def run : Parser String := do
-  let p ← precision
-  let z ← boundedList flag
-  let prog ← repeatP (Node.mk <$> instruction <*> ids) (← nat)
+def program : Parser Program := do
   let arity ← nat
-  let labels ← repeatP ids prog.length
+  let count ← nat
+  let nodes ← repeatP (Node.mk <$> instruction <*> ids) (← nat)
+  let labels ← repeatP ids nodes.length
+  let p : Program := ⟨nodes, arity, labels.toArray⟩
+  if !p.valid count then throw "invalid scalar program"
+  return p
+
+def run : Parser String := do
+  let precision ← precision
+  let z ← boundedList flag
+  let p ← program
   let masked ← flag
   let empty ← flag
+  let m ← nat
   let rows ← repeatP (Prod.mk <$> evidence rowSign <*> evidence statisticSign) (← nat)
   if !(← get).isEmpty then throw "trailing input"
-  if let some (_, _, sink) := normalized prog.toArray labels.toArray then
-    if rows.isEmpty then return answer (rowFact sink masked empty) false
-    return String.join (rows.map fun (r, _) => bit (rowSafe true r.isNone sink))
-  let eval := fun (r, s) => (facts ⟨p, z, r, s⟩ prog).back?.getD top
-  if rows.isEmpty then return answer (eval (none, none)) (keeps arity labels.toArray prog)
-  return String.join (rows.map fun row => bit (eval row).safe)
+  if !rows.isEmpty && m ≥ p.nodes.length then throw "invalid measurement node"
+  if !z.isEmpty && z.length != p.arity then throw "wrong input flags"
+  if rows.isEmpty then
+    let r := analyze p ⟨precision,z,none,none,none⟩ masked empty
+    return answer r.value r.entries
+  return String.join (rows.map fun (r,s) =>
+    bit (analyze p ⟨precision,z,r,s,some m⟩ true r.isNone).value.safe)
 
 def jets : Parser String := do
   let s ← Step.mk <$> boundedList flag <*> boundedList flag <*> boundedList flag
-  let prog ← repeatP (Node.mk <$> instruction <*> ids) (← nat)
+  let p ← program
   if !(← get).isEmpty then throw "trailing input"
-  let j := jet s prog
-  let dead := (List.range s.start.length).map fun i => bit (!j.live.contains i)
+  let n := s.start.length
+  if s.finish.length != n || s.moved.length != n || n < p.arity || n > p.arity + 1 ||
+      p.nodes.any (fun a => match a.op with | .param i _ => n ≤ i | _ => false) then
+    throw "invalid jet slots"
+  let j := jet s p.nodes
+  let dead := (List.range n).map fun i => bit (!j.live.contains i)
   return String.join (bit j.now :: bit (!j.same) :: dead)
 
 def uniform : Parser String := do
   let fn ← token
   let values ← boundedList rat
   if !(← get).isEmpty then throw "trailing input"
-  match values.mapM (flat fn) with
+  match uniformValues fn values with
   | none => return "_"
-  | some qs => return " ".intercalate (qs.map fun q => toString q.num)
+  | some qs => return " ".intercalate (qs.map fun q => toString q.num ++ "/" ++ toString q.den)
 
 end TensorEngine.Core.ScalarApi

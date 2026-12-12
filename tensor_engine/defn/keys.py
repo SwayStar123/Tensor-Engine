@@ -20,18 +20,19 @@ class Keys:
     read: tuple = ()
     count: object = None
     queries: object = None
+    retained: tuple = ()
 
 
-def _shapes(nodes, counts):
-    labels = {}
+def _shapes(nodes, counts, labels):
 
     def ref(x):
-        counts.append(x)
-        return len(counts) - 1
+        if x not in counts:
+            counts.append(x)
+        return counts.index(x)
 
     def expr(e):
         if isinstance(e, term.Label):
-            return "q" if e.sort == term.POSITION else e.sort
+            return f"at {labels[e]}"
         if isinstance(e, (int, term.Dim)):
             return f"n {ref(e)} {int(not isinstance(e, int) or e > 0)}"
         if not isinstance(e, tuple) or len(e) != 3:
@@ -47,8 +48,21 @@ def _shapes(nodes, counts):
                 for sort in (None, term.KEY, term.POSITION)]
         pred = expr(t.pred) if isinstance(t, term.Pred) else "_"
         sel = f"1 {ref(t.executed_k)}" if isinstance(t, term.Sel) and t.finite else "0"
-        bc = f"1 {ref(t.ix.extent)}" if isinstance(t, term.Move) and isinstance(t.ix, term.Bc) else "0"
-        return " ".join((*axes, pred, sel, bc))
+        bc = radix = pad = rename = "0"
+        if isinstance(t, term.Move):
+            ix = t.ix
+            if isinstance(ix, term.Bc):
+                bc = f"1 {labels[ix.axis]} {ref(ix.extent)}"
+            if isinstance(ix, term.Radix) and len(ix.axes) == 2 and len(ix.outs) == 1:
+                radix = "1 " + " ".join(str(labels[l]) for l in (*ix.axes, *ix.outs))
+            if (isinstance(ix, term.Aff) and not ix.lo and not ix.fill and ix.mode == "zeros"
+                    and ix.stride == 1 and ix.tap is None and isinstance(ix.hi, tuple)
+                    and ix.hi[:2] == ("mod", ix.window) and len(ix.hi) == 3):
+                pad = f"1 {labels[ix.axis]} {labels[ix.window]} {ref(ix.hi[2])}"
+            if isinstance(ix, (term.Cat, term.Gat, term.Mod)) and ix.out is not None:
+                sources = ix.axes if isinstance(ix, term.Cat) else (ix.axis,)
+                rename = f"1 {labels[ix.out]} {_list(labels[l] for l in sources if l.sort == term.KEY)}"
+        return " ".join((*axes, pred, sel, bc, radix, pad, rename))
 
     return " ".join(map(shape, nodes))
 
@@ -61,7 +75,7 @@ def _reply(request):
         return tuple(int(next(fields)) for _ in range(int(next(fields))))
 
     kind, empty, mask, zero = next(fields), next(fields), next(fields), next(fields)
-    return kind, empty == "1", None if mask == "_" else mask, None if zero == "_" else zero, indices(), indices(), indices()
+    return kind, empty == "1", None if mask == "_" else mask, None if zero == "_" else zero, indices(), indices(), indices(), indices(), indices()
 
 
 def keys(op, defn, own=False, restriction=None):
@@ -70,16 +84,19 @@ def keys(op, defn, own=False, restriction=None):
     if not core.available():
         return Keys("unknown" if any(l.sort == term.KEY for l in defn.out.labels) else "_")
     counts = []
-    nodes, wire, _ = program(op, defn)
-    shapes = _shapes(nodes, counts)
+    nodes, wire, labels = program(op, defn)
+    shapes = _shapes(nodes, counts, labels)
     mask = restriction is not None and restriction.hidden == "-inf"
     empty = restriction is not None and (restriction.empty or restriction.pairs is None)
     facts = f"{int(own)} {int(mask)} {int(empty)}"
-    kind, empty, masked, zero, inputs, cap, read = _reply(f"scalar.keys {wire} {shapes} {facts}")
+    reply = _reply(f"scalar.keys {wire} {len(counts)} {shapes} {facts}")
+    kind, empty, masked, zero, inputs, cap, read, kept, indices = reply
     extent = tuple(counts[i] for i in cap)
     limit = ("mul", *extent) if len(extent) == 2 else extent[0] if extent else None
-    axes = {l.sort: l.count for t in nodes for l in t.labels}
-    return Keys(kind, empty, masked, zero, inputs, limit, read, axes.get(term.KEY), axes.get(term.POSITION))
+    ordered = list(labels)
+    axes = {ordered[i].sort: ordered[i].count for i in indices}
+    return Keys(kind, empty, masked, zero, inputs, limit, read, axes.get(term.KEY), axes.get(term.POSITION),
+                tuple(ordered[i] for i in kept))
 
 
 @lru_cache(maxsize=1024)
@@ -107,18 +124,3 @@ def propagate(op, held):
         return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
     return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} combines {args[1]} key restrictions: "
                                           "the keys it leaves visible are not derived")
-
-
-def retained_keys(out):
-    """Trace a surviving key axis back through joins and selections that keep a key per column."""
-    keys = {lab for lab in out.labels if lab.sort == term.KEY}
-    if keys:
-        for t in reversed(term.walk(out)):
-            if not isinstance(t, term.Move):
-                continue
-            ix = t.ix
-            if isinstance(ix, term.Cat) and ix.out in keys:
-                keys.update(l for l in ix.axes if l.sort == term.KEY)
-            if isinstance(ix, (term.Gat, term.Mod)) and ix.out in keys and ix.axis.sort == term.KEY:
-                keys.add(ix.axis)
-    return keys

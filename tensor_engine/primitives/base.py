@@ -78,8 +78,8 @@ from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import contractions, pointwise, term
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
-from ..defn.keys import keys as derived_keys, propagate as propagate_keys, retained_keys
-from ..defn.scalar import divisor, jet, scalar, uniform
+from ..defn.keys import keys as derived_keys, propagate as propagate_keys
+from ..defn.scalar import divisor, jet, require_scalar, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -716,6 +716,7 @@ class Primitive:
 
     def floored(self, op: Op, precision: str = "exact") -> bool | None:
         """A positive norm floor (None: no norm). Scale equations use exact constants, kernels their dtype."""
+        require_scalar()
         return scalar(op, _definition(self, op), None, None, (), precision).floor
 
     def renormalises_output(self, op: Op) -> bool:
@@ -1317,7 +1318,7 @@ class Primitive:
         those passing pairs (`pair_inputs`) and those read at their own position and key (`index_map`)."""
         defn = _definition(self, op)
         if defn is not None:
-            keys = retained_keys(defn.out)
+            keys = set(derived_keys(op, defn).retained)
             if keys:
                 return tuple(sorted(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
                                     and any(lab.sort == term.POSITION for lab in t.labels)
@@ -1345,7 +1346,9 @@ class Primitive:
             pairs = PairCounts(read.count, read.queries, op.attrs.get("given", (False, False)))
             return KeyRestriction(pairs, MASKED, empty=read.empty)
         if view.kind == "unknown":
-            return KeyRestriction(None, MASKED, "key projection unavailable", empty=True)
+            from .. import core
+            why = "key projection unavailable" if core.available() else core.UNAVAILABLE.name
+            return KeyRestriction(None, MASKED, why, empty=True)
         return None
 
     def visible_key_extent(self, op: Op) -> CountExpr:
@@ -1576,8 +1579,8 @@ class Primitive:
         return jet(op, _definition(self, op), z0, pz0, d, z1, dp).changes
 
     def divisor_nonzero(self, op: Op, z: list[bool], step=None) -> "bool | torch.Tensor":
-        """Whether every divisor the op executes is provably nonzero in the executed arithmetic, from zero flags ``z``
-        or per entry from a `dependence.Step` (known values, executed dtype). Every zero, constant and change rule of
+        """Whether each divisor is nonzero in exact graph arithmetic under `ZERO_PRODUCTS`, or in the executed
+        dtype when a `dependence.Step` supplies per-entry measurements. Every zero, constant and change rule of
         a dividing op reads it (`tests/test_soundness.py` finds the dividing ops).
         Top: not proven, so no zero, constant or change rule reading it claims anything."""
         return divisor(op, _definition(self, op), z, step)
@@ -1585,10 +1588,8 @@ class Primitive:
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave the output set by a normaliser's eps (`onset.Onset.eps_dominated`). Default:
         wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
-        defn = _definition(self, op)
-        if defn is not None:
-            return scalar(op, defn, None, None, z, "exact").dominated
-        return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
+        require_scalar()
+        return scalar(op, _definition(self, op), None, None, z, "exact").dominated
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
     # the output is a sum of one term per slot, each odd in its own slot (copies count)
