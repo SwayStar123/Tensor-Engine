@@ -989,7 +989,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('dropout', 'delta', 'dropout_forward', 1, 'dx0+factor'): 'exact',
     ('dropout', 'delta', 'dropout_noise', 0, 'factor+x0'): 'exact',
     # backward: m g / q, the identity of claims.DROPOUT_FORWARD with g for x, which needs the mask independent of the
-    # output gradient: an approximation in a real backward pass (primitives.dropout.MASK_INDEPENDENT_GRADIENT: g = dL/dy
+    # output gradient: an approximation in a real backward pass (defn.mask.MASK_INDEPENDENT_GRADIENT: g = dL/dy
     # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns their
     # maximum for the one input: factor + g dominates g unless the noise ratio fades (a negative factor exponent)
     ('dropout', 'backward', 'dropout_forward', 0, 'in0: g'): 'upper_only: ' + _MASK_GRADIENT,

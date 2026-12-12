@@ -7,7 +7,7 @@ whole pattern, including repeated uses. No rule is selected by the name given to
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
@@ -15,6 +15,7 @@ from ..errors import DerivationError
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import term
+from .mask import Inverted
 
 X, Y, W = term.Input((), 0), term.Input((), 1), term.Param(())
 
@@ -168,6 +169,21 @@ def _point(t):
 
 def read(t: term.Term | dict[str, term.Term]) -> Reading:
     match t:
+        case term.Stop(arg=term.Input() as x):
+            return replace(_point(x), pull=lambda g: ())
+        case term.Const(value=0, like=term.Input() as x):
+            # Zero has no finite exponent. Keep the shape source's upper bound but no change or VJP.
+            return Reading(r.Input(x.index), r.NOTHING, lambda g: ())
+        case term.Fold(step=term.Input() as x, stream=stream) if x is stream:
+            return _point(x)
+        case term.Co(fn="mul", args=(term.Input() as x, term.Draw(law=Inverted()) as draw)) if (
+                draw.labels in (x.labels, x.labels[:1])):
+            from .mask import masked
+            return masked(_point(x))
+        case term.Co(fn="add", args=(term.Input() as x, term.Param() as w)) if set(w.labels) <= set(x.labels):
+            scale = r.Else(Var("sigma"), r.Need(Var("grown"), "grown"))
+            added = _binary("add", _point(x), Reading(scale, r.UPDATE, lambda g: ()))
+            return replace(added, parameter=broadcast())
         case dict() if t:
             from .normalise import matches, normalise
             if all(matches(k, arm) for k, arm in t.items()):
@@ -202,9 +218,9 @@ def read(t: term.Term | dict[str, term.Term]) -> Reading:
     return _point(t)
 
 
-def derive(name: str, t: term.Term | dict[str, term.Term]):
+def derive(name: str, t: term.Term | dict[str, term.Term], forward_homogeneity=None):
     from ..primitives.base import Primitive
     result = read(t)
     rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
-                      reads_logits=result.reads_logits, source=result.pull.__module__)
+                      forward_homogeneity=forward_homogeneity, reads_logits=result.reads_logits, source=result.pull.__module__)
     return rules, result.assumes, result.stated or Primitive.own_stated

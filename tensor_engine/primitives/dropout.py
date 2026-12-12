@@ -17,46 +17,28 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 """
 from __future__ import annotations
 
-import functools
 import math
 from dataclasses import replace
 from typing import Literal, get_args
 
-from .. import rulelang, rules
-from ..assumptions import Stated
 from ..capture import averaged
 from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
-from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
+from ..defn.rules import X, derive
+from ..defn.mask import Inverted, NOISE_CHANNEL
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
                    weights_logits)
 
-NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
-NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
-# the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
-OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
-                                    for per, channel in NOISE_CHANNEL.items()))
 
-MASK_INDEPENDENCE = Stated(
-    "fresh masks",
-    "a dropout mask is drawn fresh every step, independently per block and of the inputs and weights; per coordinate "
-    "(independent across coordinates, positions and examples) or per example (one value per example, shared over "
-    "its positions and features). Scales are second moments: for a growing ratio r (keep probability -> 0) the kept "
-    "entries are rare and large, and an RMS reading of 'entries O(1)' says less",
-    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"))
 
-MASK_INDEPENDENT_GRADIENT = Stated(
-    "mask-independent gradient",
-    "the backward rule reads the input gradient m g / q with claims.DROPOUT_FORWARD, which needs the mask independent "
-    "of the output gradient g; in a real backward pass g = dL/dy depends on the mask through the downstream "
-    "computation, so this is an approximation (exact for a loss linear in y, and asymptotically when the mask's "
-    "effect on g is spread over many coordinates)",
-    consequence=("dropout_forward",))
+def _expression(x=X, law=Inverted(), per_example=False):
+    draw = term.Draw(x.labels[:1] if per_example else x.labels, law)
+    return term.co("mul", x, draw)
 
 
 class Dropout(Primitive):
@@ -72,7 +54,8 @@ class Dropout(Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         return ceilings[0]
 
-    assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
+    rule_set, assumes, own_stated = derive(kind, _expression())
+    claims = rule_set.claims()
 
     builders = ("dropout",)
 
@@ -80,19 +63,8 @@ class Dropout(Primitive):
         x, = pointwise.inputs(op)
         per_example = op.attrs["per"] == "example"
 
-        def mask(ctx, like):
-            p = rate(op, ctx) if ctx.training else 0.0
-            if not p:
-                return like.fill_(1)
-            if op.attrs.get("attention_layout") and like.ndim >= 4:
-                order = (0, *range(3, like.ndim), 1, 2)
-                like = like.new_empty(tuple(like.shape[k] for k in order))
-                like.bernoulli_(1 - p).div_(1 - p)
-                return like.permute(tuple(order.index(i) for i in range(like.ndim)))
-            return like.bernoulli_(1 - p).div_(1 - p)
-
-        draw = term.Draw(x.labels[:1] if per_example else x.labels, mask)
-        out = term.co("mul", x, draw)
+        law = Inverted(lambda ctx: rate(op, ctx), op.attrs.get("attention_layout"))
+        out = _expression(x, law, per_example)
 
         def execute(xs, w, ctx):
             from .. import torch_ops
@@ -124,25 +96,6 @@ class Dropout(Primitive):
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
-
-    # ----- theory: mean passes, noise of relative size r is injected -----------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "dropout",
-        # a derived ratio (an LP variable): the desideratum, noise at most the signal at the op's own output
-        forward=Do(If(Flag("factor_unknown"), Require(K, "{name}: the mask's noise is at most its signal (r = O(1))"),
-                      NOTHING),
-                   claim("DROPOUT_FORWARD", x=X, ratio=K)),
-        # input noise is masked as the input is (second moment times 1 + r^2, claims.DROPOUT_FORWARD), and the op's own
-        # channel gets the fresh noise of the input at its trained scale (which bounds its change, so this also holds
-        # the masked part of a change, r dx: noise, independent over blocks). A change: its mean passes with factor
-        # exactly 1 (a fresh mask has mean 1, claims.DROPOUT_FRESH_PAIR); its masked part is the noise above
-        delta=If(NOISE,
-                 Cat(present("DROPOUT_FORWARD", x=DX, ratio=K),
-                     If(OWN_CHANNEL, claim("DROPOUT_NOISE", x=X, ratio=K), NOTHING)),
-                 DX),
-        # m g / q: the same identity
-        backward=(claim("DROPOUT_FORWARD", x=G, ratio=K),))
-    claims = rule_set.claims()
 
     def noise_channel(self, op):
         return NOISE_CHANNEL[op.attrs["per"]]
