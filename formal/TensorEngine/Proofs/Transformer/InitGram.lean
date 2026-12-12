@@ -122,10 +122,10 @@ include hc
 
 lemma plx_row0 {e : GRE c} (hre : e.Reg (tfZ c).net.Bdd) : Plx (row0 c T e) :=
   (tfZ c).net.genPL_reR (tfZ_netReg hc) 0 hre _ _ _ (Net.plx_uStar (tfZ_netReg hc) T
-    (Net.outerPL_star T (tfZ_netReg hc))) (Net.plx_zStar (tfZ_netReg hc) T (Net.outerPL_star T (tfZ_netReg hc)))
+    (Net.outerPL_star T (tfZ_netReg hc).pw)) (Net.plx_zStar (tfZ_netReg hc) T (Net.outerPL_star T (tfZ_netReg hc).pw))
 
 lemma plx_us0 (b : (tfZ c).GTag) : Plx (us0 T b) :=
-  Net.plx_uStar (tfZ_netReg hc) T (Net.outerPL_star T (tfZ_netReg hc)) _
+  Net.plx_uStar (tfZ_netReg hc) T (Net.outerPL_star T (tfZ_netReg hc).pw) _
 
 lemma plx_wsum_row {ι : Type*} [Fintype ι] (w : ι → ℝ) (f : ι → FTag c.L c.H c.S c.O) :
     Plx fun ξ => ∑ i, w i * row0 c T (.row (φ (f i))) ξ :=
@@ -146,7 +146,7 @@ lemma integral_mul_fwd0 {b : (tfZ c).GTag} {k : Mat c.L c.H} {e : RE (tfZ c).GTa
     ∫ ζ, (∑ i, w i * row0 c T (.row (φ (f i))) ζ) * us0 T b ζ ∂(stdPi ((tfZ c).net.K T)) = 0 := by
   have hreg := tfZ_netReg hc
   obtain ⟨L, p, hpl⟩ := (plx_wsum_row T hc w f).pl
-  refine Net.integral_mul_use0 hreg (Net.outerPL_star T hreg) hb (fun b' e' h' => FNet.idx_fwd_lt_bwd hb h') hpl
+  refine Net.integral_mul_use0 hreg (Net.outerPL_star T hreg.pw) hb (fun b' e' h' => FNet.idx_fwd_lt_bwd hb h') hpl
     fun b' e' h' ζ x => sum_congr rfl fun i _ => ?_
   obtain ⟨a, e₀, rfl, h2⟩ := fwd_fw h'
   rw [row0_update T (a := φ a) (e := .row (φ (f i))) (hf i a e₀ h2)]
@@ -266,7 +266,7 @@ theorem pivot_v (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else
     (r : Fin c.S) : GenX.pg ((tfZ c).net.thStar T ((tfZ c).net.Ostar T)) 0 ((tfZ c).net.slot (φ (.v l h r)) 0)
       ((tfZ c).net.slot (φ (.v l h r)) 0) ≠ 0 := by
   have hreg := tfZ_netReg hc
-  refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfZ_netWf (k := .v l h) (F := fun r => φ (.v l h r))
+  refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg.pw) tfZ_netWf (k := .v l h) (F := fun r => φ (.v l h r))
     (G := fun r => .row (φ (.a l r)))
     (fun r => FNet.ins_fw_fwd (F := tfZ c) (a := .v l h r) (e := .row (.a l r)) rfl) (fun b e hb => ?_) (fun i w hw =>
       ?_) r
@@ -282,7 +282,7 @@ theorem pivot_up (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 els
     GenX.pg ((tfZ c).net.thStar T ((tfZ c).net.Ostar T)) 0 ((tfZ c).net.slot (φ (.hid l r)) 0)
       ((tfZ c).net.slot (φ (.hid l r)) 0) ≠ 0 := by
   have hreg := tfZ_netReg hc
-  refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfZ_netWf (k := .up l) (F := fun r => φ (.hid l r))
+  refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg.pw) tfZ_netWf (k := .up l) (F := fun r => φ (.hid l r))
     (G := fun r => .row (φ (.b l r)))
     (fun r => FNet.ins_fw_fwd (F := tfZ c) (a := .hid l r) (e := .row (.b l r)) rfl) (fun b e hb => ?_) (fun i w hw =>
       ?_) r
