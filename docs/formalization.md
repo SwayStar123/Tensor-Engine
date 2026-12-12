@@ -1756,7 +1756,7 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   converges). At T = 1 the limit exists when ℓ'(0) ≠ 0 and act, act' vanish only on null sets (the sign update is a
   piecewise program with three moments, `netsorPW_master_frozen`; `adam_eps0_one_step_limit`, network law included)
 - [x] Round 4, batch B > 1 (`claims/adam_batch.py`): x ↦ ⟨v, act(W act(U x)/√n)⟩/n with U : n×d, batch-mean loss:
-  gradients (`adam_batch_gradient`), exact executed program (`adam_batch_executed`), consistent limit outer functions of
+  gradients (`adam_batch_gradient`), consistent limit outer functions of
   the batch-mean gradient history, and the limit of outputs and degree-1 trained averages for EVERY batch under
   `AdamBatch.Reg` alone (`adam_batch_limit`, frozen ideal program): repeated, dependent, zero and antipodal inputs and
   cancelling classes included. Pivot structure of the moment-reading ideal program (not needed for the limit):
@@ -2845,15 +2845,15 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
 - **NormAdam** (`norm_mlp_adam_*`; trained gain, ε_norm = 0 and relu done): ε_norm = 0 needs act bounded away from 0 on
   a half-line (a proof device for a δ-uniform moment floor). Open: batch > 1 ("L4 — round 4", "Not covered"). First
   missing piece is the program, not a lemma: `NormAdamBatch.Cfg` (proposed; per-example moments μ_(t,b), τ_(t,b); the
-  gain's and W's batch-mean Adam outer terms in the `AdamBatch.pairP` form) and its executed identity, the analogue of
-  `adam_batch_executed`. For relu with a trained gain the shared gain g_t moves with every example's backward
+  gain's and W's batch-mean Adam outer terms in the `AdamBatch.pairP` form) and its executed identity (the analogue of
+  AdamBatch's `run_toIR`). For relu with a trained gain the shared gain g_t moves with every example's backward
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
-- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; none of the four forks is ported
-  yet: `Programs/Adam`, `AdamBatch`, `NormAdam`, `AttentionAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
+- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch` ported; not yet:
+  `Programs/Adam`, `NormAdam`, `AttentionAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
   `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG by-cases)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
-  `RowPW` / `IdealPW` / `Exist` to each.
+  `RowPW` to each.
 - **Universality beyond Gaussian init** (done: "L4 — universality"). Open, each with its first missing lemma there:
   relu² outside layered programs; arbitrary rectangular ratios and Stiefel; Lipschitz φ under finite moments; relu SGD;
   Adam, Muon, norm and attention training; a nonzero trained-output limit; Haar with transposes (free probability).

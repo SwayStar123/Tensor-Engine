@@ -4,9 +4,9 @@ on a batch of B > 1 training inputs.
 Network x -> <v, tanh(W tanh(U x)/sqrt(n))>_n (readout multiplier 1/n; U: n x d), trained on the fixed batch x_0, x_1 in
 R^d with the batch-mean logistic loss (1/B) sum_b log(1 + exp(-y_b f(x_b))) by the shipped `EngineOptimizer` Adam
 (lr eta, eps eps0/n on U and v; lr eta/sqrt(n), eps eps0/(n sqrt(n)) on W), float64.
-  * `adam_batch_executed`: the executed program (`Programs.AdamBatch.Xexec`, transcribed: G-vars by the executed op,
-    events = exact outer averages over the n rows of the batch-mean gradient histories) equals the shipped optimizer's
-    run at finite width (outputs f_(t,b), first-layer pre-activations h1_(t,b), readout weights after each step);
+  * the executed program (transcribed below: G-vars by the executed op, events = exact outer averages over the n
+    rows of the batch-mean gradient histories), the harness of the limit tests, equals the shipped optimizer's run at
+    finite width (outputs f_(t,b), first-layer pre-activations h1_(t,b), readout weights after each step);
   * `adam_batch_gradient`: the batch-mean backward formulas are autograd's gradient of the batch-mean loss;
   * the engine's muP Adam rules for mlp(depth=2) are this network in another gauge (same run on the batch);
   * `adam_batch_limit` (tanh, logistic loss; no pivot hypothesis): the executed outputs
@@ -26,7 +26,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
-from tensor_engine.claims import (ADAM_BATCH_CANCEL_PIVOT_ZERO, ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
+from tensor_engine.claims import (ADAM_BATCH_CANCEL_PIVOT_ZERO, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
                                   ADAM_BATCH_PW_LIMIT, ADAM_BATCH_RELU_LIMIT, ADAM_BATCH_RELU_LIMIT_DISJOINT,
                                   ADAM_BATCH_RELU_NULL_TOP, ADAM_BATCH_RELU_WITNESS, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
                                   ADAM_BATCH_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
@@ -183,7 +183,7 @@ def _train(U, W, v, group_list, act=torch.tanh):
 
 
 def test_claims_have_no_exponent_reading():
-    for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_PW_LIMIT,
+    for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_PW_LIMIT,
                   ADAM_BATCH_LIMIT, ADAM_BATCH_RELU_LIMIT, ADAM_BATCH_RELU_NULL_TOP, ADAM_BATCH_RELU_LIMIT_DISJOINT,
                   ADAM_BATCH_RELU_WITNESS, ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES,
                   ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
@@ -281,7 +281,7 @@ def test_dedup_quantities_includes_loss_dependent_backward_signal():
 
 
 def test_executed_program_is_the_shipped_adam_run():
-    """`adam_batch_executed`: the program's moments f_(t,b), rows h1_(t,b) and v_t are the shipped optimizer's run."""
+    """The program's moments f_(t,b), rows h1_(t,b) and v_t are the shipped optimizer's run."""
     n = 64
     gen = torch.Generator().manual_seed(3)
     g, m, W0 = _run_exec(n, gen)
