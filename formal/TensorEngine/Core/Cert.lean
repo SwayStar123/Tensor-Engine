@@ -133,11 +133,13 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         (pairedRuns kept).mapError .other
       else pure (ts.map fun t => (t, t))
     let witness := witnesses c g call.fn taken (branchClaims branches ++ used)
+    let upper := (branchClaims branches ++ used).eraseDups.filter fun cl => (Generated.upperClaims.lookup cl).isSome
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
       { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
+        upperOn := (upper.flatMapM (attainedAt c g call.fn ·)).map List.eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups, dropped := drops }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted

@@ -44,9 +44,7 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict, = certificate.check([emitted])
-    assert {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"} == {
-        f"mu[{p}]" for p in ("W_in", "b_in", "W_h1", "b_h1", "W_out", "b_out")} | {"sigma[W_h1]", "sigma[W_out]"}, \
-        strict.verdicts
+    assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
 def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
@@ -130,24 +128,25 @@ def test_an_ops_own_premise_is_stated_for_that_op_only():
     own = {}
     for op in derivation.graph.ops:
         for s in measurable.stated(op, facts, derivation.assumptions):
-            own.setdefault(certificate._token(s.name), set()).add(certificate.token(op.output.name))
+            own.setdefault(certificate.token(s.name), set()).add(certificate.token(op.output.name))
     assert own
     for name, outs in own.items():
         assert scoped[name] == outs, name
-    global_names = {certificate._token(s.name) for s in derivation.stated}
+    global_names = {certificate.token(s.name) for s in derivation.stated}
     for param, held in derivation.param_stated.items():
         uses = {certificate.token(op.output.name) for op in derivation.graph.ops
                 if op.param is not None and op.param.name == param}
         for s in held:
-            if (name := certificate._token(s.name)) not in global_names and name not in own:
+            if (name := certificate.token(s.name)) not in global_names and name not in own:
                 assert uses <= scoped[name] and None not in scoped[name], name
 
 
 @needs_core
 def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refutation():
     """`cert-whatif`: accepting the family of an exponent's strict blocker gives it another blocker or
-    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`)."""
-    _, emitted = _emitted()
+    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`). Mlp under the
+    solve's duals (`plants._emitted`): the redualed one certifies strictly."""
+    emitted = plants._emitted()
     strict, = certificate.check([emitted])
     assert strict.blockers
     for v, (family, open_) in strict.blockers.items():
@@ -241,9 +240,10 @@ def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):
     """Bind the example's other forward premises so only the chosen member varies."""
     from tensor_engine.rulecheck_fields import token
 
-    statements = {f"stated {token(n)}" for n in drop}
+    dropped = {token(n) for n in drop}      # stated for the whole derivation or for one op
     lines = [line.replace("zero=0", "zero=1") if zero and line.startswith("op 0 ") else line
-             for line in e.text.splitlines() if not line.startswith("decided ") and line not in statements]
+             for line in e.text.splitlines()
+             if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] in dropped)]
     for name in (*add, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
         line = f"stated {token(name)}"
         if line not in lines:
@@ -387,7 +387,7 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     accept = frozenset({"nonpositive input", "subgaussian input"}) if fn == "exp" else frozenset()
     report, = certificate.check([e], accept)
     assert report.reads and all(premise in ps for _, ps in report.reads.values())
-    lines = [line for line in e.text.splitlines() if line != f"stated {token(premise)}"]
+    lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token(premise)]]
     refused = plants._checked(lines, accept, rebound=True, of=lambda: e)
     assert not refused.reads and any("no attained gradient path" in w for w in refused.verdicts.values())
     assert any("no attained gradient path" in w for w in refused.rejected.values())
@@ -503,6 +503,13 @@ def test_a_flat_steps_rank_premises_reach_the_stated_lines(optimizer):
     assert not plants._w_h1_unreplayed(report, lambda: emitted)
 
 
+def _unbuilt_unstated(e, accept=frozenset()):
+    """``e`` checked with `UNBUILT_CHANGE_INDEPENDENCE` not stated."""
+    name = certificate.token(assumptions.UNBUILT_CHANGE_INDEPENDENCE.name)
+    lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", name]]
+    return plants._checked(lines, accept, rebound=True, of=lambda: e)
+
+
 def _forward_row(e, name):
     i = next(i for i, v in enumerate(e.variables) if str(v) == f"F[{name}]")
     return next(r for r, why in enumerate(plants._of(e.text.splitlines(), "why ")) if why.startswith(f"why rule {i} "))
@@ -515,7 +522,7 @@ def test_empty_and_dash_names_preserve_edges_and_singleton_reports():
     h = g.linear(g.input("", x), d, "-")
     g.loss(g.linear(h, x, "again", shared="-", scale=None))
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
-    report, = certificate.check([e])
+    report = _unbuilt_unstated(e)
     assert report.indep == ("-",)
     assert assumptions.UNBUILT_CHANGE_INDEPENDENCE.name in report.rejected[_forward_row(e, "-")]
 
@@ -531,11 +538,11 @@ def test_depth_tied_draw_feeds_its_own_input_through_the_stream():
     g.loss(g.linear(h, vocab, "head"))
     g.tie_depth("W")
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
-    report, = certificate.check([e], accept=frozenset({"split reads"}))
+    report = _unbuilt_unstated(e, frozenset({"split reads"}))
     assert set(report.indep) == {"embed", "head"}
     assert "reads init coherence" in report.rejected[_forward_row(e, "W")]
     # Accept the coherence read to reach each use's premises.
-    report, = certificate.check([e], accept=frozenset({"split reads", "init coherence"}))
+    report = _unbuilt_unstated(e, frozenset({"split reads", "init coherence"}))
     rows = report.rejected
     premises = (assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name)
     assert any(p in rows[_forward_row(e, "W_up")] for p in premises)

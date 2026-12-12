@@ -263,12 +263,9 @@ def _decisions(d, lexes):
             for t in lazy_along(d, rates):
                 if (name := non_lazy_tensor(t).name) in scoped:
                     scoped[name].append(token(mono(Mono.from_dict(rates))))
-    stated = {s.name for s in (*d.stated, *(s for ss in d.param_stated.values() for s in ss))}
     for item in d.decided:
         if item.outcome is not Decision.FAILED:
             yield item.name, _deciders(item.reason)
-        elif item.name in stated:       # the engine could not decide it: it stays a stated premise
-            continue
         elif item.name in scoped:
             yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-")
         else:
