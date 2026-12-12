@@ -41,7 +41,8 @@ replay error, a missing divisor scale, a unit tensor, split forward reads, a var
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
+`split`, `absorbed` (any absorption mark per input), `zero` (exactly zero at init, `onset.zero_at_init`),
+`draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
 
 Desideratum coverage (`Cert.uncovered`, `Desired`): an op is covered when outside a stream, with own change
@@ -52,7 +53,12 @@ inherited-only and carried terms, so on the zoo the core covers a subset of the 
 nondegenerate check (`nondegenerate_met`) visits every regime read of each recipe forward call, saturating
 or not. Other logged evaluations impose no new reads. The gain plus the operand's attained exponent must be
 nonnegative: unit graph input, parameter sigma, or a recursively computed scale without `attained divisors`.
-Forward witnesses require their claims' premises; solve-wide premises are reported with every certified step. Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
+Alternatively an attained update or non-absorbed own change may meet the threshold. A change witness
+(`Core/Change.lean`) takes the minimum of a lower replay's pair, checking delta roles in the readings table,
+using only attained updates and unassisted scales. It needs `attained change not cancelled` unless the only
+term across all channels. Witnesses need their claims' premises; solve-wide premises (a superset, including
+eligible readings outside the dual) are reported with every certified step.
+Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
 lowers them (a weaker disjunction, met by `x*` or refused).
 
 ## Rows

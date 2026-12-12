@@ -110,7 +110,7 @@ def _param_sums(op) -> bool:
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
-    declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
+    absorption marks and encodings, output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
     own-change budget (`solve._own_budget`), whether its output is exactly zero or unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
     its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
@@ -129,6 +129,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
         head = {"in": ";".join(token(t.name) for t in op.inputs) or "-",
+                "absorbed": ";".join("1" if t.name in op.attrs.get("absorbed", {}) else "0" for t in op.inputs) or "-",
                 "reads": ";".join(token(t.name) for t in reads) or "-",
                 "enc": ";".join(token(t.encoding or "_") for t in op.inputs) or "-", "out": token(op.output.name),
                 "stream": "-" if stream is None else token(stream), "factor": factor,

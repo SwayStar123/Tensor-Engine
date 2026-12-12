@@ -243,18 +243,73 @@ theorem regimeScale_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime} {
         simp [hp, hv, pure, Except.pure] at h
         exact ⟨p, v, rfl, hv, h.symm⟩
 
+/-- A live parameter update, or a non-absorbed own change witnessing the bound by both arms of a pair. -/
+def RegimeChange (c : Cert) (rs : List Replay) (g : GOp) (r : Regime) (q : ℚ) : Prop :=
+  match r.input with
+  | none => ∃ p v, (g.node c).param = some p ∧ p ∈ c.updated ∧ varOf c "mu" p = some v ∧ q = c.lp.at v
+  | some i => g.absorbed.getD i true = false ∧ ∃ j src, c.ops[j]? = some src ∧ g.ins[i]? = some src.out ∧
+      ∃ p ∈ changePairs (lowerCall c) c rs j src ["shared", "local"], ∃ x : ℕ → ℚ,
+        q = valueAt x p ∧ ∀ e ∈ pairForm p,
+          (parameterRead c e.1 = true ∧ x e.1 = c.lp.at e.1) ∨ ∃ t, c.vars[e.1]? = some ("F", t) ∧
+            ScaleAt (unassisted c) (rs.map (statedReplay c)) t (x e.1)
+
+theorem regimeChange_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime} {q : ℚ}
+    (h : q ∈ regimeChanges (lowerCall c) c rs (attainedScales c rs) g r) : RegimeChange c rs g r q := by
+  unfold regimeChanges at h
+  unfold RegimeChange
+  cases hi : r.input with
+  | none =>
+    simp [hi, guard, Option.bind_eq_some_iff] at h
+    obtain ⟨p, hp, live, v, hv, rfl⟩ := h
+    exact ⟨p, v, hp, live, hv, rfl⟩
+  | some i =>
+    simp only [hi] at h
+    cases ha : g.absorbed.getD i true with
+    | true => rw [ha] at h; simp at h
+    | false =>
+      simp only [ha, Bool.false_eq_true, ite_false, List.mem_flatMap] at h
+      obtain ⟨j, _, h⟩ := h
+      cases hj : c.ops[j]? with
+      | none => simp [hj] at h
+      | some src =>
+        by_cases ht : g.ins[i]? = some src.out
+        · refine ⟨ha, j, src, hj, ht, ?_⟩
+          simp only [hj, ht, beq_self_eq_true, ite_true, ownValues, List.mem_filterMap] at h
+          obtain ⟨p, hp, h⟩ := h
+          cases hc : checkReads c (attainedScales c rs) (pairForm p) with
+          | error => simp [hc, guard, Except.toOption] at h
+          | ok u =>
+            simp [hc, guard, Except.toOption, Option.bind_eq_some_iff, List.all_eq_true, Option.any_eq_true] at h
+            refine ⟨p, hp, scalePoint c (attainedScales c rs), h.2.symm, ?_⟩
+            intro e he
+            by_cases hpar : parameterRead c e.1 = true
+            · left
+              refine ⟨hpar, ?_⟩
+              unfold scalePoint scaleRead
+              split
+              · rename_i t hv
+                simp [parameterRead, hv, free] at hpar
+              · rfl
+            · obtain ⟨t, hv⟩ := h.1 e.1 e.2 he (by simpa using hpar)
+              exact Or.inr ⟨t, hv, scales_sound (checked_scale hc he hv)⟩
+        · simp [hj, ht] at h
+
 def RegimeMet (c : Cert) (rs : List Replay) (g : GOp) (r : Regime) : Prop :=
-  ∃ q, ForwardAt c rs g r q ∧ 0 ≤ q + r.gain
+  ∃ q, (ForwardAt c rs g r q ∨ RegimeChange c rs g r q) ∧ 0 ≤ q + r.gain
 
 theorem regime_met {c : Cert} {rs : List Replay} {g : GOp} {r : Regime}
-    (h : regimeError c (attainedScales c rs) g r = none) : RegimeMet c rs g r := by
-  unfold regimeError at h
-  split at h
-  · rename_i q he
-    split at h
-    · exact ⟨q, regimeScale_sound he, by assumption⟩
-    · cases h
-  · cases h
+    (h : regimeError c rs (attainedScales c rs) g r = none) : RegimeMet c rs g r := by
+  cases hc : (regimeChanges (lowerCall c) c rs (attainedScales c rs) g r).any (fun q => 0 ≤ q + r.gain) with
+  | true =>
+    obtain ⟨q, hq, hv⟩ := List.any_eq_true.mp hc
+    exact ⟨q, Or.inr (regimeChange_sound hq), of_decide_eq_true hv⟩
+  | false =>
+    cases he : regimeScale c (attainedScales c rs) g r with
+    | error => simp [regimeError, he, hc] at h
+    | ok q =>
+      refine ⟨q, Or.inl (regimeScale_sound he), ?_⟩
+      by_contra hn
+      simp [regimeError, he, hc, hn] at h
 
 /-- Each recipe forward call replays and every regime read reaches unit scale after gain at x*. -/
 def Nondegenerate (c : Cert) (rs : List Replay) : Prop :=
@@ -283,7 +338,7 @@ theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = [
     exact List.mem_flatMap.mpr ⟨k, hk, by rw [he]; exact List.mem_singleton_self _⟩
   | ok rp =>
     refine ⟨rp, rfl, fun r hr => regime_met ?_⟩
-    cases herr : regimeError c (attainedScales c (replays c)) g r with
+    cases herr : regimeError c (replays c) (attainedScales c (replays c)) g r with
     | none => rfl
     | some e =>
       exfalso

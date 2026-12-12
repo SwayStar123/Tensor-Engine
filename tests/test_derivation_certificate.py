@@ -159,9 +159,11 @@ def test_the_emitted_norm_rows_replay():
     assert frozen.isdisjoint(certificate.check(emitted).rejected)
 
 
-def test_the_cores_divisor_premise_is_the_engines():
+def test_the_cores_attainment_premises_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Divisor.lean").read_text(encoding="utf-8")
     assert f'def divisorPremise : String := "{attained_divisors(["x"]).name}"' in source
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Change.lean").read_text(encoding="utf-8")
+    assert f'def cancellationPremise : String := "{assumptions.attained_change_uncancelled(["x"]).name}"' in source
 
 
 def test_the_cores_noise_channels_are_the_engines():

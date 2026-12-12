@@ -483,6 +483,7 @@ formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
+formal/TensorEngine/Core/Change.lean
 formal/TensorEngine/Core/Coherence.lean
 formal/TensorEngine/Core/Dependence.lean
 formal/TensorEngine/Core/Divisor.lean

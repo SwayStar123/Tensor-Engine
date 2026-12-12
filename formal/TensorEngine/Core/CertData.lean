@@ -24,6 +24,7 @@ inductive Why
 /-- One op of the graph IR. -/
 structure GOp where
   ins : List String                       -- the tensors its rules read: its inputs, then its `reads` (`rules.operands`)
+  absorbed : List Bool                    -- per input, the op may absorb some or all of its change
   encs : List String                      -- each input's declared encoding (`_`: none)
   out : String
   stream : String                         -- the residual stream the op is part of ("": none)
@@ -273,6 +274,7 @@ structure Replayed where
   claims : List String
   frag : Bool
   attained : Bool
+  witnessClaims : List String             -- including the gain helpers a result reads
   regimes : List Regime
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
@@ -454,7 +456,7 @@ def why : List String → Except String Why
 def names (s : String) : Except String (List String) :=
   if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
 
-/-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
+/-- An `op` line's tokens: `in=a;b reads=c|- absorbed=0;1 enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
     fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -466,6 +468,7 @@ def gop (tokens : List String) : Except String GOp := do
     | "free" => pure (some Option.none)
     | m => do pure (some (some (← Protocol.parseMono m)))
   pure { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
+         absorbed := (← names (Protocol.str f "absorbed" "-")).map (· != "0"),
          encs := ← names (Protocol.str f "enc" "-"),
          out := ← Protocol.pctDecode (Protocol.str f "out"),
          stream := ← match Protocol.str f "stream" "-" with
@@ -477,7 +480,8 @@ def gop (tokens : List String) : Except String GOp := do
          psum := Protocol.str f "psum" "0" == "1", loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
-         fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
+         fields := f.filter fun (k, _) => !["in", "reads", "absorbed", "enc", "out", "stream", "factor", "budget",
+           "unit", "mapped",
            "split", "zero", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do

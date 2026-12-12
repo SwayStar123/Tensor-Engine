@@ -28,8 +28,7 @@
    maximal over the listed and the recipe's rows in the bound order. The report says whether every replay its rows
    read stays in `Expr.substFrag`, where `Proofs/Core/Replay.lean` proves replay commutes with substitution; the link
    from a checked replay to that lemma is not proved. Lean core only. -/
-import TensorEngine.Core.Attained
-import TensorEngine.Core.Divisor
+import TensorEngine.Core.Change
 import TensorEngine.Core.Sha256
 import TensorEngine.Core.Verdict
 import TensorEngine.Rules.Model
@@ -163,7 +162,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
       { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
-        regimes,
+        witnessClaims := (claims ++ (used.getD []).flatten).eraseDups, regimes,
         over := (kept.flatMap fun (env, e) => (e.projectMin .cat).overstated env over).eraseDups, dropped := drops }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted
     if let some why := if lower then boundRead c rp else Option.none then throw s!"call {k} {why}"
@@ -300,12 +299,14 @@ def covered (c : Cert) (rs : List Replay) : List String :=
       | .ok l => if (uncovered c rs g l).isNone then some g.out else Option.none
       | .error _ => Option.none
 
+def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none true
+
 /-- A lower witness cannot use the divisor premise, even transitively. -/
 def unassisted (c : Cert) : Cert := { c with stated := c.stated.filter (· != divisorPremise) }
 
 def statedReplay (c : Cert) (r : Replay) : Replay := do
   let rp ← r
-  if let some why := unstated c (restsOn c rp.op rp.claims) then throw why
+  if let some why := unstated c (restsOn c rp.op rp.witnessClaims) then throw why
   pure rp
 
 def attainedScales (c : Cert) (rs : List Replay) : Scales :=
@@ -324,10 +325,12 @@ def regimeScale (c : Cert) (ss : Scales) (g : GOp) (r : Regime) : Except String 
     pure (c.lp.at v)
 
 /-- No coverage decision is needed for a lower bound met at the solved point. -/
-def regimeError (c : Cert) (ss : Scales) (g : GOp) (r : Regime) : Option String :=
-  match regimeScale c ss g r with
-  | .ok q => if 0 ≤ q + r.gain then Option.none else some s!"scale {q} plus gain {r.gain} is negative"
-  | .error e => some e
+def regimeError (c : Cert) (rs : List Replay) (ss : Scales) (g : GOp) (r : Regime) : Option String :=
+  let missed := match regimeScale c ss g r with
+    | .ok q => if 0 ≤ q + r.gain then Option.none else some s!"scale {q} plus gain {r.gain} is negative"
+    | .error e => some e
+  if missed.isNone || (regimeChanges (lowerCall c) c rs ss g r).any (fun q => 0 ≤ q + r.gain) then Option.none
+  else missed.map (· ++ "; no attained own change reaches the threshold")
 
 def nondegenerateEntries (c : Cert) (rs : List Replay) : List Entry :=
   let ss := attainedScales c rs
@@ -337,7 +340,7 @@ def nondegenerateEntries (c : Cert) (rs : List Replay) : List Entry :=
       let what := s!"the nondegenerate desideratum covers the regime reads of call {k} ({g.out})"
       match rs.getD k (.error s!"no call {k}") with
       | .error e => [.error s!"{what}, but it does not replay: {e}"]
-      | .ok rp => rp.regimes.filterMap fun r => (regimeError c ss g r).map fun why => .error s!"{what}: {why}"
+      | .ok rp => rp.regimes.filterMap fun r => (regimeError c rs ss g r).map fun why => .error s!"{what}: {why}"
 
 /-- The rows of the desiderata the derivation enables (`assume ds`). -/
 def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
@@ -349,8 +352,6 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
       | Option.none => []
     else if family == "nondegenerate" then nondegenerateEntries c rs
     else [.error s!"which tensors the {family} desideratum covers: not rebuilt by the checker"]
-
-def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none true
 
 def checkRow (c : Cert) (rs : List Replay) : Row → Why → Except String Read :=
   rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs
@@ -412,10 +413,13 @@ def errors (c : Cert) : List (Option String) := (rowChecks c (replays c)).map (r
 /-- Solve-wide premises, including the stated premises of forward witnesses outside the dual. -/
 def solvePremises (c : Cert) (rs : List Replay) : List String :=
   let divisors := if c.stated.contains divisorPremise then [divisorPremise] else []
-  let claims := rs.flatMap fun r => match statedReplay c r with
-    | .ok rp => if rp.channel == "forward" then (restsOn c rp.op rp.claims).map (·.2) else []
+  let lower := (List.range c.ops.length).flatMap fun j => (changeCalls c j).filterMap fun k =>
+    (c.calls[k]?).map (lowerCall c k)
+  let claims := (rs ++ lower).flatMap fun r => match statedReplay c r with
+    | .ok rp => (restsOn c rp.op rp.witnessClaims).map (·.2)
     | .error _ => []
-  (divisors ++ claims).eraseDups
+  let readings := Generated.readings.filterMap fun r => if r.premise.isEmpty then none else some r.premise
+  (divisors ++ claims ++ ((cancellationPremise :: readings).eraseDups.filter (statedFact c))).eraseDups
 
 /-- The claims coefficient `k`'s rows read (those its steps' duals weigh) and the stated premises they rest on. -/
 def readsOf (c : Cert) (reads : List (Option Read)) (solve : List String) (k : Nat) :
