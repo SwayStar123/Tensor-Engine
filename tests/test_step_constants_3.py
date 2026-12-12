@@ -56,7 +56,6 @@ def test_fixed_trace_spectral_integral_without_a_draw(monkeypatch):
     from scipy.integrate import quad
     from tensor_engine import step_constants as sc
     from tensor_engine.newton_schulz import newton_schulz_polynomial
-    from tensor_engine.step_spectrum import ORDER
 
     monkeypatch.setattr(np.random, "default_rng", lambda *args: pytest.fail("unexpected Gaussian draw"))
     context = sc.StepContext(None, 1, 1, tracked=frozenset())
@@ -70,8 +69,7 @@ def test_fixed_trace_spectral_integral_without_a_draw(monkeypatch):
     assert response.gain == pytest.approx(integral(lambda t: t * newton_schulz_polynomial(t)), rel=1e-12)
     assert response.fro ** 2 == pytest.approx(integral(lambda t: newton_schulz_polynomial(t) ** 2), rel=1e-12)
     polar = sc.spectral_response(law, 0)
-    # Twice the absolute tail of sqrt(x) per mode, |c_j| = 1/(pi (j² - 1/4)).
-    assert polar.gain == pytest.approx((4 * math.sqrt(2) - 2) / 3, abs=4 / (math.pi * (ORDER - 0.5)))
+    assert polar.gain == pytest.approx((4 * math.sqrt(2) - 2) / 3)
     assert polar.fro == pytest.approx(math.sqrt(2))
     lower, upper = sc.muon_rank_cap_range(law)
     assert 0 < lower <= response.fro <= upper
