@@ -75,8 +75,8 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import contractions, pointwise, term
-from ..index_maps import POSITION_WISE, IndexMap, position_map
+from ..defn import contractions, equiv, pointwise, term
+from ..index_maps import IndexMap, position_map
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
 from ..defn.scalar import divisor, jet, require_scalar, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
@@ -304,11 +304,6 @@ class Rescaling:
 def slots(op: Op) -> tuple:
     """The op's `Rescaling` slots: its input indices, then `PARAM` if it has a parameter."""
     return tuple(range(len(op.inputs))) + ((PARAM,) if op.param is not None else ())
-
-
-def equal(*group) -> tuple[dict, ...]:
-    """Ties scaling these slots alike."""
-    return tuple({group[0]: Fraction(1), s: Fraction(-1)} for s in group[1:])
 
 
 def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None = None) -> Rescaling:
@@ -619,7 +614,7 @@ class Primitive(TapeLowering):
         permutes the output alike (`measurable`: a slice flip passes it, i.i.d. entries leave it exchangeable), where
         `local_along` does not say so (one entry moves the others through an even statistic).
         Top: no dim, the hook certifies nothing."""
-        return frozenset()
+        return frozenset(d for d in op.inputs[0].dims if d.name in equiv.shape(op).slices)
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
@@ -826,7 +821,7 @@ class Primitive(TapeLowering):
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
         Top: no input's values are read through the op."""
-        return ()
+        return equiv.shape(op).value
 
     def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
         """The producers whose executed values the op's forward sums and issues read through value facts, as those
@@ -854,7 +849,7 @@ class Primitive(TapeLowering):
         the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
         cuts the input's gradient.
         Top: no exact coordinate map; its readers derive none."""
-        return None
+        return held if self.value_preserving_inputs(op) else None
 
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
@@ -868,7 +863,7 @@ class Primitive(TapeLowering):
         top-k cutoff becomes the bottom-k one, at the same margin scale): what a top-k reads
         (`rules.ranking_tensor`).
         Top: the ranking walk stops at the op and ranks its output itself."""
-        return False
+        return dim.name in equiv.shape(op).order
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
@@ -919,8 +914,9 @@ class Primitive(TapeLowering):
     stream_role: str | None = None      # Top: not a stream op; the solver reads its own rules, no shared change
     # for a stream start: its stream keeps every block's write as an entry that every later block reads (a depth
     # stack), not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`).
-    # Every stream start declares it
-    keeps_writes: bool
+    def keeps_writes(self, op: Op) -> bool:
+        return equiv.shape(op).history
+
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
@@ -928,13 +924,17 @@ class Primitive(TapeLowering):
     output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
     unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
     # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
-    affine: bool = False    # Top: read non-affine, a bound (`seeded`, `copies`, `entrywise_cones`)
+    def affine(self, op: Op) -> bool:
+        return equiv.shape(op).affine
+
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
     constant_param: bool = False    # Probed: `soundness.check_constant_param`
     # it maps its one input's vectors by one affine map at every coordinate its parameter does not index (none of its
     # attributes varies along them), so their span gains at most one direction, which leaves the rank's exponent
     # (`linear.span_rank`, which does not count it) unchanged
-    keeps_span: bool = False    # Top: no rank caps a P_eff read through it
+    def keeps_span(self, op: Op) -> bool:
+        return equiv.shape(op).diagonal
+
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False    # Top: no score clip is applied or reported for the op
@@ -943,7 +943,7 @@ class Primitive(TapeLowering):
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
         Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
-        return rescaled(op, {})
+        return equiv.scaling(op)
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
@@ -957,7 +957,7 @@ class Primitive(TapeLowering):
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none.
         Top: no input's scales are retained (`score_clip` keeps no rows)."""
-        return None
+        return equiv.coordinate(op, dims)
 
     def reads_rows(self, op: Op) -> bool:
         """Whether the op reads its lone input, built from token ids, by row lookup: the TP limit then holds that input
@@ -1028,7 +1028,7 @@ class Primitive(TapeLowering):
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning.
-        Probed: `soundness.check_parameter_multiplied_inputs` refutes the default's claim wherever it is false."""
+        Top: no multiplicative role is certified."""
         from ..defn.structure import multiplied
         defn = term_for(self, op)
         return multiplied(defn.out)
@@ -1053,7 +1053,7 @@ class Primitive(TapeLowering):
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
         (`Graph.automorphism`).
         Top: no automorphism is claimed."""
-        return ()
+        return equiv.shape(op).exchange
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int | str], ...]:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or
@@ -1140,7 +1140,7 @@ class Primitive(TapeLowering):
         """The output axes repeating axis ``k`` of input ``i`` into a larger dim, which `axis_links` does not link: each
         of their entries holds one of its entries, so `provenance.separated` follows the copies there.
         Top: none, the op read as summing them (their mean then derived at it, else a bound)."""
-        return ()
+        return tuple(j for j, source in equiv.copies(op) if i == 0 and k == source)
 
     def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
@@ -1149,8 +1149,8 @@ class Primitive(TapeLowering):
         (groups of equal slices, e.g. kv heads -> query heads). The op's backward sums the gradients of those copies:
         a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
         `provenance.copy_common` derives whether the common part exists).
-        Probed: `soundness.check_copy_axes` refutes the default's claim wherever it is false."""
-        return ()
+        Top: no broadcast or repeat is certified."""
+        return tuple(j for j, k in equiv.copies(op) if repeated or k is None)
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`).
@@ -1160,7 +1160,14 @@ class Primitive(TapeLowering):
     def scalar_multiplier(self, op: Op):
         """The exact finite scalar coefficient and fixed power multiplying input 0.
         Top: no exact scalar multiple is known."""
-        return None
+        if not equiv.shape(op).factor:
+            return None
+        coef = op.attrs.get("base_factor", 1.0)
+        if not math.isfinite(coef):
+            return None
+        if not coef:
+            return Fraction(0), Mono()
+        return None if op.factor is None else (Fraction(coef), op.factor)
 
     def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
@@ -1205,7 +1212,7 @@ class Primitive(TapeLowering):
         """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
         y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
         (`kernel_regularity`).
-        Probed: `soundness.check_projects_backward`."""
+        Top: no rank-one correction is certified."""
         from ..defn.structure import projection
         defn = term_for(self, op)
         return projection(defn.out) is not None
@@ -1218,7 +1225,7 @@ class Primitive(TapeLowering):
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        raise NotImplementedError(f"{self.kind}: carried")
+        return tuple(op.inputs[i] for i in equiv.shape(op).carried)
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
@@ -1423,18 +1430,10 @@ class Primitive(TapeLowering):
         return None
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
-    # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,
-    # shifted or split, no fixed table differs between slices), jointly with its parameter's slices along that axis:
-    # identical slices stay identical (`copy_flow`'s default; per axis: `equivariant_at`)
-    equivariant: bool = False       # Top: `copy_flow` keeps no copies; no invariance is read off them
-    # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
-    # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
-    carries_copies: bool = False    # Top: `copy_flow` keeps no copies; no invariance is read off them
-
     def fixed_sums(self, op: Op) -> frozenset[int]:
         """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output.
         Top: every sum read as input-dependent."""
-        return frozenset()
+        return frozenset(equiv.shape(op).fixed)
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
@@ -1457,7 +1456,7 @@ class Primitive(TapeLowering):
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
         """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
-        return self.equivariant
+        return equiv.symmetric(op, axis)
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
@@ -1473,18 +1472,9 @@ class Primitive(TapeLowering):
         (`axis_links`) when every input axis linked to it is a copy and, unless shared, no parameter axis is linked to
         it; an axis no input carries is none (an op creating copies says so itself, e.g. `expand`); another op keeps
         none."""
-        if not any(copies):
-            return frozenset()
-        linked = linked_slots(op, self.axis_links(op))
-        keep = set()
-        for k in range(len(op.output.dims)):
-            if not (self.carries_copies or self.equivariant_at(op, op.output.dims[k].name)):
-                continue
-            slots = linked.get(("out", k), ())
-            ins = [s for s in slots if s[0] == "in"]
-            if ins and (shared or not any(s[0] == "param" for s in slots)) and all(s[2] in copies[s[1]] for s in ins):
-                keep.add(k)
-        return frozenset(keep)
+        if any(copies):
+            self.axis_links(op)     # refuse an unlinked physical layout before interpreting its labels
+        return equiv.identical(op, copies, shared)
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
@@ -1498,28 +1488,25 @@ class Primitive(TapeLowering):
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
-        return [passes(out)] * (len(op.inputs) + (op.param is not None))
+        if ANY in out:
+            return [ALL] * len(slots(op))
+        return equiv.shifts(op, out) + [frozenset()] * (op.param is not None)
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """`invariance` plus what `rescaling` implies: where the loss ignores the output's `SCALE`, a homogeneous input
         passes it, and a homogeneous one-entry parameter (nonzero degree) is `ALL` (zero gradient wherever nonzero)."""
-        kinds = self.invariance(op, out, copies)
+        direct = self.invariance(op, out, copies)
         if SCALE not in out:
-            return kinds
-        r = self.rescaling(op)
-        free = {s for s, a in r.degrees.items() if a and s not in r.stated and not any(t.get(s) for t in r.ties)}
-        wise = position_map(op) == POSITION_WISE
-        derived = [k | {SCALE} if i in free and wise else k for i, k in enumerate(kinds[:len(op.inputs)])]
-        if op.param is not None:
-            derived.append(ALL if PARAM in free and not op.param.shape else kinds[-1])
-        return derived
+            return direct
+        return equiv.inherit(op, out - {LOCAL}, direct, direct, self.rescaling(op))
 
     def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """`derived_invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances
         (not ignored at out=∅): those hold of small changes only."""
-        own = self.derived_invariance(op, frozenset(), copies)
-        return [kinds | (out & {LOCAL}) if ANY in kinds and ANY not in exact else kinds
-                for kinds, exact in zip(self.derived_invariance(op, out, copies), own)]
+        if LOCAL not in out:
+            return self.derived_invariance(op, out, copies)
+        own = self.invariance(op, frozenset(), copies)
+        return equiv.inherit(op, out, self.invariance(op, out, copies), own, self.rescaling(op) if SCALE in out else None)
 
     def unpremised(self, op: Op, out: frozenset, kinds: list[frozenset]) -> list[frozenset]:
         """Operand invariances ``kinds`` (at ``out``) less the own `SCALE` of a slot whose `rescaling` rests on a premise
@@ -1538,7 +1525,7 @@ class Primitive(TapeLowering):
         another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
         from .. import copies, rules
         grads = rules.backward(op, xs, g, p, factor, a)
-        if not self.affine:
+        if not self.affine(op):
             from ..defn.structure import centered
             return grads, centered(op, term_for(self, op), xs, grads, g, p, factor, a, sym)
         return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
@@ -1584,25 +1571,26 @@ class Primitive(TapeLowering):
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
     # the output is a sum of one term per slot, each odd in its own slot (copies count)
-    flip_sum: bool = False      # Top: flip parity falls back to `odd_slots` (`check_odd_slots`)
+    def flip_sum(self, op: Op) -> bool:
+        return equiv.shape(op).summed
+
 
     def odd_slots(self, op: Op) -> tuple:
         """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
-        f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
-        return self.linear_inputs(op)
+        f(.., -s, ..) = -f(.., s, ..). From the sign support of the term."""
+        return equiv.odd(op)
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
-        ``w``: the parameter's, None without one or at zero): their common parity through a sum (`flip_sum`), else odd
-        in each odd slot (`odd_slots`) and generic in the rest."""
-        from ..measurable import odd_in, summed
-        return summed(xs, w) if self.flip_sum else odd_in(xs, w, self.odd_slots(op))
+        ``w``: the parameter's, None without one or at zero)."""
+        return equiv.signs(op, xs, w)
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+        inputs = [None if t.name in sweep.out.zeros else x for t, x in zip(op.inputs, xs, strict=True)]
+        return equiv.signs(op, inputs, {})
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``

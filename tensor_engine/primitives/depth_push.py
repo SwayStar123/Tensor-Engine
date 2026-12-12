@@ -14,7 +14,7 @@ single gradient).
 """
 from __future__ import annotations
 
-from .. import provenance, rules, rulelang
+from .. import rules, rulelang
 from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
@@ -46,7 +46,6 @@ class DepthPush(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    affine = True
     stream_role = "update"
 
     builders = ("depth_push",)
@@ -104,9 +103,6 @@ class DepthPush(Gather, Primitive):
         tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
         return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross
         # moment; the executed concatenation's RMS (`predict`) needs none, so `GraphModel` skipping it is exact
@@ -116,8 +112,6 @@ class DepthPush(Gather, Primitive):
         return own_sum(MOVES_COORDINATES)
 
     # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def defn(self, op):
         stack, step = appended(op)

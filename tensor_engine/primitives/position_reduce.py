@@ -12,7 +12,7 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes, rescaled
+from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
@@ -44,8 +44,6 @@ class PositionReduce(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # reduces over positions, alike for every slice of its dims
-    affine = True
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
@@ -105,12 +103,6 @@ class PositionReduce(Primitive):
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
     rule_set = linear_reduction("position_reduce", SIZE, coherent=True)
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # a sum or a mean
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
 
@@ -129,10 +121,7 @@ class PositionReduce(Primitive):
         if provenance.count_grows(op.attrs["size"]):
             mean = provenance.position_mean((op.inputs[0],), sweep.out)
             provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
-        return xs[0]
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
+        return super().init_parity(op, xs, sweep)
 
     def constants(self, op, step):
         from .dependence import reduced_constants, zero_unless

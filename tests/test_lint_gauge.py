@@ -23,7 +23,7 @@ from tensor_engine.frontend import ParameterMap
 from tensor_engine.geometry import HYPERP
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.primitives.base import PARAM, Primitive, slots
+from tensor_engine.primitives.base import PARAM, slots
 from tensor_engine.rescaling import STREAM, Rescalings, gauges as directions, kernel
 from tests.test_liveness import GRAPHS, generic_model
 
@@ -311,13 +311,12 @@ def test_a_dead_parameter_is_projected_out():
 
 @pytest.mark.parametrize("seed", [0, 1])
 def test_rules_hold_on_the_executed_ops(seed):
-    """Every primitive with a rule of its own: at a generic point of every executed op of the liveness graphs (every
+    """Every nontrivial rescaling: at a generic point of every executed op of the liveness graphs (every
     kind), random positive factors satisfying the ties give f(c . x) = prod c^a f(x) to float64 precision. A rule
     stated to rest on a negligible eps (every norm's input) is checked in that regime, at a negligible eps (at the
     recorded 1e-12 the identity is off by eps / moment, up to ~1e-9 here)."""
-    ruled = {kind for kind, p in PRIMITIVES.items() if type(p).rescaling is not Primitive.rescaling}
+    seen = set()
     gen = torch.Generator().manual_seed(seed)
-    checked = set()
     for name, (build, kwargs) in sorted(GRAPHS.items()):
         model, inputs = generic_model(build(), seed, **kwargs)
         model.tape = []
@@ -325,6 +324,7 @@ def test_rules_hold_on_the_executed_ops(seed):
             model(None, inputs=inputs)
             tape, model.tape = model.tape, None
             for op, layer, xs, _ in tape:
+                seen.add(op.kind)
                 rule = of(op).rescaling(op)
                 present = slots(op)
                 basis = kernel([[tie.get(s, 0) for s in present] for tie in rule.ties], len(present))
@@ -346,8 +346,7 @@ def test_rules_hold_on_the_executed_ops(seed):
                 expected = out * math.prod(factor[s] ** float(a) for s, a in rule.degrees.items())
                 assert torch.allclose(scaled, expected, rtol=1e-10, atol=1e-12 * expected.abs().max().item()), \
                     (name, op.kind, op.output.name)
-                checked.add(op.kind)
-    assert checked == ruled, sorted(ruled - checked)
+    assert seen == set(PRIMITIVES), sorted(set(PRIMITIVES) - seen)
 
 
 def _run(op, xs, w, ctx):

@@ -18,7 +18,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, attr_axes,
-                   count_attrs, derived_factor, grown_attr_axes, passes, rescaled, key_position_count,
+                   count_attrs, derived_factor, grown_attr_axes, passes, key_position_count,
                    forward_accumulation, unknown_value)
 from .base import coherent_sum
 from . import softmax
@@ -72,7 +72,6 @@ class Contract(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
     output_factor = True
@@ -154,9 +153,6 @@ class Contract(Primitive):
     def certificates(self, op):
         return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
-
     def linear_inputs(self, op):
         return (0, 1)
 
@@ -183,9 +179,6 @@ class Contract(Primitive):
                      Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained, forward=False)]
         return tuple(sums)
 
-    def carried(self, op):
-        return ()                           # a new space (scores over pairs of positions)
-
     def overlap_carry(self, op, i):
         free = len(op.output.dims)
         return Carry((Role.QUERIES, Role.KEYS)[i], tuple(range(free, len(op.inputs[i].dims))))
@@ -209,7 +202,7 @@ class Contract(Primitive):
     def init_parity(self, op, xs, sweep):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
-            return provenance.par_mul(xs[0], xs[1])
+            return super().init_parity(op, xs, sweep)
         # per growing contracted dim, CLT where the product is odd under a source each term shares with boundedly few
         # (`provenance.product_coherence`): sources read at distinct coordinates flipped apart; a pretrained weight's
         # sign is no symmetry of its law. The operands share one layout (`axis_links`): a's summed axes are b's
@@ -235,7 +228,7 @@ class Contract(Primitive):
                                               for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                              reason, a is b, lineage=True, diluted=diluted))
-        return provenance.own_mixed(provenance.par_mul(xs[0], xs[1]))
+        return provenance.own_mixed(super().init_parity(op, xs, sweep))
 
     def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):

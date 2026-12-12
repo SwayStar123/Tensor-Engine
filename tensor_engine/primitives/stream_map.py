@@ -17,7 +17,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
+from .base import (first_order, Dependence, DepthShare, OwnGains, Primitive, Sums)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -47,8 +47,6 @@ class StreamMap(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    equivariant = True
-    affine = True
     stream_role = "update"
 
     builders = ("stream_map",)
@@ -100,18 +98,6 @@ class StreamMap(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[1]
 
-    def rescaling(self, op):
-        return rescaled(op, {1: 1})
-
-    def carried(self, op):
-        return (op.inputs[1],)
-
-    def value_preserving_inputs(self, op):
-        return (1,)
-
-    def held_coordinates(self, op, held):
-        return held
-
     def entry_tail(self, op, tails):
         return tails[1]
 
@@ -120,12 +106,6 @@ class StreamMap(Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
-
-    def init_parity(self, op, xs, sweep):
-        return xs[1]
-
-    def odd_slots(self, op):
-        return (1,)
 
     def constants(self, op, step):
         return step.constants[1]

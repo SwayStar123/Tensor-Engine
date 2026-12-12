@@ -364,7 +364,10 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
                     cotangent = torch.zeros_like(y)
                     selected = cotangent[(slice(None), *at)]
                     selected.copy_(torch.randn(selected.shape, dtype=y.dtype, generator=g))
-                    grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True, retain_graph=j < len(probes) - 1)
+                    grad = None
+                    if y.requires_grad:
+                        grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True,
+                                                    retain_graph=j < len(probes) - 1)
                     reached = set() if grad is None else _hit(grad[:, q].unsqueeze(1), 2)
                     if not reached <= expected or must and reached != expected:
                         where = f"query {q}, output key {at[1]}" if pairwise else f"query {q}"
@@ -660,7 +663,7 @@ def check_odd_slots(site: Site):
 
 def check_affine(site: Site):
     """`Primitive.affine`: f(x + d) - f(x) does not depend on x (the parameter fixed)."""
-    if not of(site.op).affine:
+    if not of(site.op).affine(site.op):
         return None
     g = torch.Generator().manual_seed(7)
     step = tuple(noise_like(x, g) if x.is_floating_point() else 0 for x in site.xs)
@@ -1009,9 +1012,13 @@ def check_order_preserving(site: Site):
         if order is None:
             found.append(refute(site, "order_preserving", f"input 0 and output differ in shape along {dim.name}"))
             continue
+        # A strictly monotone function preserves ties and is strict between distinct inputs.
+        ordered = x.movedim(a_in, a_out).gather(a_out, order)
         steps = out.gather(a_out, order).diff(dim=a_out)
-        steps = steps[torch.isfinite(steps)]
-        if not ((steps > 0).all() or (steps < 0).all()):
+        finite = torch.isfinite(steps)
+        ties = ordered.diff(dim=a_out).eq(0)
+        strict = steps[finite & ~ties]
+        if steps[finite & ties].ne(0).any() or not ((strict > 0).all() or (strict < 0).all()):
             found.append(refute(site, "order_preserving", f"not strictly monotone along {dim.name}"))
     return found if checked else None
 
@@ -1197,11 +1204,8 @@ def check_eps_moment(site: Site):
         return None
     declared = of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
     out = site.run()
-    op.attrs["eps"] = max(10 * eps, 0.1)
-    try:
-        moves = not _finite_same(out, site.run())
-    finally:
-        op.attrs["eps"] = eps
+    moved_op = replace(op, attrs={**op.attrs, "eps": max(10 * eps, 0.1)})
+    moves = not _finite_same(out, replace(site, op=moved_op).run())
     return [] if moves == declared else [refute(site, "eps_moment", f"its output {'moves' if moves else 'stays'} "
                                                 f"as its eps {eps} moves, {'un' if moves else ''}declared")]
 

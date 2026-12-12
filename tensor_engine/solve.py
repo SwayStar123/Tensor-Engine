@@ -10816,7 +10816,7 @@ def _history_reads(graph: Graph):
         for i, t in enumerate(op.inputs):
             if not _in_stream(op) and t.producer is not None and _in_stream(t.producer):
                 start = graph.stream_of(t).producer
-                if primitives.of(start).keeps_writes:
+                if primitives.of(start).keeps_writes(start):
                     yield op, i, start
 
 
@@ -10982,7 +10982,7 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
     from .roles import blocks
     out = []
     for block in blocks(graph).values():
-        history = primitives.of(block.stream.producer).keeps_writes
+        history = primitives.of(block.stream.producer).keeps_writes(block.stream.producer)
         inside = {op.output for op in block.ops}
         reads: dict[tuple[int, int], bool] = {}
         out.append((block, reads))

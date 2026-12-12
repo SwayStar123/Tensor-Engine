@@ -20,7 +20,7 @@ from ..overlap import Carry, Role
 from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import (first_order, KEPT, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, laid_out_pairwise, own_first, passes, rescaled)
+                   Primitive, Sums, Tail, laid_out_pairwise, own_first, passes)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -218,11 +218,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # a kept axis moves its slices whole
-    affine = True
-
-    def odd_slots(self, op):
-        return (0,)                         # moves, selects or pads entries: -x maps to minus the same map
 
     def base_value(self, op, bases, graph):
         """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
@@ -352,9 +347,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def exact_quantities(self, op):
         return ("forward", "grad", "delta") if self.keeps_entries(op) else ()
 
-    def value_preserving_inputs(self, op):
-        return (0,) if self.keeps_entries(op) else ()
-
     def channel_law(self, op, inner):
         return inner() if self.keeps_entries(op) else None
 
@@ -385,9 +377,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                     and self.held_coordinates(op, held) == held)
         return Carry(Role.SAME) if identity else None
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
-
     def coordinate_scale_input(self, op, dims):
         return 0 if not op.attrs else None
 
@@ -395,9 +384,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries; a position
         # index, an axis order or a physical shape may move them across pairs
         return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input's entries regrouped, selected or rearranged
@@ -480,9 +466,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def defn(self, op):
         def execute(xs, w, ctx):

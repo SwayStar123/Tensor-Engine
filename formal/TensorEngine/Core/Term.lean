@@ -32,7 +32,7 @@ def aligned (nodes : List Origin) : Bool :=
   !nodes.isEmpty && nodes.zipIdx.all fun (n,i) => n.keeps i
 
 inductive Kind where
-  | batch | position | key | feature | entries
+  | batch | position | key | feature | entries | storage
   deriving Repr, Inhabited, BEq
 
 /-- What a key label shows: every key, or a window of them (`unsure`: a row may show none). -/

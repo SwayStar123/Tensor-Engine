@@ -3,11 +3,11 @@ from ..objectives import CROSS_ENTROPY
 import math
 
 from ..defn import movement, term
-from .. import provenance, rulelang
+from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..physical_layout import factors
 from ..index_maps import IndexMap, Map
-from .base import first_order, Dependence, Primitive, Sums, passes, rescaled
+from .base import first_order, Dependence, Primitive, Sums, passes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -196,7 +196,6 @@ class SpatialPool(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # channel by channel: identical channels pool alike
     builders = ("spatial_pool",)
 
     def index_map(self, op):
@@ -206,17 +205,11 @@ class SpatialPool(Primitive):
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
         return IndexMap((Map(("window", covered), "top", unsure=_may_be_empty(op)),), None)
 
-    def carried(self, op):
-        return op.inputs                    # per channel
-
     def local_along(self, op, dim, index):
         return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
 
     def linear_inputs(self, op):
         return () if "max" in op.attrs["spatial_pool"]["kind"] else (0,)      # an average is linear, a max is not
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
     def forward_zero(self, op, z, pz):
         return z[0] and not _may_be_empty(op)
@@ -253,13 +246,6 @@ class SpatialPool(Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
-
-    def flip_parity(self, op, xs, w):
-        generic = "max" in op.attrs["spatial_pool"]["kind"]
-        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def constants(self, op, step):
         # An empty maximum is -inf, not a window of zeros.

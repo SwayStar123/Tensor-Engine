@@ -11,9 +11,9 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ALL, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
-                   passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
+from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+                   Primitive, Tail, heavier, mix, own_first, pairwise_contractions, param_along,
+                   passes, per_entry_support, released_zeros_stated, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..param_geometry import slice_bounds
 
@@ -24,10 +24,7 @@ def shifted_parameter(x, b):
 
 class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
-    flip_sum = True             # x + b
     adds_param = True
-    equivariant = True
-    affine = True
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
@@ -46,12 +43,6 @@ class AddedParameter(Primitive):
 
     def param_roles(self, op):
         return ("out",) * len(op.param.shape)               # added: it indexes the output only
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
-
-    def carried(self, op):
-        return op.inputs
 
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)
@@ -123,7 +114,6 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
-    keeps_span = True         # its vector added: one direction, below `linear.span_rank`'s exponent
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -160,18 +150,6 @@ class Bias(AddedParameter):
             return torch_ops.bias(xs[0], w, axis)
 
         return term.Defn(out, execute)
-
-    def copy_flow(self, op, copies, shared):
-        keep = super().copy_flow(op, copies, shared)
-        if shared or op.attrs.get("param_slice") is None:
-            return keep
-        rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
-        return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
-
-    def permutes(self, op, axis):
-        """Not along a dim a sliced bias adds to: its stored dim, of another name, is not permuted with it."""
-        return super().permutes(op, axis) and (op.attrs.get("param_slice") is None
-                                               or all(d.name != axis for d in op.attrs["bias_dims"]))
 
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,

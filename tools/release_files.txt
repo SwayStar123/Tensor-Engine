@@ -458,9 +458,12 @@ formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Coherence.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
+formal/TensorEngine/Core/Equiv.lean
+formal/TensorEngine/Core/EquivShape.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Gradient.lean
+formal/TensorEngine/Core/Homogeneous.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
@@ -504,6 +507,7 @@ formal/TensorEngine/Core/TimeProgram.lean
 formal/TensorEngine/Core/TimeProgramApi.lean
 formal/TensorEngine/Core/TimeStep.lean
 formal/TensorEngine/Core/TimeUnits.lean
+formal/TensorEngine/Core/Translation.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
@@ -1364,6 +1368,7 @@ formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
 formal/TensorEngine/Proofs/Core/Elementary.lean
+formal/TensorEngine/Proofs/Core/Equiv.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
 formal/TensorEngine/Proofs/Core/Floor.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
@@ -4188,6 +4193,7 @@ tensor_engine/defn/contractions.py
 tensor_engine/defn/correspondence.py
 tensor_engine/defn/counts.py
 tensor_engine/defn/diff.py
+tensor_engine/defn/equiv.py
 tensor_engine/defn/fold.py
 tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py

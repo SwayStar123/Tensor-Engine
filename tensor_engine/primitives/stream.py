@@ -9,7 +9,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (first_order, AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
-                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
+                   KeepsStreamMoment, Premise, Primitive, Sums, own_first)
 
 
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
@@ -68,10 +68,7 @@ class Stream(InitRows, BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    equivariant = True
-    affine = True
     stream_role = "start"
-    keeps_writes = False        # a residual stream: each block adds into it
 
     builders = ("stream",)
 
@@ -133,26 +130,11 @@ class Stream(InitRows, BaseValue, Primitive):
     def stream_depth(self, op):
         return op.attrs["depth"]
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
-
-    def carried(self, op):
-        return op.inputs
-
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
     def dependence(self, op):
         return Dependence()     # the identity
 
     def own_gains(self, op):
         return own_first()
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def init_rows(self, op, over, rows):
         """Over a fixed number of blocks: its input's floor where every update of the stream keeps it (an induction over
@@ -163,9 +145,6 @@ class Stream(InitRows, BaseValue, Primitive):
         graph = rows.d.graph
         updates = [o.output for o in stream_updates(op.output, graph)]
         return rows.kept(op.output, over, rows.of(op.inputs[0], over), updates)
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
 
     def constants(self, op, step):
         return step.constants[0]

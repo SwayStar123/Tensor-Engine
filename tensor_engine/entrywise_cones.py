@@ -95,7 +95,7 @@ def _cone_ops(u: Tensor, readers: dict, index: dict) -> list[Op]:
     for op in sorted(reached, key=index.__getitem__):
         if all(t in pure for t in op.inputs):
             pure.add(op.output)
-        elif of(op).affine and any(t in pure or t in mixed for t in op.inputs):
+        elif of(op).affine(op) and any(t in pure or t in mixed for t in op.inputs):
             mixed.add(op.output)
         else:
             continue
