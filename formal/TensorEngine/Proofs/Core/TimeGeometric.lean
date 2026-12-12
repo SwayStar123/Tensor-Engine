@@ -1,6 +1,6 @@
 /- Clock classes against the horizon and finite geometric tails on those clocks. -/
 import Mathlib.Analysis.SpecificLimits.Normed
-import TensorEngine.Proofs.Core.TimeHeads
+import TensorEngine.Proofs.Core.TimePoly
 
 namespace TensorEngine.Core.Time
 

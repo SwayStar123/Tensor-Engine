@@ -1,6 +1,7 @@
 /- Match the reported heads and tails to the nonzero terms. The diagonal of the tail square
    uses a square even for a coefficient of unknown sign. -/
 import TensorEngine.Proofs.Core.TimeGeometric
+import TensorEngine.Proofs.Core.TimeHeads
 
 namespace TensorEngine.Core.Time.Filter
 
