@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import core
+from ..errors import DerivationError
 from ..graph import Dim, Op
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
@@ -165,6 +166,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         if isinstance(t, term.Move):
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
+            if t.reverse:
+                raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
