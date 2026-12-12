@@ -1,12 +1,7 @@
+import TensorEngine.Proofs.NetLaw.Lemmas
 import TensorEngine.Proofs.RankFree.Admission
 import TensorEngine.Proofs.RankFree.LocalPL
 import TensorEngine.Proofs.RankFree.SpikeMoment
-import TensorEngine.Proofs.Programs.ClipMom.Seed
-import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.NetLaw.Lemmas
-import TensorEngine.Proofs.Blocks.Iid
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open MeasureTheory Filter Topology
 

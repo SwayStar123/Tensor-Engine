@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.RankFree.AdmissionPivotRate
-import TensorEngine.Proofs.RankFree.PrefixRestrict
+import TensorEngine.Proofs.RankFree.DirectionArithmetic
 import TensorEngine.Proofs.RankFree.OscTransfer
+import TensorEngine.Proofs.RankFree.PrefixRestrict
 
 open Finset MeasureTheory
 open scoped Classical

@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.RankFree.Program
 import TensorEngine.Proofs.Programs.ClipMom.Seed
+import TensorEngine.Proofs.RankFree.Program
 import TensorEngine.Proofs.StableDegree.Moments.Det
-import TensorEngine.Proofs.Programs.Stability.Basic
 
 open Finset
 open scoped Classical

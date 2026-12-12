@@ -1,16 +1,11 @@
-import TensorEngine.Proofs.RankFree.Admission
-import TensorEngine.Proofs.RankFree.LocalPL
-import TensorEngine.Proofs.RankFree.WitnessRegularity
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
-import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.RankFree.WitnessRegularity
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
 
 noncomputable section
 namespace TensorEngine.Programs.RankFree
-open StableDeg (mom)
-
 /-- A Lipschitz inexact pivot followed by a bounded polynomial-threshold gate. -/
 def thresholdWitness : Program 2 4 1 where
   mat := fun k => if k = 0 then 0 else 1

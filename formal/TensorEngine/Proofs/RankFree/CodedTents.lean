@@ -1,6 +1,4 @@
 import Mathlib.Analysis.Normed.Module.FiniteDimension
-import Mathlib.Topology.Order.Lattice
-import Mathlib.Topology.UniformSpace.UniformApproximation
 import TensorEngine.Proofs.RankFree.Program
 
 open Finset Filter Set

@@ -1,6 +1,6 @@
 import Mathlib.Data.Nat.Factorial.DoubleFactorial
 import TensorEngine.Proofs.RankFree.Program
-import TensorEngine.Proofs.StableDegree.Moments.Det
+import TensorEngine.Proofs.StableDegree.Moments.Alg
 
 open Finset MeasureTheory
 open scoped ENNReal

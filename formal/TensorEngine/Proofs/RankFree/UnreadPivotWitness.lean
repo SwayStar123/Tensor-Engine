@@ -1,7 +1,5 @@
 import TensorEngine.Proofs.RankFree.Admission
 import TensorEngine.Proofs.RankFree.LocalPL
-import TensorEngine.Proofs.RankFree.PivotDependency
-import TensorEngine.Proofs.RankFree.SpikeReplay
 import TensorEngine.Proofs.RankFree.WitnessRegularity
 
 open MeasureTheory Finset

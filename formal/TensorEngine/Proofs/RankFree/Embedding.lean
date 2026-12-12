@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.StableDegree.Domination
 import TensorEngine.Proofs.RankFree.Program
-import TensorEngine.Proofs.Programs.General.X.MDefs
+import TensorEngine.Proofs.StableDegree.Domination
 
 noncomputable section
 

@@ -6,8 +6,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.RankFree
 
-open StableDeg (mom)
-
 variable {M K L : ℕ} (P : Program M K L)
 
 lemma low_degree_admissible {k l q : ℕ} {f : Kernel k l} {ν : Measure (Row k)} {θ : Row l}

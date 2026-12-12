@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.RankFree.LipVector
 import TensorEngine.Proofs.Poincare.Concentration
-import TensorEngine.Proofs.Poincare.StdGaussian
+import TensorEngine.Proofs.RankFree.LipVector
 
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal

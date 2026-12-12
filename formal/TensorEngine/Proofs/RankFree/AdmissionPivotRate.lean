@@ -1,8 +1,9 @@
-import TensorEngine.Proofs.RankFree.DirectionArithmetic
-import TensorEngine.Proofs.RankFree.PivotRates
-import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.Blocks.RectZdot.ClassGauss
+import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
+import TensorEngine.Proofs.RankFree.AdmissionDefs
+import TensorEngine.Proofs.RankFree.FrozenStats
+import TensorEngine.Proofs.RankFree.ModeRate
+import TensorEngine.Proofs.RankFree.PivotRates
 
 open Finset MeasureTheory
 open scoped Classical

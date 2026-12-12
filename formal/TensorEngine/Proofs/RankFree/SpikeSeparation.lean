@@ -1,8 +1,7 @@
-import TensorEngine.Proofs.RankFree.SpikePairing
-import TensorEngine.Proofs.RankFree.Degree
-import TensorEngine.Proofs.RankFree.AdmissionDefs
-import TensorEngine.Proofs.RankFree.ThresholdTails
 import TensorEngine.Proofs.NetLaw.Lemmas
+import TensorEngine.Proofs.RankFree.SpikePairing
+import TensorEngine.Proofs.RankFree.SpikePlateau
+import TensorEngine.Proofs.RankFree.ThresholdTails
 
 open MeasureTheory Filter Finset Topology
 open scoped ENNReal Classical

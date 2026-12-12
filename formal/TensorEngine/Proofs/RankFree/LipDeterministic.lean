@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.RankFree.LocalPL
-import TensorEngine.Proofs.RankFree.PrefixLaw
 import TensorEngine.Proofs.RankFree.LipVector
+import TensorEngine.Proofs.RankFree.PLClamp
 
 open MeasureTheory Finset
 open scoped ENNReal Classical
@@ -8,8 +7,6 @@ open scoped ENNReal Classical
 noncomputable section
 
 namespace TensorEngine.Programs.RankFree
-
-open StableDeg (mom)
 
 variable {M K L : ℕ} (P : Program M K L)
 

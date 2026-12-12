@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.NoRank.ZdotSplit
+import TensorEngine.Proofs.Programs.General.X.Algebra
 
 open Finset
 open scoped Classical

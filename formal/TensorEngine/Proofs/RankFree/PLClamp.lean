@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.RankFree.Reduction
+import TensorEngine.Proofs.RankFree.Degree
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

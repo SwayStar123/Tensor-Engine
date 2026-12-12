@@ -1,4 +1,6 @@
+import TensorEngine.Proofs.RankFree.PLIdentification
 import TensorEngine.Proofs.RankFree.PLTail
+import TensorEngine.Proofs.RankFree.Reduction
 
 open MeasureTheory
 open scoped ENNReal

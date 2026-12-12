@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Programs.General.X.MZdotDefs
 import TensorEngine.Proofs.NoRank.Initial.Program
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 import TensorEngine.Proofs.RankFree.AdmissionDefs
-import TensorEngine.Proofs.RankFree.LocalPL
+import TensorEngine.Proofs.RankFree.PLIdentification
 open MeasureTheory
 open Filter
 open Topology

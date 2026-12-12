@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.RankFree.SpikeRegularity
+import TensorEngine.Proofs.RankFree.SpikeTails
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped Classical

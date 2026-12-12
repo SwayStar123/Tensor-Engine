@@ -1,7 +1,4 @@
-import TensorEngine.Proofs.RankFree.LipConcentration
-import TensorEngine.Proofs.RankFree.PrefixLaw
-import TensorEngine.Proofs.RankFree.ModeRate
-import TensorEngine.Proofs.RankFree.OpNorm
+import TensorEngine.Proofs.RankFree.LipDeterministic
 
 open MeasureTheory Finset
 open scoped ENNReal Classical

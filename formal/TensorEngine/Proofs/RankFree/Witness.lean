@@ -1,8 +1,7 @@
-import TensorEngine.Proofs.RankFree.Embedding
 import TensorEngine.Proofs.RankFree.Admission
+import TensorEngine.Proofs.RankFree.Embedding
 import TensorEngine.Proofs.RankFree.LocalLip
 import TensorEngine.Proofs.RankFree.MixedWitness
-import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory Finset
 open scoped Classical

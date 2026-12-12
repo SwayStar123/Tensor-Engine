@@ -1,4 +1,6 @@
+import TensorEngine.Proofs.RankFree.LipConcentration
 import TensorEngine.Proofs.RankFree.LipNet
+import TensorEngine.Proofs.RankFree.Reduction
 
 open MeasureTheory
 open scoped ENNReal
@@ -6,8 +8,6 @@ open scoped ENNReal
 noncomputable section
 
 namespace TensorEngine.Programs.RankFree
-
-open StableDeg (mom)
 
 variable {M K L : ℕ} (P : Program M K L)
 

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.RankFree.DirectionArithmetic
-import TensorEngine.Proofs.RankFree.PivotTransport
 
 open Finset
 open scoped Classical

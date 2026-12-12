@@ -1,9 +1,5 @@
-import TensorEngine.Proofs.RankFree.FrozenStats
-import TensorEngine.Proofs.RankFree.PLClamp
-import TensorEngine.Proofs.RankFree.WitnessRegularity
-import TensorEngine.Proofs.RankFree.GrowthBounds
-import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
+import TensorEngine.Proofs.RankFree.WitnessRegularity
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 open scoped ENNReal

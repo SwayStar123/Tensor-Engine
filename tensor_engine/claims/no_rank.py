@@ -28,7 +28,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.NoRank.Initial.Program",
                                  "TensorEngine.Proofs.ProgramsAS.ScalarDefs",
                                  "TensorEngine.Proofs.RankFree.AdmissionDefs",
-                                 "TensorEngine.Proofs.RankFree.LocalPL")
+                                 "TensorEngine.Proofs.RankFree.PLIdentification")
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.RankFree.CodedWitness",
     "TensorEngine.Proofs.RankFree.PivotWitness",

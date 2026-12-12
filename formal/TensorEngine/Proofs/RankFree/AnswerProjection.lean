@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.RankFree.AnswerDefs
-import TensorEngine.Proofs.StableDegree.Moments.GVar
-import TensorEngine.Proofs.Programs.Rate.Fast
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import TensorEngine.Proofs.Programs.Rate.Fast
+import TensorEngine.Proofs.RankFree.Program
+import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open Finset MeasureTheory
 open scoped ENNReal

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.RankFree.LipDeterministic
-import TensorEngine.Proofs.RankFree.LipGaussian
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Classical

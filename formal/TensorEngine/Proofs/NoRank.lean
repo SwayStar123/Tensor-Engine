@@ -10,6 +10,7 @@ import TensorEngine.Proofs.Programs.NoRank.Stable
 import TensorEngine.Proofs.Programs.NoRank.ZdotMaster
 import TensorEngine.Proofs.RankFree.Admission
 import TensorEngine.Proofs.RankFree.GenXReduction
+import TensorEngine.Proofs.RankFree.LocalPL
 
 open MeasureTheory ProbabilityTheory
 

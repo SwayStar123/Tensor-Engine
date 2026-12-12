@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.RankFree.SinglePivotDefs
-import TensorEngine.Proofs.RankFree.AnswerTransport
 import TensorEngine.Proofs.RankFree.ExecMoments
+import TensorEngine.Proofs.RankFree.SinglePivotDefs
 
 open MeasureTheory
 

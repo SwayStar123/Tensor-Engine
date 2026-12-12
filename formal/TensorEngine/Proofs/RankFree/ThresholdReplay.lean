@@ -1,8 +1,5 @@
-import TensorEngine.Proofs.RankFree.ThresholdRegular
-import TensorEngine.Proofs.RankFree.SpikeReplay
 import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.Blocks.Law
-import TensorEngine.Proofs.Blocks.Iid
+import TensorEngine.Proofs.RankFree.ThresholdRegular
 
 open MeasureTheory Filter Topology
 open scoped ENNReal Classical

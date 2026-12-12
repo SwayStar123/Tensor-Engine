@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.RankFree.SpikeReplay
-import TensorEngine.Proofs.Programs.Measurable.RegressionForm
+import TensorEngine.Proofs.Programs.ClipMom.Seed
+import TensorEngine.Proofs.RankFree.Program
+import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open Finset
 open scoped Classical

@@ -8,8 +8,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.RankFree
 
-open StableDeg (mom)
-
 variable {M K L : ℕ} (P : Program M K L)
 
 /-- The substituted gate is a statistic of the executed rows and answers. -/

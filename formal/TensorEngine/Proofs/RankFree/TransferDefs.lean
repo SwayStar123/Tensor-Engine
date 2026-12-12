@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.RankFree.Continuity
-import TensorEngine.Proofs.Programs.Measurable.Moments
 import TensorEngine.Proofs.Programs.NoRank.Zdot
 import TensorEngine.Proofs.Programs.Rate.Fast
+import TensorEngine.Proofs.RankFree.Continuity
 
 open MeasureTheory Finset
 open scoped ENNReal Classical

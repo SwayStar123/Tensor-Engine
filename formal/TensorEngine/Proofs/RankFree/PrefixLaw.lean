@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.RankFree.TransferDefs
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.RankFree.TransferDefs
 
 open MeasureTheory Finset
 open scoped Classical

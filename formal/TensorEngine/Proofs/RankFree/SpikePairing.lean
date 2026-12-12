@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.RankFree.SpikePlateau
+import TensorEngine.Proofs.RankFree.SpikeRegularity
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped Classical

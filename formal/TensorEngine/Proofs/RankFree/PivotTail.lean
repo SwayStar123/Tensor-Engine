@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.RankFree.SinglePivotDefs
-import TensorEngine.Proofs.RankFree.AnswerProjection
 import TensorEngine.Proofs.Programs.NoRank.ZdotSplit
+import TensorEngine.Proofs.RankFree.SinglePivotDefs
+import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped Classical ENNReal

@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.RankFree.AdmissionDefs
+import TensorEngine.Proofs.Programs.Rate.Fast
+import TensorEngine.Proofs.RankFree.Program
 
 open MeasureTheory
 open scoped ENNReal Classical
@@ -6,8 +7,6 @@ open scoped ENNReal Classical
 noncomputable section
 
 namespace TensorEngine.Programs.RankFree
-
-open StableDeg (mom)
 
 variable {M K L : ℕ} (P : Program M K L)
 

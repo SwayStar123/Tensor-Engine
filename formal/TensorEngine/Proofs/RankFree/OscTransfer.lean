@@ -7,8 +7,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.RankFree
 
-open StableDeg (mom)
-
 variable {M K L : ℕ} (P : Program M K L)
 
 lemma oscillation_envelope_cutoff (S : Set ℕ) {k q d : ℕ} (hq : q = 1 ∨ q = 2)

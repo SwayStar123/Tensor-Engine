@@ -8,8 +8,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.RankFree
 
-open StableDeg (mom)
-
 variable {M K L : ℕ} (P : Program M K L)
 
 private lemma norm_mask_le {k : ℕ} (S : Set ℕ) (u : Row k) :

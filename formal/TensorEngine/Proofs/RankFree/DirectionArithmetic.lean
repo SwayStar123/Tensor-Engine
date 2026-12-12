@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.RankFree.AdmissionDefs
 import TensorEngine.Proofs.RankFree.GrowthBounds
-import TensorEngine.Proofs.RankFree.PrefixLaw
 
 open Finset MeasureTheory
 open scoped Classical

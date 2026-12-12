@@ -1,7 +1,5 @@
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import TensorEngine.Proofs.Limits.MLP
-import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.RankFree.TransferDefs
+import TensorEngine.Proofs.RankFree.Program
 import TensorEngine.Proofs.VardimRate.SlowMin
 
 open Filter Finset MeasureTheory ProbabilityTheory Topology

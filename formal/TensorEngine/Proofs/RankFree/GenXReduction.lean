@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.NoRank.Master
 import TensorEngine.Proofs.RankFree.Embedding
 import TensorEngine.Proofs.RankFree.LocalLip
 

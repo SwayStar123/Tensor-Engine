@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.RankFree.AdmissionDefs
 import TensorEngine.Proofs.RankFree.WitnessRegularity
 
 open MeasureTheory

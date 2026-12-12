@@ -1,7 +1,5 @@
 import Mathlib.Analysis.SpecificLimits.Normed
 import Mathlib.MeasureTheory.Constructions.Polish.Basic
-import Mathlib.Data.Nat.Factorial.Basic
-import Mathlib.Data.Nat.Pairing
 
 open Finset Filter MeasureTheory
 open scoped Classical Topology

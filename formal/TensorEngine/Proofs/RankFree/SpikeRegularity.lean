@@ -1,16 +1,8 @@
 import Mathlib.Analysis.SpecialFunctions.SmoothTransition
 import Mathlib.Basic.Real.Sign
-import TensorEngine.Proofs.RankFree.WitnessRegularity
-import TensorEngine.Proofs.RankFree.PrefixLaw
-import TensorEngine.Proofs.RankFree.SpikeReadout
-import TensorEngine.Proofs.RankFree.SpikeReplay
-import TensorEngine.Proofs.RankFree.SpikeTails
-import TensorEngine.Proofs.RankFree.GrowthBounds
-import TensorEngine.Proofs.Programs.Univ.Layered.Split
-import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
-import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.ClipMom.Seed
 import Mathlib.Analysis.MeanInequalitiesPow
+import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
+import TensorEngine.Proofs.RankFree.WitnessRegularity
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped Classical

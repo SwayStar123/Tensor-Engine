@@ -1,7 +1,6 @@
 import Mathlib.MeasureTheory.Integral.DominatedConvergence
-import TensorEngine.Proofs.Limits.MLP
-import TensorEngine.Proofs.RankFree.TransferDefs
-import TensorEngine.Proofs.Programs.Rate.CvI
+import TensorEngine.Proofs.Programs.Stability.Basic
+import TensorEngine.Proofs.RankFree.Program
 
 open Filter Finset MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal
