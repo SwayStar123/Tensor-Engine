@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.RankFree.OpNorm
-import TensorEngine.Proofs.RankFree.OscTransfer
 import TensorEngine.Proofs.Programs.Rate.Stab
+import TensorEngine.Proofs.RankFree.OscTransfer
 
 open MeasureTheory
 

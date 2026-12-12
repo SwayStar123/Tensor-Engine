@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.RankFree.CodedExecution
 import TensorEngine.Proofs.RankFree.CodedProbability
 

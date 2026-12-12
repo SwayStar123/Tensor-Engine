@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Stage
 import TensorEngine.Proofs.Programs.Measurable.Design
-import TensorEngine.Proofs.Programs.Rate.MomentLLN
 
 open MeasureTheory
 

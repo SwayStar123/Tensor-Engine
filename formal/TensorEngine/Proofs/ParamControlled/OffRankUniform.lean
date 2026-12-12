@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.OffRankEvents
-import TensorEngine.Proofs.Programs.Rate.MomentLLN
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal
