@@ -98,6 +98,7 @@ IMAGE_OPS = {        # the op `Images` applies to a (B, C, H, W) feature map
     "circular": lambda w: _conv(w, padding_mode="circular"),
     "replicate": lambda w: _conv(w, padding_mode="replicate"),
     "avg_pool": lambda w: lambda h: F.avg_pool2d(h, 2),
+    "max_pool_ceil": lambda w: nn.MaxPool2d(3, 2, ceil_mode=True),
     "adaptive_1": lambda w: nn.AdaptiveAvgPool2d((1, 1)),
     "adaptive_3": lambda w: nn.AdaptiveAvgPool2d((3, 3)),
     "upsample": lambda w: nn.Upsample(scale_factor=2),
@@ -107,6 +108,8 @@ TOKEN_OPS = {        # the op `Tokens` applies to a (B, T, W) sequence
     "negative_int": lambda h: h[:, -1][:, None] + h,
     "zeros_like": lambda h: h + torch.zeros_like(h),
     "roll": lambda h: torch.roll(h, 1, 1) + h,
+    "negative_slice": lambda h: h[:, -3:],
+    "tensor_index": lambda h: h[:, torch.arange(0, 5, 2)],
 }
 UNFOLD_OPS = {"module": lambda w: nn.Unfold(2), "functional": lambda w: lambda h: F.unfold(h, 2)}
 
