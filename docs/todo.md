@@ -951,8 +951,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
-  - `spatial_pool` and `spatial_transform` (crop, roll) declare index maps of physical axis 1 (the channels), while
-    counts read channels-first positions over the grid: declare them over the grid (`tests/test_soundness.py` REFUTED).
   - A concat of a parameter (`param_tensor`, torch order) with float parts stored otherwise (laid out channels-first,
     an unstored inserted axis, the batch off dim 0) crashes in the graph check: lay the parameter out too or refuse.
 - Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
