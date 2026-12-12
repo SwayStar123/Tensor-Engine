@@ -275,16 +275,6 @@ def test_an_exposed_parameter_under_a_summed_objective_derives_at_the_gradient_s
         assert (summed.lr, summed.weight_decay) == (mean.lr - shift, mean.weight_decay + shift)
 
 
-def test_the_exposure_shifts_a_stated_noise_with_batch_or_token_powers_like_the_mean_gradient():
-    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    noise = Mono.of(batch=1, tokens=Fraction(-1, 2))
-    unit = exposure_unit(exposure)
-    seen = seen_scale(TrainingScale(Mono.of(tokens=-1), noise, Mono.of(batch=1)), exposure, summed=False, unit=unit)
-    assert seen.token_noise == noise + exposure.scale * Fraction(1, 2) + unit
-    assert seen.mean_gradient == Mono.of(tokens=-1) - exposure.scale + unit
-    assert seen.displacement == Mono.of(batch=1) + exposure.scale
-
-
 @pytest.mark.parametrize("route", [True, False])
 def test_exposed_schedules_state_the_selection_premises_and_unexposed_ones_do_not(route):
     stated = parameter_schedules(derive_for(routed_graph("mean", route), ADAM), ADAM, ROUTED)["W"].assumes
@@ -312,19 +302,6 @@ def test_exposure_leaves_sgd_lr_decay_and_the_betas_in_the_rules_units():
     assert result.weight_decay_decoupled == unit.weight_decay_decoupled
     assert (result.one_minus_beta1, result.one_minus_beta2, result.steps) == (
         unit.one_minus_beta1, unit.one_minus_beta2, unit.steps)
-
-
-def test_exposure_moves_a_declared_clock_that_is_not_a_horizon_power():
-    # a clock B^p D^q is read at (B + e, D + e): it moves by e^(p + q), so only a power of the horizon B/D stays put
-    h = Mono.of(batch=1, tokens=-1)
-    clocks = MemoryClocks(Mono.of(batch=1, tokens="-1/2"), h)
-    e = Mono.of(experts=-1)
-    scale = TrainingScale(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h,
-                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
-                          mean_noise_ratio=1)
-    data = _clock_data(Elementwise(), MemoryClass.SLOW, clocks)
-    result = schedule(data, scale, exposure=Exposure(e, Fraction(1, 4)))
-    assert (result.one_minus_beta1, result.one_minus_beta2) == (clocks.first + e * Fraction(1, 2), clocks.second)
 
 
 def test_fixed_offset_certificate_uses_exposure_scale_and_constant():
@@ -481,6 +458,34 @@ def test_memory_clocks_and_hybrid_all_regimes():
 
 def _clock_data(base, memory, clocks):
     return transform_rule_data(base, memory_class=memory, memory_clocks=clocks)
+
+
+def test_expert_exposure_reaches_moments_steps_clocks_and_decay():
+    expert = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    scale = TrainingScale(Mono.of(tokens=-1), Mono.of(batch=1, tokens="-1/2"), Mono.of(batch=1))
+    # A and sigma acquire sqrt(E) in the rule's gradient units, Delta only changes its data arguments.
+    seen = seen_scale(scale, expert, summed=False, unit=exposure_unit(expert))
+    assert seen.mean_gradient == Mono.of(tokens=-1, experts="1/2")
+    assert seen.token_noise == Mono.of(batch=1, tokens="-1/2", experts=-1)
+    assert seen.displacement == Mono.of(batch=1, experts=-1)
+
+    h = Mono.of(batch=1, tokens=-1)
+    clocks = MemoryClocks(Mono.of(tokens=-1), h)
+    data = _clock_data(Elementwise(), MemoryClass.SLOW, clocks)
+    declared = replace(scale, stationary_mean_response=Mono(), integrated_covariance=-h,
+                       axis_ranges=ROUTED.axis_ranges, mean_noise_ratio=0.5)
+    lr, decay = Mono.of(batch=2, tokens="-3/2"), Mono.of(batch=-1, tokens="1/2")
+    for exposure, first in ((Exposure(), Mono.of(tokens=-1)), (expert, Mono.of(tokens=-1, experts=1))):
+        heavy = schedule(Identity(), ROUTED, exposure=exposure)
+        assert (heavy.lr, heavy.weight_decay, heavy.weight_decay_decoupled) == (lr, decay, h)
+        assert heavy.steps == Mono.of(batch=-1, tokens=1)
+        custom = schedule(data, declared, exposure=exposure, zero_init=True)
+        assert (custom.one_minus_beta1, custom.one_minus_beta2) == (first, h)
+        if exposure == expert:
+            for point in EXPERT_POINTS:
+                # sqrt(E) sigma(B E, D E) / sqrt(B E) = sqrt(B E / D).
+                assert custom.eps.value(point) == math.sqrt(point["batch"] / (point["tokens"] * point["experts"]))
+                assert custom.one_minus_beta1.value(point) == _at_expert_data(clocks.first, point)
 
 
 def test_declared_clocks_pass_through_and_lr_matches_declared_response():

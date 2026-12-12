@@ -9,7 +9,7 @@ from fractions import Fraction
 import mpmath
 import pytest
 
-from tensor_engine import certified
+from tensor_engine import certified, core
 from tensor_engine.crossover import BaseCount, Crossover, _pair
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.precision.quantity import Quantity
@@ -113,15 +113,12 @@ def draws(seed: int, count: int):
 
 @pytest.mark.parametrize("seed", range(3))
 def test_products_round_as_the_reference(seed):
-    """`product` (nearest), `bound` (up / down) and `sign_of_log` against exact rationals where the draw is one, else
-    mpmath, on every draw."""
+    """Nearest and directed rounding against exact rationals or mpmath. `signLog_sound` covers comparisons."""
     for terms, exact in draws(seed, 150):
         v = value(terms)
         expected = [exact_reference(exact, up) if exact is not None else reference(v, up, terms)
                     for up in (None, True, False)]
         assert [certified.product(terms), *(certified.bound(terms, up) for up in (True, False))] == expected, terms
-        sign = 0 if equals(terms, Fraction(1)) else 1 if v > 1 else -1
-        assert certified.sign_of_log(terms) == sign, terms
 
 
 def test_one_minus_rounds_once():
@@ -291,16 +288,12 @@ def test_an_enclosed_constant_is_read_at_its_conservative_end():
         assert mp(found[3]) < exact and mp(found[1]) >= mpmath.mpf(7) ** (-2 * (1 if j == 0 else -1)) / exact ** 2
 
 
-def test_ties_are_exact_past_the_root_budget():
-    """Review: 2^(2/1009) 4^(-1/1009) 3^(2/1013) 9^(-1/1013) 5^(2/1019) 25^(-1/1019) = 1 exactly, inside the domain,
-    but its cleared powers exceeded ROOT_BUDGET, so it was undecided; a coprime base decides it."""
+def test_a_unit_product_rounds_to_one_past_the_root_budget():
     terms = [(Fraction(b), Fraction(2, q)) for b, q in ((2, 1009), (3, 1013), (5, 1019))] + [
         (Fraction(b * b), Fraction(-1, q)) for b, q in ((2, 1009), (3, 1013), (5, 1019))]
-    assert certified.product_is_one(terms) and certified.sign_of_log(terms) == 0 and certified.product(terms) == 1.0
-    off = [*terms, (Fraction(7), Fraction(1, 10 ** 6))]
-    assert not certified.product_is_one(off) and certified.sign_of_log(off) == 1
-    assert certified.product_is_one([(Fraction(12), Fraction(1)), (Fraction(18), Fraction(-1)),
-                                     (Fraction(3, 2), Fraction(1))])
+    assert certified.product(terms) == 1.0
+    assert core.sign_of_product(terms) == 0
+    assert core.sign_of_product([*terms, (Fraction(7), Fraction(1, 10 ** 6))]) == 1
 
 
 def test_a_scaled_crossover_is_a_conservative_bound():

@@ -43,7 +43,7 @@ from collections.abc import Callable, Iterator, Mapping
 from fractions import Fraction
 from types import MappingProxyType
 
-from .. import certified, claims as claim_set, provenance, rulelang, rules
+from .. import certified, claims as claim_set, core, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
@@ -975,7 +975,7 @@ def _moved(reference, target, orders) -> Terms:
 
 def _moves(reference, target, orders) -> bool:
     """Whether a quantity of ``orders`` differs between builds ``reference`` and ``target``."""
-    return not certified.product_is_one(_moved(reference, target, orders))
+    return core.sign_of_product(_moved(reference, target, orders)) != 0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1007,7 +1007,7 @@ class SelectionTail:
         """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region, decided on
         certified intervals (`certified.sign`; on its boundary, which it holds, where undecided)."""
         every = _at(self.selected, ratios) + [(x, -g) for x, g in _at(self.positions, ratios)]
-        if certified.product_is_one(every):     # k = N: c = P
+        if core.sign_of_product(every) == 0:     # k = N: c = P
             return True
         selected = certified.enclosure(_at(self.selected, ratios))
         union = certified.log_enclosure([*_at(self.members, ratios), *steps, (TAIL_CHANCE, Fraction(-1))])

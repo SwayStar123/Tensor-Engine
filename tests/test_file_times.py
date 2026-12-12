@@ -1,0 +1,391 @@
+"""`tests/file_times.json` and `file_memory.json` (`tests/schedule.py`): the full suite fits its budget on the reference
+box under the replayed `Budgeted` scheduler, no scheduling unit is long enough to dominate that run, every collected
+unit has both rows, and the replay makes the decisions of a real xdist run."""
+import json
+import os
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+from _pytest.reports import TestReport
+
+from tests import schedule
+from tests.child_process import cores
+from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, READERS, REFERENCE_GIB, ROOT, SUITE_SECONDS,
+                            WORKERS, projected_run, read, suite_files, unit_of, weights)
+
+LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
+# a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
+# test_e.py starts a subprocess holding `HELD` GiB that lives as long as its worker: its retained memory. Counted in
+# the worker's live `tree_gib`, it changes the decisions (so does replaying it at 0 retained, the run ignoring
+# children); so do the budget (replayed without one) and the item counts (replayed with every unit as two tests). The
+# decisions hold for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
+HELD = 2.0
+SYNTHETIC = {"test_e.py": (6.0, 1, 2.3, HELD), "test_x.py": (1.8, 1, 5.0, 0.0), "test_y.py": (2.4, 2, 5.0, 0.0),
+             "test_s.py": (1.8, 3, 0.5, 0.0), "test_t.py": (2.4, 2, 0.5, 0.0)}
+SYNTHETIC_CONFTEST = """
+import os
+from pathlib import Path
+
+import psutil
+
+from tests import conftest as suite, schedule
+from tests.conftest import (pytest_addoption, pytest_runtest_protocol, pytest_runtest_teardown,
+                            pytest_xdist_make_scheduler)
+
+schedule.FILE_TIMES = Path(os.environ["SCHEDULE_TIMES"])
+schedule.FILE_MEMORY = Path(os.environ["SCHEDULE_MEMORY"])
+if os.environ.get("PLANT_CHILDLESS"):      # the planted fault: a worker's own RSS, its children ignored
+    suite.tree_gib = lambda: psutil.Process().memory_info().rss / 2**30
+
+
+def pytest_configure(config):
+    config.stash[suite.FREEZING] = False
+    if config.getoption("record_times") and not hasattr(config, "workerinput"):
+        recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
+        config.pluginmanager.register(recorder, "record times")
+"""
+SYNTHETIC_TEST = """
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+HELD = []   # the child lives while this worker does: it reads its stdin until the worker's end closes it
+
+
+@pytest.mark.parametrize("index", range({tests}))
+def test_part(index):
+    start = time.monotonic()
+    if index == 0:
+        with open(os.environ["SCHEDULE_LOG"], "a") as log:
+            log.write(os.environ["PYTEST_XDIST_WORKER"] + " " + os.path.basename(__file__) + "\\n")
+        if {held}:
+            child = subprocess.Popen([sys.executable, "-c", "import sys; held = b'x' * int({held} * 2**30); "
+                                      "print(flush=True); sys.stdin.read()"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE)
+            child.stdout.readline()
+            HELD.append(child)
+    time.sleep(max({seconds} - (time.monotonic() - start), 0))
+"""
+
+
+def test_no_unit_takes_longer_than_its_share_of_the_run():
+    times = read(FILE_TIMES)
+    assert not {unit: seconds for unit, seconds in weights(times, times["seconds"]).items() if seconds > LONGEST}
+
+
+def test_the_full_suite_fits_one_box_in_an_hour():
+    seconds, _ = projected_run(read(FILE_TIMES), read(FILE_MEMORY), WORKERS, REFERENCE_GIB - MARGIN_GIB)
+    assert seconds <= SUITE_SECONDS
+
+
+def _suite_items(request):
+    """The session's items, which must be the whole suite's: these gates read every unit."""
+    items = request.session.items
+    if not {item.nodeid.split("::")[0] for item in items} >= set(suite_files()):
+        pytest.skip("reads the whole suite's collection: run with the suite")
+    return items
+
+
+def test_every_collected_unit_has_a_time_and_a_memory_row(request):
+    units = {unit_of(item.nodeid) for item in _suite_items(request)}
+    times, memory = read(FILE_TIMES)["seconds"], read(FILE_MEMORY)["units"]
+    assert not {unit: (unit in times, unit in memory) for unit in units if unit not in times or unit not in memory}
+
+
+def test_the_readers_are_the_units_requesting_the_corpus(request):
+    """`READERS`, held back by the scheduler, are exactly the units with an item requesting the corpus."""
+    assert {unit_of(item.nodeid) for item in _suite_items(request) if "rulecheck_corpus" in item.fixturenames} \
+        == READERS
+
+
+SHORT_LIVED = """
+import subprocess
+import sys
+
+from tests.conftest import TreePeak, tree_gib
+
+TreePeak.INTERVAL = 3600     # no sample falls in the child's life
+peak = TreePeak()
+assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
+subprocess.run([sys.executable, "-c", "held = b'x' * 2**30"], check=True)
+print(peak.stop() - tree_gib())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+def test_a_units_peak_counts_a_child_that_lived_between_two_samples():
+    run = subprocess.run([sys.executable, "-c", SHORT_LIVED], cwd=ROOT, capture_output=True, text=True, check=True,
+                         timeout=120)
+    assert 1.0 <= float(run.stdout) < 1.1, run.stdout
+
+
+EARLIER = """
+import subprocess
+import sys
+
+from tests.conftest import TreePeak, tree_gib
+
+TreePeak.INTERVAL = 3600
+if sys.argv[1] == "reaped":
+    subprocess.run([sys.executable, "-c", "held = b'x' * 2**30"], check=True)
+    peak = TreePeak()
+else:
+    held = bytearray(2**30)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+    del held
+    peak = TreePeak()
+    child.wait()
+assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
+print(peak.stop() - tree_gib())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+@pytest.mark.parametrize("earlier", ["reaped", "alive"])
+def test_a_units_peak_leaves_out_an_earlier_units_children(earlier):
+    """A 1 GiB child reaped before the unit, or a child started before it that copied a 1 GiB peak of this process
+    (now freed) and ends in it, adds nothing to the unit's peak (`RUSAGE_CHILDREN` keeps both peaks)."""
+    run = subprocess.run([sys.executable, "-c", EARLIER, earlier], cwd=ROOT, capture_output=True, text=True,
+                         check=True, timeout=120)
+    assert float(run.stdout) < 0.1, run.stdout
+
+
+FORKS = """
+import mmap
+import os
+import sys
+
+from tests.conftest import TreePeak, reset_peak, tree_gib
+
+assert reset_peak(), "VmHWM did not reset (/proc/self/clear_refs)"
+TreePeak.INTERVAL = 3600     # one sample, taken below while the forks wait
+held = bytearray(2**29)     # this process's pages, which the forks share until one writes its own
+written = int(sys.argv[1]) * 2**20
+before = written // 2 if sys.argv[2] == "half" else written     # what each fork writes before the sample
+(go, start), (ready, wrote), (resume, restart) = os.pipe(), os.pipe(), os.pipe()
+pids = []
+for fork in range(3):       # before `TreePeak` starts its thread
+    pid = os.fork()
+    if pid == 0:            # each pipe end held by its reader or its writer alone: a dead peer reads as EOF
+        for end in (start, ready, restart):
+            os.close(end)
+        os.read(go, 1)
+        own = mmap.mmap(-1, max(written, mmap.PAGESIZE))     # untouched pages: a bytearray zeroes them all
+        for page in range(0, before, 4096):
+            own[page] = 1
+        os.write(wrote, b"x")
+        os.read(resume, 1)
+        for page in range(before, written, 4096):
+            own[page] = 1
+        os._exit(0)
+    pids.append(pid)
+for end in (go, wrote, resume):
+    os.close(end)
+peak = TreePeak()
+os.write(start, b"xxx")
+assert len(b"".join(os.read(ready, 1) for fork in pids)) == len(pids), "a fork ended early"
+peak._sample()
+os.write(restart, b"xxx")
+for pid in pids:
+    os.waitpid(pid, 0)
+print(peak.stop() - tree_gib())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+@pytest.mark.parametrize("written", [0, 256])
+def test_a_units_peak_counts_each_fork_by_the_pages_it_holds_alone(written):
+    """Three forks of a process holding 512 MiB share its pages: they add what each writes of its own (MiB), not 512 MiB
+    each (their VmHWM, which counts the shared pages)."""
+    run = subprocess.run([sys.executable, "-c", FORKS, str(written), "whole"], cwd=ROOT, capture_output=True,
+                         text=True, check=True, timeout=120)
+    assert 3 * written / 1024 <= float(run.stdout) < 3 * written / 1024 + 0.25, run.stdout
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+@pytest.mark.parametrize("written", [0, 256])
+def test_a_units_peak_counts_a_fork_peaking_after_its_last_sample_above_that_sample(written):
+    """The same forks writing their second half after the last sample: each adds its sampled half, the largest also
+    its peak above that sample, not its copy of this process (512 MiB)."""
+    run = subprocess.run([sys.executable, "-c", FORKS, str(written), "half"], cwd=ROOT, capture_output=True,
+                         text=True, check=True, timeout=120)
+    assert 2 * written / 1024 <= float(run.stdout) < 2 * written / 1024 + 0.25, run.stdout
+
+
+MAPPED = """
+import mmap
+import subprocess
+import sys
+import tempfile
+
+from tests.conftest import TreePeak, tree_gib
+
+READ = ("import mmap, sys, time; file = open(sys.argv[1], 'rb'); "
+        "sum(mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)[::4096]); time.sleep(1)")
+with tempfile.NamedTemporaryFile() as file:
+    file.write(b"x" * 2**30)
+    file.flush()
+    peak = TreePeak()
+    assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
+    data = mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
+    sum(data[::4096])
+    subprocess.run([sys.executable, "-c", READ, file.name], check=True)
+    print(peak.stop() - tree_gib())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+def test_a_units_peak_leaves_out_the_file_pages_its_tree_reads():
+    """This process and a child (living across samples) each map and read a 1 GiB file: page cache that readers share
+    and the kernel reclaims (the `.olean` files a Lean process maps, a disk cache entry), not memory the unit adds."""
+    run = subprocess.run([sys.executable, "-c", MAPPED], cwd=ROOT, capture_output=True, text=True, check=True,
+                         timeout=120)
+    assert float(run.stdout) < 0.25, run.stdout
+
+
+def test_a_worker_refused_beside_a_drained_one_waits_for_its_removal():
+    """test_a.py's worker, drained and shut down but not yet removed, still counts against the budget: the other worker,
+    refused beside it, waits for the removal instead of being shut down with units queued."""
+    units = {"test_a.py": (4.0, 0.0, 4.0), "test_c.py": (3.0, 0.0, 1.0), "test_d.py": (3.0, 0.0, 1.0),
+             "test_e.py": (3.0, 2.0, 0.0), "test_f.py": (6.0, 0.0, 2.0)}
+    times = {"seconds": {unit: [seconds, 1] for unit, (seconds, _, _) in units.items()}}
+    memory = {"fresh": 1.0, "units": {unit: [increase, held] for unit, (_, increase, held) in units.items()}}
+    _, decisions = projected_run(times, memory, 2, 10.0)
+    assert {unit for _, _, unit in decisions} - {None} == units.keys()
+
+
+def by_worker(decisions):
+    sequences = {}
+    for _, worker, unit in decisions:
+        if unit is not None:
+            sequences.setdefault(worker, []).append(unit)
+    return sorted(sequences.values())
+
+
+def _real_run(tmp_path, times, memory, *options, **env):
+    """The synthetic suite under xdist on two workers at the 12.25 GiB budget: each worker's units in order."""
+    for name, table in (("times.json", times), ("memory.json", memory)):
+        (tmp_path / name).write_text(json.dumps(table))
+    suite = tmp_path / "suite"
+    suite.mkdir(exist_ok=True)
+    (suite / "pytest.ini").write_text("[pytest]\n")
+    (suite / "conftest.py").write_text(SYNTHETIC_CONFTEST)
+    for unit, (seconds, tests, _, held) in SYNTHETIC.items():
+        body = SYNTHETIC_TEST.replace("{tests}", str(tests)).replace("{seconds}", str(seconds / tests))
+        (suite / unit).write_text(body.replace("{held}", str(held)))
+    log = tmp_path / "decisions.log"
+    log.unlink(missing_ok=True)
+    env = os.environ | env | {"PYTHONPATH": str(ROOT), "SCHEDULE_TIMES": str(tmp_path / "times.json"),
+                              "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log)}
+    run = subprocess.run([sys.executable, "-m", "pytest", "-n", "2", "--dist", "loadfile", "--memory-budget", "12.25",
+                          "-p", "no:cacheprovider", "-q", *options, str(suite)], cwd=suite, env=env,
+                         capture_output=True, text=True, timeout=600)
+    assert run.returncode == 0, run.stdout + run.stderr
+    real = {}
+    for line in log.read_text().splitlines():
+        worker, unit = line.split()
+        real.setdefault(worker, []).append(unit)
+    return sorted(real.values())
+
+
+def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
+    """The real run, its children counted, decides as the replay; it records the child as its unit's increase and
+    leftover. Ignoring children (the planted fault) it decides otherwise."""
+    times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in SYNTHETIC.items()}}
+    memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in SYNTHETIC.items()}}
+    _, replayed = projected_run(times, memory, 2, 12.25)
+    assert _real_run(tmp_path, times, memory, "--record-times", str(tmp_path / "record.jsonl"),
+                      "--record-only", "memory") == by_worker(replayed)
+    recorded = read(tmp_path / "memory.json")["units"]
+    assert recorded["test_e.py"][0] >= HELD - 0.1 and recorded["test_e.py"][1] >= HELD - 0.1
+    assert all(increase < 0.5 and retained < 0.5 for unit, (increase, retained) in recorded.items()
+               if unit != "test_e.py")
+    assert _real_run(tmp_path, times, memory, PLANT_CHILDLESS="1") != by_worker(replayed)
+    childless = {**memory, "units": {**memory["units"], "test_e.py": [2.3, 0.0]}}
+    two_items = {**times, "seconds": {unit: [seconds, 2] for unit, (seconds, _) in times["seconds"].items()}}
+    for other in (projected_run(times, memory, 2, float("inf")), projected_run(times, childless, 2, 12.25),
+                  projected_run(two_items, memory, 2, 12.25)):
+        assert by_worker(other[1]) != by_worker(replayed)
+
+
+@pytest.mark.parametrize("workers, suite", [(WORKERS, []), (WORKERS - 1, []), (WORKERS, ["tests/test_unrun.py"])],
+                         ids=["reference", "other_workers", "part_of_the_suite"])
+def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch, workers,
+                                                                                 suite):
+    """`RecordTimes`: an expected failure ran, so it is its unit's cost; a skip is not. Time rows come only from the
+    whole suite on the reference box's workers."""
+    monkeypatch.setattr(schedule, "REFERENCE_CORES", cores())
+    monkeypatch.setattr(schedule, "suite_files", lambda: ["tests/test_xfailing.py", "tests/test_skipping.py", *suite])
+    for name, table in (("FILE_TIMES", {"seconds": {}}), ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(table))
+        monkeypatch.setattr(schedule, name, path)
+    recorder = schedule.RecordTimes(tmp_path / "record.jsonl")
+    readings = [(schedule.START_GIB, 1.0), (schedule.END_GIB, 1.25), (schedule.PEAK_GIB, 1.5)]
+    for nodeid, setup in (("tests/test_xfailing.py::test_a", "passed"), ("tests/test_skipping.py::test_a", "skipped")):
+        recorder.collected.add(nodeid)
+        reports = [TestReport(nodeid, ("f", 0, "t"), {}, setup, None, "setup", duration=0.5)]
+        if setup == "passed":
+            reports.append(TestReport(nodeid, ("f", 0, "t"), {}, "skipped", ("f", 0, "xfail"), "call", duration=0.5,
+                                      wasxfail=""))
+        reports.append(TestReport(nodeid, ("f", 0, "t"), {}, "passed", None, "teardown", duration=0.5,
+                                  user_properties=readings))
+        for report in reports:
+            recorder.pytest_runtest_logreport(report)
+    writer = SimpleNamespace(line=lambda *args, **kwargs: None)
+    config = SimpleNamespace(option=SimpleNamespace(numprocesses=workers), args=["tests"],
+                             get_terminal_writer=lambda: writer)
+    recorder.pytest_sessionfinish(SimpleNamespace(config=config), pytest.ExitCode.OK)
+    reference = workers == WORKERS and not suite
+    assert read(schedule.FILE_TIMES)["seconds"] == ({"tests/test_xfailing.py": [1.5, 1]} if reference else {})
+    assert read(schedule.FILE_MEMORY)["units"] == {"tests/test_xfailing.py": [0.5, 0.25]}
+
+
+def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units():
+    """`FIRST`: a corpus shard's unit starts before a longer unit, which would otherwise start first."""
+    shard = f"{next(iter(FIRST))}::test_shard"
+    times = {"seconds": {shard: [1.0, 1], "tests/test_long.py": [5.0, 1], "tests/test_longer.py": [6.0, 1]}}
+    memory = {"fresh": 0.5, "units": {unit: [0.1, 0.0] for unit in times["seconds"]}}
+    _, decisions = projected_run(times, memory, 1, 10.0)
+    assert [unit for _, _, unit in decisions if unit] == [shard, "tests/test_longer.py", "tests/test_long.py"]
+
+
+def _replay(units, workers, budget, monkeypatch, readers=()):
+    """Each unit's start in the replay of ``units`` (key: (seconds, increase, retained); an int key a `FIRST` shard)."""
+    name = {key: f"{next(iter(FIRST))}::test_shard[{key}]" if isinstance(key, int) else f"tests/test_{key}.py"
+            for key in units}
+    monkeypatch.setattr(schedule, "READERS", frozenset(name[key] for key in readers))
+    times = {"seconds": {name[key]: [seconds, 1] for key, (seconds, *_) in units.items()}}
+    memory = {"fresh": 0.5, "units": {name[key]: list(row) for key, (_, *row) in units.items()}}
+    _, decisions = projected_run(times, memory, workers, budget)
+    starts = {unit: time for time, _, unit in decisions if unit}
+    return {key: starts[name[key]] for key in units}
+
+
+def test_a_reader_waits_until_every_unit_building_an_entry_it_reads_has_started(monkeypatch):
+    """`READERS`: a reader starts only once every shard has (here one waits alone on its worker, whose last item
+    waits for another), so it never builds one outside its own row."""
+    units = {0: (1.0, 0.5, 0.0), 1: (4.0, 0.5, 0.0), "u0": (2.0, 1.0, 0.0), "u1": (8.0, 1.0, 0.0),
+             "u2": (3.0, 2.0, 0.0), "u3": (1.0, 2.0, 0.0)}
+    starts = _replay(units, 4, 4.0, monkeypatch, readers=["u1"])
+    assert starts["u1"] >= max(starts[0], starts[1])
+
+
+def test_a_reader_goes_to_the_worker_holding_every_unstarted_shard(monkeypatch):
+    """There it runs after them, so the last worker takes it rather than being shut down with the reader queued (its
+    increase is held while it waits there: the price of never stranding a reader)."""
+    starts = _replay({0: (1.0, 0.5, 0.0), "reader": (1.0, 0.1, 0.0)}, 1, 4.0, monkeypatch, readers=["reader"])
+    assert starts["reader"] >= starts[0]
+
+
+def test_a_stuck_run_shuts_down_the_worker_whose_unstarted_shard_holds_the_readers_back(monkeypatch):
+    """With only a reader queued and a shard alone unstarted on its worker, every worker waits; shutting down that
+    worker (not the one holding the most) starts the shard and frees the reader."""
+    units = {0: (4.0, 2.0, -0.2), 1: (3.0, 2.0, 0.0), "reader": (1.0, 0.1, 0.0), "big": (0.5, 0.2, 0.0)}
+    starts = _replay(units, 2, 3.5, monkeypatch, readers=["reader"])
+    assert starts[1] == 4.0 and starts["reader"] >= starts[1]
