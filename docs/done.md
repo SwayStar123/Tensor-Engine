@@ -2519,6 +2519,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **O17(g):** Removed the unused frontend position diagnostic, step-correlation hooks and Monte Carlo tables.
+  Experiments own the correlation diagnostics and sample Muon at the operating shape.
 - **Centred norms and correlated writes (O27).** Exact affine lineage refutes a dominant uniform input to LayerNorm
   and a normalised residual write dominated by a signed copy of its stream. The affected rules are not derived.
 
@@ -2533,6 +2535,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
   per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
   an unrolled model the last block's attention output, its MLP and the head.
+- **R0 first strict certifications (2026-12-11).** The core decides the propagation share off contractions and in
+  lower-bound rows, parameter-side init coherence and update attainment, each proved sound
+  (`Proofs/Core/{Share,Coherence,Gradient}.lean`): 9 of 355 coefficients certify strictly.
 - **Generated executed run (2026-12-11, R10 G3).** `AdamNet/Fwd*.lean`: a forward IR `FNet` (maps with their
   derivatives) generates its AdamNet net by reverse mode; `FNet.hasDerivAt_lossW` proves its gradients are the loss
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
@@ -2553,3 +2558,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (H1, H2 decided); `staircase_collapse` and `staircase_feedback` proved (transient_irrelevance Thm A; `hN` stated).
   `onset._recurrence` steps through `core.time_round`, `_damps_nothing` skips the damped run by `core.time_class`;
   Python `_step_order` / `_step_attained` deleted; convergence is the full core state (F4). Release rules unchanged.
+- **Transformer on the generated net (2026-12-12, R10).** Every Transformer limit theorem and claim runs on
+  `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
+  (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
+  fields are `Fld.adj`.

@@ -15,7 +15,7 @@ from scipy.integrate import quad
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
-from .closed_forms import INV_SQRT_2PI
+from .closed_forms import INV_SQRT_2PI, Piecewise
 from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
@@ -238,10 +238,13 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
         return 1.0
     if forms is None:
         return _certified_correlation(fn, r, rho)
-    norm = forms.moment(2, r * r) if derivative else act_moment(fn, 2, r)
+    variance = r * r
+    if variance == 0 and isinstance(forms, Piecewise):
+        raise DerivationError(f"{fn}: the correlation input variance underflows")
+    norm = forms.moment(2, variance) if derivative else act_moment(fn, 2, r)
     if norm == 0:
         raise DerivationError(f"{fn}: the correlation is undefined: second moment zero")
-    return forms.kernel(r * r, rho) / norm
+    return forms.kernel(variance, rho) / norm
 
 
 def _certified_correlation(fn: str, r: float, rho: float) -> float:

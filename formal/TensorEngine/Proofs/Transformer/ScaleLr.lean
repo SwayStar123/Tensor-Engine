@@ -1,6 +1,7 @@
-/- The base lr scale η of `Cfg.scaleLr` in the executed transformer: the IR of the scaled config is the
-   scaled IR (`tfNet_scaleLr`), the limit own-update constants `ownLim` are nonnegative, and a positive summed constant
-   gives `ConvergesPos` under the network's own law. -/
+/- The base lr scale η of `Cfg.scaleLr` in the executed transformer: the forward network of the scaled config is the
+   scaled forward network (`tfF_scaleLr`, `FNet.net_scaleLr`), the limit own-update constants `ownLim` are
+   nonnegative, and a positive summed constant gives `ConvergesPos` under the network's own law. -/
+import TensorEngine.Proofs.AdamNet.FwdTags
 import TensorEngine.Proofs.Transformer.Limit
 
 open MeasureTheory Finset
@@ -13,25 +14,19 @@ open AdamNet InProb
 
 variable {c : Cfg}
 
-/-- **The IR of the scaled config is the scaled IR**: only the lrs change, every group's by the factor η. -/
-theorem tfNet_scaleLr (c : Cfg) (η : ℝ) : tfNet (c.scaleLr η) = (tfNet c).scaleLr η := by
-  have h1 : tfIns (c.scaleLr η) = tfIns c := by
+/-- **The forward network of the scaled config is the scaled forward network**: only the lrs change, every
+    group's by the factor η. -/
+theorem tfF_scaleLr (c : Cfg) (η : ℝ) : tfF (c.scaleLr η) = (tfF c).scaleLr η := by
+  have h1 : tfFins (c.scaleLr η) = tfFins c := by
     funext a
     cases a <;> rfl
-  have h2 : tfMgrad (c.scaleLr η) = tfMgrad c := by
-    funext a
-    cases a <;> rfl
-  have h3 : tfVgrad (c.scaleLr η) = tfVgrad c := by
-    funext a
-    cases a <;> rfl
-  have h4 : tfVeps (c.scaleLr η) = tfVeps c := by
-    funext a
-    cases a <;> rfl
-  have h5 : ∀ v, (c.scaleLr η).lr (Vec.group (c.scaleLr η) v) = η * c.lr (Vec.group c v) := by
-    intro v
+  have h2 : (fun v => (c.scaleLr η).lr (Vec.group (c.scaleLr η) v)) = fun v => η * c.lr (Vec.group c v) := by
+    funext v
     cases v <;> rfl
-  unfold tfNet Net.scaleLr
-  simp only [h1, h2, h3, h4, h5]
+  have h3 : tfFveps (c.scaleLr η) = tfFveps c := by
+    funext v
+    cases v <;> rfl
+  simp only [tfF, FNet.scaleLr, h1, h2, h3]
   congr 1
   funext v
   cases v <;> rfl
@@ -40,7 +35,8 @@ theorem tfNet_scaleLr (c : Cfg) (η : ℝ) : tfNet (c.scaleLr η) = (tfNet c).sc
 lemma Reg.scaleLr (hc : Reg c) (η : ℝ) : Reg (c.scaleLr η) :=
   ⟨hc.dl, hc.act, hc.dact, hc.dactB, hc.εN, hc.β₂pos, hc.β₂lt, hc.eps⟩
 
-lemma ownLim_nonneg (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) : 0 ≤ ownLim c T t g p := by
+lemma ownLimOf_nonneg (N : Net (tfF c).GTag (Mat c.L c.H) (Vec c.L c.d c.O)) (T t : ℕ) (g : Group c.L c.H)
+    (p : Fin c.S) : 0 ≤ ownLimOf c N T t g p := by
   cases g with
   | readout => exact div_nonneg (sum_nonneg fun o _ => sq_nonneg _) (Nat.cast_nonneg _)
   | mat m => exact integral_nonneg fun ξ => sq_nonneg _
@@ -48,6 +44,21 @@ lemma ownLim_nonneg (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) : 0 ≤ ownLim
   | gainA l => exact integral_nonneg fun ξ => sq_nonneg _
   | gainM l => exact integral_nonneg fun ξ => sq_nonneg _
   | gainF => exact integral_nonneg fun ξ => sq_nonneg _
+
+/-- **The limit own update of the scaled config is that of the scaled network** (`tfF_scaleLr`). -/
+lemma ownLim_scaleLr (η : ℝ) (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) :
+    ownLim (c.scaleLr η) T t g p = ownLimOf c ((tfF c).net.scaleLr η) T t g p := by
+  refine Eq.trans ?_ (congrArg (fun N => ownLimOf c N T t g p) (FNet.net_scaleLr (tfF c) η))
+  dsimp only [ownLim]
+  unfold ownLimOf
+  rcases g with _ | m | _ | _ | _ | _
+  all_goals dsimp only [matInRE]
+  all_goals generalize hF : tfF (c.scaleLr η) = F'
+  all_goals rw [tfF_scaleLr] at hF
+  all_goals subst hF
+  · rfl
+  · cases m <;> rfl
+  all_goals rfl
 
 /-- **A positive summed limit gives convergence in probability to a positive constant under the network's law**
     (`own_program` transported by `cvP_of_toConst`). -/

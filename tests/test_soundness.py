@@ -10,10 +10,10 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, parameterize, soundness
+from tensor_engine import Graph, liveness, parameterize, soundness
 from tensor_engine.calculus import ADAM
-from tensor_engine.exponents import Mono
-from tensor_engine.index_maps import IndexMap, Map
+from tensor_engine.exponents import Mono, ONE
+from tensor_engine.index_maps import IndexMap, Map, exactly, pulled
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import (KEPT, NONPOSITIVE, POSITIVE, RELEASED, Primitive, rescaled,
                                           union_restrictions, visible_keys)
@@ -282,6 +282,261 @@ def _executed(make, base, depth, seq) -> list:
     drawn = _inputs(d.graph, model.shape, 2, seq)
     model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
     return soundness.sites(model, model.tape)
+
+
+def _keyed_mix_graph(single_query=False, key_extent=None, weight_query_extent=None):
+    g = Graph(seq=Mono.of(seq=1))
+    heads, rest, over = (g.dim(name, base_size=2) for name in ("heads", "rest", "over"))
+    w = g.input("weights", heads, encoding="dense")
+    if weight_query_extent is not None:
+        w.layout = ("batch", weight_query_extent, heads)
+    q, k = (g.input(name, (heads, rest, over), encoding="dense") for name in ("q", "k"))
+    if single_query:
+        q.layout = ("batch", 1, *q.dims)
+    if key_extent is not None:
+        k.layout = ("batch", key_extent, *k.dims)
+    keys = ONE if key_extent is not None else g.seq
+    values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.seq,
+                        key_count=key_extent if key_extent is not None else g.seq if single_query else None)
+    g.mix(w, values, heads, "mixed", keys=keys)
+    return g
+
+
+def keyed_mix_site():
+    g = _keyed_mix_graph()
+    g.loss(g.tensors["mixed"])
+    model, xs = liveness.executed(g, seq=4)
+    model.tape = []
+    model(None, inputs=xs)
+    (site,) = [site for site in soundness.sites(model, model.tape) if site.op.kind == "mix"]
+    return site
+
+
+def test_keyed_mix_reads_only_the_selected_pair_and_retained_feature():
+    site = keyed_mix_site()
+    w, v = (torch.ones_like(x).requires_grad_() for x in site.xs)
+    y = site.run((w, v))
+    half = y.shape[-1] // 2
+    dw, dv = torch.autograd.grad(y[0, 1, 2, :half].sum(), (w, v))
+    want_w, want_v = torch.zeros_like(w, dtype=torch.bool), torch.zeros_like(v, dtype=torch.bool)
+    want_w[0, 1, :], want_v[0, 1, 2, :, :half] = True, True
+    assert torch.equal(dw != 0, want_w)
+    assert torch.equal(dv != 0, want_v)
+
+    rest, = site.op.output.dims
+    requested = ((rest, ((Fraction(0), Fraction(1, 2)),)),)
+    read = replace(exactly(frozenset({1})), features=requested)
+    query_hits = (dv != 0).any(dim=(0, 2, 3, 4)).nonzero().flatten().tolist()
+    feature_hits = (dv != 0).any(dim=(0, 1, 2, 3)).nonzero().flatten().tolist()
+    got = pulled(site.model.graph, site.op, read)[1]
+    assert replace(got, features=()) == exactly(frozenset(query_hits))
+    assert got.features == ((rest, ((Fraction(feature_hits[0], dv.shape[-1]),
+                                     Fraction(feature_hits[-1] + 1, dv.shape[-1])),)),)
+
+
+@pytest.mark.parametrize("single_query,key_extent", [(False, None), (True, None), (True, 1), (True, 2)])
+def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_extent):
+    from tensor_engine.counts import position_counts
+    from tensor_engine.primitives.base import PairCounts, contracted_pairs
+    from tensor_engine.primitives.keymask import shows_every_row
+
+    g = _keyed_mix_graph(single_query, key_extent)
+    values, mixed = (g.tensors[n] for n in ("values", "mixed"))
+    keys = g.seq if key_extent is None else ONE
+    mixed.layout = ("batch", g.seq, key_extent or g.seq, *mixed.dims)
+    seq = 4
+    window = g.dim("window_size", base_size=seq, seq=1) if key_extent == 2 else 1
+    masked = g.keymask(mixed, "window", "window", count=window)
+    g.loss(masked)
+
+    model, xs = liveness.executed(g, seq=seq)
+    model.tape = []
+    (out,), _ = model(None, inputs={n: torch.ones_like(x).requires_grad_() for n, x in xs.items()})
+    scores, = [y for op, _, _, y in model.tape if op is values.producer]
+    dv, = torch.autograd.grad(out, scores, torch.ones_like(out))
+    assert out.shape[1:3] == (seq, key_extent or seq)
+    distance = torch.arange(seq)[:, None] - torch.arange(out.shape[2])
+    visible = (0 <= distance) & (distance < (seq if key_extent == 2 else 1))
+    assert torch.equal(out.isfinite(), visible[None, :, :, None].expand_as(out))
+    if not single_query or key_extent == 1:
+        assert shows_every_row(masked.producer) == bool(visible.any(dim=1).all())
+
+    support = visible.any(dim=0, keepdim=True) if single_query else visible
+    assert torch.equal(dv != 0, support[None, :, :, None, None].expand_as(dv))
+    assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (keys if single_query else ONE, ONE)
+    assert contracted_pairs(mixed) == PairCounts(keys, g.seq)
+    assert position_counts(g)["mixed"].scale == g.seq
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq if key_extent == 2 else ONE)
+
+
+def keyed_mix_with_unresolved_queries():
+    g = _keyed_mix_graph(single_query=True, key_extent=1, weight_query_extent=("floordiv", Mono.of(seq=1), 2))
+    return g, g.tensors["mixed"]
+
+
+def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.base import MASKED, PairCounts, contracted_pairs, visible_counts
+
+    g, mixed = keyed_mix_with_unresolved_queries()
+    assert contracted_pairs(mixed) == PairCounts(ONE, None)
+    window = g.dim("window_size", base_size=4, seq=1)
+    with pytest.raises(DerivationError, match="query scale is unresolved"):
+        g.keymask(mixed, "masked", "window", count=window)
+    with pytest.raises(DerivationError, match="query scale is unresolved"):
+        g.softmax(mixed, "probs")
+
+    # The stated query scale lets the window execute without discarding the known fixed key count.
+    masked = g.keymask(mixed, "masked", "window", count=window, queries=g.seq)
+    joined = g.concat([mixed, masked], mixed.dims, "joined", along="positions", physical_axis=2)
+    assert visible_counts(joined, MASKED) == PairCounts(ONE, None)
+    with pytest.raises(DerivationError, match="query scale is unresolved"):
+        g.softmax(joined, "p", mask="none")
+    probs = g.softmax(joined, "p", mask="none", queries=g.seq)
+    g.loss(masked)
+    g.loss(probs)
+    for seq in (4, 8):
+        model, xs = liveness.executed(g, seq=seq, sizes={"window_size": seq})
+        xs = {n: torch.ones_like(x) for n, x in xs.items()}
+        xs["weights"] = xs["weights"][:, :seq // 2, :]
+        (out, p), _ = model(None, inputs=xs)
+        assert out.shape[1:3] == (seq // 2, 1)
+        assert out.isfinite().all()
+        assert p.shape[1:3] == (seq // 2, 2)
+        torch.testing.assert_close(p.sum(dim=2), torch.ones_like(p[:, :, 0]))
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (ONE, g.seq)
+    values = g.tensors["values"]
+    assert values.producer.attrs["queries"] == ONE
+
+def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("dot", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    key_extent = ("mul", g.seq, g.seq)
+    k.layout = ("batch", key_extent, d)
+    scores = g.contract(q, k, d, "scores", keys=g.seq + g.seq, key_count=key_extent)
+    probs = g.softmax(scores, "probs", mask="causal")
+    g.loss(probs)
+    for seq in (3, 5):
+        model, xs = liveness.executed(g, seq=seq)
+        xs = {n: torch.ones_like(x) for n, x in xs.items()}
+        xs["k"] = xs["k"].repeat_interleave(seq, dim=1)
+        (out,), _ = model(None, inputs=xs)
+        assert out.shape[1:3] == (seq, seq * seq)
+        assert (out != 0).sum(dim=2).tolist() == [list(range(1, seq + 1))] * 2
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.seq, g.seq)
+
+
+@pytest.mark.parametrize("queries,keys,extent_from", [
+    (1, 2, "layout"), (4, 1, "softmax"), (4, 1, "layout"), (4, 1, "contraction"),
+    (4, 1, "mix"), (4, 1, "relu"), (1, 1, "masked"),
+])
+def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("dot", base_size=2)
+    heads = g.dim("heads", base_size=2) if extent_from == "mix" else None
+    dims = (heads, d) if heads is not None else (d,)
+    q, k = (g.input(name, dims, encoding="dense") for name in ("q", "k"))
+    q.layout, k.layout = ("batch", queries, *dims), ("batch", keys, *dims)
+    values = g.contract(q, k, d, "values", keys=ONE, queries=ONE,
+                        key_count=keys if extent_from in ("contraction", "mix", "relu") else None)
+    if extent_from == "layout":
+        values.layout = ("batch", queries, keys)
+    if heads is not None:
+        w = g.input("weights", heads, encoding="dense")
+        values = g.mix(w, values, heads, "mixed", keys=ONE)
+    elif extent_from == "relu":
+        values = g.act(values, "relu", name="positive_scores")
+    masked = extent_from == "masked"
+    if masked:
+        values = g.keymask(values, "window", "window", count=1)
+    probs = g.softmax(values, "probs", mask="none" if masked else "causal",
+                      key_count=keys if masked or extent_from == "softmax" else None)
+    probs.layout = ("batch", queries, keys)
+    g.loss(probs)
+    model, xs = liveness.executed(g, seq=queries)
+    model.tape = []
+    model(None, inputs=xs)
+    site, = [s for s in soundness.sites(model, model.tape) if s.op is probs.producer]
+    inp = torch.ones_like(site.xs[0]).requires_grad_()
+    out = site.run((inp,))
+    assert out.shape[1:3] == (queries, keys)
+    expected = torch.zeros_like(out)
+    expected[:, :, 0] = 1
+    assert torch.equal(out, expected)
+    for query in range(queries):
+        grad, = torch.autograd.grad(out[:, query, :].sum(), inp, retain_graph=True)
+        assert torch.equal(grad, torch.zeros_like(inp))
+    if masked:
+        assert pulled(g, site.op, exactly(None))[0].unread
+    assert not soundness.check_index_map(site)
+
+
+def plain_softmax_site(keys, *, window=None):
+    g = Graph()
+    d = g.dim("dot", base_size=2)
+    q, k = (g.input(n, d, encoding="dense") for n in ("q", "k"))
+    q.layout = k.layout = ("batch", keys, d)
+    scores = g.contract(q, k, d, "scores")
+    if window is not None:
+        scores = g.keymask(scores, "window", "window", count=window)
+    probs = g.softmax(scores, "probs", mask="none")
+    g.loss(probs)
+    model, xs = liveness.executed(g, seq=keys)
+    model.tape = []
+    model(None, inputs=xs)
+    site, = [s for s in soundness.sites(model, model.tape) if s.op is probs.producer]
+    return site
+
+
+def test_unmasked_singleton_does_not_satisfy_the_key_read_premise():
+    from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
+
+    site = plain_softmax_site(1)
+    inp = torch.ones_like(site.xs[0]).requires_grad_()
+    out = site.run((inp,))
+    assert out.shape[1:3] == (1, 1)
+    assert torch.equal(out, torch.ones_like(out))
+    grad, = torch.autograd.grad(out.sum(), inp)
+    assert torch.equal(grad, torch.zeros_like(inp))
+    assert of(site.op).index_map(site.op).inputs[0].key_support == (2, TWO_VISIBLE_KEYS)
+    assert pulled(site.model.graph, site.op, exactly(None))[0].some
+    assert soundness.check_index_map(site) == []
+
+
+@pytest.mark.parametrize("base,power,must", [(2, 1, True), (2, 0, True), (2, -1, False), (1, 1, False)])
+def test_softmax_key_read_uses_declared_nonshrinking_base(base, power, must):
+    g = Graph()
+    d = g.dim("dot", base_size=2)
+    extent = g.dim("key_count", base_size=base, seq=power)
+    q, k = (g.input(n, d, encoding="dense") for n in ("q", "k"))
+    scores = g.contract(q, k, d, "scores", key_count=extent)
+    op = g.softmax(scores, "probs").producer
+    declaration = of(op).index_map(op).inputs[0]
+    assert not declaration.detached
+    assert not declaration.unsure
+    assert (declaration.key_support is None) is must
+
+
+def test_joining_singleton_keys_does_not_declare_constant_rows():
+    g = _keyed_mix_graph(key_extent=1)
+    scores = g.tensors["mixed"]
+    joined = g.concat([scores, scores], scores.dims, "joined", along="positions", physical_axis=2)
+    op = g.softmax(joined, "probs").producer
+    declaration = of(op).index_map(op).inputs[0]
+    assert declaration.key_support is not None and not declaration.detached
+
+
+def test_key_support_premise_reaches_epsilon_rules():
+    from tensor_engine.model_zoo.models import transformer
+    from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
+
+    d = derive_for(transformer(n_layers=1), ADAM)
+    rules = parameterize(d, ADAM)
+    charged = [rule for rule in rules.values() if TWO_VISIBLE_KEYS in rule.assumes]
+    assert 0 < len(charged) < len(rules)
+    assert TWO_VISIBLE_KEYS in d.stated
 
 
 @functools.cache

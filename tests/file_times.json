@@ -10588,7 +10588,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.desiderata:enforce.<locals>.split]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual.__post_init__]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual._own_damping]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual.correlation_map]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual.resolved]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual.unit_ball]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.effective_positions:EffectivePositions.__post_init__]": 0.1,
@@ -10827,7 +10826,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_permutation_order.<locals>.argument]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_permutation_order.<locals>.axis]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_permutation_order]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_probe_effective_positions]": 2.2,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_refuse_hooks]": 0.2,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_rotary_candidates]": 0.2,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_run_check_graph]": 0.1,
@@ -11227,8 +11225,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:attention_effective_keys]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:effective_positions]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:gradient_noise_scale]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:linear_effective_positions]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:linear_lookup_use]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:muon_effective_rank]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:optimizer_response_fraction]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:position_correlation_beta]": 0.1,
@@ -11469,7 +11465,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:population_gradient]": 0.6,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:spectral_divergence]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:step_constants]": 2.7,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_correlation:decay_correlation_factor]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_damping:_damping]": 1.6,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_damping:_response_degree]": 0.5,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.structural:_Guard.__torch_function__]": 0.1,
@@ -14405,10 +14400,6 @@
  "tests/test_score_row_law.py": {
   "fast": 27.2
  },
- "tests/test_sde_post_filter.py": {
-  "fast": 0.1,
-  "slow": 12.7
- },
  "tests/test_sde_refutations.py": {
   "fast": 0.8
  },
@@ -14719,9 +14710,6 @@
  "tests/test_step_constants_3.py": {
   "fast": 72.8,
   "slow": 1.4
- },
- "tests/test_step_correlation.py": {
-  "fast": 101.6
  },
  "tests/test_step_share_measured.py": {
   "fast": 53.2
@@ -16016,11 +16004,6 @@
    "test_weight_decay_comes_from_the_claim": 0.3
   },
   "slow": {
-   "test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium[adam-0.0]": 2.3,
-   "test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium[adam-0.99]": 2.2,
-   "test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium[adam-0.9]": 2.2,
-   "test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium[muon-0.0]": 12.2,
-   "test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium[muon-0.95]": 12.0,
    "test_sign_teacher_studentised_variance_is_calibrated_at_the_operating_point[16]": 23.5,
    "test_sign_teacher_studentised_variance_is_calibrated_at_the_operating_point[64]": 110.5
   }

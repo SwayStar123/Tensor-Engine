@@ -236,6 +236,7 @@ experiments/soap_spread_theory.py
 experiments/spectral_view.py
 experiments/sphere_step_rank.py
 experiments/step_conformance.py
+experiments/step_correlation.py
 experiments/step_group_constants.py
 experiments/tied_blocks.py
 experiments/tied_knorm.py
@@ -482,10 +483,12 @@ formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
+formal/TensorEngine/Core/Coherence.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
+formal/TensorEngine/Core/Gradient.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
@@ -731,11 +734,11 @@ formal/TensorEngine/Proofs/AdamNet/Defs.lean
 formal/TensorEngine/Proofs/AdamNet/Exec.lean
 formal/TensorEngine/Proofs/AdamNet/ExecEq.lean
 formal/TensorEngine/Proofs/AdamNet/Fwd.lean
-formal/TensorEngine/Proofs/AdamNet/FwdAgree.lean
-formal/TensorEngine/Proofs/AdamNet/FwdEval.lean
 formal/TensorEngine/Proofs/AdamNet/FwdGrad.lean
 formal/TensorEngine/Proofs/AdamNet/FwdKink.lean
+formal/TensorEngine/Proofs/AdamNet/FwdParity.lean
 formal/TensorEngine/Proofs/AdamNet/FwdReg.lean
+formal/TensorEngine/Proofs/AdamNet/FwdTags.lean
 formal/TensorEngine/Proofs/AdamNet/Ideal.lean
 formal/TensorEngine/Proofs/AdamNet/Limit.lean
 formal/TensorEngine/Proofs/AdamNet/Meas.lean
@@ -1246,10 +1249,12 @@ formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
+formal/TensorEngine/Proofs/Core/Coherence.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
 formal/TensorEngine/Proofs/Core/Elementary.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
+formal/TensorEngine/Proofs/Core/Gradient.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
@@ -3103,7 +3108,6 @@ formal/TensorEngine/Proofs/Transformer/ExecFwd.lean
 formal/TensorEngine/Proofs/Transformer/FeatureLearning.lean
 formal/TensorEngine/Proofs/Transformer/FeatureLearningVec.lean
 formal/TensorEngine/Proofs/Transformer/Fwd.lean
-formal/TensorEngine/Proofs/Transformer/FwdBwd.lean
 formal/TensorEngine/Proofs/Transformer/FwdDiff.lean
 formal/TensorEngine/Proofs/Transformer/Gradient.lean
 formal/TensorEngine/Proofs/Transformer/Init.lean
@@ -3116,7 +3120,6 @@ formal/TensorEngine/Proofs/Transformer/Net.lean
 formal/TensorEngine/Proofs/Transformer/QK.lean
 formal/TensorEngine/Proofs/Transformer/QKLaw.lean
 formal/TensorEngine/Proofs/Transformer/ScaleLr.lean
-formal/TensorEngine/Proofs/Transformer/Spec.lean
 formal/TensorEngine/Proofs/Transformer/Statement.lean
 formal/TensorEngine/Proofs/Transformer/Tags.lean
 formal/TensorEngine/Proofs/Transformer/Witness.lean
@@ -3807,7 +3810,6 @@ tensor_engine/softmax_moments.py
 tensor_engine/solve.py
 tensor_engine/soundness.py
 tensor_engine/step_constants.py
-tensor_engine/step_correlation.py
 tensor_engine/step_damping.py
 tensor_engine/structural.py
 tensor_engine/symbolic_betas.py
@@ -4541,7 +4543,6 @@ tests/test_scalar_temperature.py
 tests/test_scale.py
 tests/test_scan.py
 tests/test_score_row_law.py
-tests/test_sde_post_filter.py
 tests/test_sde_refutations.py
 tests/test_second_moment.py
 tests/test_seeded.py
@@ -4574,7 +4575,6 @@ tests/test_stated_hypotheses.py
 tests/test_step_constants_1.py
 tests/test_step_constants_2.py
 tests/test_step_constants_3.py
-tests/test_step_correlation.py
 tests/test_step_share_measured.py
 tests/test_storage_covariance.py
 tests/test_stream_fixed_point.py
