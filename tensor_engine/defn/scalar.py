@@ -72,6 +72,15 @@ def _encode(op, nodes, floors, ceilings):
     def axis(lab):
         return labels.setdefault(lab, len(labels))
 
+    tables = {}
+
+    def coordinate(x):
+        if isinstance(x, term.Label):
+            return axis(x), 0
+        if isinstance(x, tuple) and len(x) == 3 and x[0] == "table" and isinstance(x[2], term.Label):
+            return axis(x[2]), tables.setdefault(tuple(x[1]), len(tables) + 1)
+        return None
+
     def instruction(t):
         if isinstance(t, term.Input):
             k = t.index
@@ -92,6 +101,10 @@ def _encode(op, nodes, floors, ceilings):
             if math.isinf(value) and value < 0:
                 return "mask"
             return "const " + _number(value) if math.isfinite(value) else "?"
+        if isinstance(t, term.Pred) and len(t.pred) == 3 and t.pred[0] in ("=", "<="):
+            l, r = map(coordinate, t.pred[1:])
+            if l and r:
+                return f"rel {t.pred[0]} {l[0]} {r[0]} {l[1]} {r[1]}"
         if isinstance(t, (term.Fac, term.Buf, term.Pred)):
             return "leaf"
         if isinstance(t, term.Co):
@@ -104,7 +117,7 @@ def _encode(op, nodes, floors, ceilings):
             one = None not in sizes and math.prod(sizes) == t.groups
             return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)}"
         if isinstance(t, term.Sel):
-            return f"sel {axis(t.along)}"
+            return "finite" if t.finite else f"sel {axis(t.along)}"
         if isinstance(t, term.Ein):
             return "ein"
         if isinstance(t, term.Rec):
@@ -199,15 +212,24 @@ def _measure(request, nodes, step):
             axes = [(next((l for l in t.labels if l.extent == lab), lab), n) for lab, n in layout.axes]
             rows = _aligned(maxima, axes)
             return _rows(request, rows, rows, False)
-        if isinstance(t, term.Sel) and isinstance(t.arg, term.Input):
-            row = step.constants[t.arg.index].to(getattr(step.ctx, "dtype", step.constants[t.arg.index].dtype))
-            axis = _flat(_spread(row, t.arg.labels)).index(t.along)
+        if isinstance(t, term.Sel) and not t.finite:
+            # The selector may see a bias. Measure the unmodified entries it selects.
+            scores = next((x for x in nodes if isinstance(x, term.Input) and x.index == 0), None)
+            if scores is None or t.along not in scores.labels:
+                return False
+            row = step.constants[0].to(getattr(step.ctx, "dtype", step.constants[0].dtype))
+            axis = _flat(_spread(row, scores.labels)).index(t.along)
             return _rows(request, row.amin(axis), row.amax(axis), False)
         if not (isinstance(t, term.Red) and isinstance(t.arg, term.Co) and t.arg.fn == "sq"):
             continue
         x = t.arg.args[0]
         centre = isinstance(x, term.Co) and x.fn == "sub"
         source = x.args[0] if centre else x
+        if centre:
+            mean = x.args[1]
+            if not (isinstance(mean, term.Red) and mean.how == "mean" and mean.arg is source
+                    and mean.over == t.over and mean.groups == t.groups):
+                return False
         if not isinstance(source, term.Input):
             return False
         row = step.constants[source.index].to(step.ctx.dtype)

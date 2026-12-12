@@ -12,6 +12,8 @@ inductive Op
   | epsilon
   | leaf
   | sel (axis : Nat)
+  | partialSel
+  | relation (op : String) (i j left right : Nat)
   | co (fn : String)
   | clamp (q : Rat)
   | red (how : String) (axes : List Nat) (localOnly singleton : Bool)
@@ -69,6 +71,8 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .epsilon => { form := .fixed, range := { sign := positive } }
   | .mask => { range := { finite := false, masked := true } }
   | .leaf | .state => {}
+  | .partialSel => { safe := x.safe, range := { sign := { nn := true } } }
+  | .relation .. => { range := { sign := { nn := true }, bounds := some (0,1) } }
   | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }
   | .co "where" =>
     let z := get (node.args.getD 2 st.size)
@@ -114,7 +118,7 @@ def entry (labels : Array (List Nat)) (st : Array Entry) (n : Node) : Entry :=
   let same := fun (k : Nat) => labels[k]? == labels[st.size]? && (get k).inPlace
   match n.op with
   | .input .. => .input
-  | .const _ | .epsilon | .mask | .leaf => .fixed
+  | .const _ | .epsilon | .mask | .leaf | .relation .. => .fixed
   | .fold | .stop => if (get i).inPlace then .affine else .other
   | .radix => if get i == .input || get i == .view then .view else .other
   | .co fn =>
