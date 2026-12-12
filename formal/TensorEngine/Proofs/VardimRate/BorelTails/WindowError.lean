@@ -5,7 +5,7 @@ open Finset
 namespace TensorEngine.Programs.Measurable
 
 /-- Both the kernel error and the centered fresh trial use the active denominator. -/
-lemma window_error {n r : ℕ} {t b : ℝ} (ht : 0 < t) (F K G J : Fin n → ℝ)
+lemma window_error {n r : ℕ} {t b : ℝ} (F K G J : Fin n → ℝ)
     (hJ : winAvg r J ≤ t/4) (hk : ∀ i : Fin n, i.val < r → |K i - G i| ≤ J i)
     (hg : |winAvg r G - b| < 1/2*t) (hf : t ≤ |winAvg r F - b|) :
     1/4*t ≤ |(∑ i, if i.val < r then F i - K i else 0) / r| := by

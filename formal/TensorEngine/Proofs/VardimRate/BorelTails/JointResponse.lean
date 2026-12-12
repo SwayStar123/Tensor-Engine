@@ -23,7 +23,7 @@ variable {z : A.ι} {e : Fin (A.N z) → Fin k → ℝ}
 
 /-- The trial functions are evaluated on every fresh normal, without imposing the next stopping event. -/
 lemma active_response (hp : PositivePrefix A k z e) {f : (Fin (k+1) → ℝ) → ℝ} (hf : Measurable f)
-    {t : ℝ} (ht : 0 < t)
+    {t : ℝ}
     {H : (Fin k → ℝ) × ℝ → ℝ} {U : ℝ≥0∞}
     {J : Fin (A.N z) → ℝ} (hs : winAvg (A.r z (A.oOut k)) J ≤ t/4)
     (G : (Fin k → ℝ) → ℝ) (Z : Predictor (k+1)) :
@@ -76,6 +76,6 @@ lemma active_response (hp : PositivePrefix A k z e) {f : (Fin (k+1) → ℝ) →
     simp [T,hi]
   change 1/4*t ≤ |(∑ i, (T i (w i - (P *ᵥ w) i) - ∫ y, T i y ∂gaussianReal 0 1)) / r|
   simp_rw [he]
-  exact window_error ht Y K _ J hs (fun i _ => hc i) hg hY
+  exact window_error Y K _ J hs (fun i _ => hc i) hg hY
 
 end TensorEngine.Programs.Measurable

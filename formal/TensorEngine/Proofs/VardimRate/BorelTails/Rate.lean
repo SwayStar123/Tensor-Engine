@@ -38,12 +38,12 @@ abbrev allPositiveDesign (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : 
 
 /-- Polynomial forward seed degree budget: the first input is constant and all output degrees are one. -/
 lemma polynomial_forward_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
-    (hP : Polynomial P q b) (hD : 1 ≤ P.D) (hf : P.spec.Forward P.D) :
-    let A := allPositiveDesign P hP.1 hf
-    let H := TailScale.power (forwardExponent P.D q b)
-    H.Valid ∧ TestClass P.spec.mat (fun _ => false) (fun _ => 1) (rowGate P.spec P.D) 1 (fun _ => Controlled) ∧
-      ∃ R X : ℕ → ℝ → ℝ, SeedEnvelope (fun _ => 1) (rowGate P.spec P.D) X ∧
-        (∀ k < P.D, StageBudget A H (LinearTest H) R X k) ∧ LinearTest H P.D (classTest P.spec P.cls P.test) := by
+    (hP : Polynomial P q b) (hD : 1 ≤ P.D) :
+    let β := forwardExponent P.D q b
+    let B := 2/β
+    (TailScale.power β).Valid ∧ (∀ j, PolyBounded (rowGate P.spec P.D j)) ∧
+      (∃ x, DegreePlan P.spec.mat (fun _ => false) (rowGate P.spec P.D) P.D (fun _ => 1) x B) ∧
+      WeightedTest (fun _ => 1) B P.D (classTest P.spec P.cls P.test) := by
   let β := forwardExponent P.D q b
   let d := if P.D ≤ 1 then 1 else q
   have hd : 0 < d := by
@@ -89,13 +89,20 @@ lemma polynomial_forward_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (h
     (fun _ => ⟨1,one_pos,fun _ => by
       rw [abs_zero]
       positivity⟩) hcomp hg
-  have hi {k j} (hj : j ≤ k) := unit_inp_mem (T := fun _ => Growth d) hcomp hr hj
-  obtain ⟨hpop,R,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf) hβ
-    (fun _ _ _ => rfl) (measurable_rowGate P.spec hP.1)
-    (fun i => ((hr i).control hd.le one_pos).controlled one_pos one_lt_two) P.D
-    (fun _ _ _ hj _ hl => ((hi hj).mul (hi hl)).linearTest (by positivity) hβ.1 hd')
-  exact ⟨hβ, hpop, R, X, hs, hbgt,
-    (hP.2.2.2.comp hb _ (norm_classTest_arg_le P.spec P.cls)).linearTest hb hβ.1 hb'⟩
+  have hw {k : ℕ} {a : ℝ} {f : (Fin k → ℝ) → ℝ} (ha : 0 ≤ a) (h : Growth a f) :
+      WeightedTest (fun _ => 1) a k f := by
+    obtain ⟨C,hC,hf⟩ := h
+    refine ⟨C*2^a,by positivity,fun r h₁ u hu => (hf u).trans ?_⟩
+    have hu' : ‖u‖ ≤ r := (pi_norm_le_iff_of_nonneg (zero_le_one.trans h₁)).2 fun i => by
+      simpa only [Real.norm_eq_abs, Real.rpow_one] using hu i
+    rw [mul_assoc, ← Real.mul_rpow (by norm_num) (zero_le_one.trans h₁)]
+    exact mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (by positivity) (by linarith) ha) hC.le
+  have hn := not_opp_false P.spec.mat
+  refine ⟨hβ, fun j => (hr j).polyBounded hd.le,⟨fun _ => d,fun _ => le_rfl,fun _ => hd.le,
+    fun _ _ _ _ _ => le_rfl,fun j _ i _ he => (hn j i he).elim,fun j _ => hw hd.le (hr j),
+    fun _ _ => (le_div_iff₀ hβ.1).2 hd',fun j _ i _ he => (hn j i he).elim⟩,?_⟩
+  exact (hw hb (hP.2.2.2.comp hb _ (norm_classTest_arg_le P.spec P.cls))).mono
+    ((le_div_iff₀ hβ.1).2 hb')
 
 /-- Controlled forward seed budget: finite products preserve the control power on linear row envelopes. -/
 lemma controlled_forward_budget (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
@@ -143,9 +150,14 @@ theorem vardim_borel_stretched_forward (P : Observable C) (q b : ℝ) (hq : 1 �
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1))
       (fun x => x ^ forwardExponent P.D q b) ε := by
-  obtain ⟨hH, hpop, R, X, hbase, hB, hT⟩ := polynomial_forward_budget P q b hq hb hP hD hf
-  exact forward_transfer P hP.1 hf hpop hP.2.2.1 _ (LinearTest _) R X
-    (forward_prefix _ _ (LinearTest _) R X hH (measurable_rowGate P.spec hP.1) hpop P.D hbase hB) hT ε hε
+  obtain ⟨hβ,hg,⟨x,plan⟩,ht⟩ := polynomial_forward_budget P q b hq hb hP hD
+  have hm := measurable_rowGate P.spec hP.1
+  let A := allPositiveDesign P hP.1 hf
+  have hb₀ := div_nonneg zero_le_two hβ.1.le
+  have hi := joint_prefix A hβ hb₀ (div_mul_cancel₀ _ hβ.1.ne').le plan hm hg P.D le_rfl
+  obtain ⟨Z,hZ⟩ := hi.tests
+  exact forward_transfer P hP.1 hf (polyClass hm hg) hP.2.2.1 _ _ _ _
+    ⟨hi.good,hZ.tracking hβ hb₀ plan.row hm hg⟩ ht ε hε
 
 /-- Controlled forward upper bound at every positive profile. -/
 theorem vardim_borel_controlled_log_rate (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)

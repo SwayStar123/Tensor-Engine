@@ -18,27 +18,6 @@ def LinearTest (H : TailScale) (k : ℕ) (f : (Fin k → ℝ) → ℝ) : Prop :=
     (∀ r ≥ 1, 0 ≤ Y r) ∧ (∃ L > (0:ℝ), ∀ r ≥ 1, H.eval (Y r) ≤ L*r^2) ∧
     ∀ r ≥ 1, ∀ u, ‖u‖ ≤ K*r → |f u| ≤ Y r
 
-lemma Growth.linearTest {q β : ℝ} (hf : Growth q f) (hq : 0 ≤ q) (_hβ : 0 < β)
-    (hbudget : q * β ≤ 2) : LinearTest (.power β) k f := by
-  refine ⟨(hf.control hq one_pos).controlled one_pos one_lt_two, fun K hK => ?_⟩
-  obtain ⟨A,hA,hf⟩ := hf
-  let C := A * (1+K)^q
-  have hc : 0 < C := by
-    unfold C
-    positivity
-  refine ⟨fun r => C*r^q, by fun_prop, fun r hr => mul_nonneg hc.le
-    (Real.rpow_nonneg (zero_le_one.trans hr) _), ⟨C^β, by positivity, fun r hr => ?_⟩,
-    fun r hr u hu => (hf u).trans ?_⟩
-  · change (C*r^q)^β ≤ _
-    rw [Real.mul_rpow hc.le (Real.rpow_nonneg (zero_le_one.trans hr) q),
-      ← Real.rpow_mul (zero_le_one.trans hr)]
-    exact mul_le_mul_of_nonneg_left (by
-      simpa only [Real.rpow_two] using Real.rpow_le_rpow_of_exponent_le hr hbudget) (by positivity)
-  · unfold C
-    dsimp only
-    rw [mul_assoc, ← Real.mul_rpow (by positivity) (zero_le_one.trans hr)]
-    exact mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (by positivity) (by linarith) hq) hA.le
-
 lemma Control.linearTest {h : ℝ} (hf : Control h f) (hh : 0 < h) (hh₂ : h < 2) :
     LinearTest (.logarithmic (2/h)) k f := by
   refine ⟨hf.controlled hh hh₂, fun K hK => ?_⟩

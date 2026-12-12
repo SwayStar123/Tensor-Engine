@@ -92,7 +92,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z)
   let J := fun i => kernelCost T B (d k) K (γ*t) (e i)
   have hh (i) := htest K γ t hK hγ ht _ _ _ _ (ha.trans hw') (hb'.trans hw')
     ⟨hs₁.1,hs₁.2.trans hw'⟩ ⟨hs₂.1,hs₂.2.trans hw'⟩ hab hss f hf hb _ _ (hrows i)
-  exact active_response hgood hf ht (J := J) hsum g (advance Z G)
+  exact active_response hgood hf (J := J) hsum g (advance Z G)
     hU (fun i y => ((hh i).1 y).trans (henv _ _)) (fun i => (hh i).2) hg
 
 end TensorEngine.Programs.Measurable
