@@ -12,6 +12,7 @@ import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.TimeFilter
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
@@ -54,6 +55,22 @@ namespace TensorEngine.Core.Time
 #print axioms staircase_feedback
 #print axioms Witness.inClass
 #print axioms Witness.collapses
+#print axioms Order.le_val
+#print axioms Order.below_val
+#print axioms Lead.sum_reads
+#print axioms Lead.mul_reads
+#print axioms Lead.square_reads
+#print axioms Lead.div_reads
+#print axioms Poly.signOnBox_pos
+#print axioms Poly.signOnBox_neg
+#print axioms Clocks.polyLead_reads
+#print axioms Clocks.polyLead_zero
+#print axioms Clocks.lead_reads
+#print axioms Filter.report_total
+#print axioms Filter.report_ratio
+#print axioms Filter.report_nonneg
+#print axioms Filter.report_moves
+#print axioms Filter.ema_ratio
 
 end TensorEngine.Core.Time
 
