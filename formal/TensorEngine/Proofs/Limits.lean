@@ -1,5 +1,4 @@
 /- Gaussian layer limits and the used-once Tensor Programs theorem. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Limits
 import TensorEngine.Proofs.Limits.MLP

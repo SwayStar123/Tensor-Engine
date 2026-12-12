@@ -3,7 +3,6 @@
    Degenerate proves rank stability for moment-free programs; Bridge, Special and Transpose give
    the general, forward-only and single-partner limits. UsedOnceMaster derives the independent Gaussian case.
    Kernel and Stein identify covariances and Ż coefficients. Training applies the limits to updates. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Programs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
