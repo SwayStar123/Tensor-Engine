@@ -429,9 +429,9 @@ def _attention() -> certificate.Emitted:
 
 
 def _attend_reads(drop: bool):
-    """attention_block's first certificate in a what-if, as a derivation whose bound lines these are; ``drop``: each op
-    line binding operands past its inputs (attend's scores) binds none."""
-    lines = [re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
+    """Isolate the variable's recipe calls from earlier desideratum checks. Drop attend's extra scores operand."""
+    lines = [re.sub(r" ds=\S+", " ds=-", line) if line.startswith("assume ")
+             else re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
              for line in _attention().text.split("\n")]
     return _checked(lines, certificate.DECIDED, rebound=True, of=_attention)
 
