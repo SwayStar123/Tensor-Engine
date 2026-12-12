@@ -18,6 +18,7 @@ from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_ru
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
@@ -350,11 +351,19 @@ def test_generated_groups_render_the_given_base_betas():
                        premises=coefficient_premises(d), base_betas=(0.9, 0.99),
                        reference=traced.bases)
     other = generate(traced, MLP(128), rules, scale, 3e-3, 1e-8,
-                     premises=coefficient_premises(d), base_betas=(0.8, 0.6), reference=traced.bases)
+                     premises=coefficient_premises(d), base_betas=(0.8, 0.7), reference=traced.bases)
     assert [g["betas"] for g in other.groups] == [
-        g["betas"] for g in traced.param_groups(MLP(128), rules, scale, 3e-3, 1e-8, base_betas=(0.8, 0.6),
+        g["betas"] for g in traced.param_groups(MLP(128), rules, scale, 3e-3, 1e-8, base_betas=(0.8, 0.7),
                                                 reference=traced.bases, stock=True)]
     assert [g["betas"] for g in other.groups] != [g["betas"] for g in default.groups]
+
+
+def test_stock_groups_refuse_betas_outside_the_rules_update_domain():
+    """A stock group checks its rendered betas against the claims its class's transform reads."""
+    traced, _, rules = _mlp_setup()
+    with pytest.raises(DerivationError, match="adam_direction_bound"):
+        traced.param_groups(MLP(128), rules, {"width": 128}, 3e-3, 1e-8, base_betas=(0.9, 0.5),
+                            reference=traced.bases, stock=True)
 
 
 def test_generated_groups_state_no_decay_and_require_eps():

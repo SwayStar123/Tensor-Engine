@@ -693,7 +693,7 @@ def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_hal
             groups(betas, eps, 2)
     rule = replace(rule, one_minus_beta1=Mono())        # a fixed b1: c1 grows with the run
     with pytest.raises(DerivationError, match="needs both beta clocks on the run's step clock"):
-        groups((0.9, 0.85), 1e-8, 2)
+        groups((0.9, 0.85), 1e-8, 1)        # at batch 2, b2 = 0.7 <= b1^2: `check_betas` refuses first
 
 
 def test_declared_clocks_reach_the_rendered_betas():
