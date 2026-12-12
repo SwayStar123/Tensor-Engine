@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.MatrixMeasurable
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Programs.Univ.Layered.Split

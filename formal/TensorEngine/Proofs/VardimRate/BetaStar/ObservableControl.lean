@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
 import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
 import TensorEngine.Proofs.VardimRate.BetaStar.RowLipschitz

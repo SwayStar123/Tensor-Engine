@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.VardimRate.BetaStar.NormalEquations
 import TensorEngine.Proofs.VardimRate.BetaStar.Remainder

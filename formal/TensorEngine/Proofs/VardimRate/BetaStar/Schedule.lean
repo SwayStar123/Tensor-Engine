@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.ScheduleBounds
 import TensorEngine.Proofs.VardimRate.BetaStar.Main
 import TensorEngine.Proofs.VardimRate.StretchedWitness

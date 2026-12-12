@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.HatLaw
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.VardimReal.RealRecursionStep

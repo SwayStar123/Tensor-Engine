@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.AdaptiveTaggedSandwich
 import TensorEngine.Proofs.VardimRate.BetaStar.FreshAuxiliary
 import TensorEngine.Proofs.VardimRate.BetaStar.ObservedAction

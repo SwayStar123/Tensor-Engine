@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.AdaptiveMatrixReuse
 import TensorEngine.Proofs.VardimRate.BetaStar.TaggedExecution
 import TensorEngine.Proofs.VardimRate.BetaStar.QueryProjector

@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.MatrixMeasurable
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Matrix
 

@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.Empirical
 import TensorEngine.Proofs.VardimRate.BetaStar.InnovationSupport
 import TensorEngine.Proofs.VardimRate.BetaStar.QueryGram

@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.StageStep
 import TensorEngine.Proofs.VardimRate.BetaStar.FitQueryIndices
 import TensorEngine.Proofs.VardimRate.BetaStar.NormalEquations

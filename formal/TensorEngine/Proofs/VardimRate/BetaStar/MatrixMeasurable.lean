@@ -1,4 +1,3 @@
--- owner: S-G9
 import Mathlib.Analysis.Matrix.MeasurableSpace
 import Mathlib.Data.Matrix.Mul
 import Mathlib.MeasureTheory.Group.Arithmetic

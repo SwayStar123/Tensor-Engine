@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessValidity
 import TensorEngine.Proofs.VardimRate.BetaStar.SquareReadout
 import TensorEngine.Proofs.VardimRate.StretchedWitness

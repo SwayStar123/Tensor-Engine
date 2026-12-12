@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.Nagaev
 import TensorEngine.Proofs.VardimRate.BetaStar.GaussianEnvelope
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics

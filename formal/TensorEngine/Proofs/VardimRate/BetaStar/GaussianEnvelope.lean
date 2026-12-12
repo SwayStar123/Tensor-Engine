@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.SubWeibull
 import TensorEngine.Proofs.Programs.Stein
 

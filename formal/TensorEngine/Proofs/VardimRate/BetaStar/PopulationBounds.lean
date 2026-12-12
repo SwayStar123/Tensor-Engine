@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.RowStructure
 import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
 import TensorEngine.Proofs.VardimRate.BetaStar.RowGrowth

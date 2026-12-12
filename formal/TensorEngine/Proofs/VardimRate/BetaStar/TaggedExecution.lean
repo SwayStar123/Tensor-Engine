@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInput
 import TensorEngine.Proofs.Programs.Gauss
 

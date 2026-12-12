@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
 import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
 

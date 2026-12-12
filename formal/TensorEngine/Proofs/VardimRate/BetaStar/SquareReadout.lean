@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.SpikeExecution
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessNormalization
 import TensorEngine.Proofs.VardimReal.RealRecursionLaw

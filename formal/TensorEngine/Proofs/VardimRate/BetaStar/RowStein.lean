@@ -1,4 +1,3 @@
--- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.Rows
 import TensorEngine.Proofs.VardimRate.BetaStar.SteinMoment
 import TensorEngine.Proofs.VardimRate.BetaStar.QueryOrthogonality
