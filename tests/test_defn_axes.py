@@ -12,7 +12,7 @@ from tests.test_divisor_zeros import _step
 
 
 def _context(dtype):
-    return SimpleNamespace(dtype=dtype, factor=lambda op: 1., size=lambda d: d.base_size, ratios={})
+    return SimpleNamespace(dtype=dtype, factor=lambda op: 1., size=lambda d: d.base_size, ratios={}, buffer=None)
 
 
 def _compare(op, xs, weight=None):
