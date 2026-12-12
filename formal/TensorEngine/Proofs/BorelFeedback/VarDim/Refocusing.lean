@@ -46,6 +46,13 @@ def Refocusing.monomial {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C) : 
 def ScheduleTight (n : ℕ → PosProfile C) (x : ∀ j, Draw M (n j) → ℝ) : Prop :=
   ∀ ε : ℝ≥0∞, 0 < ε → ∃ B : ℝ, ∀ j, matsLaw M (Width (n j)) {W | B < |x j W|} ≤ ε
 
+/-- Grow one width quadratically and all others linearly. -/
+def wideClass (a : C) (j : ℕ) : PosProfile C :=
+  ⟨fun x => if x = a then (j+1)^2 else j+1,
+    fun x => by
+      change 0 < (if x = a then (j+1)^2 else j+1)
+      split_ifs <;> positivity⟩
+
 /-- The Dyck list is strictly increasing, and each consecutive pair is a direct syntactic read. -/
 lemma refocusing_chain_order {k r : ℕ} (T : Refocusing U k r) :
     T.chain.Pairwise (· < ·) ∧ T.chain.length = 2 * T.right.length ∧
