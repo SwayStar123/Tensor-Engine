@@ -12,11 +12,11 @@ import torch
 
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
-                           derive_for, parameterize)
+                           Graph, derive_for, parameterize)
 from tensor_engine import calculus
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, ROUTED_SELECTION, Monotonicity, Stated
+from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, ROUTED_SELECTION, Assumptions, Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
@@ -29,22 +29,23 @@ from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
-                               NO_JOINT_DRIFT_DIFFUSION_SCALING, EpsilonResponse,
+                               NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS, EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale,
-                               eps_premise, matched_horizon, parameter_exposures, parameter_moments, parameter_schedules,
-                               schedule, seen_scale)
+                               eps_premise, matched_horizon, parameter_exposures, parameter_schedules,
+                               exposure_unit, schedule, seen_scale, step_root_moment)
 from tensor_engine.torch_bridge import param_groups
-from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
+from tensor_engine.update_norms import ADAFACTOR, Clipped, PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
 from tests import references as ref
-from tests.summed_objective import objective_factor, routed_graph
+from tests.summed_objective import objective_factor, reduce_batch, routed_graph
 
 
 MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
@@ -67,7 +68,186 @@ def test_schedule_uses_parameter_exposure_scaling():
                           mean_noise_ratio=1)
     result = schedule(Elementwise(), scale, exposure=exposure)
     assert result.exposure == exposure
-    assert result.eps == Mono.of(batch="-1/2", experts="1/2")
+    # per selected token sqrt(v) ~ (B e)^-1/2; the rule's gradient holds the expert's e^1/2 (`exposure_unit`)
+    assert result.eps == schedule(Elementwise(), scale).eps
+    assert EXPOSURE_UNITS in result.assumes and EXPOSURE_UNITS not in schedule(Elementwise(), scale).assumes
+
+
+EXPOSED_TRANSFORMS = [Identity(), Identity(memory_class="fixed"), Elementwise(), Elementwise(memory_class="hybrid"),
+                      Elementwise(memory_class="fixed"), Elementwise(power=2), Elementwise(moment="block"),
+                      LION.transform, MUON.transform, ADAFACTOR.transform, Clipped(Identity(memory_class="fixed"))]
+
+
+@pytest.mark.parametrize("transform", EXPOSED_TRANSFORMS, ids=str)
+@pytest.mark.parametrize("response", [None, EpsilonResponse.FIXED_DOMINANT])
+def test_on_the_matched_family_an_exposure_moves_no_coefficient_in_the_rules_units(transform, response):
+    """An expert sees B E tokens a step and D E in the run, its own family A ~ (D E)^-1/2: per its rule's gradient
+    (sigma E^1/2, `exposure_unit`) it is a dense parameter at B and D, so every field matches the unexposed schedule's
+    (the matched gamma_D: its duration shift, read at D E, vanishes)."""
+    # The odd Newton-Schulz readout centres under symmetric innovations. State its response since the
+    # nonmonotone quintic has no monotone-map susceptibility certificate.
+    weak = replace(ROUTED, epsilon_response=response,
+                   stationary_response="centred" if isinstance(transform, Orthogonal) else None)
+    exposed = schedule(transform, weak, betas=(0.9, 0.95), eps=1e-8, exposure=EXPERT_EXPOSURE, parameter_scale=Mono())
+    dense = schedule(transform, weak, betas=(0.9, 0.95), eps=1e-8, parameter_scale=Mono())
+    for result in (dense, exposed):
+        for field in ("lr", "weight_decay", "weight_decay_decoupled", "gain", "update", "step_diffusion"):
+            assert is_mono(getattr(result, field)), field
+        if transform.damping is not None:
+            assert is_mono(result.eps)
+        if transform.memory_class != MemoryClass.FIXED:
+            assert is_mono(result.weight_decay_gradient_coupled)
+    for field in (*EXPONENTS, "update", "step_diffusion", "gain"):
+        assert getattr(exposed, field) == getattr(dense, field), field
+
+
+def test_asserting_the_matched_horizon_preserves_it_when_exposure_moves_with_duration():
+    exposure = Exposure(Mono.of(tokens="-1/2"), Fraction(1, 4))
+    transform = Identity(memory_class="fixed")
+    scale = TrainingScale.noise_dominated(duration_exponent=None)
+    matched = matched_horizon(schedule(transform, scale, exposure=exposure).lr)
+    assert matched == MATCHED
+    result = schedule(transform, replace(scale, duration_exponent=matched), exposure=exposure)
+    assert result.lr == Mono.of(batch=1, tokens="-1/2")
+    assert result.weight_decay == Mono.of(tokens="-1/2")
+
+
+@pytest.mark.parametrize("summed", [False, True])
+def test_declared_response_is_already_in_global_rule_units(summed):
+    reduction = Mono.of(batch=1) if summed else Mono()
+    scale = replace(ROUTED, duration_exponent=None, stationary_mean_response=reduction + Mono.of(tokens="-1/2"),
+                    integrated_covariance=2 * reduction + Mono.of(batch=-1))
+    result = schedule(Identity(memory_class="fixed"), scale, exposure=EXPERT_EXPOSURE, summed=summed)
+    assert result.lr == Mono.of(batch=1, tokens="-1/2") - reduction
+    assert result.weight_decay == Mono.of(tokens="-1/2") + reduction
+    assert result.update == result.step_diffusion == Mono.of(batch="1/2", tokens="-1/2")
+    assert EXPOSURE_UNITS in result.assumes     # the linear step's RMS still reads the gradient
+
+
+def test_declared_response_needs_no_gradient_unit_for_a_scale_invariant_step_without_damping():
+    half = Mono.of(batch="1/2", tokens="-1/2")
+    scale = replace(ROUTED, duration_exponent=None, stationary_mean_response=half, integrated_covariance=Mono())
+    plain = schedule(Elementwise(memory_class="fixed", damped=False), scale, exposure=EXPERT_EXPOSURE)
+    damped = schedule(Elementwise(memory_class="fixed"), scale, exposure=EXPERT_EXPOSURE)
+    assert plain.lr == damped.lr == plain.update == damped.update == half
+    assert plain.eps is None and EXPOSURE_UNITS not in plain.assumes
+    assert damped.eps == Mono.of(batch="-1/2") and EXPOSURE_UNITS in damped.assumes
+
+
+@pytest.mark.parametrize("support", [None, "full", "columns"])
+def test_precision_and_compounding_read_the_exposed_gradient_only_with_declared_support(monkeypatch, support):
+    from tensor_engine.compounding import exponents
+    from tensor_engine.precision.range import Kind, Regime, stored_tensors
+    from tensor_engine.primitives import of
+
+    graph = routed_graph("mean")
+    if support is not None:     # the grouped primitive itself makes no entrywise support declaration
+        monkeypatch.setitem(vars(of(graph.ops[0])), "gradient_support", lambda op: support)
+    d = derive_for(graph, ADAM)
+    assert d.params["W"].geometry.gradient_support == support
+    rows, _ = stored_tensors(d, ADAM, training=ROUTED)
+    gradient, = (r for r in rows if r.param == "W" and r.kind == Kind.GRADIENT and r.regime == Regime.TRAINED)
+    group = exponents(d, ADAM, training=ROUTED)["W"]
+    if support is None:
+        assert "no primitive-declared full or column gradient support" in gradient.open.why.reason
+        assert isinstance(group.flush, Undetermined) and "gradient-support-statistic" in group.flush.reason
+        assert group.eps == group.flush
+    else:
+        assert gradient.open is None and gradient.rms == Mono.of(batch="-1/2", experts="-1/2")
+        assert (gradient.law is None) == (support == "full")   # a whole-tensor entry law needs full support
+        # Flush reads the stored gradient times sqrt(1 - beta2) ~ sqrt(B / D).
+        assert group.flush == group.eps == Mono.of(experts="-1/2", tokens="-1/2")
+        assert EXPOSURE_UNITS in gradient.assumes and EXPOSURE_UNITS in group.assumes
+
+
+def test_the_step_moment_reads_the_mean_at_the_parameters_tokens_as_the_schedule_does():
+    """Mean-dominated, with no range stated along experts: A read at D E (`seen_scale`) leaves A / sigma free of
+    experts, so the step moment is determined and in the rule's units equals the dense one; read at D it would compare
+    across experts (no range) and come out experts^-1/2 off."""
+    mean = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                         mean_noise_ratio=100)
+    graph = routed_graph("mean")
+    exposed, _, error = step_root_moment(graph, mean, schedule(Elementwise(), mean, exposure=EXPERT_EXPOSURE))
+    dense, _, _ = step_root_moment(graph, mean, schedule(Elementwise(), mean))
+    assert error is None and exposed == dense == Mono.of(tokens="-1/2")
+    assert schedule(Elementwise(), mean, exposure=EXPERT_EXPOSURE).eps == schedule(Elementwise(), mean).eps
+
+
+def _routed(**sizes) -> Graph:
+    g = Graph(**sizes)
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2), "routed")
+    g.loss(g.linear(routed, d, "readout"), CROSS_ENTROPY)
+    return g
+
+
+SEQ = Mono.of(seq=1)
+
+
+@pytest.mark.parametrize("batch", ["mean", "sum"])
+@pytest.mark.parametrize("memory", ["fixed", "slow"])
+def test_coherent_sums_keep_declared_responses_but_refuse_gradient_scales(batch, memory):
+    graph = reduce_batch(_routed(seq=SEQ, positions=Mono(), uses=SEQ), batch)
+    d = derive_for(graph, ADAM)
+    half = Mono.of(batch="1/2", tokens="-1/2")
+    declared = replace(ROUTED, duration_exponent=None, stationary_mean_response=half, integrated_covariance=Mono())
+    plain = Chain(Elementwise(memory_class=memory, damped=False))
+    result = parameter_schedules(d, plain, declared)["expert"]
+    missing = result.unit
+    assert isinstance(missing, Undetermined) and "coherently along experts" in missing.reason
+    assert result.lr == result.weight_decay == result.step_diffusion == result.update == half
+    assert result.eps is None and EXPOSURE_UNITS not in result.assumes
+    assert step_root_moment(d.graph, declared, result)[2] == missing.reason
+
+    damped = parameter_schedules(d, Chain(Elementwise(memory_class=memory)), declared)["expert"]
+    assert damped.lr == damped.step_diffusion == half and damped.eps == missing
+    linear = parameter_schedules(d, Chain(Identity(memory_class=memory)), declared)["expert"]
+    assert linear.lr == linear.step_diffusion == half and linear.update == missing
+    derived = parameter_schedules(d, plain, ROUTED)["expert"]
+    assert derived.lr == derived.step_diffusion == missing
+    dominant = replace(ROUTED, epsilon_response=EpsilonResponse.FIXED_DOMINANT)
+    fixed_eps = parameter_schedules(d, Chain(Elementwise(memory_class=memory)), dominant)["expert"]
+    assert fixed_eps.lr == fixed_eps.weight_decay == fixed_eps.step_diffusion == missing
+    assert fixed_eps.eps == fixed_eps.gain == Mono() and fixed_eps.weight_decay_decoupled == 2 * half
+    assert any(p.name == DOMINANT_EPS for p in fixed_eps.assumes)
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+@pytest.mark.parametrize("positions, coherent", [(SEQ, False), (Mono(), True)], ids=["routed P_eff", "P_eff 1"])
+def test_the_unit_is_read_off_the_trained_weight_gradient_and_refused_where_it_sums_coherently(positions, coherent,
+                                                                                               gradient_scale):
+    """Each sequence's P positions select independently: the routed P_eff (P k / N) keeps the B P k / N selected terms
+    independent, E^1/2; a declared P_eff of 1 sums a sequence's selected terms coherently once P k / N > 1, where
+    E[g^2] ~ sigma^2 (E + P E^2) / B is no per-selected-token law: every gradient-read coefficient refuses, naming
+    it, whatever scale the derivation reads its gradients at (at init every sum reads independent)."""
+    d = derive_for(_routed(seq=SEQ, positions=positions, uses=SEQ), ADAM, Assumptions(gradient_scale=gradient_scale))
+    units = parameter_schedules(d, ADAM, ROUTED)
+    rules = parameterize(d, ADAM, training=TrainingScale.noise_dominated("experts", duration_exponent=MATCHED))
+    for name in ("router", "expert"):
+        if coherent:
+            assert isinstance(units[name].unit, Undetermined) and "coherently along experts" in units[name].unit.reason
+            assert all(getattr(rules[name], f) == units[name].unit for f in ("lr", "eps", "weight_decay")), name
+        else:
+            assert units[name].unit == exposure_unit(rules[name].exposure) and isinstance(rules[name].eps, Mono)
+            assert EXPOSURE_UNITS in rules[name].assumes
+
+
+def test_a_refused_routed_weight_gradient_refuses_only_its_own_schedule():
+    """A routed lookup's row gradient is not derived (`linear._row_gradient`): its own unit and gradient-read
+    coefficients are undetermined, naming it; every other group keeps its schedule."""
+    from tests.test_generality_audit_primitives_a import _routed_lookup
+    graph = _routed_lookup("top-k", False)
+    (t,) = graph.loss_inputs
+    graph.objectives[t] = Objective("cross_entropy", "sum", "mean", "mean")
+    d = derive_for(graph, ADAM)
+    schedules = parameter_schedules(d, ADAM, TrainingScale.noise_dominated("experts", duration_exponent=MATCHED))
+    refused = schedules["E_routed"].unit
+    assert isinstance(refused, Undetermined) and "routing's dependence on the looked-up id" in refused.reason
+    assert schedules["E_routed"].lr == schedules["E_routed"].eps == refused
+    assert all(isinstance(s.lr, Mono) and isinstance(s.eps, Mono) for name, s in schedules.items()
+               if name != "E_routed")
 
 
 ROUTED = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
@@ -83,7 +263,7 @@ def test_an_exposed_parameter_under_a_summed_objective_derives_at_the_gradient_s
     rules, laws = {}, {}
     for batch, graph in graphs.items():
         rules[batch] = parameter_schedules(derive_for(graph, optimizer), optimizer, ROUTED)["W"]
-        laws[batch] = parameter_moments(graph, ROUTED, exposure, require_first=False)[1]
+        laws[batch] = step_root_moment(graph, ROUTED, rules[batch])[0]
     shift = objective_factor(graphs["sum"]) - objective_factor(graphs["mean"])
     assert shift == Mono.of(batch=1)
     assert laws["sum"] - laws["mean"] == shift
@@ -98,9 +278,10 @@ def test_an_exposed_parameter_under_a_summed_objective_derives_at_the_gradient_s
 def test_the_exposure_shifts_a_stated_noise_with_batch_or_token_powers_like_the_mean_gradient():
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
     noise = Mono.of(batch=1, tokens=Fraction(-1, 2))
-    seen = seen_scale(TrainingScale(Mono.of(tokens=-1), noise, Mono.of(batch=1)), exposure, summed=False)
-    assert seen.token_noise == noise + exposure.scale * Fraction(1, 2)
-    assert seen.mean_gradient == Mono.of(tokens=-1) - exposure.scale
+    unit = exposure_unit(exposure)
+    seen = seen_scale(TrainingScale(Mono.of(tokens=-1), noise, Mono.of(batch=1)), exposure, summed=False, unit=unit)
+    assert seen.token_noise == noise + exposure.scale * Fraction(1, 2) + unit
+    assert seen.mean_gradient == Mono.of(tokens=-1) - exposure.scale + unit
     assert seen.displacement == Mono.of(batch=1) + exposure.scale
 
 
@@ -119,18 +300,15 @@ def test_a_matched_horizon_is_carried_as_data_not_read_from_the_reason_text():
     assert matched_horizon(Undetermined("no horizon")) is None
 
 
-def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
-    # the first moment a ~ (D e)^-1/2 (A read at the expert's tokens) is not degree 0 under (B, D) -> (B + e, D + e),
-    # e = experts^-1: lr and decay shift by e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the
-    # beta clocks stay put
+def test_exposure_leaves_sgd_lr_decay_and_the_betas_in_the_rules_units():
     scale = TrainingScale(Mono.of(tokens="-1/2"),
                           axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
                           mean_noise_ratio=1, duration_exponent=MATCHED)
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
     unit = schedule(Identity(), scale, exposure=Exposure())
     result = schedule(Identity(), scale, exposure=exposure)
-    assert result.lr == unit.lr + Mono.of(experts="-1/2")
-    assert result.weight_decay == unit.weight_decay + Mono.of(experts="1/2")
+    assert result.lr == unit.lr
+    assert result.weight_decay == unit.weight_decay
     assert result.weight_decay_decoupled == unit.weight_decay_decoupled
     assert (result.one_minus_beta1, result.one_minus_beta2, result.steps) == (
         unit.one_minus_beta1, unit.one_minus_beta2, unit.steps)

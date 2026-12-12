@@ -26,15 +26,19 @@ def Reads (P : Tag → Prop) : FE Tag Vec → Prop
   | lip _ _ e => e.Reads P
   | vmul _ e => e.Reads P
 
-/-- The maps are regular: σ and its partials pseudo-Lipschitz, g Lipschitz with bounded Lipschitz derivative g'. -/
-def Reg (bdd : Vec → Prop) : FE Tag Vec → Prop
+/-- The maps are regular: σ and its partials pseudo-Lipschitz, g Lipschitz with bounded Lipschitz derivative kernel p
+    in `ker`. -/
+def RegWith (ker : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) : FE Tag Vec → Prop
   | row _ => True
   | vpar _ => True
   | cst _ => True
-  | sum es => ∀ i, (es i).Reg bdd
-  | scl σ dσ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ (∀ j, ∃ L p, PseudoLipschitz (dσ j) L p) ∧ e.Reg bdd
-  | lip g g' e => Lip g ∧ (∃ B, ∀ x, |g' x| ≤ B) ∧ Lip g' ∧ e.Reg bdd
-  | vmul v e => bdd v ∧ e.Reg bdd
+  | sum es => ∀ i, (es i).RegWith ker bdd
+  | scl σ dσ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ (∀ j, ∃ L p, PseudoLipschitz (dσ j) L p) ∧ e.RegWith ker bdd
+  | lip g p e => Lip g ∧ (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ p.LipWF ∧ ker p ∧ e.RegWith ker bdd
+  | vmul v e => bdd v ∧ e.RegWith ker bdd
+
+/-- Regular with step-free derivative kernels. -/
+abbrev Reg (bdd : Vec → Prop) (e : FE Tag Vec) : Prop := e.RegWith NonSmooth.PExpr.StepFree bdd
 
 lemma reads_mono {P Q : Tag → Prop} (hP : ∀ b, P b → Q b) : ∀ e : FE Tag Vec, e.Reads P → e.Reads Q
   | row a, h => hP a h
@@ -59,13 +63,14 @@ lemma toRE_reads {P : Tag → Prop} {Q : G → Prop} (hf : ∀ b, P b → Q (f b
   | vmul _ e, h => toRE_reads hf e h
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
-lemma toRE_reg {bdd : Vec → Prop} : ∀ e : FE Tag Vec, e.Reg bdd → (e.toRE f).Reg bdd
+lemma toRE_reg {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} :
+    ∀ e : FE Tag Vec, e.RegWith ker bdd → (e.toRE f).RegWith ker bdd
   | row _, _ => trivial
   | vpar _, _ => trivial
   | cst _, _ => trivial
   | sum es, h => fun i => toRE_reg (es i) (h i)
   | scl _ _ _ e, h => ⟨h.1, toRE_reg e h.2.2⟩
-  | lip _ _ e, h => ⟨h.1, toRE_reg e h.2.2.2⟩
+  | lip _ _ e, h => ⟨h.1, toRE_reg e h.2.2.2.2⟩
   | vmul _ e, h => ⟨h.1, toRE_reg e h.2⟩
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -96,7 +101,7 @@ lemma vjpRow_reads_of_not {a : Tag} (Q : G → Prop) :
   | cst _, _, _ => trivial
   | sum es, ē, h => fun i => vjpRow_reads_of_not Q (es i) ē (h i)
   | scl σ _ ms e, ē, h => vjpRow_reads_of_not Q e (.scl σ (f ∘ ms) ē) h.2
-  | lip _ g' e, ē, h => vjpRow_reads_of_not Q e (.bmul g' (e.toRE f) ē) h
+  | lip _ p e, ē, h => vjpRow_reads_of_not Q e (.bmul p (e.toRE f) ē) h
   | vmul v e, ē, h => vjpRow_reads_of_not Q e (.vmul v ē) h
 
 omit [DecidableEq Vec] in
@@ -111,12 +116,12 @@ lemma vjpRow_reads {Q : G → Prop} (hf : ∀ b, Q (f b)) (a : Tag) :
   | cst _, _, _ => trivial
   | sum es, ē, h => fun i => vjpRow_reads hf a (es i) ē h
   | scl σ _ ms e, ē, h => vjpRow_reads hf a e (.scl σ (f ∘ ms) ē) ⟨fun j => hf _, h⟩
-  | lip _ g' e, ē, h => vjpRow_reads hf a e (.bmul g' (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩
+  | lip _ p e, ē, h => vjpRow_reads hf a e (.bmul p (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩
   | vmul v e, ē, h => vjpRow_reads hf a e (.vmul v ē) h
 
 omit [DecidableEq Vec] in
-lemma vjpRow_reg {bdd : Vec → Prop} (a : Tag) :
-    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd → (e.vjpRow f a ē).Reg bdd
+lemma vjpRow_reg {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} (a : Tag) :
+    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.RegWith ker bdd → ē.RegWith ker bdd → (e.vjpRow f a ē).RegWith ker bdd
   | row b, ē, _, h => by
       unfold vjpRow
       split_ifs
@@ -125,14 +130,14 @@ lemma vjpRow_reg {bdd : Vec → Prop} (a : Tag) :
   | cst _, _, _, _ => trivial
   | sum es, ē, h, hē => fun i => vjpRow_reg a (es i) ē (h i) hē
   | scl σ _ ms e, ē, h, hē => vjpRow_reg a e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩
-  | lip _ g' e, ē, h, hē => vjpRow_reg a e (.bmul g' (e.toRE f) ē) h.2.2.2
-      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩
+  | lip _ p e, ē, h, hē => vjpRow_reg a e (.bmul p (e.toRE f) ē) h.2.2.2.2
+      ⟨h.2.1, h.2.2.1, h.2.2.2.1, toRE_reg f e h.2.2.2.2, hē⟩
   | vmul v e, ē, h, hē => vjpRow_reg a e (.vmul v ē) h.2 ⟨h.1, hē⟩
 
 omit [DecidableEq Tag] in
-lemma vjpVec_reg {bdd : Vec → Prop} (v : Vec) :
-    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd →
-      ∀ q ∈ e.vjpVec f v ē, q.1.Reg bdd ∧ q.2.Reg bdd
+lemma vjpVec_reg {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} (v : Vec) :
+    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.RegWith ker bdd → ē.RegWith ker bdd →
+      ∀ q ∈ e.vjpVec f v ē, q.1.RegWith ker bdd ∧ q.2.RegWith ker bdd
   | row _, _, _, _, q, hq => by simp [vjpVec] at hq
   | vpar v', ē, _, hē, q, hq => by
       unfold vjpVec at hq
@@ -146,8 +151,8 @@ lemma vjpVec_reg {bdd : Vec → Prop} (v : Vec) :
       obtain ⟨i, rfl⟩ := List.mem_ofFn.1 hl
       exact vjpVec_reg v (es i) ē (h i) hē q hq
   | scl σ _ ms e, ē, h, hē, q, hq => vjpVec_reg v e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩ q hq
-  | lip _ g' e, ē, h, hē, q, hq => vjpVec_reg v e (.bmul g' (e.toRE f) ē) h.2.2.2
-      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩ q hq
+  | lip _ p e, ē, h, hē, q, hq => vjpVec_reg v e (.bmul p (e.toRE f) ē) h.2.2.2.2
+      ⟨h.2.1, h.2.2.1, h.2.2.2.1, toRE_reg f e h.2.2.2.2, hē⟩ q hq
   | vmul v' e, ē, h, hē, q, hq => by
       rcases List.mem_append.1 hq with hq | hq
       · split_ifs at hq
@@ -172,7 +177,7 @@ lemma vjpMom_reads {Q : G → Prop} (hf : ∀ b, Q (f b)) :
       · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
         exact ⟨toRE_reads_all f hf e, h⟩
       · exact vjpMom_reads hf e (.scl σ (f ∘ ms) ē) ⟨fun j => hf _, h⟩ t ht
-  | lip _ g' e, ē, h, t, ht => vjpMom_reads hf e (.bmul g' (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩ t ht
+  | lip _ p e, ē, h, t, ht => vjpMom_reads hf e (.bmul p (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩ t ht
   | vmul v e, ē, h, t, ht => vjpMom_reads hf e (.vmul v ē) h t ht
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -190,13 +195,13 @@ lemma vjpMom_tag {P : Tag → Prop} :
       · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
         exact h.1 j
       · exact vjpMom_tag e (.scl σ (f ∘ ms) ē) h.2 t ht
-  | lip _ g' e, ē, h, t, ht => vjpMom_tag e (.bmul g' (e.toRE f) ē) h t ht
+  | lip _ p e, ē, h, t, ht => vjpMom_tag e (.bmul p (e.toRE f) ē) h t ht
   | vmul v e, ē, h, t, ht => vjpMom_tag e (.vmul v ē) h t ht
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
-lemma vjpMom_reg {bdd : Vec → Prop} :
-    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd →
-      ∀ t ∈ e.vjpMom f ē, (∃ L p, PseudoLipschitz t.c L p) ∧ t.l.Reg bdd ∧ t.r.Reg bdd
+lemma vjpMom_reg {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} :
+    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.RegWith ker bdd → ē.RegWith ker bdd →
+      ∀ t ∈ e.vjpMom f ē, (∃ L p, PseudoLipschitz t.c L p) ∧ t.l.RegWith ker bdd ∧ t.r.RegWith ker bdd
   | row _, _, _, _, t, ht => by simp [vjpMom] at ht
   | vpar _, _, _, _, t, ht => by simp [vjpMom] at ht
   | cst _, _, _, _, t, ht => by simp [vjpMom] at ht
@@ -209,8 +214,8 @@ lemma vjpMom_reg {bdd : Vec → Prop} :
       · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
         exact ⟨h.2.1 j, toRE_reg f e h.2.2, hē⟩
       · exact vjpMom_reg e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩ t ht
-  | lip _ g' e, ē, h, hē, t, ht => vjpMom_reg e (.bmul g' (e.toRE f) ē) h.2.2.2
-      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩ t ht
+  | lip _ p e, ē, h, hē, t, ht => vjpMom_reg e (.bmul p (e.toRE f) ē) h.2.2.2.2
+      ⟨h.2.1, h.2.2.1, h.2.2.2.1, toRE_reg f e h.2.2.2.2, hē⟩ t ht
   | vmul v e, ē, h, hē, t, ht => vjpMom_reg e (.vmul v ē) h.2 ⟨h.1, hē⟩ t ht
 
 end FE
@@ -228,14 +233,15 @@ lemma reads_map {P : G → Prop} {Q : H → Prop} (f : G → H) (hf : ∀ b, P b
   | .bmul _ e e', h => ⟨reads_map f hf e h.1, reads_map f hf e' h.2⟩
   | .vmul _ e, h => reads_map f hf e h
 
-lemma reg_map {bdd : Vec → Prop} (f : G → H) : ∀ e : RE G Vec, e.Reg bdd → (e.map f).Reg bdd
+lemma reg_map {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} (f : G → H) :
+    ∀ e : RE G Vec, e.RegWith ker bdd → (e.map f).RegWith ker bdd
   | .row _, _ => trivial
   | .vpar _, _ => trivial
   | .cst _, _ => trivial
   | .sum es, h => fun i => reg_map f (es i) (h i)
   | .scl _ _ e, h => ⟨h.1, reg_map f e h.2⟩
   | .lip _ e, h => ⟨h.1, reg_map f e h.2⟩
-  | .bmul _ e e', h => ⟨h.1, h.2.1, reg_map f e h.2.2.1, reg_map f e' h.2.2.2⟩
+  | .bmul _ e e', h => ⟨h.1, h.2.1, h.2.2.1, reg_map f e h.2.2.2.1, reg_map f e' h.2.2.2.2⟩
   | .vmul _ e, h => ⟨h.1, reg_map f e h.2⟩
 
 end RE
@@ -249,10 +255,10 @@ def Reads (P : Tag → Prop) : FIns Tag Mat Vec → Prop
   | mom e e' => e.Reads P ∧ e'.Reads P
 
 /-- Both expressions are regular. -/
-def Reg (bdd : Vec → Prop) : FIns Tag Mat Vec → Prop
-  | fwd _ e => e.Reg bdd
-  | row e => e.Reg bdd
-  | mom e e' => e.Reg bdd ∧ e'.Reg bdd
+def RegWith (ker : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) : FIns Tag Mat Vec → Prop
+  | fwd _ e => e.RegWith ker bdd
+  | row e => e.RegWith ker bdd
+  | mom e e' => e.RegWith ker bdd ∧ e'.RegWith ker bdd
 
 end FIns
 
@@ -266,20 +272,23 @@ def WF : Prop := ∀ a, (F.ins a).Reads fun b => F.N.rk b < F.N.rk a
 /-- The vector parameters with a constant init. -/
 def Bdd (v : Vec) : Prop := (F.vinit v).isSome
 
-/-- The regularity hypotheses of `Net.Reg`, on the forward network and the loss partials. -/
-structure Reg : Prop where
+/-- The regularity hypotheses of `Net.RegWith ker`, on the forward network and the loss partials. -/
+structure RegWith (ker : NonSmooth.PExpr 1 → Prop) : Prop where
   β₂pos : 0 < F.β₂
   β₂lt : F.β₂ < 1
   meps : ∀ k, 0 < F.meps k
   veps : ∀ v, 0 < F.veps v
-  ins : ∀ a, (F.ins a).Reg F.Bdd
+  ins : ∀ a, (F.ins a).RegWith ker F.Bdd
   dℓ : ∀ i, ∃ L p, PseudoLipschitz (F.dℓ i) L p
 
-variable {F}
+/-- Regular with step-free derivative kernels. -/
+abbrev Reg : Prop := F.RegWith NonSmooth.PExpr.StepFree
+
+variable {F} {ker : NonSmooth.PExpr 1 → Prop}
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- Regularity does not involve the lrs. -/
-lemma Reg.scaleLr (h : F.Reg) (η : ℝ) : (F.scaleLr η).Reg :=
+lemma RegWith.scaleLr (h : F.RegWith ker) (η : ℝ) : (F.scaleLr η).RegWith ker :=
   ⟨h.β₂pos, h.β₂lt, h.meps, h.veps, h.ins, h.dℓ⟩
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -301,11 +310,12 @@ lemma cots_reads {c : Tag} {P Q : Tag → Prop} (hP : ∀ b, P b → Q b) (h : (
       exact FE.reads_mono hP e' h.2
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
-lemma cots_reg {c : Tag} (h : (F.ins c).Reg F.Bdd) : ∀ p ∈ F.cots c, p.1.Reg F.Bdd ∧ p.2.Reg F.Bdd := by
+lemma cots_reg {c : Tag} (h : (F.ins c).RegWith ker F.Bdd) :
+    ∀ p ∈ F.cots c, p.1.RegWith ker F.Bdd ∧ p.2.RegWith ker F.Bdd := by
   have hu : ∃ L p, PseudoLipschitz (fun u : Fin 1 → ℝ => u 0) L p := (plx_coord (m := 1) 0).pl
   intro p hp
   unfold cots at hp
-  rcases hi : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [hi] at h hp <;> simp only [FIns.Reg] at h
+  rcases hi : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [hi] at h hp <;> simp only [FIns.RegWith] at h
   · obtain rfl := List.mem_singleton.1 hp
     exact ⟨h, trivial⟩
   · obtain rfl := List.mem_singleton.1 hp
@@ -357,8 +367,8 @@ lemma momTerms_reads {c : Tag} {n : ℕ} (hn : F.R + 3 * (F.R - F.N.rk c) + 1 < 
     (cots_cot hn p hp) t ht
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
-lemma momTerms_reg (hF : F.Reg) {c : Tag} {t : MomTerm (BTag Tag) Tag Vec} (h : t ∈ F.momTerms c) :
-    (∃ L p, PseudoLipschitz t.c L p) ∧ t.l.Reg F.Bdd ∧ t.r.Reg F.Bdd := by
+lemma momTerms_reg (hF : F.RegWith ker) {c : Tag} {t : MomTerm (BTag Tag) Tag Vec} (h : t ∈ F.momTerms c) :
+    (∃ L p, PseudoLipschitz t.c L p) ∧ t.l.RegWith ker F.Bdd ∧ t.r.RegWith ker F.Bdd := by
   obtain ⟨p, hp, ht⟩ := mem_momTerms h
   have := cots_reg (hF.ins c) p hp
   exact FE.vjpMom_reg p.1 p.2 this.1 this.2 t ht
@@ -434,7 +444,7 @@ lemma pl_mulLast {k : ℕ} {c : (Fin k → ℝ) → ℝ} (h : ∃ L p, PseudoLip
   exact (h.mul (plx_coord (Fin.last k))).pl
 
 omit [DecidableEq Vec] [DecidableEq Mat] in
-lemma pl_loss (hF : F.Reg) (b : Tag) :
+lemma pl_loss (hF : F.RegWith ker) (b : Tag) :
     ∃ L p, PseudoLipschitz (fun u : Fin F.K → ℝ => ∑ i, if F.loss i = b then F.dℓ i u else 0) L p := by
   have h : Plx fun u : Fin F.K → ℝ => ∑ i, if F.loss i = b then F.dℓ i u else 0 :=
     LocPL.finset_sum univ
@@ -444,17 +454,17 @@ lemma pl_loss (hF : F.Reg) (b : Tag) :
   exact h.pl
 
 omit [DecidableEq Mat] [DecidableEq Vec] in
-lemma adRow_reg (hF : F.Reg) (a : Tag) : (F.adRow a).Reg F.Bdd := by
-  simp only [adRow, RE.Reg]
+lemma adRow_reg (hF : F.RegWith ker) (a : Tag) : (F.adRow a).RegWith ker F.Bdd := by
+  simp only [adRow, RE.RegWith]
   intro c i
   have h := cots_reg (hF.ins _) _ (List.get_mem (F.cots ((Fintype.equivFin Tag).symm c)) i)
   exact FE.vjpRow_reg a _ _ h.1 (RE.reg_map _ _ h.2)
 
 omit [DecidableEq Mat] [DecidableEq Vec] in
-lemma adMom_reg (hF : F.Reg) (b : Tag) : (F.adMom b).Reg F.Bdd := by
-  simp only [adMom, RE.Reg]
+lemma adMom_reg (hF : F.RegWith ker) (b : Tag) : (F.adMom b).RegWith ker F.Bdd := by
+  simp only [adMom, RE.RegWith]
   refine Fin.forall_fin_two.2 ⟨?_, ?_⟩
-  · simpa only [Matrix.cons_val_zero, RE.Reg, and_true] using pl_loss hF b
+  · simpa only [Matrix.cons_val_zero, RE.RegWith, and_true] using pl_loss hF b
   · simp only [Matrix.cons_val_one]
     intro c j
     dsimp only
@@ -463,7 +473,7 @@ lemma adMom_reg (hF : F.Reg) (b : Tag) : (F.adMom b).Reg F.Bdd := by
     · trivial
 
 omit [DecidableEq Mat] [DecidableEq Tag] in
-lemma vpairs_reg (hF : F.Reg) (v : Vec) : ∀ q ∈ F.vpairs v, q.1.Reg F.Bdd ∧ q.2.Reg F.Bdd := by
+lemma vpairs_reg (hF : F.RegWith ker) (v : Vec) : ∀ q ∈ F.vpairs v, q.1.RegWith ker F.Bdd ∧ q.2.RegWith ker F.Bdd := by
   intro q hq
   obtain ⟨l₁, hl₁, hq⟩ := List.mem_flatten.1 hq
   obtain ⟨c, -, rfl⟩ := List.mem_map.1 hl₁
@@ -472,7 +482,7 @@ lemma vpairs_reg (hF : F.Reg) (v : Vec) : ∀ q ∈ F.vpairs v, q.1.Reg F.Bdd �
   have h := cots_reg (hF.ins _) p hp
   exact FE.vjpVec_reg v p.1 _ h.1 (RE.reg_map _ _ h.2) q hq
 
-theorem net_reg (hF : F.Reg) : F.net.Reg where
+theorem net_reg (hF : F.RegWith ker) : F.net.RegWith ker where
   β₂pos := hF.β₂pos
   β₂lt := hF.β₂lt
   meps := hF.meps
@@ -480,25 +490,25 @@ theorem net_reg (hF : F.Reg) : F.net.Reg where
   ins g := by
     rcases g with (a | a | a) | ⟨c, j⟩
     · have ha := hF.ins a
-      show (F.gins (.inl (.fw a))).Reg F.Bdd
+      show (F.gins (.inl (.fw a))).RegWith ker F.Bdd
       rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [hi] at ha <;>
-        simp only [gins, hi, Ins.Reg, FIns.Reg] at ha ⊢
+        simp only [gins, hi, Ins.RegWith, FIns.RegWith] at ha ⊢
       · exact FE.toRE_reg F.fw e ha
       · exact FE.toRE_reg F.fw e ha
       · exact ⟨FE.toRE_reg F.fw e ha.1, FE.toRE_reg F.fw e' ha.2⟩
-    · show (F.gins (.inl (.ad a))).Reg F.Bdd
-      rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> simp only [gins, hi, Ins.Reg]
+    · show (F.gins (.inl (.ad a))).RegWith ker F.Bdd
+      rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> simp only [gins, hi, Ins.RegWith]
       · exact adRow_reg hF a
       · exact adRow_reg hF a
       · exact ⟨trivial, adMom_reg hF a⟩
-    · show (F.gins (.inl (.tu a))).Reg F.Bdd
-      rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> simp only [gins, hi, Ins.Reg, RE.Reg]
-    · show (F.gins (.inr ⟨c, j⟩)).Reg F.Bdd
+    · show (F.gins (.inl (.tu a))).RegWith ker F.Bdd
+      rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> simp only [gins, hi, Ins.RegWith, RE.RegWith]
+    · show (F.gins (.inr ⟨c, j⟩)).RegWith ker F.Bdd
       have h := momTerms_reg hF (List.get_mem (F.momTerms c) j)
       exact ⟨RE.reg_map _ _ h.2.1, RE.reg_map _ _ h.2.2⟩
   mgrad k p := by
     have h := hF.ins ((Fintype.equivFin Tag).symm p)
-    change RE.Reg F.Bdd ((F.gmgrad k).l p) ∧ RE.Reg F.Bdd ((F.gmgrad k).r p)
+    change RE.RegWith ker F.Bdd ((F.gmgrad k).l p) ∧ RE.RegWith ker F.Bdd ((F.gmgrad k).r p)
     simp only [gmgrad]
     rcases hi : F.ins ((Fintype.equivFin Tag).symm p) with ⟨k', e⟩ | e | ⟨e, e'⟩ <;> rw [hi] at h <;> simp only
     · exact ⟨by split_ifs <;> trivial, FE.toRE_reg F.fw e h⟩
