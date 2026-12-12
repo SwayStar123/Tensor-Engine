@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.GramRank
-import TensorEngine.Proofs.BorelFeedback.Step
+import TensorEngine.Proofs.BorelFeedback.VarDim.SquareRank
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -24,12 +23,9 @@ theorem borel_feedback_rank_stability (h : HybridHyp P K ∅ c) :
       P.badRate K fun _ => {G |
         matrixKer (empiricalGram P (fun x => Y x.1) G) ≠ borelKernel P Y ∨
         (empiricalGram P (fun x => Y x.1) G).rank ≠ d - Module.finrank ℝ (borelKernel P Y)}) := by
-  have hs := feedback_prefix_induction (.hybrid ∅ c) h
-  have hSeeds (j : ℕ) (hj : j < K) : SeedRates P (.hybrid ∅ c) j :=
-    feedback_seed_rates h hj (hs j hj.le)
-  exact ⟨rank_from_feedback h hs hSeeds, fun _ _ _ _ => relation_from_feedback h (hs K le_rfl),
-    fun _ _ _ hm hg _ => lifted_gram_stability h (hs K le_rfl) hm hg,
-    fun hc _ _ hm => truncated_borel_gram hc
-      (feedback_prefix_induction (.hybrid ∅ (fun j _ => P.coef j)) (constant_hyp_to_hyp hc) K le_rfl) hm⟩
+  exact ⟨VarDim.square_prefix_stable h,
+    fun _ _ _ _ hrel => VarDim.square_relation_rate h hrel,
+    fun _ _ _ hY ht _ hl => VarDim.square_lifted h hY ht hl,
+    fun hc _ Y hm => VarDim.square_borel_gram hc Y hm⟩
 
 end TensorEngine.BorelFeedback

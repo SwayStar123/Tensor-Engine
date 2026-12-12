@@ -25,34 +25,8 @@ lemma h1_parameterFree {k : ℕ} {F : Row k → ℝ} (hF : Measurable F) (hg : P
   simp
 
 lemma frozen_embed_bound (P : Program M L) (k : ℕ) :
-    ∃ C : ℝ, 1 ≤ C ∧ ∀ u, ‖P.frozenEmbed k u‖ ≤ C * ‖u‖ := by
-  let C := 1 + ∑ i : Fin k, ∑ a ∈ P.same i.val, |P.coef i.val a|
-  have hC : 1 ≤ C := le_add_of_nonneg_right
-    (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => abs_nonneg _)
-  refine ⟨C, hC, fun u => (pi_norm_le_iff_of_nonneg (mul_nonneg (zero_le_one.trans hC)
-    (norm_nonneg u))).2 fun i => ?_⟩
-  unfold Program.frozenEmbed Program.embed
-  split_ifs
-  · exact (norm_picked_le_reduced _ _ _).trans (le_mul_of_one_le_left (norm_nonneg u) hC)
-  · exact (norm_picked_le_reduced (P.deadAt ∅ k) 0 i.val).trans (by
-      simpa using mul_nonneg (zero_le_one.trans hC) (norm_nonneg u))
-  · rw [Real.norm_eq_abs]
-    calc
-      _ ≤ ∑ a ∈ P.same i.val, |P.coef i.val a * picked (P.pos k) u a| := Finset.abs_sum_le_sum_abs _ _
-      _ ≤ ∑ a ∈ P.same i.val, |P.coef i.val a| * ‖u‖ := by
-        apply Finset.sum_le_sum
-        intro a _
-        rw [abs_mul]
-        exact mul_le_mul_of_nonneg_left
-          (by simpa only [Real.norm_eq_abs] using norm_picked_le_reduced (P.pos k) u a) (abs_nonneg _)
-      _ = (∑ a ∈ P.same i.val, |P.coef i.val a|) * ‖u‖ := by rw [Finset.sum_mul]
-      _ ≤ C * ‖u‖ := by
-        apply mul_le_mul_of_nonneg_right _ (norm_nonneg u)
-        have hh : (∑ a ∈ P.same i.val, |P.coef i.val a|) ≤
-            ∑ j : Fin k, ∑ a ∈ P.same j.val, |P.coef j.val a| :=
-          Finset.single_le_sum (f := fun j : Fin k => ∑ a ∈ P.same j.val, |P.coef j.val a|)
-            (fun j _ => Finset.sum_nonneg fun a _ => abs_nonneg _) (Finset.mem_univ i)
-        exact hh.trans (le_add_of_nonneg_left zero_le_one)
+    ∃ C : ℝ, 1 ≤ C ∧ ∀ u, ‖P.frozenEmbed k u‖ ≤ C * ‖u‖ :=
+  VarDim.scaled_frozen_embed_bound (P := VarDim.squareInstance P) (p := VarDim.unitScales) (k := k)
 
 /-- A measurable, linearly bounded pullback preserves parameter control. -/
 lemma h1_measurable_pullback {d k l : ℕ} {ν : Measure (Row d)} {μ : Measure (Row k)} {θ : Row l}
@@ -118,7 +92,7 @@ lemma constant_exact_pullback (h : ConstantHyp P K) :
   refine ⟨r, hr, P.frozenEmbed k ⁻¹' N, hmN.preimage hm, ?_, ?_⟩
   · rw [← Measure.map_apply hm hmN, reduced_frozen_pushforward h.standing k hk.le, hN]
   · intro u hu v t ht
-    have hdead : P.deadAt (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt]
+    have hdead : P.deadAt (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt, zeroSlots]
     have hcard : Fintype.card ↑(P.deadAt (∅ : Set ℕ) k) = 0 := by simp [hdead]
     letI : Subsingleton (Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) k))) := by
       rw [hcard]
@@ -175,16 +149,16 @@ lemma exact_zero_map_merge (k : ℕ) :
   intro t u
   funext i
   by_cases hi : i ∈ P.pos k
-  · simp [Program.embed, Program.merge, hi]
+  · simp [Program.embed, rebuildRow, Program.merge, hi]
   · have hq : 0 ≤ P.pivot i.val := integral_nonneg fun _ => sq_nonneg _
     have hq0 : P.pivot i.val = 0 := le_antisymm
-      (le_of_not_gt (fun hpos => hi (by simp [Program.pos, hpos]))) hq
-    have hz : i ∈ P.deadAt Set.univ k := by simp [Program.deadAt, Program.zeros, hq0]
-    have he : P.deadAt (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt]
+      (le_of_not_gt (fun hpos => hi (by simp [Program.pos, positiveSlots, hpos]))) hq
+    have hz : i ∈ P.deadAt Set.univ k := by simp [Program.deadAt, zeroSlots, hq0]
+    have he : P.deadAt (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt, zeroSlots]
     have hpicked : picked (P.deadAt Set.univ k) (exactZeroMap P c k t u) i.val =
         exactZeroMap P c k t u (Fintype.equivFin ↑(P.deadAt Set.univ k) ⟨i,hz⟩) := by
       simp [picked, i.isLt, hz]
-    simp only [Program.embed, Program.merge, hi, if_false, he, Finset.notMem_empty, hpicked]
+    simp only [Program.embed, rebuildRow, Program.merge, hi, if_false, he, Finset.notMem_empty, hpicked]
     let f : Fin k → ℝ := fun a => if a.val ∈ P.same i.val then c i.val t a.val else 0
     let ρ := Fintype.equivFin ↑(P.deadAt Set.univ k) ⟨i,hz⟩
     change (∑ a ∈ P.same i.val, c i.val t a * picked (P.pos k) u a) =
@@ -226,7 +200,7 @@ lemma exact_zero_map_center (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k ≤ K)
     dsimp only
     intro ha
     have hm0 : P.pivot m.val = 0 := by
-      simpa [Program.deadAt, Program.zeros, m] using z.property
+      simpa [Program.deadAt, zeroSlots, m] using z.property
     have hm := m.isLt.trans_le hk
     have hcₘ := hc m.val m.isLt hm0 a.val ha
     have hproj := clipScalars_pop P m.isLt.le

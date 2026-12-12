@@ -3,6 +3,41 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
+
+todo B1 C4 (transient_irrelevance): Adam at (0.9, 0.5) was observed to over-step by n^0.35 for ~ln n steps inside the staircase class. At a
+fixed step k the step is at most `adam_step_bound`'s B(b1, b2, k), free of width, so the class (fixed steps) is right
+and excluding the regime in `core.time_class` would be the wrong layer. The engine reads the entry O(1) at every step
+of a run. Uniformly in the step count that needs b1^2 < b2 (`adam_direction_bound` (a)) or b2 = 0 (then b1 = 0,
+|u| <= 1); at 0 < b2 <= b1^2 the bound grows like (b1/sqrt b2)^k (~k at equality). Bounds that do derive the regime
+(B(b1, b2, T) for T steps; `adam_horizon_bound` on the step clock, worst case e^((c2 - 2 c1)/2)) are width-free but
+exponential in the run's steps, above n^theta (the bound's exponent theta = ln(b1/sqrt b2) / ln(1/sqrt b2), 0.70 at (0.9, 0.5)) at every
+practical width: an O(1) whose constant hides the width dependence. So `check_betas` refuses it on rendered betas
+(the Adam family, Shampoo at total exponent 1/2, SOAP; stock groups by their class's transform) and the horizon route decides
+only at b1^2 < b2. Release models (default betas) unchanged.
+
+## 2026-12-12 — In the staircase class the box's peak is read by the run's upper readers, not by its coefficients
+
+Break-it of time-calculus stage 1b (drop #670's box inside `core.time_class`). Model C (u -> M -> RMSNorm -> V ->
+frozen w, hand scales) under Adam is in the class; the box-free aligned run reads M's step-2 gradient 1, the boxed one
+n^1/2, measured n^0.417 ± 0.049 (8 seeds, widths 2^6..2^11, shipped `EngineOptimizer`). Dropping the box removes the
+range rows' PEAK gradient and second moment and changes `gradient_rests` and `Orders.first`; mu and eps are
+unchanged. So the box stays and only `BOX_CORNER_PEAK` leaves the coefficients (`onset.interval_params`). Its
+lower edge's premises do not: on `h - h + n^-1/2 Z u` into a norm under Adam (in the class) Z's eps is sized at the
+read n^-1 that `NORMALISER_INIT_ROWS`' failing row premise puts at n^-1/2 (review).
+`INIT_KINK_DENSITY` (an under-read change, either direction) and `EPS_DAMPED_ONSET`'s attainment sources (earliest
+layer, placed reads, seeds, structure) are not transient and stay; its upper-mark source is already empty in the class.
+The collapse is about the engine's arithmetic: B1 C4's Adam beta2 < beta1^2 over-step is accepted and unstated (todo).
+## 2026-12-12 — Frozen reads, pins and forward independence need no Python in the certificates; still 9 of 355
+
+Every frozen row of the zoo and llama-dense is a norm reading its input's scale at 1, its cap: dropping a divisor read
+at its cap relaxes the true row at any true scale (`relax_implied`, `certified_maximal`), so it needs no chained
+certificate. A joint ray's pins are the per-axis solves' values (`chain_sound`); forward independence is a graph
+closure over the stream's layers (`Core/Dependence.lean`). Strict first blockers: frozen 44, pinned 36 and decided
+premise 54 all gone; certified 9, given inputs 2 (a multiplier fixed off its axes, counted apart); init coherence 200,
+unstated premise 81 (mostly `unbuilt change independence`, E1), desideratum coverage 56. Reviews found two holes in
+the earlier checker: a depth-tied weight's sum was read CLT (the one-layer closure missed the stream's feedback; only
+the split-read refusal hid it), and a listed row did not check a gain helper's premise (`equicorrelated_sum`).
 ## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
 
 Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch

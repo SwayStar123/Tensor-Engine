@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
@@ -137,6 +138,7 @@ end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 
+#print axioms restsOn_iff
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -158,6 +160,14 @@ namespace TensorEngine.Core.Cert
 #print axioms floorPremised_stated
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Dependence
+
+#print axioms independent_own
+#print axioms independent_shared
+#print axioms independent_draw
+
+end TensorEngine.Core.Dependence
 
 namespace TensorEngine.Core.Coherence
 
@@ -213,6 +223,10 @@ namespace TensorEngine.Rules
 #print axioms Exp.subst_plain
 #print axioms Exp.eq_of_canon
 #print axioms eval_subst
+#print axioms projectMin_eval
+#print axioms projectMin_map
+#print axioms pairedTerms_min
+#print axioms eval_min_iff
 
 end TensorEngine.Rules
 
@@ -285,6 +299,23 @@ namespace TensorEngine.Core.Interval
 #print axioms vanish_simple
 
 end TensorEngine.Core.Interval
+
+namespace TensorEngine.Core.Term
+
+#print axioms le_join_left
+#print axioms le_join_right
+#print axioms join_le
+#print axioms up_mono
+#print axioms then_up
+#print axioms then_lo
+#print axioms reach_upper
+#print axioms reach_realized
+#print axioms reach_live
+#print axioms settle_sound
+#print axioms passes_shared
+#print axioms localAlong_true
+
+end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Moment
 

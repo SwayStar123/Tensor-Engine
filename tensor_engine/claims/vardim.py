@@ -8,7 +8,11 @@ from .vardim_recursion import real_ratio_limit
 
 AREA = "Vardim"
 LEAN_IMPORTS = (
-    "TensorEngine.Proofs.Blocks.RectangularTranspose",
+    "TensorEngine.Proofs.BorelFeedback.VarDim.BoundarySwitch",
+    "TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission",
+    "TensorEngine.Proofs.BorelFeedback.VarDim.DecoderExecution",
+    "TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing",
+    "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore",
     "TensorEngine.Proofs.Blocks.CDCIID",
     "TensorEngine.Proofs.Blocks.CDCWitness",
     "TensorEngine.Proofs.Blocks.CDCRecursionWitness",
@@ -565,7 +569,7 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
     used_by=("No rule consumes this claim; it extends cdc_master_real_ratios and netsor_master_vardim_real_pl to "
              "scalar moment feedback (normalisation statistics read back by the nonlinearities)"),
     statement=(
-        "P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program "
+        "Real-ratio convergence on the shipped evaluator. For an engine CDC program "
         "(VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments "
         "(moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads "
         "moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in "
@@ -580,12 +584,12 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
         "pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved "
         "members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and "
         "Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the "
-        "executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); "
+        "executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap); "
         "the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so "
         "netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of "
         "uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. For locally pseudo-Lipschitz feedback, "
         "including ε-free normalisation with positive limiting denominators, local_feedback_master_real_ratios "
-        "gives convergence in probability at a fixed ratio. The P72 claims below give rates and almost-sure "
+        "gives convergence in probability at a fixed ratio. The schedule claims below give rates and almost-sure "
         "convergence, with this feedback on balanced boxes (vardim_feedback_as_of_summable) and ratio schedules "
         "(vardim_feedback_as_of_ratio); `vardim_modes` gives the almost-sure modes for these proportional "
         "schedules. Initial arrays remain open. The BP-like specialization with Gaussian initial rows and "
@@ -656,7 +660,7 @@ VARDIM_FORWARD_RATE = Claim(
     name="vardim_forward_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "For moment-free forward programs with constant initial vectors, P72 Thm 1 gives the pseudo-Lipschitz "
+        "For moment-free forward programs with constant initial vectors, we obtain the pseudo-Lipschitz "
         "case of TP1 [L:3771] in probability. For each tolerance and order s, the deviation probability is "
         "O((min n)⁻ˢ) uniformly over positive profiles."
     ),
@@ -677,7 +681,7 @@ VARDIM_COMPLETE_OF_SUMMABLE = Claim(
     statement=(
         "For the forward programs of vardim_forward_rate, suppose one inverse power of the minimum width is "
         "summable. The deviation probabilities from the ratio-independent limit are summable at every "
-        "positive tolerance (P72 Thm 1)."
+        "positive tolerance."
     ),
     terms=(),
     lean_identity="""
@@ -698,7 +702,7 @@ VARDIM_AS_OF_SUMMABLE = Claim(
     statement=(
         "Under the summability hypothesis of vardim_complete_of_summable, each executed class average "
         "converges almost surely to its ratio-independent limit. This holds under every coupling of the "
-        "Gaussian matrix draws (P72 Thm 1)."
+        "Gaussian matrix draws."
     ),
     terms=(),
     lean_identity="""
@@ -720,7 +724,7 @@ VARDIM_AS_BALANCED_PROFILES = Claim(
     statement=(
         "Draw once per profile in a fixed balanced box, with any coupling across profiles. For moment-free "
         "pseudo-Lipschitz forward programs, class averages converge almost surely, uniformly as the minimum "
-        "width grows (P72 Prop 19)."
+        "width grows."
     ),
     terms=(),
     lean_identity="""
@@ -744,7 +748,7 @@ VARDIM_GAUSSIAN_FORWARD_RATE = Claim(
     name="vardim_gaussian_forward_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Thm 1 and repair R2 extend the forward rate to independent Gaussian input rows with arbitrary "
+        "The forward estimates extend the forward rate to independent Gaussian input rows with arbitrary "
         "within-class mean and covariance. Pseudo-Lipschitz tests may read those inputs. Their deviation "
         "probabilities from TP1's E ψ(Z^c) (Z^c = `limitRow` = (μ^c, 0) + Bξ with the [L:3806] covariance, see "
         "vardim_borel_gaussian_forward_rate) "
@@ -769,7 +773,7 @@ VARDIM_GAUSSIAN_AS_OF_SUMMABLE = Claim(
         "For the Gaussian-input forward programs of vardim_gaussian_forward_rate, assume a summable inverse "
         "power of the minimum width. Native class averages converge almost surely to TP1's E ψ(Z^c) (Z^c = "
         "`limitRow` = (μ^c, 0) + Bξ with the [L:3806] covariance, see vardim_borel_gaussian_forward_rate) under "
-        "every coupling of the joint input and matrix laws (P72 Thm 1, R2)."
+        "every coupling of the joint input and matrix laws."
     ),
     terms=(),
     lean_identity=f"""
@@ -790,8 +794,8 @@ VARDIM_BALANCED_RATE = Claim(
     name="vardim_balanced_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Thm 1 gives a rate for the moment-free pseudo-Lipschitz specialization of TP3 [A:356-364], "
-        "allowing transposes and matrix reuse. At each tolerance, deviations from the current profile’s "
+        "The balanced feedback estimate gives a rate for the moment-free pseudo-Lipschitz specialization of "
+        "TP3 [A:356-364], allowing transposes and matrix reuse. At each tolerance, deviations from the current profile’s "
         "prediction have probability O((min n)⁻ˢ) at every order s, uniformly on each balanced box."
     ),
     terms=(),
@@ -814,7 +818,7 @@ VARDIM_BALANCED_COMPLETE = Claim(
     statement=(
         "On a balanced schedule, assume one inverse power of the minimum width is summable. The deviation "
         "probabilities in vardim_balanced_rate are then summable at every positive tolerance, even when the "
-        "ratios oscillate (P72 Thm 1)."
+        "ratios oscillate."
     ),
     terms=(),
     lean_identity="""
@@ -833,8 +837,7 @@ VARDIM_BALANCED_AS_OF_SUMMABLE = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "On the summable schedules of vardim_balanced_complete, the executed average tracks the moving "
-        "real-ratio expectation almost surely. This holds under every coupling of the matrix draws (P72 Thm "
-        "1)."
+        "real-ratio expectation almost surely. This holds under every coupling of the matrix draws."
     ),
     terms=(),
     lean_identity="""
@@ -933,7 +936,7 @@ VARDIM_FEEDBACK_AS_BALANCED_PROFILES = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "With one draw per balanced profile under any joint law, almost surely every profile of large enough minimum "
-        "width has its feedback class average within any tolerance of its moving limit (P72 Prop 19 form, no "
+        "width has its feedback class average within any tolerance of its moving limit (no "
         "repetition or growth condition). Against TP1 [L:3771] and TP3 [A:366-379]: stronger, rank-free, feedback, "
         "any coupling, uniform over the box; weaker, pseudo-Lipschitz, balanced profiles; different, a moving limit."
     ),
@@ -1006,7 +1009,7 @@ VARDIM_SLOW_MIN_NOT_AS = Claim(
         "TP1’s minimum-width assertion [L:3811] is false as an almost-sure statement on its own product "
         "space [L:4104]. CE18 uses one Gaussian input, and its two-layer ReLU variant tests each width m "
         "exactly once. For forward pseudo-Lipschitz programs the conclusion holds in probability and almost "
-        "surely under shared innovations (P72, shared-innovation coupling; answer not in the repository; vardim_shared_vs_product)."
+        "surely under shared innovations (see vardim_shared_vs_product)."
     ),
     terms=(),
     lean_identity="""
@@ -1036,7 +1039,7 @@ VARDIM_UNBALANCED_TRANSPOSE_NOT_PROB = Claim(
     statement=(
         "For an N²-by-N Gaussian matrix, the mean of its fan-in-normalized transpose on ones is standard "
         "normal at every positive N. It fails to track the zero prediction in probability, showing why TP3 "
-        "[A:311, A:356-364] needs ratio control (P72 CE21)."
+        "[A:311, A:356-364] needs ratio control."
     ),
     terms=(),
     lean_identity="""
@@ -1054,7 +1057,7 @@ LOCALIZE_MOMENT_FEEDBACK = Claim(
     used_by="Ingredient of local_feedback_master_real_ratios. No rule consumes it",
     statement=(
         "Projecting scalar reads onto a box of local joint pseudo-Lipschitz regularity gives global "
-        "regularity of the same degree (P71 Prop 13). The original and projected executions agree until exit. "
+        "regularity of the same degree. The original and projected executions agree until exit. "
         "At fixed positive limiting ratios the exit probability tends to zero."
     ),
     terms=(),
@@ -1079,7 +1082,7 @@ LOCAL_FEEDBACK_MASTER_REAL_RATIOS = Claim(
     used_by="Fixed-ratio limit for locally pseudo-Lipschitz moment feedback. No rule consumes it",
     statement=(
         "At fixed positive ratios, assume measurable feedback locally jointly pseudo-Lipschitz near the "
-        "limiting scalars (P71 Thm 2, TP3 [A:311, A:366-379]). Without a rank hypothesis, scalar moments and "
+        "limiting scalars (TP3 [A:311, A:366-379]). Without a rank hypothesis, scalar moments and "
         "pseudo-Lipschitz tests of stacked rows converge in probability to their frozen limits. All positive "
         "empirical absolute powers of scaled inputs and outputs are tight."
     ),
@@ -1098,7 +1101,7 @@ RMS_NORM_LAYER_NORM_REAL_RATIOS = Claim(
     name="rms_norm_layer_norm_real_ratios",
     used_by="Nondegenerate witness for local_feedback_master_real_ratios. No rule consumes it",
     statement=(
-        "Apply a shared matrix to ε-free LayerNorm and RMSNorm of h = Aᵀ1 (P71 Cor 14). At positive limiting "
+        "Apply a shared matrix to ε-free LayerNorm and RMSNorm of h = Aᵀ1. At positive limiting "
         "ratios, the centered variance and mean square of h have the same positive limit ρ_true/ρ_false. The "
         "fixed-ratio feedback theorem gives both matrix outputs empirical mean square tending to one in "
         "probability."
@@ -1121,8 +1124,8 @@ UNIFORM_TIGHT_EMPIRICAL_ABS_POWER = Claim(
     name="uniform_tight_empirical_abs_power",
     used_by="Ratio-box tail bounds for locally pseudo-Lipschitz feedback. No rule consumes it",
     statement=(
-        "Assume local joint pseudo-Lipschitz regularity at every normalized ratio in a balanced box (P71 Prop "
-        "17). Each positive empirical absolute power of an output or scaled input is uniformly tight over the "
+        "Assume local joint pseudo-Lipschitz regularity at every normalized ratio in a balanced box. "
+        "Each positive empirical absolute power of an output or scaled input is uniformly tight over the "
         "box. The local radius, constant and degree may depend on the ratio."
     ),
     terms=(),
@@ -1269,7 +1272,7 @@ VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES = Claim(
     statement=(
         "As vardim_feedback_initial_balanced_rate (same differences), with one joint sample per balanced profile "
         "under any joint law: almost surely every profile of large minimum width is within any tolerance of its "
-        "limit (P72 Prop 19 form); no external parameters. The limit is the decoded frozen class row: TP3's Z "
+        "limit; no external parameters. The limit is the decoded frozen class row: TP3's Z "
         "when E.body.MomentPL T, N(mu^c, Sigma^c) under BP parity."
     ),
     terms=(),
@@ -1365,7 +1368,7 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
     name="vardim_shared_innovations_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72's shared-innovation coupling (answer not in the repository): for moment-free forward programs with "
+        "Shared-innovation coupling: for moment-free forward programs with "
         "constant initial vectors and Borel controlled gates (TP1's class [L:479]), each continuous at almost every "
         "point of the limit law of the rows it reads (L_k ξ, ξ ~ N(0, I), L_k = `refFactor`), every profile n reads "
         "the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling "
@@ -1374,7 +1377,7 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
         "every Borel controlled test continuous a.e. under the class limit row, the class average converges as the "
         "minimum width grows (∀ᵐ before ∀ψ, with conjunct 1, excludes the per-test quantile coupling). Rank-free: only ΛΛᵀ of the sample Cholesky factors converges. Versus TP1 [L:3771, "
         "L:3811]: (+) the whole width lattice, no ratio or summability condition; (−) maps and tests continuous a.e. "
-        "under the limit law (some bounded Borel test can fail even here: tp1 §9a#13, sketch, unproved); "
+        "under the limit law (some bounded Borel test can fail even here: vardim_borel_shared_lattice_failure); "
         "(≠) coupling: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as)."
     ),
     terms=(),
@@ -1404,7 +1407,8 @@ VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
     statement=(
         "The pseudo-Lipschitz case of vardim_shared_innovations_as (PL gates and tests; no Borel or a.e.-continuous "
         "maps), with independent Gaussian input rows of any within-class mean and covariance, singular allowed (R2), "
-        "drawn as extra innovation columns of P72's shared-innovation construction (answer not in the repository). Conjunct 1 is only the scalar-average law: at every positive profile, for each "
+        "drawn as extra innovation columns of the shared-innovation construction. Conjunct 1 is only the "
+        "scalar-average law: at every positive profile, for each "
         "class and test, the coupled class average has the law of the native class average; no joint law of "
         "histories is identified. One null set serves every class, pseudo-Lipschitz test and width profile at "
         "once (∀ᵐ before ∀ψ, with conjunct 1, excludes the per-test quantile coupling). Off that null set every test converges to "
@@ -1435,7 +1439,7 @@ VARDIM_SHARED_VS_PRODUCT = Claim(
     statement=(
         "The coupling decides TP1's almost-sure claim: for the two-layer ReLU program of vardim_slow_min_not_as "
         "(squared-output average, limit 1/2), TP1's product coupling slowMinProduct, whose k-th coordinate has law "
-        "inputLaw (slowMinProfile k) by construction, fails almost surely along the slow schedule, while P72's "
+        "inputLaw (slowMinProfile k) by construction, fails almost surely along the slow schedule, while the "
         "shared-innovation construction has the same law at every profile and converges almost surely, "
         "on the whole width lattice and along that schedule."
     ),
@@ -1459,7 +1463,7 @@ VARDIM_SHARED_FEEDBACK_AS = Claim(
     name="vardim_shared_feedback_as",
     used_by="No rule consumes this claim",
     statement=(
-        "vardim_shared_innovations_as's coupling (P72; answer not in the repository) with moment feedback (extension ours): for forward "
+        "vardim_shared_innovations_as's coupling with moment feedback (extension ours): for forward "
         "programs whose inputs φ_k(μ_{<k}, row) and moment maps ψ_b(μ_{<b}, row) are jointly pseudo-Lipschitz "
         "(FeedbackPLProgram; matrix reuse allowed, constant initial vectors), (1) every positive profile's coupled "
         "history, moments computed from it, has the exact program law; (2) the class average of the class rows is "
@@ -1467,7 +1471,7 @@ VARDIM_SHARED_FEEDBACK_AS = Claim(
         "test, the class average converges to the ratio-free classRowLimit T 1 as the minimum width grows. "
         "Rank-free: a stage induction carries the moments with ΛΛᵀ. Versus TP3 [A:366-379] (setup [A:311], rank "
         "stability [A:103]): (+) no ratio limit, no rank stability; (−) forward only, PL (not [A:383-399]'s "
-        "parameter-controlled maps), no initial scalars; (≠) P72's coupling, not TP1's product space, where "
+        "parameter-controlled maps), no initial scalars; (≠) the shared coupling, not TP1's product space, where "
         "[L:3771] fails (vardim_slow_min_not_as)."
     ),
     terms=(),
@@ -1518,7 +1522,7 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
     name="vardim_shared_innovations_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling, exact program law at every profile by its "
+        "Rate form of vardim_shared_innovations_as (exact program law at every profile by its "
         "first conjunct; extension ours), with its hypotheses: moment-free forward programs with constant initial "
         "vectors and Borel gates, controlled (TP1 [L:479]), "
         "each continuous at almost every point of the limit law of the rows it reads, and a Borel controlled test ψ "
@@ -1590,7 +1594,7 @@ _BOREL_MODE = (
     "Versus TP1 [L:3771] the mode is weaker: a tail of every order at every profile, not a.s. convergence as all "
     "dimensions grow (along the minimum width TP1's a.s. mode fails under its product coupling: tp1 §9a#13, "
     "vardim_slow_min_not_as); a.s. follows on schedules with Σ (min n)⁻ˢ < ∞ (vardim_borel_as_of_summable). "
-    "Order s uses P76 Lemma 4.1 at moments of order 4s + 4. K is not explicit."
+    "Order s uses moments of order 4s + 4. K is not explicit."
 )
 
 VARDIM_BOREL_FORWARD_RATE = Claim(
@@ -1606,7 +1610,7 @@ VARDIM_BOREL_FORWARD_RATE = Claim(
         "P(|(1/n_c) Σ_i ψ(Z_i) − ℓ| ≥ ε) ≤ K (min n)⁻ˢ for every s at every positive width profile n, with no ratio or "
         "balance condition. ℓ = E ψ(Z_c), Z ~ N(0, Σ) the ratio-free Gaussian limit of TP1's recursion "
         "`eqn:extendedMuSigmaCDC` [L:3806] (`realLimit` at "
-        "unit ratios; P76's regression limit law is identified with it for Borel gates). " + _BOREL_MODE
+        "unit ratios; the regression limit law is identified with it for Borel gates). " + _BOREL_MODE
     ),
     terms=(),
     lean_identity=f"""
@@ -1644,7 +1648,7 @@ VARDIM_CONTROLLED_AS_POLY_PROFILES = Claim(
         "order-((D + 1)(|C| − 1) + 2) tail, polynomially many profiles per minimum width). Versus TP1 [L:3771, "
         "L:3811]: the a.s. mode holds on this polynomial-ratio sub-lattice, not on the whole lattice: there it fails "
         "under TP1's product coupling (vardim_slow_min_not_as, proved) and, for a bounded Borel test, even under "
-        "shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} (tp1 §9a#13, sketch, unproved)."
+        "shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} (vardim_borel_shared_lattice_failure)."
     ),
     terms=(),
     lean_identity=_BOREL_PROGRAM.format(cls=_BOREL_CLASSES[1]) + f"""
@@ -1768,7 +1772,7 @@ VARDIM_SHARED_STEP_WITNESS = Claim(
     name="vardim_shared_step_witness",
     used_by="Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it",
     statement=(
-        "vardim_borel_step_witness's program under P72's shared-innovation coupling: the gate 1{g⁰ > 0} "
+        "vardim_borel_step_witness's program under shared-innovation coupling: the gate 1{g⁰ > 0} "
         "and the test 1{g¹ > 1} are not continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2, so each is "
         "continuous at almost every point of its limit law. Off one null set of the shared innovations the class "
         "average of 1{g¹ > 1} converges to 1 − Φ(√2) uniformly over the whole width lattice. The identity certifies "
@@ -1965,13 +1969,177 @@ VARDIM_BOREL_WITNESS = Claim(
 """,
 )
 
+VARDIM_COMPANION_IDENTIFY = Claim(
+    name="vardim_companion_identify",
+    used_by="No rule reads it: interpreting source-normalized companion laws",
+    statement=(
+        "At positive transpose scales, assume regular scalar maps and Borel integrands polynomially bounded at the "
+        "original population parameters. Diagonal rescaling of the companion recovers the original population law at "
+        "every prefix, and the scalar vectors agree."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
+    (P : BorelFeedback.VarDim.Program C M L) (σ₀ σ : Fin M → ℝ), (∀ m, 0 < σ m) →
+  (P.scalarRegular (sourceScales P σ) K ∧
+    P.integrands (fun k g => Measurable g ∧
+      Programs.Measurable.PolyBounded (fun u => g (u, (P.pop (sourceScales P σ) k).θ))) K) →
+  ∀ k ≤ K,
+    ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).law.map (diagonal P σ₀ σ) =
+      (P.pop (sourceScales P σ) k).law ∧
+    ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).θ = (P.pop (sourceScales P σ) k).θ
+""",
+)
+
+VARDIM_STEIN_DIRECT_NECESSITY = Claim(
+    name="vardim_stein_direct_necessity",
+    used_by="No rule reads it: a moment-free obstruction to a finite limit",
+    statement=(
+        "A direct read across opposite orientations admits a moment-free chain whose output mean has the law of the "
+        "square-root input/output width ratio times an average of independent standard Gaussian squares. If the "
+        "ratio and minimum width diverge, this mean diverges in probability, excluding tightness but not tracking a "
+        "moving centre. If the cosine of the square-root ratio tends to +1 and −1 on two subsequences, the expected "
+        "cosine averages have opposite nonzero limits. The phase subsequences are hypotheses."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
+    (U : Usage C M) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
+    ChainAdmissible U [r,k] k ∧
+    (∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =
+      (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
+        √((n.1 (U.skeleton.inputClass k) : ℝ) / n.1 (U.skeleton.outputClass k)) *
+          winAvg (n.1 (U.skeleton.inputClass k)) (fun i => x i ^ 2))) ∧
+    (∀ n, Tendsto (fun j => ((n j : PosProfile C).1 (U.skeleton.inputClass k) : ℝ) /
+      (n j).1 (U.skeleton.outputClass k)) atTop atTop →
+      Tendsto (fun j => minDim (n j).1) atTop atTop →
+      (∀ B : ℝ, Tendsto (fun j => matsLaw M (Width (n j)) {W | chainMean U [r,k] k (n j) W ≤ B}) atTop (𝓝 0)) ∧
+      CosOscillates U (r := r) (k := k) n)
+""",
+)
+
+VARDIM_COUNTEREXAMPLE_6A = Claim(
+    name="vardim_counterexample_6a",
+    used_by="No rule reads it: why moving rank events alone do not ensure tracking",
+    statement=(
+        "A source-normalized program satisfies the restricted and test oscillation hypotheses throughout the "
+        "balanced box of factor two. Its scalar centres are continuous and its test centre is zero. On a balanced "
+        "schedule the moving rank event holds for every draw but a fixed test deviation has probability bounded away "
+        "from zero."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+    ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 3 4) (f : BorelFeedback.Row 6 × BorelFeedback.Row 4 → ℝ) (ε : ℝ) (η : ℝ≥0∞),
+      0 < ε ∧ 0 < η ∧
+      (∀ r ∈ ratioBox 2, RestrictedHyp P (P.balanced r) 6 ∧
+        P.zeroOsc (P.balanced r) (P.classTest 1 f) ∧ P.realLimit (P.balanced r) 1 f = 0) ∧
+      ContinuousOn (fun r => (P.pop (P.balanced r) 6).θ) (ratioBox 2) ∧
+      (∀ j, let n := profile6A j
+        n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 6 = Set.univ) ∧
+      (∀ᶠ j in atTop, let n := profile6A j
+        η ≤ matsLaw 3 (Width n) {W | ε ≤ |P.average .source n 1 f W|})
+""",
+)
+
+VARDIM_COUNTEREXAMPLE_6B = Claim(
+    name="vardim_counterexample_6b",
+    used_by="No rule reads it: the quadratic growth restriction on rank-free tests",
+    statement=(
+        "For every real q > 2, the source-normalized spike program has linearly bounded gates, a degree-q observable "
+        "and universal moving rank events along a balanced schedule. The moving population test diverges but is zero "
+        "at the limiting ratio, while the finite average equals zero with probability tending to one."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+∀ q : ℝ, 2 < q →
+    let α := (q-2)/(2*q)
+    let P := program6B α
+    let f := test6B q
+    SpikeAdmissible α q ∧
+    P.realLimit (P.balanced ![1,3/2]) 0 f = 0 ∧
+    Tendsto (fun j => P.realLimit (P.balanced (minimumRatios (profile6B j).1)) 0 f) atTop atTop ∧
+    (∀ j, let n := profile6B j
+      n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 4 = Set.univ) ∧
+    Tendsto (fun j => let n := profile6B j
+      matsLaw 2 (Width n) {W | P.average .source n 0 f W = 0}) atTop (𝓝 1)
+""",
+)
+
+VARDIM_COUNTEREXAMPLE_76 = Claim(
+    name="vardim_counterexample_76",
+    used_by="No rule reads it: why vector reads alone do not describe scalar feedback",
+    statement=(
+        "An input-normalized program with no vector-read refocusing derivation satisfies the exact hypotheses at "
+        "zero edge weights for the last coordinate and its bounded hyperbolic tangent. All pivots are positive "
+        "and both predicted means are zero. On a "
+        "quadratic-versus-linear width schedule, the empirical mean diverges in probability while the empirical "
+        "average of its hyperbolic tangent converges in probability to one."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+    ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),
+      U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
+      U.skeleton.source = P.source ∧ U.skeleton.target = P.target ∧
+      U.reads 0 = ∅ ∧ U.reads 1 = ∅ ∧ U.reads 2 = {0} ∧
+      (∀ k < 3, ∀ r, U.Opp r k → IsEmpty (Derivation U k r)) ∧
+      (∀ k < 3, ∀ (u v : BorelFeedback.Row k) (t : BorelFeedback.Row 4),
+        (∀ j : Fin k, j.val ∈ U.reads k → u j = v j) → P.gate k u t = P.gate k v t) ∧
+      ExactHyp P (P.edgeScales 0) 3 1 (fun x => x.1 2) ∧
+      (∀ k < 3, 0 < P.pivot (P.edgeScales 0) k) ∧
+      P.realLimit (P.edgeScales 0) 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => x.1 2) = 0 ∧
+      ExactHyp P (P.edgeScales 0) 3 1 (fun x => Real.tanh (x.1 2)) ∧
+      (∀ x : BorelFeedback.Row 3 × BorelFeedback.Row 4, |Real.tanh (x.1 2)| ≤ 1) ∧
+      P.realLimit (P.edgeScales 0) 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => Real.tanh (x.1 2)) = 0 ∧
+      (∀ B : ℝ, Tendsto (fun j => let n := profile76 j
+        matsLaw 2 (Width n) {W | P.average .input n 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => x.1 2) W ≤ B}) atTop (𝓝 0)) ∧
+      (∀ ε > (0 : ℝ), Tendsto (fun j => let n := profile76 j
+        matsLaw 2 (Width n) {W | ε ≤
+          |P.average .input n 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => Real.tanh (x.1 2)) W - 1|}) atTop (𝓝 0))
+""",
+)
+
+VARDIM_STEIN_MONOMIAL_NECESSITY = Claim(
+    name="vardim_stein_monomial_necessity",
+    used_by="No rule reads it: a moment-free obstruction to tightness",
+    statement=(
+        "Every refocusing tree admits a moment-free chain. Its expected output mean dominates the product of the "
+        "square roots of the closing width ratios. The absolute mean exceeds or equals half the product with "
+        "probability bounded below by a positive constant depending on the tree. Product divergence excludes "
+        "tightness and a finite limit, not tracking a moving centre. A positive class exponent gives a "
+        "quadratic-width schedule with divergent product; the root ratio diverges on that schedule if the class is "
+        "its input and the endpoints differ."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
+    (U : Usage C M) {k r : ℕ} (T : Refocusing U k r),
+    ChainAdmissible U T.chain k ∧
+    (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
+    (∀ n : PosProfile C, (1 : ℝ≥0∞) / (16 * 9 ^ (2*T.right.length-1)) ≤
+      matsLaw M (Width n) {W | Refocusing.monomial U T n / 2 ≤ |chainMean U T.chain k n W|}) ∧
+    (∀ n, Tendsto (fun j => Refocusing.monomial U T (n j)) atTop atTop →
+      ¬ ScheduleTight n (fun j => chainMean U T.chain k (n j))) ∧
+    (∀ a, 0 < Refocusing.exponent U T a →
+      Tendsto (fun j => Refocusing.monomial U T (wideClass a j)) atTop atTop) ∧
+    (∀ a b, U.skeleton.edge k = (a,b) → a ≠ b → 0 < Refocusing.exponent U T a →
+      Tendsto (fun j => ((wideClass a j).1 a : ℝ) / (wideClass a j).1 b) atTop atTop ∧
+      ¬ ScheduleTight (wideClass a) (fun j => chainMean U T.chain k (wideClass a j)))
+""",
+)
+
 VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
     name="vardim_transpose_spike_degree",
-    used_by="Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it",
+    used_by="Degree count behind the sharp transpose exponent; no rule consumes it",
     statement=(
-        "Spike degrees of the conditioned row maps (P445 (2.2)): MatMul t refocuses h^{r-1} for r ∈ refocus t and "
+        "Spike degrees of the conditioned row maps: MatMul t refocuses h^{r-1} for r ∈ refocus t and "
         "h^t reads g^r for r ∈ reads t, so degrees grow by p + 1 at most once per two MatMuls. β* = min(1, "
-        "(p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is maths only (P445, refereed)."),
+        "(p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is proved by `vardim_beta_star_rate` and `vardim_beta_star_sharp`."),
     terms=(),
     lean_identity="""
 ∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
@@ -1984,11 +2152,11 @@ VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
 
 VARDIM_TRANSPOSE_REFOCUS = Claim(
     name="vardim_transpose_refocus",
-    used_by="Refocusing step of the sharp transpose witnesses (P444 Thm 1.7, P445 (3.1), G9); no rule consumes it",
+    used_by="Refocusing step of the sharp transpose witnesses; no rule consumes it",
     statement=(
-        "Refocusing pieces of P445 (3.1): the row-1 identity for A Aᵀ h, the half-mass reflection bound for a "
-        "sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. Their composition and β* are "
-        "maths only."),
+        "Refocusing identities: the row-1 identity for A Aᵀ h, the half-mass reflection bound for a "
+        "sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. See `vardim_beta_star_rate` and "
+        "`vardim_beta_star_sharp` for the sharp exponent β*."),
     terms=(),
     lean_identity="""
 (∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
@@ -2029,7 +2197,10 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
-          VARDIM_BOREL_WITNESS, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
+          VARDIM_BOREL_WITNESS, VARDIM_COMPANION_IDENTIFY, VARDIM_STEIN_DIRECT_NECESSITY,
+          VARDIM_STEIN_MONOMIAL_NECESSITY,
+          VARDIM_COUNTEREXAMPLE_6A, VARDIM_COUNTEREXAMPLE_6B, VARDIM_COUNTEREXAMPLE_76,
+          VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",

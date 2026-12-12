@@ -3,7 +3,7 @@
 `Stated(name, ..., consequence=...)` call in the engine's sources whose name and consequence are literals, read
 statically (so the table does not depend on what a run imported or called); and, keyed by family, every premise stated
 per op (`assumptions.per_op`: `<family> at <op>`), from every one an activation's rules can state
-(`primitives.act.per_op_premises`); and, keyed by a rule reading no claim carries, a floored divisor's branch
+(`primitives.act.per_op_premises`); and, keyed by a rule reading no claim carries, divisor attainment and floor branches
 (`by_reading`). A `Stated` call with a computed name or consequence, or a `per_op` call of a family the table lacks, is
 `computed`: no entry, a gap (`tests/test_derivation_certificate.py`)."""
 from __future__ import annotations
@@ -54,10 +54,10 @@ def by_family() -> tuple[tuple[str, str], ...]:
 
 @cache
 def by_reading() -> tuple[tuple[str, str], ...]:
-    """(reading, family): a rule reading no claim carries, at an op resting on `<family> at <op>`: a floored divisor's
-    branch (`assumptions.floor_reading`, `assumptions.floor_branch`)."""
-    from ..assumptions import floor_branch, floor_reading
-    return tuple((floor_reading(bound), floor_branch("op", bound, "").family) for bound in (False, True))
+    """Per-op readings without a claim: divisor attainment and a floored divisor's branch."""
+    from ..assumptions import attained_divisors, floor_branch, floor_reading
+    floors = tuple((floor_reading(bound), floor_branch("op", bound, "").family) for bound in (False, True))
+    return (*floors, ("divisor", attained_divisors("op").family))
 
 
 def computed() -> list[tuple[str, int]]:
