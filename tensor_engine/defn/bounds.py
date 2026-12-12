@@ -454,9 +454,10 @@ def _pool(op, xs, weight, ctx):
 
 
 def _selected(parts, op, xs, ctx):
+    from ..primitives.route import executed_k
     _, _, sel, normalize, _, scale = parts
     members = extent(ctx, (sel.along.dim,))
-    if sel.executed_k(ctx) < members.value:
+    if executed_k(op, ctx) < members.value:
         return no_rule(op, "no finite bound: the top-k selection jumps where the biased scores tie")
     if normalize:
         return no_rule(op, "no finite bound: s / sum(s) is unbounded where the scores sum to 0")

@@ -382,11 +382,8 @@ def _memory(out, op, model, xs, name):
 
 
 def _top(sel, selector, model, op):
-    count = sel.executed_k
-    if isinstance(count, Dim):
-        count = model.ctx.size(count)
-    elif callable(count):
-        count = count(model.ctx)
+    from ..primitives.route import executed_k
+    count = sel.resolve(model.ctx) if sel.finite else executed_k(op, model.ctx)
     refuse_untracked(selector, model.refuse, op.output.name)
     allowed = ~selector.mask if sel.finite and selector.mask is not None else None
     axis = sel.labels.index(sel.along)
