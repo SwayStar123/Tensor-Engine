@@ -1478,13 +1478,13 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
   covariance), ms(h̄' − h̄) → (ηχ̊⟨ξ,ξ̄⟩/d)² E φ'(Z^h)² > 0 when ∫ φ'² > 0 (feature learning; φ Lipschitz, relu
   included) (`training_step_mup_limit`); under NTK scaling the feature change vanishes (continuous ℓ', e.g. squared loss)
-  (`training_step_ntk_contrast`); T SGD steps by a vector-parameter LLN: χ_t → χ̊_t, output and feature change converge
+  (`training_step_ntk_contrast`); T SGD steps by the envelope LLN (`Rate.lln_envelope`): χ_t → χ̊_t, output and feature change converge
   to the TP4 recursion (φ, φ' Lipschitz, so relu excluded from step 2) (`training_multistep_mup_limit`); Adam's first
   step (the shipped formula, ε > 0) in μP, including a positive self-input feature-change limit under positive
   derivative support and its ReLU/GELU/SiLU corollaries (`training_adam_step_limit`,
   `training_adam_feature_positivity`); a fixed batch of B inputs over T SGD steps
   (`training_batch_sgd_limit`) and T Adam steps (the shipped `calculus.Elementwise.execute` with EMA moments and bias correction,
-  `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
+  `training_adam_multistep_limit`), relu included by a.e. continuity (`LocReg.jump`) under a no-atom hypothesis at the kink
   (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
   rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below).
   Every later Adam step, `B = 1`, any `d`: the row moves on a positive-measure set iff the gradient history allows it
@@ -1495,7 +1495,7 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   exponential tail, `adam_cumulative_moving_event_iff_exp`); clamped activations cumulatively
   (`adam_cumulative_moving_event_iff_flat`, `_flat_left` for ReLU at any β₂; the per-step iff fails,
   `relu6_adam_moving_event_counterexample`, and for ReLU at β₂ = 0 < β₁,
-  `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs
+  `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LocReg.ratio` needs
   no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden matrix over T steps: the sections below
 
 ## L4 — universality beyond Gaussian init (`claims/universality.py`)
@@ -2333,8 +2333,7 @@ plus the stated desiderata).
   set of φ' (`derivNull`), probes on raw weight entries (removed).
 - Open (todo P0.4): more than one step, batches, the shipped lr in the lexicographic part; relu, gelu / silu
   (numerically true at k ≤ 2, findings 2026-11-01); residual depth α, other
-  optimizers, other graph classes (`EndGoal` is a schema); the `LocPolyF` adapter (`RatesJoint.lean`; needs `LocPoly`
-  for `Fin r` parameters).
+  optimizers, other graph classes (`EndGoal` is a schema).
 
 ## Composition theorem: an abstract interpreter (task 70; `formal/TensorEngine/AbsInt/`, claims `absint`)
 A tensor's abstract value is a certificate (`Cert`: the engine's exponent, explicit constants `lo`/`hi`, a width
@@ -2655,8 +2654,7 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
   (ii) activations: relu (kink: needs a no-atom route), gelu / silu (non-monotone: new integral sign proofs);
   monotone φ taking both signs without being odd is false at one constant;
   (iii) residual depth α, other optimizers, other graph classes (`EndGoal` is a schema);
-  (iv) the `LocPolyF` adapter (`RatesJoint.lean`): restate `LocPoly` for `Fin r` parameters so it can go;
-  (v) `keeps_sign` is False for one-sided / blocked SOAP (u·sign(v)ᵀ on paper, but no executed step to check it
+  (iv) `keeps_sign` is False for one-sided / blocked SOAP (u·sign(v)ᵀ on paper, but no executed step to check it
   against).
 - **Claim statement length.** About 200 other claim `statement`s are over 1500 characters (`claims/*.py`, e.g.
   norm_limit, prenorm_limit, residual_limit, trained_*, attention_*, muon_batch), mostly proof sketches the Lean module
