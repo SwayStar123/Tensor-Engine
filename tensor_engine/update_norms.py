@@ -648,7 +648,7 @@ class PostSecondMoment(Wrapper):
     @property
     def peak_axes(self):
         block = self.block.transposed() if self.flipped else self.block
-        return block.peak_axes.after(self.inner.peak_axes)
+        return block.peak_axes.after(self.inner.normalized_peak_axes)
 
     def sign_type(self, eps_vanishing):
         return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS

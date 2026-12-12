@@ -339,6 +339,8 @@ SIGN = Elementwise(damped=False)
     Elementwise(moment="factored"), SIGN, Orthogonal(), Balanced(), Balanced(iterations=1),
     LAMB.transform, LARS.transform, GRADIENT_RMS, UnitRMS(Elementwise(memory_class="fixed"), by="actual"),
     UnitRMS(SIGN, by="actual"), PostSecondMoment(block="rows"), SignOrthogonal(), Kronecker(), Rotated(),
+    PostSecondMoment(Elementwise(memory_class="fixed"), block="columns"),
+    PostSecondMoment(Elementwise(memory_class="fixed"), block="rows"),
     Grafted(Identity(memory_class="fixed"), SIGN), Dual("rows"), Dual("columns"), Dual("sign"), Dual("spectral")
 ], ids=lambda tr: tr.name)
 def test_ce_readout_step_uses_the_transform_coordinate_bound(transform):
