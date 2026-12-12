@@ -241,6 +241,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O14 [Stream fixed points](research/stream_fixed_points.md).** Changes, gradients, noise and copy
     deviations use Bekić or refuse; no iteration cap or fitted free-pass budget. Open: certified joint
     max-strategy traces for mutual waits; ordinary rule replay dominates V4's sweep time.
+    Leastness outside joint extraction assumes an unchecked monotone prefix, including the nested copy rounds.
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source

@@ -8314,8 +8314,8 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
           injected, deviations: dict, forward, like, streams: dict, weak: tuple,
           held: dict | None = None):
     """One sweep of `_sweep_changes`: (its context, forward scales, changes, the updated streams). ``weak``:
-    `unattained_gradients`' parameters and tensors. ``held``: see `_sweep`. The context keeps the regimes its forward and change
-    readings rest on (`claims.core.regimes_read`), each once: the returned pass's are the evaluation's."""
+    `unattained_gradients`' parameters and tensors. ``held``: see `_sweep`. The context keeps the regimes its
+    forward and change readings rest on (`claims.core.regimes_read`), each once."""
     ctx = _EvalContext(graph, assumptions, factors, like)
     ctx.deviations = deviations
     ctx.weak_params, ctx.unattained = weak

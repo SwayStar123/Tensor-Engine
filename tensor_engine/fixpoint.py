@@ -188,7 +188,8 @@ class _Refusal:
 
     @classmethod
     def capture(cls, error):
-        witnesses = {name: value for name, value in vars(error).items() if name in ("ray", "rays", "values", "variable", "witness")}
+        fields = ("ray", "rays", "values", "variable", "witness")
+        witnesses = {name: value for name, value in vars(error).items() if name in fields}
         return cls(type(error), error.args, witnesses)
 
     def raised(self):

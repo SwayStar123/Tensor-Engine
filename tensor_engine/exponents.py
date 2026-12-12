@@ -849,11 +849,12 @@ def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
         # those below
         monos = list(dict.fromkeys(m for g in kept for m in g))
         above = tuple(m for m in monos if _violation(envelope.groups, ((m,),)) is None)
+        # Stay inside the metered reducer: only the outer normal charges equation work or enforces a size limit.
         if above and _same(envelope.groups, (above,)):
-            return normal([list(above)])
+            return _reduced(_sorted((above,)))[0]
         below = [(m,) for m in monos if _violation(((m,),), envelope.groups) is None]
         if below and _same(envelope.groups, tuple(below)):
-            return normal([list(g) for g in below])
+            return _reduced(_sorted(below))[0]
     return envelope
 
 
