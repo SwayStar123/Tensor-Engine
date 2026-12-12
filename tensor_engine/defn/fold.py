@@ -12,8 +12,10 @@ def matches(normalized, t):
     if not isinstance(t, term.Fold) or not isinstance(t.stream, term.Input) or t.stream.index != 0:
         return False
     step = t.step
+    square = own_square(step)
+    if normalized is None:
+        normalized = square is not None
     if normalized:
-        square = own_square(step)
         if square is None or square.how != "mean" or square.groups != 1:
             return False
         step = square.arg.args[0]

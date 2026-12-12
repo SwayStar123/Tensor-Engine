@@ -170,6 +170,36 @@ def _point(t):
     raise NotImplementedError(f"No pointwise exponent rule for {t}")
 
 
+def _broadcast_parameter(b):
+    """Broadcast one entry, possibly from a same-scale crop or a fixed row table."""
+    match b:
+        case term.Param():
+            return True
+        case term.Move(ix=term.Aff(tap=None, stride=1, kernel=1), args=(term.Param(labels=(stored,)),),
+                       labels=(target,)):
+            return stored.dim.size == target.dim.size
+        case term.Ein(args=(term.Pred(pred=("=", row, ("table", _, q, k))),
+                            term.Param(labels=(first, *suffix)))):
+            return (row == first and not row.dim.size.powers and q.sort == term.POSITION and k.sort == term.KEY
+                    and b.labels == (q, k, *suffix))
+    return False
+
+
+def _family(t):
+    """An individual term, or all the arms selected by an op attribute. Each must match the same summary."""
+    from . import fold, normalise, selection
+    arms = t.items() if isinstance(t, dict) else ((None, t),)
+    if not arms:
+        return None
+    if all(fold.matches(k, v) for k, v in arms):
+        return fold.writes(_point(X), _point(Y))
+    if all(selection.matches(k, v) for k, v in arms):
+        return selection.selected(_point(X), _point(Y))
+    if all(normalise.matches(k, v) for k, v in arms):
+        return normalise.normalise(_point(X))
+    return None
+
+
 def read(t: term.Term | dict[str | bool, term.Term]) -> Reading:
     match t:
         case term.Rec():
@@ -190,22 +220,10 @@ def read(t: term.Term | dict[str | bool, term.Term]) -> Reading:
                 draw.labels in (x.labels, x.labels[:1])):
             from .mask import masked
             return masked(_point(x))
-        case term.Co(fn="add", args=(term.Input() as x, term.Param() as w)) if set(w.labels) <= set(x.labels):
+        case term.Co(fn="add", args=(term.Input() as x, w)) if set(w.labels) <= set(x.labels) and _broadcast_parameter(w):
             scale = r.Else(Var("sigma"), r.Need(Var("grown"), "grown"))
             added = _binary("add", _point(x), Reading(scale, r.UPDATE, lambda g: ()))
             return replace(added, parameter=broadcast())
-        case {False: term.Fold() as add, True: term.Fold() as projected} if len(t) == 2:
-            from .fold import matches as write, writes
-            if write(False, add) and write(True, projected):
-                return writes(_point(X), _point(Y))
-        case {False: term.Co() as raw, True: term.Co() as divided} if len(t) == 2:
-            from .selection import matches as ranked, selected
-            if ranked(False, raw) and ranked(True, divided):
-                return selected(_point(X), _point(Y))
-        case dict() if t:
-            from .normalise import matches, normalise
-            if all(matches(k, arm) for k, arm in t.items()):
-                return normalise(_point(X))
         case term.Co(fn="mul", args=(term.Ein(args=(a, term.Param() as w)) as product, term.Fac())):
             from .matrix import contracts, contraction
             if contracts(a, w, product.labels):
@@ -225,7 +243,7 @@ def read(t: term.Term | dict[str | bool, term.Term]) -> Reading:
         case term.Co(fn="mul", args=(term.Co(fn="mul" | "div", args=(term.Input() as a, table)), term.Fac())) if (
                 all(isinstance(node, (term.Const, term.Buf, term.Co)) for node in term.walk(table))):
             return _fixed(_point(a))
-        case term.Co(fn=fn, args=(term.Input(index=0) as a,)) if fn is FN:
+        case term.Co(fn=fn, args=(term.Input(index=0) as a,)) if fn is FN or fn in ACTIVATIONS:
             return _activation(_point(a))
         case term.Co(fn="add", args=(term.Input() as a, term.Co(fn="mul", args=(
                 term.Param() as w, term.Co(fn="sub", args=(term.Input() as b, start)))))) if (
@@ -233,7 +251,7 @@ def read(t: term.Term | dict[str | bool, term.Term]) -> Reading:
             return _interpolate(_point(a), _point(b))
         case term.Co(fn="mul", args=(term.Input() as a, term.Param() as w)) if set(w.labels) <= set(a.labels):
             return _diagonal(_point(a))
-    return _point(t)
+    return _family(t) or _point(t)
 
 
 def derive(name: str, t: term.Term | dict[str | bool, term.Term], forward_homogeneity=None):

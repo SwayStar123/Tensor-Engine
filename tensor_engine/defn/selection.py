@@ -23,6 +23,8 @@ def matches(normalize, t):
             pass
         case _:
             return False
+    if normalize is None:
+        normalize = isinstance(a, term.Co) and a.fn == "div"
     if normalize:
         match a:
             case term.Co(fn="div", args=(w, term.Co(fn="add", args=(

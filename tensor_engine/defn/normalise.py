@@ -30,17 +30,22 @@ def own_square(t):
 def matches(variant, t):
     """Centring and the square must have the same group partition."""
     match t:
+        case term.Co(fn="mul", args=(y, term.Const(labels=()))):
+            t = y
+    match t:
         case term.Co(fn="mul", args=(y, term.Param() as gain)) if set(gain.labels) <= set(y.labels):
             t = y
     square = own_square(t)
-    if not square or square.how != ("sum" if variant in L2.values else "mean"):
+    if not square or square.how not in ("sum", "mean"):
+        return False
+    if variant is not None and (square.how == "sum") != (variant in L2.values):
         return False
     match square.arg.args[0]:
         case term.Input(index=0):
             return variant not in CENTRED.values
         case term.Co(fn="sub", args=(term.Input(index=0) as a, term.Red(how="mean") as mean)) if (
                 mean.arg is a and mean.over == square.over and mean.groups == square.groups):
-            return variant in CENTRED.values
+            return square.how == "mean" and (variant is None or variant in CENTRED.values)
     return False
 
 
