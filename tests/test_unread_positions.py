@@ -778,6 +778,34 @@ def test_a_whole_window_read_crosses_entrywise_maps(kind):
         assert result.params[name].eps_gradient is not None
 
 
+@pytest.mark.parametrize("window", [True, False], ids=["token_window", "unmasked_table"])
+def test_biased_token_projections_and_an_unmasked_score_table_keep_their_eps(window):
+    from tensor_engine.assumptions import VISIBLE_TOKEN_VARIATION
+    g = Graph()
+    d, head = g.dim("d", width=1), g.dim("head", base_size=4)
+    x = g.linear(g.input("tokens", g.dim("vocab", base_size=32)), d, "embed")
+    q, k = (g.bias(g.linear(x, head, name), name + "b") for name in ("Q", "K"))
+    scores = g.contract(q, k, head, "scores")
+    if window:
+        logits = g.keymask(scores, "window", "window", count=2)
+    else:
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        logits = g.score_bias(scores, "W", g.dim("rows", base_size=2), table, zero_init=False)
+    weights = g.softmax(logits, "probs", mask="none")
+    y = g.attend(weights, g.linear(x, head, "V"), "attended")
+    out = g.linear(y, g.dim("classes"), "out")
+    g.loss(out, CROSS_ENTROPY)
+    g.return_inputs.append(out)
+    result = derive_for(g, ADAM)
+    rules = parameterize(result, ADAM)
+    for name in ("Q", "K", "Qb", "Kb") if window else ("W",):
+        assert result.params[name].eps_gradient is not None
+        assert (VISIBLE_TOKEN_VARIATION in rules[name].assumes) is window
+    assert VISIBLE_TOKEN_VARIATION not in rules["V"].assumes
+    if not window:
+        assert rules["W"].eps == Mono.of(width="-1/2")
+
+
 def test_only_a_matching_window_selector_carries_its_support():
     g = Graph()
     d = g.dim("d")

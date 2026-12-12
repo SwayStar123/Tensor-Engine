@@ -16,7 +16,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
-from ..physical_layout import PhysicalLayout, expanded, factors
+from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
@@ -150,9 +150,22 @@ def _slot_view(op):
     before, after = op.inputs[0].physical_layout, op.output.physical_layout
     kept = tuple(axis for axis in after if not _single(axis))
     if before is not None:
-        return kept == tuple(axis for axis in before if not _single(axis))
+        old = tuple(axis for axis in before if not _single(axis))
+        # With batch and every feature fixed, a single remaining extent is forced by element count,
+        # even if one layout names it by a traced size and the other by an input axis.
+        if len(old) != len(kept):
+            return False
+        changed = [(a, b) for a, b in zip(old, kept) if a != b]
+        return not changed or len(changed) == 1 and all(
+            t != "batch" and not holds_features(t) for t in changed[0])
     # No recorded layout: the canonical batch, position, features.
     return len(kept) == 2 + len(op.inputs[0].dims) and kept[0] == "batch" and kept[2:] == op.inputs[0].dims
+
+
+def _one_position(layout):
+    """Moving feature or singleton axes around a single position axis keeps its row indices."""
+    return (bool(layout) and layout[0] == "batch"
+            and sum(not holds_features(a) and not _single(a) for a in layout[1:]) == 1)
 
 
 class Reshape(BaseValue, InitRows, Gather, Primitive):
@@ -272,8 +285,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             relation = replace(relation, features=tuple(
                 ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))
         view = _slot_view(op)
-        return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None,
-                        uniform=view, origins=(0,) if view else ())
+        rows = 1 if relation.kind == "identity" and relation.keys == "identity" else None
+        if view and _one_position(x.physical_layout) and _one_position(op.output.physical_layout):
+            relation = replace(relation, positions="identity", keys="identity")
+        return IndexMap((relation,), rows, uniform=view, origins=(0,) if view else ())
 
     def output_layout(self, op):
         x = op.inputs[0]
