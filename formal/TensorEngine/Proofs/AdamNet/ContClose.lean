@@ -596,8 +596,9 @@ theorem mE_seq {j : ℕ} (hj : j < net.K T) :
   ToConst.of_toZero (toConst_const _) ((sgood_all hreg hwf hno hη hΛ hΛ₀).mom j hj)
 
 /-- **Every degree-1 pseudo-Lipschitz average of the row expressions at steps ≤ T along η converges** to its
-    expectation over the limit rows at η₀ (the expressions regular: kernels without steps). -/
-theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T)
+    expectation over the limit rows at η₀ (the expressions regular, their kernel sites without atoms). -/
+theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.RegPW net.Bdd ∧ (sel d).2 ≤ T)
+    (hsite : ∀ d, (sel d).1.Sites ((net.scaleLr η₀).SiteNA T (net.Of0 T η₀) (sel d).2))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
     ToConst (M := net.nMat T)
       (fun n Ws => (∑ i, f fun d => (net.scaleLr (η n)).reR ((net.scaleLr (η n)).aA T Ws i)
@@ -606,14 +607,16 @@ theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (se
         ((net.scaleLr η₀).zStar T ((net.scaleLr η₀).Ostar T) ξ) (sel d).2 (sel d).1) ∂(stdPi ((net.scaleLr η₀).K
             T))) := by
   have hG := sgood_all hreg hwf hno hη hΛ hΛ₀
+  have hsite' : ∀ d, (sel d).1.Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) (sel d).2) := fun d =>
+    RE.Sites.mono (fun _ _ h => siteAt_frz hΛ₀ (hsel d).2 h) _ (hsite d)
   have hbr : ∀ c, |c| ≤ Λ → ∀ u z (d : Fin D), (net.scaleLr (net.rdLr T Λ (net.putLr T c z))).reR u
       (net.putLr T c z) (sel d).2 (sel d).1 = (net.scaleLr c).reR u z (sel d).2 (sel d).1 := fun c hc u z d => by
     rw [rdLr_putLr hc, reR_putLr' u z (hsel d).2]
   have h := (rowsLLN_frz hwf hreg hno).avg_transfer
     (q := fun d u z => (net.scaleLr (net.rdLr T Λ z)).reR u z (sel d).2 (sel d).1)
-    (fun d => frz_reR hwf hreg hno hΛ₀ (hsel d).2 (hsel d).1.pw (reg_sites_frz (hsel d).1))
+    (fun d => frz_reR hwf hreg hno hΛ₀ (hsel d).2 (hsel d).1 (hsite' d))
     (fun d => SC_sreR_all hreg hwf hno hη hΛ hΛ₀ hG le_rfl (hsel d).2 (fun b => slot_lt_K ((hsel d).2) b)
-      (fun v => vslot_lt_K T v) (hsel d).1.pw (reg_sites_frz (hsel d).1)) hf
+      (fun v => vslot_lt_K T v) (hsel d).1 (hsite' d)) hf
   simpa only [hbr _ (hΛ _), hbr _ hΛ₀] using h
 
 /-- **The mean square of the own-update direction at learning rates η n converges** to its limit at η₀: matrix k at
