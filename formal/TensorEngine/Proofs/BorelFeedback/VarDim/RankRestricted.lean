@@ -34,7 +34,7 @@ def SurrogateContinuity (K : ℕ) (R : ℝ) : Prop :=
     if P.pivot (P.balanced r) j = 0 ∧ a.val ∈ P.keep (P.balanced r) j (cls P.mat P.tr j) then
       P.coef (P.balanced r) j a else 0) (ratioBox R)
 
-private lemma keep_eq_of_earlier_zeros {a b : C → ℝ} {k : ℕ} (hk : k < K)
+lemma keep_eq_of_earlier_zeros {a b : C → ℝ} {k : ℕ} (hk : k < K)
     (hA : RestrictedHyp P (P.balanced a) K) (hB : RestrictedHyp P (P.balanced b) K)
     (hz : ∀ j < k, P.pivot (P.balanced a) j = 0 ↔ P.pivot (P.balanced b) j = 0)
     (w : Fin (2*M)) : P.keep (P.balanced a) k w = P.keep (P.balanced b) k w := by

@@ -40,7 +40,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.Companion",
-                                 "TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes")
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
 AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
@@ -999,6 +1000,25 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
 """,
 )
 
+VARDIM_RANK_BOX = Claim(
+    name="vardim_rank_box",
+    used_by="Variable-width Gaussian matrix programs with feedback; no rule consumes this claim",
+    statement="A fixed pivot pattern gives continuous population centres and regression data and uniform tracking on the rank event without any lower bound on its probability.",
+    terms=(),
+    lean_identity="""
+open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) {R : ℝ}
+    {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZeros P K R)
+    (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
+    (hf : ∀ r ∈ ratioBox R, P.zeroOsc (P.balanced r) (P.classTest c f)),
+    CentersContinuous P (ratioBox R) P.balanced c f ∧ SeedContinuity P K R ∧ SurrogateContinuity P K R ∧
+    BoxTails P R c f (fun n => P.rankEvent (P.balanced a) .source n K) ∧
+    BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1))
+      (fun n => P.rankEvent (P.balanced a) .source n K) ∧
+    RankBoxCorollaries P c f (R := R) (fun n => P.rankEvent (P.balanced a) .source n K)
+""",
+)
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
           NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
@@ -1029,6 +1049,7 @@ CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEAS
           VARDIM_DIRECTED_RANKFREE,
           VARDIM_INITIAL_SCALARS,
           VARDIM_CONVENTION_I_DIRECTED,
-          VARDIM_FEEDBACK_RATIO_MODES)
+          VARDIM_FEEDBACK_RATIO_MODES,
+          VARDIM_RANK_BOX)
 
 __all__ = claim_exports(globals())

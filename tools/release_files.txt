@@ -1304,6 +1304,7 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/PrefixTransport.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ProductTracking.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ProjectedWindowMoments.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankBox.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankContinuity.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankData.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankFreeCoupling.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankFreeFrozen.lean
@@ -1313,7 +1314,13 @@ formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankFreeReferenceRates.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankFreeScalarRates.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankFreeWindowCutoff.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankGeometry.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankKernel.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankLaw.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankRestricted.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankScalars.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankSeeds.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankSurrogate.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankSweep.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RankZeroLocal.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RatioMarginal.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/RatioModes.lean

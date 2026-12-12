@@ -24,6 +24,7 @@ import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates
 import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity
 open MeasureTheory
 open Filter
 open scoped Topology
@@ -582,5 +583,19 @@ def vardim_feedback_ratio_modes_identity : Prop :=
         ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
           |(matsLaw M (Width (n j)) {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}).toReal -
             (P.classLaw (P.balanced ρ) K c N).toReal| < ε)
+
+/-- A fixed pivot pattern gives continuous population centres and regression data and uniform tracking on the rank event without any lower bound on its probability.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_rank_box_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) {R : ℝ}
+      {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZeros P K R)
+      (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
+      (hf : ∀ r ∈ ratioBox R, P.zeroOsc (P.balanced r) (P.classTest c f)),
+      CentersContinuous P (ratioBox R) P.balanced c f ∧ SeedContinuity P K R ∧ SurrogateContinuity P K R ∧
+      BoxTails P R c f (fun n => P.rankEvent (P.balanced a) .source n K) ∧
+      BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1))
+        (fun n => P.rankEvent (P.balanced a) .source n K) ∧
+      RankBoxCorollaries P c f (R := R) (fun n => P.rankEvent (P.balanced a) .source n K)
 
 end TensorEngine
