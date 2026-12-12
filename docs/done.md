@@ -1,4 +1,6 @@
 # Done
+- **G5 Borel programs with moment feedback, square (2026-12-12).** O(n⁻ˢ) and a.s. limits, modes and rank stability for
+  Borel polynomially bounded maps with transposes when zero pivots are exact near the limit (`borel_feedback_*`).
 - **G9 sharp VarDim concentration exponent (2026-12-12).** β* for every moment-free pseudo-Lipschitz program with
   transposes and reuse, attained in each class, with the exact a.s. schedule criterion (`vardim_beta_star_*`).
 - **G5b parameter-controlled NETSOR⊤⁺ (2026-12-12).** The corrected theorem needs growth only near the limit moments and
