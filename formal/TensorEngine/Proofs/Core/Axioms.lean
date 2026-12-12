@@ -14,6 +14,7 @@ import TensorEngine.Proofs.Core.ScalarEntry
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.ScalarKeys
+import TensorEngine.Proofs.Core.ScalarProject
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
@@ -47,6 +48,8 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.jet_sound
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
+#print axioms Scalar.keyReply_sound
+#print axioms Scalar.keeps_sound
 
 end TensorEngine.Core
 

@@ -143,6 +143,8 @@ def _storage(attrs):
 
 def _physical(op, before):
     attrs = op.attrs
+    if "order" in attrs and before is not None and len(before) != len(attrs["order"]):
+        before = None
     labels = movement.axes(before) if before is not None else _storage(attrs)
     if "order" in attrs:
         return term.move(tuple(labels[j] for j in attrs["order"]), term.Radix((), ()), term.Input(labels, 0))
@@ -300,10 +302,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
         attrs = {} if order is None else {"order": tuple(order)}
-        output = graph._op(Reshape.kind, (x,), dims, name, **attrs)
-        if x.placement is not None and "order" in attrs and len(attrs["order"]) == len(x.placement):
-            output.placement = tuple(x.placement[k] for k in attrs["order"])
-        return output
+        return graph._op(Reshape.kind, (x,), dims, name, **attrs)
 
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,

@@ -82,7 +82,10 @@ def feature_order(dims, placed) -> tuple[int, ...]:
 
 def placement(t):
     """The executed storage roles; traced axes need not include a logical singleton position."""
-    return t.placement or t.physical_layout
+    # Tracing can install the executed reshape after construction inferred a provisional placement.
+    if t.producer is not None and "physical_shape" in t.producer.attrs:
+        return t.physical_layout
+    return t.placement if t.placement is not None else t.physical_layout
 
 
 def leading(t, pairwise=False) -> tuple[Label, ...]:

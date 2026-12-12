@@ -253,8 +253,17 @@ def _measure(request, nodes, step):
             # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
             data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
             labels = next(n.labels for n in nodes if isinstance(n, term.Input))
+            if isinstance(t.arg, term.Input) and t.groups == 1 and all(l.sort == term.FEATURE for l in t.over):
+                row = data[t.arg.index]
+                axes = _row_axes(t.arg.labels, t.over, row.ndim, bool(t.axes))
+                if not axes or any(row.shape[i] == 0 for i in axes):
+                    return False
+                maxima = row.amax(axes, keepdim=True)
+                return _rows(f"{request}{idx} ", maxima, maxima, False)
             # A row probe may omit the trailing feature axes, never the query or key.
             pad = max(0, len(labels) - data[0].ndim) if any(l.sort == term.KEY for l in labels) else 0
+            if pad and any(l.sort != term.FEATURE for l in labels[-pad:]):
+                return False
             data[0] = data[0].reshape(*data[0].shape, *((1,) * pad))
             interp = _Interpreter(step.op, data, None, step.ctx)
             for x in nodes:
