@@ -405,15 +405,6 @@ def vardim_null_ratio_invariance_identity : Prop :=
       let mask : BorelFeedback.Row k → BorelFeedback.Row k := fun u j => if out j = c then u j else 0
       SameNull (μ.map mask) (ν.map mask))
 
-/-- At positive ratios the P76 prefix event has restricted absolute continuity before cropping to an active window, with every inverse minimum-width tail order (P446 Theorem 2.3).
-    Used by: Local Borel null-set avoidance on padded prefixes; no engine rule reads it.. -/
-def vardim_local_prefix_event_identity : Prop :=
-  open Programs Programs.Measurable VardimReal VardimReal.Forward BorelFeedback.VarDim in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {S : Spec C} {T : ℕ} {r : C → ℝ},
-    MeasProgram S T → (∀ b, 0 < r b) → ∀ {A : (k : ℕ) → (BorelFeedback.Row k → ℝ) → Prop},
-    TestClass S.mat S.tr (fun a => localScale S r (cls S.mat S.tr a))
-      (rowGate S T) (localTheta S S.tr r) A → ∀ s, LocalPrefixSupport S T r s
-
 /-- The retained population law splits as a product across width classes. Reconstructing a masked row depends only on the free coordinates of that class (P449 Lemma 6.0).
     Used by: Localization of Borel feedback envelopes to a single active class; no engine rule reads it.. -/
 def vardim_class_factor_identity : Prop :=
@@ -421,10 +412,20 @@ def vardim_class_factor_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
       {P : BorelFeedback.VarDim.Program C M L} {p : Scales} {q : BorelFeedback.StagePolicy L},
     Valid P p q K → k ≤ K →
-    ((P.pop p k).law.map (splitPositive P p k) = Measure.pi (fun c => classPosLaw P p k c)) ∧
-    (∀ dead b t (x y : BorelFeedback.Row k) c, P.mask c x = P.mask c y →
-      P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) x) (BorelFeedback.pick (P.deadAt p dead k) x)) =
-      P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) y) (BorelFeedback.pick (P.deadAt p dead k) y)))
+      ((P.pop p k).law.map (splitPositive P p k) = Measure.pi (fun c => classPosLaw P p k c)) ∧
+      (∀ dead b t (x y : BorelFeedback.Row k) c, P.mask c x = P.mask c y →
+        P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) x) (BorelFeedback.pick (P.deadAt p dead k) x)) =
+        P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) y) (BorelFeedback.pick (P.deadAt p dead k) y))) ∧
+      ∀ {ι : Type u} [Fintype ι] {ν : Measure (BorelFeedback.Row (Fintype.card ι))} {d : ℕ} {μ : Measure (BorelFeedback.Row d)}
+        [IsProbabilityMeasure ν] [IsProbabilityMeasure μ] (r₀ : ℝ)
+        (D : ℝ → BorelFeedback.Row d × BorelFeedback.Row (Fintype.card ι) → ℝ)
+        (N : Set (BorelFeedback.Row d × BorelFeedback.Row (Fintype.card ι))), MeasurableSet N → (μ.prod ν) N = 0 →
+        (∀ r, Measurable (D r)) → (∀ r, 0 < r → r ≤ r₀ → Integrable (D r) (μ.prod ν)) →
+        ∃ N' : Set (BorelFeedback.Row d), MeasurableSet N' ∧ μ N' = 0 ∧
+          (∀ u ∉ N', ∀ᵐ v ∂ν, (u,v) ∉ N) ∧
+          ∃ D' : ℝ → BorelFeedback.Row d → ℝ, (∀ r, Measurable (D' r)) ∧
+            (∀ r u, D' r u = ∫ v, D r (u,v) ∂ν) ∧
+            ∀ r, 0 < r → r ≤ r₀ → (∫ u, D' r u ∂μ) = ∫ uv, D r uv ∂(μ.prod ν)
 
 /-- On a balanced width box, moment-free programs with Borel polynomially bounded gates avoid class null sets and preserve almost-sure linear identities uniformly at all inverse-power orders. Every fixed Borel feature vector has stable empirical Gram kernel and rank, without a feature moment hypothesis (P446 Theorem 2.3).
     Used by: Rank stability of Borel rectangular matrix programs; no engine rule reads it. -/
@@ -521,7 +522,8 @@ def vardim_rankfree_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
       {R : ℝ} (h : ∀ r ∈ ratioBox R, RankFreeHyp P (P.balanced r) K c f),
-      CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M)
+      CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
+      BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M)
 
 /-- With input normalization, moment-free Borel gates have uniform null-set avoidance and Gram stability on directed Stein boxes.
     Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
@@ -570,7 +572,9 @@ def vardim_convention_i_directed_identity : Prop :=
         companionCenter P c f σ = ((P.pop (sourceScales P σ) K).θ, P.realLimit (sourceScales P σ) c f)) ∧
       P.Tails (Filter.principal (directedBox (conventionIEdges P K) R)) .source K c f
         (sourceScales P ∘ transposeScales P K) (allDraws M) ∧
-      LatticeAS.{u} P c f .source (directedBox (conventionIEdges P K) R) (sourceScales P ∘ transposeScales P K)
+      LatticeAS.{u} P c f .source (directedBox (conventionIEdges P K) R) (sourceScales P ∘ transposeScales P K) ∧
+      ∀ n : PosProfile C, P.realLimit (sourceScales P (transposeScales P K n)) c f =
+        P.realLimit (P.balanced (VardimRate.minimumRatios n.1)) c f
 
 /-- At one positive limiting ratio, exact feedback gives marginal, conditional and distinct-row modes, with setwise tracking for constant feedback.
     Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
@@ -640,6 +644,9 @@ def vardim_directed_feedback_identity : Prop :=
         ReorderingConclusion P c f A R) ∧
       ((∀ g ∈ gammaBox E R, ConstantHyp P (P.edgeScales g) K) → DirectedRigidity (K := K) P c R) ∧
       (OneOrientation P K → CtrlHyp P c f unitScales →
-        P.Tails ⊤ .input K c f (fun _ => unitScales) (allDraws M))
+        (∀ k ≤ K, ProbabilityTheory.IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
+          ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧
+        P.Tails ⊤ .input K c f (fun _ => unitScales) (allDraws M) ∧
+        LatticeAS.{u} P c f .input Set.univ (fun _ => unitScales))
 
 end TensorEngine

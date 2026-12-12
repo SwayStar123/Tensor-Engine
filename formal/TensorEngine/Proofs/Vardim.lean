@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Blocks.UniversalWitness
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
 import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
 import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 import TensorEngine.Proofs.VardimRate.BorelInitial
