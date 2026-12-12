@@ -54,7 +54,7 @@ private theorem feedbackInput_of_agree (p q : ℕ) (hp : P.Valid p q) (ρ : C �
     (fun t ht s => (S.stage_coef_of_le ρ (Nat.le_succ k) (ht.trans_le hi) s).symm)
     (fun _ ht => (P.pad_prefixHats θ hk z (ht.trans_le (hi.trans (Nat.le_succ k)))).symm)]
 
-/-- Identify the next correction using the shipped uniqueness theorem, not coefficient uniqueness. -/
+/-- Identify the next correction using the uniqueness theorem, not coefficient uniqueness. -/
 theorem correction_agreement_step (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (θ : P.Params) {k : ℕ} (hk : k < P.T) (hcov : P.CovAgree ρ θ (k+1) hk)
     (hrow : ∀ᵐ z ∂Programs.stdPi P.T, P.RowsAgree ρ θ k hk.le z)

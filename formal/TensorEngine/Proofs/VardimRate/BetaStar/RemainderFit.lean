@@ -149,7 +149,7 @@ def hError (n : C → ℕ) (x : P.Sample n) (θ : P.Params) (t : Fin P.T) : Vec 
   P.inputs n x.1 t - embed n (P.spec.inputClass t)
     (fun i => P.rowH θ (P.gaussianRow n x (P.spec.inputClass t) i) t)
 
-/-- The deterministic conclusions of Lemma 5 (first error zero; output and Gram anchoring). -/
+/-- A prefix fit with exact initial output and controlled input and output errors. -/
 structure RawFit (n : C → ℕ) (x : P.Sample n) (p : ℕ) (K : P.Radii R) (B Y : ℝ) (cutoff : ℕ) where
   θ : P.Params
   prefix_bound : ∀ t ≤ cutoff, P.PrefixBound θ t (K.radius t)

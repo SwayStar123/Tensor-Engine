@@ -26,14 +26,14 @@ def rowAverage (n : C → ℕ) (x : P.Sample n) (c : C) (F : (Fin P.T → ℝ) �
 def rowMean (c : C) (F : (Fin P.T → ℝ) → ℝ) : ℝ :=
   ∫ z, F (P.mask c z) ∂Programs.stdPi P.T
 
-/-- Lemma 4: Envelope conditions. -/
+/-- Bounds on the largest row and the two empirical power averages. -/
 structure EnvelopeGood (n : C → ℕ) (x : P.Sample n) (p q : ℕ) (K M δ Y : ℝ) : Prop where
   max_row : ∀ c i, ‖P.gaussianRow n x c i‖ ≤ M * Real.sqrt Y
   gram_envelope : ∀ c, P.rowAverage n x c (fun z => 1 + ‖z‖ ^ (2 * (p+1) ^ (P.depth / 2))) ≤ M
   output_envelope : ∀ c, P.rowAverage n x c
     (fun z => 1 + ‖z‖ ^ ((P.outDegree p q + 1) * (p+1) ^ ((P.depth-1) / 2))) ≤ M
 
-/-- Lemma 4: UniformAverage conditions. -/
+/-- Uniform control of Gram, moment and test averages over the parameter ball. -/
 structure UniformAverageGood (n : C → ℕ) (x : P.Sample n) (p q : ℕ) (K M δ Y : ℝ) : Prop where
   gram : ∀ θ : P.Params, θ.Bounded K → ∀ t, ∀ r ∈ insert t (P.same t),
     |P.rowAverage n x (P.spec.inputClass t) (fun z => P.rowH θ z r * P.rowH θ z t) -
@@ -45,7 +45,7 @@ structure UniformAverageGood (n : C → ℕ) (x : P.Sample n) (p q : ℕ) (K M �
   test : ∀ θ : P.Params, θ.Bounded K →
     |P.rowAverage n x P.testClass (P.rowTest θ) - P.rowMean P.testClass (P.rowTest θ)| ≤ δ
 
-/-- Lemma 4: Fluctuation conditions. -/
+/-- Stein and projection fluctuation bounds. -/
 structure FluctuationGood (n : C → ℕ) (x : P.Sample n) (p q : ℕ) (K M δ Y : ℝ) : Prop where
   stein_fluctuation : ∀ θ : P.Params, θ.Bounded K → ∀ t, ∀ s ∈ P.opposite t,
     |(n (P.spec.inputClass t) / Real.sqrt (n (P.spec.source (P.spec.mat t)))) *

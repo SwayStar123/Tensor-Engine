@@ -59,7 +59,7 @@ def powerWitness {C : Type} [DecidableEq C] (c : C) (D p q : ℕ) (T : ℝ)
   let κ := (base.center (fun _ => 1))⁻¹
   chain c D p (fun x => κ * reluPow q T x) terminal (fun x => min x 2)
 
-/-- Family B: a variance-amplifying final nonlinearity, optionally followed by clipping and a fresh MatMul. -/
+/-- A variance-amplifying final nonlinearity, optionally followed by clipping and a fresh MatMul. -/
 def varianceWitness {C : Type} [DecidableEq C] (c : C) (D p : ℕ)
     (T : ℝ) (terminal : Bool) : Program C :=
   let j := 2 * (D / 2) - 1

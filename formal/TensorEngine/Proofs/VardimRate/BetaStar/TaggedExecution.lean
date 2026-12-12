@@ -29,7 +29,7 @@ theorem taggedEntry_injective : Function.Injective (P.taggedEntry n) := by
   subst j'
   rfl
 
-/-- The extra off-block entries are independent and may be discarded without changing the shipped law. -/
+/-- The extra off-block entries are independent and may be discarded without changing the law. -/
 theorem taggedWeightLaw :
     MeasurePreserving (fun (Z : P.TagCoord n × P.TagCoord n → ℝ) i => Z (P.taggedEntry n i))
       (Programs.stdG (P.TagCoord n × P.TagCoord n)) (law P.spec n) :=
@@ -52,7 +52,7 @@ private theorem coord_transport {a b : C} (h : a = b) (i : Fin (n a)) :
   cases h
   rfl
 
-/-- The shipped output is read from its diagonal block of an unscaled tagged matrix. -/
+/-- The output is read from its diagonal block of an unscaled tagged matrix. -/
 theorem taggedOutput_eq (A : Matrix (P.TagCoord n) (P.TagCoord n) ℝ) (t : ℕ) :
     let W (i : WIdx P.spec n) := A (P.taggedEntry n i).1 (P.taggedEntry n i).2
     let m := P.spec.mat t

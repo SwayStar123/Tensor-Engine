@@ -9,12 +9,12 @@ noncomputable section
 
 namespace TensorEngine.VardimReal.BetaStar
 
-/-- Quadratic truncated MGF coefficient in Lemma 1. -/
+/-- Quadratic truncated MGF coefficient. -/
 def truncB (K c α : ℝ) : ℝ :=
   K / 2 * ∫ u in Set.Ioi (0 : ℝ),
     (2*u + c*α/2 * u ^ (α+1)) * Real.exp (-(c/2 * u ^ α))
 
-/-- Truncation bias coefficient in Lemma 1. -/
+/-- Truncation bias coefficient. -/
 def truncBias (K c α : ℝ) : ℝ :=
   K * ∫ u in Set.Ioi (0 : ℝ),
     (1 + c*α/2 * u ^ α) * Real.exp (-(c/2 * u ^ α))

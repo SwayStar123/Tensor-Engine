@@ -16,7 +16,7 @@ variable {C : Type} [Fintype C] [DecidableEq C] (P : Program C) (n : C → ℕ)
 /-- The independent rectangular weights are diagonal blocks of one standard Gaussian matrix. -/
 abbrev TaggedMatrix := Matrix (P.TagCoord n) (P.TagCoord n) ℝ
 
-/-- Pull back the tagged matrix to the shipped array of raw weights. -/
+/-- Pull back the tagged matrix to the array of raw weights. -/
 def taggedWeights (A : P.TaggedMatrix n) (i : WIdx P.spec n) : ℝ :=
   A (P.taggedEntry n i).1 (P.taggedEntry n i).2
 
@@ -64,7 +64,7 @@ theorem taggedDirection_measurable (p q : ℕ) (hp : P.Valid p q) (k : ℕ) :
   · simp only [if_neg hk]
     exact measurable_const
 
-/-- The existing adaptive matrix query accepts the program's deterministic slot orientations. -/
+/-- The adaptive matrix query accepts the program's deterministic slot orientations. -/
 def taggedQueries (p q : ℕ) (hp : P.Valid p q) : MatrixQueries (P.TagCoord n) (P.TagCoord n) Unit where
   forward k _ := P.spec.tr k = false
   measurable_forward k := by
@@ -81,7 +81,7 @@ theorem matrix_transcript_past (Q : MatrixQueries (P.TagCoord n) (P.TagCoord n) 
   exact observe_prefix (X := Unit) _ () (fun j : P.TagCoord n × P.TagCoord n => W j.1 j.2)
     (Nat.mul_le_mul_right _ i.isLt.le)
 
-/-- Decoding the augmented matrix tape recovers the shipped outputs, with dummy noise. -/
+/-- Decoding the augmented matrix tape recovers the outputs, with dummy noise. -/
 theorem tagged_transcript_outputs (p q : ℕ) (hp : P.Valid p q) (A : P.TaggedMatrix n)
     (k : ℕ) (hk : k ≤ P.T) :
     P.readTaggedTranscript n ((P.taggedQueries n p q hp).transcript () k A) =

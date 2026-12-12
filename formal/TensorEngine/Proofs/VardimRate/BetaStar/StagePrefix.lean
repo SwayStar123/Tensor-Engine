@@ -9,14 +9,14 @@ namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
 
-/-- Shipped stage, with the program frozen at the model's autoregressive scalar limits. -/
+/-- Gaussian stage, with the program frozen at the model's autoregressive scalar limits. -/
 abbrev frozen (ρ : C → ℝ) : Spec C := P.spec.freeze (P.spec.alpha ρ)
 
-/-- Extend the finite candidate hats by zero for the shipped stage API. -/
+/-- Extend the finite candidate hats by zero for the stage API. -/
 def hatAt (θ : P.Params) (z : Fin P.T → ℝ) (j : ℕ) : ℝ :=
   if hj : j < P.T then P.hats θ z ⟨j,hj⟩ else 0
 
-/-- Candidate row agreement with the shipped prefix recursion on the same hats. -/
+/-- Candidate row agreement with the prefix recursion on the same hats. -/
 def RowsAgree (ρ : C → ℝ) (θ : P.Params) (k : ℕ) (hk : k ≤ P.T) (z : Fin P.T → ℝ) : Prop :=
   ∀ i : Fin k, P.rowG θ z (Fin.castLE hk i) =
     (P.frozen ρ).row ((P.frozen ρ).stage ρ k).coef (P.hatAt θ z) k i

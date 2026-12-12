@@ -9,7 +9,7 @@ namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
 
-/-- Equations (2.18)–(2.19), including the full Gram blocks and all live terminal moments. -/
+/-- Approximate equations for all Gram blocks and live terminal moments. -/
 def ApproxEquations (ρ : C → ℝ) (θ : P.Params) (δ : ℝ) : Prop :=
   (∀ t, ∀ r ∈ insert t (P.same t), ∀ s ∈ insert t (P.same t),
     |(∑ i ∈ insert t (P.same t), (if i ≤ r then θ.a r i else 0) *
