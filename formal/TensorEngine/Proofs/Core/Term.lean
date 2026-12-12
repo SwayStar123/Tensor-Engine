@@ -135,7 +135,7 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     ∃ h0 hs, (∀ h, h ∈ h0 :: hs ↔ h ∈ hits ∧ Reaches t i h) ∧
       r.ctx = hs.foldl (fun c h => joinCtx c h.ctx) h0.ctx ∧
       r.lag = hs.foldl (fun n h => min n h.lag) h0.lag ∧
-      (r.realized = true → ∃ h ∈ h0 :: hs, sameCtx r.ctx h.ctx = true) ∧
+      (r.realized = true → ∃ h ∈ h0 :: hs, h.realized = true ∧ sameCtx r.ctx h.ctx = true) ∧
       (r.live = false → ∀ h ∈ hits, Reaches t i h → h.sel = true) := by
   unfold reach at hr
   dsimp only at hr
@@ -149,7 +149,7 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     subst hr
     refine ⟨h, hs, hm, rfl, rfl, fun hz => ?_, fun hf x hx hx' => ?_⟩
     · obtain ⟨x, hx, hr⟩ := List.any_eq_true.1 hz
-      exact ⟨x, hx, (Bool.and_eq_true_iff.1 hr).2⟩
+      exact ⟨x, hx, Bool.and_eq_true_iff.1 hr⟩
     · simpa using List.any_eq_false.1 hf x ((hm x).2 ⟨hx, hx'⟩)
 
 /-- Every path's reading of each label is below the joined one. -/
@@ -169,7 +169,7 @@ theorem reach_realized {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : 
     ∃ h ∈ hits, Reaches t i h ∧ r.lag ≤ h.lag ∧
       ∀ l m, (l, m) ∈ r.ctx → h.ctx.get l = m := by
   obtain ⟨h0, hs, hmem, -, hlag, hreal, -⟩ := reach_spec hr
-  obtain ⟨h, hm, hsame⟩ := hreal hz
+  obtain ⟨h, hm, -, hsame⟩ := hreal hz
   obtain ⟨hh, hi⟩ := (hmem h).1 hm
   refine ⟨h, hh, hi, ?_, fun l m hlm => ?_⟩
   · obtain ⟨f1, f2⟩ := fold_lag hs h0.lag
@@ -355,6 +355,134 @@ theorem analyse_upper (t : Term) (b : Build) {i n : Nat} {ls : List Nat} {o x : 
       exact False.elim (List.ne_nil_of_mem mem eq)
     · contradiction
   | some r => exact ⟨r, rfl, fun l => up_mono (reach_upper h ha hr l) (hu l)⟩
+
+/-! ### Realised products -/
+
+/-- The box of certain reads for a product of point and whole axes. -/
+def Box (c : Ctx) (o x : Coord) : Prop := ∀ l, x l = o l ∨ c.get l = .whole
+
+theorem get_mem {c : Ctx} {l : Nat} (h : c.get l = .whole) : (l, Mode.whole) ∈ c := by
+  induction c with
+  | nil => contradiction
+  | cons a c ih =>
+    obtain ⟨k, m⟩ := a
+    rw [get_cons] at h
+    split at h
+    · subst k
+      simp [h]
+    · exact List.mem_cons_of_mem _ (ih h)
+
+theorem box_same {a c : Ctx} {o x : Coord} (he : sameCtx c a = true) (h : Box c o x) :
+    Box a o x := by
+  intro l
+  rcases h l with e | e
+  · exact Or.inl e
+  · exact Or.inr (Mode.beq_iff.1 (List.all_eq_true.1 he _ (get_mem e)))
+
+/-- Unmasked pointwise operations, broadcasts and dense reductions in topological order. -/
+structure Dense (t : Term) : Prop where
+  acyclic : ∀ n e, e ∈ arcs t (node t n) → e.arg < n
+  action : ∀ n e, e ∈ arcs t (node t n) → ∀ l, e.action l = .copy ∨ e.action l = .bind
+  plain : ∀ n e, e ∈ arcs t (node t n) → e.detached = false ∧ e.guarded = false
+  body : ∀ n ls args s slots nx out, node t n ≠ .recur ls args s slots nx out
+
+def Witness (t : Term) (b : Build) (o : Coord) (h : Hit) : Prop :=
+  h.realized = true → ∀ x, Box h.ctx o x → Depends (Step t b) h.node x t.root o
+
+theorem extend_path {edge : Nat → Coord → Nat → Coord → Prop} {n i a : Nat} {o y z : Coord}
+    (h : Depends edge n y i o) (ha : a < n) (he : edge n y a z) : Depends edge a z i o := by
+  induction h with
+  | here => exact .via ha he .here
+  | via h e _ ih => exact .via h e ih
+
+theorem emit_witness {t : Term} (d : Dense t) (b : Build) (o : Coord) {h : Hit} (hw : Witness t b o h)
+    {e : Arc} (he : e ∈ arcs t (node t h.node)) : Witness t b o (e.emit t h) := by
+  intro hr x hx
+  let y : Coord := fun l => if l ∈ (node t e.arg).labels ∧ e.action l = .copy then x l else o l
+  have hy : Box h.ctx o y := by
+    intro l
+    unfold y
+    split
+    · rename_i hyes
+      have hxl := hx l
+      simpa only [Arc.emit, onLabels_get, hyes.1, ite_true, hyes.2, transfer] using hxl
+    · exact Or.inl rfl
+  have path := hw (Bool.and_eq_true_iff.1 hr).1 y hy
+  refine extend_path path (d.acyclic _ e he) ⟨e, he, rfl, ?_⟩
+  intro l hl
+  change l ∈ (node t e.arg).labels at hl
+  rcases d.action _ e he l with hc | hc
+  · simp [hc, Action.Read, y, hl]
+  · rw [hc]
+    trivial
+
+theorem merge_witness {t : Term} {b : Build} {o : Coord} {h : Hit} {hs : List Hit}
+    (hw : ∀ a ∈ h :: hs, Witness t b o a ∧ a.node = h.node) : Witness t b o (merge h hs) := by
+  intro hr x hx
+  obtain ⟨a, ha, he⟩ := List.any_eq_true.1 hr
+  obtain ⟨hm, eq⟩ := hw a ha
+  obtain ⟨hz, hc⟩ := Bool.and_eq_true_iff.1 he
+  change Depends _ h.node _ _ _
+  rw [← eq]
+  exact hm hz x (box_same hc hx)
+
+theorem distribute_witness {t : Term} (d : Dense t) (b : Build) (o : Coord) (body : Body)
+    {hs : List Hit} (hw : ∀ h ∈ hs, Witness t b o h) (n : Nat) :
+    ∀ h ∈ distribute (send t body) n hs, Witness t b o h := by
+  unfold distribute
+  generalize he : List.filter _ hs = ls
+  cases ls with
+  | nil => exact hw
+  | cons a as =>
+    have members : ∀ x ∈ a :: as, Witness t b o x ∧ x.node = n := by
+      intro x hx
+      rw [← he] at hx
+      obtain ⟨hm, hn⟩ := List.mem_filter.1 hx
+      exact ⟨hw x hm, by simpa using hn⟩
+    have hm : Witness t b o (merge a as) := merge_witness fun x hx =>
+      ⟨(members x hx).1, (members x hx).2.trans (members a (by simp)).2.symm⟩
+    intro h hh
+    rcases List.mem_append.1 hh with hnew | hold
+    · let u := merge a as
+      have hsnd : send t body u = (arcs t (node t u.node)).map (fun a => a.emit t u) := by
+        unfold send
+        dsimp only
+        cases hnd : node t u.node <;> first | rfl | exact False.elim (d.body _ _ _ _ _ _ _ hnd)
+      rw [hsnd] at hnew
+      obtain ⟨e, hem, rfl⟩ := List.mem_map.1 hnew
+      exact emit_witness d b o hm hem
+    · exact hw _ hold
+
+theorem analyse_witness (t : Term) (d : Dense t) (b : Build) (o : Coord) :
+    ∀ h ∈ analyse t, Witness t b o h := by
+  unfold analyse
+  rw [analyseFrom]
+  dsimp only [sweep]
+  generalize List.range (t.root + 1) = ns
+  induction ns with
+  | nil =>
+    simp only [List.foldr_nil, List.mem_singleton]
+    intro h he
+    subst h
+    intro _ x hx
+    have eq : x = o := by
+      funext l
+      rcases hx l with e | e
+      · exact e
+      · simp only [onLabels_get] at e
+        split at e <;> contradiction
+    rw [eq]
+    exact .here
+  | cons n ns ih => exact distribute_witness d b o _ ih n
+
+/-- Where a dense DAG realises the join, every entry in its product is read, not only each projection. -/
+theorem analyse_certain (t : Term) (d : Dense t) (b : Build) {i : Nat} {r : Reach} {o x : Coord}
+    (hr : reach t (analyse t) i = some r) (hz : r.realized = true) (hx : Box r.ctx o x) :
+    ∃ n ls, node t n = .input i ls ∧ Depends (Step t b) n x t.root o := by
+  obtain ⟨_, _, hmem, -, -, hreal, -⟩ := reach_spec hr
+  obtain ⟨a, ha, har, hc⟩ := hreal hz
+  obtain ⟨hm, ls, hi⟩ := (hmem a).1 ha
+  exact ⟨a.node, ls, hi, analyse_witness t d b o a hm har x (box_same hc hx)⟩
 
 /-! ### Recurrences -/
 

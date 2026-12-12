@@ -65,7 +65,10 @@ def substitute (xs : Indices) (l : Nat) (op : Action) : List Expr :=
   | .radix _ outs =>
     if outs.all fun w => lookup xs w == [.output w] then [.apply l op .unknown] else [.unknown]
   | .affine _ tap _ =>
-    if tap.all fun k => lookup xs k == [.bound k] then
+    if tap.all fun k => match lookup xs k with
+        | [.bound _] | [.apply _ (.part ..) (.bound _)] => true
+        | _ => false
+    then
       (lookup xs (op.source l)).map (.apply l op ·)
     else [.unknown]
   | _ => (lookup xs (op.source l)).map (.apply l op ·)
