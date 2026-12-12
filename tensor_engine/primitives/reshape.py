@@ -266,15 +266,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
-    def pairwise_key_inputs(self, op):
-        # of scores laid out (batch, queries, keys, ...), a selection along the queries (axis 1) or a slice of the
-        # keys (axis 2) keeps the key axis (`key_axis`)
-        axis, index = _selected(op)
-        return (0,) if axis == 1 or axis == 2 and not isinstance(index, Integral) else super().key_inputs(op)
-
-    def key_inputs(self, op):
-        return self.pairwise_key_inputs(op) if laid_out_pairwise(op.inputs[0]) else super().key_inputs(op)
-
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
         # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):

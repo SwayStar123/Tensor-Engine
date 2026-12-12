@@ -77,7 +77,7 @@ from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
-from ..defn import movement
+from ..defn import movement, term
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -1243,8 +1243,15 @@ class Primitive:
         return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
-        those each output entry reads at its own position and key (`index_map`, a position-wise op's)."""
+        """The inputs whose key axis the output's layout keeps (`key_axis`): those retaining the input key label,
+        those passing pairs (`pair_inputs`) and those read at their own position and key (`index_map`)."""
+        defn = self.defn(op)
+        if defn is not None:
+            keys = movement.retained_keys(defn.out)
+            if keys:
+                return tuple(sorted(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
+                                    and any(lab.sort == term.POSITION for lab in t.labels)
+                                    and keys.intersection(t.labels)))
         same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
         return tuple(sorted({*self.pair_inputs(op), *same}))
 
