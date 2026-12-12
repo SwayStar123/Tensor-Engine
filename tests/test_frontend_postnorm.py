@@ -386,8 +386,8 @@ def test_the_depth_premise_names_its_witness(traced):
         (found,) = [s for s in t.graph.stated if s.name == "structural depth depth"]
         return found.statement
 
-    assert "checked against the depth=2 build" in premise(traced)
-    assert "no deeper build was executed" in premise(declared)
+    assert "executes the depth=2 build" in premise(traced)
+    assert "No deeper build was executed" in premise(declared)
 
 
 class ParallelBlock(PostNormBlock):
