@@ -29,7 +29,13 @@ def helperClaims (env : Env) : Expr → Option (List String)
     | _ => Claims.EQUICORRELATED_SUM.name]
   | .propagationGain _ _ share _ => ((eval env share).run' {}).toOption.map fun ts =>
     [if ts.isEmpty then Claims.LINEAR_INIT_FORWARD.name else Claims.PROPAGATION_SPLIT.name]
-  | _ => some []
+  | _ => Option.none
+
+/-- Row justification counts every evaluated reading, including helpers inside requirements. -/
+def replayClaims (reads : List (Env × ClaimRead)) : Option (List String) :=
+  reads.flatMapM fun
+    | (_, .named name) => some [name]
+    | (env, .helper e) => helperClaims env e
 
 /-- What an expression reads as the engine logs its claims (`rulelang.semantics`): the claims (`none`: a gain helper
     whose arguments do not evaluate), whether its terms are surely absent, and the claims of what it emits or reads as a
@@ -158,11 +164,7 @@ def directRoutes (g : GOp) (lets : List (String × List String)) : Expr → List
   | .sum a b => (directRoutes g lets a).flatMap fun x => (directRoutes g lets b).map fun y =>
     if x == "1" then y else if y == "1" then x else x ++ "+" ++ y
   | .none => []
-  | e =>
-    let gain := e.has fun
-      | .sumGains .. | .effectiveCount .. | .updateGains .. | .propagationGain .. => true
-      | _ => false
-    if gain || !e.claims.isEmpty then [] else ["?"]
+  | e => if e.claims.isEmpty then ["?"] else []
 
 def readingAttained (c : Cert) (r : Generated.Reading) : Bool :=
   r.attained && (r.premise.isEmpty || c.stated.contains r.premise && (c.decided.lookup r.premise).isNone)
@@ -214,7 +216,7 @@ def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Op
   | .ok (.ok (taken, chosen, condClaims)) =>
     taken.linear [] && (((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty) &&
       if (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·) then
-        (usedExpr env [] taken).all.any fun cs => attained (condClaims ++ cs)
+        (usedExpr env [] taken).all.any fun cs => attained (branchClaims condClaims ++ cs)
       else (usedExpr env [] e).all.any attained
   | _ => false
 
