@@ -75,7 +75,7 @@ def lookup_ids(t) -> Mono:
 
 
 def _names(dims) -> str:
-    return " x ".join(d.name for d in dims)
+    return " x ".join(d.name for d in dims) or "1"
 
 
 def _base_size(dims) -> int | None:

@@ -1067,10 +1067,11 @@ class Primitive(TapeLowering):
 
     def applies_matrix(self, op: Op) -> bool:
         """Whether its parameter is a weight matrix applied to its input (W x): summed against it and indexing what it
-        writes (`param_roles` "in" and "out"). Such a parameter is a random source at init unless zero-initialised, its
+        writes (possibly a single output). Such a parameter is a random source at init unless zero-initialised, its
         init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and it is a Gaussian matrix in the
         infinite-width limit when both its sides grow."""
-        return op.param is not None and {"in", "out"} <= set(self.param_roles(op))
+        from ..defn.structure import matrix
+        return op.param is not None and matrix(term_for(self, op).out) is not None
 
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a

@@ -264,7 +264,10 @@ def _parameter_contraction(out):
 
 def matrix(out):
     """A diagonal filter can contract a tap without writing a new axis."""
+    from .matrix import contracts
     mat = _parameter_contraction(out)
+    if mat and len(mat.args) == 2 and isinstance(mat.args[1], Param) and contracts(mat):
+        return mat
     return mat if mat and {"in", "out"} <= set(roles(out)) else None
 
 
@@ -282,7 +285,7 @@ def outer_product(defn):
     if not isinstance(grad, Ein) or len(grad.args) != 2:
         return False
     a, b = (set(t.labels).intersection(grad.labels) for t in grad.args)
-    return bool(a and b and a.isdisjoint(b) and a | b == set(grad.labels))
+    return bool(grad.labels and a.isdisjoint(b) and a | b == set(grad.labels))
 
 
 def roles(out):
