@@ -2527,6 +2527,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Unfold` kernel: torch refuses it). A9: `recorded_index` skips a merged channel x tap entry. A10: `graph.conv_extent`
   the one formula. A3: `module_conformance` checks the derived extents on execution (`validate.executed_extents`). A4:
   `check_index_map` probes channels-first grids (pool, crop, roll refuted: findings_log).
+- **Centred norms and correlated writes (O27).** Exact affine lineage refutes a dominant uniform input to LayerNorm
+  and a normalised residual write dominated by a signed copy of its stream. The affected rules are not derived.
 - **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
   `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
   downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).
