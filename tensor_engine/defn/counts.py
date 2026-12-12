@@ -11,7 +11,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Op
 from ..param_geometry import is_lookup_input
 from ..primitives.base import ForwardSum, Sums, feature_sum_axis
-from . import contractions, reads, term
+from . import contractions, layout, reads, term
 
 
 def _support(t: term.Term, known: dict) -> dict:
@@ -86,10 +86,10 @@ def _fixed_coordinate(op, nodes, t, lab):
                    and isinstance(a.ix.kernel, int) for a in nodes)
     sources = [a for a in nodes if isinstance(a, term.Input) and lab in a.labels]
     for a in sources:
-        layout = op.inputs[a.index].physical_layout
-        if layout is None or len(layout) != len(a.labels):
+        axes = layout.source_axes(op, a)
+        if axes is None:
             return False
-        axis = layout[a.labels.index(lab)]
+        axis, = axes[lab]
         if not isinstance(axis, int) and axis != ONE:
             return False
     return bool(sources) and _masked_average(t, nodes)
