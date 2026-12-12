@@ -171,24 +171,12 @@ lemma diagonal_witness_identities :
     · rw [P.frozen_gate_outside 3 a (by omega)]
       exact measurable_const
   haveI : IsProbabilityMeasure (P.law 3) := Measurable.isProbabilityMeasure_limLaw hm₃ 3
-  have hpoly {k : ℕ} (hk : k ≤ 2) : Measurable.PolyMoments (P.law k) := by
-    rw [← P.law_frozen_prefix hk]
-    have hf (a : ℕ) : Measurable (P.frozen 2 a) ∧ Measurable.PolyBounded (P.frozen 2 a) := by
-      by_cases ha : a < 2
-      · interval_cases a
-        · rw [hf₀ (by decide : 0 < 2)]
-          exact ⟨measurable_const, Measurable.PolyBounded.const _⟩
-        · rw [hf₁ (by decide : 1 < 2)]
-          exact ⟨measurable_const, Measurable.PolyBounded.const _⟩
-      · rw [P.frozen_gate_outside 2 a (by omega)]
-        exact ⟨measurable_const, Measurable.PolyBounded.const _⟩
-    exact Measurable.polyMoments_limLaw (fun a => (hf a).1) (fun a => (hf a).2) k
   have hgate : P.gateCont (fun _ => 1) := by
     intro k hk
     interval_cases k
-    · exact local_pl_hcont (hpoly (by decide)) (localPL_const 1 _)
+    · exact local_pl_hcont (localPL_const 1 _)
     · change HCont 1 (fun w : Row 1 × Row (count 1 P.stage 1) => 1 + eg w.2 0) (P.law 1) _
-      simpa using local_pl_hcont (hpoly (by decide : 1 ≤ 2)) (localPL_add_eg (p := 0) 1 0 (fun a => P.star 1 a) true)
+      simpa using local_pl_hcont (ν := P.law 1) (localPL_add_eg (k := 1) (p := 0) 1 0 (fun a => P.star 1 a) true)
     · exact hgate₂
     · exact signed_rpow_hcont 2 (by norm_num) (by norm_num) _ _
   have hscalar : P.scalarCont (fun _ => 2) := by
@@ -196,7 +184,7 @@ lemma diagonal_witness_identities :
     have he : l = 0 := by omega
     subst l
     change HCont 2 (fun w : Row 1 × Row 0 => eg w.1 0) (P.law 1) (fun a => P.star 1 a)
-    simpa using local_pl_hcont (hpoly (by decide : 1 ≤ 2))
+    simpa using local_pl_hcont (ν := P.law 1)
       (localPL_add_eg (k := 1) (p := 1) 0 0 (fun a : Fin 0 => P.star 1 a) false)
   refine ⟨all_degree_program_mixed P ⟨_, hgate⟩ ⟨_, hscalar⟩, ?_, ?_, ?_⟩
   · refine ⟨1, zero_lt_one, fun _ θ => 1 + eg θ 0,

@@ -190,15 +190,15 @@ lemma pivot_free_moments (mode : Mode) {k : ℕ}
   exact mode_bdd_mono mode (fun _ W => pivot_free_pointwise P hr W)
     (pivot_free_rate_arithmetic P mode hx ha hr)
 
-lemma answers_bdd (mode : Mode) (hX : GenX.Meas P.input) {s : ℕ} (hs : s < K) {r : ℕ} (hr : 0 < r)
-    (h : ∀ n > 0, ∀ p, matsLaw M n (answerEvent (K := K) P.mat P.tr P.input s r) ≤
-      answerTail s r p / (n : ENNReal) ^ p) :
-    mode.bdd (fun n W => mom (2 * r) (GenX.colOf (GenX.ansR P.mat P.tr P.input K W) s)) := by
+lemma bdd_ans (mode : Mode) (hX : GenX.Meas P.input) {s r : ℕ} (hs : s < K) (hr : 0 < r) :
+    mode.bdd (fun _ W => mom (2 * r) (GenX.colOf (GenX.ansR P.mat P.tr P.input K W) s)) := by
   have ha : Rate.FastRate fun n => matsLaw M n (answerEvent (K := K) P.mat P.tr P.input s r) := by
     intro p
-    refine ⟨answerTail s r p, ?_, fun n hn => h n hn p⟩
-    unfold answerTail
-    split_ifs <;> finiteness
+    refine ⟨answerTail s r p, ?_, fun n hn => ?_⟩
+    · unfold answerTail
+      split_ifs <;> finiteness
+    · have h := answer_moment_bound P.mat P.tr P.input hX hs hr hn p
+      exact h.1.trans h.2.1
   cases mode with
   | fast => exact ⟨answerBound s r, ha⟩
   | probability =>
@@ -207,12 +207,6 @@ lemma answers_bdd (mode : Mode) (hX : GenX.Meas P.input) {s : ℕ} (hs : s < K) 
     have ht := Rate.rateIdeal_invSqRate.null ha.invSqRate
     filter_upwards [ht.eventually (gt_mem_nhds hδ)] with n hn
     exact hn.le
-
-lemma bdd_ans (mode : Mode) (hX : GenX.Meas P.input) {s r : ℕ} (hs : s < K) (hr : 0 < r) :
-    mode.bdd (fun _ W => mom (2 * r) (GenX.colOf (GenX.ansR P.mat P.tr P.input K W) s)) :=
-  answers_bdd P mode hX hs hr fun _ hn p =>
-    let h := answer_moment_bound P.mat P.tr P.input hX hs hr hn p
-    h.1.trans h.2.1
 
 lemma Program.emp_measurable (S : Set ℕ) (h : P.Mixed S) (n k l : ℕ) :
     Measurable (fun G : Fin n → Row k => P.emp G l) := by

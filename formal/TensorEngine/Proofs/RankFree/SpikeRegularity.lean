@@ -259,19 +259,11 @@ lemma spike_prefix_hypotheses (extra : Bool) {γ : ℝ} (hγ : 0 < γ) (hγ' : �
   · intro l hl
     have he : l = 0 := by omega
     subst l
-    have hp : Measurable.PolyMoments (P.law 1) :=
-      Measurable.polyMoments_limLaw hm (fun a => by
-        by_cases ha : a = 0
-        · subst a
-          rw [hφ0]
-          exact Measurable.PolyBounded.const _
-        · rw [P.frozen_gate_outside 1 a (by omega)]
-          exact Measurable.PolyBounded.const _) 1
     change HCont 2 (fun w : Row 1 × Row 0 => eg w.1 0) (P.law 1) (fun l => P.star 1 l)
     have hlp : LocalPL 1 (fun w : Row 1 × Row 0 => eg w.1 0) (fun l => P.star 1 l) := by
       simpa only [Bool.false_eq_true, ite_false, zero_add] using
         localPL_add_eg (k := 1) (p := 1) 0 0 (fun l : Fin 0 => P.star 1 l) false
-    exact local_pl_hcont hp hlp
+    exact local_pl_hcont (ν := P.law 1) hlp
 
 lemma spike_linear_hypotheses {γ : ℝ} (hγ : 0 < γ) (hγ' : γ ≤ 1) :
     (spikeProgram false γ).gateCont (fun _ => 1) ∧ (spikeProgram false γ).scalarCont (fun _ => 2) :=

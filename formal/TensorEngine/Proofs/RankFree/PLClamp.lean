@@ -82,7 +82,7 @@ private lemma local_pl_growth {k l p : ℕ} {f : Kernel k l} {θ : Row l}
         (show 0 ≤ (1 + ‖u‖) ^ p * (1 + ‖u‖) - 1 by nlinarith [norm_nonneg u])]
 
 lemma local_pl_hcont {k l p : ℕ} {f : Kernel k l} {ν : Measure (Row k)} {θ : Row l}
-    (_hν : Measurable.PolyMoments ν) (hf : LocalPL p f θ) : HCont (p + 1) f ν θ := by
+    (hf : LocalPL p f θ) : HCont (p + 1) f ν θ := by
   obtain ⟨hfmeas, ρ, hρ, C, hC, h⟩ := hf
   let D (r : ℝ) (u : Row k) := r * (6 * C * (2 : ℝ) ^ p * (1 + ‖u‖) ^ (p + 1))
   have ht (r : ℝ) : (∫ u, D r u ∂ν) = r * ∫ u, D 1 u ∂ν := by
@@ -194,31 +194,16 @@ private lemma LocalPL.clamped {k l p : ℕ} {f : Kernel k l} {θ : Row l} {ρ : 
     _ ≤ C * (2 * ‖x - y‖) * (3 * (1 + ‖x‖ + ‖y‖) ^ p) := by gcongr
     _ = _ := by ring
 
-private lemma frozen_regular (p : ℕ) (hφ : P.gatePL p) (k : ℕ) (hk : k ≤ K) (a : ℕ) :
-    Measurable (P.frozen k a) ∧ Measurable.PolyBounded (P.frozen k a) := by
-  by_cases ha : a < k
-  · rw [P.frozen_gate_eq k a ha]
-    have h := hφ a (ha.trans_le hk)
-    obtain ⟨ρ, hρ, A, _, hg⟩ := local_pl_growth h
-    exact ⟨h.1.comp (measurable_id.prodMk measurable_const),
-      ⟨A, p + 1, fun u => hg u _ (by simpa using hρ.le)⟩⟩
-  · rw [P.frozen_gate_outside k a (Nat.le_of_not_lt ha)]
-    exact ⟨measurable_const, Measurable.PolyBounded.const _⟩
-
 lemma pl_program_hcont (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p)
-    :
-    P.gateCont (fun _ => p + 1) ∧ P.scalarCont (fun _ => p + 1) := by
-  have hm (k : ℕ) (hk : k ≤ K) : Measurable.PolyMoments (P.law k) :=
-    Measurable.polyMoments_limLaw (fun a => (frozen_regular P p hφ k hk a).1)
-      (fun a => (frozen_regular P p hφ k hk a).2) k
+    : P.gateCont (fun _ => p + 1) ∧ P.scalarCont (fun _ => p + 1) := by
   constructor
-  · exact fun k hk => local_pl_hcont (hm k hk.le) (hφ k hk)
+  · exact fun k hk => local_pl_hcont (hφ k hk)
   · intro l hl
     have h := hψ l hl
     cases hs : P.scalar l with
     | inl f =>
       rw [hs] at h
-      exact local_pl_hcont (hm _ (P.terminal l hl)) h
+      exact local_pl_hcont h
     | inr f =>
       rw [hs] at h
       obtain ⟨hmeas, ρ, hρ, C, hC, h⟩ := h

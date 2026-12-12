@@ -160,12 +160,11 @@ private lemma unread_first_uses (k : ℕ) (hk : k < 2) :
 private lemma unread_test :
     Admissible Set.univ 1 (fun v : Row 3 × Row (count 2 unreadPivotWitness.stage 3) => v.1 2)
         (unreadPivotWitness.law 3) (fun l => unreadPivotWitness.star 3 l) := by
-  have hM := frozen_stats unreadPivotWitness le_rfl (frozen_poly unreadPivotWitness _ unread_pivot_mixed)
   have hP : LocalPL 0 (fun v : Row 3 × Row (count 2 unreadPivotWitness.stage 3) => v.1 2)
       (fun l => unreadPivotWitness.star 3 l) := by
     simpa [eg] using
       localPL_add_eg (k := 3) (p := 0) 0 2 (fun l => unreadPivotWitness.star 3 l) false
-  exact all_degree_admissible Nat.one_pos (local_pl_hcont hM.moments hP)
+  exact all_degree_admissible Nat.one_pos (local_pl_hcont hP)
 
 lemma mixed_growth_rate_instance :
     unreadPivotWitness.Mixed Set.univ ∧ (∀ k < 3, k ∈ (Set.univ : Set ℕ) → unreadPivotWitness.admits Set.univ k) ∧

@@ -32,7 +32,9 @@ def mixedTermWitness : Program 2 3 1 where
 lemma mixed_term_instance :
     mixedTermWitness.Mixed ({0, 2} : Set ℕ) ∧
       (∀ k < 3, k ∈ ({0, 2} : Set ℕ) → mixedTermWitness.admits ({0, 2} : Set ℕ) k) ∧
-      MixedGrowth ({0, 2} : Set ℕ) 2 (mixedTermWitness.φ 2) (fun l => mixedTermWitness.star 2 l) := by
+      MixedGrowth ({0, 2} : Set ℕ) 2 (mixedTermWitness.φ 2) (fun l => mixedTermWitness.star 2 l) ∧
+      Admissible ({0, 2} : Set ℕ) 1 (fun w => eg w.1 0) (mixedTermWitness.law 3)
+        (fun l : Fin (count 1 mixedTermWitness.stage 3) => mixedTermWitness.star 3 l) := by
   let P := mixedTermWitness
   let S : Set ℕ := {0, 2}
   let f := P.φ 2
@@ -87,9 +89,22 @@ lemma mixed_term_instance :
             (mul_le_mul h0 hy (Real.sqrt_nonneg _) hr.1.le)
         _ = (r + √r) * (1 + ‖u‖) := by ring
         _ ≤ _ := mul_le_mul_of_nonneg_left
-          (by simpa only [pow_one] using pow_le_pow_right₀ (le_add_of_nonneg_right (norm_nonneg u)) (show 1 ≤ 2 by decide))
+          (by
+            simpa only [pow_one] using
+              pow_le_pow_right₀ (le_add_of_nonneg_right (norm_nonneg u)) (show 1 ≤ 2 by decide))
           (add_nonneg hr.1.le (Real.sqrt_nonneg _))
-  refine ⟨⟨?_, ?_⟩, ?_, hg⟩
+  have coordinate {k l : ℕ} {ν : Measure (Row k)} {θ : Row l}
+      (hmask : ∀ u : Row k, |eg u 0| ≤ ‖mask S u‖) :
+      Admissible S 1 (fun w : Row k × Row l => eg w.1 0) ν θ := by
+    refine ⟨(Measurable.measurable_eg _ _).comp measurable_fst,
+      ⟨1, zero_lt_one, 1, zero_le_one, 1, 0, 0, le_rfl, by norm_num, ?_⟩, 0, ?_⟩
+    · intro u a _
+      rw [one_mul, pow_one, pow_zero, Real.rpow_zero, mul_one, Nat.cast_one, div_one, Real.rpow_two]
+      linarith only [hmask u, sq_nonneg (1 + ‖mask Sᶜ u‖)]
+    · apply oscillation_of_modulus id (fun r hr => ⟨hr.1.le, hr.2.trans (by norm_num)⟩) continuousAt_id rfl
+      intro u r _ v a hv _
+      simpa only [id_eq, pow_zero, mul_one] using (abs_eg_sub_le_norm v u 0).trans hv
+  refine ⟨⟨?_, ?_⟩, ?_, hg, coordinate (fun u => mask_zero u (by decide))⟩
   · intro k hk
     by_cases hh : k < 2
     · have he : P.φ k = fun _ => 1 := by funext w; simp [P, mixedTermWitness, hh]
@@ -108,15 +123,7 @@ lemma mixed_term_instance :
   · intro l hl
     have he : l = 0 := by omega
     subst l
-    change Admissible S 1 (fun w : Row 1 × Row 0 => eg w.1 0) _ _
-    refine ⟨(Measurable.measurable_eg _ _).comp measurable_fst,
-      ⟨1, zero_lt_one, 1, zero_le_one, 1, 0, 0, le_rfl, by norm_num, ?_⟩, 0, ?_⟩
-    · intro u a _
-      rw [one_mul, pow_one, pow_zero, Real.rpow_zero, mul_one, Nat.cast_one, div_one, Real.rpow_two]
-      linarith only [mask_zero u (by decide), sq_nonneg (1 + ‖mask Sᶜ u‖)]
-    · apply oscillation_of_modulus id (fun r hr => ⟨hr.1.le, hr.2.trans (by norm_num)⟩) continuousAt_id rfl
-      intro u r _ v a hv _
-      simpa only [id_eq, pow_zero, mul_one] using (abs_eg_sub_le_norm v u 0).trans hv
+    exact coordinate (fun u => mask_zero u (by decide))
   · intro k hk _
     exact Or.inl fun t ht => ((GenX.cls_eq_opp_iff P.mat P.tr).1 ht.2).2 rfl
 

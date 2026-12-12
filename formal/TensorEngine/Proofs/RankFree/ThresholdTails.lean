@@ -26,7 +26,8 @@ lemma thresholdScale_zero : Tendsto thresholdScale atTop (𝓝 0) :=
 def hitFraction {X : Type*} {n : ℕ} (S : Set X) (z : Fin n → X) : ℝ :=
   avg (fun i => S.indicator (fun _ => (1 : ℝ)) (z i))
 
-private lemma iid_hits_small {X : Type*} [MeasurableSpace X] {n : ℕ} (hn : 0 < n) (ν : Measure X) [IsProbabilityMeasure ν]
+private lemma iid_hits_small {X : Type*} [MeasurableSpace X] {n : ℕ} (hn : 0 < n)
+    (ν : Measure X) [IsProbabilityMeasure ν]
     {A : Set X} (hA : MeasurableSet A) (hpos : 0 < ν.real A) :
     (Measure.pi fun _ : Fin n => ν)
       {u | (avg fun i => A.indicator (fun _ => (1 : ℝ)) (u i)) < ν.real A / 2} ≤

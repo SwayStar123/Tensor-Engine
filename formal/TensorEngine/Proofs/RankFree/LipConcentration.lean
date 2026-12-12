@@ -104,7 +104,8 @@ lemma fixed_concentration {ρ B : ℝ} (hρ : 0 < ρ) (hB : 0 < B)
         simpa only [sq_abs] using hi j 2
       simpa only [g, sq_abs] using coordinate_energy_on_op (k := k) P a hn hB.le hY hI i
     have hh := typical_of_integral hmass (hm i 2) (hi i 2)
-      (fun W => Set.indicator_nonneg (fun _ _ => by positivity) W) (sq_pos_of_pos hB) hg
+      (fun W =>
+      Set.indicator_nonneg (fun _ _ => by positivity) W) (sq_pos_of_pos hB) hg
     rw [← hμ]
     refine raw_even_moment_of_typical (hF i) hBNN (show 0 ≤ 2 * B by positivity) hh ?_ r hr
     rintro W ⟨hW, hw⟩
@@ -130,7 +131,8 @@ lemma fixed_concentration {ρ B : ℝ} (hρ : 0 < ρ) (hB : 0 < B)
     intro i _
     have he := raw_integrable_abs_pow (hF i) 0 (2 * r)
     simp only [sub_zero, hμ] at he
-    refine (integral_mono_of_nonneg (Filter.Eventually.of_forall fun W => Set.indicator_nonneg (fun _ _ => by positivity) W)
+    refine (integral_mono_of_nonneg (Filter.Eventually.of_forall fun W =>
+      Set.indicator_nonneg (fun _ _ => by positivity) W)
       he (Filter.Eventually.of_forall fun W => ?_)).trans (hpow i)
     by_cases hW : W ∈ S
     · simp only [Set.indicator_of_mem hW, hEq i W hW, le_rfl]

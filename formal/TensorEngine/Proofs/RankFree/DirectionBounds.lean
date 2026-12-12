@@ -50,7 +50,8 @@ lemma opposite_gram_cv (S : Set ℕ) {k a b : ℕ} (hk : k < K) (ha : P.opp a k)
     ip (x a n W - y a n W) (x a n W - y a n W) +
       ip (x b n W - y b n W) (x b n W - y b n W)
   let U (n : ℕ) (W : Draw M n) := ip (x a n W) (x b n W) - ip (y a n W) (y b n W)
-  have hy : Conv Rate.FastRate (fun n W => ip (y a n W) (y b n W)) (Measurable.popGram 1 (P.frozen K) (P.law k) a b) := by
+  have hy : Conv Rate.FastRate (fun n W => ip (y a n W) (y b n W))
+      (Measurable.popGram 1 (P.frozen K) (P.law k) a b) := by
     have hh := hstats.average (fun u : Row k => f a u * f b u) ((hm a).mul (hm b)) ((hf a).mul (hf b))
     exact hh
   have hbdd : Mode.fast.bdd Y := by

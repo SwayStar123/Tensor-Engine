@@ -35,13 +35,15 @@ def Program.dirFlat (t : ℕ) : Prop :=
 
 /-- Near the scalar limit, polynomial growth depends only on the selected coordinates. -/
 def Program.pureGrowth (S : Set ℕ) (t : ℕ) : Prop :=
-  ∃ ρ > 0, ∃ A ≥ 0, ∃ p : ℕ, ∀ u (θ : Row (count L P.stage t)), ‖θ - (fun l : Fin (count L P.stage t) => P.star t l)‖ ≤ ρ →
+  ∃ ρ > 0, ∃ A ≥ 0, ∃ p : ℕ, ∀ u (θ : Row (count L P.stage t)),
+      ‖θ - (fun l : Fin (count L P.stage t) => P.star t l)‖ ≤ ρ →
     |P.φ t (u, θ)| ≤ A * (1 + ‖mask S u‖) ^ p
 
 /-- Local all-row linear identity on the retained same-class inputs. -/
 def Program.exactInput (t : ℕ) : Prop :=
   ∃ ρ > 0, ∃ c : ℕ → Row (count L P.stage t) → ℝ,
-    (∀ a, Measurable (c a)) ∧ ∀ u (θ : Row (count L P.stage t)), ‖θ - (fun l : Fin (count L P.stage t) => P.star t l)‖ ≤ ρ →
+    (∀ a, Measurable (c a)) ∧ ∀ u (θ : Row (count L P.stage t)),
+      ‖θ - (fun l : Fin (count L P.stage t) => P.star t l)‖ ≤ ρ →
       P.φ t (u, θ) = ∑ a ∈ Measurable.retained P.mat P.tr 1 (P.frozen K) (P.law t) (cls P.mat P.tr t),
         c a θ * P.φ a (read u a, read θ (count L P.stage a))
 
@@ -65,7 +67,7 @@ structure Program.SinglePivot (S : Set ℕ) (t k : ℕ) : Prop where
     |P.φ k (u, θ) - P.φ k (Function.update u ⟨t, ht⟩ v, θ)| ≤
       A * |u ⟨t, ht⟩ - v| * (1 + ‖mask S u‖ ^ p + |u ⟨t, ht⟩| ^ p + |v| ^ p)
 
-/-- Admission alternatives for opposite-class uses; the all-row growth bound covers substitution at the selected pivot. -/
+/-- Opposite-class admission; the all-row growth bound covers pivot substitution. -/
 def Program.admits (S : Set ℕ) (k : ℕ) : Prop :=
   (∀ t, ¬ P.opp t k) ∨
   (∀ t, P.opp t k → P.pureGrowth S t ∧ (P.pivot t = 0 → P.pivotStable t)) ∨

@@ -14,7 +14,7 @@ variable {M K L : ℕ} (P : Program M K L)
 /-- Fast rank-free convergence for locally Lipschitz gates and continuous scalar maps. -/
 theorem local_joint_lip_rate (hφ : P.gatePL 0) (hψ : ∃ p, P.scalarCont p) :
     P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate := by
-  have hc := lip_hcont P hφ
+  have hc : P.gateCont (fun _ => 1) := fun k hk => local_pl_hcont (hφ k hk)
   have hm := all_degree_program_mixed P ⟨_, hc⟩ hψ
   obtain ⟨ρ, hρ, C, hC, hLip⟩ := lip_common_cube P hφ
   obtain ⟨B, hB, hdet⟩ := fixed_lipschitz_on_op P hρ hC hLip hm

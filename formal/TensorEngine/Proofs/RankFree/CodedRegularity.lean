@@ -251,19 +251,10 @@ lemma coded_program_regular (code : Row 7 → ℝ) (decode : ℝ → ℝ → ℝ
           simpa only [pow_zero, mul_one] using (hTentB _ _).trans ((abs_eg_le_norm θ 2).trans (by simpa using hθ))
   · intro l hl
     interval_cases l
-    · have hm := coded_frozen_meas code decode tent hTent (show 1 ≤ 9 by decide)
-      have hφ (a : ℕ) : Measurable.PolyBounded (P.frozen 1 a) := by
-        by_cases ha : a = 0
-        · subst a
-          rw [P.frozen_gate_eq 1 0 (by decide)]
-          exact Measurable.PolyBounded.const _
-        · rw [P.frozen_gate_outside 1 a (by omega)]
-          exact Measurable.PolyBounded.const _
-      have hp : Measurable.PolyMoments (P.law 1) := Measurable.polyMoments_limLaw hm hφ 1
-      change HCont 1 (fun v : Row 1 × Row 0 => eg v.1 0) (P.law 1)
+    · change HCont 1 (fun v : Row 1 × Row 0 => eg v.1 0) (P.law 1)
         (fun j : Fin 0 => P.star 1 j)
       simpa only [Bool.false_eq_true, ite_false, zero_add] using
-        local_pl_hcont hp (localPL_add_eg (k := 1) (p := 0) 0 0 (fun j : Fin 0 => P.star 1 j) false)
+        local_pl_hcont (ν := P.law 1) (localPL_add_eg (k := 1) (p := 0) 0 0 (fun j : Fin 0 => P.star 1 j) false)
     · change HCont 0 (fun v : Row 8 × Row 1 => eg v.2 0 * code (fun i => eg v.1 (i.val+1))) (P.law 8)
         (fun j : Fin 1 => P.star 8 j)
       rw [hStar' (by decide : 1 ≤ 8) (by decide : 8 ≤ 9)]

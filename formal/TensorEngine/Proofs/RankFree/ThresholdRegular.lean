@@ -235,7 +235,8 @@ lemma threshold_regular :
           max_le ((abs_eg_le_norm _ _).trans hnorm) ((abs_eg_le_norm _ _).trans (by linarith))
         have hpow : |(eg v 1) ^ 7 - (eg u 1) ^ 7| ≤ r * 7 * (1 + ‖u‖) ^ 6 := by
           refine (abs_pow_sub_pow_le (a := eg v 1) (b := eg u 1) (n := 7)).trans ?_
-          exact mul_le_mul (mul_le_mul h1 (by norm_num) (by positivity) hr₀) (pow_le_pow_left₀ (by positivity) hm _) (by positivity) (by positivity)
+          exact mul_le_mul (mul_le_mul h1 (by norm_num) (by positivity) hr₀)
+            (pow_le_pow_left₀ (by positivity) hm _) (by positivity) (by positivity)
         have hc : 1 ≤ (1 + ‖u‖) ^ 6 := one_le_pow₀ (by linarith [norm_nonneg u])
         calc
           _ ≤ |eg v 2 - eg u 2| + |eg v 1 - eg u 1| + |(eg v 1) ^ 7 - (eg u 1) ^ 7| := by
@@ -337,16 +338,7 @@ lemma threshold_regular :
   · intro l hl
     have he : l = 0 := by omega
     subst l
-    have hp : Measurable.PolyMoments (P.law 1) :=
-      Measurable.polyMoments_limLaw (fun a => by
-        by_cases ha : a = 0
-        · subst a; rw [hf₀ (by decide : 0 < 1)]; exact measurable_const
-        · rw [P.frozen_gate_outside 1 a (by omega)]; exact measurable_const)
-        (fun a => by
-          by_cases ha : a = 0
-          · subst a; rw [hf₀ (by decide : 0 < 1)]; exact Measurable.PolyBounded.const _
-          · rw [P.frozen_gate_outside 1 a (by omega)]; exact Measurable.PolyBounded.const _) 1
     change HCont 1 (fun w : Row 1 × Row 0 => eg w.1 0) (P.law 1) (fun _ => 0)
-    simpa using local_pl_hcont hp (localPL_add_eg (k := 1) (p := 0) 0 0 (fun _ : Fin 0 => 0) false)
+    simpa using local_pl_hcont (ν := P.law 1) (localPL_add_eg (k := 1) (p := 0) 0 0 (fun _ : Fin 0 => 0) false)
 
 end TensorEngine.Programs.RankFree

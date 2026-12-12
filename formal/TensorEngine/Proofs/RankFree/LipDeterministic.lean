@@ -19,7 +19,9 @@ def opEvent (M n : ℕ) : Set (Draw M n) :=
 
 /-- All gates are jointly Lipschitz on a common parameter cube. -/
 def Program.lipCube (ρ C : ℝ) : Prop :=
-  ∀ k < K, ∀ u v (a b : Row (count L P.stage k)), ‖a - (fun l : Fin (count L P.stage k) => P.star k l)‖ ≤ ρ → ‖b - (fun l : Fin (count L P.stage k) => P.star k l)‖ ≤ ρ →
+  ∀ k < K, ∀ u v (a b : Row (count L P.stage k)),
+    ‖a - (fun l : Fin (count L P.stage k) => P.star k l)‖ ≤ ρ →
+    ‖b - (fun l : Fin (count L P.stage k) => P.star k l)‖ ≤ ρ →
     |P.φ k (u, a) - P.φ k (v, b)| ≤ C * (‖u - v‖ + ‖a - b‖)
 
 /-- A moment-free execution with externally supplied deterministic scalars. -/
@@ -49,27 +51,6 @@ lemma lip_common_cube (h : P.gatePL 0) : ∃ ρ > 0, ∃ C > 0, P.lipCube ρ C :
             3 * D * (‖u - v‖ + ‖a - b‖) by ring]
         exact mul_le_mul_of_nonneg_right (le_max_right _ _) (by positivity)
   exact hfinite K le_rfl
-
-lemma lip_hcont (hφ : P.gatePL 0) : P.gateCont (fun _ => 1) := by
-  obtain ⟨ρ, hρ, C, hC, hLip⟩ := lip_common_cube P hφ
-  intro k hk
-  have hf (a : ℕ) : Measurable (P.frozen k a) ∧ Measurable.PolyBounded (P.frozen k a) := by
-    by_cases ha : a < k
-    · rw [P.frozen_gate_eq k a ha]
-      let c : Row (count L P.stage a) := fun l => P.star a l
-      have hb : ‖c - c‖ ≤ ρ := by simpa using hρ.le
-      have hma := (hφ a (ha.trans hk)).1
-      refine ⟨hma.comp (measurable_id.prodMk measurable_const), |P.φ a (0, c)| + C, 1, fun u => ?_⟩
-      have hh := hLip a (ha.trans hk) u 0 c c hb hb
-      simp only [sub_zero, sub_self, norm_zero, add_zero] at hh
-      have ht := abs_add_le (P.φ a (u, c) - P.φ a (0, c)) (P.φ a (0, c))
-      rw [sub_add_cancel] at ht
-      simp only [pow_one]
-      exact ht.trans (by nlinarith [norm_nonneg u, abs_nonneg (P.φ a (0, c))])
-    · rw [P.frozen_gate_outside k a (le_of_not_gt ha)]
-      exact ⟨measurable_const, Measurable.PolyBounded.const _⟩
-  exact local_pl_hcont (Measurable.polyMoments_limLaw (fun a => (hf a).1) (fun a => (hf a).2) k)
-    (hφ k hk)
 
 /-- The terminal cube projects to each local Lipschitz cube by measurable prefix consistency. -/
 lemma fixed_lipschitz_on_op {ρ C : ℝ} (hρ : 0 < ρ) (hC : 0 < C) (h : P.lipCube ρ C)

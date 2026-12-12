@@ -21,7 +21,8 @@ structure YangOutput (K L : ℕ) where
 
 /-- The Yang population algorithm is built by causal scalar integration with the existing frozen zG. -/
 def Program.yangStage : (k : ℕ) → YangOutput k L
-  | 0 => ⟨fun _ => Fin.elim0, fun l => P.scalars 0 (fun b f => f (read (Fin.elim0 : Row 0) (P.stage b))) l, fun _ _ => 0⟩
+  | 0 => ⟨fun _ => Fin.elim0,
+      fun l => P.scalars 0 (fun b f => f (read (Fin.elim0 : Row 0) (P.stage b))) l, fun _ _ => 0⟩
   | k + 1 =>
     let gate := fun a (u : Row a) =>
       if a = k then P.φ a (u, read (yangStage k).scalar (count L P.stage a))

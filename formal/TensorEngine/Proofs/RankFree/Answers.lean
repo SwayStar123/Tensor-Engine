@@ -48,7 +48,8 @@ lemma unmasked_union_tail {s r : ℕ} (hn : 0 < n) (p : ℕ)
       (2 * 2 ^ (p * r) * (Nat.factorial (p * r) : ℝ≥0∞)) / (n : ℝ≥0∞) ^ p) :
     Limits.weightLaw n K ({E | (Nat.doubleFactorial (2 * r - 1) : ℝ) + 1 < mom (2 * r) (GenX.colOf E s)} ∪
       ⋃ t ∈ Finset.range s, {E | (n : ℝ) < |dot (GenX.qd (cls mat tr) X
-        (GenX.resGen mat tr X s (fun i j => eg (E i) j)) t) (GenX.colOf E s)| ^ (2 * r)}) ≤ answerTail s r p / (n : ℝ≥0∞) ^ p := by
+        (GenX.resGen mat tr X s (fun i j => eg (E i) j)) t) (GenX.colOf E s)| ^ (2 * r)}) ≤
+      answerTail s r p / (n : ℝ≥0∞) ^ p := by
   rcases Nat.eq_zero_or_pos p with rfl | hp
   · simpa [answerTail] using (prob_le_one (μ := Limits.weightLaw n K))
   let B := {E : Fin n → Row K | (Nat.doubleFactorial (2 * r - 1) : ℝ) + 1 < mom (2 * r) (GenX.colOf E s)}

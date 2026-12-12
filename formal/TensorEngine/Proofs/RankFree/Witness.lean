@@ -51,13 +51,12 @@ lemma linear_rank_free_rate_instance :
     feedbackWitness.gateCont (fun _ => 1) ∧ feedbackWitness.scalarCont (fun _ => 2) ∧
       HCont 2 witnessTest (feedbackWitness.law 3) (fun l => feedbackWitness.star 3 l) := by
   have h := pl_program_hcont feedbackWitness 0 (feedback_gatePL 0) (feedback_scalarPL 0)
-  have hm := frozen_stats feedbackWitness le_rfl (frozen_poly feedbackWitness _ feedback_mixed)
   have hPL : LocalPL 1 witnessTest (fun l => feedbackWitness.star 3 l) := by
     change LocalPL 1 (fun w : Row 3 × Row (count 1 feedbackWitness.stage 3) => w.1 2)
       (fun l => feedbackWitness.star 3 l)
     simpa [eg] using
       localPL_add_eg (k := 3) (p := 1) 0 2 (fun l => feedbackWitness.star 3 l) false
-  refine ⟨h.1, ?_, local_pl_hcont hm.moments hPL⟩
+  refine ⟨h.1, ?_, local_pl_hcont hPL⟩
   intro l hl
   have he : l = 0 := by omega
   subst l
@@ -69,42 +68,42 @@ lemma all_degree_reduction_instance :
     (∃ p, feedbackWitness.gateCont p) ∧ ∃ p, feedbackWitness.scalarCont p :=
   ⟨⟨_, linear_rank_free_rate_instance.1⟩, ⟨_, linear_rank_free_rate_instance.2.1⟩⟩
 
-/-- A genuinely quadratic moment, outside degree-zero joint PL. -/
-def quadraticMomentWitness : Program 1 3 1 :=
-  { feedbackWitness with scalar := fun _ => .inl fun (u, _) => (eg u 0) ^ 2 }
+/-- The gate and the moment both require positive PL degree. -/
+def quadraticWitness : Program 1 3 1 :=
+  { feedbackWitness with
+    φ := fun k (u, a) => if k = 0 then 1 else if k = 1 then (eg u 0) ^ 2 else 1 + eg a 0
+    scalar := fun _ => .inl fun (u, _) => (eg u 0) ^ 2 }
+
+private lemma square_not_local_lip {l : ℕ} (a : Row l) :
+    ¬ LocalPL 0 (fun w : Row 1 × Row l => (eg w.1 0) ^ 2) a := by
+  rintro ⟨_, ρ, hρ, C, hC, hg⟩
+  let u : Row 1 := fun _ => 3 * C + 1
+  have h₀ : ‖a - a‖ ≤ ρ := by simpa using hρ.le
+  have hh := hg u 0 a a h₀ h₀
+  have hx : 0 < 3 * C + 1 := by positivity
+  have he : ‖u‖ = 3 * C + 1 := by simp [u, pi_norm_const', abs_of_pos hx]
+  simp only [eg, dite_eq_left (show (0 : ℕ) < 1 by decide), u, Pi.zero_apply, zero_pow (by decide : 2 ≠ 0),
+    sub_zero, abs_of_nonneg (sq_nonneg (3 * C + 1)), sub_self, norm_zero, pow_zero, add_zero] at hh
+  change (3 * C + 1) ^ 2 ≤ C * ‖u‖ * (1 + 1 + 1) at hh
+  rw [he] at hh
+  nlinarith only [hh, hC]
 
 lemma local_joint_pl_degree_one_instance :
-    quadraticMomentWitness.gatePL 1 ∧ quadraticMomentWitness.scalarPL 1 ∧
-      ¬ quadraticMomentWitness.scalarPL 0 := by
-  have hg : quadraticMomentWitness.gatePL 1 := by
-    intro k hk
+    quadraticWitness.gatePL 1 ∧ quadraticWitness.scalarPL 1 ∧
+      ¬ quadraticWitness.scalarPL 0 ∧ ¬ quadraticWitness.gatePL 0 := by
+  refine ⟨?_, ?_, fun h => square_not_local_lip (fun a : Fin 0 => quadraticWitness.star 1 a) (h 0 (by decide)),
+    fun h => square_not_local_lip (fun a : Fin (count 1 quadraticWitness.stage 1) => quadraticWitness.star 1 a)
+      (h 1 (by decide))⟩
+  · intro k hk
     interval_cases k
     · exact localPL_const 1 _
-    · simpa [quadraticMomentWitness, feedbackWitness] using
-        localPL_add_eg (k := 1) (p := 1) 1 0 (fun l => quadraticMomentWitness.star 1 l) true
-    · simpa [quadraticMomentWitness, feedbackWitness] using
-        localPL_add_eg (k := 2) (p := 1) 0 1 (fun l => quadraticMomentWitness.star 2 l) false
-  refine ⟨hg, ?_, ?_⟩
+    · exact localPL_sq_eg 0 _
+    · simpa [quadraticWitness, feedbackWitness] using
+        localPL_add_eg (k := 2) (p := 1) 1 0 (fun l => quadraticWitness.star 2 l) true
   · intro l hl
     have hl₀ : l = 0 := by omega
     subst l
     exact localPL_sq_eg 0 _
-  · intro h
-    have hg' := h 0 (by decide)
-    change LocalPL 0 (fun w : Row 1 × Row 0 => (eg w.1 0) ^ 2)
-      (fun l => quadraticMomentWitness.star 1 l) at hg'
-    obtain ⟨_, ρ, hρ, C, hC, hg⟩ := hg'
-    let a : Row 0 := fun l => quadraticMomentWitness.star 1 l
-    let u : Row 1 := fun _ => 3 * C + 1
-    have h₀ : ‖a - a‖ ≤ ρ := by rw [sub_self, norm_zero]; exact hρ.le
-    have hh := hg u 0 a a h₀ h₀
-    have hx : 0 < 3 * C + 1 := by positivity
-    have he : ‖u‖ = 3 * C + 1 := by simp [u, pi_norm_const', abs_of_pos hx]
-    simp only [eg, dite_eq_left (show (0 : ℕ) < 1 by decide), u, Pi.zero_apply, zero_pow (by decide : 2 ≠ 0),
-      sub_zero, abs_of_nonneg (sq_nonneg (3 * C + 1)), sub_self, norm_zero, pow_zero, add_zero] at hh
-    change (3 * C + 1) ^ 2 ≤ C * ‖u‖ * (1 + 1 + 1) at hh
-    rw [he] at hh
-    nlinarith only [hh, hC]
 
 lemma local_joint_pl_rate_instance :
     feedbackWitness.gatePL 0 ∧ feedbackWitness.scalarPL 0 := by

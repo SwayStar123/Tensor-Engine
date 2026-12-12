@@ -305,7 +305,8 @@ lemma coded_menu_functions {b c : ℝ} (hb : 0 < b) (hc : 0 < c) (hc₁ : c ≤ 
       change tent (v i) (decode s (s * ((∑ i, repeatedCode A (u i)) / (n : ℝ)))) = _
       rw [hDec_j, (hK n j').2.2]
     refine ⟨fun i => ?_, ?_⟩
-    · rw [heval]
+    · change 0 ≤ tent (v i) p ∧ tent (v i) p ≤ r n
+      rw [heval]
       exact ⟨positiveTent_nonneg _ _ _, positiveTent_le (hr n).le _ _⟩
     · change b*r n ≤ ip a (fun i => tent (v i) p)
       rw [show (fun i => tent (v i) p) = fun i => f n j' (v i) from funext heval]
