@@ -2296,8 +2296,6 @@ formal/TensorEngine/Proofs/RankFree/ExecMoments.lean
 formal/TensorEngine/Proofs/RankFree/FrozenStats.lean
 formal/TensorEngine/Proofs/RankFree/GateLocal.lean
 formal/TensorEngine/Proofs/RankFree/GrowthBounds.lean
-formal/TensorEngine/Proofs/RankFree/InnovationCount.lean
-formal/TensorEngine/Proofs/RankFree/InnovationProd.lean
 formal/TensorEngine/Proofs/RankFree/LipConcentration.lean
 formal/TensorEngine/Proofs/RankFree/LipDeterministic.lean
 formal/TensorEngine/Proofs/RankFree/LipExchange.lean

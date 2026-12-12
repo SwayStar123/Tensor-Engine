@@ -2,7 +2,7 @@ import Mathlib.Analysis.Convex.Integral
 import Mathlib.Analysis.Convex.Mul
 import TensorEngine.Proofs.RankFree.AnswerDefs
 import TensorEngine.Proofs.Programs.Rate.Fast
-import TensorEngine.Proofs.RankFree.InnovationProd
+import TensorEngine.Proofs.Programs.OuterRate.Sampling
 import Mathlib.Probability.Moments.MGFAnalytic
 import TensorEngine.Proofs.Programs.Stein
 
@@ -115,57 +115,65 @@ lemma centeredGaussianPower_abs_moment (r p : ℕ) :
       simp [ν]
     _ ≤ _ := by linarith
 
-/-- Each fixed innovation column is an independent standard Gaussian sample. -/
-lemma centered_column_moment {s : Fin K} (r p : ℕ) (hp : 0 < p) :
-    let S := fun E : Fin n → Row K => ∑ j, centeredGaussianPower r (E j s)
-    Integrable (fun E => S E ^ (2 * p)) (Limits.weightLaw n K) ∧
-      (∫ E, S E ^ (2 * p) ∂Limits.weightLaw n K) ≤
-        (n : ℝ) ^ p * (p : ℝ) ^ (2 * p + 1) * 2 ^ (2 * p) *
-          (Nat.doubleFactorial (4 * p * r - 1) : ℝ) := by
-  let Y (j : Fin n) (E : Fin n → Row K) := centeredGaussianPower r (E j s)
-  let ν := Limits.weightLaw n K
+private lemma centeredGaussianPower_abs_moment_le_order (r p : ℕ) (hp : 0 < p) :
+    (∫ x, |centeredGaussianPower r x| ^ (2 * p) ∂gaussianReal 0 1) ≤
+      (p : ℝ) * (Nat.doubleFactorial (4 * p * r - 1) : ℝ) := by
+  by_cases he : p = 1
+  · subst p
+    let Y (x : ℝ) := x ^ (2 * r)
+    have hY : Measurable Y := measurable_id.pow_const _
+    have h := variance_le_expectation_sq (μ := gaussianReal 0 1) hY.aestronglyMeasurable
+    rw [variance_eq_integral hY.aemeasurable] at h
+    change (∫ x, (Y x - ∫ y, Y y ∂gaussianReal 0 1)^2 ∂gaussianReal 0 1) ≤
+      ∫ x, (Y x)^2 ∂gaussianReal 0 1 at h
+    rw [show (∫ y, Y y ∂gaussianReal 0 1) = (Nat.doubleFactorial (2*r-1) : ℝ)
+      from standard_gaussian_even_moment r] at h
+    have hq : (∫ x, (Y x)^2 ∂gaussianReal 0 1) = (Nat.doubleFactorial (4*r-1) : ℝ) := by
+      simpa only [Y, ← pow_mul, show (2*r)*2 = 2*(2*r) by ring,
+        show 2*(2*r) = 4*r by ring] using standard_gaussian_even_moment (2*r)
+    rw [hq] at h
+    simpa only [centeredGaussianPower, Y, mul_one, Nat.cast_one, one_mul, sq_abs] using h
+  · exact (centeredGaussianPower_abs_moment r p).2.trans
+      (mul_le_mul_of_nonneg_right (by exact_mod_cast (show 2 ≤ p by omega)) (Nat.cast_nonneg _))
+
+/-- Apply the shared centered iid mean estimate to one innovation column. -/
+lemma centered_column_mean_moment {s : Fin K} (r p : ℕ) (hp : 0 < p) (hn : 0 < n) :
+    let J (E : Fin n → Row K) := |avg (fun i => centeredGaussianPower r (E i s))| ^ (2*p)
+    Integrable J (Limits.weightLaw n K) ∧
+      (∫ E, J E ∂Limits.weightLaw n K) ≤
+        (p : ℝ) ^ (2*p+1) * 2^(2*p) * (Nat.doubleFactorial (4*p*r-1) : ℝ) / (n : ℝ)^p := by
   let N := gaussianReal 0 1
-  let C : ℝ := Nat.doubleFactorial (4 * p * r - 1)
-  have hmp (j : Fin n) : MeasurePreserving (fun E : Fin n → Row K => E j s) ν N :=
-    (measurePreserving_eval (fun _ : Fin K => N) s).comp
-      (measurePreserving_eval (fun _ : Fin n => stdPi K) j)
+  let f (u : Row K) := centeredGaussianPower r (u s)
   have hg : Measurable (centeredGaussianPower r) := by unfold centeredGaussianPower; fun_prop
-  have hm (j : Fin n) : Measurable (Y j) := hg.comp (hmp j).measurable
-  have hI : iIndepFun Y ν :=
-    iIndepFun_pi (X := fun _ (u : Row K) => centeredGaussianPower r (u s)) fun _ =>
-      (hg.comp (measurable_pi_apply s)).aemeasurable
-  have hMean (j : Fin n) : (∫ E, Y j E ∂ν) = 0 := by
-    change (∫ E, centeredGaussianPower r (E j s) ∂ν) = _
+  have hmp : MeasurePreserving (fun u : Row K => u s) (stdPi K) N :=
+    measurePreserving_eval (fun _ : Fin K => N) s
+  have hL : MemLp (centeredGaussianPower r) (↑(2*p : ℕ) : ℝ≥0∞) N := by
+    apply (integrable_norm_rpow_iff hg.aestronglyMeasurable (by positivity) (by finiteness)).mp
+    simpa only [Real.norm_eq_abs, ENNReal.toReal_natCast, Real.rpow_natCast] using
+      (centeredGaussianPower_abs_moment r p).1
+  have hm : (∫ u, f u ∂stdPi K) = 0 := by
     calc
       _ = ∫ z, centeredGaussianPower r z ∂N := by
-        rw [← (hmp j).map_eq]
-        exact (integral_map (hmp j).measurable.aemeasurable hg.aestronglyMeasurable).symm
+        rw [← hmp.map_eq]
+        exact (integral_map hmp.measurable.aemeasurable hg.aestronglyMeasurable).symm
       _ = _ := integral_centeredGaussianPower r
-  obtain ⟨hi, hb⟩ := centeredGaussianPower_abs_moment r p
-  have hi' (j : Fin n) : Integrable (fun E => |Y j E| ^ (2 * p)) ν :=
-    (hmp j).integrable_comp_of_integrable hi
-  have hb' (j : Fin n) : (∫ E, |Y j E| ^ (2 * p) ∂ν) ≤ 2 * C := by
-    change (∫ E, |centeredGaussianPower r (E j s)| ^ (2 * p) ∂ν) ≤ _
+  have hfL : MemLp f (↑(2*p : ℕ) : ℝ≥0∞) (stdPi K) := hL.comp_measurePreserving hmp
+  obtain ⟨hi,hb⟩ := OuterRate.iid_mean_even_moment (stdPi K) hp hn hfL
+  have hmoment : (∫ u, |f u| ^ (2*p) ∂stdPi K) ≤
+      (p : ℝ) * (Nat.doubleFactorial (4*p*r-1) : ℝ) := by
     calc
-      _ = ∫ z, |centeredGaussianPower r z| ^ (2 * p) ∂N := by
-        rw [← (hmp j).map_eq]
-        exact (integral_map (hmp j).measurable.aemeasurable (hg.abs.pow_const _).aestronglyMeasurable).symm
-      _ ≤ _ := hb
-  have hd : 0 < 2 * p := by omega
-  change Integrable (fun E => (∑ j, Y j E) ^ (2 * p)) ν ∧ _
-  refine ⟨?_, ?_⟩
-  · simp only [Fintype.sum_pow]
-    exact integrable_finsetSum _ fun f _ => tuple_integrable hm hi' hd f
-  · exact (integral_centered_sum_le hI hm hMean hp (by positivity) hi' hb').trans (by
-      push_cast
-      have hfour : (4 : ℝ) ≤ 2 ^ (2 * p) := by
-        calc
-          (4 : ℝ) = 2 ^ 2 := by norm_num
-          _ ≤ _ := pow_le_pow_right₀ (by norm_num) (by omega : 2 ≤ 2 * p)
-      change (n : ℝ) ^ p * (p : ℝ) ^ (2 * p) * (2 * p * (2 * C)) ≤ _
-      calc
-        _ = (n : ℝ) ^ p * (p : ℝ) ^ (2 * p + 1) * 4 * C := by rw [pow_succ]; ring
-        _ ≤ _ := by gcongr)
+      _ = ∫ z, |centeredGaussianPower r z| ^ (2*p) ∂N := by
+        rw [← hmp.map_eq]
+        exact (integral_map hmp.measurable.aemeasurable (hg.abs.pow_const _).aestronglyMeasurable).symm
+      _ ≤ _ := centeredGaussianPower_abs_moment_le_order r p hp
+  rw [hm] at hi hb
+  simp only [sub_zero] at hi hb
+  refine ⟨hi, hb.trans ?_⟩
+  refine (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hmoment (by positivity))
+    (by positivity)).trans_eq ?_
+  congr 1
+  rw [mul_pow, pow_succ]
+  ring
 
 lemma innovation_moment_tail {s r : ℕ} (hs : s < K) (_hr : 0 < r) (hn : 0 < n) (p : ℕ) :
     Limits.weightLaw n K {E | (Nat.doubleFactorial (2 * r - 1) : ℝ) + 1 <
@@ -179,15 +187,15 @@ lemma innovation_moment_tail {s r : ℕ} (hs : s < K) (_hr : 0 < r) (hn : 0 < n)
   let a : Fin K := ⟨s, hs⟩
   let ν := Limits.weightLaw n K
   let c : ℝ := Nat.doubleFactorial (2 * r - 1)
-  let J (E : Fin n → Row K) : ℝ := (∑ j, centeredGaussianPower r (E j a)) ^ (2 * p)
+  let J (E : Fin n → Row K) : ℝ := |avg (fun j => centeredGaussianPower r (E j a))| ^ (2 * p)
   let D : ℝ := (p : ℝ) ^ (2 * p + 1) * 2 ^ (2 * p) *
     (Nat.doubleFactorial (4 * p * r - 1) : ℝ)
   have hnR : 0 < (n : ℝ) := by exact_mod_cast hn
-  have hJ : Measurable J := by unfold J centeredGaussianPower; fun_prop
+  have hJ : Measurable J := by unfold J avg centeredGaussianPower; fun_prop
   have hJ0 (E) : 0 ≤ J E := (even_two_mul p).pow_nonneg _
-  obtain ⟨hi, hbound⟩ := centered_column_moment (n := n) (s := a) r p hp
+  obtain ⟨hi, hbound⟩ := centered_column_mean_moment (s := a) r p hp hn
   have hsub : {E : Fin n → Row K | c + 1 < mom (2 * r) (GenX.colOf E s)} ⊆
-      {E | (n : ℝ≥0∞) ^ (2 * p) ≤ ENNReal.ofReal (J E)} := by
+      {E | (1 : ℝ≥0∞) ≤ ENNReal.ofReal (J E)} := by
     intro E hE
     change c + 1 < mom (2 * r) (GenX.colOf E s) at hE
     have hcol (j : Fin n) : GenX.colOf E s j = E j a := by simp [GenX.colOf, hs, a]
@@ -198,26 +206,24 @@ lemma innovation_moment_tail {s r : ℕ} (hs : s < K) (_hr : 0 < r) (hn : 0 < n)
         Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
       change (n : ℝ) ≤ _ - (n : ℝ) * c
       linarith
-    change (n : ℝ≥0∞) ^ (2 * p) ≤ ENNReal.ofReal (J E)
-    rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_pow hnR.le]
-    exact ENNReal.ofReal_le_ofReal (pow_le_pow_left₀ hnR.le hcent _)
+    change (1 : ℝ≥0∞) ≤ ENNReal.ofReal (J E)
+    rw [← ENNReal.ofReal_one]
+    refine ENNReal.ofReal_le_ofReal (one_le_pow₀ ?_)
+    exact ((le_div_iff₀ hnR).2 (by simpa only [one_mul] using hcent)).trans (le_abs_self _)
   have hM := meas_ge_le_lintegral_div (μ := ν) (ENNReal.measurable_ofReal.comp hJ).aemeasurable
-    (ε := (n : ℝ≥0∞) ^ (2 * p)) (by positivity) (by finiteness)
+    (ε := 1) one_ne_zero ENNReal.one_ne_top
   have hD : ENNReal.ofReal D = (p : ℝ≥0∞) ^ (2 * p + 1) * 2 ^ (2 * p) *
       (Nat.doubleFactorial (4 * p * r - 1) : ℝ≥0∞) := by
     unfold D
     rw [ENNReal.ofReal_mul (by positivity), ENNReal.ofReal_mul (by positivity)]
     simp [ENNReal.ofReal_pow, Nat.cast_nonneg]
   calc
-    _ ≤ (∫⁻ E, ENNReal.ofReal (J E) ∂ν) / (n : ℝ≥0∞) ^ (2 * p) := (measure_mono hsub).trans hM
-    _ ≤ ENNReal.ofReal ((n : ℝ) ^ p * D) / (n : ℝ≥0∞) ^ (2 * p) := by
+    _ ≤ ∫⁻ E, ENNReal.ofReal (J E) ∂ν := by
+      refine (measure_mono hsub).trans ?_
+      simpa only [div_one, Function.comp_def] using hM
+    _ ≤ ENNReal.ofReal (D / (n : ℝ)^p) := by
       rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ hJ0)]
-      exact ENNReal.div_le_div_right (ENNReal.ofReal_le_ofReal (by dsimp [D]; simpa [mul_assoc] using hbound)) _
-    _ = ENNReal.ofReal D / (n : ℝ≥0∞) ^ p := by
-      rw [← Rate.ofReal_div_pow _ (by omega : n ≠ 0), ← Rate.ofReal_div_pow _ (by omega : n ≠ 0)]
-      congr 1
-      rw [two_mul, pow_add]
-      field_simp
-    _ = _ := by rw [hD]
+      exact ENNReal.ofReal_le_ofReal hbound
+    _ = _ := by rw [Rate.ofReal_div_pow _ hn.ne', hD]
 
 end TensorEngine.Programs.RankFree
