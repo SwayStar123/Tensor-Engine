@@ -76,12 +76,17 @@ def _masks(t, known):
     return {lab: sel for a in t.operands for lab, sel in known[a].items()}
 
 
-def length(t):
-    """Number of terms of a contraction, including a selection carried into an adjoint."""
+def selection_masks(t):
+    """Selections restricting the support of a summand, not other nodes in its graph."""
     known = {}
     for a in term.walk(t):
         known[a] = _support(a, known)
-    masks = _masks(t, known)
+    return _masks(t, known)
+
+
+def length(t):
+    """Number of terms of a contraction, including a selection carried into an adjoint."""
+    masks = selection_masks(t)
     return sum((_terms(l, masks) for l in contractions.summed(t)), ONE)
 
 

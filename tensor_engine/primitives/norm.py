@@ -22,7 +22,7 @@ from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
-from ..defn import term
+from ..defn import accumulate, term
 from ..defn.rules import W, X, derive
 from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read, mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value)
@@ -280,6 +280,35 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     rule_set, assumes, own_stated = derive(kind, {k: _expression(k) for k in KINDS})
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
+
+    def sum_rule(self, op, d):
+        from .. import rules
+        from ..assumptions import Coherence, LAYER_NORM_UNCORRELATED, SHARED_BATCH_MEAN
+        from .base import Accumulation, backward_sum, gradient_formed, undeclared, use_positions, weight_gradient
+
+        if reason := _centred_share_failure(op, d):
+            why, ray = reason
+            where = f" on ray {ray}" if ray else ""
+            undeclared(op.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
+        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        sums = []
+        for t, site in forward:
+            law = accumulate.coherence(t)
+            assumes = ()
+            if law is None:
+                # The centring mean: examples may share a mean, feature coordinates are assumed uncorrelated.
+                if couples_slots(op):
+                    law, assumes = Coherence.ALIGNED, (SHARED_BATCH_MEAN,)
+                else:
+                    law, assumes = Coherence.INDEPENDENT, (LAYER_NORM_UNCORRELATED,)
+            sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), assumes, forward=True))
+        for site in backward:
+            if site.port is None:
+                spans = next(accumulate.slot_count(t) for t, _ in forward if isinstance(t, term.Red))
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=spans))
+            else:
+                sums.append(backward_sum(site.what, site.length, d))
+        return tuple(sums)
 
     builders = ("norm",)
 

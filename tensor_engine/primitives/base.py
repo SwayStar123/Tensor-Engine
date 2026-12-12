@@ -1636,10 +1636,38 @@ class Primitive:
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
-        if defn := _definition(self, op):
-            from ..defn.accumulate import accumulations
-            return accumulations(self, op, d, defn)
-        raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
+        from ..defn import accumulate, term
+        defn = _definition(self, op)
+        if defn is None:
+            raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
+        forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
+        sums = []
+        for t, site in forward:
+            law = accumulate.coherence(t)
+            if law is not None:
+                sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), (), forward=True))
+            elif t is defn.out and isinstance(t, term.Ein) and all(isinstance(a, term.Input) for a in t.args):
+                terms = sum((d.trained(op.inputs[a.index].name) for a in t.args), ONE)
+                sums.append(Accumulation(site.what, site.length, d.trained(op.output.name) - terms,
+                                         (TRAINED_GAIN_READING,), forward=True))
+            else:
+                undeclared(self.kind, site.what)
+        for site in backward:
+            if site.port is None:
+                undeclared(self.kind, "parameter gradient")
+            if isinstance(defn.out, term.Ein) and isinstance(site.target, term.Input):
+                # The product without this operand is one term of its pullback.
+                others = (a for a in defn.out.args if a != site.target)
+                gain = d.grad[op.inputs[site.port].name] - d.grad[op.output.name]
+                what = site.what
+                if any(l.sort == term.KEY for l in site.target.labels):
+                    value = any(l.sort == term.POSITION for l in site.over)
+                    what = "value gradient" if value else "probability gradient"
+                term_scale = sum((d.trained(op.inputs[a.index].name) for a in others), ONE)
+                sums.append(Accumulation(what, site.length, gain - term_scale, (TRAINED_GAIN_READING,), forward=False))
+            else:
+                sums.append(backward_sum(site.what, site.length, d))
+        return tuple(sums)
 
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions, zero: frozenset):
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None

@@ -399,6 +399,34 @@ class MatrixUse(Primitive):
         f = model.factor(op)
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
+    def base_counts(self, op, graph):
+        from ..defn import structure
+        out = self.defn(op).out
+        roles = structure.roles(out)
+        sides = (tuple(d for d, r in zip(op.param.shape, roles) if r == role) for role in ("in", "out"))
+        lookup = any(isinstance(a, term.Input) and a.one_hot for a in term.walk(out))
+        return fan_counts(op, graph, *sides, lookup) + super().base_counts(op, graph)
+
+    def sum_rule(self, op, d):
+        from ..defn import accumulate
+        from .base import gradient_formed
+
+        definition = self.defn(op)
+        forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
+        sums = []
+        for _, site in forward:
+            gain = d.trained(op.output.name) - derived_factor(op, d) - d.scales[op.param.name].trained
+            sums.append(Accumulation(site.what, site.length, gain - d.trained(op.inputs[0].name),
+                                     (TRAINED_GAIN_READING,), forward=True))
+        for site in backward:
+            if site.port is not None:
+                sums.append(input_gradient(op, d, site.length))
+            elif any(isinstance(t, term.Input) and t.one_hot for t in term.walk(definition.out)):
+                sums.append(_row_gradient(op, d))
+            else:
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
+        return tuple(sums)
+
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""

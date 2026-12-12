@@ -441,6 +441,56 @@ class DeltaRule(Primitive):
         out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
+    def base_counts(self, op, graph):
+        # The effective horizon of the readout claim is not the span of a structural scan.
+        from ..crossover import BaseCount
+        from ..defn.bases import label_count
+        from ..defn.contractions import summed
+        scan = self.defn(op).out
+        return (BaseCount("size", "effective memory", self.dependence(op).averaged, None),
+                label_count(graph, "key", summed(scan.out)))
+
+    def sum_rule(self, op, d):
+        from dataclasses import replace
+        from ..defn import accumulate
+        from ..defn.contractions import summed
+        from .base import backward_coherence, backward_sum, gradient_formed
+
+        definition = self.defn(op)
+        scan = definition.out
+        memory = self.dependence(op).averaged
+        forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
+        sums = []
+        for t, site in forward:
+            if t is scan:
+                law = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
+                sums.append(_read_sum(site.what, memory, law, op, d, (TRAINED_MEMORY,)))
+            else:
+                shared = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
+                law = Coherence.ALIGNED if shared else Coherence.INDEPENDENT
+                sums.append(_read_sum(site.what, site.length, law, op, d))
+        keys = set(summed(scan.out))
+        values = set(scan.out.labels) - set(scan.out.args[0].labels)
+        seen = set()
+        for site in backward:
+            axes = frozenset(site.over)
+            if axes in seen:
+                continue
+            seen.add(axes)
+            if isinstance(site.target, term.Rec):
+                acc = backward_sum(site.what, memory, d)
+                if backward_coherence(d)[0] == Coherence.ALIGNED and claim_registry.core.growing(memory):
+                    acc = replace(acc, assumes=acc.assumes + (TRAINED_MEMORY,))
+                sums.append(acc)
+            else:
+                if axes == keys or axes == values:
+                    role = "key-channel" if axes == keys else "value-channel"
+                else:
+                    # An operand shared by both axes, e.g. the coefficient of a head's state.
+                    role = op.attrs["slots"][site.port]
+                sums.append(backward_sum(f"{role} gradient", site.length, d))
+        return tuple(sums)
+
     builders = ("delta_rule",)
 
 

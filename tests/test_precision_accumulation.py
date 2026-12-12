@@ -1011,3 +1011,43 @@ def test_cancellation_beyond_independent_is_rejected(monkeypatch):
                         lambda self, op, d: (Accumulation("mean square", width, width / 4, forward=True),))
     with pytest.raises(ValueError, match="outside"):
         accumulation_errors(d, BF16, "nearest")
+
+
+def test_a_masked_square_sum_uses_its_own_law_not_a_router_premise():
+    """A one-input energy over selected coordinates needs neither a second tensor nor a routing exposure."""
+    from types import SimpleNamespace
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    top = g.dim("k", width=1, base_size=2)
+    from tensor_engine.graph import Op, Tensor
+    op = Op("energy", (g.input("x", d, encoding="dense"),), Tensor("out", ()))
+    f = t.feature(d)
+    x = t.Input((t.B, t.P, f), 0)
+    mask = t.Sel(x.labels, x, f, top)
+    energy = t.red("sum", (f,), t.co("mul", t.co("sq", x), mask), "energy")
+
+    class Energy(Primitive):
+        def defn(self, op):
+            return t.Defn(energy)
+
+        def count_dims(self, op):
+            return ()
+
+    site, = Energy().accumulations(op, SimpleNamespace(grad={}))
+    assert (site.what, site.length, site.gain, site.assumes) == ("energy", top.size, top.size, ())
+
+
+def test_a_scan_cotangent_uses_the_bound_history_and_channel_labels():
+    from tensor_engine.defn import accumulate, term as t
+    g = Graph(seq=Mono.of(seq=1))
+    f = t.feature(g.dim("f", width=1))
+    p = t.position(g.seq)
+    x = t.Input((p, f), 0)
+
+    def step(state, row):
+        return t.co("add", state, row), t.ein((), state, row, name="dot")
+
+    scan = t.recurrence((x,), (f,), (p,), g.seq, step, "history")
+    sites = accumulate.gradients(t.Defn(scan), lambda i: True, False)
+    assert {(s.what, s.length) for s in sites} == {("state gradient", g.seq)}
