@@ -49,8 +49,12 @@ namespace TensorEngine
 #print axioms nexort_scalar_partials_random_identity_holds
 #print axioms nexort_vector_partials_random_identity_holds
 #print axioms nexort_vector_partials_identity_holds
-#print axioms nexort_vector_wasserstein_nongaussian_identity_holds
-#print axioms nexort_vector_wasserstein_nongaussian_witness_identity_holds
+#print axioms transcript_theorem_b_identity_holds
+#print axioms transcript_theorem_t_cond_identity_holds
+#print axioms nondegenerate_rows_nongaussian_identity_holds
+#print axioms frozen_g10_identity_holds
+#print axioms nexort_vector_wasserstein_nongaussian_general_identity_holds
+#print axioms nexort_vector_wasserstein_nongaussian_general_witness_identity_holds
 #print axioms Programs.OuterAS.copy_values
 #print axioms Programs.OuterAS.complete_inputs_of_all_programs
 #print axioms Programs.OuterAS.nexort_as_init_not_complete

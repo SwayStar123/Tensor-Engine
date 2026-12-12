@@ -251,10 +251,17 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol
   pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
                 coherent := c.coreCoherent call.op, floorPremised := c.floorPremised g f })
 
+/-- A regime read a replay takes: its operand expression, the operand and gain there, and whether it saturates. -/
+structure RegimeRead where
+  operand : Rules.Expr
+  value : Exp
+  gain : Exp
+  saturates : Bool
+
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, the
     claims its taken branches read, whether every replay it ran stays in `Expr.substFrag`, whether every claim its
-    results rest on (`usedExpr`) is shown attained (`attainedAt`), whether it reads a regime, and the decided reads it
-    over-states (`over`, `Expr.overstated`). -/
+    results rest on (`usedExpr`) is shown attained (`attainedAt`), its regime reads (`regimeReads`), and the decided
+    reads it over-states (`over`, `Expr.overstated`). -/
 structure Replayed where
   op : Nat
   channel : String
@@ -263,7 +270,7 @@ structure Replayed where
   claims : List String
   frag : Bool
   attained : Bool
-  regimes : Bool
+  regimes : Except String (List RegimeRead)
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
   dropped : Bool := false
