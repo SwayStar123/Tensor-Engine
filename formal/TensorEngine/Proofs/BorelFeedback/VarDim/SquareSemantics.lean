@@ -31,14 +31,6 @@ def squareProfile (n : {n : ℕ // 0 < n}) : PosProfile Unit := ⟨fun _ => n.va
 lemma square_width (n : {n : ℕ // 0 < n}) : Width (squareProfile n) = n.val := by
   simp [Width, squareProfile, outerWidth, Finset.univ_unique]
 
-/-- Transport a square draw to its unit-profile type. -/
-def squareDraw (n : {n : ℕ // 0 < n}) (W : Idx M n.val → ℝ) : Draw M (squareProfile n) :=
-  fun i => W (i.1, Fin.cast (square_width n) i.2.1, Fin.cast (square_width n) i.2.2)
-
-/-- Transport executed or innovation arrays to the unit-profile type. -/
-def squareRows (n : {n : ℕ // 0 < n}) (E : Fin n.val → Row k) : Fin (Width (squareProfile n)) → Row k :=
-  fun i => E (Fin.cast (square_width n) i)
-
 /-- Translate the square policy's width-independent event to the profile-indexed draw space. -/
 def squarePolicy (q : StagePolicy L) (n : PosProfile Unit) : Set (Draw M n) :=
   (squareInstance P).run .source n K ⁻¹' (q.event P)
@@ -273,7 +265,7 @@ lemma square_osc (f : Row k × Row L → ℝ) (h : Measurable f) :
   rw [square_deadOsc P, and_iff_right h]
   simp only [BorelFeedback.Program.deadOsc, BorelFeedback.Program.osc, square_embed_univ]
 
-/-- The legacy standing hypothesis has extra global frozen-growth fields. -/
+/-- The square standing hypothesis has extra global frozen-growth fields. -/
 lemma square_scalarRegular (h : Standing P K) : (squareInstance P).scalarRegular unitScales K := by
   refine ⟨h.time, fun j => ?_⟩
   simp only [square_scalar,square_time,square_population]

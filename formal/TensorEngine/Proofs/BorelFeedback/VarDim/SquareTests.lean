@@ -95,7 +95,7 @@ lemma sequence_tendsto : Tendsto sequenceWidth atTop atTop :=
 
 lemma sequence_width (j : ℕ) : Width (sequence j) = j+1 := square_width _
 
-/-- Push the one-class joint packet to the legacy augmented array on positive widths. -/
+/-- Push the one-class joint packet to the square augmented array on positive widths. -/
 lemma square_exchangeable (hB : (squareInstance P).jointBorel K) :
     ClassExchangeable (squareInstance P) .source K ↔ AugmentedExchangeable P K := by
   constructor

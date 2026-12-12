@@ -43,17 +43,6 @@ lemma square_run_same (n : PosProfile Unit) (k : ℕ) :
   exact execution_of_xin_eq P.mat P.tr ((squareInstance P).paddedWith .source n (fun _ => none))
     P.X k (Width n) k le_rfl (fun _ _ => square_xin P n)
 
-lemma square_run (n : {n : ℕ // 0 < n}) (k : ℕ) (W : Idx M n.val → ℝ) :
-    (squareInstance P).run .source (squareProfile n) k (squareDraw n W) =
-      squareRows n (P.run n.val k W) := by
-  rw [square_run_same]
-  have transport (m : ℕ) (e : m = n.val) :
-      P.run m k (fun i => W (i.1, Fin.cast e i.2.1, Fin.cast e i.2.2)) =
-        fun i => P.run n.val k W (Fin.cast e i) := by
-    subst m
-    rfl
-  exact transport _ (square_width n)
-
 private lemma square_e_rankRows (n : PosProfile Unit) (G : Fin (Width n) → Row k) :
     rankRows (squareInstance P) .source unitScales n G ↔ G ∈ P.rankEvent := by
   simp only [rankRows, familyRankRows, WindowFamily.fixed, id_eq, Program.rowRankWith, rowRank,
@@ -65,17 +54,6 @@ lemma square_rankEvent_same (n : PosProfile Unit) (W : Idx M (Width n) → ℝ) 
     W ∈ (squareInstance P).rankEvent unitScales .source n k ↔ P.run (Width n) k W ∈ P.rankEvent := by
   change rankRows (squareInstance P) .source unitScales n ((squareInstance P).run .source n k W) ↔ _
   rw [square_run_same, square_e_rankRows]
-
-lemma square_rankEvent (n : {n : ℕ // 0 < n}) (W : Idx M n.val → ℝ) :
-    squareDraw n W ∈ (squareInstance P).rankEvent unitScales .source (squareProfile n) k ↔
-      P.run n.val k W ∈ P.rankEvent := by
-  rw [square_rankEvent_same]
-  have transport (m : ℕ) (e : m = n.val) :
-      P.run m k (fun i => W (i.1,Fin.cast e i.2.1,Fin.cast e i.2.2)) ∈ P.rankEvent ↔
-        P.run n.val k W ∈ P.rankEvent := by
-    subst m
-    rfl
-  exact transport _ (square_width n)
 
 lemma square_rate (b : ℕ → ℝ≥0∞) :
     Rate (C := Unit) ⊤ (fun n => b (Width n)) ↔ TensorEngine.Rate.FastRate b := by
@@ -182,20 +160,20 @@ lemma square_hybrid_from_active {dead : Set ℕ} {b : Coefficients L}
   have ht := square_terminal_from_active P (.hybrid dead b) h.standing h f hT
   exact ⟨ht.1, ht.2, as_of_test_and_scalar_rate h.standing hm ht.1 ht.2⟩
 
-/-- Square Thm 1.1B, with the terminal embedding condition transported to the exact policy. -/
+/-- Exact reconstruction transfers terminal concentration and almost-sure convergence. -/
 lemma square_exact_from_active {b : Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ b)
     (f : Row K × Row L → ℝ) (hm : Measurable f)
     (hf : H1 (P.reducedLaw K) (P.pop K).θ (P.comp b f)) :
     TestRate P (fun _ => Set.univ) f ∧ ScalarRate (k := K) P (fun _ => Set.univ) ∧ ASLimit.{u} P f :=
   square_hybrid_from_active P h f hm ((deadOsc_empty_iff P b f).2 hf)
 
-/-- Square Corollary 1.1A, using the constant-coefficient policy. -/
+/-- Full-row control suffices with constant coefficients. -/
 lemma square_constant_from_active (h : BorelFeedback.ConstantHyp P K) (f : Row K × Row L → ℝ)
     (hf : H1 (P.pop K).law (P.pop K).θ f) :
     TestRate P (fun _ => Set.univ) f ∧ ScalarRate (k := K) P (fun _ => Set.univ) ∧ ASLimit.{u} P f :=
   square_exact_from_active P (constant_hyp_to_hyp h) f hf.1.1 (fixed_h1_comp h.standing le_rfl hf)
 
-/-- Square Thm 1.3, where the rank event is not assumed probable. -/
+/-- Restricted deviations require no lower bound on the probability of the rank event. -/
 lemma square_restricted_from_active (h : Standing P K) (hi : P.integrands K (fun _ F => P.osc F))
     (f : Row K × Row L → ℝ) (hm : Measurable f) (hf : P.osc f) :
     TestRate P (fun _ => P.rankEvent) f ∧ ScalarRate (k := K) P (fun _ => P.rankEvent) ∧
