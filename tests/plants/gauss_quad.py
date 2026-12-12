@@ -35,7 +35,8 @@ def _answered(reply: str, run):
     gauss_quad._request.cache_clear()
     gauss_quad.parities.__wrapped__.cache_clear()
     try:
-        with mock.patch.dict(os.environ, TE_QUAD_CACHE=""), mock.patch.object(gauss_quad.core, "request", lambda text: reply):
+        with (mock.patch.dict(os.environ, TE_QUAD_CACHE=""),
+              mock.patch.object(gauss_quad.core, "request", lambda text: reply)):
             return run()
     finally:
         gauss_quad._request.cache_clear()

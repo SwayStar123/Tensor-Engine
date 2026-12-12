@@ -1,7 +1,9 @@
 """Certified Gaussian expectations: E g(Z), Z ~ N(0, 1), enclosed by the verified core's quadrature checker
 (`Core/Gauss.lean`, soundness `expectMany_sound`) for g a straight-line `Program`, and slots certified odd in var
 (`Core/Parity.lean`, `parity_sound`, `parity_odd_expectation`: E g(Z) = 0). Python only chooses the cells; the
-core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
+core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound).
+Enclosures are memoised by request (`quad_cache`). Around 1, use one interval parameter across the whole program:
+`expectMany_sound` holds for every parameter in the box. Else use the exact rational RMS. An
 activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
 threshold), which the enclosures of its moments do not include; its derivative program (`Program.derivative`) is the
 program's exact derivative, which differs from the executed backward where the program differs from the executed
@@ -211,8 +213,8 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
 def expectations(program: Program, slots, scale: float = 1.0, sizes=None,
                  tolerance: float = TOLERANCE) -> tuple[tuple[Fraction, Fraction], ...]:
     """Certified enclosures of E g_k(Z), g_k = slot k of ``program`` at var = Z, for every parameter
-    in its box and each of ``slots``, in one core
-    request per refinement (the program runs once per cell), its features ~1/``scale`` wide in z: refined until each
+    in its box and each of ``slots``. One core request per refinement (the program runs once per cell), its features
+    ~1/``scale`` wide in z: refined until each
     width is at most ``tolerance`` times the larger of its endpoints' magnitudes and its size (``sizes`` of the
     enclosures, one per slot; 0 without), or the finest grid, `GRID` + `REFINEMENTS` - 1, is reached (the last
     enclosures, still certified). A looser tolerance starts on a coarser grid (the width falls 4-fold per level).
@@ -225,7 +227,9 @@ def expectations(program: Program, slots, scale: float = 1.0, sizes=None,
         raise DerivationError(f"no certified Gaussian expectation at feature scale {scale:g}: beyond 2^{MAX_SHIFT} the "
                               "core's exact elementary functions are too costly")
     instructions, slots = tuple(program.instructions), tuple(slots)
-    for level in range(max(0, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4)))), GRID + REFINEMENTS):
+    # Even on the coarsest grid, the 1/16 maximum step must span at least one grid unit.
+    start = max(4, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4))))
+    for level in range(start, GRID + REFINEMENTS):
         try:
             bounds = _request(instructions, slots, level, shift, 12.0 + 4 * max(0, level - GRID), tuple(program.box))
         except core.CoreError as error:
@@ -255,7 +259,7 @@ def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
                      size: float = 0.0) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E fn(x)^p, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), refined to
     ``tolerance`` (`expectations`; ``size`` in units of `moment_unit`^p): exact where p = 2 and the core decides the
-    activation's second moment (`constants.exact_second_moment`). Below input RMS 1 the program of an fn with fn(0) = 0 is
+    activation's second moment (`constants.exact_second_moment`). Below the unit cell an fn with fn(0) = 0 is read as
     (fn(rZ) / r)^p and the enclosure is scaled by r^p, so the core's absolute precision stays relative."""
     r = Fraction(abs(input_rms))
     if p == 2 and (c := exact_second_moment(fn)) is not None:
@@ -279,7 +283,8 @@ def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fra
     return _power_bound(fn, r, unit, None, 0.0, tolerance)
 
 
-def _power_bound(fn, r, unit, power, size, tolerance):
+def _power_bound(fn: str, r: Fraction, unit: Fraction, power: int | None, size: float,
+                 tolerance: float) -> tuple[Fraction, Fraction]:
     """power=None for the absolute moment. Retry the original point request if the box did not meet its budget."""
     def bound(cell):
         b = Program()
@@ -288,7 +293,8 @@ def _power_bound(fn, r, unit, power, size, tolerance):
         g = b.scaled(1 / scale, _activation(fn, b, b.mul(factor, b.var())))
         out = b.abs(g) if power is None else b.power(g, power)
         (low, high), = expectations(b, [out], 1.0 if cell else float(r), lambda bounds: [size], tolerance)
-        return low * scale ** (power or 1), high * scale ** (power or 1)
+        restore = scale if power is None else scale ** power
+        return low * restore, high * restore
 
     if unit_cell(r):
         try:
@@ -307,7 +313,8 @@ def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, der
     the slope's program, e.g. inv of a vanishing sqrt: the rest stands, the lower tail is then unused) and of
     c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per
     refinement, each c_k refined to `TOLERANCE` of sqrt(k! E g(rZ)^2); c_k = 0 exactly where the core certifies
-    g(rZ) He_k(Z) odd (`parities`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly (fn' is not scaled)."""
+    g(rZ) He_k(Z) odd (`parities`). Scale back exactly as in `act_moment_bound` (fn' is not scaled).
+    `point` requests the exact rational input even inside the unit cell."""
     r = Fraction(abs(input_rms))
     cell = not point and unit_cell(r)
     unit = Fraction(1) if derivative or cell else moment_unit(fn, r)
@@ -333,7 +340,7 @@ def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, der
     # Stein's slope is r² E g′(rZ)². The same parameter occurs in both r² and rZ.
     r2 = b.sq(factor) if cell else b.rat(r * r)
     slope_slot = b.mul(r2, b.sq(b.derivative(g, x)))
-    scale = 1 if cell else r
+    scale = Fraction(1) if cell else r
     try:
         energy, slope, found = _energies(b, energy_slot, slope_slot, wanted, orders, scale)
     except DerivationError:                 # any refusal not due to the slope's instructions recurs here

@@ -2595,3 +2595,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **Absolute Gaussian moments (R10, 2026-12-12).** Native abs replaces sqrt of a square (flat cells across zero).
   E|act| refuses without a closed form or a sufficiently tight core enclosure; no float fallback.
+- **Gaussian quadrature reuse (O17h).** The core encloses a shared RMS parameter over 1 ± 2⁻³⁴; retry the exact
+  point if needed. `quad_cache` persists successful replies by core and request hash (private `TE_QUAD_CACHE`).

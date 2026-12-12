@@ -152,7 +152,7 @@ def test_persistent_quadrature_rechecks_a_swapped_reply_and_a_changed_core(tmp_p
         gauss_quad._request.cache_clear()
         b = Program()
         k = b.param(q, q)
-        return gauss_quad.expectations(b, [k], tolerance=1e-3)[0]
+        return gauss_quad.expectations(b, [k], tolerance=1e-2)[0]
 
     a = read(2)
     first, = tmp_path.iterdir()
