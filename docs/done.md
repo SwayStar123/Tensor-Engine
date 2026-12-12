@@ -2544,4 +2544,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   in `core.time_class` (`onset._staircase`), `interval_params` attaches no `BOX_CORNER_PEAK` to a parameter: every
   update is `mu` at readings at or above eps, so nothing there reads the box's largest value; its lower edge's
   premises size eps and stay. The run still states it for the range rows' transient regimes. Release models, no
-  coefficient changed: Llama RELEASE_COUNTS.
+  coefficient changed: Llama 39/39 and K3 60/60 parameters lose it; V4.1 0/83 (outside: H2, eps unsized).
