@@ -47,7 +47,7 @@ from tensor_engine.parameterization import Status, UnitInit, factor_branches, pa
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
-from tensor_engine.graph import AVERAGED
+from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
@@ -1177,10 +1177,10 @@ def _reshaped_values(order):
 
 
 def test_a_reshape_keeps_the_selection_only_where_it_keeps_the_member_coordinate():
-    """A permutation keeps each member's coordinate; a row-major reinterpretation of (d, experts) as (experts, d) mixes
-    the members, so the projection's gradient is dense."""
-    assert _op_of(_reshaped_values((1, 0)), "proj").attrs["support_over"].name == "experts"
-    assert "support_over" not in _op_of(_reshaped_values(None), "proj").attrs
+    """The permutation keeps members. A regroup can mix a strict subset: at d=2 one row reads two of eight."""
+    assert _op_of(_reshaped_values((0, 1, 3, 2)), "proj").attrs["support_over"].name == "experts"
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route"):
+        _reshaped_values(None)
 
 
 def _locality(build):
@@ -1194,6 +1194,13 @@ def _locality(build):
 
 
 @pytest.mark.parametrize("build,expected", [
+    (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 0), True),       # a query keeps its position
+    (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 1), False),      # a key feeds every query
+    (lambda g, x, e: (g.norm(x, "n", over=(x.dims[1],)).producer, 0), True),
+    (lambda g, x, e: (g.norm(x, "n", over=x.dims).producer, 0), False),
+    (lambda g, x, e: (g.norm(x, "n", over=Reduction.of(g, (Count(Mono.of(batch=1), "batch"), x.dims[1]), "n",
+                                                        ((0, 3), 4))).producer, 0), None),
+    (lambda g, x, e: (g.linear(x, x.dims[1], "w").producer, 0), False),          # sums over the members
     (lambda g, x, e: (g.rope(x, "r", x.dims[1]).producer, 0), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res").producer, 1), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res", normalized="step").producer, 1), False),
@@ -1201,12 +1208,37 @@ def _locality(build):
     (lambda g, x, e: (g.expand(g.input("y", x.dims[1], encoding="dense"), x.dims, "spread", new=(0,)).producer, 0),
      False),
     (lambda g, x, e: (g.reshape(x, (g.dim("flat", base_size=8 * 1, experts=1, width=1),), "flat").producer, 0), False),
-], ids=["rope", "residual", "normalised residual", "expand kept",
+], ids=["contract query", "contract key", "norm over features", "norm over members", "batch statistics",
+        "linear over members", "rope", "residual", "normalised residual", "expand kept",
         "expand new", "reshape merging members"])
 def test_primitive_locality_declarations(build, expected):
     """Each primitive's declaration: whether a member's selected gradient keeps its support through it (None: not
     determined, rejected on a routed path)."""
     assert _locality(build) is expected
+
+
+@pytest.mark.parametrize("transform", ["norm", "slice"])
+def test_partial_or_batch_mixed_route_exposure_is_not_dense(transform):
+    """A batch statistic couples examples within one expert; a selected expert range can leave half unused."""
+    def route(mixes):
+        g = Graph(positions=Mono.of(batch=1))
+        d = g.dim("d", width=1, base_size=2)
+        experts = g.dim("experts", experts=1, base_size=8)
+        scores = g.act(g.linear(g.input("a", d, encoding="dense"), experts, "router"), "sigmoid", "scores")
+        x = g.input("b", d, encoding="dense")
+        if transform == "norm":
+            v = g.grouped(x, experts, d, "expert")
+            over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), d), "n", ((0, 3), 4)) if mixes else (d,)
+            values = g.norm(v, "n", gain=False, over=over, eps=0.1)
+        else:
+            v = g.grouped(x, experts, g.dim("wide", width=1, base_size=4), "expert")
+            values = g.slice(v, (experts, d), "n", select={0 if mixes else 1: (0., 0.5)})
+        g.route(scores, values, experts, g.dim("top", base_size=2), "routed")
+        return v.producer.attrs["support_over"]
+
+    assert route(False).name == "experts"
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
+        route(True)
 
 
 def test_a_member_keeping_flatten_keeps_the_selection():

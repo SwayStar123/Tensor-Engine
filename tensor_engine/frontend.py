@@ -6235,6 +6235,8 @@ class _Builder:
             grouped = self.g.grouped_conv(members, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
                                           zero_init=self.is_zero(name), uses=self.factor(*counts),
                                           base_uses=counts[0], param_name=name)
+            grouped.placement = ("batch", ("mul", groups, out_per_group),
+                                 *(("position", grouped.name, k) for k in range(rank)))
             self.traced.storage_member_dims[name] = (groups, out_per_group)
             # The module exposes the merged channel layout, but both engine tensors are the same FX value:
             # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.
@@ -9801,8 +9803,7 @@ class _Builder:
         if src.axes[dim].role != "feat":
             raise FrontendError(f"{n.name}: splitting along positions is not supported")
         axes = src.axes[:dim] + src.axes[dim + 1:]
-        output = self.g.slice(src.tensor, self.feat_dims(axes), n.name)
-        output.producer.attrs["physical_index"] = (dim, selectors[0])
+        output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, physical_index=(dim, selectors[0]))
         result = replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
         if result.physical_axes is not None:
             result.physical_axes = result.physical_axes[:dim] + result.physical_axes[dim + 1:]

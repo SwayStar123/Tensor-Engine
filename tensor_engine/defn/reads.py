@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import core
+from ..errors import DerivationError
 from ..graph import Dim, Op
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
@@ -39,6 +40,11 @@ def feature_labels(t, labels: tuple) -> list:
 
 def _inputs(defn: term.Defn) -> dict[int, term.Input]:
     return {t.index: t for t in term.walk(defn.out) if isinstance(t, term.Input)}
+
+
+def _unplaced(defn):
+    """Storage coordinates with no binding to the graph's axes cannot establish a read."""
+    return any(l.sort == term.STORAGE or l == term.UNPLACED for t in _inputs(defn).values() for l in t.labels)
 
 
 def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
@@ -149,13 +155,18 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         if isinstance(t, term.Co):
             return f"co {own} {core._name(t.fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
-            tag = "sum" if t.how == "sum" else "red"
+            additive = t.how == "sum"
+            if query == "reads.member":
+                additive = t.groups == 1 and t.how in ("sum", "mean")
+            tag = "sum" if additive else "red"
             return f"{tag} {own} {ls(t.over)} {ids[id(t.arg)]}"
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
         if isinstance(t, term.Move):
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
+            if t.reverse:
+                raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
@@ -212,6 +223,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
 @core.verified(lambda op, defn, nodes: {})
 def normalizers(op, defn, nodes):
     """Sums that normalise exponentials, each with its direct feature logits if any."""
+    if _unplaced(defn):
+        return {}
     tokens = iter(ask(_encode(op, defn, "reads.norms")).split())
     found = {}
     for _ in range(int(next(tokens))):
@@ -248,8 +261,19 @@ def _ratio(tokens):
     return Fraction(int(next(tokens)), int(next(tokens)))
 
 
+@core.verified(lambda op, defn, i, dim: False)
+def covers_members(op, defn, i, dim):
+    """Does the selected output have an additive path over every input member?"""
+    dims = op.inputs[i].dims
+    if defn is None or _unplaced(defn) or dims.count(dim) != 1 or any(x.one_hot for x in _inputs(defn).values()):
+        return False
+    return ask(f"{_encode(op, defn, 'reads.member')} {i} {dims.index(dim)}") == "1"
+
+
 @core.verified(_top)
 def reads(op: Op, defn: term.Defn) -> Reads:
+    if _unplaced(defn):
+        return _top(op, defn)
     tokens = iter(ask(_encode(op, defn)).split())
     dims = {core._name(d.name): d for x in (*op.inputs, op.output) for d in x.dims}
     maps, local, consumed = [], [], []
@@ -283,6 +307,8 @@ def reads(op: Op, defn: term.Defn) -> Reads:
 
 def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
     """The slots each label names: the output's and inputs' feature axes, the parameter's."""
+    if any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels):
+        return {}
     groups: dict[term.Label, list] = {}
     for k, lab in enumerate(feature_labels(op.output, defn.out.labels)):
         groups.setdefault(lab, []).append(("out", k))

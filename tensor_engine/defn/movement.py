@@ -28,6 +28,29 @@ def axes(before, pairwise=False, tag=""):
     return tuple(labels)
 
 
+def placement(x):
+    """Storage roles may be recorded without recording the position extents."""
+    return x.physical_layout if x.physical_layout is not None else x.placement
+
+
+def at(axis):
+    """The addressed axis and its known neighbours, with an unplaced run on the other side."""
+    count = axis + 1 if axis >= 0 else -axis
+    slots = tuple(term.Label(f"axis{i}", term.STORAGE) for i in range(count))
+    return (*slots, term.UNPLACED) if axis >= 0 else (term.UNPLACED, *slots)
+
+
+def leading(x, pairwise=False):
+    """The axes before a trailing-feature map."""
+    layout = placement(x)
+    if layout is None:
+        return (term.B, term.P, term.Label("key", term.KEY)) if pairwise else (term.B, term.UNPLACED)
+    end = len(layout) - len(x.dims)
+    if layout[end:] != x.dims:
+        return (term.UNPLACED,)
+    return axes(layout[:end], pairwise)
+
+
 def physical_labels(x):
     labels = term.laid_out(x, term.features(x.dims))
     return tuple(replace(lab, count=size if is_mono(size) else ONE) if lab.sort == term.POSITION else lab

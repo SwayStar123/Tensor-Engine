@@ -9,7 +9,7 @@ from dataclasses import replace
 from functools import reduce
 
 from ..graph import Dim, count_value
-from .diff import Transpose
+from .diff import Differential, Transpose
 from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label,
                    Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Slot, Stop, Term, walk)
 
@@ -31,6 +31,11 @@ def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     for t in nodes:
         if isinstance(t, (Input, Param)):
             interp.value(t)
+    # A sibling index expression can depend on the directional input's shape.
+    if seed is not None:
+        for t in walk(defn.out, bodies=False):
+            if isinstance(t, Slot):
+                interp.value(t)
     if not any(isinstance(t, Rec) for t in nodes):
         for t in nodes:
             interp.value(t)
@@ -118,7 +123,12 @@ class _Interpreter:
         names = {lab: "".join(next(letters) for _ in range(n)) for lab, n in arity.items()}
         out = [(lab, arity[lab]) for lab in t.labels]
         spec = ",".join(a.letters(names) for a in args) + "->" + _Value(None, out).letters(names)
-        return _Value(torch.einsum(spec, *(a.tensor for a in args)), out)
+        value = torch.einsum(spec, *(a.tensor for a in args))
+        if isinstance(t, Differential):
+            shape = self.value(t.like).tensor.shape
+            # A common label may have been broadcast from a singleton on either side.
+            value = value.expand(torch.broadcast_shapes(value.shape, shape)).sum_to_size(shape)
+        return _Value(value, out)
 
     def _co(self, t: Co) -> _Value:
         import torch

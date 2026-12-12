@@ -7,7 +7,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from ..defn import term
+from ..defn import movement, term
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
@@ -50,6 +50,19 @@ Along = Literal["features", "positions"]
 ALONG = get_args(Along)
 
 
+def _exact_lead(x, n):
+    """Equal extent expressions identify the same length; equal scaling exponents do not."""
+    def recorded(value):
+        if isinstance(value, tuple):
+            return value[0] == "input" or all(map(recorded, value[1:]))
+        return value == "batch" or isinstance(value, (int, Dim))
+
+    layout = x.physical_layout
+    if layout is None or len(layout) != n + len(x.dims) or layout[n:] != x.dims:
+        return None
+    return layout[:n] if all(map(recorded, layout[:n])) else None
+
+
 def _lead_source(t):
     """Trace a trailing-feature map to the tensor supplying its leading axes."""
     from . import of
@@ -73,6 +86,9 @@ def _lead_source(t):
 
 def _broadcast(inputs, lead, args):
     """Unrelated operands can have singleton leading axes, each copied to the common length."""
+    extents = {_exact_lead(x, len(lead)) for x in inputs}
+    if None not in extents and len(extents) == 1:
+        return args
     if len(inputs) < 2 or len({_lead_source(x) for x in inputs}) == 1:
         return args
     parts = [tuple(term.Label(f"{lab.name}:part{i}", lab.sort) for lab in lead) for i in range(len(inputs))]
@@ -316,8 +332,17 @@ class Concat(Gather, Primitive):
         lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
                           for k in range(1, n)))
         if op.attrs["along"] == "positions":
-            labels = lead + features
+            layout = movement.placement(op.inputs[0])
             j = _joined_axis(op, rank)
+            if layout is not None:
+                labels = (movement.axes(layout[:n], pairwise) + features if layout[n:] == op.output.dims
+                          else movement.axes(layout, pairwise))
+            elif layout is None and "physical_axis" in op.attrs and not pairwise:
+                j = op.attrs["physical_axis"]
+                labels = movement.at(j)
+            else:
+                labels = lead + features
+            j %= len(labels)
             joined = labels[j]
             parts = tuple(term.Label(f"part{i}", joined.sort) for i in range(len(op.inputs)))
         else:
@@ -447,5 +472,5 @@ def _joined_axis(op, rank: int) -> int:
 def _rank(t) -> int:
     """``t``'s executed rank: its recorded layout's, else `GraphModel`'s (batch, positions, *dims), a pairwise
     tensor's keys after its queries."""
-    layout = t.physical_layout
+    layout = movement.placement(t)
     return len(layout) if layout is not None else (3 if pairwise_contractions(t) else 2) + len(t.dims)

@@ -2,7 +2,8 @@
 derived (`defn.reads`, `defn.counts`), with the kernel it executes as.
 
 A label names one coordinate space; equal labels in one term are the same coordinates. Its sort: `BATCH` (the
-examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `ENTRIES` (depth stack), `FEATURE` (a graph `Dim`).
+examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `ENTRIES` (depth stack), `FEATURE` (a graph `Dim`),
+`STORAGE` (an executed axis of unknown role).
 ``count``: the terms a sum over it adds (a feature label's dim's size unless bound otherwise: a key's visible keys, a
 recurrence's memory, a routed group's selected members). A value's labels are its axes, in order.
 
@@ -19,10 +20,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim
 
-BATCH, POSITION, KEY, FEATURE, ENTRIES = "b", "p", "k", "f", "e"
+BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
 
 
 @dataclass(frozen=True)
@@ -412,14 +414,19 @@ def walk(t: Term, *, bodies: bool = True):
     """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
     seen: dict[int, Term] = {}
 
+    active = set()
     stack = [(t, False)]
     while stack:
         x, done = stack.pop()
         if id(x) in seen:
             continue
         if done:
+            active.remove(id(x))
             seen[id(x)] = x
             continue
+        if id(x) in active:
+            raise DerivationError("cycle in a definition; use Rec for recurrence")
+        active.add(id(x))
         stack.append((x, True))
         if bodies and isinstance(x, Rec):
             stack.extend(((x.out, False), (x.next, False)))

@@ -1,8 +1,9 @@
 """Plants of the term IR's refusals (`tensor_engine.defn`)."""
 from __future__ import annotations
 
-from tensor_engine.defn import counts, term
+from tensor_engine.defn import counts, reads, term
 from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import ONE
 from tensor_engine.graph import Count, DENSE, Graph, Reduction
 from tensor_engine.primitives import of
 from tests.plants import guards
@@ -61,6 +62,23 @@ def _forward_sums(summed: str):
     return counts.forward_sums(op, term.Defn(out, None), ())
 
 
+def _cycle(loop):
+    x = term.co("relu", term.Input((term.B,), 0))
+    if loop:
+        object.__setattr__(x, "args", (x,))
+    return term.walk(x)
+
+
+def _direction(reverse):
+    from dataclasses import replace
+    g = Graph()
+    d = g.dim("d")
+    op = g.act(g.input("x", d, encoding=DENSE), "relu").producer
+    x = term.Input((term.B, term.P, term.feature(d)), 0)
+    r = term.recurrence((x,), (term.B, term.feature(d)), x.labels, ONE, lambda s, v: (v, s), "memory")
+    return reads._encode(op, term.Defn(replace(r, reverse=reverse)))
+
+
 def _linear(rank: int):
     """`Linear.defn` of a linear op whose input keeps its first ``rank`` dims (d, e), against a parameter reading both."""
     g = Graph()
@@ -72,6 +90,9 @@ def _linear(rank: int):
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
 PLANTS = {"tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,)]),
+          "tensor_engine.defn.term:walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
+          "tensor_engine.defn.reads:_encode.<locals>.node": guards(_direction, (False,), [(True,)],
+                                                                   raises=DerivationError),
           "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
           "tensor_engine.defn.term:laid_out": guards(_duplicate_axis, (False,), [(True,)]),
           "tensor_engine.primitives.norm:_reduction_layout": guards(_norm_axes, ("clean",), [("unplaced",)],
