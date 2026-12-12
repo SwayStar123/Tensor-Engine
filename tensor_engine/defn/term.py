@@ -2,7 +2,8 @@
 derived (`defn.reads`, `defn.counts`), with the kernel it executes as.
 
 A label names one coordinate space; equal labels in one term are the same coordinates. Its sort: `BATCH` (the
-examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `ENTRIES` (depth stack), `FEATURE` (a graph `Dim`).
+examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `ENTRIES` (depth stack), `FEATURE` (a graph `Dim`),
+`STORAGE` (an executed axis of unknown role).
 ``count``: the terms a sum over it adds (a feature label's dim's size unless bound otherwise: a key's visible keys, a
 recurrence's memory, a routed group's selected members). A value's labels are its axes, in order.
 
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 from ..exponents import Mono
 from ..graph import Dim
 
-BATCH, POSITION, KEY, FEATURE, ENTRIES = "b", "p", "k", "f", "e"
+BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
 
 
 @dataclass(frozen=True)

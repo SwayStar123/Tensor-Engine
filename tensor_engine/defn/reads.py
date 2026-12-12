@@ -45,6 +45,11 @@ def _inputs(defn: term.Defn) -> dict[int, term.Input]:
     return {t.index: t for t in term.walk(defn.out) if isinstance(t, term.Input)}
 
 
+def _unplaced(defn):
+    """Storage coordinates with no binding to the graph's axes cannot establish a read."""
+    return any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels)
+
+
 def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
@@ -216,6 +221,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
 @core.verified(lambda op, defn, nodes: {})
 def normalizers(op, defn, nodes):
     """Sums that normalise exponentials, each with its direct feature logits if any."""
+    if _unplaced(defn):
+        return {}
     tokens = iter(ask(_encode(op, defn, "reads.norms")).split())
     found = {}
     for _ in range(int(next(tokens))):
@@ -254,6 +261,8 @@ def _ratio(tokens):
 
 @core.verified(_top)
 def reads(op: Op, defn: term.Defn) -> Reads:
+    if _unplaced(defn):
+        return _top(op, defn)
     tokens = iter(ask(_encode(op, defn)).split())
     dims = {core._name(d.name): d for x in (*op.inputs, op.output) for d in x.dims}
     maps, local, consumed = [], [], []
@@ -287,6 +296,8 @@ def reads(op: Op, defn: term.Defn) -> Reads:
 
 def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
     """The slots each label names: the output's and inputs' feature axes, the parameter's."""
+    if _unplaced(defn):
+        return {}
     groups: dict[term.Label, list] = {}
     for k, lab in enumerate(feature_labels(op.output, defn.out.labels)):
         groups.setdefault(lab, []).append(("out", k))
