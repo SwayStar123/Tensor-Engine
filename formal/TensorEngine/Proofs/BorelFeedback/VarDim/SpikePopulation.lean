@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ReturnPopulation
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeFinite
 
 open Set Filter MeasureTheory ProbabilityTheory
@@ -108,37 +109,6 @@ private lemma signed_cross {α v : ℝ} (hα : 0 < α) :
     abs_mul,abs_of_nonneg (Real.sqrt_nonneg v),Real.rpow_add_of_nonneg (by positivity)
       (by norm_num) (by positivity),Real.rpow_one]
 
-private lemma last_integral {M L K k : ℕ} {P : Program (Fin 2) M L} {p : Scales}
-    (hB : P.jointBorel K) (hk : k < K)
-    [IsProbabilityMeasure (P.pop p k).law] {a v : ℝ}
-    (hm : ∀ u, meanStar P.mat P.tr p.σ (P.freeze p) p.γ (P.pop p k).law u = a)
-    (hv : P.pivot p k = v) {g : ℝ → ℝ} (hg : Measurable g) :
-    (∫ u, g (u (Fin.last k)) ∂(P.pop p (k+1)).law) = ∫ z, g (a+√v*z) ∂normal := by
-  have h : Measurable (fun u : Row (k+1) => g (u (Fin.last k))) := hg.comp (measurable_pi_apply _)
-  rw [population_step_law,integral_map (measurable_population_step hB hk).aemeasurable
-    h.aestronglyMeasurable]
-  unfold Program.pivot at hv
-  simp only [stepRow,Fin.snoc_last,hm,hv]
-  simpa only [probReal_univ,one_smul] using (integral_fun_snd (μ := (P.pop p k).law) (ν := normal)
-    (fun z => g (a+√v*z)))
-
-private lemma single_stein {M L K k j : ℕ} {P : Program (Fin 2) M L} {p : Scales}
-    (hB : P.jointBorel K) (hg : ∀ i < K, PolyBounded (P.freeze p i)) (hk : k < K)
-    (hs : P.keep p k (oppClass P.mat P.tr k) = {j}) :
-    popGram p.σ (P.freeze p) (P.pop p k).law j j * P.stein p k j =
-      p.γ k * ∫ u, eg u j * resStar P.mat P.tr p.σ (P.freeze p) (P.pop p k).law u ∂(P.pop p k).law := by
-  let S := P.keep p k (oppClass P.mat P.tr k)
-  have hj : j ∈ S := by
-    rw [show S = {j} from hs]
-    exact Finset.mem_singleton_self _
-  have hdet := isUnit_det_gramMat_retained (fun i => population_inp_memLp hB hg hk i)
-    (show S ⊆ retained P.mat P.tr p.σ (P.freeze p) (P.pop p k).law (oppClass P.mat P.tr k) from subset_rfl)
-  have hh := sum_mul_solveMat hdet (fun i => p.γ k *
-    ∫ u, eg u i * resStar P.mat P.tr p.σ (P.freeze p) (P.pop p k).law u ∂(P.pop p k).law) hj
-  change (∑ i ∈ S, popGram p.σ (P.freeze p) (P.pop p k).law j i * P.stein p k i) = _ at hh
-  rw [show S = {j} from hs,Finset.sum_singleton] at hh
-  exact hh
-
 private lemma no_same (α : ℝ) (p : Scales) (k : ℕ) (hk : k < 4) :
     let P := program6B α
     P.keep p k (cls P.mat P.tr k) = ∅ := by
@@ -181,53 +151,12 @@ private lemma spike_pass {α ρ : ℝ} (hr : ρ ∈ Set.Icc (1:ℝ) 2)
   have ht : p.γ 1 = √ρ := by
     change √(ρ/1) = _
     simp
-  have hbox : (![1,ρ] : Fin 2 → ℝ) ∈ ratioBox 2 := by
-    refine ⟨?_,0,rfl⟩
-    intro i
-    fin_cases i
-    · norm_num
-    · exact hr
-  have hp0 : 0 < P.pivot p 0 := (spike_first_return hbox).1
-  have hS : P.keep p 1 (oppClass P.mat P.tr 1) = {0} := by
-    ext j
-    rw [mem_keep_iff_positive hB hg (by decide : 1 < 4),Finset.mem_singleton]
-    refine ⟨fun h => by omega,?_⟩
-    rintro rfl
-    exact ⟨by decide,rfl,hp0⟩
-  have h0 (u : Row 1) : inp p.σ (P.freeze p) 1 0 u = 1 := by
-    change p.σ 0 * 1 = 1
-    rw [hs,one_mul]
-  have h1 (u : Row 1) :
-      resStar P.mat P.tr p.σ (P.freeze p) (P.pop p 1).law u = √ρ * u 0 := by
-    rw [spike_res α p 1 (by decide),hs']
-    rfl
-  have hsq : (∫ u : Row  1, u 0 ^ 2 ∂(P.pop p 1).law) = 1 := by
-    rw [first_unit_integral P p (fun _ => rfl) hs ((measurable_pi_apply 0).pow_const 2)]
-    exact integral_sq_std
-  have hq : P.pivot p 1 = ρ := by
-    change qStar P.mat P.tr p.σ (P.freeze p) (P.pop p 1).law = _
-    simp only [qStar,h1,mul_pow,integral_const_mul,hsq,Real.sq_sqrt hρ.le,mul_one]
-  have hd : P.stein p 1 0 = ρ := by
-    have hh := single_stein hB hg (by decide : 1 < 4) hS
-    have he (u : Row 1) : eg u 0 * (√ρ * u 0) = √ρ * u 0 ^ 2 := by
-      change u 0 * _ = _
-      ring
-    simp only [popGram,h0,one_mul,integral_const,probReal_univ,one_smul,h1,he,integral_const_mul,
-      hsq,ht,mul_one,← sq,one_pow,Real.sq_sqrt hρ.le] at hh
-    exact hh
-  have hm (u : Row 1) : meanStar P.mat P.tr p.σ (P.freeze p) p.γ (P.pop p 1).law u = ρ := by
-    change (∑ i ∈ P.keep p 1 (cls P.mat P.tr 1), P.coef p 1 i * eg u i) +
-      (∑ i ∈ P.keep p 1 (oppClass P.mat P.tr 1), P.stein p 1 i * inp p.σ (P.freeze p) 1 i u) = _
-    rw [no_same α p 1 (by decide),Finset.sum_empty,zero_add,hS,Finset.sum_singleton,hd,h0,mul_one]
+  obtain ⟨_,hq,hm,havg⟩ := unit_return hB hg (by decide : 1 < 4) rfl
+    (fun _ => rfl) (fun _ => rfl) hρ hs hs' ht
   have hmean : (P.pop p 2).θ 0 = ρ := by
     refine (windowPopulation_instruction (P := P) p 0 (k := 2) rfl).trans ?_
     change (∫ u : Row 2, u 1 ∂(P.pop p 2).law) = ρ
-    refine (last_integral hB (by decide : 1 < 4) hm hq measurable_id).trans ?_
-    change (∫ z, ρ + √ρ*z ∂normal) = _
-    have hint : Integrable (fun z : ℝ => z) normal :=
-      (memLp_id_gaussianReal' (μ := 0) (v := 1) 2 (by simp)).integrable (by norm_num)
-    rw [integral_add (integrable_const _) (hint.const_mul _),
-      integral_const_mul,integral_id_gaussianReal,mul_zero,add_zero,integral_const,probReal_univ,one_smul]
+    exact havg
   have hmass : P.pivot p 2 = gateMass ρ := by
     have hs2 : p.σ 2 = 1 := hs
     let g (x : ℝ) := criticalGate x ρ ^ 2
