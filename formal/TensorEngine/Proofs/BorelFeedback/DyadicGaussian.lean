@@ -65,7 +65,8 @@ private lemma gaussianReal_preimage_arctan_le (B : Set ℝ) (hB : MeasurableSet 
   have hS : MeasurableSet S := hB.preimage hf.measurable
   have hJ : volume (f '' S) = ∫⁻ x in S, ENNReal.ofReal |D x| := by
     simpa only [mul_one, lintegral_const, Measure.restrict_apply_univ, one_mul] using
-      lintegral_image_eq_lintegral_abs_deriv_mul hS (fun x _ => (hf' x).hasDerivWithinAt) hs.injective.injOn (fun _ => 1)
+      lintegral_image_eq_lintegral_abs_deriv_mul hS (fun x _ => (hf' x).hasDerivWithinAt)
+        hs.injective.injOn (fun _ => 1)
   change gaussianReal 0 1 S ≤ _
   rw [gaussianReal_apply _ one_ne_zero]
   calc
@@ -206,7 +207,8 @@ lemma code_envelope_gaussian (r : ℝ) (hr : 0 < r) (hr₁ : r ≤ 1) (q : ℝ) 
       simp
     change MeasurableSet ({u | ∀ v : ℤ, r/Real.pi < |squash u-(v:ℝ)/(2:ℝ)^oscLevel r|} : Set ℝ)ᶜ
     rw [h]
-    exact (MeasurableSet.iInter fun v => measurableSet_lt measurable_const (continuous_squash.measurable.sub_const _).abs).compl
+    exact (MeasurableSet.iInter fun v => measurableSet_lt measurable_const
+      (continuous_squash.measurable.sub_const _).abs).compl
   have hpt (u : ℝ) : (codeEnvelope r u)^q ≤ c^q + B.indicator (fun _ => (1:ℝ)) u := by
     classical
     by_cases hu : u ∈ B

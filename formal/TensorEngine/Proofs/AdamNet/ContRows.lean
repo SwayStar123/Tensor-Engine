@@ -39,15 +39,15 @@ lemma sadS_c {t : ℕ} (hP : net.PrevSites Kk lr (t + 1)) (v : Vec) : C fun u z 
   refine hC.vec (Q := fun (r : Fin (t + 1)) u z => (net.scaleLr (lr z)).vOuterR u z v r) (fun r => ?_) hL
   simp only [vOuterR_scaleLr]
   exact hC.fsum fun p => hC.mul
-    (reR_all hC hev hlr hreg (hP.mono (Nat.succ_le_of_lt r.isLt)) (hreg.vgrad v p).1 (((hP r r.isLt).2.2 v p).1))
-    (reR_all hC hev hlr hreg (hP.mono (Nat.succ_le_of_lt r.isLt)) (hreg.vgrad v p).2 (((hP r r.isLt).2.2 v p).2))
+    (reR_all hC hev hlr hreg (hP.mono r.isLt.le) (hP r r.isLt).1 (hreg.vgrad v p).1 (((hP r r.isLt).2.2 v p).1))
+    (reR_all hC hev hlr hreg (hP.mono r.isLt.le) (hP r r.isLt).1 (hreg.vgrad v p).2 (((hP r r.isLt).2.2 v p).2))
 
 /-- The own-update direction of vector parameters is in the class. -/
 theorem svdirQ_c {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} (hrs : ∀ d, (rs d).RegPW net.Bdd) (t : ℕ)
-    (hP : net.PrevSites Kk lr (t + 2)) (hsrs : ∀ d, (rs d).Sites (net.SiteAt Kk lr (t + 1))) :
-    C fun u z => net.vdirQ vs rs t (lr z) u z :=
-  hC.fsum fun d => hC.mul (hC.mul (hC.const _) (sadS_c hC hev hlr hreg (hP.mono (Nat.le_succ _)) (vs d)))
-    (reR_all hC hev hlr hreg hP (hrs d) (hsrs d))
+    (hP : net.PrevSites Kk lr (t + 1)) (hrow : net.RowSites Kk lr (t + 1) fun _ => True)
+    (hsrs : ∀ d, (rs d).Sites (net.SiteAt Kk lr (t + 1))) : C fun u z => net.vdirQ vs rs t (lr z) u z :=
+  hC.fsum fun d => hC.mul (hC.mul (hC.const _) (sadS_c hC hev hlr hreg hP (vs d)))
+    (reR_all hC hev hlr hreg hP hrow (hrs d) (hsrs d))
 
 omit hC hev hlr in
 /-- A constant-init vector parameter stays bounded when the learning rate read is bounded. -/
@@ -120,8 +120,8 @@ theorem close_svparR (v : Vec) (t : ℕ) (hP : net.PrevSites Kk lr t)
   obtain ⟨α, α', hα, hE, hI⟩ := hl.mul_const (net.vlr v)
   have hQ : ∀ r < t, ∀ p, C (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad v).l p)) ∧
       C (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad v).r p)) := fun r hr p =>
-    ⟨reR_all hK.cls hK.ev hlr hreg (hP.mono hr) (hreg.vgrad v p).1 ((hP r hr).2.2 v p).1,
-      reR_all hK.cls hK.ev hlr hreg (hP.mono hr) (hreg.vgrad v p).2 ((hP r hr).2.2 v p).2⟩
+    ⟨reR_all hK.cls hK.ev hlr hreg (hP.mono hr.le) (hP r hr).1 (hreg.vgrad v p).1 ((hP r hr).2.2 v p).1,
+      reR_all hK.cls hK.ev hlr hreg (hP.mono hr.le) (hP r hr).1 (hreg.vgrad v p).2 ((hP r hr).2.2 v p).2⟩
   have hr : ∀ (s : Fin t) (r : Fin (s + 1)), (r : ℕ) < t := fun s r => by
     have := r.isLt
     have := s.isLt
@@ -144,9 +144,9 @@ theorem close_svparR (v : Vec) (t : ℕ) (hP : net.PrevSites Kk lr t)
 
 omit hl in
 /-- **Row expressions are close by induction on the expression**: given the matrix-use outputs and moments of rank
-    below r and the vector parameters at step t, and the kernel sites up to step t. -/
+    below r and the vector parameters at step t, the kernel sites before step t and the row sites at t. -/
 theorem close_sreR (hwf : net.WF) {Λ : ℝ} (hΛ : ∀ z, |lr z| ≤ Λ) (t : ℕ) {r : ℕ}
-    (hP : net.PrevSites Kk lr (t + 1))
+    (hP : net.PrevSites Kk lr t) (hrow : net.RowSites Kk lr t fun _ => True)
     (hfb : ∀ b, net.N.rk b < r → RowClose A Z A' Z' fun u z => (net.scaleLr (lr z)).fbR u z t b)
     (hmom : ∀ b, net.N.rk b < r → ∃ α α' : RV M, SCl α α' ∧ (∀ n Ws i, net.momR (Z n Ws i) t b = α n Ws) ∧
       ∀ n Ws i, net.momR (Z' n Ws i) t b = α' n Ws)
@@ -154,17 +154,16 @@ theorem close_sreR (hwf : net.WF) {Λ : ℝ} (hΛ : ∀ z, |lr z| ≤ Λ) (t : �
     (he : e.RegPW net.Bdd) (hr : e.Reads fun b => net.N.rk b < r) (hse : e.Sites (net.SiteAt Kk lr t)) :
     RowClose A Z A' Z' fun u z => (net.scaleLr (lr z)).reR u z t e := by
   simp only [reR_scaleLr]
-  have hwP := vpar_c hK.cls hK.ev hlr hreg t (hP.mono (Nat.le_succ t))
+  have hwP := vpar_c hK.cls hK.ev hlr hreg t hP
   have hfbP := fb_c (net := net) hK.cls hK.ev hlr t
-  have hs := (hP t (Nat.lt_succ_self t)).1
   refine close_eval (bdd := net.Bdd) (P := fun b => net.N.rk b < r) hK
     (ρ := fun u z => net.rowVal ((net.scaleLr (lr z)).fbR u z t) (net.momR z t)
       fun v => (net.scaleLr (lr z)).vparR u z v t)
     (μ := fun z => net.momR z t)
     (close_rowVal hK hreg hwf t hfbP (mom_c hK.cls hK.ev t) hwP (fun _ hv => bdd_svparR hreg hΛ hv t)
-      (fun a e hI => hs a e trivial hI) hfb hmom hw)
+      (fun a e hI => hrow a e trivial hI) hfb hmom hw)
     (fun b => rowVal_c hK.cls hreg (P := fun _ => True) (fun _ _ _ _ => trivial) hfbP (mom_c hK.cls hK.ev t) hwP
-      (fun a e _ hI => hs a e trivial hI) b trivial)
+      (fun a e _ hI => hrow a e trivial hI) b trivial)
     (mom_c hK.cls hK.ev t) hmom hw hwP (fun _ hv => bdd_svparR hreg hΛ hv t) e he hr ?_
   refine RE.Sites.mono ?_ e hse
   intro p e' h
@@ -173,9 +172,10 @@ theorem close_sreR (hwf : net.WF) {Λ : ℝ} (hΛ : ∀ z, |lr z| ≤ Λ) (t : �
 
 omit hl in
 /-- **The own-update direction of vector parameters is close** once the rows of its gradient histories (steps ≤ t) and
-    its input rows (step t + 1) are, given the kernel sites up to step t + 1. -/
+    its input rows (step t + 1) are, given the kernel sites up to step t and the row sites at step t + 1. -/
 theorem close_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} (hrs : ∀ d, (rs d).RegPW net.Bdd) (t : ℕ)
-    (hP : net.PrevSites Kk lr (t + 2)) (hsrs : ∀ d, (rs d).Sites (net.SiteAt Kk lr (t + 1)))
+    (hP : net.PrevSites Kk lr (t + 1)) (hrow : net.RowSites Kk lr (t + 1) fun _ => True)
+    (hsrs : ∀ d, (rs d).Sites (net.SiteAt Kk lr (t + 1)))
     (hfac : ∀ r ≤ t, ∀ d p,
       RowClose A Z A' Z' (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad (vs d)).l p)) ∧
       RowClose A Z A' Z' (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad (vs d)).r p)))
@@ -188,10 +188,10 @@ theorem close_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} 
   have hg : ∀ (r : Fin (t + 1)) p, C (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad (vs d)).l p)) ∧
       C (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad (vs d)).r p)) := fun r p => by
     have hrt : (r : ℕ) < t + 1 := r.isLt
-    exact ⟨reR_all hK.cls hK.ev hlr hreg (hP.mono (by omega)) (hreg.vgrad (vs d) p).1
-        ((hP r (by omega)).2.2 (vs d) p).1,
-      reR_all hK.cls hK.ev hlr hreg (hP.mono (by omega)) (hreg.vgrad (vs d) p).2
-        ((hP r (by omega)).2.2 (vs d) p).2⟩
+    exact ⟨reR_all hK.cls hK.ev hlr hreg (hP.mono hrt.le) (hP r hrt).1 (hreg.vgrad (vs d) p).1
+        ((hP r hrt).2.2 (vs d) p).1,
+      reR_all hK.cls hK.ev hlr hreg (hP.mono hrt.le) (hP r hrt).1 (hreg.vgrad (vs d) p).2
+        ((hP r hrt).2.2 (vs d) p).2⟩
   have hadS : RowClose A Z A' Z' fun u z => AdamMlp.adS (net.acfg (net.veps (vs d)))
       (fun r : Fin (t + 1) => (net.scaleLr (lr z)).vOuterR u z (vs d) r) := by
     simp only [vOuterR_scaleLr]
@@ -201,7 +201,8 @@ theorem close_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} 
       (fun r p => (hfac r (Nat.lt_succ_iff.1 r.isLt) d p).1) (fun r p => (hfac r (Nat.lt_succ_iff.1 r.isLt) d p).2)
       (fun r p => (hg r p).1) (fun r p => (hg r p).2) hB hL'
   have h := hK.lln.rowClose_mul_bdd (hin d) (rowClose_const_mul hadS (-net.vlr (vs d)))
-    (reR_all hK.cls hK.ev hlr hreg hP (hrs d) (hsrs d)) (mul_nonneg (abs_nonneg (net.vlr (vs d))) hB0) fun u z => by
+    (reR_all hK.cls hK.ev hlr hreg hP hrow (hrs d) (hsrs d)) (mul_nonneg (abs_nonneg (net.vlr (vs d))) hB0)
+    fun u z => by
       rw [abs_mul, abs_neg]
       exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
   simpa only [mul_comm, mul_assoc] using h

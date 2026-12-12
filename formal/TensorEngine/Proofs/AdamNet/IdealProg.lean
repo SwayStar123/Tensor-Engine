@@ -22,10 +22,10 @@ namespace Net
 def SiteNA (net : Net Tag Mat Vec) (T : ℕ) (Of : net.OuterFns) (t : ℕ) (p : PExpr 1) (e : RE Tag Vec) : Prop :=
   p.NoKinkAtom (stdPi (net.K T)) fun ξ => ![net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) t e]
 
-/-- **No kink atom**: no kernel `p` of a `bmul` of the net has an atom along the limit row of its argument, at every
-    step t ≤ T. -/
+/-- **No kink atom**: no kernel `p` of a `bmul` of the net has an atom along the limit row of its argument, for the
+    instructions at steps t ≤ T and the gradients at steps t < T. -/
 def NoAtom (net : Net Tag Mat Vec) (T : ℕ) (Of : net.OuterFns) : Prop :=
-  ∀ t ≤ T, net.Sites (net.SiteNA T Of t)
+  (∀ t ≤ T, net.InsSites (net.SiteNA T Of t)) ∧ ∀ t < T, net.GradSites (net.SiteNA T Of t)
 
 /-- The stage-a limit point of the ideal program of Of. -/
 abbrev ptA (T : ℕ) (Of : net.OuterFns) {a : ℕ} (ha : a ≤ net.K T) : (Fin (net.K T) → ℝ) → Fin (a + a) → ℝ :=
@@ -44,7 +44,7 @@ end Net
 lemma Net.NoAtom.of_reg (hreg : net.Reg) (T : ℕ) (Of : net.OuterFns) : net.NoAtom T Of := by
   have hS : ∀ t p e, p.LipWF → p.StepFree → net.SiteNA T Of t p e := fun _ p _ _ hp =>
     PExpr.noKinkAtom_of_stepFree _ _ p hp
-  exact fun t _ => Net.RegWith.sites (hS t) hreg
+  exact ⟨fun t _ a => Ins.RegWith.sites (hS t) _ (hreg.ins a), fun t _ => Net.RegWith.gradSites (hS t) hreg⟩
 
 section Top
 
@@ -88,12 +88,10 @@ lemma slotSites_top (hno : net.NoAtom T Of) {a' : Tag} {t : ℕ} (hja : net.slot
   have hat : ∀ e', e'.Reads (fun c => net.N.rk c < net.N.rk a') → ∀ p, net.SiteNA T Of t p e' →
       net.SiteAt (KkA net T Of ha (net.slot a' t)) (fun _ => 1) t p e' :=
     fun e' hr p hp => siteAt_top ha hja hp fun u u' z z' hu hz => Net.reR_congr hwf hu hz hr
-  refine ⟨Net.PrevSites.of_lift hwf (S := net.SiteNA T Of) (fun r hr => hno r (by omega)) hprev,
-    Net.RowSites.of_lift hwf (S := net.SiteNA T Of t) (fun b e hb hI => by
-      have h := (hno t ht).1 b
-      rw [hI] at h
-      exact h) (fun b hb e' hr p hp => hat e' (RE.Reads.mono (fun c hc => lt_trans hc hb) e' hr) p hp),
-    Ins.Sites.mono_reads (fun p e' hr hp => hat e' hr p hp) _ (hwf a') ((hno t ht).1 a')⟩
+  refine ⟨Net.PrevSites.of_lift hwf (S := net.SiteNA T Of) (fun r hr => hno.1 r (by omega))
+      (fun r hr => hno.2 r (by omega)) hprev,
+    Net.RowSites.of_lift hwf (S := net.SiteNA T Of t) (hno.1 t ht) (fun b hb e' hr p hp => hat e' (RE.Reads.mono (fun c hc => lt_trans hc hb) e' hr) p hp),
+    Ins.Sites.mono_reads (fun p e' hr hp => hat e' hr p hp) _ (hwf a') (hno.1 t ht a')⟩
 
 end Top
 
