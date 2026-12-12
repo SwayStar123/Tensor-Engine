@@ -2543,6 +2543,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **Primitive calculus stage 1 (2026-12-11).** act, attend, delta_rule, linear, norm and route each define one
+  label-typed term (`Primitive.defn`, `tensor_engine/defn/`) with the kernel `run` executes; the term interpreted
+  matches it (`tests/test_defn.py`). `Core/Term.lean` reads `index_map`, `local_along` and `key_consumed` off the term
+  (its lattice and path lemmas in `Proofs/Core/Term.lean`; the traversal and recurrence rules have regression tests,
+  not proofs), `axis_links` and `forward_sums` come from its labels. The hand-written hooks are deleted, and with
+  them the gate that held the derived hooks equal to them on every op of the six kinds in the grid and
+  `tests/defn_corpus.py` (finer in `passes` / `local_along`, coarser for a strided conv, without the conv's claimed
+  read of every further position axis), and the hand-written locality expectations for norm and linear.
 - **Frontend axis findings (2026-12-11, axis_calculus §6).** A1 (window mask wider than every traced key count reads
   causal): reproduced, not silent: `traced_power_law` now names it, setup past the window refuses (plant). A2/A6: one
   `growing` extent predicate; pooled-grid heads (`flatten(1)`, `view(B, -1)`, `view(B, C*36)`) fold fixed positions;
@@ -2621,6 +2629,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **AdamBatch routed through AdamNet (2026-12-12).** The batch MLP is an `AdamNet.Net` with the same slot layout
+  (`AdamBatch/NetBridge`, `NetRun`, `NetLimit`); `Fstar`/`Gstar` are its `Ostar`, the run is its `exRun` (`run_toIR`),
+  and the pointwise limits come from `Net.mom_limit` / `avg_limit_sites` through `toConst_reindex`. The closeness
+  chain (`Exec`, `IdealProg`, `IdealPW`, `CloseBase`, `CloseInd`, `Exist`, `Limit`) and the `adam_batch_executed`
+  claim are deleted; `adam_batch_outer_consistent` now assumes bounded act' and a Lipschitz expression; `KinkFree` / `NullTop`
+  need r ≤ T (was r < T): the generic `NoAtom` also covers the step-T gradient sites.
 - **Exact key share; P471-P473 refereed (2026-12-12, O17).** `key_share` is the exact share over independent uniform
   keys (P473 (2), (4)) as a certified enclosure (Gauss-Legendre with exact float-rule defects, Landau's Bessel tail),
   for any n including past the features; the orthogonal value bounded it on neither side. Referees: P473 exact, its
@@ -2646,3 +2660,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   exponent 1/2) and SOAP (`adam_direction_bound` (a), `BetaUniformStep`), also on stock groups (their rule's
   transform): there the step's bound grows with the run's steps.
   The core's horizon route (`clockBound`) decides only at b1^2 < b2. Plant on (0.9, 0.5); release rules unchanged.
+- **The rule model's prune is the engine's (2026-12-13, R0).** `Gains.prune` drops a term only below another by a
+  difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
+  terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
+  claim: their rows are upper-only.

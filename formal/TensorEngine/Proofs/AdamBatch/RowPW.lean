@@ -9,7 +9,7 @@
    applied to (`KinksBelow`). Ideal part (stage a, variables v = (moments, row), `NonSmooth.rowV`, `NonSmooth.momV`):
    with moments M v the events are piecewise (`pw_idealZ`). With the zero measure (no atom condition) the ideal
    program of every Lipschitz pair is a program with well-formed piecewise nonlinearities (`PairHyp.prog`). -/
-import TensorEngine.Proofs.AdamBatch.OuterDefs
+import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.RowPW
 
 open MeasureTheory Finset
@@ -146,54 +146,6 @@ lemma pw_psiRow (k : ℕ) (hk : k ≤ E + (d + 1)) : PW μ pt fun v => psiRow c 
     exact (pw_vv hc hU hZ (by omega)).mul ((pw_h2 hU hZ (by unfold eF; omega)).fn hc.act)
   simp only [ite_eq_right h1]
   exact PW.const 0
-
-include hc he hde hU hZ in
-/-- The history entries of the rows of step t: δh2_(s,b') then x1_(s,b'), flat (the coordinates of `rowF`, `rowG`
-    below tB + tB). -/
-lemma pw_hist {t N : ℕ} (hn : KinksBelow c e μ pt U Zs N) (hN : sI c.B d t ≤ N)
-    (hE : 3 * (t * c.B) ≤ E) (i : ℕ) (hi : i < t * c.B + t * c.B) :
-    PW μ pt fun v => if i < t * c.B then dd c (U v) (Zs v) (i / c.B) (i % c.B)
-      else x1 c (U v) (Zs v) ((i - t * c.B) / c.B) ((i - t * c.B) % c.B) := by
-  by_cases h1 : i < t * c.B
-  · simp only [ite_eq_left h1]
-    have hr3 := slot_decomp c.B i
-    unfold sI at hN
-    refine pw_dd hc he hde hU hZ (Nat.mod_lt _ c.Bpos) (by unfold eO; unfold tOf bOf at *; omega)
-      ((hn _ _ (Nat.mod_lt _ c.Bpos)).2 ?_)
-    unfold fI
-    unfold tOf bOf at *
-    omega
-  · simp only [ite_eq_right h1]
-    have hr1 : (i - t * c.B) / c.B < t := tOf_lt (B := c.B) (p := i - t * c.B) (by omega)
-    have hm := slot_mono (B := c.B) (s := (i - t * c.B) / c.B) (t := t) hr1.le
-    refine pw_x1 hc he hde hU hZ _ (by omega) fun r hr b hb => (hn r b hb).1 ?_
-    have := slot_succ_le (B := c.B) (s := r) (t := t) (by omega)
-    unfold sI at *
-    omega
-
-include hc he hde hU hZ in
-lemma pw_rowF {t N : ℕ} (b : ℕ) (hn : KinksBelow c e μ pt U Zs N) (hN : sI c.B d t ≤ N)
-    (hE : 3 * (t * c.B) ≤ E) (i : Fin (t * c.B + t * c.B + 1)) : PW μ pt fun v => rowF c t b (U v) (Zs v) i := by
-  unfold rowF
-  by_cases h : (i : ℕ) < t * c.B + t * c.B
-  · simp only [ite_eq_left h]
-    exact pw_hist hc he hde hU hZ hn hN hE i h
-  simp only [ite_eq_right h, ite_eq_right (show ¬ (i : ℕ) < t * c.B by omega)]
-  refine pw_x1 hc he hde hU hZ b hE fun r hr b' hb' => (hn r b' hb').1 ?_
-  have := slot_succ_le (B := c.B) (s := r) (t := t) hr
-  unfold sI at *
-  omega
-
-include hc he hde hU hZ in
-lemma pw_rowG {t N b : ℕ} (hb : b < c.B) (hn : KinksBelow c e μ pt U Zs N) (hN : fI c.B d t b < N)
-    (hE : eO c.B t b < E) (i : Fin (t * c.B + t * c.B + 1)) : PW μ pt fun v => rowG c t b (U v) (Zs v) i := by
-  have hs := sI_le_fI (B := c.B) (d := d) t b
-  unfold rowG
-  by_cases h : (i : ℕ) < t * c.B + t * c.B
-  · simp only [ite_eq_left h]
-    exact pw_hist hc he hde hU hZ hn (hs.trans hN.le) (by unfold eO at hE; omega) i h
-  simp only [ite_eq_right h, ite_eq_right (show ¬ (i : ℕ) < t * c.B by omega)]
-  exact pw_dd hc he hde hU hZ hb hE ((hn t b hb).2 hN)
 
 end Row
 
