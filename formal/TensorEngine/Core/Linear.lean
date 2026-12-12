@@ -59,7 +59,7 @@ def Expr.linear (bound : List String) : Expr → Bool
   | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b => b.linear bound
   | .maxOf b | .prune b => !b.tainted bound && b.linear bound
   | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound
-  | .saturate a b => !a.tainted bound && !b.tainted bound && a.linear bound && b.linear bound
+  | .saturate a b => a.linear bound && b.linear bound
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ =>
     a.linear bound && b.linear bound
   | .ite c a b => c.linear bound && a.linear bound && b.linear bound
@@ -134,6 +134,19 @@ end
 def Cases.pick (v : String) : Cases → Expr
   | .nil => .fail s!"no rule for '{v}'"
   | .cons values e rest => if values.contains v then e else Cases.pick v rest
+
+/-- Every term of `xs` at most the matching one of `ys` by a constant (no unknown in their difference). -/
+def termsBelow (xs ys : List Exp) : Bool :=
+  xs.length == ys.length && (xs.zip ys).all fun (x, y) =>
+    (x.sub y).all fun (k, q) => !k.startsWith "$" && decide (q ≤ 0)
+
+/-- A saturation `min(a, b)` read exactly: both one term, their difference free of unknowns (`a` at the exact input,
+    as `eval` reads it). Otherwise `eval` takes one operand, at least the minimum at every point. -/
+def saturateExact (env : Env) (a b : Expr) : Bool :=
+  match ((do pure (termsBelow (← eval env.atExact a) (← eval env b) || termsBelow (← eval env b)
+      (← eval env.atExact a))) : RuleM Bool).run' {} with
+  | .ok below => below
+  | .error _ => false
 
 /-! ### Decided reads
 
@@ -292,7 +305,10 @@ def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List 
   | .case s cs => s.decided env own ++ cs.decided env own mono
   | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b => b.decided env own
   | .times b r | .effectiveCount b r | .sumGains b r => b.decided env own ++ r.decided env own
-  | .sub a b | .orElse a b | .saturate a b | .regime a b _ => a.decided env own ++ b.decided env own
+  | .saturate a b =>
+    (if mono || saturateExact env a b then [] else ["saturate (a minimum over unknowns)"]) ++
+      a.decided env own ++ b.decided env own
+  | .sub a b | .orElse a b | .regime a b _ => a.decided env own ++ b.decided env own
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env own
   | .updateGains fi fo how pos rank _ =>
     fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
@@ -419,11 +435,6 @@ def floorReading (bound : Bool) : String := s!"floor_bound={if bound then 1 else
 def Expr.isFloorRead : Expr → Bool
   | .ite (.flag .floorBound) _ _ => true
   | _ => false
-
-/-- Every term of `xs` at most the matching one of `ys` by a constant (no unknown in their difference). -/
-def termsBelow (xs ys : List Exp) : Bool :=
-  xs.length == ys.length && (xs.zip ys).all fun (x, y) =>
-    (x.sub y).all fun (k, q) => !k.startsWith "$" && decide (q ≤ 0)
 
 /-- A floored divisor's branch read at its limit: the branch `env` takes (`a` on the floor-bound side, else `b`) is the
     smaller, termwise by a constant. The divisor is at least both √m and √eps, so its reading is the smaller branch
