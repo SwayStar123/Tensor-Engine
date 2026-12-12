@@ -143,10 +143,9 @@ def termsBelow (xs ys : List Exp) : Bool :=
 /-- A saturation `min(a, b)` read exactly: both one term, their difference free of unknowns (`a` at the exact input,
     as `eval` reads it). Otherwise `eval` takes one operand, at least the minimum at every point. -/
 def saturateExact (env : Env) (a b : Expr) : Bool :=
-  match ((do pure (termsBelow (← eval env.atExact a) (← eval env b) || termsBelow (← eval env b)
-      (← eval env.atExact a))) : RuleM Bool).run' {} with
-  | .ok below => below
-  | .error _ => false
+  match (eval env.atExact a).run' {}, (eval env b).run' {} with
+  | .ok xs, .ok ys => termsBelow xs ys || termsBelow ys xs
+  | _, _ => false
 
 /-! ### Decided reads
 
