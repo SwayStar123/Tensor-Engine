@@ -28,7 +28,10 @@ class Reads:
 
     def local_along(self, op: Op, dim, index: int) -> bool | None:
         own, absent = self.local[index]
-        return own[dim] if dim in own else absent
+        if dim in own or absent is None:
+            return own.get(dim, absent)
+        # A broadcast cannot keep an input coordinate on an axis only the output holds.
+        return absent and dim not in op.output.dims
 
 
 def feature_labels(t, labels: tuple) -> list:
