@@ -1267,17 +1267,15 @@ class Primitive:
     def key_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose key axis the output's layout keeps (`key_axis`): those retaining the input key label,
         those passing pairs (`pair_inputs`) and those read at their own position and key (`index_map`)."""
-        same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
-        kept = {*self.pair_inputs(op), *same}
-        if len(kept) == len(op.inputs):
-            return tuple(sorted(kept))
         defn = self.defn(op)
         if defn is not None:
             keys = {lab for lab in defn.out.labels if lab.sort == term.KEY}
             if keys:
-                kept.update(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
-                            and any(lab.sort == term.POSITION for lab in t.labels) and keys.intersection(t.labels))
-        return tuple(sorted(kept))
+                return tuple(sorted(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
+                                    and any(lab.sort == term.POSITION for lab in t.labels)
+                                    and keys.intersection(t.labels)))
+        same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
+        return tuple(sorted({*self.pair_inputs(op), *same}))
 
     def pairwise_key_inputs(self, op: Op) -> tuple[int, ...]:
         """`key_inputs` where those are laid out (batch, queries, keys, ...) (`laid_out_pairwise` walks only such).
