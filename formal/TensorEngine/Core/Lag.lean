@@ -35,6 +35,7 @@ def energy (f : Moment.Poly) (u : Jet) : Nat → Jet
 def power (a c r : Rat) : Rat :=
   (a^4 + c^4 * r^4 / (1 - r^4)) / (a^2 + c^2 * r^2 / (1 - r^2))^2
 
+/-- Both extrema, and the stationary limit if it exists. -/
 structure Ends where
   low : Ival
   high : Ival
@@ -44,11 +45,18 @@ def ends (d : Ival) (p : Rat) : Ends :=
   let s := one.add (d.mul (ofRat (1 - p) (1 - p)))
   ⟨⟨min one.lo s.lo, min one.hi s.hi⟩, ⟨max one.lo s.lo, max one.hi s.hi⟩, s⟩
 
+/-- Every lift is a convex combination of ratios in b, even if the secant box crosses zero. -/
+def Ends.tighten (e : Ends) (b : Ival) : Ends :=
+  { e with low := ⟨max e.low.lo b.lo, e.low.hi⟩
+           stationary := ⟨max e.stationary.lo b.lo, e.stationary.hi⟩ }
+
 /-- L_t - 1 ∈ d (1 - Σ vₖ²), d = -q secant(A)/A(q). -/
 def check (a c r : Rat) (f : Moment.Poly) (n : Nat) (l h : Rat) : Option Ends :=
   let j := energy f ⟨ofRat 0 h, one⟩ n
-  if a ≠ 0 ∧ r^2 < 1 ∧ 0 ≤ l ∧ l ≤ h ∧ j.val.pos = true then
-    some (ends (((ofRat l h).neg.mul j.slope).mul j.val.inv) (power a c r))
+  let d := ((ofRat l h).neg.mul j.slope).mul j.val.inv
+  let e := (ends d (power a c r)).tighten (j.val.mul j.val.inv)
+  -- Rational powers in a meeting require a strictly positive lower endpoint.
+  if a ≠ 0 ∧ r^2 < 1 ∧ 0 ≤ l ∧ l ≤ h ∧ j.val.pos = true ∧ e.low.pos = true then some e
   else none
 
 end TensorEngine.Core.Lag

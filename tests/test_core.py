@@ -17,12 +17,12 @@ from scipy.integrate import quad
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, constants, copies, core, derive_for, gauss_quad, index_maps,
                            lint, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity, Orthogonal, read_rank
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.model_zoo.models import transformer
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.sde import Exposure, TrainingScale, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
@@ -180,6 +180,7 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     shifted = core.unit_shift(original, Mono.of(experts=-v))
     assert shifted.get("experts").denominator.bit_length() > 16000
     assert core.unit_shift(shifted, Mono.of(experts=v)) == original
+    core.lag_ends(0.2, -1.0, 0.8, (1.0, 1.0), 1, 0, 2 ** -40)
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
@@ -238,6 +239,17 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
     assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
     assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN
+
+
+def test_without_the_core_only_a_nonconstant_lift_loses_its_crossing(monkeypatch):
+    width = Mono.of(width=1)
+    geometry = ParamGeometry(width, width, uses=Mono(), base_fan_in=64, base_fan_out=64, base_uses=4)
+    monkeypatch.setattr(core, "_LIB", None)
+    (past,) = read_rank(geometry, Orthogonal()).crossovers_at("W")
+    assert past.regime == "past step one" and past.crossover is None and past.constant is None
+    assert core.UNAVAILABLE in past.under
+    one = read_rank(geometry, Orthogonal(momentum=0))
+    assert not one.crossovers_at("W") and core.UNAVAILABLE not in one.stated
 
 
 def _time_params():

@@ -51,7 +51,7 @@ def proved : List (String × List String) :=
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound", "TensorEngine.Core.MomentApi.run_ok_iff"]),
-   ("lag", ["TensorEngine.Core.Lag.check_sound"]),
+   ("lag", ["TensorEngine.Core.Lag.check_sound", "TensorEngine.Core.Lag.energy_eq"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]

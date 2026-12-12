@@ -223,14 +223,22 @@ private lemma envelope {L g : ℕ → ℝ} {p : ℚ} {d : Ival} (hd : lower d �
     simpa [lower, upper, s, ends, MemAt, one, ofInt, ofIntAt, pow2_eq, ← min_div_div_right (two_pow_pos P).le,
       ← max_div_div_right (two_pow_pos P).le] using And.intro (below t) (above t)
 
+private lemma Encloses.tighten {L : ℕ → ℝ} {e : Ends} {b : Ival}
+    (h : Encloses e L) (hb : ∀ t, lower b ≤ L t) : Encloses (e.tighten b) L := by
+  obtain ⟨low, high, rows, stationary⟩ := h
+  simp only [Encloses, Ends.tighten, MemAt, Int.cast_max, ← max_div_div_right (two_pow_pos P).le, max_le_iff]
+  exact ⟨⟨⟨low.1, le_ciInf hb⟩, low.2⟩, high,
+    fun t => ⟨⟨(rows t).1, hb t⟩, (rows t).2⟩,
+    fun x hx => ⟨⟨(stationary x hx).1, ge_of_tendsto hx (Eventually.of_forall hb)⟩, (stationary x hx).2⟩⟩
+
 theorem check_sound {a c r l h : ℚ} {f : Poly} {n : ℕ} {e : Ends} (ok : check a c r f n l h = some e)
     {q : ℝ} (hl : (l:ℝ) ≤ q) (hh : q ≤ h) :
-    0 < A f q n ∧ Encloses e (lift a c r f n q) := by
+    e.low.pos = true ∧ 0 < A f q n ∧ Encloses e (lift a c r f n q) := by
   unfold check at ok
   dsimp only at ok
   split at ok
   · rename_i valid
-    obtain ⟨ha, hr, h0, _, hj⟩ := valid
+    obtain ⟨ha, hr, h0, _, hj, positive⟩ := valid
     cases ok
     have hq : 0 ≤ q := (show (0:ℝ) ≤ l by exact_mod_cast h0).trans hl
     have ha' : (a:ℝ) ≠ 0 := by exact_mod_cast ha
@@ -263,9 +271,20 @@ theorem check_sound {a c r l h : ℚ} {f : Poly} {n : ℕ} {e : Ends} (ok : chec
       simp [power]
     obtain ⟨lim, le⟩ := power_bound ha' hr' c
     rw [← hp] at lim le
-    refine ⟨hA, envelope (h₁.trans h₂) ?_ lim le (concentration_le ha' c r)
-      (row_bounds ha' sec)⟩
-    simp [lift, v, mass, tap, ha', hA.ne']
+    refine ⟨positive, hA, Encloses.tighten (envelope (h₁.trans h₂) ?_ lim le (concentration_le ha' c r)
+      (row_bounds ha' sec)) ?_⟩
+    · simp [lift, v, mass, tap, ha', hA.ne']
+    · intro t
+      let b := j.val.mul j.val.inv
+      have total : (∑ k ∈ range (t+1), v a c r t k * lower b) = lower b := by
+        rw [← sum_mul, sum_v ha', one_mul]
+      change lower b ≤ _
+      rw [← total]
+      apply sum_le_sum
+      intro k hk
+      obtain ⟨hl, hh⟩ := v_unit (c := (c:ℝ)) (r := (r:ℝ)) ha' t k hk
+      rw [div_eq_mul_inv, mul_assoc]
+      exact mul_le_mul_of_nonneg_left (mem_mul (model _ hl hh).1 inv).1 hl
   · simp at ok
 
 end

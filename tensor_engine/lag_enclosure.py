@@ -463,7 +463,7 @@ class LagLift:
         a, c, r = _geometric(self.filt)
         ends = core.lag_ends(a, c, r, self.energy.coefficients, self.energy.steps, lo, hi)
         if ends is None:
-            reason = "spectral energy not certified positive" if core.available() else core.UNAVAILABLE.name
+            reason = "energy or lift not certified positive" if core.available() else core.UNAVAILABLE.name
             raise DerivationError(f"no lag lift enclosure over [{lo}, {hi}]: {reason}")
         return tuple((_point(l)[0], _point(h)[1]) for l, h in ends)
 

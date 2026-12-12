@@ -21,6 +21,7 @@ import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
 
 #print axioms TensorEngine.Core.Lag.check_sound
+#print axioms TensorEngine.Core.Lag.energy_eq
 
 namespace TensorEngine.Core
 

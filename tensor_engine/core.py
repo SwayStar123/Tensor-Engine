@@ -465,7 +465,8 @@ def lag_ends(a: float, c: float, r: float, coefficients: tuple[float, ...], step
     if answer == "_":
         return None
     precision, *ends = map(int, answer.split())
-    return tuple((Fraction(l, 1 << precision), Fraction(h, 1 << precision)) for l, h in zip(ends[::2], ends[1::2], strict=True))
+    return tuple((Fraction(l, 1 << precision), Fraction(h, 1 << precision))
+                 for l, h in zip(ends[::2], ends[1::2], strict=True))
 
 
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:

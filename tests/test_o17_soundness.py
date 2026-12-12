@@ -130,19 +130,31 @@ def _lifts(filt, q, square, steps=2048):
     return out
 
 
-@pytest.mark.parametrize("filt", [Filter.geometric(1.5, 0.5, 0.5), Filter.geometric(0.2, -1.0, 0.8),
-                                  Filter.geometric(1.0, 0.9, -0.9)])
-def test_the_lift_ends_enclose_the_extreme_partial_lifts(filt):
+@pytest.mark.parametrize("filt,q", [
+    (Filter.geometric(1.5, 0.5, 0.5), Fraction(1, 3)),
+    (Filter.geometric(0.2, -1.0, 0.8), Fraction(1, 3)),
+    (Filter.geometric(1.0, 0.9, -0.9), Fraction(1, 3)),
+    (Filter.geometric(0.2, -1.0, 0.8), Fraction(1, 2 ** 40)),  # distinct taps and ratio on the core wire
+])
+def test_the_lift_ends_enclose_the_extreme_partial_lifts(filt, q):
     """A falling, a rising (w_0 < w_1: no structural shortcut) and a sign-alternating geometric filter, on
     p(s) = s (1 + s^2): each end within the width rounding allows of the 60-digit extreme partial lift."""
     lift = LagLift(filt, OddEnergy((1.0, 1.0), 1))
-    q = Fraction(1, 3)
     ends = lift.enclose(float(q), float(q))
     width = _width_bound(lift, float(q))
     with mp.workdps(60):
         values = _lifts(filt, q, False, 512)
         assert _holds(ends.low, min(1, min(values)), width) and _holds(ends.high, max(values), width)
         assert _holds(ends.stationary, values[-1], width)
+
+
+def test_a_secant_box_straddling_zero_is_tightened_before_squaring():
+    """A(qv)/A(q) = (1 + 2v)²/9. Every lift is ≥ 1/9 and L₂ = 29/45, so the low meeting
+    x = (16 inf L)² lies between their squares scaled by 16². The secant alone gave [173, 3697]."""
+    lift = LagLift(Filter.ema(0.5), OddEnergy((1.0, 2.0 ** 41), 1))
+    (meeting,) = lag_enclosure.meetings(lift, False, 2 ** 40, Fraction(0), 2 ** 36, Fraction(1, 2), None)
+    assert meeting.isolated and 1 < meeting.box.lo <= Fraction(16, 9) ** 2
+    assert Fraction(16 * 29, 45) ** 2 <= meeting.box.hi < 16 ** 2
 
 
 def test_an_undecided_tail_starting_at_one_encloses_later_lifts():
@@ -161,8 +173,8 @@ def test_a_filter_other_than_a_geometric_one_is_refused(filt):
 
 
 @pytest.mark.parametrize("uses", [2.3, 11.0, 16.0, 2.0 ** 40])
-def test_muons_lift_encloses_its_100_digit_partial_and_stationary_counts(uses):
-    """Below 1 (R = 2.3, 11), above (16), and settled (2^40, through the monotone certificate)."""
+def test_muons_lift_encloses_its_60_digit_partial_and_stationary_counts(uses):
+    """Below 1 (R = 2.3, 11), above (16), and settled (2^40, through the secant certificate)."""
     lift = Orthogonal().lag_lift
     ends = lift.enclose(1 / uses, 1 / uses)
     width = _width_bound(lift, 1 / uses)
