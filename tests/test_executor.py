@@ -146,13 +146,12 @@ def _shared_input_ms(keys: list[int], score_rms: float, fan_in: int, value_ms: f
     independent Gaussian maps of one isotropic input of ``fan_in`` entries: given the weights each head's values regress
     on the scores (s_j = u . h_j, v_j = W_v h_j: share ||W_v u||^2 / (||u||^2 ||W_v||_F^2 / fan_in) = 1/fan_in of their
     energy on average), so ``value_ms`` / fan_in reads E(Sum p s)^2 / score_rms^2 for E Sum p^2, averaged over the rows'
-    ``keys`` under i.i.d. N(0, score_rms^2) scores (fixed-seed draws, `softmax.SAMPLES`), on the part not shared by
+    ``keys`` under i.i.d. N(0, score_rms^2) scores (20000 fixed-seed draws), on the part not shared by
     repeated tokens (``repeat``). The query's own key (also read through the query) is read as any other."""
     import numpy as np
-    from tensor_engine.primitives.softmax import SAMPLES
     gain = []
     for k in keys:
-        s = np.random.default_rng(0).standard_normal((SAMPLES, k)) * score_rms
+        s = np.random.default_rng(0).standard_normal((20000, k)) * score_rms
         p = np.exp(s - s.max(axis=1, keepdims=True))
         p /= p.sum(axis=1, keepdims=True)
         gain.append(((p * s).sum(axis=1) ** 2).mean() / score_rms ** 2 - (p ** 2).sum(axis=1).mean())

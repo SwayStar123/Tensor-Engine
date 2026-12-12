@@ -11,7 +11,7 @@ a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (at
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
-predicted RMS (`LOGIT_LAW`), by quadrature.
+predicted RMS (`LOGIT_LAW`), as certified enclosures.
 """
 from __future__ import annotations
 
@@ -34,10 +34,17 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from ..constants import certified_midpoint
+from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
-from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
+from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
+PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
+ROOT_DEGREES = (1, 3, 5)            # odd binomial-series degrees tried (`_root`)
+# the series' tail near a peaked row (u = -1, sqrt's branch point) decays like degree^-1/2: 1e-4 is out of reach at n = 8
+# (degree 41 and beyond); the enclosure's own width bounds the midpoint's error
+ROOT_TOLERANCE = 1e-2
 
 
 class FeatureSoftmax(Primitive):
@@ -218,7 +225,7 @@ class FeatureSoftmax(Primitive):
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
                                    "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, round(x, 3))(rho))
+        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
 
     limit_masked = True
 
@@ -382,8 +389,10 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "Moments of one row exact over that law (`member_moments`); E Sum sqrt(w) and two rows' (`pair_moments`) by "
-    "fixed-seed quadrature")
+    "Moments of one row exact over that law (`member_moments`); E Sum sqrt(w) and two rows' correlations "
+    "(`pair_correlation`) certified enclosures from exact row moments (binomial series, Mehler series with a Parseval "
+    "tail; classical facts, cited, not formalised), refused (undetermined) where their width exceeds "
+    "its tolerance at the maximum degree")
 
 
 @dataclass(frozen=True)
@@ -398,10 +407,51 @@ class MemberMoments:
     energy_sq: float
 
 
+def _sqrt_series_tail(degree: int) -> Fraction:
+    """c = Sum_(k > degree) |binom(1/2, k)| = 1 - Sum_(1 <= k <= degree) |binom(1/2, k)| (the coefficients past k = 0 sum
+    to 1 in magnitude: sqrt(1 - 1) = 0)."""
+    term, total = Fraction(1), Fraction(1)
+    for k in range(1, degree + 1):
+        term *= Fraction(abs(2 * k - 3), 2 * k)             # |binom(1/2, k)| from |binom(1/2, k - 1)|
+        total -= term
+    return total
+
+
+def _root_enclosure(n: int, logit_rms: float, degree: int) -> tuple[Fraction, Fraction]:
+    """An interval holding E Sum_e sqrt(w_e) = E Sum_e p_e sqrt(1 + u_e), u_e = Sum p^2 - 2 p_e in [-1, 1]. With T the
+    odd-``degree`` Taylor polynomial of sqrt(1 + u) and c = `_sqrt_series_tail`: for u >= 0 the alternating, decreasing
+    tail has the sign of its first term (negative, ``degree`` odd) and magnitude at most |binom(1/2, degree + 1)|
+    u^(degree + 1); for u <= 0 every term past the first is negative and |u|^k <= |u|^(degree + 1) (k > degree): so
+    T - c u^(degree + 1) <= sqrt(1 + u) <= T. The bounds are exact `softmax_moments.expect`s, their row-moment bounds
+    added (the float coefficients' rounding is not)."""
+    p = KEY
+    u = (p ** 2).sum() - 2 * p
+    taylor, power, coefficient = 0.0 * p, 1.0 + 0.0 * p, Fraction(1)
+    for k in range(degree + 1):
+        taylor = taylor + float(coefficient) * power
+        power = power * u
+        coefficient *= Fraction(3 - 2 * (k + 1), 2 * (k + 1)) if k else Fraction(1, 2)
+    (upper, upper_error), (b, b_error) = (expect((p * poly).sum(), n, 0, logit_rms) for poly in (taylor, power))
+    tail = _sqrt_series_tail(degree) * (Fraction(b) + Fraction(b_error))
+    return Fraction(upper) - Fraction(upper_error) - tail, Fraction(upper) + Fraction(upper_error)
+
+
+def _root(n: int, logit_rms: float) -> float:
+    """E Sum_e sqrt(w_e): the midpoint of `_root_enclosure`, its degree raised through `ROOT_DEGREES` until the width is
+    within `ROOT_TOLERANCE` of the value, else refused."""
+    for degree in ROOT_DEGREES:
+        low, high = _root_enclosure(n, logit_rms, degree)
+        if high - low <= ROOT_TOLERANCE * low:
+            return float((low + high) / 2)
+    raise DerivationError(f"E Sum sqrt(w) of {n} softmax weights over logits at RMS {logit_rms:g}: the binomial-series "
+                          f"enclosure [{float(low):.9g}, {float(high):.9g}] at degree {ROOT_DEGREES[-1]} is wider than "
+                          f"{ROOT_TOLERANCE:g} relative")
+
+
 @lru_cache(maxsize=None)
 def member_moments(n: int, logit_rms: float) -> MemberMoments:
-    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: exact (`softmax_moments.expect`) but E Sum sqrt(w), a
-    fixed-seed quadrature on `softmax.softmax_draws`."""
+    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: exact (`softmax_moments.expect`) but E Sum sqrt(w), the
+    midpoint of a certified binomial-series enclosure (`_root`)."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from ..claims.step_constants import softmax_backward_energies
 
@@ -409,9 +459,8 @@ def member_moments(n: int, logit_rms: float) -> MemberMoments:
         return expect(poly, n, 0, logit_rms)[0]
     p = KEY
     w = softmax_backward_energies(p)
-    root = float(np.sqrt(softmax_backward_energies(softmax_draws(n, logit_rms))).sum(1).mean())
     return MemberMoments(exact((p ** 2).sum()), exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
-                         root, exact((w ** 2).sum()))
+                         _root(n, logit_rms), exact((w ** 2).sum()))
 
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
@@ -450,26 +499,29 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
                       derived=True, rests_on=SPREAD_MEMBERS),)
 
 
+@cache
+def _series(n: int, logit_rms: float, backward: bool) -> MehlerSeries:
+    return MehlerSeries(n, logit_rms, BACKWARD if backward else FORWARD)
+
+
 @lru_cache(maxsize=None)
-def pair_moments(n: int, logit_rms: float, rho: float, samples: int = SAMPLES) -> tuple[float, float]:
-    """(E Sum_e p_e q_e, E Sum_e p_e q_e (1 - p_e - q_e + <p, q>)) for the weights p, q of two rows of n i.i.d. Gaussian
-    logits of RMS ``logit_rms``, correlated ``rho`` entry by entry (fixed-seed quadrature on `softmax.softmax_draws`): the
-    forward overlap, and the cross moment of their backward maps for weight gradients correlated alike at every entry
-    (E dx_e dx'_e = c sigma^2 p_e q_e (1 - p_e - q_e + <p, q>), dx = p (g - <p, g>))."""
-    p = softmax_draws(n, logit_rms, samples=samples)
-    # the second row's logits rho s + sqrt(1 - rho^2) z: log p is s up to a per-row constant, which a softmax ignores
-    z = np.random.default_rng(1).standard_normal(p.shape) * logit_rms
-    t = rho * np.log(p) + np.sqrt(max(1.0 - rho * rho, 0.0)) * z
-    q = np.exp(t - t.max(axis=1, keepdims=True))
-    q /= q.sum(axis=1, keepdims=True)
-    overlap = p * q
-    cross = overlap * (1.0 - p - q + overlap.sum(axis=1, keepdims=True))
-    return float(overlap.sum(axis=1).mean()), float(cross.sum(axis=1).mean())
+def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = False) -> float:
+    """E <F(s), F(t)> / E |F(s)|^2 for the weights p, q of two rows of n i.i.d. N(0, logit_rms^2) logits correlated
+    ``rho`` entry by entry, F = p (the forward overlap) or ``backward`` diag(p) - p p^T (E tr(J(s) J(t)) =
+    E Sum p_e q_e (1 - p_e - q_e + <p, q>): the cross moment of the backward maps for weight gradients correlated alike at
+    every entry, dx = p (g - <p, g>)). The midpoint of a Mehler enclosure over exact row moments (`softmax_mehler`), its
+    degree raised through `PAIR_DEGREES` until `certified_midpoint` accepts it, else refused."""
+    series = _series(n, logit_rms, backward)
+    what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
+    for degree in PAIR_DEGREES[:-1]:
+        try:
+            return certified_midpoint(what, *series.correlation(Fraction(rho), degree))
+        except DerivationError:
+            pass
+    return certified_midpoint(what, *series.correlation(Fraction(rho), PAIR_DEGREES[-1]))
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
-    """The vectorised map rho -> the correlation of two uses' weights (``backward``: of their backward maps' factors) from
-    their logits' correlation rho, each rounded to 3 decimals (`pair_moments` over its value at rho = 1)."""
-    i = int(backward)
-    unit = pair_moments(n, logit_rms, 1.0)[i]
-    return np.vectorize(lambda rho: pair_moments(n, logit_rms, round(float(rho), 3))[i] / unit, otypes=[float])
+    """The vectorised map rho -> the correlation of two uses' weights (``backward``: of their backward maps' factors)
+    from their logits' correlation rho (`pair_correlation`)."""
+    return np.vectorize(lambda rho: pair_correlation(n, logit_rms, float(rho), backward), otypes=[float])

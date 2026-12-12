@@ -245,17 +245,20 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
 
 
 def _certified_correlation(fn: str, r: float, rho: float) -> float:
-    """The midpoint of `gauss_quad.act_corr_bound`, its sign certified: refused where the enclosure holds 0 unless it is
-    exactly 0, or where its width exceeds `MOMENT_TOLERANCE` times the least |h| and |1 - h| over it."""
+    """The midpoint of `gauss_quad.act_corr_bound`, certified by `certified_midpoint`."""
     from .gauss_quad import act_corr_bound
-    low, high = act_corr_bound(fn, r, rho)
+    return certified_midpoint(f"{fn}: the correlation map at input RMS {r:g}, rho {rho:g}", *act_corr_bound(fn, r, rho))
+
+
+def certified_midpoint(what: str, low, high) -> float:
+    """The midpoint of an enclosure [low, high] of a correlation (high <= 1), its sign certified: refused where it holds
+    0 unless it is exactly 0, or where its width exceeds `MOMENT_TOLERANCE` times the least |h| and |1 - h| over it."""
     if low <= 0 <= high and (low, high) != (0, 0):
-        raise DerivationError(f"{fn}: the sign of the correlation map at input RMS {r:g}, rho {rho:g} is not "
-                              f"certified: its enclosure [{float(low):.9g}, {float(high):.9g}] holds 0")
-    if high - low > MOMENT_TOLERANCE * min(abs(low), abs(high), 1 - high):     # high <= 1
-        raise DerivationError(f"{fn}: the correlation map at input RMS {r:g}, rho {rho:g} is certified only to "
-                              f"[{float(low):.9g}, {float(high):.9g}] (width {float(high - low):.3g}), wider than "
-                              f"{MOMENT_TOLERANCE:g} of its least |h|, |1 - h|")
+        raise DerivationError(f"{what}: the sign is not certified: its enclosure [{float(low):.9g}, {float(high):.9g}] "
+                              "holds 0")
+    if high - low > MOMENT_TOLERANCE * min(abs(low), abs(high), 1 - high):
+        raise DerivationError(f"{what} is certified only to [{float(low):.9g}, {float(high):.9g}] (width "
+                              f"{float(high - low):.3g}), wider than {MOMENT_TOLERANCE:g} of its least |h|, |1 - h|")
     return float((low + high) / 2)
 
 

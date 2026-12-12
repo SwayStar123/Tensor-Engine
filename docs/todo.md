@@ -241,9 +241,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) One softmax row is exact (`softmax_moments`, bounded). Open: `pair_moments` (two correlated rows: two Gamma
-    variables, a 2-D per-key factor), `member_moments`' E Σ√w, pool's shared-Gram stream, score RMS > 48 (refused);
-    top-k `Visibility.mask` → hypergeometric weights.
+    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_mehler`, Mehler series
+    with a Parseval tail) and E Σ√w (binomial series) are certified enclosures, refused where wider than their
+    tolerance: E Σ√w at n = 4 for score RMS ≥ 1 and n ≤ 32 for RMS ≥ 1.5 (the series' tail at a peaked row decays like
+    degree^-1/2; a moment-problem sandwich on the exact moments of w is the way past), ρ near 1 at RMS ≥ 2. Open:
+    pool's shared-Gram stream, score RMS > 48 (refused); top-k `Visibility.mask` → hypergeometric weights.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: the derivative maps of the smooth activations without a closed kernel (tanh, silu, ...) still

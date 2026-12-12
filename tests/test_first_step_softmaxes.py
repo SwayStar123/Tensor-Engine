@@ -142,7 +142,7 @@ def _moment_sums(x):
     return np.array([np.abs(x).sum(), (x ** 2).sum(), (x ** 4).sum(), (x[:, 0] * x[:, 1]).sum()])
 
 
-@pytest.mark.parametrize("n, rms, rho, rho_g", [(8, 1.0, 0.5, 0.3), (4, 2.0, 0.9, -0.4), (16, 0.5, 0.0, 0.6)])
+@pytest.mark.parametrize("n, rms, rho, rho_g", [(8, 1.0, 0.5, 0.3), (8, 1.0, 0.9, -0.4), (16, 0.5, 0.0, 0.6)])
 def test_the_feature_softmax_rule_has_the_executed_ops_moments(n, rms, rho, rho_g):
     """Two uses' logits correlated rho entry by entry, their weights' gradients rho_g, independent of the logits: the
     rule's statistics against `FeatureSoftmax.run` and its autograd, over 500k draws in chunks. The forward mean follows

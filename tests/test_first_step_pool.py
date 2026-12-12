@@ -392,7 +392,9 @@ def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
     from tensor_engine.claims import WEIGHTED_SUM_FOURTH_MOMENT
     kappa, variances = 9.0, np.array([1.0, 4.0, 0.25, 1.0, 1.0])
     predicted_kurt = pool_module._slot_kurtoses(softmax.row_law([[True] * 4 + [False]], 1.0, 2), variances, kappa)
-    p = softmax.softmax_draws(4, 1.0, samples=400_000)
+    s = np.random.default_rng(0).standard_normal((400_000, 4))
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
     sigma = np.sqrt(variances[:4])
 
     def moments(c):                                 # E x^2, E x^4 per draw of x = sum_k c_k v_k

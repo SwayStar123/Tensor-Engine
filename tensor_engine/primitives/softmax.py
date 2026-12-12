@@ -362,18 +362,7 @@ def softmax(scores, mask: str = "causal"):
     raise ValueError(f"unknown softmax mask {mask!r}")
 
 
-SAMPLES = 20000         # fixed-seed draws per row composition (`softmax_draws`: the moments not yet exact)
 DEGREE = 4              # the highest weight moment `ScoreRows` reads (E[A V A] is quartic in the weights)
-
-
-def softmax_draws(gaussian: int, score_rms: float, constant: int = 0, sink: float | None = None,
-                  samples: int = SAMPLES) -> np.ndarray:
-    """Fixed-seed softmax weights of rows of ``gaussian`` i.i.d. N(0, score_rms^2) scores then ``constant`` zero scores,
-    a ``sink`` logit's weight dropped; one draw when the law is degenerate (score RMS 0)."""
-    s = np.random.default_rng(0).standard_normal((samples if score_rms > 0 else 1, gaussian)) * score_rms
-    s = np.concatenate([s, np.zeros((len(s), constant)), np.full((len(s), int(sink is not None)), sink or 0.0)], axis=1)
-    p = np.exp(s - s.max(axis=1, keepdims=True, initial=-np.inf))
-    return (p / p.sum(axis=1, keepdims=True))[:, :gaussian + constant]
 
 
 def row_moments(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None) -> dict:

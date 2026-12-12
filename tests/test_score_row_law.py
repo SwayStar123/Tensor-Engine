@@ -19,6 +19,7 @@ from tests.slope_null import expected_miss
 from tests.step_constants_cases import _attention_graph, _correlated_rows
 
 SAMPLES = 200000
+BATCH_SAMPLES = 20000       # draws per batch, whose spread is the measurement noise
 # (visible keys, constant keys): a zero slot appended to causal rows (add_zero_attn), two constant keys among unmasked
 # ones (zero-initialised bias_k), a sliding window with a zero slot
 CASES = {
@@ -343,14 +344,13 @@ _VALUE_RHOS = (0.0, 0.09, 0.5, 1.0)
 @cache
 def _measured_sink_outputs(mask):
     """Measure RMS and correlation for each value law on the same scores and Gaussian draws."""
-    from tensor_engine.primitives import softmax as softmax_module
     visible = mask.mask(8, 4)
     gen = torch.Generator().manual_seed(4)
     with torch.no_grad():
         p = _weights(visible, np.zeros(4, dtype=bool), np.ones(8), gen, sink=mask.sink)[1]
     common = torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
     independent = torch.randn(SAMPLES, 4, generator=gen, dtype=torch.float64)
-    batches = SAMPLES // softmax_module.SAMPLES
+    batches = SAMPLES // BATCH_SAMPLES
 
     def statistics(o):
         cov = o.T @ o / len(o)
@@ -373,8 +373,7 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
     `attend_out`'s RMS and correlation against the shipped sink softmax, the latter as its consumers read it (a uniform
     off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Tolerance:
-    4 SE of the difference, from the spread of 10 batches of `softmax.SAMPLES` draws (the engine's tables are one such
-    batch)."""
+    4 SE of the difference, from the spread of 10 batches of `BATCH_SAMPLES` draws."""
     from tensor_engine.primitives.attend import attend_out
     mask = Visibility("blocks", block=2, sink=0.0)
     batches, measurements = _measured_sink_outputs(mask)
