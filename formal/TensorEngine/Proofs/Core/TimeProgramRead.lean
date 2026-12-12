@@ -213,6 +213,8 @@ structure Prepared (i : Input) (r : Reading) (a : Exp) (mom step : Option Filter
   first : (if i.fixed then .ok i.mean else dominant i.toDemand (moment_candidate i.noise i.tokens)) =
     Except.ok a
   second : dominant i.toDemand (moment_candidate i.noise i.batch) = .ok r.b
+  meanBox : ¬i.fixed → Dominates i.toDemand (moment_candidate i.noise i.tokens) a
+  rmsBox : Dominates i.toDemand (moment_candidate i.noise i.batch) r.b
   mode : i.dominant.isSome
   momentum : CheckedFilter i false (regime i r.b == .weak) mb mom
   stepScale : CheckedFilter i true (needsSize i r.g) sb step
@@ -309,7 +311,11 @@ private theorem prepare_result (i : Input) : prepResult i (prepare i) := by
       cases k with
       | error e => exact True.intro
       | ok k =>
-        refine ⟨a,mom,step,mb,sb,ht.2,ht.1,hg,ha,hb,?_,hm,hs,rfl,hk,rfl,rfl,?_,?_,rfl,rfl,rfl⟩
+        refine ⟨a,mom,step,mb,sb,ht.2,ht.1,hg,ha,hb,?_,dominant_sound hb,?_,hm,hs,
+          rfl,hk,rfl,rfl,?_,?_,rfl,rfl,rfl⟩
+        · intro hn
+          rw [ite_eq_right hn] at ha
+          exact dominant_sound ha
         · cases hd : i.dominant <;> simp_all
         · intro hf p hp
           cases mom with

@@ -1,5 +1,6 @@
 /- Consequences of the execution trace for emitted monomials. The matched rows apply before
    the optional duration shift. Component equalities are on canonical exponent vectors. -/
+import TensorEngine.Proofs.Core.TimeProgram
 import TensorEngine.Proofs.Core.TimeProgramTrace
 
 namespace TensorEngine.Core.Time.Program
@@ -206,7 +207,8 @@ theorem schedule_per_step {w} (hd : (schedule i).decoupled = .ok w) :
 
 theorem schedule_coupled {w} (hd : (schedule i).coupled = some (.ok w)) :
     ∃ r x l t p, Emitted i (schedule i) r x ∧ (schedule i).lr = .ok l ∧ Trained i t ∧
-      i.parameter = some p ∧ ¬joint i r ∧ w = i.mean - p - t - correction i r x := by
+      i.parameter = some p ∧ ¬joint i r ∧ w = i.mean - p - t - correction i r x ∧
+      ∀ a, (w + p + t + correction i r x).get a = i.mean.get a := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨w,.inr (.inr (.inr (.inr (.inr (.inl hd)))))⟩
   rw [h.fields.coupled] at hd
   cases hp : i.parameter <;> rw [hp] at hd
@@ -217,7 +219,10 @@ theorem schedule_coupled {w} (hd : (schedule i).coupled = some (.ok w)) :
   cases hl : (schedule i).lr <;> rw [hl] at hd
   · cases hd
   cases ht : trained i <;> rw [ht] at hd <;> cases hd
-  exact ⟨_,_,_,_,_,h,rfl,trained_ok ht,rfl,by assumption,rfl⟩
+  refine ⟨_,_,_,_,_,h,rfl,trained_ok ht,rfl,by assumption,rfl,?_⟩
+  intro a
+  simp only [plus, minus, Option.getD_some]
+  ring
 
 theorem schedule_gain {g} (hg : (schedule i).gain = .ok g) :
     ∃ r x, Emitted i (schedule i) r x ∧ g = r.gain ∧
@@ -378,6 +383,7 @@ theorem schedule_size (h : Emitted i (schedule i) r x) (need : needsSize i r.g) 
     ∃ bound p o u, CheckedFilter i true true bound (some p) ∧
       (bound → Premise.filterBase ∈ r.rests) ∧ p.ratio = .ok o ∧ o.le .zero ∧
       dominant i.toDemand (filtered_noise (moment_candidate i.noise i.batch) (i.seen o)) = .ok u ∧
+      Dominates i.toDemand (filtered_noise (moment_candidate i.noise i.batch) (i.seen o)) u ∧
       gain i p = .ok r.gain ∧ f = u + r.gain := by
   obtain ⟨a,mom,step,mb,sb,hp⟩ := h.spec
   have hc := hp.stepScale
@@ -388,7 +394,7 @@ theorem schedule_size (h : Emitted i (schedule i) r x) (need : needsSize i r.g) 
   | some p =>
     rw [hp.size] at hf
     obtain ⟨o,u,ho,hle,hd,he⟩ := firstSize_ok (i := i) (p := p) (k := r.gain) hf
-    refine ⟨sb,p,o,u,hc,?_,ho,hle,hd,hp.gainEq,he⟩
+    refine ⟨sb,p,o,u,hc,?_,ho,hle,hd,dominant_sound hd,hp.gainEq,he⟩
     intro b
     simp [hp.premises,whenP,b]
 
@@ -414,5 +420,48 @@ theorem schedule_readout (h : Emitted i (schedule i) r x) :
     refine ⟨by simpa using hh,mb,p,o,hc,?_,ho,hle,hv,hp.signs,hcarr⟩
     intro b
     simp [hp.premises,whenP,b]
+
+
+private theorem dominant_choice {d : Demand} {b n : Exp} (h : dominant d n = .ok b) :
+    b = d.mean ∨ b = n := by
+  simp only [dominant] at h
+  split at h
+  · cases h
+    exact Or.inr rfl
+  split at h
+  case h_2 => contradiction
+  split at h
+  · contradiction
+  obtain ⟨_,_,he⟩ := bind_success h
+  split at he
+  · contradiction
+  split at he
+  · contradiction
+  split at he <;> cases he <;> simp
+
+/-- An emitted declared response has both inputs. Without a declaration the mean is
+    on the iso-horizon family and the b comparison selects the weak or drift branch. -/
+theorem schedule_regime (h : Emitted i (schedule i) r x) :
+    (regime i r.b = .declared ∧ i.meanResponse = some r.meanResponse ∧ i.covariance = r.cov ∧ r.cov.isSome) ∨
+    (i.meanResponse = none ∧ i.covariance = none ∧ i.mean = moment_candidate i.noise i.tokens ∧
+      (regime i r.b = .weak ∧ r.b = moment_candidate i.noise i.batch ∨
+       regime i r.b = .drift ∧ r.b = i.mean ∧ r.b ≠ moment_candidate i.noise i.batch)) := by
+  obtain ⟨_,_,_,_,_,hp⟩ := h.spec
+  by_cases hd : i.declared
+  · have hc := h.complete hd
+    refine Or.inl ⟨by simp [regime,hd],?_,?_,hc.2⟩
+    · rw [hp.mean,ite_eq_left hd]
+      have hm := hc.1
+      cases he : i.meanResponse <;> simp_all
+    · rw [hp.covariance,ite_eq_left hd]
+  have hm : i.mean = moment_candidate i.noise i.tokens := by
+    by_contra hn
+    exact h.mode (by simp [regime,hd,hn])
+  have no := hd
+  simp [Input.declared] at no
+  refine Or.inr ⟨no.1,no.2,hm,?_⟩
+  by_cases he : r.b = i.stepNoise
+  · exact Or.inl ⟨by simp [regime,hd,hm,he],he⟩
+  exact Or.inr ⟨by simp [regime,hd,hm,he],(dominant_choice hp.second).resolve_right he,he⟩
 
 end TensorEngine.Core.Time.Program

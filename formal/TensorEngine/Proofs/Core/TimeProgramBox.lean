@@ -1,6 +1,7 @@
 /- The extremal products on a box occur at endpoints, independently in each coordinate. -/
+import TensorEngine.Core.TimeProgram
+import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.SignLog
-import TensorEngine.Proofs.Core.TimeProgram
 
 namespace TensorEngine.Core.Time.Program
 
@@ -133,11 +134,14 @@ private theorem signs_at {ts : List Factors} {ss : List Int} (h : ts.mapM signLo
         exact ⟨v,List.mem_cons_of_mem _ hv,h'⟩
 
 /-- Equal powers need no base comparison. Otherwise the chosen side wins strictly throughout the box. -/
-theorem dominant_sound {d : Demand} {n y : Exp} (h : dominant d n = .ok y) :
+def Dominates (d : Demand) (n y : Exp) : Prop :=
     (d.mean = n ∧ y = n) ∨ ∃ r : ℚ, d.ratio = some r ∧ 0 < r ∧
       ∀ x, InBox d x → ∀ A : Finset String, (∀ a ∈ (d.mean - n).axes, a ∈ A) →
         (y = d.mean ∧ scale A x n < r * scale A x d.mean) ∨
-        (y = n ∧ r * scale A x d.mean < scale A x n) := by
+        (y = n ∧ r * scale A x d.mean < scale A x n)
+
+theorem dominant_sound {d : Demand} {n y : Exp} (h : dominant d n = .ok y) : Dominates d n y := by
+  unfold Dominates
   simp only [dominant] at h
   split at h
   · cases h
