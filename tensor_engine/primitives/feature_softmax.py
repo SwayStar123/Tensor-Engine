@@ -26,7 +26,7 @@ from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import is_mono
-from ..graph import Dim, Graph, Tensor
+from ..graph import SUMMED, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
@@ -133,9 +133,13 @@ class FeatureSoftmax(Primitive):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
 
     def forward_sums(self, op):
+        axes = None if "groups" in op.attrs else (("attr", "over", 0),)
         logits = None if "groups" in op.attrs else op.inputs[0]
-        denominator, = softmax_forward(semantics.quantity(OVER, op))
+        denominator, = softmax_forward(semantics.quantity(OVER, op), axes)
         return (replace(denominator, fixed_sums_of=logits),)
+
+    def count_dims(self, op):
+        return (Dim(SUMMED, semantics.quantity(OVER, op)),) if "groups" in op.attrs else ()
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",
