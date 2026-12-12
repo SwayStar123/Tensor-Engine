@@ -53,7 +53,8 @@ theorem tfF_scaleLr (c : Cfg) (η : ℝ) : tfF (c.scaleLr η) = (tfF c).scaleLr 
 lemma Reg.scaleLr (hc : Reg c) (η : ℝ) : Reg (c.scaleLr η) :=
   ⟨hc.dl, hc.act, hc.dact, hc.dactB, hc.εN, hc.β₂pos, hc.β₂lt, hc.eps⟩
 
-lemma ownLim_nonneg (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) : 0 ≤ ownLim c T t g p := by
+lemma ownLimOf_nonneg (N : Net (tfF c).GTag (Mat c.L c.H) (Vec c.L c.d c.O)) (T t : ℕ) (g : Group c.L c.H)
+    (p : Fin c.S) : 0 ≤ ownLimOf c N T t g p := by
   cases g with
   | readout => exact div_nonneg (sum_nonneg fun o _ => sq_nonneg _) (Nat.cast_nonneg _)
   | mat m => exact integral_nonneg fun ξ => sq_nonneg _
@@ -61,6 +62,21 @@ lemma ownLim_nonneg (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) : 0 ≤ ownLim
   | gainA l => exact integral_nonneg fun ξ => sq_nonneg _
   | gainM l => exact integral_nonneg fun ξ => sq_nonneg _
   | gainF => exact integral_nonneg fun ξ => sq_nonneg _
+
+/-- **The limit own update of the scaled config is that of the scaled network** (`tfF_scaleLr`). -/
+lemma ownLim_scaleLr (η : ℝ) (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) :
+    ownLim (c.scaleLr η) T t g p = ownLimOf c ((tfF c).net.scaleLr η) T t g p := by
+  refine Eq.trans ?_ (congrArg (fun N => ownLimOf c N T t g p) (FNet.net_scaleLr (tfF c) η))
+  dsimp only [ownLim]
+  unfold ownLimOf
+  rcases g with _ | m | _ | _ | _ | _
+  all_goals dsimp only [matInRE]
+  all_goals generalize hF : tfF (c.scaleLr η) = F'
+  all_goals rw [tfF_scaleLr] at hF
+  all_goals subst hF
+  · rfl
+  · cases m <;> rfl
+  all_goals rfl
 
 /-- **A positive summed limit gives convergence in probability to a positive constant under the network's law**
     (`own_program` transported by `cvP_of_toConst`). -/

@@ -48,17 +48,20 @@ def fldLim (T : ℕ) {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ) (f :
   ∫ ξ, f (fun d => (tfF c).net.reR ((tfF c).net.uStar T ((tfF c).net.Ostar T) ξ) ((tfF c).net.zStar T ((tfF c).net.Ostar T) ξ)
     (sel d).2 (fldRE (sel d).1)) ∂(stdPi ((tfF c).net.K T))
 
-/-- The IR's limit of ms of group g's own update at step t + 1, position p: `ownStar` for a matrix, `vownStar` for the
-    embedding and the gains, the mean over o of the squared `vownMean` for the readout. -/
-def ownLim (T t : ℕ) : (g : Group c.L c.H) → Fin c.S → ℝ
-  | .embed, p => (tfF c).net.vownStar T (fun a : Fin c.d => Vec.emb a) (fun a => RE.cst (c.x p a)) t
-  | .mat m, p => (tfF c).net.ownStar T m (matInRE m p) t
-  | .gainA l, p => (tfF c).net.vownStar T (fun _ : Fin 1 => Vec.gA l)
+/-- The IR's limit of ms of group g's own update at step t + 1, position p, on the network N: `ownStar` for a matrix,
+    `vownStar` for the embedding and the gains, the mean over o of the squared `vownMean` for the readout. -/
+def ownLimOf (N : Net (tfF c).GTag (Mat c.L c.H) (Vec c.L c.d c.O)) (T t : ℕ) : (g : Group c.L c.H) → Fin c.S → ℝ
+  | .embed, p => N.vownStar T (fun a : Fin c.d => Vec.emb a) (fun a => RE.cst (c.x p a)) t
+  | .mat m, p => N.ownStar T m (matInRE m p) t
+  | .gainA l, p => N.vownStar T (fun _ : Fin 1 => Vec.gA l)
       (fun _ => nrm c.εN (φ (.msx l.castSucc p)) (.row (φ (.x l.castSucc p)))) t
-  | .gainM l, p => (tfF c).net.vownStar T (fun _ : Fin 1 => Vec.gM l) (fun _ => nrm c.εN (φ (.msy l p)) (.row (φ (.y l p)))) t
-  | .gainF, p => (tfF c).net.vownStar T (fun _ : Fin 1 => Vec.gF)
+  | .gainM l, p => N.vownStar T (fun _ : Fin 1 => Vec.gM l) (fun _ => nrm c.εN (φ (.msy l p)) (.row (φ (.y l p)))) t
+  | .gainF, p => N.vownStar T (fun _ : Fin 1 => Vec.gF)
       (fun _ => nrm c.εN (φ (.msx (Fin.last c.L) p)) (.row (φ (.x (Fin.last c.L) p)))) t
-  | .readout, p => (∑ o, (tfF c).net.vownMean T (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (φ (.z p))) t ^ 2) / c.O
+  | .readout, p => (∑ o, N.vownMean T (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (φ (.z p))) t ^ 2) / c.O
+
+/-- The limit own update of the network itself. -/
+abbrev ownLim (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) : ℝ := ownLimOf c (tfF c).net T t g p
 
 variable {c}
 
