@@ -488,6 +488,17 @@ def _dense_mlp():
     return _model(g, {"in": 4, "out": 3})
 
 
+def _unreached_model(fault=False):
+    """Build on the stepped graph, or attempt to execute a parameter with no derived init."""
+    g = Graph()
+    x = g.input("x", g.dim("in", base_size=4), encoding="dense")
+    out = g.dim("out", base_size=3)
+    g.loss(g.linear(x, out, "W"))
+    g.linear(x, out, "unused")
+    d = derive_for(g, ADAM)
+    return GraphModel(d.source if fault else d.graph, d, parameterize(d, ADAM), Shape({"in": 4, "out": 3}, {}, {}))
+
+
 @cache
 def _tied_heads():
     from tests.test_executor import _BASE, _normed, _refusal, _tied_head
@@ -498,6 +509,7 @@ def _tied_heads():
 TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
 TORCH_MODEL = {
+    "tensor_engine.torch_model:GraphModel.__init__": guards(_unreached_model, (), [(True,)]),
     "tensor_engine.torch_model:GraphModel.__init__.<locals>.validate_lineage": guards(
         _lineage, (1,), [(("input", "ghost", 1),)]),
     "tensor_engine.torch_model:GraphModel._runtime_size": guards(
@@ -870,12 +882,6 @@ def _cross(other):
     return steps[("W_v", 0)].cross_factor(steps[(other, 0)], 4.0)
 
 
-def _paired(draws_a, draws_b):
-    step = next(iter(_clean_result().params.values()))
-    a, b = (replace(step, drawn=tuple((w, step) for w in draws)) for draws in (draws_a, draws_b))
-    return a.paired(b, lambda x, y: 1.0)
-
-
 def _sc(**fields):
     return StepContext(context(), 1, 4, frozenset(), **fields)
 
@@ -966,8 +972,6 @@ STEP = {
         lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
         [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
-    "tensor_engine.step_constants:ParamStep.paired": guards(_paired, ((), ()), [((1.0,), ()), ((0.0,), (0.0,))],
-                                                            FirstStepRefused),
     "tensor_engine.step_constants:StepContext.coherence": guards(
         _coherence, (Stat(1.0), Stat(1.0, loss_kernel=KERNEL)),
         [(Stat(1.0, positions=2), Stat(1.0, loss_kernel=KERNEL)), (Stat(1.0), Stat(1.0))],

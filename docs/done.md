@@ -2557,6 +2557,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
   (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
   `ExecBwd.lean`, the step bridge and the Python backward transcription.
+- **O17 item 5: eight sampled sites unsampled (2026-12-12; `DRAWN_STEP`'s draws remain, O17(b)).**
+  `softmax_mehler`: two softmax rows' correlations (forward and Jacobian) as a Mehler series with a Parseval tail
+  (`mehler_tail`, shared with `act_corr_bound`), replacing `pair_moments`' draws; E Σ√w a binomial-series enclosure;
+  derivative correlation maps read `act_corr_bound` through `Program.derivative`, with a derivative-Parseval lower
+  tail; `lerp` through Gaussian closed forms; `offset` folded-normal or triangle / Jensen / Cauchy-Schwarz enclosures
+  read through `enclosed_midpoint`; `depth_read.key_share` 1 − Σr⁴/A² (orthogonal keys stated, refused past the
+  features). Refused until derived: Sinkhorn's first step, pool's shared Gram at logit RMS > 0, a gated
+  normalisation statistic (`latent.py` deleted).
 - **Kinks in the generated gradient (2026-12-12, R10 X1).** `AdamNet/FwdKink.lean`: under `FNet.Kinks K` (activations
   Lipschitz at K with their derivative off K, moment maps differentiable within a set their moments never leave) the
   times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
@@ -2582,7 +2590,23 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
   (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
   fields are `Fld.adj`.
+- **Limit-side X1 (2026-12-12, R10).** `Net.mom_limit`, `avg_limit`, `own_limit`, `vown_limit` take piecewise kernels
+  (`RegPW`) under `Net.NoAtom T (Ostar T)` (no atom at the kinks along the limit rows, steps ≤ T): the closeness
+  calculus (`RowCalc`, `ContRows`) is generic over a `RowClass`, the frozen side runs on `frozen_rows_lln_pw`, and the
+  PL copies of the chain are deleted. Stepped witnesses come with the routing PRs.
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **O17(d) lag lift.** Core secant certificate for both ends at small q and for the meeting search's unbounded tail.
+- **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
+  positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
+  (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **Absolute Gaussian moments (R10, 2026-12-12).** Native abs replaces sqrt of a square (flat cells across zero).
+  E|act| refuses without a closed form or a sufficiently tight core enclosure; no float fallback.
+- **Moment protocol (2026-12-12, R10).** `MomentApi.run_ok_iff`: exactly the canonical requests succeed, with the
+  printed decider value. One Python encoder check and the torch spot checks remain.
+- **Moment (2026-12-12, R10).** Gram expands both linear forms and squares; one centred-independence rule and
+  one Gaussian second moment replace the local proofs.
+- **Feature softmax (O17a, 2026-12-12).** Log-Gamma quadrature with relative tails, Taylor gaps and shared Chebyshev
+  panels replaces the two-row Mehler series; a leave-one-out expansion resolves E Σ√w. Score RMS > 48 and enclosures
+  exceeding the existing tolerances still refuse.

@@ -33,8 +33,9 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from ..softmax_moments import KEY, expect
-from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
+from ..constants import MOMENT_TOLERANCE, correlation_midpoint
+from ..softmax_moments import KEY, SCORE_RMS_LIMIT, expect, interpolated_pairs, mean_root_energy, pair_estimate
+from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
 
@@ -222,7 +223,7 @@ class FeatureSoftmax(Primitive):
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
                                    "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, round(x, 3))(rho))
+        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
 
     limit_masked = True
 
@@ -325,8 +326,9 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "Moments of one row exact over that law (`member_moments`); E Sum sqrt(w) and two rows' (`pair_moments`) by "
-    "fixed-seed quadrature")
+    "One- and two-row moments by bounded quadrature (softmax_moments; E Sum sqrt(w) includes a bounded series). "
+    "Quadrature, Taylor and interpolation bounds (classical facts, cited, not formalised) exclude float roundoff; "
+    "refused when wider than tolerance.")
 
 
 @dataclass(frozen=True)
@@ -343,18 +345,20 @@ class MemberMoments:
 
 @lru_cache(maxsize=None)
 def member_moments(n: int, logit_rms: float) -> MemberMoments:
-    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: exact (`softmax_moments.expect`) but E Sum sqrt(w), a
-    fixed-seed quadrature on `softmax.softmax_draws`."""
+    """One row under LOGIT_LAW, including the mean Jacobian row norms (`mean_root_energy`)."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from ..claims.step_constants import softmax_backward_energies
+    from ..step_constants import enclosed_midpoint
 
     def exact(poly):
         return expect(poly, n, 0, logit_rms)[0]
     p = KEY
     w = softmax_backward_energies(p)
-    root = float(np.sqrt(softmax_backward_energies(softmax_draws(n, logit_rms))).sum(1).mean())
-    return MemberMoments(exact((p ** 2).sum()), exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
-                         root, exact((w ** 2).sum()))
+    second = exact((p ** 2).sum())  # checks the score range before constructing the root grid
+    root, error = mean_root_energy(n, logit_rms)
+    midpoint = enclosed_midpoint(f"E Sum sqrt(w) of {n} logits at RMS {logit_rms:g}", root - error, root + error)
+    return MemberMoments(second, exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
+                         midpoint, exact((w ** 2).sum()))
 
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
@@ -393,26 +397,151 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
                       derived=True, rests_on=SPREAD_MEMBERS),)
 
 
-@lru_cache(maxsize=None)
-def pair_moments(n: int, logit_rms: float, rho: float, samples: int = SAMPLES) -> tuple[float, float]:
-    """(E Sum_e p_e q_e, E Sum_e p_e q_e (1 - p_e - q_e + <p, q>)) for the weights p, q of two rows of n i.i.d. Gaussian
-    logits of RMS ``logit_rms``, correlated ``rho`` entry by entry (fixed-seed quadrature on `softmax.softmax_draws`): the
-    forward overlap, and the cross moment of their backward maps for weight gradients correlated alike at every entry
-    (E dx_e dx'_e = c sigma^2 p_e q_e (1 - p_e - q_e + <p, q>), dx = p (g - <p, g>))."""
-    p = softmax_draws(n, logit_rms, samples=samples)
-    # the second row's logits rho s + sqrt(1 - rho^2) z: log p is s up to a per-row constant, which a softmax ignores
-    z = np.random.default_rng(1).standard_normal(p.shape) * logit_rms
-    t = rho * np.log(p) + np.sqrt(max(1.0 - rho * rho, 0.0)) * z
-    q = np.exp(t - t.max(axis=1, keepdims=True))
-    q /= q.sum(axis=1, keepdims=True)
-    overlap = p * q
-    cross = overlap * (1.0 - p - q + overlap.sum(axis=1, keepdims=True))
-    return float(overlap.sum(axis=1).mean()), float(cross.sum(axis=1).mean())
+@cache
+def _unit(n, sigma, backward):
+    from ..claims.step_constants import softmax_row_backward_energy
+    return expect(softmax_row_backward_energy(KEY) if backward else (KEY ** 2).sum(), n, 0, sigma)
+
+
+@cache
+def pair_moments(n: int, logit_rms: float, rho: float) -> tuple[float, float]:
+    """E <p,q> and E <diag(p)-pp^T, diag(q)-qq^T> for two softmax rows under LOGIT_LAW."""
+    if not (n >= 1 and 0 <= logit_rms <= SCORE_RMS_LIMIT and -1 <= rho <= 1):
+        raise DerivationError(f"softmax pair outside the quadrature range: {n} keys, RMS {logit_rms}, rho {rho}")
+    if n == 1:
+        return 1.0, 0.0
+    if rho >= 1 or not logit_rms:
+        return _unit(n, logit_rms, False)[0], _unit(n, logit_rms, True)[0]
+    if not rho:
+        # The mean Jacobian is the centering projector times its mean trace / (n-1).
+        return 1 / n, (1 - mean_sum_p2(n, logit_rms)) ** 2 / (n - 1)
+    return pair_estimate(n, logit_rms, rho)[0]
+
+
+@cache
+def _slope_energy(n, sigma):
+    """E ||DJ||², J=diag(p)-ppᵀ. DJ is the third central moment of a categorical draw, hence
+    its squared norm is sum_ij p_i p_j (delta_ij - p_i - p_j + sum p²)^3."""
+    q, r, s = ((KEY ** k).sum() for k in (2, 3, 4))
+    value, error = expect(q + 3 * q ** 2 + 4 * q ** 3 - 6 * r - 12 * q * r + 10 * s, n, 0, sigma)
+    if n == 2 and sigma ** 4 / 2 < error:
+        # Avoid cancellation: for x ~ N(0, sigma²/2), twice the energy is tanh²(x) sech⁴(x),
+        # between x² - (8/3)x⁴ and x² by |x|-|x|³/3 <= |tanh x| <= |x|.
+        return sigma ** 2 / 4 - sigma ** 4 / 2, sigma ** 4 / 2
+    return value, error
+
+
+@cache
+def _curvature_energy(n, sigma):
+    """E ||D²J||². For centred categorical Y, J=E YYᵀ, this is the squared fourth cumulant:
+    E <Y,Y'>⁴ - 6 E (YᵀJY)² + 3(tr J²)² + 6 tr J⁴ pointwise (Y' independent). Expand using
+    Y_i=e_i-p, Y_iᵀJY_i=p_i-3p_i²+2qp_i+r-q²."""
+    q, r, s, t = ((KEY ** k).sum() for k in (2, 3, 4, 5))
+    return expect(q + 7 * q ** 2 + 24 * q ** 3 + 36 * q ** 4 - 14 * r - 72 * q * r - 144 * q ** 2 * r
+                  + 60 * r ** 2 + 66 * s + 144 * q * s - 108 * t, n, 0, sigma)
+
+
+def _taylor(n, sigma, rho, backward):
+    """Enclose the correlation by Taylor at equal rows. Price's identity (differentiate the Gaussian
+    density, integrate by parts): the kth covariance derivative is the overlap of D^k F. It lies
+    between zero (condition on the common normal, rho >= 0) and its value at 1 (Cauchy-Schwarz).
+    Log-sum-exp generates categorical cumulants. With centred Y, ||Y||² <= 2, M_k = E Y^⊗k,
+    ||M_k||² = E <Y,Y'>^k <= 2^(k-2)||J||². D³J is M_5 less ten products of J with DJ, ||J|| <= 1.
+    Thus its L² norm is at most sqrt(8 E||J||²) + 10 sqrt(E||DJ||²)."""
+    unit, uncertainty = _unit(n, sigma, backward)
+    energy, bound = _unit(n, sigma, True)
+    third, error = _slope_energy(n, sigma)
+    if backward:
+        slope, slope_err = third, error
+        curvature, curve_err = _curvature_energy(n, sigma)
+        limit = (math.sqrt(8 * (energy + bound)) + 10 * math.sqrt(third + error)) ** 2
+        if n == 2:
+            # Along the sole unit contrast, J = 2p(1-p), J''' = 2(1-12p(1-p)) J'.
+            limit = 16 * (third + error)
+    else:
+        slope, slope_err = energy, bound
+        curvature, curve_err = third, error
+        # D³p = D²J is M_4 less three products of J with itself.
+        limit = 25 * (energy + bound)
+    delta = (1 - rho) * sigma ** 2
+    remainder = delta ** 3 * limit / 6
+    low = delta * (slope - slope_err - delta * (curvature + curve_err) / 2) - (remainder if rho < 0 else 0)
+    high = delta * (slope + slope_err - delta * (curvature - curve_err) / 2) + remainder
+    # Subtract in rationals so even sub-ulp gaps reach the tolerance gate.
+    return 1 - Fraction(high / (unit - uncertainty)), 1 - Fraction(max(0, low) / (unit + uncertainty))
+
+
+def _taylor_first(n, sigma, rho, backward):
+    """Short-circuit both the panel and direct grids when the Taylor bound alone meets the gate."""
+    if backward and n == 2:
+        rho = abs(rho)
+    if n <= 1 or not 0 < sigma <= SCORE_RMS_LIMIT or not -1 <= rho < 1 or not rho:
+        return None
+    # The remainder alone costs at least 16 delta²/6 times the lower gap bound (limit >= 16 slope).
+    if 16 * ((1 - rho) * sigma ** 2) ** 2 > 6 * MOMENT_TOLERANCE:
+        return None
+    unit, uncertainty = _unit(n, sigma, backward)
+    if unit <= uncertainty:
+        return None
+    low, high = _taylor(n, sigma, rho, backward)
+    if 0 < low <= high and high - low <= MOMENT_TOLERANCE * min(low, 1 - high):
+        return correlation_midpoint(f"softmax Taylor at rho {rho!r}", low, high)
+    return None
+
+
+@cache
+def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = False) -> float:
+    """Normalise the overlap, combining the direct and small-gap enclosures before testing tolerance."""
+    early = _taylor_first(n, logit_rms, rho, backward)
+    if early is not None:
+        return early
+    # For two logits reversing their signs swaps the weights but leaves J unchanged.
+    if backward and n == 2:
+        rho = abs(rho)
+    pair = pair_moments(n, logit_rms, rho)
+    value = pair[int(backward)]
+    unit, uncertainty = _unit(n, logit_rms, backward)
+    what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho!r}"
+    if unit <= uncertainty:
+        raise DerivationError(f"{what}: the normaliser is not certified positive")
+    if n == 1 or rho >= 1 or not logit_rms:
+        return 1.0
+    if not rho:
+        second, error = _unit(n, logit_rms, False)
+        error = (2 * (1 - second) + error) * error / (n - 1) if backward else 0
+    else:
+        error = pair_estimate(n, logit_rms, rho)[1][int(backward)]
+    low = max(0, (value - error) / (unit + uncertainty))
+    high = min(1, (value + error) / (unit - uncertainty))
+    if high >= 1 - MOMENT_TOLERANCE:
+        left, right = _taylor(n, logit_rms, rho, backward)
+        low, high = max(low, left), min(high, right)
+    if low > high:
+        raise DerivationError(f"{what}: inconsistent direct and Taylor enclosures")
+    return correlation_midpoint(what, low, high)
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
-    """The vectorised map rho -> the correlation of two uses' weights (``backward``: of their backward maps' factors) from
-    their logits' correlation rho, each rounded to 3 decimals (`pair_moments` over its value at rho = 1)."""
-    i = int(backward)
-    unit = pair_moments(n, logit_rms, 1.0)[i]
-    return np.vectorize(lambda rho: pair_moments(n, logit_rms, round(float(rho), 3))[i] / unit, otypes=[float])
+    """Vectorised correlation of two uses' weights (or their Jacobians)."""
+    def mapped(rhos):
+        x = np.asarray(rhos, dtype=float)
+        inputs, inverse = np.unique(x.ravel(), return_inverse=True)
+        early = {r: v for r in inputs if (v := _taylor_first(n, logit_rms, float(r), backward)) is not None}
+        pending = [r for r in inputs if r not in early]
+        estimates = (interpolated_pairs(n, logit_rms, pending, backward)
+                     if n > 1 and 0 < logit_rms <= SCORE_RMS_LIMIT else {})
+
+        def at(rho):
+            if rho in early:
+                return early[rho]
+            if rho in estimates:
+                value, error = estimates[rho]
+                unit, bound = _unit(n, logit_rms, backward)
+                # Reintegrate ill-conditioned ratios directly. With this margin the quotient's
+                # width is at most half the gate's allowance on both the value and the gap.
+                if 8 * (error + bound) < MOMENT_TOLERANCE * min(value, unit - value):
+                    return correlation_midpoint(f"softmax interpolation at rho {rho!r}",
+                                                (value - error) / (unit + bound), (value + error) / (unit - bound))
+            return pair_correlation(n, logit_rms, rho, backward)
+        return np.array([at(float(r)) for r in inputs])[inverse].reshape(x.shape)
+    return mapped

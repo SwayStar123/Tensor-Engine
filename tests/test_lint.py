@@ -18,6 +18,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
+from tensor_engine.graph import CALLABLE_DECLARATIONS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import attnres_graph
@@ -1331,7 +1332,8 @@ def test_fixed_position_table_runs_at_its_traced_length():
     traced = trace(PositionTable, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
     assert traced.graph.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
                                              ("add_pos_ids", 1): (4, ONE)}
-    dead, gauge = lint(traced)
+    dead, gauge, premise = lint(traced)
+    assert premise.kind == "premise" and premise.assumes == (CALLABLE_DECLARATIONS,)
     assert dead.kind == "dead" and dead.params == ("patch.weight",)
     assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem_1'@0 reads only axis 1 [0] of 4 of "
                            "input 0")

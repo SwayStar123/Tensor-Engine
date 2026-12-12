@@ -30,10 +30,7 @@ theorem integral_meanSquare_gaussian {d : ℕ} (hd : 0 < d) (v : NNReal) :
     have h := integral_map (μ := μ) (measurable_pi_apply c).aemeasurable
       (f := fun x : ℝ => x ^ 2) (by fun_prop)
     rw [(measurePreserving_eval _ c).map_eq] at h
-    rw [← h]
-    have hv := variance_eq_integral (μ := gaussianReal 0 v) (X := fun x : ℝ => x) measurable_id.aemeasurable
-    rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at hv
-    simpa using hv.symm
+    rw [← h, integral_sq_gaussianReal_zero]
   have hms : (fun q : Fin d → ℝ => meanSquare d q) = fun q : Fin d → ℝ => (∑ c, q c ^ 2) / d := by
     funext q
     rw [meanSquare_eq]

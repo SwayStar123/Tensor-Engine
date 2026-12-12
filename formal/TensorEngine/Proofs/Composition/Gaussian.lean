@@ -15,7 +15,7 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.NormNum
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -78,10 +78,7 @@ theorem gaussian_row_hypotheses {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
     rw [integral_mul_const, integral_finsetSum _ fun l _ => ((hL2 l).integrable one_le_two).mul_const _]
     simp [integral_mul_const, hmean]
   have hh2 : ∫ ω, h ω ^ 2 = k ^ 2 * ((v : ℝ) * ∑ l, x l ^ 2) := by
-    have hv' : ∀ l, ∫ ω, (V l ω) ^ 2 = (Real.sqrt v) ^ 2 := fun l => by
-      rw [hvar l, Real.sq_sqrt v.coe_nonneg]
-    have := second_moment_weighted n (Real.sqrt v) V x hL2 hind hmean hv'
-    rw [Real.sq_sqrt v.coe_nonneg] at this
+    have := Gram.expand_orth_uniform v V x hL2 (Gram.orth_of_iIndepFun V hL2 hind hmean) hvar
     rw [← this, ← integral_const_mul]
     congr 1; ext ω; simp only [hhdef]; ring
   have hxpos : 0 < ∑ l, x l ^ 2 := by

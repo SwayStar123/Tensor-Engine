@@ -2,14 +2,14 @@
 from dataclasses import replace
 
 from tensor_engine import measurable, solve
-from tensor_engine.provenance import scoped, zero_set
+from tensor_engine.provenance import scoped
 
 
 def own_premises(d, kind) -> set[str]:
     """The names of the ``kind`` ops' own premises, both channels of `solve._premises_by_rule`: the readings their
     entries charge (`InitStructure.charged`) and those their certificates leave undischarged (`measurable.stated`)."""
     facts = measurable.analyse(d.graph)
-    with scoped(zero_set(d)):
+    with scoped():
         structure = solve._init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None},
                                            d.assumptions)
         charged = {s.name for s, charging in structure.charged().items() if any(op.kind == kind for _, op in charging)}

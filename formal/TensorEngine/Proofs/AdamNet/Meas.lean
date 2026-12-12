@@ -31,8 +31,8 @@ theorem RE.measurable_eval {bdd : Vec → Prop} {u m : α → Tag → ℝ} {w : 
         (measurable_eval hu hm hw e h.2)
   | .lip _ e, h => h.1.continuous.measurable.comp (measurable_eval hu hm hw e h.2)
   | .bmul _ e e', h =>
-      (h.2.1.continuous.measurable.comp (measurable_eval hu hm hw e h.2.2.1)).mul
-        (measurable_eval hu hm hw e' h.2.2.2)
+      ((RE.ker_lip h.2.1 h.2.2.1).continuous.measurable.comp (measurable_eval hu hm hw e h.2.2.2.1)).mul
+        (measurable_eval hu hm hw e' h.2.2.2.2)
   | .vmul v e, h => (hw v).mul (measurable_eval hu hm hw e h.2)
 
 

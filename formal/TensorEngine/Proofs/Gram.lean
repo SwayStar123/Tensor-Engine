@@ -37,6 +37,11 @@ theorem entry_orth_of_indep_centred {X Y : Ω → ℝ} (h : IndepFun X Y) (hX : 
     (hc : ∫ ω, X ω = 0) : ∫ ω, X ω * Y ω = 0 := by
   rw [entry_indep h hX.aestronglyMeasurable hY.aestronglyMeasurable, hc, zero_mul]
 
+/-- The orthogonal entry rule for an independent family, with no finiteness assumption. -/
+theorem orth_of_iIndepFun (Y : ι → Ω → ℝ) (hY : ∀ i, MemLp (Y i) 2) (hind : iIndepFun Y)
+    (h0 : ∀ i, ∫ ω, Y i ω = 0) : ∀ i j, i ≠ j → ∫ ω, Y i ω * Y j ω = 0 :=
+  fun i j hij => entry_orth_of_indep_centred (hind.indepFun hij) (hY i) (hY j) (h0 i)
+
 /-- Vector independence makes the pair products independent: (W_j)_j ⟂ (x_j)_j gives W_j W_j' ⟂ x_j x_j'. -/
 theorem indepFun_pair {W x : ι → Ω → ℝ} (h : IndepFun (fun ω j => W j ω) (fun ω j => x j ω)) (j j' : ι) :
     IndepFun (fun ω => W j ω * W j' ω) (fun ω => x j ω * x j' ω) :=
@@ -67,22 +72,59 @@ section Expansion
 
 variable [Fintype ι]
 
+section Bilinear
+
+variable {κ α : Type*} [Fintype κ] [MeasurableSpace α] {μ : Measure α}
+    (a : ι → ℝ) (b : κ → ℝ) (X : ι → α → ℝ) (Y : κ → α → ℝ)
+
+omit [MeasurableSpace α] in
+private theorem mul_forms (ω : α) :
+    (∑ i, a i * X i ω) * (∑ j, b j * Y j ω) = ∑ i, ∑ j, a i * b j * (X i ω * Y j ω) := by
+  rw [Finset.sum_mul_sum]
+  exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => mul_mul_mul_comm _ _ _ _
+
+theorem integrable_bilinear (h : ∀ i j, Integrable (fun ω => X i ω * Y j ω) μ) :
+    Integrable (fun ω => (∑ i, a i * X i ω) * (∑ j, b j * Y j ω)) μ := by
+  simp_rw [mul_forms]
+  exact integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (h i j).const_mul _
+
+/-- Two linear forms, possibly on different families, under any measure. -/
+theorem expand_bilinear (h : ∀ i j, Integrable (fun ω => X i ω * Y j ω) μ) :
+    ∫ ω, (∑ i, a i * X i ω) * (∑ j, b j * Y j ω) ∂μ =
+      ∑ i, ∑ j, a i * b j * ∫ ω, X i ω * Y j ω ∂μ := by
+  simp_rw [mul_forms]
+  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (h i j).const_mul _]
+  refine sum_congr rfl fun i _ => ?_
+  rw [integral_finsetSum _ fun j _ => (h i j).const_mul _]
+  exact sum_congr rfl fun j _ => integral_const_mul _ _
+
+end Bilinear
+
 /-- E(Σ_i c_i Y_i)² = Σ_ij c_i c_j G_ij with G_ij = E Y_i Y_j. -/
 theorem expand (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y) :
     ∫ ω, (∑ i, c i * Y i ω) ^ 2 = ∑ i, ∑ j, c i * c j * ∫ ω, Y i ω * Y j ω := by
-  have hpt : ∀ ω, (∑ i, c i * Y i ω) ^ 2 = ∑ i, ∑ j, c i * c j * (Y i ω * Y j ω) := fun ω => by
-    rw [sq, Finset.sum_mul_sum]
-    exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => by ring
-  simp_rw [hpt]
-  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hY i j).const_mul _]
-  refine sum_congr rfl fun i _ => ?_
-  rw [integral_finsetSum _ fun j _ => (hY i j).const_mul _]
-  exact sum_congr rfl fun j _ => integral_const_mul _ _
+  simp_rw [sq]
+  exact expand_bilinear c c Y Y hY
 
 /-- The unit-coefficient case: E(Σ_i Y_i)² = Σ_ij E Y_i Y_j. -/
 theorem expand_sum (Y : ι → Ω → ℝ) (hY : PairInt Y) :
     ∫ ω, (∑ i, Y i ω) ^ 2 = ∑ i, ∑ j, ∫ ω, Y i ω * Y j ω := by
   simpa using expand Y (fun _ => 1) hY
+
+/-- A common off-diagonal entry contributes once per ordered pair of distinct indices. -/
+theorem expand_const_offdiag (Y : ι → Ω → ℝ) (r : ℝ) (hY : PairInt Y)
+    (hoff : ∀ i j, i ≠ j → ∫ ω, Y i ω * Y j ω = r) :
+    ∫ ω, (∑ i, Y i ω) ^ 2 = (∑ i, ∫ ω, Y i ω ^ 2) + Fintype.card ι * (Fintype.card ι - 1 : ℝ) * r := by
+  classical
+  have he (i j : ι) : ∫ ω, Y i ω * Y j ω = r + if i = j then (∫ ω, Y i ω ^ 2) - r else 0 := by
+    by_cases h : i = j
+    · subst j
+      simp [sq]
+    · simp [h, hoff i j h]
+  rw [expand_sum Y hY]
+  simp only [he, sum_add_distrib, sum_ite_eq, mem_univ, ite_true, sum_const, card_univ,
+    nsmul_eq_mul, sum_sub_distrib]
+  ring
 
 /-- Diagonal normal form: orthogonal pairs leave the squared coefficients times the second moments. -/
 theorem expand_orth (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y)
@@ -93,6 +135,16 @@ theorem expand_orth (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y)
   refine sum_congr rfl fun i _ => ?_
   rw [Finset.sum_eq_single i (fun j _ hj => by rw [hO i j (Ne.symm hj), mul_zero]) (by simp)]
   simp_rw [sq]
+
+/-- Orthogonal entries of common second moment v acting on a fixed input. -/
+theorem expand_orth_uniform (v : ℝ) (W : ι → Ω → ℝ) (x : ι → ℝ)
+    (hL2 : ∀ j, MemLp (W j) 2) (horth : ∀ i j, i ≠ j → ∫ ω, W i ω * W j ω = 0)
+    (hvar : ∀ j, ∫ ω, (W j ω) ^ 2 = v) :
+    ∫ ω, (∑ j, W j ω * x j) ^ 2 = v * ∑ j, x j ^ 2 := by
+  have e : ∀ ω, ∑ j, W j ω * x j = ∑ j, x j * W j ω := fun ω => Finset.sum_congr rfl fun j _ => mul_comm _ _
+  simp_rw [e]
+  rw [Gram.expand_orth W x (Gram.pairInt_of_memLp hL2) horth, Finset.mul_sum]
+  exact Finset.sum_congr rfl fun j _ => by rw [hvar j, mul_comm]
 
 /-- Nonnegative cross moments and coefficients: the sum dominates each diagonal term and their total. -/
 theorem expand_ge_diag (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y) (hc : ∀ i, 0 ≤ c i)
@@ -140,12 +192,9 @@ theorem expand_affine (Y : ι → Ω → ℝ) (c : ι → ℝ) (a : ℝ) (hY : P
     ∫ ω, (a + ∑ i, c i * Y i ω) ^ 2
       = a ^ 2 + 2 * a * (∑ i, c i * (∫ ω, Y i ω)) + ∑ i, ∑ j, c i * c j * (∫ ω, Y i ω * Y j ω) := by
   have hS : Integrable (fun ω => ∑ i, c i * Y i ω) := integrable_finsetSum _ fun i _ => (hI i).const_mul _
-  have hpt2 : ∀ ω, (∑ i, c i * Y i ω) ^ 2 = ∑ i, ∑ j, c i * c j * (Y i ω * Y j ω) := fun ω => by
-    rw [sq, Finset.sum_mul_sum]
-    exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => by ring
   have hQ : Integrable (fun ω => (∑ i, c i * Y i ω) ^ 2) := by
-    simp_rw [hpt2]
-    exact integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hY i j).const_mul _
+    simp_rw [sq]
+    exact integrable_bilinear c c Y Y hY
   have h2 : Integrable (fun ω => (2 * a) * ∑ i, c i * Y i ω) := hS.const_mul _
   have h3 : Integrable (fun _ : Ω => a ^ 2) := integrable_const _
   have h1 : Integrable (fun ω => a ^ 2 + (2 * a) * ∑ i, c i * Y i ω) := h3.add h2

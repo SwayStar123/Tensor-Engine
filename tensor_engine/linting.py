@@ -66,12 +66,11 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     ratios = {} if not scale else model.ratios(scale, required=set(scale))
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
-    elif derivation.source is not graph:
-        raise ValueError("lint: the derivation is of another graph")
     if limit is not None and limit.source is not graph:
         raise ValueError("lint: the limit run is of another graph")
+    graph = derivation.setup_source(graph)
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
-    found, whole = dead(model, optimizer, rules, sizes, seq)
+    found, whole = dead(model, optimizer, rules, sizes, seq, graph=graph)
     ran = not any(f.kind == "unchecked" for f in found)
     unstepped = _unstepped(derivation, {p for f in found for p in f.params}, ran)
     found += unstepped
@@ -91,6 +90,10 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found += [replace(f, params=tuple(p for p in f.params if p not in whole)) for f in _size_scalars(model, graph)]
     if precision is not None:
         found += precision_findings(derivation, optimizer, training, precision)
+    found += [Finding("premise", (), "graph pairing compares callable declarations by identity",
+                      "a changed callable can change what the rules describe",
+                      "derive again after changing a callable declaration", (s,))
+              for s in derivation.declaration_premises]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling, f.fix,
                                        tuple(a.name for a in f.assumes)))
 
@@ -125,13 +128,14 @@ def _unused(model) -> list[Finding]:
                     "remove it, or use it in forward") for name in unused]
 
 
-def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[list[Finding], set[str]]:
+def dead(model, optimizer, rules, sizes=None, seq: int | None = None, *, graph: Graph | None = None) -> tuple[list[Finding], set[str]]:
     """`lint`'s dead findings for ``model`` (``optimizer``, ``rules``: what a cancellation's rounding residue does under
     them; ``sizes``, ``seq``: as for `lint`), and the parameters dead whole in every layer, which `lint` projects out of
     the gauge directions (`rescaling.gauges`, ``ignored``)."""
     from .liveness import CUTS, Unexecuted, executed, liveness, ranges
     from .param_geometry import param_geometry
-    graph, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
+    declared, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
+    graph = declared if graph is None else graph
     unused = _unused(model)
     # a buffer with a declared width family is sampled by the executor; a loaded one's values are a trace's to hold
     kept, layouts = ({}, None) if isinstance(model, Graph) else (model.buffers, model.executed_layouts)
@@ -421,8 +425,9 @@ def _starved(graph, rules, training) -> list[Finding]:
         if follows:
             found.append(Finding(
                 "exposure", tuple(sorted(names)), f"{falls}: fine-grained sparsity, by design, often beneficial",
-                f"the batch and duration clocks already follow it (`sde.schedule` reads B*E and D*E: lr, eps, weight "
-                f"decay and betas), vanishing on the ray {ray_label(ray)}",
+                f"the batch and duration rules read B*E and D*E, vanishing on the ray {ray_label(ray)}. "
+                "On the matched noise-dominated family with fixed displacement and token noise, exposure leaves "
+                "lr unchanged in the rule's gradient units",
                 "none needed; more total tokens (D*E per member) may be needed if per-member sample efficiency matters",
                 stated))
             continue

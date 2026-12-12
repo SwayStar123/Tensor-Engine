@@ -7,7 +7,7 @@ from typing import Mapping
 
 from . import fixpoint
 from .onset import orders
-from .provenance import scoped, zero_set
+from .provenance import scoped
 from .rules import reselects
 from .solve import Derivation, eps_sized_for, evaluate
 
@@ -17,7 +17,7 @@ def reading(d: Derivation, scales: Mapping, **assumptions) -> Derivation:
     re-derived at them, read in its zero set with top-k selections held (as `validate.held_reading`)."""
     changed = replace(d.assumptions, **assumptions, propagation=None, grown_starts=None,
                       held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
-    with scoped(zero_set(d)), fixpoint.memoized():
+    with scoped(), fixpoint.memoized():
         return evaluate(d.graph, scales, changed, d.evaluated_factors)
 
 

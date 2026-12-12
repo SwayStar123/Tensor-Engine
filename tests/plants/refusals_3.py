@@ -36,7 +36,7 @@ from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, Pa
                                       RegionalCertificate)
 from tensor_engine.parametric_verify import atlas_envelope
 from tensor_engine.precision.accumulation import Rounding, _error
-from tensor_engine.primitives.base import Accumulation, GatedStatistic, UnsupportedFirstStepError
+from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
@@ -322,7 +322,7 @@ NORM = {
         ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
-        (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),
+        UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._radial_share": guards(_radial_share, (False,), [
         (True,), (True, True, None)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._profile_floor": guards(_profile_floor, (1,), [(3,)],
@@ -887,9 +887,39 @@ def _admitted(residual: bool = True, init=None):
     return tensor_engine.derive_for(g, tensor_engine.ADAM, init=init)
 
 
+def _matching_graph(fault=None):
+    """The traced structure or an incompatible pairing of its structure or init."""
+    g = M.mlp(depth=1)
+    d = tensor_engine.derive_for(g, tensor_engine.ADAM, init={"W_out": "zero"})
+    graph = M.mlp(depth=1) if fault == "structure" else g if fault == "init" else d.source
+    d.require_graph(graph)
+
+
+def _codegen_graph(edited=False):
+    """Codegen's effective init is valid only while its effective graph still carries that declaration."""
+    from tensor_engine.codegen import generate
+    from tensor_engine.parameterization import coefficient_premises
+
+    def build(width):
+        return torch.nn.Sequential(torch.nn.Linear(width, 2, bias=False))
+
+    traced = trace(build, lambda m: (torch.ones(2, m[0].in_features),), (8, 16), {"input_1": "BF"},
+                   objective=CROSS_ENTROPY)
+    name, = traced.graph.params
+    optimizer = tensor_engine.SGD
+    d = tensor_engine.derive_for(traced.graph, optimizer, init={name: "zero"})
+    rules, premises = tensor_engine.parameterize(d, optimizer), coefficient_premises(d)
+    if edited:
+        d.source.params[name].pretrained = True
+    return generate(traced, build(8), rules, {"width": 8}, 0.01, reference=traced.bases,
+                    base_betas=(0.9, 0.99), derivation=d, premises=premises)
+
+
 _FAILED_CHECK = ("_verify_sampled_rules", raiser(solve.CertificateValidationError("planted")))
 
 DERIVE = {
+    "tensor_engine.solve:Derivation.require_graph": (
+        guards(_matching_graph, (), [("structure",), ("init",)]) + guards(_codegen_graph, (), [(True,)])),
     "tensor_engine.solve:_derive_with": (*guards(_derive, ("temperature",), [
         ("lossless",), ("mlp", (), {"init": {"nope": "zero"}}),
         ("temperature", (), {"init": {"logit_scale": "zero"}}),
@@ -943,7 +973,7 @@ def _cut(zero: bool):
     d = g.dim("d", width=1)
     h = g.stop_gradient(g.linear(g.input("x", d, encoding="dense"), d, "W_a", zero_init=zero), "cut")
     g.loss(g.linear(g.add(h, g.linear(g.input("y", d, encoding="dense"), d, "W_y"), "s"), d, "W_out"))
-    return solve.unstepped_graph(g, None)
+    return solve.unstepped_graph(g)
 
 
 def _role_terms(count: int):

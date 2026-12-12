@@ -130,7 +130,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("Ops.sumFin_eq_sum", "Gram.pairInt_of_memLp",
                                    "Gram.entry_vec_indep", "Gram.pairInt_vec_indep", "Gram.expand", "Gram.expand_sum",
                                    "Gram.expand_orth", "Gram.expand_ge_diag", "Gram.expand_rows", "Gram.expand_affine",
                                    "Gram.expand_affine_orth", "Gram.expand_mean_noise", "Gram.mean_noise_moment",
-                                   "uncorrelated_of_iIndepFun", "second_moment_weighted_uncorr",
+                                   "Gram.orth_of_iIndepFun", "Gram.expand_orth_uniform", "Gram.expand_const_offdiag",
+                                   "Gram.integrable_bilinear", "Gram.expand_bilinear",
                                    "sum_of_mean_plus_noise_independent", "equicorrelated_sum_uniform")
 
 # the claims, exported by name from `tensor_engine.claims`
