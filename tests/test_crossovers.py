@@ -465,16 +465,6 @@ def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_c
     assert not any("did not reach a fixed point" in i for i in enough.issues)
 
 
-def test_copy_deviations_default_to_the_stream_iteration_cap_and_unsettle_past_it(monkeypatch):
-    """Without ``sweeps`` the cap is `solve.MAX_STREAM_ITERATIONS`: the mHC stream's deviations, needing three passes,
-    run out at 2 and unsettle the context (they were once cut off there silently)."""
-    assert _run_copy_deviations(_shared_stream).settled is True
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 2)
-    ctx = _run_copy_deviations(_stream)
-    assert ctx.settled is False
-    assert any("did not reach a fixed point within 2 sweeps" in issue for issue in ctx.issues)
-
-
 def test_a_failing_hop_names_its_cause(monkeypatch):
     """A raised probe whose hops fail leaves its rows mixed, naming the failure."""
     def failing(*args):

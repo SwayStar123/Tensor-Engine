@@ -1097,7 +1097,7 @@ _STREAMS = {"s": {"c": Mono.of(width=1)}}
 def _sweep_to(mapped=None, certified: bool = True, error=None):
     """A sweep (`_least_fixed_point`'s) raising ``error``, else mapping every state to ``mapped`` (default: itself),
     certified or not."""
-    def sweep(state, checking):
+    def sweep(state):
         if error is not None:
             raise error
         return types.SimpleNamespace(certified_map=certified), state if mapped is None else mapped

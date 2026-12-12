@@ -76,13 +76,64 @@ class _Parametric(Unsolved):
     elimination first can decide it."""
 
 
+@dataclass(frozen=True)
+class PositiveCycle:
+    """In dependency order: source, target and guaranteed additive gain on the witness ray."""
+    edges: tuple[tuple[str, str, Fraction], ...]
+
+
+@dataclass(frozen=True)
+class NoCandidate:
+    """General affine divergence: replay the eliminations, set remaining parameters to their floor
+    zero and check that every scalar candidate fails at least one group on the witness ray."""
+    system: tuple[tuple[str, Scale], ...]
+    eliminated: tuple[tuple[str, Scale], ...]
+    scalar: Scale
+
+
+def _cycle(system, ray, variable) -> PositiveCycle | None:
+    """Bellman–Ford on forced translations of the ORIGINAL equations, not the substitution history.
+    A group gives i ≥ j+c if every piece contains j with power ≥1; all other unknowns are nonnegative."""
+    edges = []
+    for target, scale in system.items():
+        for group in _groups(scale):
+            for source in sorted(group[0].axes & system.keys()):
+                if all(m.get(source) >= 1 for m in group):
+                    edges.append((source, target, min(m.at(ray) for m in group)))
+    # Follow dependencies backwards from the failed equation only. Prefer its own positive loop
+    # to another stream's divergence, even when both occur on the witness ray.
+    best, following = {variable: Fraction(0)}, {}
+    for _ in system:
+        last = None
+        for source, target, gain in edges:
+            if source == target == variable and gain > 0:
+                return PositiveCycle(((source, target, gain),))
+            if target in best and (source not in best or gain + best[target] > best[source]):
+                best[source] = gain + best[target]
+                following[source] = source, target, gain
+                last = source
+        if last is None:
+            return None
+    for _ in system:
+        last = following[last][1]
+    path = [following[last]]
+    while path[-1][1] != last:
+        path.append(following[path[-1][1]])
+    return PositiveCycle(tuple(path))
+
+
 class Diverges(DerivationError):
     """Derived: the system has no finite fixed point on the rays of a cell (``ray`` one of them): no pre-fixed point of
-    a variable's equation there (``variable`` the one; ``path`` its stream path, where the stream solve names it)."""
+    a variable's equation there (``variable`` the one; ``path`` its stream path). ``witness`` from least_fixed_point
+    gives the original forced cycle or the scalar elimination data, separately from the reported equation."""
 
-    def __init__(self, why: str, ray: dict[str, Fraction], variable=None):
+    def __init__(self, why: str, ray: dict[str, Fraction], variable=None, witness=None):
         super().__init__(why)
         self.ray, self.variable, self.path = ray, variable, None
+        self.witness = witness
+
+    def __reduce__(self):
+        return type(self), (*self.args, self.ray, self.variable, self.witness), {"path": self.path}
 
 
 class Jumps(DerivationError):
@@ -93,6 +144,9 @@ class Jumps(DerivationError):
     def __init__(self, why: str, rays: tuple[dict, dict], values: tuple[Mono, Mono]):
         super().__init__(why)
         self.rays, self.values = rays, values
+
+    def __reduce__(self):
+        return type(self), (*self.args, self.rays, self.values)
 
 
 _SOLVES: ContextVar[rule_memo.OnceMemo | None] = ContextVar("stream_fixed_points", default=None)
@@ -135,7 +189,8 @@ class _Refusal:
 
     @classmethod
     def capture(cls, error):
-        witnesses = {name: value for name, value in vars(error).items() if name in ("ray", "rays", "values")}
+        fields = ("ray", "rays", "values", "variable", "witness")
+        witnesses = {name: value for name, value in vars(error).items() if name in fields}
         return cls(type(error), error.args, witnesses)
 
     def raised(self):
@@ -201,6 +256,10 @@ def _eliminated(system: dict[str, Scale], raised: list | None, bound_start: int)
                 break
             except _Parametric as error:
                 undecided.append(error)
+            except Diverges as error:
+                error.witness = _cycle(system, error.ray, error.variable) or NoCandidate(
+                    tuple(system.items()), tuple(solved), error.witness)
+                raise
         else:
             if raised is None:
                 raise Unsolved(str(undecided[0]))
@@ -298,7 +357,7 @@ def _least(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str
 
 def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str]) -> Scale:
     """The least v with scale(v) <= v decided cell by cell (the module docstring's second rule); ``eliminated``: the
-    variables whose closed forms ``scale`` holds (the cycle passes through them)."""
+    variables eliminated so far (not necessarily part of a cycle)."""
     after = f" (after substituting {', '.join(eliminated)})" if eliminated else ""
     groups = [[_split(m, v) for m in g] for g in _groups(scale)]
     candidates = list(dict.fromkeys([ONE] + [c / (1 - a) for g in groups for a, c in g if a < 1]))
@@ -342,7 +401,7 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
             sets = (f"the set of its group(s) {', '.join(_min(g) for g in empty)}" if empty else
                     "every group's set (the groups' sets do not meet)")
             raise Diverges(f"{v} = {scale}{after} has no finite least solution: on rays such as "
-                           f"{ray_label(ray)} no value of {v} >= 0 is in {sets}", ray, v)
+                           f"{ray_label(ray)} no value of {v} >= 0 is in {sets}", ray, v, scale)
     if (jump := cells.jump(values)) is not None:
         cell, face = jump
         rays = cells.ray(cell), cells.ray(face)

@@ -140,16 +140,10 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam`.
 - **files**: `sde.py`.
 ## S-1
-- **narrow**: `solve.py:3795` `MAX_STREAM_ITERATIONS = 200` (also `INTERIOR_SWEEPS`, probe caps `:4398-4400`,
-  `crossover.py:138`); non-convergence is reported and falls back to the sound bound. Real models settle in 2 sweeps.
-- **replacement**: solve the min-max fixed point by policy iteration.
-- **evidence**: none; non-convergence is reported, only contrived scales (n^-29, n^-40) hit it.
-- **files**: `solve.py`.
-- **open (task 108)**: task 98's exact solve covers `_sweep_changes` only where `_least_fixed_point` does not
-  refuse. Caps left: `MAX_STREAM_ITERATIONS` (rounds and sweeps of `solve._sweep`, the forward / stream sweep
-  hosting the copy-deviation rounds; stream noise; stream gradients: no exact solve), `INTERIOR_SWEEPS` (after the
-  exact solve refuses: the interior and growing-piece refusals inside `_sweep_changes`), `PROBE_SWEEPS` (crossover
-  probes). All report unsettled.
+- **replacement**: `solve._feedback` uses Bekić after a support-stable prefix. No retry cap. Refusal
+  on nonuniform reads or work exhaustion can lose later convergence. Only crossover diagnostics
+  use `PROBE_SWEEPS` ([O14](stream_fixed_points.md)).
+- **evidence**: `test_stream_sweeps` (late channels, gain cycles and a falling deviation).
 ## Q-5
 - **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `ROUTER_RANK` (0.3 / 0.3) are
   tripwires at held-out sizes, not bounds (hyper_residual's copy-deficit cap is gone: the deficit was eps damping,

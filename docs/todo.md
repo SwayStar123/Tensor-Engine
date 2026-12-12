@@ -145,8 +145,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     t^-3/2 change to referee). Open: the Stein reading needs a verified-core decider (a Python one gave wrong
     first-step constants at a tie); SPREAD_CE_TARGETS needs a legend line in the printed report.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
-    (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
-    guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
+    (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251;
+    not the monotone stream solve in O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
     calculator's slice parts still cost ~1 ms of Python and an O(sources)-bit parity each (a GPT-2 vocabulary step:
     3 min, 2.0 GB).
   - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
@@ -238,9 +238,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     user's fused SDPA backward leaves a ~u residue).
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
-  - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
-    DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
-    monotone max-min-plus systems on the certified atlas terminates exactly.
+  - **O14 [Stream fixed points](research/stream_fixed_points.md).** Changes, gradients, noise and copy
+    deviations use Bekić or refuse; no iteration cap or fitted free-pass budget. Open: certified joint
+    max-strategy traces for mutual waits; ordinary rule replay dominates V4's sweep time.
+    Leastness outside joint extraction assumes an unchecked monotone prefix, including the nested copy rounds.
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
@@ -737,12 +738,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Premises into export and codegen.** `coefficient_premises` carries the qualifying premises (`QUALIFYING_KINDS`)
   to every consumer; extend it to every stated premise on a coefficient (inits held on joint rays too; the nested-share
   premise on a factor owner reaches no export) and to `Traced.apply_multipliers` (owner: separate task).
-- **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
-  the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
-  verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`
-  accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
-  Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
-  over 33 distinct states: a memo would cut them).
 - **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,583 s, 6,881 s without the
   memory budget (8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
   run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units' retained memory, so the
@@ -1197,9 +1192,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
     value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings
     2026-11-19); mutual waits refuse representable systems (min(x + y, w), min(y + x, w)): a joint per-cell
-    policy-basis solve would decide them; refused where the swept pass outgrows the scale cap; copy-deviation rounds
-    (`solve._sweep`) are not solved; leastness rests on `_constant_growth`'s premises; the cell arrangement, envelope
-    and `substituted` are not in Lean.
+    solve would decide them. Leastness rests on the prefix and `free`'s uniformity premises; the cell arrangement,
+    envelope and `substituted` are not in Lean.
   - attained changes (fix-corpus-batched-mm): some tensors' attained change counts unattained updates (a weak
     parameter's grown part and a built share seeded by an unattained gradient: hyper_residual's W_res output at 1; a
     fused weight's rows reached only through an unattained gradient: mHC's getitem_4); no read sees them, as attained
@@ -1229,8 +1223,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Precision (tasks 16, 17).** → `research/precision.md`
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
-  S-1: fixed points with no exact solve (refused `_least_fixed_point`, copy deviations, stream noise and gradients)
-  still iterate under `MAX_STREAM_ITERATIONS`, `INTERIOR_SWEEPS`, `PROBE_SWEEPS`.
+  S-1: O14 removes the stream iteration caps; crossover diagnostics still use `PROBE_SWEEPS`.
 
 - **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
   own items. gpt-6-pro prompts: P52-P58.

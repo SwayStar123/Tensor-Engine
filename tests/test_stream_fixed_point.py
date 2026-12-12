@@ -13,7 +13,7 @@ from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, der
                            solve)
 from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.errors import DerivationError, ScaleTooComplex
-from tensor_engine.exponents import NotUniform, mono_max, mono_min, swept
+from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.model_zoo import models as M
 from tensor_engine import onset
 from tensor_engine.onset import REFUSED_RECURRENCE
@@ -99,9 +99,9 @@ def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
     assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
 
 
-def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exactly(monkeypatch):
-    """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) only within
-    a `free` block's budget (four times the bound): solved exactly at the plain sweeps' limit, not left approaching."""
+def test_only_concrete_scales_need_to_fit_the_size_bound(monkeypatch):
+    """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) does not:
+    solved exactly at the plain sweeps' limit, not left approaching."""
     sizes = {True: 0, False: 0}
     normal = exponents.normal
 
@@ -113,7 +113,7 @@ def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exact
     monkeypatch.setattr(exponents, "normal", spied)
     monkeypatch.setattr(exponents, "MAX_MONOMIALS", 12)
     assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
-    assert sizes[False] <= 12 < sizes[True] <= 4 * 12
+    assert sizes[False] <= 12 < sizes[True] == 16
 
 
 CAPPED = "a reduced scale of 4 monomials (more than 3)"
@@ -228,7 +228,7 @@ def test_a_prediction_off_an_unsettled_evaluation_is_refused():
 
 def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     """`solve._sweep_changes` on one stream swept x -> max(x, writes(x)) from no change: (settled, its value)."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, held):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, writes(x)) if v is not None])
         # a test seam: stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
@@ -276,6 +276,7 @@ def test_the_solver_finds_the_least_fixed_point_the_sweeps_reach_only_after_69(m
 def test_moves_halving_into_a_capping_piece_are_solved_at_its_fixed_point(monkeypatch):
     """x' = min(1 + x/2, 127/64): each move is half the last until the cap piece binds at 127/64 on the eighth sweep;
     the solver gives it at the fourth. Refused, no sweep count reaches it: unsettled, with the refusal named."""
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 3)     # seed, then three passes with unchanged support
     cap = n(width=Fraction(127, 64))
     halving = lambda x: (n(width=1) + (n() if x is None else x) / 2).min(cap)      # noqa: E731
     assert _swept(halving, monkeypatch) == (True, cap)
@@ -288,7 +289,7 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
     from tensor_engine.model_zoo.models import deep_transformer
     settled = derive_for(deep_transformer(), ADAM)
     assert settled.settled and settled.held_inits
-    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 0)
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     d = derive_for(deep_transformer(), ADAM)
     assert d.unsettled and not d.coupled and not d.held_inits
@@ -299,7 +300,7 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
 def _swept_channels(writes, monkeypatch, ceiling: dict | None = None) -> tuple[SweepContext, dict]:
     """`solve._sweep_changes` on one stream "s" with channels x, y (Mono() while absent), each sweep mapping
     (x, y) to ``writes(x, y)``, given ``ceiling`` (channels): (its context, the stream's channels)."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, held):
         old = streams.get("s", {})
         x, y = writes(old.get("x", Mono()), old.get("y", Mono()))
         # a test seam: stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
@@ -324,6 +325,7 @@ def test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lo
     """The held channel y is not monotone in x: the solver is tried and refuses (y's map, solved too, decreases in x),
     so the run is unsettled with that reason at its fourth iterate, never settled at x = 2 (no sweep goes on to the
     Kleene limit 11/5: the refusal is the result)."""
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 3)     # seed, then three passes with unchanged support
     solves = _spy_solver(monkeypatch)
     tried = []
     spied = solve._least_fixed_point
@@ -348,6 +350,7 @@ def test_an_iterate_above_its_sweep_is_refused_not_solved(monkeypatch):
     """Non-inflationary writes, with x kept or not: y falls along the iterates, so the solver refuses the falling
     iterate (no least fixed point above it in its class) at the fourth iterate (15/8, 9/8); neither run reads (3, 9/8)
     off it, nor sweeps on (with x kept the sweeps would settle at (3, 1): the refusal is the result)."""
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 3)     # seed, then three passes with unchanged support
     for keep_x in (True, False):
         ctx, state = _swept_channels(lambda x, y: _falling(x, y, keep_x), monkeypatch)
         assert not ctx.settled and ctx.unsettled[0].startswith(
@@ -375,11 +378,7 @@ def _undecided(x, y):
             mono_max([y, (y + n(width=1)).min(x + n(depth=1))]))
 
 
-def test_the_solver_s_refusal_refuses_a_nested_proof_and_only_marks_a_plain_run_unsettled(monkeypatch):
-    """Inside `swept` anything but a solution raises `NotUniform` (a slice could solve); outside any proof the run is
-    unsettled with the derived jump as its reason."""
-    with swept([":t"]), pytest.raises(NotUniform, match="refused inside a swept step"):
-        _swept_channels(_undecided, monkeypatch)
+def test_an_undecided_jump_unsettles_the_run(monkeypatch):
     ctx, _ = _swept_channels(_undecided, monkeypatch)
     assert not ctx.settled
     assert ctx.unsettled[0].startswith("residual stream changes jump (derived): ")
@@ -435,7 +434,7 @@ def _bumped(x, y, z):
 def test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone(monkeypatch):
     """`_bumped` with the solver refused, inside `fixpoint.bounded`: the ceiling x = 3 is a pre-fixed point of the sweep
     but the iterates pass it (x > 4 after 60): it is not read, the run is unsettled, nothing recorded."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, held):
         old = streams.get("s", {})
         x, y, z = _bumped(old.get("x", Mono()), old.get("y", Mono()), old.get("z", Mono()))
         return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y, "z": z}}
@@ -445,7 +444,6 @@ def test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone(monkeypatch):
         state = _bumped(*state)
     assert state[0].get("width") > 4
     monkeypatch.setattr(solve, "_pass", sweep)
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
     _solve_refused(monkeypatch)
     with fixpoint.bounded() as raised:
         ctx, *_ = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
@@ -457,14 +455,13 @@ def test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read(monkeypatch):
     """x' = max(x, 1 + x/2) while y has no change; from a change y, x' also reads 5 - 2y, decreasing in y. The ceiling
     (3, 1) is a pre-fixed point (5 - 2 = 3) above the iterate (x < 2, y None), but the map check frees x only, so y's
     effect is unchecked: the ceiling is not read, the run is unsettled."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, held):
         x, y = streams.get("s", {}).get("x", Mono()), streams.get("s", {}).get("y")
         grown = [x, n(width=1) + x / 2] + ([] if y is None else [n(width=5) - y * 2])
         return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": mono_max(grown),
                                                                                                "y": y}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
     _solve_refused(monkeypatch)
     with fixpoint.bounded() as raised:
         ctx, *_ = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
@@ -477,7 +474,7 @@ def test_the_ceiling_s_map_check_refuses_a_sweep_that_is_not_monotone(writes, y,
     """`above`'s check (`solve._least_fixed_point` without the solve) above the iterate x = 3/2, y = 1: `_halving`'s
     map is monotone; `_non_monotone_held`'s y decreases in x past 2, so a ceiling is never read on it (y: each one's
     own floor)."""
-    def sweep(state, checking):
+    def sweep(state):
         x, y = writes(state["s"]["x"], state["s"]["y"])
         return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y}}
     streams = {"s": {"x": n(width="3/2"), "y": y}}
@@ -497,13 +494,14 @@ def test_inside_bounded_a_solve_that_bounded_nothing_must_be_a_fixed_point(monke
         _swept_channels(lambda x, y: (mono_max([n(width=1), n(width=1) + x / 2]), n()), monkeypatch)
 
 
-def test_a_free_pass_s_solve_takes_its_budget():
-    """A scale of 34 monomials (17 mins of two axes each) outgrows the cap, but not inside `exponents.free_budget`,
+def test_intermediate_stream_equations_have_no_monomial_limit(monkeypatch):
+    """A scale of 34 monomials (17 mins of two axes each) outgrows the cap, but not inside `exponents.equations`,
     where `solve._least_fixed_point` solves a free pass's map."""
+    monkeypatch.setattr(exponents, "MAX_MONOMIALS", 8)
     pairs = [mono_min([n(**{f"a{i}": -1}), n(**{f"b{i}": -1})]) for i in range(17)]
     with pytest.raises(ScaleTooComplex):
         mono_max(pairs)
-    with exponents.free_budget():
+    with exponents.equations():
         assert sum(map(len, exponents._groups(mono_max(pairs)))) == 34
 
 
@@ -532,7 +530,7 @@ def _type_branch(x):
 def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch):
     """A Python sweep body (here one reading a scale's form, `type(t) is Mono`, which no `isinstance` guard sees) does
     not carry the engine's pass attestation: refused, never solved at 100 (the concrete iterates approach 2)."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, held):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, _type_branch(x)) if v is not None])
         return SweepContext(unsettled=[], issues=[], certified_map=False), None, None, {"s": {"prop": new}}
@@ -553,3 +551,10 @@ def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry(direction
     why = "copy_backward must be a shipped" if direction == "copy_backward" else "forward, delta and backward must run"
     with pytest.raises(TypeError, match=f"^route: {why}"):
         primitives.check_rule_sets(primitives.PRIMITIVES | {"route": own()})
+
+
+def test_the_equation_work_budget_refuses_instead_of_guessing_a_limit(monkeypatch):
+    monkeypatch.setattr(exponents, "SEARCH_STEPS", 0)
+    ctx, _ = _swept_channels(_halving, monkeypatch)
+    assert not ctx.settled and isinstance(ctx.unsettled[0].error, fixpoint.Unsolved)
+    assert "normal-form searches" in ctx.unsettled[0]

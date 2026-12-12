@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Late stream channels can defeat early extraction
+
+Six unit residuals, a square linear then five identities (`test_stream_sweeps`): PROP reaches one more
+stream each pass. After four passes the extracted map gained a slot and was refused, though pass eight
+repeats. A new channel now restarts the plain-pass count. Four hand-scaled gain cycles formerly reached
+200: dropout noise and expanded-copy deviation through an amplifying residual, coupled mixing through a
+moving Sinkhorn, and 129 streams whose free input gradient exceeded 128 pieces. Each now gives a derived
+divergence: solve the feedback including copy parts, omit the input gradient until concrete replay.
+
+Full V4 Adam, one capped run each from c18843591 and with O14: 255 → 224 CPU s, forward and copy sweeps
+113 → 90. Only update outputs feed back: 1939 → 1108 deviation passes. Neither run hit an iteration limit.
+
 ## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
 
 `TrainingScale.duration_exponent` fixes the tokens power of lr · gain / Δ. The engine used the filter's raw gain
