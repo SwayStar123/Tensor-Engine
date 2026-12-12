@@ -3,14 +3,15 @@
    Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
    `error <message>`. Scale ops (`le`, `witness`, `max`, `add`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
-   `Core/GaussApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the tie decider (`ties`):
-   `Core/TiesApi.lean`; the separability decider (`separable`): `Core/SeparableApi.lean`; `structure <descriptor>`
-   answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`), `rank <descriptor>` its update
-   rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table `proved`. A request whose first line is
-   `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its report; `cert-whatif <family>|...` reports
-   what it would be with those blocker families accepted (`Cert.accepts`; `decided`: the engine's decisions), a
-   what-if, never a verdict. -/
+   `Core/GaussApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the parity (`parity`):
+   `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
+   `Core/SeparableApi.lean`; `structure <descriptor>` answers the update structure (`Core/Structure.lean`:
+   `aligned`, `flat` or `sign`), `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono);
+   `proved` answers the table `proved`. A request whose first line is `cert` is a derivation certificate
+   (`Core/Cert.lean`): the reply is its report; `cert-whatif <family>|...` reports what it would be with those
+   blocker families accepted (`Cert.accepts`; `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
+import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
@@ -38,7 +39,8 @@ def proved : List (String × List String) :=
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
-   ("quad", interval ["expect_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"])]
+   ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
+   ("parity", interval ["parity_sound", "parity_odd_expectation"])]
 
 @[export te_core_call]
 def call (request : String) : String :=
@@ -54,6 +56,7 @@ def call (request : String) : String :=
       then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
       else .error "trailing input"
     | some "vanish" => VanishApi.run.run' tokens
+    | some "parity" => ParityApi.run.run' tokens
     | some t => if t.startsWith "reads." then ReadsApi.run.run' tokens else ScaleApi.run.run' tokens
     | none => ScaleApi.run.run' tokens
   let reply := match request.splitOn "\n" with
