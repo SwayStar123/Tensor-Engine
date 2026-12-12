@@ -47,6 +47,9 @@ lemma parity_rel (ρ : ℕ → ℝ) : Ops.Sound ParRel (jetOps ρ) parityOps whe
   sub ha hb := add_rel (op := (· - ·)) (fun x y => by ring) (fun _ => rfl) ha hb
   mul ha hb := mul_rel (fun _ => rfl) ha hb
   neg ha := odd_rel (g := (- ·)) (fun _ => rfl) (fun _ => rfl) ha
+  abs {a A B} ha hB := by
+    refine ⟨_, rfl, Option.some_inj.mp hB ▸ ?_⟩
+    cases A <;> simp only [Parity.mul, ParRel] at ha ⊢ <;> intro z <;> simp [RJ.comp, ha z]
   sq ha := mul_rel (fun _ => by simp [jetOps, sq]) ha ha
   inv ha hB := ⟨_, rfl, (Option.some_inj.mp hB) ▸ odd_rel (g := (·⁻¹)) (fun t => inv_neg) (fun _ => rfl) ha⟩
   sqrt ha hB := ⟨_, rfl, (Option.some_inj.mp hB) ▸ apply_rel Real.sqrt (fun _ => rfl) ha⟩

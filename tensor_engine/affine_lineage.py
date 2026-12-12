@@ -114,7 +114,7 @@ def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
                 return read(arg, (op, *path), whole)
         return source(t, path)
 
-    with provenance.scoped(rows.init):
+    with provenance.scoped():
         own = provenance.cached(("lineage own rows",), d.graph,
                                 lambda: own_rows(d.graph, provenance.init_provenance(d.graph)))
         term = read(x)

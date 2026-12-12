@@ -26,7 +26,7 @@ private lemma gaussian_square_stats {ι : Type*} [Fintype ι] [DecidableEq ι]
       have hh := integral_map (μ := stdG ι) (φ := fun v : ι → ℝ => v i) (f := fun r : ℝ => r ^ 2)
         (measurable_pi_apply i).aemeasurable (by fun_prop)
       rw [map_coord] at hh
-      exact hh.symm.trans gaussian_square_mean
+      exact hh.symm.trans integral_sq_std
     simp only [he, Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one]
     exact div_self hN.ne'
   have hvar : Var[fun v : ι → ℝ => (∑ i, v i ^ 2) / N; stdG ι] = 2 / N := by

@@ -85,12 +85,12 @@ theorem glu_inner {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume :
     have h := hI.comp (φ := φ) (ψ := ψ) (by simp only [hφ]; fun_prop) (by simp only [hψ]; fun_prop)
     simpa [Function.comp_def, hφ, hψ] using h
   have hx : ∫ ω, ((∑ j, W1 i j ω * a j) * k1) ^ 2 = k1 ^ 2 * s1 ^ 2 * ∑ j, a j ^ 2 := by
-    have h := second_moment_weighted d s1 (W1 i) a hL1 hi1 hm1 hv1
+    have h := Gram.expand_orth_uniform (s1 ^ 2) (W1 i) a hL1 (Gram.orth_of_iIndepFun _ hL1 hi1 hm1) hv1
     simp only [mul_pow]
     rw [integral_mul_const, h]
     ring
   have hy : ∫ ω, ((∑ j, W2 i j ω * a j) * k2) ^ 2 = k2 ^ 2 * s2 ^ 2 * ∑ j, a j ^ 2 := by
-    have h := second_moment_weighted d s2 (W2 i) a hL2 hi2 hm2 hv2
+    have h := Gram.expand_orth_uniform (s2 ^ 2) (W2 i) a hL2 (Gram.orth_of_iIndepFun _ hL2 hi2 hm2) hv2
     simp only [mul_pow]
     rw [integral_mul_const, h]
     ring

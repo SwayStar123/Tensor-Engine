@@ -101,6 +101,9 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
   neg A := match A.cst with
     | some I => .ofIval I.neg
     | none => A
+  abs A := some <| match A.cst with
+    | some I => .ofIval I.absolute
+    | none => A
   sq := .lift1 Ival.sq fun A => A.bound.map fun a => (mulUp a.1 a.1, 2 * a.2)
   inv A := match A.cst with
     | some I => bif I.invOk then some (.ofIval I.inv) else none

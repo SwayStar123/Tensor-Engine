@@ -43,6 +43,7 @@ def parityOps : Ops Parity where
   sub := Parity.add
   mul := Parity.mul
   neg a := a
+  abs a := some (a.mul a)
   sq a := a.mul a
   inv a := some a
   sqrt a := some a.apply
