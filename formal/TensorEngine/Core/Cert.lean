@@ -49,7 +49,7 @@ def regimeReads (axis : String) (env : Env) (e : Expr) : Checked (List RegimeRea
 
 /-- `e` over-states a read and emits nothing: a `cat` part `Expr.dropOver` drops. -/
 def overPart (env : Env) (own : Own) (e : Expr) : Bool :=
-  !(e.minimumReads.overstated env own).isEmpty && !e.has fun | .emit .. => true | _ => false
+  !(e.minimumReads.overstated env own).isEmpty && !e.has Expr.routes
 
 /-- `e` with each over-stated `cat` part dropped (`overPart`), through monotone positions only (the result, a `let`
     body, a `cat`; `eval` of a `cat` appends): what is left gives a sublist of `e`'s terms (trusted, unproved), so a
@@ -107,10 +107,6 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let spec := runs.mapM fun (r : Env × Expr) => r.2.specialize r.1 own []
   let result ← ((spec.run ([], [])).run.run' {}).mapError .other
   let (taken, chosen, branches) ← result.mapError (Rejection.mk "symbolic branch")
-  -- Only a whole result (no selector or other consumer) can keep every term instead of pruning.
-  let (run, taken) := match runs, taken with
-    | [(env, _)], [.prune b] => if b.tainted [] then (eval env b, [b]) else (run, taken)
-    | _, _ => (run, taken)
   if !taken.all (·.linear []) then
     throw (Rejection.mk "symbolic branch" s!"the {call.fn} rule of {op.kind} compares an unknown (a symbolic branch)")
   -- a rule's result is its terms: a monotone position (`Expr.decided`)

@@ -2,7 +2,7 @@
    (`attainedAt`; `Core/Cert.lean`'s `replay` reads both), and the nodes of the update-attainment decision
    (`gradNode`, `Core/Gradient.lean`).
 
-   Direct forward terms need an attained passthrough row for their role (`directPremises`).
+   Every direct term needs an attained passthrough row for its direction, role and result slot (`directPremises`).
    Every classified role needs an attainment witness, even for an exact claim. A witness matches the kind,
    direction, variant and result slot, names only the operands and has no unresolved structural gate
    (`Generated/Readings.lean`; trusted: role and slot fix the value). -/
@@ -157,38 +157,48 @@ def readingRows (g : GOp) (rows : List Generated.Reading) (variant : String) (sl
     List Generated.Reading :=
   let names := operandNames g
   rows.filter fun r => r.variant == variant && r.operands.all names.contains &&
-    slot.all fun i => r.slot == toString i || "_" ++ r.slot == names.getD i ""
+    slot.all fun i => names[i]? == some r.slot
 
-/-- The roles of direct terms returned by the specialized rule. A claim's arguments, a discarded
-    effect and an unused binding do not by themselves route terms to the output. -/
+/-- Possible claim-free returns. Only a claim or gain at the root of a term covers that term:
+    a claim buried in an unrecognised expression cannot rule out a direct route. -/
 def directRoutes (g : GOp) (lets : List (String × List String)) : Expr → List String
   | .input i => ["x" ++ (operandNames g).getD i (toString i)]
+  | .change i => ["dx" ++ (operandNames g).getD i (toString i)]
   | .unit => ["1"]
-  | .var .grown | .var .mu => ["grown"]  -- the extra delta of a forward call uses mu = grown
+  | .var .grad => ["g"]
+  | .var .factor => ["factor"]
+  | .var .grown => ["grown"]
+  | .var .mu => ["mu"]
   | .var .sigma => ["sigma"]
-  | .cat a b | .ite _ a b => directRoutes g lets a ++ directRoutes g lets b
+  | .cat a b | .ite _ a b | .orElse a b => directRoutes g lets a ++ directRoutes g lets b
   | .seq _ b | .need b _ | .prune b | .maxOf b | .term b _ _ => directRoutes g lets b
   | .letE n a b => directRoutes g ((n, directRoutes g lets a) :: lets) b
   | .ref n => (lets.lookup n).getD ["?"]
   | .sum a b => (directRoutes g lets a).flatMap fun x => (directRoutes g lets b).map fun y =>
-    if x == "1" then y else if y == "1" then x else x ++ "+" ++ y
-  | .none => []
-  | e => if e.claims.isEmpty then ["?"] else []
+    if x == "1" then y else if y == "1" then x else if x < y then x ++ "+" ++ y else y ++ "+" ++ x
+  | .none | .require .. | .regime .. => []
+  | .claim .. | .actingClaim .. | .scale .. | .effectiveCount .. | .updateGains .. | .sumGains ..
+  | .propagationGain .. => []
+  | _ => ["?"]
 
 def readingAttained (c : Cert) (r : Generated.Reading) : Bool :=
   r.attained && (r.premise.isEmpty || c.stated.contains r.premise && (c.decided.lookup r.premise).isNone)
 
-/-- A passthrough has no claim to check. Each taken role needs its own attained row in every
-    applicable variant. Return its premises; `none` needs explicit divisor attainment. -/
-def directPremises (c : Cert) (g : GOp) (taken : List Expr) : Option (List String) := do
+/-- Every passthrough needs a witness of the same role in each variant. Explicit emissions and
+    unclassified acting parts can supply additional results (`withEmits`), not just the returned terms. -/
+def directPremises (c : Cert) (g : GOp) (direction : String) (slot : Option Nat) (taken : List Expr) :
+    Option (List String) := do
+  guard (!taken.any fun e => e.has fun | .emit .. | .acting .. => true | _ => false)
   let roles := (taken.flatMap (directRoutes g [])).eraseDups
   if roles.isEmpty then return []
   let vs := variants g
   guard (!vs.isEmpty)
-  let table := claimRows g "forward" "passthrough"
-  let used ← vs.flatMapM fun v =>
-    let rows := readingRows g table v Option.none
-    roles.mapM fun role => rows.find? fun r => r.role == role && readingAttained c r
+  let table := claimRows g direction "passthrough"
+  let used ← vs.flatMapM fun v => do
+    let rows := readingRows g table v slot
+    roles.mapM fun role => rows.find? fun r =>
+      let expected := if slot.isSome then s!"in{r.slot}: {role}" else role
+      r.role == expected && readingAttained c r
   pure ((used.map (·.premise)).filter (!·.isEmpty))
 
 /-- The op's own unattainment decision is not discharged here. Otherwise every possible role of the
@@ -210,10 +220,10 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
   pure ((used.map (·.premise)).filter (!·.isEmpty))
 
 /-- The selected witnesses' premises, or none if a result reading lacks a witness. -/
-def witnesses (c : Cert) (g : GOp) (direction : String) (taken : List Expr) (used : List String) :
-    Option (List String) := do
-  let direct ← if direction == "forward" then directPremises c g taken else some []
-  let claims ← used.eraseDups.flatMapM (fun claim => attainedAt c g direction claim)
+def witnesses (c : Cert) (g : GOp) (direction : String) (taken : List Expr) (used : List String)
+    (slot : Option Nat := Option.none) : Option (List String) := do
+  let direct ← directPremises c g direction slot taken
+  let claims ← used.eraseDups.flatMapM (fun claim => attainedAt c g direction claim slot)
   pure (direct ++ claims).eraseDups
 
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
@@ -223,16 +233,16 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) 
     (env : Env) (e : Expr) : Option (List String) := do
   let .ok (.ok (taken, chosen, condClaims)) := ((e.specialize env own []).run ([], [])).run.run' {} | none
   guard (taken.linear [] && ((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty)
-  let claims ← if (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·) then
-      (usedExpr env [] taken).all.map (branchClaims condClaims ++ ·)
-    else (usedExpr env [] e).all
+  let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
+  let body := if fixed then taken else e
+  let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
   -- `read_under` states a sum's premise only for a growing count. An unknown count still needs it.
   let rests := (restsOn c j claims).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
   guard (unstated c rests).isNone
-  let ps ← claims.eraseDups.flatMapM fun claim => attainedAt c g direction claim slot
+  let ps ← witnesses c g direction [body] claims slot
   pure (ps ++ rests.map (·.2)).eraseDups
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit

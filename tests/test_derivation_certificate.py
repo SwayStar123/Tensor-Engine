@@ -356,6 +356,32 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     assert any("no attained gradient path" in w for w in refused.rejected.values())
 
 
+@needs_core
+@pytest.mark.parametrize("route", ["pad", "sum", "prod", "mean"])
+def test_a_direct_gradient_needs_a_passthrough_witness(route):
+    """Padding can drop the entire gradient. Of the two scan variants only a prefix sum preserves its scale."""
+    g = Graph()
+    d, w = g.dim("d"), g.dim("w", width=1)
+    a = g.linear(g.linear(g.input("x", d), w, "embed"), w, "a")
+    if route == "pad":
+        p = g.spatial_transform(a, "p", ("pad", (0, 0, 1, 0), 0))
+    elif route == "mean":
+        p = g.position_reduce(a, "p", keepdim=True)
+    else:
+        p = g.scan(a, "p", route, 1)
+    g.loss(g.bias(g.linear(p, d, "b"), "out"), MSE)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+    # The mean's forward rule reads init coherence. No case assumes an attained update.
+    accept = frozenset({"init coherence"}) if route == "mean" else frozenset()
+    report, = certificate.check([e], accept)
+    step = report.verdicts[Var("mu", "a")]
+    if route in ("pad", "prod"):
+        assert not report.reads and "no attained gradient path" in step
+        assert any("no attained gradient path" in w for w in report.rejected.values())
+    else:
+        assert step == "certified"
+
+
 def test_the_cores_divisor_premise_is_the_engines():
     premise = attained_divisors("x")
     assert premise.name == f"{premise.family} at x"

@@ -462,6 +462,15 @@ def Cond.has (p : Expr → Bool) : Cond → Bool
   | _ => false
 end
 
+/-- Nodes that can route terms to a different channel. -/
+def Expr.routes : Expr → Bool
+  | .emit .. | .acting .. | .actingClaim .. => true
+  | _ => false
+
+def Expr.effect : Expr → Bool
+  | .require .. | .regime .. => true
+  | e => e.routes
+
 /-- `a ≤ b` componentwise (`prune`'s comparison). -/
 def Exp.below (a b : Exp) : Bool := Exp.one.le (b.sub a)
 
@@ -515,6 +524,7 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
     -- at its limit the branch is no read; above it the read stays, for `Expr.decided` to cover or name
     if floorExact env a b then pure chosen else pure (.ite (.flag .floorBound) chosen chosen)
   | .ite c a b => do
+    if c.has Expr.effect then liftM (throw "an effect in a branch condition" : RuleM Unit)
     if !c.linear tainted then throw "a branch condition compares an unknown"
     noteDecided (c.decided env own)
     noteClaims env c.claims
@@ -526,6 +536,7 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
     if !a.linear tainted then throw "an orElse's first operand compares an unknown"
     noteDecided (a.decided env own)
     if (← eval env a).isEmpty then
+      if a.has Expr.effect then liftM (throw "an effect in an empty orElse arm" : RuleM Unit)
       noteClaims env a.claims
       b.specialize env own tainted
     else a.specialize env own tainted
@@ -544,15 +555,13 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
   | .times b r => return .times (← b.specialize env own tainted) r
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
-    -- An empty orElse arm can perform effects that specialization discards. Acting may emit to another channel.
-    if b.has fun | .emit .. | .require .. | .regime .. | .acting .. | .actingClaim .. => true | _ => false then
+    if b.has Expr.effect then
       liftM (throw "a prune over effects" : RuleM Unit)
     let b ← b.specialize env own tainted
     if !b.tainted tainted then return .prune b
     -- over unknowns: the terms `prune` keeps, selected (`pruneKept`), each evaluating `b` once more
     let ts ← eval env b
-    -- Leave an unresolved prune for `linear` to refuse unless replay consumes the result as a maximum.
-    let some kept := pruneKept ts | return .prune b
+    let some kept := pruneKept ts | throw "a prune compares an unknown"
     return kept.foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w

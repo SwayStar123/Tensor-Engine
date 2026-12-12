@@ -124,10 +124,9 @@ arms of its minimum must meet the bound and both rows enter the rebuild. Unresol
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
 | `none tag reason` | masked |
 
-Where no unknown decides a comparison, `pruneKept_drops` shows each dropped term is below another by a
-difference free of unknowns. Otherwise a single rule whose entire result is the prune keeps all terms
-(`prune_result`: same maximum and effects on concrete rays). A nested prune has no such fallback.
-The original body must be effect-free, including discarded alternatives. Agreement with `rules._prune` is trusted.
+A `prune` over unknowns replays only where no unknown decides a comparison. `pruneKept_drops` shows each dropped
+term is below another by a difference free of unknowns. The original prune body must be effect-free. Specialization
+also refuses effects in conditions and discarded empty arms. Agreement with `rules._prune` is trusted.
 
 ## Proved (`Proofs/Core`)
 
@@ -187,8 +186,10 @@ and `zero`, and independence of distinct copies, noise and data. CLT requires sy
 each attained (`updateAttained_sound`). Each attained-change or covered non-lazy row using the update
 reports the selected path's premises; recipe dependencies are reported solve-wide. An edge or use is
 attained where its backward or `param_activation` rule has stated premises for both its claims and their
-attainment witnesses, and replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims
-where a decided fact picks the branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted.
+attainment witnesses, and replays at unit scales on attained readings (`Attained.gradNode`). As in forward replay,
+a direct return needs a passthrough witness for that direction, variant and result slot: padding need not pass
+its output gradient back to the input. A decided choice needs all possible branches. The readings,
+`sends`, `csum`, `osum`, `live` and `loss` are trusted.
 A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
 exponent zero on this projection. Other decided facts have no core checker yet
 (a contraction's share in an upper-bound row);

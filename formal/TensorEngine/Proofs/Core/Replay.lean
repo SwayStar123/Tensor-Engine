@@ -836,15 +836,18 @@ private def orElseRefused (a : Expr) : Bool :=
 #guard !orElseRefused (.var .sigma)
 
 -- Replaying effects under a prune is a model error, even if an empty alternative hides them.
-private def effectfulPruneRefused (b : Expr) : Bool :=
+private def effectRefused (e : Expr) (why : String) : Bool :=
   let env : Env := { op := { kind := "" }, xs := [[("$0", 1)]], p := Option.none, ctx := {} }
-  let e := Expr.prune b
   match ((e.specialize env {} []).run ([], [])).run.run' {} with
-  | .error m => m == "a prune over effects"
+  | .error m => m == why
   | .ok _ => false
 
-#guard effectfulPruneRefused (.seq (.require .unit .unit) (.var .sigma))
-#guard effectfulPruneRefused (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0))
+#guard effectRefused (.prune (.seq (.require .unit .unit) (.var .sigma))) "a prune over effects"
+#guard effectRefused (.prune (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0))) "a prune over effects"
+#guard effectRefused (.orElse (.require .unit (.input 0)) (.prune (.cat .unit (.input 0))))
+    "an effect in an empty orElse arm"
+#guard effectRefused (.ite (.absent (.emit "shared" .unit)) (.prune (.cat .unit (.input 0))) .none)
+    "an effect in a branch condition"
 
 /-! ### Minima at the result -/
 

@@ -178,7 +178,6 @@ end TensorEngine.Core.Coherence
 namespace TensorEngine.Rules
 
 #print axioms pruneKept_drops
-#print axioms prune_result
 
 end TensorEngine.Rules
 
