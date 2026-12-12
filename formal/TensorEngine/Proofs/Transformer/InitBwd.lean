@@ -46,16 +46,12 @@ lemma row0_tu {a : FTag c.L c.H c.S c.O} (h : ∃ k e, (tfZ c).ins a = .fwd k e)
 
 lemma row0_ad_A (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (.inl (.ad (.A l h p)))) ξ = row0 c T (.row (.inl (.tu (.o l h p)))) ξ := by
-  rw [row0, FNet.reR_ad tfZ_wf (ne_mom (a := .A l h p) (Or.inr trivial))]
-  rw [FTag.sum_univ_succ]
-  adj_simp
+  adj_rw
 
 lemma row0_ad_v (l : Fin c.L) (h : Fin c.H) (r : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (.inl (.ad (.v l h r)))) ξ =
       ∑ p, causalSoftmaxRow p (fun j => ms0 c T (φ (.s l h p j))) r * us0 T (.inl (.tu (.o l h p))) ξ := by
-  rw [row0, FNet.reR_ad tfZ_wf (ne_mom (a := .v l h r) (Or.inl trivial))]
-  rw [FTag.sum_univ_succ]
-  adj_simp
+  adj_rw
   refine sum_congr rfl fun p _ => ?_
   congr 1
   · congr 1
@@ -65,30 +61,22 @@ lemma row0_ad_v (l : Fin c.L) (h : Fin c.H) (r : Fin c.S) (ξ : Fin ((tfZ c).net
 
 lemma row0_ad_hid (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (.inl (.ad (.hid l p)))) ξ = c.dact (us0 T (φ (.hid l p)) ξ) * us0 T (.inl (.tu (.dn l p))) ξ := by
-  rw [row0, FNet.reR_ad tfZ_wf (ne_mom (a := .hid l p) (Or.inl trivial))]
-  rw [FTag.sum_univ_succ]
-  adj_simp
+  adj_rw
   exact congrArg₂ _ (congrArg c.dact (row0_use T (Or.inl (FNet.ins_fw_fwd (F := tfZ c) (a := .hid l p)
     (e := .row (.b l p)) rfl)) ξ)) (row0_tu T ⟨_, _, rfl⟩ ξ)
 
-
 lemma row0_ad_b (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (.inl (.ad (.b l p)))) ξ = us0 T (.inl (.tu (.hid l p))) ξ := by
-  rw [row0, FNet.reR_ad tfZ_wf (ne_mom (a := .b l p) (Or.inr trivial))]
-  rw [FTag.sum_univ_succ]
-  adj_simp
+  adj_rw
   exact row0_tu T ⟨_, _, rfl⟩ ξ
 
 lemma row0_ad_a (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (.inl (.ad (.a l p)))) ξ =
       ∑ h, (us0 T (.inl (.tu (.q l h p))) ξ + us0 T (.inl (.tu (.k l h p))) ξ + us0 T (.inl (.tu (.v l h p))) ξ) := by
-  rw [row0, FNet.reR_ad tfZ_wf (ne_mom (a := .a l p) (Or.inr trivial))]
-  rw [FTag.sum_univ_succ]
-  adj_simp
+  adj_rw
   rw [add_assoc]
   exact congrArg₂ _ (sum_congr rfl fun h _ => row0_tu T ⟨_, _, rfl⟩ ξ) (congrArg₂ _
     (sum_congr rfl fun h _ => row0_tu T ⟨_, _, rfl⟩ ξ) (sum_congr rfl fun h _ => row0_tu T ⟨_, _, rfl⟩ ξ))
-
 
 end Rows
 
@@ -267,7 +255,8 @@ theorem gA_not_ae_zero (hH : 0 < c.H) (l : Fin c.L) :
   have hR : ∀ p, (RE.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msx l.castSucc p))
       (.row (φ (.x l.castSucc p))) : GRE c).Reads fun b => (tfZ c).net.N.rk b < (tfZ c).net.N.rk a := fun p => by
     obtain ⟨a', -, rfl, -⟩ := FNet.ins_bwd_eq ha
-    exact ⟨fun _ => FNet.rk_fw_lt _ (by simp), FNet.rk_fw_lt _ (by simp)⟩
+    exact ⟨fun _ => (tfZ c).rk_lt_grk (b := .inl (.tu a')) (by simp) (.msx l.castSucc p),
+      (tfZ c).rk_lt_grk (b := .inl (.tu a')) (by simp) (.x l.castSucc p)⟩
   intro hae
   refine sum_not_ae_zero T hc (fl := fun p => .row (.inl (.ad (.a l p))))
     (fr := fun p => .scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msx l.castSucc p))
@@ -311,7 +300,8 @@ theorem gM_not_ae_zero (hdact : c.dact 0 ≠ 0) (l : Fin c.L) :
   have hR : ∀ p, (RE.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msy l p))
       (.row (φ (.y l p))) : GRE c).Reads fun b => (tfZ c).net.N.rk b < (tfZ c).net.N.rk a := fun p => by
     obtain ⟨a', -, rfl, -⟩ := FNet.ins_bwd_eq ha
-    exact ⟨fun _ => FNet.rk_fw_lt _ (by simp), FNet.rk_fw_lt _ (by simp)⟩
+    exact ⟨fun _ => (tfZ c).rk_lt_grk (b := .inl (.tu a')) (by simp) (.msy l p),
+      (tfZ c).rk_lt_grk (b := .inl (.tu a')) (by simp) (.y l p)⟩
   intro hae
   refine sum_not_ae_zero T hc (fl := fun p => .row (.inl (.ad (.b l p))))
     (fr := fun p => .scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msy l p)) (.row (φ (.y l p))))

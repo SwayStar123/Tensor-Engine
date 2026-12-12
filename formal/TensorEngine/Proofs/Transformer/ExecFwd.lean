@@ -52,7 +52,6 @@ lemma fwd_out (l : Fin c.L) (p : Fin c.S) (i : Fin n) : (V.fwd l).out p i = resi
 
 end Weights
 
-
 /-- V is the network with the IR's matrices W and vector parameters w. -/
 structure Agree (V : Weights c n) (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) :
     Prop where

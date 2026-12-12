@@ -6,7 +6,7 @@
    free init (`integral_rd_mul_row0`, from `AdamNet.FNet.reR0_indep_fw`: a transposed use's limit G-var reads its own
    matrix's coordinates and forward directions). The remaining adjoint rows (`FTag.Back`) are the rows `GBack`.
    Hence the stream adjoint at every layer correlates with R_o exactly as at the top:
-   E[ξ_(R_o) ad x_lp] = sN(ms_Lp) ℓ'_p(f_p)_o (`integral_rd_mul_dx`), and the limit outputs vanish (`fStar_zero`). -/
+   E[ξ_(R_o) ad x_lp] = sN(ms_Lp) ℓ'_p(f_p)_o (`integral_rd_mul_ad_x`), and the limit outputs vanish (`fStar_zero`). -/
 import TensorEngine.Proofs.AdamNet.Close
 import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.AdamNet.FwdTags
@@ -47,34 +47,27 @@ def GBack : (tfZ c).GTag → Prop
 lemma last_ne_castSucc {L : ℕ} (l : Fin L) : Fin.last L ≠ l.castSucc := (Fin.castSucc_lt_last l).ne'
 
 /-- The step-0 adjoint of a row: the pushes of every instruction's cotangents to it. -/
-macro "adj_simp" : tactic => `(tactic| simp [FNet.cots, tfZ_ins_eq, tfFins, fgnorm, fnrm, fsmul, FE.vjpRow,
-  Function.comp_def, RE.map, FE.toRE, ite_and, Finset.sum_add_distrib, Net.reR_cst, Net.reR_sum, Net.reR_scl,
-  Net.reR_ite, Net.reR_vmul, Net.reR_bmul, Net.reR_lip, Net.reR_vpar, last_ne_castSucc])
+scoped macro "adj_simp" : tactic => `(tactic| simp [FNet.cots, tf_ins, FE.vjpRow, Function.comp_def, RE.map, FE.toRE,
+  ite_and, Finset.sum_add_distrib, Net.reR_cst, Net.reR_sum, Net.reR_scl, Net.reR_ite, Net.reR_vmul, Net.reR_bmul,
+  Net.reR_lip, Net.reR_vpar, last_ne_castSucc])
 
 local macro "ins_tac" : tactic => `(tactic| (
-  simp [tfZ_ins_eq, tfFins, FE.NoVpar, FE.Reads, fgnorm, fnrm, fsmul, FTag.Free, FTag.Back, Fin.forall_fin_succ] at *))
+  simp [tf_ins, FE.NoVpar, FE.Reads, FTag.Free, FTag.Back, Fin.forall_fin_succ] at *))
 
 variable {c}
 
 lemma noRd (o : Fin c.O) {a : FTag c.L c.H c.S c.O} {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
     (h : (tfZ c).ins a = .row e ∨ ∃ k, (tfZ c).ins a = .fwd k e) : e.NoVpar (.rd o) := by
-  cases a
-  case x l p => cases l using Fin.cases <;> rcases h with h | ⟨k, h⟩ <;> simp [tfZ_ins_eq, tfFins] at h <;>
-    (try obtain ⟨-, rfl⟩ := h) <;> ins_tac
-  all_goals rcases h with h | ⟨k, h⟩ <;> simp [tfZ_ins_eq, tfFins] at h <;>
-    (try obtain ⟨-, rfl⟩ := h) <;> ins_tac
+  ftag_cases a => (rcases h with h | ⟨k, h⟩ <;> simp [tfZ_ins_eq, tfFins] at h <;>
+    (try obtain ⟨-, rfl⟩ := h) <;> ins_tac)
 
 lemma reads_free {a : FTag c.L c.H c.S c.O} (ha : a.Free) (b : FTag c.L c.H c.S c.O) :
     (∀ e, (tfZ c).ins b = .row e → e.Reads (· ≠ a)) ∧
       ∀ e e', (tfZ c).ins b = .mom e e' → e.Reads (· ≠ a) ∧ e'.Reads (· ≠ a) := by
   cases a <;> try exact ha.elim
   all_goals
-    cases b
-    case x l p => cases l using Fin.cases <;> refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;>
-      simp [tfZ_ins_eq, tfFins] at h <;>
-      (try obtain ⟨rfl, rfl⟩ := h) <;> ins_tac
-    all_goals refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;> simp [tfZ_ins_eq, tfFins] at h <;>
-      (try obtain ⟨rfl, rfl⟩ := h) <;> ins_tac
+    ftag_cases b => (refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;> simp [tfZ_ins_eq, tfFins] at h <;>
+      (try obtain ⟨rfl, rfl⟩ := h) <;> ins_tac)
 
 lemma tfZ_zeroLr : (tfZ c).net.ZeroLr := ⟨fun _ => zero_mul _, fun _ => zero_mul _⟩
 
@@ -164,16 +157,19 @@ lemma vpar0_gain {v : Vec c.L c.d c.O} (hv : (tfZ c).vinit v = some 1) (ξ : Fin
 omit hc in
 lemma ne_mom {a : FTag c.L c.H c.S c.O} (h : a.Back ∨ a.Free) (e e' : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)) :
     (tfZ c).ins a ≠ .mom e e' := by
-  cases a
-  case x l p => cases l using Fin.cases <;> simp [tfZ_ins_eq, tfFins]
-  all_goals simp_all [tfZ_ins_eq, tfFins, FTag.Back, FTag.Free]
+  ftag_cases a => simp_all [tfZ_ins_eq, tfFins, FTag.Back, FTag.Free]
+
+/-- The step-0 row of the adjoint of a back or free row, expanded into the pushes of the instructions. -/
+scoped macro "adj_rw" : tactic => `(tactic| (
+  rw [row0, FNet.reR_ad tfZ_wf (fun e e' => ne_mom ?_ e e'), FTag.sum_univ_succ]
+  on_goal 2 => first | exact Or.inl trivial | exact Or.inr trivial
+  adj_simp))
 
 omit hc in
 /-- n ∂L/∂z_p = Σ_o (adjoint of f_po) R_o. -/
 lemma row0_ad_z (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (.inl (.ad (.z p)))) ξ = ∑ o, ms0 c T (.inl (.ad (.f p o))) * xiV c T (.rd o) ξ := by
-  rw [row0, FNet.reR_ad tfZ_wf (ne_mom (a := .z p) (Or.inl trivial)), FTag.sum_univ_succ]
-  adj_simp
+  adj_rw
   exact sum_congr rfl fun o _ => by rw [Net.momR_zStar (FNet.ins_ad_mom (F := tfZ c) (a := .f p o) rfl), vpar0_free T
     rfl]
 
@@ -181,9 +177,7 @@ lemma row0_ad_z (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
 lemma ms0_ad_f (p : Fin c.S) (o : Fin c.O) :
     ms0 c T (.inl (.ad (.f p o))) = c.dl p (fun o' => ms0 c T ((tfZ c).fw (.f p o'))) o := by
   have hr : ∀ b : FTag c.L c.H c.S c.O, ((tfZ c).ins b).Reads (· ≠ FTag.f p o) := fun b => by
-    cases b
-    case x l p => cases l using Fin.cases <;> simp [tfZ_ins_eq, tfFins, FIns.Reads, FE.Reads, fsmul]
-    all_goals simp [tfZ_ins_eq, tfFins, FIns.Reads, FE.Reads, fgnorm, fnrm, fsmul]
+    ftag_cases b => simp [tf_ins, FIns.Reads, FE.Reads]
   rw [ms0, FNet.mStar_ad (tfZ_netReg hc) tfZ_wf T (e := .vpar (.rd o)) (e' := .row (.z p)) rfl
     (FNet.term_b_ne hr) fun _ => ⟨_, _, rfl⟩]
   change ∑ q : Fin (c.S * c.O), (if FTag.f ((lossIdx c).symm q).1 ((lossIdx c).symm q).2 = FTag.f p o then
@@ -198,9 +192,7 @@ lemma row0_ad_xL (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (.inl (.ad (.x (Fin.last c.L) p)))) ξ =
       NormNet.sN c.εN (ms0 c T ((tfZ c).fw (.msx (Fin.last c.L) p))) * row0 c T (.row (.inl (.ad (.z p)))) ξ +
         2 * ms0 c T (.inl (.ad (.msx (Fin.last c.L) p))) * row0 c T (.row ((tfZ c).fw (.x (Fin.last c.L) p))) ξ := by
-  rw [row0, FNet.reR_ad tfZ_wf (ne_mom (a := .x (Fin.last c.L) p) (Or.inl trivial))]
-  rw [FTag.sum_univ_succ]
-  adj_simp
+  adj_rw
   rw [Net.momR_zStar (FNet.ins_ad_mom (F := tfZ c) (a := .msx (Fin.last c.L) p) rfl),
     Net.momR_zStar (FNet.ins_fw_mom (F := tfZ c) (a := .msx (Fin.last c.L) p) rfl), vpar0_gain T (v := .gF) rfl]
   ring
@@ -263,19 +255,19 @@ lemma integral_rd_mul_aux (o : Fin c.O) (e f g : (tfZ c).GTag) (hf : ¬ GBack c 
   ring
 
 /-- The residual-branch adjoint dy correlates with R_o as the stream adjoint above it. -/
-lemma integral_rd_mul_dy_step (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
+lemma integral_rd_mul_ad_y_step (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
     ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.y l p)))) ξ ∂(stdPi ((tfZ c).net.K T)) =
       ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.x l.succ p)))) ξ ∂(stdPi ((tfZ c).net.K T)) := by
   simp_rw [row0_ad_y T l p]
   exact integral_rd_mul_aux T hc o _ _ _ (by simp [GBack, FTag.Back]) (by simp [GBack]) _ _
 
 /-- **One block does not change the correlation**: the norm backward terms of a block are outside `GBack`. -/
-lemma integral_rd_mul_dx_step (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
+lemma integral_rd_mul_ad_x_step (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
     ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.x l.castSucc p)))) ξ ∂(stdPi ((tfZ c).net.K T)) =
       ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.x l.succ p)))) ξ ∂(stdPi ((tfZ c).net.K T)) := by
   simp_rw [row0_ad_xs T l p]
   rw [integral_rd_mul_aux T hc o _ _ _ (by simp [GBack, FTag.Back]) (by simp [GBack]) _ _,
-    integral_rd_mul_dy_step T hc]
+    integral_rd_mul_ad_y_step T hc]
 
 omit hc in
 lemma integral_xiV_mul_xiV (v v' : Vec c.L c.d c.O) :
@@ -289,7 +281,7 @@ lemma integral_xiV_mul_xiV (v v' : Vec c.L c.d c.O) :
     simp only [this, h, ↓reduceIte]
 
 /-- The top correlation: E[ξ_(R_o) ad x_Lp] = sN(ms_Lp) ℓ_p'(f_p)_o. -/
-lemma integral_rd_mul_dxL (o : Fin c.O) (p : Fin c.S) :
+lemma integral_rd_mul_ad_xL (o : Fin c.O) (p : Fin c.S) :
     ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.x (Fin.last c.L) p)))) ξ ∂(stdPi ((tfZ c).net.K T)) =
       NormNet.sN c.εN (ms0 c T ((tfZ c).fw (.msx (Fin.last c.L) p))) *
         c.dl p (fun j => ms0 c T ((tfZ c).fw (.f p j))) o := by
@@ -315,20 +307,20 @@ lemma integral_rd_mul_dxL (o : Fin c.O) (p : Fin c.S) :
   simp
 
 /-- **The stream adjoint at every layer correlates with R_o as at the top.** -/
-theorem integral_rd_mul_dx (o : Fin c.O) (l : Fin (c.L + 1)) (p : Fin c.S) :
+theorem integral_rd_mul_ad_x (o : Fin c.O) (l : Fin (c.L + 1)) (p : Fin c.S) :
     ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.x l p)))) ξ ∂(stdPi ((tfZ c).net.K T)) =
       NormNet.sN c.εN (ms0 c T ((tfZ c).fw (.msx (Fin.last c.L) p))) *
         c.dl p (fun j => ms0 c T ((tfZ c).fw (.f p j))) o := by
   induction l using Fin.reverseInduction with
-  | last => exact integral_rd_mul_dxL T hc o p
-  | cast i ih => rw [integral_rd_mul_dx_step T hc o i p, ih]
+  | last => exact integral_rd_mul_ad_xL T hc o p
+  | cast i ih => rw [integral_rd_mul_ad_x_step T hc o i p, ih]
 
 /-- The residual-branch adjoint at every layer correlates with R_o as at the top. -/
-theorem integral_rd_mul_dy (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
+theorem integral_rd_mul_ad_y (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
     ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.y l p)))) ξ ∂(stdPi ((tfZ c).net.K T)) =
       NormNet.sN c.εN (ms0 c T ((tfZ c).fw (.msx (Fin.last c.L) p))) *
         c.dl p (fun j => ms0 c T ((tfZ c).fw (.f p j))) o := by
-  rw [integral_rd_mul_dy_step T hc, integral_rd_mul_dx T hc]
+  rw [integral_rd_mul_ad_y_step T hc, integral_rd_mul_ad_x T hc]
 
 /-- **The limit outputs vanish at init**: f_po = E[R_o z_p] = 0 (z_p does not read the readout). -/
 theorem fStar_zero (p : Fin c.S) (o : Fin c.O) : ms0 c T ((tfZ c).fw (.f p o)) = 0 := by

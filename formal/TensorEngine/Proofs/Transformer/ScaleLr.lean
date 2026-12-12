@@ -1,30 +1,12 @@
 /- The base lr scale η of `Cfg.scaleLr` in the executed transformer: the forward network of the scaled config is the
    scaled forward network (`tfF_scaleLr`, `FNet.net_scaleLr`), the limit own-update constants `ownLim` are
    nonnegative, and a positive summed constant gives `ConvergesPos` under the network's own law. -/
+import TensorEngine.Proofs.AdamNet.FwdTags
 import TensorEngine.Proofs.Transformer.Limit
 
 open MeasureTheory Finset
 
 noncomputable section
-
-namespace TensorEngine.Programs.AdamNet
-
-/-- The generated network of a scaled forward network is the scaled generated network. -/
-lemma FNet.net_scaleLr {Tag Mat Vec : Type} [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat]
-    (F : FNet Tag Mat Vec) (η : ℝ) : (F.scaleLr η).net = F.net.scaleLr η := by
-  have hg : (F.scaleLr η).grk = F.grk := by
-    funext a
-    rcases a with (a | a | a) | a <;> rfl
-  have hi : (F.scaleLr η).gins = F.gins := by
-    funext a
-    rcases a with (a | a | a) | a <;> rfl
-  have hm : (F.scaleLr η).gmgrad = F.gmgrad := rfl
-  have hv : (F.scaleLr η).gvgrad = F.gvgrad := rfl
-  unfold FNet.net Net.scaleLr
-  simp only [hg, hi, hm, hv]
-  rfl
-
-end TensorEngine.Programs.AdamNet
 
 namespace TensorEngine.Programs.Transformer
 

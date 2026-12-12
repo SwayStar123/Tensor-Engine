@@ -726,7 +726,6 @@ formal/TensorEngine/Proofs/AdamNet/Defs.lean
 formal/TensorEngine/Proofs/AdamNet/Exec.lean
 formal/TensorEngine/Proofs/AdamNet/ExecEq.lean
 formal/TensorEngine/Proofs/AdamNet/Fwd.lean
-formal/TensorEngine/Proofs/AdamNet/FwdEval.lean
 formal/TensorEngine/Proofs/AdamNet/FwdGrad.lean
 formal/TensorEngine/Proofs/AdamNet/FwdKink.lean
 formal/TensorEngine/Proofs/AdamNet/FwdParity.lean

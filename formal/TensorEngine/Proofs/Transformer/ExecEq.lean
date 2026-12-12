@@ -156,7 +156,7 @@ lemma agree_runW (c : Cfg) (T t : ℕ) {n : ℕ} (Ws : Idx ((tfF c).net.nMat T) 
 /-- **Executed network and IR run.** Training is the IR run (`Net.exRun`, from the entries read from the arrays).
     At the run's weights after t steps (`runW`), every forward field of the executed network, its outputs, scores,
     attention weights and stream ms are the IR's row expressions and moments (proved, `ExecFwd`); the backward fields
-    are by definition the IR's backward rows (`fldRE`). -/
+    are the generated adjoints `Fld.adj` (`fldRE`). -/
 theorem transformer_adam_executed (c : Cfg) {T : ℕ} (t : ℕ) {n : ℕ} (Ws : Idx ((tfF c).net.nMat T) n → ℝ) :
     (∀ F i, (runW c T Ws t).fld F i = exRow c T Ws t (fldRE F) i) ∧
     (∀ p o, (runW c T Ws t).f p o = exMom c T Ws t (.f p o)) ∧
@@ -189,8 +189,8 @@ theorem transformer_own_executed (c : Cfg) {T : ℕ} (t : ℕ) {n : ℕ} (Ws : I
       (S'.w (.gA l) i - S.w (.gA l) i) *
         exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msx l.castSucc p)) (.row ((tfF c).fw (.x l.castSucc p)))) i) ∧
     (∀ l p (i : Fin n), (runW c T Ws t).own (runW c T Ws (t + 1)) (.gainM l) p i =
-      (S'.w (.gM l) i - S.w (.gM l) i) * exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msy l p)) (.row ((tfF c).fw (.y l
-        p)))) i) ∧
+      (S'.w (.gM l) i - S.w (.gM l) i) * exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msy l p))
+        (.row ((tfF c).fw (.y l p)))) i) ∧
     (∀ p (i : Fin n), (runW c T Ws t).own (runW c T Ws (t + 1)) .gainF p i =
       (S'.w .gF i - S.w .gF i) *
         exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msx (Fin.last c.L) p)) (.row ((tfF c).fw (.x (Fin.last c.L) p))))

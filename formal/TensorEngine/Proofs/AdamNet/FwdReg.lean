@@ -7,8 +7,6 @@ open Finset
 
 noncomputable section
 
-set_option linter.unusedSectionVars false
-
 namespace TensorEngine.Programs.AdamNet
 
 open GenX
@@ -60,6 +58,7 @@ lemma toRE_reads {P : Tag → Prop} {Q : G → Prop} (hf : ∀ b, P b → Q (f b
   | lip _ _ e, h => toRE_reads hf e h
   | vmul _ e, h => toRE_reads hf e h
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma toRE_reg {bdd : Vec → Prop} : ∀ e : FE Tag Vec, e.Reg bdd → (e.toRE f).Reg bdd
   | row _, _ => trivial
   | vpar _, _ => trivial
@@ -68,7 +67,6 @@ lemma toRE_reg {bdd : Vec → Prop} : ∀ e : FE Tag Vec, e.Reg bdd → (e.toRE 
   | scl _ _ _ e, h => ⟨h.1, toRE_reg e h.2.2⟩
   | lip _ _ e, h => ⟨h.1, toRE_reg e h.2.2.2⟩
   | vmul _ e, h => ⟨h.1, toRE_reg e h.2⟩
-
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The tags read by e, all of which are rows or moments of any rank, satisfy `fun _ => True`. -/
@@ -116,6 +114,7 @@ lemma vjpRow_reads {Q : G → Prop} (hf : ∀ b, Q (f b)) (a : Tag) :
   | lip _ g' e, ē, h => vjpRow_reads hf a e (.bmul g' (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩
   | vmul v e, ē, h => vjpRow_reads hf a e (.vmul v ē) h
 
+omit [DecidableEq Vec] in
 lemma vjpRow_reg {bdd : Vec → Prop} (a : Tag) :
     ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd → (e.vjpRow f a ē).Reg bdd
   | row b, ē, _, h => by
@@ -130,6 +129,7 @@ lemma vjpRow_reg {bdd : Vec → Prop} (a : Tag) :
       ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩
   | vmul v e, ē, h, hē => vjpRow_reg a e (.vmul v ē) h.2 ⟨h.1, hē⟩
 
+omit [DecidableEq Tag] in
 lemma vjpVec_reg {bdd : Vec → Prop} (v : Vec) :
     ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd →
       ∀ q ∈ e.vjpVec f v ē, q.1.Reg bdd ∧ q.2.Reg bdd
@@ -155,7 +155,6 @@ lemma vjpVec_reg {bdd : Vec → Prop} (v : Vec) :
           exact ⟨hē, toRE_reg f e h.2⟩
         · simp at hq
       · exact vjpVec_reg v e (.vmul v' ē) h.2 ⟨h.1, hē⟩ q hq
-
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The terms of a push read the forward rows and what ē reads, and their tags are read by e. -/
@@ -194,6 +193,7 @@ lemma vjpMom_tag {P : Tag → Prop} :
   | lip _ g' e, ē, h, t, ht => vjpMom_tag e (.bmul g' (e.toRE f) ē) h t ht
   | vmul v e, ē, h, t, ht => vjpMom_tag e (.vmul v ē) h t ht
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma vjpMom_reg {bdd : Vec → Prop} :
     ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd →
       ∀ t ∈ e.vjpMom f ē, (∃ L p, PseudoLipschitz t.c L p) ∧ t.l.Reg bdd ∧ t.r.Reg bdd
@@ -278,6 +278,11 @@ structure Reg : Prop where
 variable {F}
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
+/-- Regularity does not involve the lrs. -/
+lemma Reg.scaleLr (h : F.Reg) (η : ℝ) : (F.scaleLr η).Reg :=
+  ⟨h.β₂pos, h.β₂lt, h.meps, h.veps, h.ins, h.dℓ⟩
+
+omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma rk_lt_R (a : Tag) : F.N.rk a < F.R := Nat.lt_succ_of_le (le_sup (f := F.N.rk) (mem_univ a))
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -295,6 +300,7 @@ lemma cots_reads {c : Tag} {P Q : Tag → Prop} (hP : ∀ b, P b → Q b) (h : (
     · obtain rfl := List.mem_singleton.1 hp
       exact FE.reads_mono hP e' h.2
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma cots_reg {c : Tag} (h : (F.ins c).Reg F.Bdd) : ∀ p ∈ F.cots c, p.1.Reg F.Bdd ∧ p.2.Reg F.Bdd := by
   have hu : ∃ L p, PseudoLipschitz (fun u : Fin 1 → ℝ => u 0) L p := (plx_coord (m := 1) 0).pl
   intro p hp
@@ -308,7 +314,6 @@ lemma cots_reg {c : Tag} (h : (F.ins c).Reg F.Bdd) : ∀ p ∈ F.cots c, p.1.Reg
     · exact ⟨h.1, hu, FE.toRE_reg _ e' h.2⟩
     · obtain rfl := List.mem_singleton.1 hp
       exact ⟨h.2, hu, FE.toRE_reg _ e h.1⟩
-
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The cotangents pushed by c read only the backward tags below rank n, once n is above c's transposed use. -/
@@ -351,12 +356,12 @@ lemma momTerms_reads {c : Tag} {n : ℕ} (hn : F.R + 3 * (F.R - F.N.rk c) + 1 < 
   exact FE.vjpMom_reads (fun b => show F.N.rk b < n by have := rk_lt_R (F := F) b; omega) p.1 p.2
     (cots_cot hn p hp) t ht
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma momTerms_reg (hF : F.Reg) {c : Tag} {t : MomTerm (BTag Tag) Tag Vec} (h : t ∈ F.momTerms c) :
     (∃ L p, PseudoLipschitz t.c L p) ∧ t.l.Reg F.Bdd ∧ t.r.Reg F.Bdd := by
   obtain ⟨p, hp, ht⟩ := mem_momTerms h
   have := cots_reg (hF.ins c) p hp
   exact FE.vjpMom_reg p.1 p.2 this.1 this.2 t ht
-
 
 omit [DecidableEq Vec] in
 /-- The push of a cotangent of c to the row a reads only backward tags of rank below a's adjoint. -/
@@ -428,6 +433,7 @@ lemma pl_mulLast {k : ℕ} {c : (Fin k → ℝ) → ℝ} (h : ∃ L p, PseudoLip
     LocPL.comp_pl hc (F := fun j (_ : ℝ) (u : Fin (k + 1) → ℝ) => u j.castSucc) fun j => plx_coord j.castSucc
   exact (h.mul (plx_coord (Fin.last k))).pl
 
+omit [DecidableEq Vec] [DecidableEq Mat] in
 lemma pl_loss (hF : F.Reg) (b : Tag) :
     ∃ L p, PseudoLipschitz (fun u : Fin F.K → ℝ => ∑ i, if F.loss i = b then F.dℓ i u else 0) L p := by
   have h : Plx fun u : Fin F.K → ℝ => ∑ i, if F.loss i = b then F.dℓ i u else 0 :=
@@ -437,12 +443,14 @@ lemma pl_loss (hF : F.Reg) (b : Tag) :
       exact LocPL.ite_const _ (LocPL.of_pl h)
   exact h.pl
 
+omit [DecidableEq Mat] [DecidableEq Vec] in
 lemma adRow_reg (hF : F.Reg) (a : Tag) : (F.adRow a).Reg F.Bdd := by
   simp only [adRow, RE.Reg]
   intro c i
   have h := cots_reg (hF.ins _) _ (List.get_mem (F.cots ((Fintype.equivFin Tag).symm c)) i)
   exact FE.vjpRow_reg a _ _ h.1 (RE.reg_map _ _ h.2)
 
+omit [DecidableEq Mat] [DecidableEq Vec] in
 lemma adMom_reg (hF : F.Reg) (b : Tag) : (F.adMom b).Reg F.Bdd := by
   simp only [adMom, RE.Reg]
   refine Fin.forall_fin_two.2 ⟨?_, ?_⟩
@@ -454,6 +462,7 @@ lemma adMom_reg (hF : F.Reg) (b : Tag) : (F.adMom b).Reg F.Bdd := by
     · exact ⟨pl_mulLast (momTerms_reg hF (List.get_mem (F.momTerms ((Fintype.equivFin Tag).symm c)) j)).1, trivial⟩
     · trivial
 
+omit [DecidableEq Mat] [DecidableEq Tag] in
 lemma vpairs_reg (hF : F.Reg) (v : Vec) : ∀ q ∈ F.vpairs v, q.1.Reg F.Bdd ∧ q.2.Reg F.Bdd := by
   intro q hq
   obtain ⟨l₁, hl₁, hq⟩ := List.mem_flatten.1 hq

@@ -146,7 +146,8 @@ def netW (θ : Ent c n → ℝ) (t : ℕ) : Weights c n := .ofIR (netState θ t)
 /-! ### Width-n fields -/
 
 /-- The width-n fields: streams, block intermediates, final norm output, gains, readout rows and the generated
-    backward rows (adjoints `ad a`) of the forward rows. -/
+    adjoint rows `adj a` (`ad a` of the forward instruction a; zero for a moment tag `s`, `msx`, `msy`, `f`, whose
+    adjoint is a moment). -/
 inductive Fld (L H S O : ℕ) : Type
   | x (l : Fin (L + 1)) (p : Fin S)
   | a (l : Fin L) (p : Fin S)
@@ -164,7 +165,7 @@ inductive Fld (L H S O : ℕ) : Type
   | readout (o : Fin O)
   | adj (a : FTag L H S O)
 
-/-- The generated adjoint row of forward instruction a at the weights W. -/
+/-- The generated adjoint row of forward instruction a at the weights W (zero when a is a moment). -/
 def Weights.adj (W : Weights c n) (a : FTag c.L c.H c.S c.O) : Fin n → ℝ :=
   (tfF c).net.reW W.W W.vec (.row (.inl (.ad a)))
 

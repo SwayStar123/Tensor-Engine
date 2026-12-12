@@ -14,6 +14,15 @@ noncomputable section
 
 namespace TensorEngine.Programs.Transformer
 
+/-- The simp set unfolding the transformer's forward instruction table and its expression builders. -/
+register_simp_attr tf_ins
+
+/-- Run `t` on every case of the forward tag `a`, splitting the stream `x` at its input layer. -/
+macro "ftag_cases " a:ident " => " t:tacticSeq : tactic => `(tactic| (
+  cases $a:ident with
+  | x l p => cases l using Fin.cases <;> ($t)
+  | _ => $t))
+
 /-- The vector parameters: embedding column a (E e_a), readout row o, the attention / MLP norm gain of layer l and
     the final norm gain. -/
 inductive Vec (L d O : ℕ) : Type

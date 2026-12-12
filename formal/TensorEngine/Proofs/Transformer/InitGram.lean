@@ -27,7 +27,7 @@ abbrev us0 (b : (tfZ c).GTag) (ξ : Fin ((tfZ c).net.K T) → ℝ) : ℝ :=
   (tfZ c).net.uStar T ((tfZ c).net.Ostar T) ξ ((tfZ c).net.slot b 0)
 
 /-- Unfold the forward row of a tag. -/
-macro "row_tac" : tactic => `(tactic| (
+scoped macro "row_tac" : tactic => `(tactic| (
   rw [row0, Net.reR_row_row _ _ _ tfZ_netWf (FNet.ins_fw_row rfl)]
   simp only [FE.toRE, fsmul, fgnorm, fnrm]))
 
@@ -85,28 +85,25 @@ lemma row0_A (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K 
 
 end Rows
 
-
 /-! ### The uses of one matrix -/
 
 section Uses
 
 variable {a : FTag c.L c.H c.S c.O} {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
 
-set_option hygiene false in
 /-- The forward uses of a matrix are the tags of its forward instructions. -/
-local macro "fwd_tac" : tactic => `(tactic| (
-  cases a
-  case x l₁ p₁ => cases l₁ using Fin.cases <;> simp [tfZ_ins_eq, tfFins] at h
-  all_goals simp [tfZ_ins_eq, tfFins] at h <;> first | (obtain ⟨⟨rfl, rfl⟩, -⟩ := h; exact ⟨_, rfl⟩) |
-    (obtain ⟨rfl, -⟩ := h; exact ⟨_, rfl⟩)))
+local macro "fwd_tac " a:ident h:ident : tactic => `(tactic| (
+  ftag_cases $a => (simp [tfZ_ins_eq, tfFins] at $h:ident <;> first
+    | (obtain ⟨⟨h₁, h₂⟩, -⟩ := $h; subst h₁ h₂; exact ⟨_, rfl⟩)
+    | (obtain ⟨h₁, -⟩ := $h; subst h₁; exact ⟨_, rfl⟩))))
 
-lemma fwd_down {l : Fin c.L} (h : (tfZ c).ins a = .fwd (.down l) e) : ∃ p, a = .dn l p := by fwd_tac
+lemma fwd_down {l : Fin c.L} (h : (tfZ c).ins a = .fwd (.down l) e) : ∃ p, a = .dn l p := by fwd_tac a h
 
-lemma fwd_o {l : Fin c.L} {h' : Fin c.H} (h : (tfZ c).ins a = .fwd (.o l h') e) : ∃ p, a = .o l h' p := by fwd_tac
+lemma fwd_o {l : Fin c.L} {h' : Fin c.H} (h : (tfZ c).ins a = .fwd (.o l h') e) : ∃ p, a = .o l h' p := by fwd_tac a h
 
-lemma fwd_v {l : Fin c.L} {h' : Fin c.H} (h : (tfZ c).ins a = .fwd (.v l h') e) : ∃ p, a = .v l h' p := by fwd_tac
+lemma fwd_v {l : Fin c.L} {h' : Fin c.H} (h : (tfZ c).ins a = .fwd (.v l h') e) : ∃ p, a = .v l h' p := by fwd_tac a h
 
-lemma fwd_up {l : Fin c.L} (h : (tfZ c).ins a = .fwd (.up l) e) : ∃ p, a = .hid l p := by fwd_tac
+lemma fwd_up {l : Fin c.L} (h : (tfZ c).ins a = .fwd (.up l) e) : ∃ p, a = .hid l p := by fwd_tac a h
 
 /-- A forward use of the generated network is a forward tag's. -/
 lemma fwd_fw {b : (tfZ c).GTag} {k : Mat c.L c.H} {e : RE (tfZ c).GTag (Vec c.L c.d c.O)}
@@ -115,7 +112,6 @@ lemma fwd_fw {b : (tfZ c).GTag} {k : Mat c.L c.H} {e : RE (tfZ c).GTag (Vec c.L 
   ⟨a, e₀, h1, h2⟩
 
 end Uses
-
 
 /-! ### The forward Gram matrices -/
 
@@ -237,7 +233,6 @@ theorem gram_x (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 
 theorem gram_y (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0) (l : Fin c.L) (w : Fin c.S → ℝ) :
     ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.y l p))) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) :=
   (gram_x T hc htok l.castSucc w).trans (gram_y_ge T hc l w)
-
 
 omit hc in
 lemma sN_pos (hε : 0 < c.εN) (m : ℝ) : 0 < NormNet.sN c.εN m :=

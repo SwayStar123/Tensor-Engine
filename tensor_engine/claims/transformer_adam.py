@@ -138,9 +138,9 @@ TRANSFORMER_ADAM_GRADIENT = Claim(
                "the loss Σ_p ℓ_p(f_p) of the executed network with the IR's matrices W and vector parameters w "
                "(`Weights.ofIR`) along any line (W + s dW, w + s dw) has at every time s the derivative "
                "Σ gradient · direction, with the matrix gradients `mOuterW` / (n√n) and the vector gradients "
-               "`vOuterW` / n of the generated network `(tfF c).net` at the point of the line, except at times s where some "
-               "MLP pre-activation of the executed network is in K (K = ∅ for a differentiable act); the times where "
-               "the formula fails are countably many when K is countable. Zero RMS mean squares are covered: the "
+               "`vOuterW` / n of the generated network `(tfF c).net` at the point of the line, except at times s where "
+               "some MLP pre-activation of the executed network is in K (K = ∅ for a differentiable act); the times "
+               "where the formula fails are countably many when K is countable. Zero RMS mean squares are covered: the "
                "scale is smooth on the half-line the mean squares live in. Route: reverse mode generates the "
                "adjoints of the forward IR `tfF`, whose gradients "
                "are the loss gradients (`FNet.badTimes_subset_hit`, `tfF_kinks`); the backward signals themselves "
@@ -178,8 +178,8 @@ TRANSFORMER_ADAM_SPEC = Claim(
                + _REG + ", and its per-group rates in the IR's width-n form (matrix lr η_m/√n, eps ε_m/(n√n), vector "
                "lr η_v, eps ε_v/n, with the block epsilons carrying the depth factor 1/L) are `Cfg.lrN` and "
                "`Cfg.epsN` of the group "
-               "(`tfF_mlr_gauge`, `tfF_meps_gauge`, `tfF_vlr_gauge`, `tfF_veps_gauge`). Regularity and well-formedness are "
-               "what the generic limits of `adam_net_mom_limit` and `adam_net_avg_limit` ask of an instance."),
+               "(`tfF_mlr_gauge`, `tfF_meps_gauge`, `tfF_vlr_gauge`, `tfF_veps_gauge`). Regularity and well-formedness "
+               "are what the generic limits of `adam_net_mom_limit` and `adam_net_avg_limit` ask of an instance."),
     terms=(),
     lean_identity=f"""
 ∀ (c : {X}.Cfg), {_NET}.WF ∧ ({X}.Reg c → {_NET}.Reg) ∧
@@ -225,8 +225,9 @@ TRANSFORMER_ADAM_LIMIT_PROGRAM = Claim(
                "arrays iid N(0, 1), n → ∞). Under " + _REG + ", for every L, H, S, d, O, T, inputs and loss: at every "
                "step t ≤ T the outputs, scores and ms of the stream converge in probability to the IR's limit moments "
                "(`momLim`: `momR` of `mStar`) and the attention weights to the causal softmax of the limit scores; "
-               "every degree-1 pseudo-Lipschitz average (1/n) Σ_i F(fields_i) of the fields (`Fld`, forward and "
-               "the IR's backward rows) at steps ≤ T converges to its expectation over the limit rows (`fldLim`); "
+               "every degree-1 pseudo-Lipschitz average (1/n) Σ_i F(fields_i) of the fields (`Fld`, forward and the "
+               "generated adjoints `Fld.adj`) at steps ≤ T converges to its expectation over the limit rows "
+               "(`fldLim`); "
                "and for t + 1 ≤ T the ms of every group's own update at step t + 1 converges to `ownLim`. No pivot or "
                "rank hypothesis (the frozen ideal program of `adam_net_mom_limit`). Not covered: test functions of "
                "degree > 1, positivity of the limits. " + _UPPER + ". " + _DEPTH + "."),
@@ -316,10 +317,10 @@ TRANSFORMER_ADAM_WITNESS_GRAM_POS = Claim(
     used_by=(_ENGINE + ": init positivity for the maximal-update lower bound `transformer_adam_feature_learning` "
              "(a nonzero step-1 own update, recipe step 3)"),
     statement=("Exact positivity, at the witness (`Witness`), zero lr and any T. In the frozen limit of the zero-lr "
-               "network, the step-0 gradient Gram Σ_pq E[L_p L_q] E[R_p R_q] (`GramPos`; L, R the left and right "
-               "gradient factors' step-0 limit rows) is positive for W_O and W_down in every layer and head, for "
-               "some embedding column, for the final gain and for some readout row: the criterion of "
-               "`adam_net_step_alignment`. Route: the left factors correlate with a readout row's init "
+               "network, the step-0 gradient Gram Σ_ij E[L_i L_j] E[R_i R_j] over the gradient pairs i, j (`GramPos`; "
+               "L, R the left and right gradient factors' step-0 limit rows) is positive for W_O and W_down in every "
+               "layer and head, for some embedding column, for the final gain and for some readout row: the criterion "
+               "of `adam_net_step_alignment`. Route: the left factors correlate with a readout row's init "
                "(`Net.reR0_indep`, `Net.integral_vslot_mul_reR0`), and the right factors move with the coordinate of "
                "their last use (causal softmax with a positive diagonal, nonzero W_V / W_up pivots, orthonormal "
                "tokens, act nonconstant). W_V, W_up and the block gains: `witness_initPos_bwd` (step-0 transposed "

@@ -48,39 +48,28 @@ abbrev J0 : ℕ := Fintype.card (Vec c.L c.d c.O) + Fintype.card (tfF c).GTag
 
 variable {c}
 
-lemma imp_not_imp (P Q R : Prop) : ((¬P → Q) → R) ↔ (P → R) ∧ (Q → R) := by tauto
+local macro "cots_tac " "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  intro c'
+  ftag_cases c' => simp [FNet.cots, tf_ins, FE.Tame, FE.toRE, FE.Avoids, FE.NoScl, RE.HasPar, Refines,
+    Fin.forall_fin_succ, GPar.one, Function.comp_def, RE.map, FNet.fw, imp_not_imp, forall_and, forall_eq, forall_eq',
+    $ts,*]))
 
-local macro "cots_tac " "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| simp [FNet.cots, tfF_ins_eq,
-  tfFins, fgnorm, fnrm, fsmul, FE.Tame, FE.toRE,
-  FE.Avoids, FE.NoScl, RE.HasPar, Refines, Fin.forall_fin_succ, GPar.one, Function.comp_def, RE.map, FNet.fw,
-    imp_not_imp, forall_and, forall_eq, forall_eq', $ts,*])
-
-theorem tame_R : (tfF c).Tame (rhoR c) (rhoRv c) := fun c' => by
-  cases c'
-  case x l q => cases l using Fin.cases <;> cots_tac [rhoR, rhoRv]
-  all_goals cots_tac [rhoR, rhoRv]
+theorem tame_R : (tfF c).Tame (rhoR c) (rhoRv c) := by cots_tac [rhoR, rhoRv]
 
 theorem cot_R : ∀ c', ∀ p ∈ (tfF c).cots c', ∀ a, ¬ p.1.Avoids a →
-    p.2.HasPar (rhoR c ∘ Sum.inl) (rhoRv c) (rhoR c (.inl (.ad a))) := fun c' => by
-  cases c'
-  case x l q => cases l using Fin.cases <;> cots_tac [rhoR, rhoRv]
-  all_goals cots_tac [rhoR, rhoRv]
+    p.2.HasPar (rhoR c ∘ Sum.inl) (rhoRv c) (rhoR c (.inl (.ad a))) := by cots_tac [rhoR, rhoRv]
 
-theorem pm_R : ∀ c', ∀ p ∈ (tfF c).cots c', p.1.NoScl ∨ p.2.HasPar (rhoR c ∘ Sum.inl) (rhoRv c) (-1) := fun c' => by
-  cases c'
-  case x l q => cases l using Fin.cases <;> cots_tac [rhoR, rhoRv]
-  all_goals cots_tac [rhoR, rhoRv]
-
-lemma gpar_smul (r : ℝ) (q : SignType) : GPar (fun z => r * z) q q := GPar.odd (fun x => by ring) q
+theorem pm_R : ∀ c', ∀ p ∈ (tfF c).cots c', p.1.NoScl ∨ p.2.HasPar (rhoR c ∘ Sum.inl) (rhoRv c) (-1) := by
+  cots_tac [rhoR, rhoRv]
 
 lemma rhoR_ad {a : FTag c.L c.H c.S c.O} (h : ∀ p o, a ≠ .f p o) : rhoR c (.inl (.ad a)) = -1 := by
   cases a <;> simp_all [rhoR]
 
 /-- Unfold the class conditions of a forward instruction. -/
 local macro "fw_tac" : tactic => `(tactic| (
-  simp (config := { contextual := true }) [Net.InsPar, Net.UsePar, Net.OwnPar, FNet.net, FNet.gins, tfF_ins_eq, tfFins,
-    FE.toRE, fgnorm, fnrm, fsmul, RE.HasPar, rhoR, rhoRv, flipR, flipSign, Refines, Function.comp_def, exists_sign,
-    gpar_smul, GPar.one, Fin.forall_fin_succ]))
+  simp (config := { contextual := true }) [Net.InsPar, Net.UsePar, Net.OwnPar, FNet.net, FNet.gins, tf_ins,
+    FE.toRE, RE.HasPar, rhoR, rhoRv, flipR, flipSign, Refines, Function.comp_def, exists_sign,
+    GPar.smul, GPar.one, Fin.forall_fin_succ]))
 
 /-- **R → −R is a parity of the frozen program at step 0.** -/
 theorem parityR (T : ℕ) :
@@ -90,9 +79,7 @@ theorem parityR (T : ℕ) :
     nlinarith
   · obtain rfl := Net.step_zero ha
     rcases a with (a | a | a) | ⟨a, j⟩
-    · cases a
-      case x l p => cases l using Fin.cases <;> fw_tac
-      all_goals fw_tac
+    · ftag_cases a => fw_tac
     · rcases hm : (tfF c).ins a with ⟨k, e⟩ | e | ⟨e, e'⟩
       · exact FNet.insPar_ad_row tame_R cot_R (by simp [hm])
       · exact FNet.insPar_ad_row tame_R cot_R (by simp [hm])
@@ -136,22 +123,15 @@ abbrev JQ (p r : Fin c.S) : ℕ := (tfF c).net.slot ((tfF c).fw (.s l₀ h₀ p 
 
 variable {c l₀ h₀}
 
-theorem tame_Q : (tfF c).Tame (rhoQ c l₀ h₀ 0) fun _ => 1 := fun c' => by
-  cases c'
-  case x l q => cases l using Fin.cases <;> cots_tac [rhoQ]
-  all_goals cots_tac [rhoQ]
+theorem tame_Q : (tfF c).Tame (rhoQ c l₀ h₀ 0) fun _ => 1 := by cots_tac [rhoQ]
 
 /-- Every cotangent has class 1 or is zero at step 0. -/
-theorem cot_Q1 : ∀ c', ∀ p ∈ (tfF c).cots c', p.2.HasPar (rhoQ c l₀ h₀ 0 ∘ Sum.inl) (fun _ => 1) 1 := fun c' => by
-  cases c'
-  case x l q => cases l using Fin.cases <;> cots_tac [rhoQ]
-  all_goals cots_tac [rhoQ]
+theorem cot_Q1 : ∀ c', ∀ p ∈ (tfF c).cots c', p.2.HasPar (rhoQ c l₀ h₀ 0 ∘ Sum.inl) (fun _ => 1) 1 := by
+  cots_tac [rhoQ]
 
 theorem cot_Q : ∀ c', ∀ p ∈ (tfF c).cots c', ∀ a, ¬ p.1.Avoids a →
-    p.2.HasPar (rhoQ c l₀ h₀ 0 ∘ Sum.inl) (fun _ => 1) (rhoQ c l₀ h₀ 0 (.inl (.ad a))) := fun c' => by
-  cases c'
-  case x l q => cases l using Fin.cases <;> cots_tac [rhoQ]
-  all_goals cots_tac [rhoQ]
+    p.2.HasPar (rhoQ c l₀ h₀ 0 ∘ Sum.inl) (fun _ => 1) (rhoQ c l₀ h₀ 0 (.inl (.ad a))) := by
+  cots_tac [rhoQ]
 
 lemma rhoQ_ad_refines (a : FTag c.L c.H c.S c.O) : Refines (rhoQ c l₀ h₀ 0 (.inl (.ad a))) 1 := by
   cases a <;> simp [rhoQ, Refines]
@@ -162,44 +142,32 @@ lemma ownQ1 (k : Mat c.L c.H) : (tfF c).net.OwnPar (rhoQ c l₀ h₀) (fun _ _ =
     obtain rfl : r = 0 := by omega
     exact rhoQ_ad_refines a
 
-lemma ownQ0_q (l : Fin c.L) (h : Fin c.H) :
-    (tfF c).net.OwnPar (rhoQ c l₀ h₀) (fun _ _ => 1) (.q l h) false 1 0 :=
-  FNet.ownPar_l fun r hr a e hi => by
-    obtain rfl : r = 0 := by omega
-    cases a
-    case x l' p => cases l' using Fin.cases <;> simp [tfF_ins_eq, tfFins] at hi
-    all_goals first | (simp [rhoQ, Refines]; done) | simp [tfF_ins_eq, tfFins] at hi
-
-lemma ownQ0_k (l : Fin c.L) (h : Fin c.H) :
-    (tfF c).net.OwnPar (rhoQ c l₀ h₀) (fun _ _ => 1) (.k l h) false 1 0 :=
-  FNet.ownPar_l fun r hr a e hi => by
-    obtain rfl : r = 0 := by omega
-    cases a
-    case x l' p => cases l' using Fin.cases <;> simp [tfF_ins_eq, tfFins] at hi
-    all_goals first | (simp [rhoQ, Refines]; done) | simp [tfF_ins_eq, tfFins] at hi
+/-- At step 1 the own factors of W_Q and W_K are zero. -/
+lemma ownQ0 (l : Fin c.L) (h : Fin c.H) :
+    (tfF c).net.OwnPar (rhoQ c l₀ h₀) (fun _ _ => 1) (.q l h) false 1 0 ∧
+      (tfF c).net.OwnPar (rhoQ c l₀ h₀) (fun _ _ => 1) (.k l h) false 1 0 := by
+  refine ⟨?_, ?_⟩ <;> refine FNet.ownPar_l fun r hr a e hi => ?_ <;> obtain rfl : r = 0 := by omega
+  all_goals ftag_cases a => first | (simp [rhoQ, Refines]; done) | simp [tf_ins] at hi
 
 /-- Unfold the class conditions of a forward instruction. -/
 local macro "fwq_tac" : tactic => `(tactic| (
-  simp (config := { contextual := true }) [Net.InsPar, Net.UsePar, FNet.net_ins, FNet.gins, tfF_ins_eq, tfFins, FE.toRE,
-    fgnorm, fnrm, fsmul, RE.HasPar, rhoQ, flipSign, Refines, Function.comp_def, exists_sign, gpar_smul, GPar.one,
-    Fin.forall_fin_succ, ownQ1, ownQ0_q, ownQ0_k]))
+  simp (config := { contextual := true }) [Net.InsPar, Net.UsePar, FNet.net_ins, FNet.gins, tf_ins, FE.toRE,
+    RE.HasPar, rhoQ, flipSign, Refines, Function.comp_def, exists_sign, GPar.smul, GPar.one,
+    Fin.forall_fin_succ, ownQ1, ownQ0]))
 
 /-- **W_Q^{l₀h₀} → −W_Q^{l₀h₀} is a parity of the frozen program up to the step-1 scores of (l₀, h₀).** -/
 theorem parityQ (hc : Reg c) {T : ℕ} (hT : 1 ≤ T) (p₀ r₀ : Fin c.S) :
     (tfF c).net.Parity T (fun k => decide (k = .q l₀ h₀)) (fun _ => false) (rhoQ c l₀ h₀) (fun _ _ => 1)
       (JQ c l₀ h₀ p₀ r₀) := by
-  have hC := (tfF c).net.N.lt_card ((tfF c).fw (.s l₀ h₀ p₀ r₀))
-  have hstep : ∀ {a t}, (tfF c).net.slot a t < JQ c l₀ h₀ p₀ r₀ → t ≤ 1 := fun {a t} h => by
-    by_contra ht
-    have h1 : 2 * Fintype.card (tfF c).GTag ≤ t * Fintype.card (tfF c).GTag := Nat.mul_le_mul_right _ (by omega)
-    unfold JQ Net.slot at h
-    omega
+  have hstep : ∀ {a t}, (tfF c).net.slot a t < JQ c l₀ h₀ p₀ r₀ → t ≤ 1 := fun {a t} h =>
+    Net.step_le (T := 1) (h.trans_le (by
+      have := (tfF c).net.N.lt_card ((tfF c).fw (.s l₀ h₀ p₀ r₀))
+      unfold JQ Net.slot Net.K
+      omega))
   refine ⟨Nat.succ_le_of_lt (Net.slot_lt_K hT _), fun a t ha => ?_, fun a t v ha => ?_⟩
   · rcases Nat.le_one_iff_eq_zero_or_eq_one.1 (hstep ha) with rfl | rfl
     · rcases a with (a | a | a) | ⟨a, j⟩
-      · cases a
-        case x l p => cases l using Fin.cases <;> fwq_tac
-        all_goals fwq_tac
+      · ftag_cases a => fwq_tac
       · rcases hm : (tfF c).ins a with ⟨k, e⟩ | e | ⟨e, e'⟩
         · exact FNet.insPar_ad_row tame_Q cot_Q (by simp [hm])
         · exact FNet.insPar_ad_row tame_Q cot_Q (by simp [hm])
@@ -291,9 +259,9 @@ theorem transformer_adam_qk_step1 (hc : Reg c) {T : ℕ} (hT : 1 ≤ T) (l : Fin
       ((tfF c).net.exRun T Ws 1).w ((tfF c).fw (.s l h p q))) 0 := fun p q =>
     Net.mom_limit_odd (tfF_netReg hc) tfF_netWf (parityQ hc hT p q) (Nat.lt_succ_self _) (by simp [rhoQ])
   refine ⟨hown (.q l h) (fun p => .q l h p) (fun _ => rfl) (fun p => FNet.ins_fw_fwd (a := FTag.q l h p) (e := .row (.a
-    l p)) rfl) (ownQ0_q l h),
+    l p)) rfl) (ownQ0 l h).1,
     hown (.k l h) (fun p => .k l h p) (fun _ => rfl) (fun p => FNet.ins_fw_fwd (a := FTag.k l h p) (e := .row (.a l p))
-      rfl) (ownQ0_k l h), fun p q => ⟨hsc p q, ?_⟩⟩
+      rfl) (ownQ0 l h).2, fun p q => ⟨hsc p q, ?_⟩⟩
   have h1 := GenX.cvp_comp_vec (fun r => hsc p r) (c := fun s => Ops.causalSoftmaxRow p s q)
     (AttnNet.softmaxRow_continuous p q).continuousAt
   rw [causalSoftmaxRow_const] at h1

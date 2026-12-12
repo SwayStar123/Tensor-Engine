@@ -2,7 +2,7 @@
    transposed-use tags carry backward uses, and the forward tags come first in the numbering. The adjoint row of a
    row that no row or moment reads reads only forward tags, transposed uses and moment adjoints, and no moment term
    targets an unread moment. -/
-import TensorEngine.Proofs.AdamNet.FwdEval
+import TensorEngine.Proofs.AdamNet.FwdGrad
 import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.AdamNet.Close
 
@@ -16,7 +16,49 @@ variable {Tag Mat Vec G : Type}
 
 namespace FE
 
+/-- The vector parameter v is not read. -/
+def NoVpar (v : Vec) : FE Tag Vec → Prop
+  | row _ => True
+  | vpar v' => v' ≠ v
+  | cst _ => True
+  | sum es => ∀ i, NoVpar v (es i)
+  | scl _ _ _ e => NoVpar v e
+  | lip _ _ e => NoVpar v e
+  | vmul v' e => v' ≠ v ∧ NoVpar v e
+
+/-- No moment map occurs. -/
+def NoScl : FE Tag Vec → Prop
+  | row _ => True
+  | vpar _ => True
+  | cst _ => True
+  | sum es => ∀ i, (es i).NoScl
+  | scl .. => False
+  | lip _ _ e => e.NoScl
+  | vmul _ e => e.NoScl
+
 variable [DecidableEq Tag] [DecidableEq Vec] {f : Tag → G}
+
+omit [DecidableEq Tag] in
+/-- An expression that does not read the vector parameter v pushes nothing to it. -/
+lemma vjpVec_of_not {v : Vec} : ∀ (e : FE Tag Vec) (ē : RE G Vec), NoVpar v e → e.vjpVec f v ē = []
+  | row _, _, _ => rfl
+  | vpar v', _, h => by simp [vjpVec, show v' ≠ v from h]
+  | cst _, _, _ => rfl
+  | sum es, ē, h => by simp [vjpVec, vjpVec_of_not (es _) ē (h _)]
+  | scl σ _ ms e, ē, h => vjpVec_of_not e (.scl σ (f ∘ ms) ē) h
+  | lip _ g' e, ē, h => vjpVec_of_not e (.bmul g' (e.toRE f) ē) h
+  | vmul v' e, ē, h => by simp [vjpVec, h.1, vjpVec_of_not e (.vmul v' ē) h.2]
+
+omit [DecidableEq Tag] [DecidableEq Vec] in
+/-- An expression without moment maps pushes nothing to the moments. -/
+lemma vjpMom_of_not : ∀ (e : FE Tag Vec) (ē : RE G Vec), e.NoScl → e.vjpMom f ē = []
+  | row _, _, _ => rfl
+  | vpar _, _, _ => rfl
+  | cst _, _, _ => rfl
+  | sum es, ē, h => by simp [vjpMom, vjpMom_of_not (es _) ē (h _)]
+  | scl .., _, h => h.elim
+  | lip _ g' e, ē, h => vjpMom_of_not e (.bmul g' (e.toRE f) ē) h
+  | vmul v e, ē, h => vjpMom_of_not e (.vmul v ē) h
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma toRE_readsV {v : Vec} : ∀ e : FE Tag Vec, e.NoVpar v → (e.toRE f).ReadsV (· ≠ v)
@@ -73,6 +115,20 @@ namespace FNet
 
 variable [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] {F : FNet Tag Mat Vec}
 
+/-- The generated network of a scaled forward network is the scaled generated network. -/
+lemma net_scaleLr (F : FNet Tag Mat Vec) (η : ℝ) : (F.scaleLr η).net = F.net.scaleLr η := by
+  have hg : (F.scaleLr η).grk = F.grk := by
+    funext a
+    rcases a with (a | a | a) | a <;> rfl
+  have hi : (F.scaleLr η).gins = F.gins := by
+    funext a
+    rcases a with (a | a | a) | a <;> rfl
+  have hm : (F.scaleLr η).gmgrad = F.gmgrad := rfl
+  have hv : (F.scaleLr η).gvgrad = F.gvgrad := rfl
+  unfold FNet.net Net.scaleLr
+  simp only [hg, hi, hm, hv]
+  rfl
+
 /-- The matrix uses of the generated network are the forward instructions' uses. -/
 lemma ins_fwd_eq {b : F.GTag} {k : Mat} {e : RE F.GTag Vec} (h : F.net.ins b = .fwd k e) :
     ∃ a e₀, b = F.fw a ∧ F.ins a = .fwd k e₀ ∧ e = e₀.toRE F.fw := by
@@ -98,7 +154,7 @@ lemma ins_bwd_eq {b : F.GTag} {k : Mat} {e : RE F.GTag Vec} (h : F.net.ins b = .
 omit [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] in
 /-- Forward ranks are below every non-forward rank. -/
 lemma rk_lt_grk {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') (a : Tag) : F.N.rk a < F.grk b := by
-  have : F.N.rk a < F.R := Nat.lt_succ_of_le (le_sup (f := F.N.rk) (mem_univ a))
+  have := rk_lt_R (F := F) a
   rcases b with (a' | a' | a') | ⟨a', j⟩
   · exact absurd rfl (hb a')
   all_goals simp only [grk]; omega
@@ -106,10 +162,6 @@ lemma rk_lt_grk {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') (a : Tag) : F.N.rk a <
 /-- Forward tags come before every other tag. -/
 lemma idx_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.idx (F.fw a) < F.net.N.idx b :=
   F.net.N.mono _ _ (rk_lt_grk hb a)
-
-/-- Forward tags rank below every other tag. -/
-lemma rk_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.rk (F.fw a) < F.net.N.rk b :=
-  rk_lt_grk hb a
 
 /-- The rows of the generated network by kind. -/
 lemma ins_row_eq {b : F.GTag} {e : RE F.GTag Vec} (h : F.net.ins b = .row e) :
@@ -126,7 +178,6 @@ lemma ins_row_eq {b : F.GTag} {e : RE F.GTag Vec} (h : F.net.ins b = .row e) :
     all_goals obtain rfl := h
     all_goals exact Or.inr (Or.inr ⟨a, rfl, rfl⟩)
   · cases h
-
 
 omit [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] in
 /-- No moment term targets a tag that no instruction reads. -/

@@ -114,13 +114,9 @@ def tfF : FNet (FTag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O) where
 
 variable {c}
 
-lemma tfF_ins_eq : (tfF c).ins = tfFins c := rfl
+attribute [tf_ins] tfFins fgnorm fnrm fsmul
 
-lemma tfF_loss (q : Fin (tfF c).K) :
-    (tfF c).loss q = .f ((lossIdx c).symm q).1 ((lossIdx c).symm q).2 := rfl
-
-lemma tfF_dℓ (q : Fin (tfF c).K) (m : Fin (tfF c).K → ℝ) : (tfF c).dℓ q m =
-    c.dl ((lossIdx c).symm q).1 (fun o => m (lossIdx c (((lossIdx c).symm q).1, o))) ((lossIdx c).symm q).2 := rfl
+@[tf_ins] lemma tfF_ins_eq : (tfF c).ins = tfFins c := rfl
 
 /-! ### The gauge: the IR's width-n rates are `Cfg.lrN` / `Cfg.epsN` -/
 
@@ -140,14 +136,12 @@ lemma tfF_veps_gauge (n : ℕ) (v : Vec c.L c.d c.O) : (tfF c).veps v / n = c.ep
 
 /-- Unfold the reads and ranks of a forward instruction, then compare ranks. -/
 local macro "wf_tac" : tactic => `(tactic| (
-  simp [tfF, tfFins, FIns.Reads, FE.Reads, fgnorm, fnrm, fsmul, FTag.rk, Fin.forall_fin_succ] <;>
+  simp [tfF, tf_ins, FIns.Reads, FE.Reads, FTag.rk, Fin.forall_fin_succ] <;>
   (repeat' (first | intro _ | apply And.intro)) <;> (try split_ifs) <;> omega))
 
 theorem tfF_wf : (tfF c).WF := by
   intro t
-  cases t
-  case x l p => cases l using Fin.cases <;> wf_tac
-  all_goals wf_tac
+  ftag_cases t => wf_tac
 
 /-! ### Regularity -/
 
@@ -174,7 +168,7 @@ lemma pl_smPartial {S : ℕ} (p r j : Fin S) : ∃ L q, PseudoLipschitz (smParti
     (fun _ => plx_coord _) (fun _ => plx_const _) p r).pl
 
 lemma pl_sNd {ε : ℝ} (hε : 0 < ε) : ∃ L p, PseudoLipschitz (fun u : Fin 1 → ℝ => sNd ε (u 0)) L p := by
-  have hs : Plx fun u : Fin 1 → ℝ => NormNet.sN ε (u 0) := (plx_coord 0).comp (NormNet.sN_lip hε)
+  have hs := plx_sN hε
   exact ((plx_const (-1 / 2)).mul ((hs.mul hs).mul hs)).pl
 
 lemma reg_const (r : ℝ) : (∃ B, |r| ≤ B) ∧ Lip fun _ : ℝ => r :=
@@ -182,7 +176,7 @@ lemma reg_const (r : ℝ) : (∃ B, |r| ≤ B) ∧ Lip fun _ : ℝ => r :=
 
 /-- Unfold the regularity of a forward instruction; every map is regular under `Reg`. -/
 local macro "freg_tac" hc:term : tactic => `(tactic| (
-  simp [tfF, tfFins, FNet.Bdd, FIns.Reg, FE.Reg, fgnorm, fnrm, fsmul, Fin.forall_fin_succ, lip_const_mul, reg_const,
+  simp [tfF, tf_ins, FNet.Bdd, FIns.Reg, FE.Reg, Fin.forall_fin_succ, lip_const_mul, reg_const,
     pl_sN ($hc).εN, pl_sNd ($hc).εN, pl_softmax, pl_smPartial, ($hc).act, ($hc).dact, ($hc).dactB]))
 
 theorem tfF_reg (hc : Reg c) : (tfF c).Reg where
@@ -195,9 +189,7 @@ theorem tfF_reg (hc : Reg c) : (tfF c).Reg where
     case gM l => exact div_pos (hc.eps _) (Nat.cast_pos.2 l.pos)
     all_goals exact hc.eps _
   ins a := by
-    cases a
-    case x l p => cases l using Fin.cases <;> freg_tac hc
-    all_goals freg_tac hc
+    ftag_cases a => freg_tac hc
   dℓ i := by
     obtain ⟨L, q, h⟩ := pl_dl hc ((lossIdx c).symm i).1 ((lossIdx c).symm i).2
     exact Plx.pl (LocPL.comp_pl h (F := fun o (_ : ℝ) (m : Fin (c.S * c.O) → ℝ) =>
@@ -208,14 +200,13 @@ theorem tfF_netWf : (tfF c).net.WF := FNet.net_wf tfF_wf
 /-- The forward network at zero lr: step-0 limit rows are those of this network. -/
 abbrev tfZ (c : Cfg) := (tfF c).scaleLr 0
 
-lemma tfZ_ins_eq : (tfZ c).ins = tfFins c := rfl
+@[tf_ins] lemma tfZ_ins_eq : (tfZ c).ins = tfFins c := rfl
 
 theorem tfZ_wf : (tfZ c).WF := tfF_wf
 
 theorem tfZ_netWf : (tfZ c).net.WF := FNet.net_wf tfZ_wf
 
-theorem tfZ_netReg (hc : Reg c) : (tfZ c).net.Reg := FNet.net_reg (F := tfZ c) (let h := tfF_reg hc; ⟨h.β₂pos, h.β₂lt,
-  h.meps, h.veps, h.ins, h.dℓ⟩)
+theorem tfZ_netReg (hc : Reg c) : (tfZ c).net.Reg := FNet.net_reg ((tfF_reg hc).scaleLr 0)
 
 theorem tfF_netReg (hc : Reg c) : (tfF c).net.Reg := FNet.net_reg (tfF_reg hc)
 

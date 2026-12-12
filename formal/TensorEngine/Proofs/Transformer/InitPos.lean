@@ -4,7 +4,7 @@
    (`AdamNet.Net.exists_ownVec_sq_pos`).
 
    Route (`AdamNet.gram_pos_of_corr`): the left factors (the generated adjoints `ad a`) correlate with a readout row's
-   init, E[L_p ξ_(R_o)] = b_p ≠ 0 (`integral_rd_mul_dx`), so the Gram is at least E[(Σ_p b_p R_p)²]; this is positive
+   init, E[L_p ξ_(R_o)] = b_p ≠ 0 (`integral_rd_mul_ad_x`), so the Gram is at least E[(Σ_p b_p R_p)²]; this is positive
    since Σ_p b_p R_p moves with the coordinate of its last use: W_O: Σ_p b_p A_p = Σ_r d_r V_r with d = Pᵀ b ≠ 0 (causal
    softmax, lower triangular with a positive diagonal) and the W_V pivots nonzero (`pivot_v`); W_down:
    Σ_p b_p act(h_p) with the W_up pivots nonzero (`pivot_up`) and act nonconstant; the vector parameters through
@@ -40,18 +40,16 @@ lemma GramPos.swap {c : Cfg} {T : ℕ} {g : Outer (tfZ c).GTag (Vec c.L c.d c.O)
 
 /-! ### The sums over the gradient pairs of one parameter -/
 
-set_option hygiene false in
-local macro "gm_tac" : tactic => `(tactic| (
-  change ∑ i : Fin (Fintype.card (FTag c.L c.H c.S c.O)), f (((tfZ c).gmgrad _).l i) (((tfZ c).gmgrad _).r i) = _
-  rw [FNet.sum_gmgrad _ _ hf, FTag.sum_univ_succ]
+local macro "gm_tac " c:term:max f:term:max hf:term:max : tactic => `(tactic| (
+  change ∑ i : Fin (Fintype.card (FTag ($c).L ($c).H ($c).S ($c).O)),
+    $f (((tfZ $c).gmgrad _).l i) (((tfZ $c).gmgrad _).r i) = _
+  rw [FNet.sum_gmgrad _ _ $hf, FTag.sum_univ_succ]
   simp [tfZ_ins_eq, tfFins, FE.toRE, ite_and]))
 
-set_option hygiene false in
-local macro "gv_tac" : tactic => `(tactic| (
-  change ∑ i : Fin (((tfZ c).vpairs _).length), f (((tfZ c).vpairs _).get i).1 (((tfZ c).vpairs _).get i).2 = _
+local macro "gv_tac " c:term:max f:term:max : tactic => `(tactic| (
+  change ∑ i : Fin (((tfZ $c).vpairs _).length), $f (((tfZ $c).vpairs _).get i).1 (((tfZ $c).vpairs _).get i).2 = _
   rw [FNet.sum_gvgrad, FTag.sum_univ_succ]
-  simp [FNet.cots, tfZ_ins_eq, tfFins, FE.vjpVec, FE.toRE, fgnorm, fnrm, fsmul, RE.map, Function.comp_def,
-    List.sum_ofFn]))
+  simp [FNet.cots, tf_ins, FE.vjpVec, FE.toRE, RE.map, Function.comp_def, List.sum_ofFn]))
 
 section Sums
 
@@ -60,27 +58,27 @@ variable {M : Type} [AddCommMonoid M] (f : GRE c → GRE c → M)
 lemma sum_gm_o (l : Fin c.L) (h : Fin c.H) (hf : ∀ r, f (.cst 0) r = 0) :
     ∑ i, f (((tfZ c).net.mgrad (.o l h)).l i) (((tfZ c).net.mgrad (.o l h)).r i) =
       ∑ p, f (.row (.inl (.ad (.o l h p)))) (.row (φ (.A l h p))) := by
-  gm_tac
+  gm_tac c f hf
 
 lemma sum_gm_down (l : Fin c.L) (hf : ∀ r, f (.cst 0) r = 0) :
     ∑ i, f (((tfZ c).net.mgrad (.down l)).l i) (((tfZ c).net.mgrad (.down l)).r i) =
       ∑ p, f (.row (.inl (.ad (.dn l p)))) (.lip c.act (.row (φ (.hid l p)))) := by
-  gm_tac
+  gm_tac c f hf
 
 lemma sum_gm_v (l : Fin c.L) (h : Fin c.H) (hf : ∀ r, f (.cst 0) r = 0) :
     ∑ i, f (((tfZ c).net.mgrad (.v l h)).l i) (((tfZ c).net.mgrad (.v l h)).r i) =
       ∑ p, f (.row (.inl (.ad (.v l h p)))) (.row (φ (.a l p))) := by
-  gm_tac
+  gm_tac c f hf
 
 lemma sum_gm_up (l : Fin c.L) (hf : ∀ r, f (.cst 0) r = 0) :
     ∑ i, f (((tfZ c).net.mgrad (.up l)).l i) (((tfZ c).net.mgrad (.up l)).r i) =
       ∑ p, f (.row (.inl (.ad (.hid l p)))) (.row (φ (.b l p))) := by
-  gm_tac
+  gm_tac c f hf
 
 lemma sum_gv_emb (a : Fin c.d) :
     ∑ i, f (((tfZ c).net.vgrad (.emb a)).l i) (((tfZ c).net.vgrad (.emb a)).r i) =
       ∑ p, f (.bmul (fun _ => c.x p a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 p))))) (.cst 1) := by
-  gv_tac
+  gv_tac c f
   refine sum_congr rfl fun p _ => ?_
   rw [Finset.sum_eq_single a] <;> simp (config := {contextual := true})
 
@@ -89,27 +87,27 @@ lemma sum_gv_gF :
       ∑ p, f (.row (.inl (.ad (.z p))))
         (.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msx (Fin.last c.L) p))
           (.row (φ (.x (Fin.last c.L) p)))) := by
-  gv_tac
+  gv_tac c f
 
 lemma sum_gv_gA (l : Fin c.L) :
     ∑ i, f (((tfZ c).net.vgrad (.gA l)).l i) (((tfZ c).net.vgrad (.gA l)).r i) =
       ∑ p, f (.row (.inl (.ad (.a l p))))
         (.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msx l.castSucc p))
           (.row (φ (.x l.castSucc p)))) := by
-  gv_tac
+  gv_tac c f
   rw [Finset.sum_eq_single l] <;> simp (config := {contextual := true})
 
 lemma sum_gv_gM (l : Fin c.L) :
     ∑ i, f (((tfZ c).net.vgrad (.gM l)).l i) (((tfZ c).net.vgrad (.gM l)).r i) =
       ∑ p, f (.row (.inl (.ad (.b l p))))
         (.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msy l p)) (.row (φ (.y l p)))) := by
-  gv_tac
+  gv_tac c f
   rw [Finset.sum_eq_single l] <;> simp (config := {contextual := true})
 
 lemma sum_gv_rd (o : Fin c.O) :
     ∑ i, f (((tfZ c).net.vgrad (.rd o)).l i) (((tfZ c).net.vgrad (.rd o)).r i) =
       ∑ p, f (.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .inl (.ad (.f p o))) (.row (φ (.z p)))) (.cst 1) := by
-  gv_tac
+  gv_tac c f
   refine sum_congr rfl fun p _ => ?_
   rw [Finset.sum_eq_single o] <;> simp (config := {contextual := true})
 
@@ -215,16 +213,15 @@ lemma exists_causal_ne {S : ℕ} {b : Fin S → ℝ} (hb : ∃ p, b p ≠ 0) (s 
 abbrev bTop (o : Fin c.O) (p : Fin c.S) : ℝ :=
   NormNet.sN c.εN (ms0 c T (φ (.msx (Fin.last c.L) p))) * c.dl p (fun j => ms0 c T (φ (.f p j))) o
 
-
 lemma integral_dy_mul_rd (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
     ∫ ξ, row0 c T (.row (.inl (.ad (.y l p)))) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfZ c).net.K T)) = bTop T o p := by
   simp_rw [mul_comm (row0 c T _ _)]
-  exact integral_rd_mul_dy T hc o l p
+  exact integral_rd_mul_ad_y T hc o l p
 
 lemma integral_dx_mul_rd (o : Fin c.O) (l : Fin (c.L + 1)) (p : Fin c.S) :
     ∫ ξ, row0 c T (.row (.inl (.ad (.x l p)))) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfZ c).net.K T)) = bTop T o p := by
   simp_rw [mul_comm (row0 c T _ _)]
-  exact integral_rd_mul_dx T hc o l p
+  exact integral_rd_mul_ad_x T hc o l p
 
 lemma integral_ado_mul_rd (o : Fin c.O) (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) :
     ∫ ξ, row0 c T (.row (.inl (.ad (.o l h p)))) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfZ c).net.K T)) =

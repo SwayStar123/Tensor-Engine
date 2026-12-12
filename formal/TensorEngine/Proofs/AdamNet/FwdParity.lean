@@ -143,8 +143,7 @@ variable {ρ : F.GTag → SignType} {ρv : Vec → SignType}
 def Tame (ρ : F.GTag → SignType) (ρv : Vec → SignType) : Prop :=
   ∀ c, ∀ p ∈ F.cots c, p.1.Tame (ρ ∘ F.fw) ρv
 
-omit [DecidableEq Mat] in
-omit [DecidableEq Vec] in
+omit [DecidableEq Mat] [DecidableEq Vec] in
 /-- **The adjoint row of a tame network has class κ a**, if every cotangent pushed to a has it. -/
 lemma adRow_par (hT : F.Tame ρ ρv) (κ : Tag → SignType)
     (h : ∀ c, ∀ p ∈ F.cots c, ∀ a, ¬ p.1.Avoids a → p.2.HasPar (ρ ∘ Sum.inl) ρv (κ a)) (a : Tag) :
@@ -152,8 +151,7 @@ lemma adRow_par (hT : F.Tame ρ ρv) (κ : Tag → SignType)
   have hp := List.get_mem (F.cots ((Fintype.equivFin Tag).symm c)) i
   exact FE.vjpRow_par a _ _ (hT _ _ hp) ((em _).imp_right fun ha => (RE.hasPar_map _ _ _).2 (h _ _ hp a ha))
 
-omit [DecidableEq Mat] in
-omit [DecidableEq Tag] [DecidableEq Vec] in
+omit [DecidableEq Mat] [DecidableEq Tag] [DecidableEq Vec] in
 /-- The pair moment j of c has class s' if the cotangents of c with moment maps have a class s refining to it. -/
 lemma pm_par (hT : F.Tame ρ ρv) {c : Tag} {s s' : SignType}
     (h : ∀ p ∈ F.cots c, p.1.NoScl ∨ p.2.HasPar (ρ ∘ Sum.inl) ρv s) (hs : Refines s s') (j : Fin (F.nmt c)) :
@@ -163,7 +161,6 @@ lemma pm_par (hT : F.Tame ρ ρv) {c : Tag} {s s' : SignType}
     ((h p hp).resolve_left fun hn => by simp [FE.vjpMom_of_not _ _ hn] at ht)
   refine ⟨1, s, (RE.hasPar_map _ _ _).2 (h' _ ht).1, (RE.hasPar_map _ _ _).2 (h' _ ht).2, ?_⟩
   rcases hs with rfl | rfl <;> simp [Refines]
-
 
 end Classes
 
@@ -176,9 +173,9 @@ omit [Fintype Vec] [Fintype Mat] in
 
 omit [Fintype Vec] [Fintype Mat] in
 /-- The own factors of matrix k's uses have class s at every step before t if the adjoints of those uses do. -/
-lemma ownPar_l {k : Mat} {t : ℕ} {s : SignType} (h : ∀ r < t, ∀ a e, F.ins a = .fwd k e → Refines (ρ r (.inl (.ad a)))
-  s)
- : F.net.OwnPar ρ ρv k false t s := fun r hr p => by
+lemma ownPar_l {k : Mat} {t : ℕ} {s : SignType}
+    (h : ∀ r < t, ∀ a e, F.ins a = .fwd k e → Refines (ρ r (.inl (.ad a))) s) :
+    F.net.OwnPar ρ ρv k false t s := fun r hr p => by
   show ((F.gmgrad k).l p).HasPar (ρ r) (ρv r) s
   simp only [gmgrad]
   split
@@ -263,25 +260,6 @@ lemma vecPar_grad {t : ℕ} (v : Vec)
   have hr' := (h r hr _ p hp).resolve_left fun hn => by simp [FE.vjpVec_of_not _ _ hn] at hi
   have := FE.vjpVec_par (ρ := ρ r) (f := F.fw) v p.1 _ (hT r hr _ p hp) ((RE.hasPar_map _ _ _).2 hr') _ hi
   exact ⟨ρv t v, 1, this.1, this.2, Or.inr (mul_one _)⟩
-
-/-- The slots of step 0 are the first ones, and below them there is no later step. -/
-lemma _root_.TensorEngine.Programs.AdamNet.Net.step_zero {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec]
-    {net : Net Tag Mat Vec} {a : Tag} {t : ℕ} (h : net.slot a t < Fintype.card Vec + Fintype.card Tag) : t = 0 := by
-  by_contra ht
-  have := Nat.le_mul_of_pos_left (Fintype.card Tag) (Nat.pos_of_ne_zero ht)
-  unfold Net.slot at h
-  omega
-
-lemma _root_.TensorEngine.Programs.AdamNet.Net.slot_zero_lt {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec]
-    (net : Net Tag Mat Vec) (a : Tag) : net.slot a 0 < Fintype.card Vec + Fintype.card Tag := by
-  have := net.N.lt_card a
-  unfold Net.slot
-  omega
-
-/-- No factor is an own factor before step 0. -/
-@[simp] lemma _root_.TensorEngine.Programs.AdamNet.Net.ownPar_zero {Tag Mat Vec : Type} [Fintype Tag]
-    (net : Net Tag Mat Vec) (ρ : ℕ → Tag → SignType) (ρv : ℕ → Vec → SignType) (k : Mat) (tr : Bool) (s : SignType) :
-    net.OwnPar ρ ρv k tr 0 s := fun r hr => absurd hr (Nat.not_lt_zero r)
 
 end Steps
 
