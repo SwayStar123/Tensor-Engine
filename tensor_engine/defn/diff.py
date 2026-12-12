@@ -197,9 +197,15 @@ def _leaves(defn):
             yield t.index, t
 
 
+def _scaled(t, v):
+    if isinstance(t, Param) and t.differential is not None:
+        return co("mul", v, t.differential)
+    return v
+
+
 def tangent(defn: Defn, index: int | None, seed: Term | None = None) -> Term | None:
     """Directional derivative for input index, or the parameter (None)."""
-    env = {t: seed or Slot(t.labels) for i, t in _leaves(defn) if i == index}
+    env = {t: _scaled(t, seed or Slot(t.labels)) for i, t in _leaves(defn) if i == index}
     return _forward((defn.out,), env).get(defn.out)
 
 
@@ -209,5 +215,5 @@ def adjoint(defn: Defn, seed: Term | None = None) -> dict[int | None, Term]:
     result = {}
     for i, t in _leaves(defn):
         if t in env:
-            result[i] = _plus(result.get(i), env[t])
+            result[i] = _plus(result.get(i), _scaled(t, env[t]))
     return result

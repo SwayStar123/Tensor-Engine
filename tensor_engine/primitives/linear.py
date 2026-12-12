@@ -448,7 +448,19 @@ class MatrixUse(Primitive):
         if ins[-len(operands):] != operands:
             ins = (term.B, term.P, *prefix, *operands)
         outs = ins[:-len(operands)] + group + other
-        out = _expression(term.Input(ins, 0, lookup), w, outs)
+        xs = term.Input(ins, 0, lookup)
+        if options := op.attrs.get("embedding"):
+            # Change only the differential of the table, not the table or the input.
+            weight = term.Const((), 1.)
+            if options.get("scale_grad_by_freq"):
+                frequency = term.red("sum", ins[:-1], xs)
+                weight = term.co("div", weight, term.co("clamp", frequency, attr=1.))
+            if (pad := options.get("padding_idx")) is not None:
+                rows = ins[-1]
+                index = pad if pad >= 0 else ("add", ("size", rows), pad)
+                weight = term.co("where", term.pred(("=", rows, index)), term.Const((), 0.), weight)
+            w = replace(w, differential=term.Stop(weight))
+        out = _expression(xs, w, outs)
         return term.Defn(out, lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
 

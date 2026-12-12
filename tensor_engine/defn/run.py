@@ -65,7 +65,11 @@ class _Interpreter:
         if isinstance(t, Slot) and self.seed is not None:
             return _spread(self.seed, t.labels)
         if isinstance(t, Param):
-            return _spread(self.w, t.labels)
+            w = _spread(self.w, t.labels)
+            if t.differential is None:
+                return w
+            scale = _aligned(self.value(t.differential), w.axes)
+            return _Value(self.w.detach() + scale * (self.w - self.w.detach()), w.axes)
         if isinstance(t, Fac):
             return _Value(torch.tensor(self.ctx.factor(self.op), dtype=self.ctx.dtype, device=self.device), [])
         if isinstance(t, Const):
