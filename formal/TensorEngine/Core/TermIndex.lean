@@ -14,7 +14,7 @@ inductive Size where
   | mul (a b : Size)
   | div (a b : Size)
   | unknown
-  deriving Repr, Inhabited, DecidableEq, BEq
+  deriving Repr, Inhabited, DecidableEq
 
 structure Frame where
   lo : Size
@@ -22,7 +22,7 @@ structure Frame where
   stride : Size
   dilation : Size
   kernel : Size
-  deriving Repr, Inhabited, DecidableEq, BEq
+  deriving Repr, Inhabited, DecidableEq
 
 /-- An operation on one coordinate. A bound coordinate ranges over all entries of its label. -/
 inductive Action where
@@ -38,7 +38,7 @@ inductive Action where
   | part (out i : Nat) (axes : List Nat)
   | radix (axes outs : List Nat)
   | unknown
-  deriving Repr, Inhabited, DecidableEq, BEq
+  deriving Repr, Inhabited, DecidableEq
 
 /-- Which coordinate to substitute into the principal argument. -/
 def Action.source (l : Nat) : Action → Nat
@@ -50,7 +50,7 @@ inductive Expr where
   | bound (l : Nat)
   | apply (l : Nat) (op : Action) (arg : Expr)
   | unknown
-  deriving Repr, Inhabited, DecidableEq, BEq
+  deriving Repr, Inhabited, DecidableEq
 
 abbrev Indices := List (Nat × List Expr)
 
@@ -65,8 +65,8 @@ def substitute (xs : Indices) (l : Nat) (op : Action) : List Expr :=
   | .radix _ outs =>
     if outs.all fun w => lookup xs w == [.output w] then [.apply l op .unknown] else [.unknown]
   | .affine _ tap _ =>
-    if tap.all fun k => match lookup xs k with
-        | [.bound _] | [.apply _ (.part ..) (.bound _)] => true
+    if tap.all fun k => (lookup xs k).all fun e => match e with
+        | .bound _ | .apply _ (.part ..) (.bound _) => true
         | _ => false
     then
       (lookup xs (op.source l)).map (.apply l op ·)

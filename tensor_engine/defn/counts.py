@@ -6,6 +6,8 @@ its slot unproven), unless a `Sel` keeps fewer than all its entries at some size
 of its selection's size (`ForwardSum.count_alias`)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..exponents import ONE
 from ..graph import Dim, Op
 from ..primitives.base import ForwardSum, feature_sum_axis
@@ -45,6 +47,7 @@ def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[Forw
         kept = [lab for lab in labels if lab.sort == term.FEATURE and (lab not in supports or supports[lab].every)]
         if unnamed := [lab.name for lab in kept if not named.get(lab)]:
             raise ValueError(f"{op.kind}: summed labels {unnamed} name no input or parameter slot")
+
         def anchor(lab):
             axis = at.get(lab)
             slot = named[lab][0] if axis is None else next(s for s in named[lab] if s[0] == "in")
@@ -55,7 +58,9 @@ def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[Forw
         return ForwardSum(what, length, False, axes, count_alias=alias)
 
     sums = []
-    for t in term.walk(defn.out):
+    nodes = term.walk(defn.out)
+    normal = reads.normalizers(op, defn, nodes) if any(isinstance(t, term.Co) and t.fn == "exp" for t in nodes) else {}
+    for t in nodes:
         known[t] = _support(t, known)
         if not isinstance(t, (term.Ein, term.Red, term.Rec, term.Fold)) or t.name is None:
             continue
@@ -64,9 +69,14 @@ def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[Forw
             if not any(isinstance(a, term.Input) and a.one_hot and set(summed) & set(a.labels) for a in t.args):
                 sums.append(total(t.name, summed, t.args, {}))
         elif isinstance(t, term.Red):
-            sums.append(total(t.name, t.over, (t.arg,), dict(zip(t.over, t.axes))))
+            s = total(t.name, t.over, (t.arg,), dict(zip(t.over, t.axes)))
+            sums.append(replace(s, bounded=True, fixed_sums_of=normal[t]) if t in normal else s)
         elif isinstance(t, term.Fold):
             sums.append(ForwardSum(t.name, t.count, False, axes=None))
         else:
             sums.append(ForwardSum(t.name, t.memory, False, axes=None))
-    return tuple(dict.fromkeys(sums))
+    unique = []
+    for s in sums:
+        if s not in unique:
+            unique.append(s)
+    return tuple(unique)

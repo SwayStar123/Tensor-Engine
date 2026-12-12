@@ -44,7 +44,7 @@ def _inputs(defn: term.Defn) -> dict[int, term.Input]:
     return {t.index: t for t in term.walk(defn.out) if isinstance(t, term.Input)}
 
 
-def _encode(op: Op, defn: term.Defn) -> str:
+def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
     ids = {id(t): k for k, t in enumerate(nodes)}
@@ -124,6 +124,8 @@ def _encode(op: Op, defn: term.Defn) -> str:
             return f"stop {own} {ids[id(t.arg)]}"
         if isinstance(t, term.Fold):
             return f"fold {own} {ids[id(t.step)]} {ids[id(t.stream)]}"
+        if isinstance(t, term.Const) and not t.labels and isinstance(t.value, float) and t.value == float("-inf"):
+            return "masked"
         if isinstance(t, term.Const) and t.like is not None:
             return f"shape {own} {ids[id(t.like)]}"
         if isinstance(t, (term.Const, term.Buf)) and any(l.sort in (term.POSITION, term.KEY) for l in t.labels):
@@ -142,7 +144,8 @@ def _encode(op: Op, defn: term.Defn) -> str:
         if isinstance(t, term.Co):
             return f"co {own} {core._name(t.fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
-            return f"red {own} {ls(t.over)} {ids[id(t.arg)]}"
+            tag = "sum" if t.how == "sum" else "red"
+            return f"{tag} {own} {ls(t.over)} {ids[id(t.arg)]}"
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
         if isinstance(t, term.Move):
@@ -165,7 +168,20 @@ def _encode(op: Op, defn: term.Defn) -> str:
     def label(lab):
         base = lab.dim.base_size or 0 if lab.dim is not None else 0
         scale = 0 if lab.dim is None else 1 if not lab.dim.size.powers else scales.setdefault(lab.dim.size, len(scales) + 2)
-        return f"{SORTS[lab.sort]} {base} {scale} {size(lab.extent)}"
+        extent = lab.extent
+        if isinstance(extent, Dim) and extent.extent is not None:
+            extent = extent.extent
+        attrs = op.attrs
+        if lab.sort == term.KEY and "plain_rows" in attrs:
+            from ..exponents import ONE
+            from ..index_maps import at_least
+            if isinstance(extent, Dim):
+                many = (extent.base_size or 0) >= 2 and ONE.le(extent.size)
+            else:
+                many = extent not in (None, "infer") and not isinstance(extent, term.Label) and at_least(extent, 2)
+            facts = (attrs["plain_rows"], attrs.get("nonempty_rows", False), many)
+            return f"pair {base} {scale} {size(extent)} " + " ".join(str(int(v)) for v in facts)
+        return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
     masks = []
     for i, leaf in leaves.items():
@@ -177,8 +193,19 @@ def _encode(op: Op, defn: term.Defn) -> str:
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
-    return " ".join(["reads.term", str(len(labels)), *map(label, labels), str(len(masks)), *masks,
+    return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
                      str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
+
+
+@core.verified(lambda op, defn, nodes: {})
+def normalizers(op, defn, nodes):
+    """Sums that normalise exponentials, each with its direct feature logits if any."""
+    tokens = iter(ask(_encode(op, defn, "reads.norms")).split())
+    found = {}
+    for _ in range(int(next(tokens))):
+        total, direct = nodes[int(next(tokens))], next(tokens)
+        found[total] = None if direct == "_" else op.inputs[int(direct)]
+    return found
 
 
 def _verdict(token: str) -> bool | None:
@@ -230,7 +257,11 @@ def reads(op: Op, defn: term.Defn) -> Reads:
         if next(tokens) == "1":
             consumed.append(i)
         through = next(tokens) == "1"
-        maps.append(Map(positions, keys, features, passes, detached, lag, unsure, through))
+        support = None
+        if keys.endswith("2"):
+            from ..primitives.softmax import TWO_VISIBLE_KEYS
+            keys, support = keys[:-1], (2, TWO_VISIBLE_KEYS)
+        maps.append(Map(positions, keys, features, passes, detached, lag, unsure, through, support))
         absent = _verdict(next(tokens))
         verdicts = [_verdict(next(tokens)) for _ in range(int(next(tokens)))]
         local.append((dict(zip(op.inputs[i].dims, verdicts)), absent))
