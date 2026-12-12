@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.GaussianMatrixRows
 import Mathlib.MeasureTheory.Integral.DominatedConvergence
+import Mathlib.Probability.Distributions.Gaussian.Real
 
 open MeasureTheory ProbabilityTheory Filter Set
 open scoped Topology

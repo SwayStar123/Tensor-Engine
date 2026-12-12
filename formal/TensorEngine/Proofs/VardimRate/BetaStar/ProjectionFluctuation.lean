@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.GaussianRows
 import TensorEngine.Proofs.Programs.Measurable.CondLaw
+import TensorEngine.Proofs.VardimRate.BetaStar.InnovationSupport
+import TensorEngine.Proofs.VardimRate.BetaStar.ResidualProgram
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal NNReal InnerProductSpace

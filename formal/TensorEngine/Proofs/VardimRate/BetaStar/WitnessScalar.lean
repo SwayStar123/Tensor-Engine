@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.SquareValidity
-import TensorEngine.Proofs.Limits.Clip
 
 noncomputable section
 

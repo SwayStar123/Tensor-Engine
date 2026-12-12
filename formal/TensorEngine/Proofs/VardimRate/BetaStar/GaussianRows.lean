@@ -1,9 +1,8 @@
+import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.VardimRate.BetaStar.InnovationSupport
 import TensorEngine.Proofs.VardimRate.BetaStar.ResidualProgram
-import TensorEngine.Proofs.VardimRate.BetaStar.SequentialLaw
 import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
-import Mathlib.Probability.ProductMeasure
-import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInnovation
+import TensorEngine.Proofs.VardimRate.BetaStar.SequentialLaw
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal InnerProductSpace

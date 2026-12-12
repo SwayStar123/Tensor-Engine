@@ -1,6 +1,4 @@
 import Mathlib.Analysis.Matrix.MeasurableSpace
-import Mathlib.Data.Matrix.Mul
-import Mathlib.MeasureTheory.Group.Arithmetic
 import Mathlib.MeasureTheory.Constructions.BorelSpace.Real
 
 open MeasureTheory Finset

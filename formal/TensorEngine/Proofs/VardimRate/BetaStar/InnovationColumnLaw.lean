@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.InnovationFromResidual
+import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
+import TensorEngine.Proofs.VardimRate.BetaStar.GaussianProjectionCompletion
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix InnerProductSpace

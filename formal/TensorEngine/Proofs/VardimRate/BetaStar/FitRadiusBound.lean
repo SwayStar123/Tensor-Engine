@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.InputFitEnvelope
 import TensorEngine.Proofs.VardimRate.BetaStar.FitQueryIndices
+import TensorEngine.Proofs.VardimRate.BetaStar.InputFitEnvelope
 
 open MeasureTheory Finset
 open scoped InnerProductSpace

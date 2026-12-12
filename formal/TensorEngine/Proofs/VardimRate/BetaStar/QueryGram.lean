@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.InverseIdentity
+import TensorEngine.Proofs.VardimRate.BetaStar.QueryOrthogonality
 
 open Finset
 open scoped InnerProductSpace

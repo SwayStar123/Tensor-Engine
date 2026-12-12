@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.ReverseBasis
 import TensorEngine.Proofs.VardimRate.BetaStar.FitQueryIndices
 import TensorEngine.Proofs.VardimRate.BetaStar.InputFitCross
+import TensorEngine.Proofs.VardimRate.BetaStar.ReverseBasis
 
 open MeasureTheory Finset
 open scoped InnerProductSpace

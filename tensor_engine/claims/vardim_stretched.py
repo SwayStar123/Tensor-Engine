@@ -6,9 +6,6 @@ from .core import Bounds, Claim, claim_exports
 
 AREA = "VardimStretched"
 LEAN_IMPORTS = (
-    "TensorEngine.Proofs.VardimPL.FeedbackContinuity",
-    "TensorEngine.Proofs.VardimRate.BalancedProfile",
-    "TensorEngine.Proofs.VardimRate.Stretched",
     "TensorEngine.Proofs.VardimRate.BetaStar.Schedule",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")

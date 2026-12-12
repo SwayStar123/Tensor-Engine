@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.Programs.BPLikePlus.Yang
+import TensorEngine.Proofs.VardimRate.BetaStar.HatLaw
 import TensorEngine.Proofs.VardimRate.BetaStar.StagePrefix
 
 open MeasureTheory ProbabilityTheory Finset

@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInput
-import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.FitPrefix
-import TensorEngine.Proofs.VardimRate.BetaStar.RemainderWeighted
 
 open MeasureTheory Finset
 open scoped InnerProductSpace

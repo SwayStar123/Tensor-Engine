@@ -1,8 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.NormalEquations
-import TensorEngine.Proofs.VardimRate.BetaStar.HatLaw
-import TensorEngine.Proofs.VardimRate.BetaStar.StageCorrection
-import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.VardimRate.BetaStar.GateObservables
+import TensorEngine.Proofs.VardimRate.BetaStar.StageCorrection
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped MatrixOrder Matrix Topology

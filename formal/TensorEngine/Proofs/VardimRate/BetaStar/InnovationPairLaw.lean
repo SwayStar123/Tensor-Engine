@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.AdaptiveProgramResidual
 import TensorEngine.Proofs.VardimRate.BetaStar.InnovationReadout
-import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix InnerProductSpace

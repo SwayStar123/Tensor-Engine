@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Reflection
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 
 open MeasureTheory
 open scoped ENNReal

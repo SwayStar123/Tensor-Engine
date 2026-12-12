@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.ScheduleBounds
 import TensorEngine.Proofs.VardimRate.BetaStar.Main
-import TensorEngine.Proofs.VardimRate.StretchedWitness
-import TensorEngine.Proofs.VardimRate.BalancedTracking
+import TensorEngine.Proofs.VardimRate.BetaStar.ScheduleBounds
 
 open MeasureTheory Filter
 open scoped ENNReal Topology

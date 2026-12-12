@@ -1,4 +1,6 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.InnovationColumnLaw
+import TensorEngine.Proofs.VardimRate.BetaStar.InnovationFromResidual
+import TensorEngine.Proofs.VardimRate.BetaStar.InnovationInputs
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix InnerProductSpace

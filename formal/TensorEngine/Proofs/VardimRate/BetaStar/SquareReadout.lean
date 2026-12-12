@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.SpikeExecution
-import TensorEngine.Proofs.VardimRate.BetaStar.WitnessNormalization
-import TensorEngine.Proofs.VardimReal.RealRecursionLaw
+import TensorEngine.Proofs.VardimRate.BetaStar.Witnesses
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix ENNReal

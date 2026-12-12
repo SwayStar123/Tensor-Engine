@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.VarianceCenter
-import TensorEngine.Proofs.VardimRate.BetaStar.FreshGain
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix

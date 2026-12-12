@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.FreshSquare
+import TensorEngine.Proofs.VardimRate.BetaStar.GaussianMatrixRows
 import TensorEngine.Proofs.VardimRate.BetaStar.VarianceReadoutMean
 
 open MeasureTheory ProbabilityTheory Finset

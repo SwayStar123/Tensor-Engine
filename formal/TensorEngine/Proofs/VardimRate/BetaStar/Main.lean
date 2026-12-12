@@ -1,10 +1,9 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.SampleTail
-import TensorEngine.Proofs.VardimRate.BetaStar.GoodProbability
 import TensorEngine.Proofs.VardimRate.BetaStar.Anchor
+import TensorEngine.Proofs.VardimRate.BetaStar.GoodProbability
 import TensorEngine.Proofs.VardimRate.BetaStar.Remainder
+import TensorEngine.Proofs.VardimRate.BetaStar.SampleTail
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessLinear
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessSpike
-import TensorEngine.Proofs.ProgramsModes.ClassRows
 
 open MeasureTheory Finset
 open scoped ENNReal

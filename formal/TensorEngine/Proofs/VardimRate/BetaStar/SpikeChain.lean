@@ -1,6 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Witnesses
-import TensorEngine.Proofs.VardimRate.BetaStar.Reflection
-
 import TensorEngine.Proofs.VardimRate.BetaStar.ChainProbability
 import TensorEngine.Proofs.VardimRate.BetaStar.SpikeAmplification
 open MeasureTheory ProbabilityTheory

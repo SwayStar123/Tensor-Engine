@@ -1,9 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.VarianceExecute
 import TensorEngine.Proofs.VardimRate.BetaStar.FreshGain
-import TensorEngine.Proofs.VardimRate.BetaStar.VarianceReadoutMean
-import TensorEngine.Proofs.VardimRate.BetaStar.ChainLimit
-import TensorEngine.Proofs.VardimRate.BetaStar.SquareReadout
-import TensorEngine.Proofs.VardimRate.BetaStar.SpikeChain
+import TensorEngine.Proofs.VardimRate.BetaStar.VarianceExecute
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessNormalization
 
 open MeasureTheory ProbabilityTheory Finset Filter

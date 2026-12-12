@@ -1,7 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.FitMomentBound
 import TensorEngine.Proofs.VardimRate.BetaStar.FitRadiusBound
-import TensorEngine.Proofs.VardimRate.BetaStar.RemainderWeighted
-import TensorEngine.Proofs.VardimRate.BetaStar.ReverseBasis
 import TensorEngine.Proofs.VardimRate.BetaStar.OutputFitBounds
 
 open MeasureTheory Finset

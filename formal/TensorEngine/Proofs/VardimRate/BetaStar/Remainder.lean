@@ -1,5 +1,6 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.ApproxEquations
 import TensorEngine.Proofs.VardimRate.BetaStar.FittedReadout
-import TensorEngine.Proofs.VardimRate.BetaStar.RemainderControl
+import TensorEngine.Proofs.VardimRate.BetaStar.RemainderGram
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal InnerProductSpace

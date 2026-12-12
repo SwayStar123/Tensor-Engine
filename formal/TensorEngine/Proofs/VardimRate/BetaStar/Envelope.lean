@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.GaussianAverage
 import TensorEngine.Proofs.VardimRate.BetaStar.GaussianRows
 
 open MeasureTheory ProbabilityTheory Finset Filter Set

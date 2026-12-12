@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.RemainderGram
-import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
-import TensorEngine.Proofs.VardimRate.BetaStar.PLTransferUniform
+import TensorEngine.Proofs.VardimRate.BetaStar.RemainderControl
 
 open MeasureTheory Finset
 open scoped InnerProductSpace

@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.StageStep
-import TensorEngine.Proofs.VardimRate.BetaStar.FitQueryIndices
 import TensorEngine.Proofs.VardimRate.BetaStar.NormalEquations
+import TensorEngine.Proofs.VardimRate.BetaStar.StageStep
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix MatrixOrder

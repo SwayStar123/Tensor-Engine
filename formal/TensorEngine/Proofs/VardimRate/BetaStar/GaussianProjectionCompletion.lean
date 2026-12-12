@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.GaussianMatrixRows
-import TensorEngine.Proofs.Programs.Gauss
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix

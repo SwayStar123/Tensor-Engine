@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.RowStein
-import TensorEngine.Proofs.VardimRate.BetaStar.ApproxEquations
 import TensorEngine.Proofs.VardimRate.BetaStar.PopulationBounds
-import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
+import TensorEngine.Proofs.VardimRate.BetaStar.RowStein
+import TensorEngine.Proofs.VardimRate.BetaStar.RowStructure
 
 open MeasureTheory Finset
 open scoped InnerProductSpace

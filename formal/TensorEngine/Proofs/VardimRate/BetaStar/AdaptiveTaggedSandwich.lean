@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.AdaptiveTaggedProjection
+import TensorEngine.Proofs.VardimRate.BetaStar.ProgramSupport
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix InnerProductSpace

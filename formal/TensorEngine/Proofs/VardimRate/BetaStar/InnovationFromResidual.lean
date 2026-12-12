@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.InnovationInputs
 import TensorEngine.Proofs.VardimRate.BetaStar.ObservedAction
+import TensorEngine.Proofs.VardimRate.BetaStar.QueryProjector
 
 open Finset
 open scoped Matrix InnerProductSpace

@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.RowStructure
-import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
 import TensorEngine.Proofs.VardimRate.BetaStar.RowGrowth
-import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
 
 open MeasureTheory Finset
 

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Truncation
 import TensorEngine.Proofs.VardimRate.BetaStar.TruncatedMGF
 
 open MeasureTheory ProbabilityTheory Finset Set Filter

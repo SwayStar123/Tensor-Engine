@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInput
 import Mathlib.Probability.ProductMeasure
+import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
 
 open MeasureTheory ProbabilityTheory
 

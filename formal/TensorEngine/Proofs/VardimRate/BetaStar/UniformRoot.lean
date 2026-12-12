@@ -1,9 +1,8 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.ObservableControl
-import TensorEngine.Proofs.VardimRate.BetaStar.EventRates
-import TensorEngine.Proofs.VardimRate.BetaStar.ParameterNet
-import TensorEngine.Proofs.VardimRate.BetaStar.NetBound
-import TensorEngine.Proofs.VardimRate.BetaStar.GaussianRows
 import TensorEngine.Proofs.VardimRate.BetaStar.GaussianRoot
+import TensorEngine.Proofs.VardimRate.BetaStar.GaussianRows
+import TensorEngine.Proofs.VardimRate.BetaStar.NetBound
+import TensorEngine.Proofs.VardimRate.BetaStar.ObservableControl
+import TensorEngine.Proofs.VardimRate.BetaStar.ParameterNet
 
 open MeasureTheory ProbabilityTheory Finset Filter Set
 open scoped ENNReal Topology

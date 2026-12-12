@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.RemainderStep
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import TensorEngine.Proofs.VardimRate.BetaStar.RemainderStep
 
 open MeasureTheory Filter Finset
 open scoped InnerProductSpace Topology

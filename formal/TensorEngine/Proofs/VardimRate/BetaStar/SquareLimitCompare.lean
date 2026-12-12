@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.SquareReadout
 import TensorEngine.Proofs.VardimRate.BetaStar.VarianceReadoutMean
 import TensorEngine.Proofs.VardimReal.RealRecursionStep
-import TensorEngine.Proofs.Programs.Measurable.Projected
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix MatrixOrder

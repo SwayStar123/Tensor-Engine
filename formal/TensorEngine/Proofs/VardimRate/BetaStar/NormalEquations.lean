@@ -1,8 +1,7 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.RowStructure
 import TensorEngine.Proofs.VardimRate.BetaStar.ApproxEquations
 import TensorEngine.Proofs.VardimRate.BetaStar.FitQueryIndices
 import TensorEngine.Proofs.VardimRate.BetaStar.RowGrowth
-import TensorEngine.Proofs.VardimPL.LawStability
+import TensorEngine.Proofs.VardimRate.BetaStar.RowStructure
 
 open MeasureTheory Finset
 

@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.ChainRoundtrip
 import TensorEngine.Proofs.VardimRate.BetaStar.FreshSquare
-import TensorEngine.Proofs.VardimRate.StretchedWitness
+import TensorEngine.Proofs.VardimRate.BetaStar.SpikeGaussianBlock
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix ENNReal

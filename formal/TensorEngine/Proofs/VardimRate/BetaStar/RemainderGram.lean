@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.FitQueryIndices
 import TensorEngine.Proofs.VardimRate.BetaStar.RemainderControl
-import TensorEngine.Proofs.VardimRate.BetaStar.RowGrowth
 
 open MeasureTheory Finset
 open scoped InnerProductSpace

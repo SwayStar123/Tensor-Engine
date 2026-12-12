@@ -1,5 +1,7 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.GaussianMatrixRows
-import TensorEngine.Proofs.VardimRate.BetaStar.SpikeExecution
+import Mathlib.Algebra.Order.Star.Real
+import Mathlib.Analysis.Matrix.MeasurableSpace
+import TensorEngine.Proofs.Programs.Univ.Layered.Split
+import TensorEngine.Proofs.VardimRate.BetaStar.Reflection
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal NNReal Matrix

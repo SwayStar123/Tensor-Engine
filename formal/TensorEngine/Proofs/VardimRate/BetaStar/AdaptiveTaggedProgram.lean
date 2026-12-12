@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.AdaptiveMatrixReuse
+import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Matrix
 import TensorEngine.Proofs.VardimRate.BetaStar.TaggedExecution
-import TensorEngine.Proofs.VardimRate.BetaStar.QueryProjector
+import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInput
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix

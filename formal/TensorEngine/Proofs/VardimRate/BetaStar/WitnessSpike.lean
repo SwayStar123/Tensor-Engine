@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessReadout
-import TensorEngine.Proofs.VardimRate.BetaStar.WitnessValidity
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal NNReal

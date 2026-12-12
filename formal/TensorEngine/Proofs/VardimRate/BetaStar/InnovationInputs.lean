@@ -1,7 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.FreshAuxiliary
-import TensorEngine.Proofs.VardimRate.BetaStar.ProgramSupport
-import TensorEngine.Proofs.VardimRate.BetaStar.QueryProjector
-import TensorEngine.Proofs.VardimRate.BetaStar.GaussianProjectionCompletion
+import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInput
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix InnerProductSpace

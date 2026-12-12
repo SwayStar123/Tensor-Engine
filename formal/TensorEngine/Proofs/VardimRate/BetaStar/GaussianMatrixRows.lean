@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.MatrixMeasurable
+import Mathlib.Analysis.Matrix.MeasurableSpace
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Programs.Univ.Layered.Split
 

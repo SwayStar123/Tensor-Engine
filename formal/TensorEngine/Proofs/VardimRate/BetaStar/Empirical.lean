@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
-import TensorEngine.Proofs.VardimRate.BetaStar.GaussianAverage
-import TensorEngine.Proofs.VardimRate.BetaStar.RowLipschitz
+import TensorEngine.Proofs.VardimRate.BetaStar.Rows
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal InnerProductSpace

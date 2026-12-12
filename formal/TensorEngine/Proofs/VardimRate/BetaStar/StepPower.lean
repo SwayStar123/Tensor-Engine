@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.Degrees
-import TensorEngine.Proofs.VardimRate.BetaStar.InputFitCoordinates
-import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
+import TensorEngine.Proofs.VardimRate.BetaStar.Rows
 
 noncomputable section
 

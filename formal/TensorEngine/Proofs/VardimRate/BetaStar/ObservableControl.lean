@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
-import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
 import TensorEngine.Proofs.VardimRate.BetaStar.RowLipschitz
+import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
 import TensorEngine.Proofs.VardimRate.BetaStar.RowStructure
 
 open MeasureTheory ProbabilityTheory Finset

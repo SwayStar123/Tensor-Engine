@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.HatLaw
-import TensorEngine.Proofs.Programs.BPLikePlus.Yang
-import TensorEngine.Proofs.VardimReal.RealRecursionStep
+import TensorEngine.Proofs.VardimRate.BetaStar.Rows
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix MatrixOrder

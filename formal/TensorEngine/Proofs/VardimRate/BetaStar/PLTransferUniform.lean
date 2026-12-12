@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
+import TensorEngine.Proofs.VardimPL.Transfer
 import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
 
 open Finset
@@ -10,7 +10,7 @@ namespace TensorEngine.VardimReal.BetaStar
 
 /-- The normalized L¹ row norm is bounded by the Euclidean RMS. -/
 theorem lpAvg_one_le_rms {N : ℕ} (hN : 0 < N) (f : Fin N → ℝ) :
-    lpAvg 1 f ≤ ‖(WithLp.toLp 2 f : Vec (Fin N))‖/Real.sqrt (N:ℝ) := by
+    lpAvg 1 f ≤ ‖(WithLp.toLp 2 f : EuclideanSpace ℝ (Fin N))‖/Real.sqrt (N:ℝ) := by
   have hn : (0:ℝ) < N := by exact_mod_cast hN
   have hC := sum_mul_sq_le_sq_mul_sq (s := (univ : Finset (Fin N))) (fun i => |f i|) (fun _ => (1:ℝ))
   simp only [mul_one,sq_abs,one_pow,sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul,mul_one] at hC

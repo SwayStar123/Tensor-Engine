@@ -1,5 +1,8 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.StepPower
+import TensorEngine.Proofs.VardimRate.BetaStar.FitPrefix
+import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
 import TensorEngine.Proofs.VardimRate.BetaStar.PLTransferUniform
+import TensorEngine.Proofs.VardimRate.BetaStar.RemainderWeighted
+import TensorEngine.Proofs.VardimRate.BetaStar.StepPower
 
 open MeasureTheory Finset
 open scoped InnerProductSpace

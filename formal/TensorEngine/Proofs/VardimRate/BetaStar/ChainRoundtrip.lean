@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.SpikeGaussianBlock
+import TensorEngine.Proofs.VardimRate.BetaStar.Witnesses
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix ENNReal

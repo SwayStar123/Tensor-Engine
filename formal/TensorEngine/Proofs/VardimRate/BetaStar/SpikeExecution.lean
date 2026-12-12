@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.Witnesses
-import TensorEngine.Proofs.VardimRate.BetaStar.SpikeAmplification
-import TensorEngine.Proofs.Programs.Univ.Layered.Split
 import TensorEngine.Proofs.VardimRate.SlowMin
 
 open MeasureTheory ProbabilityTheory Finset

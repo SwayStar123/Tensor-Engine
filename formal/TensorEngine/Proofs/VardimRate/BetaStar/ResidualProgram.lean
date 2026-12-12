@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.AdaptiveProgramResidual
 import TensorEngine.Proofs.VardimRate.BetaStar.InnovationPairLaw
 import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInnovation
 
