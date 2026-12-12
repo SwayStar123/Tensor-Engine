@@ -135,19 +135,29 @@ VARDIM_LIPSCHITZ_STRETCHED_IFF = Claim(
 
 _BETA_CLASSES = "∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C],"
 
+_BETA_CLASS = (
+    "For D ≥ 1 MatMuls with arbitrary reuse and transposes, jointly PL(p) gates and moments, "
+    "and a PL(q) test, p_out is max(q,p) if a test-live moment reads the last MatMul, and q otherwise. "
+    "The class exponent is β* = min(1, (p+1)^(-floor(D/2)), 2/((p_out+1)*(p+1)^floor((D-1)/2))). "
+)
+_BETA_TAIL = (
+    "the probability that the class average differs by at least ε from the moving class-row center "
+    "at the profile’s own ratios"
+)
+
 VARDIM_BETA_STAR_RATE = Claim(
     name="vardim_beta_star_rate",
     bounds=Bounds.UPPER,
     used_by="No rule consumes this claim",
     statement=(
-        "Balanced-box concentration about the moving real-ratio center for arbitrary matrix reuse, "
-        "transposes, and jointly pseudo-Lipschitz nonlins and moment feedback, with class exponent "
-        "min(1, (p+1)^(-floor(D/2)), 2/((p_out+1)*(p+1)^floor((D-1)/2)))."
+        _BETA_CLASS + "For each program, ε > 0 and R ≥ 1, " + _BETA_TAIL +
+        " is at most K exp(-a n_min^β*) uniformly over the balanced box n_max ≤ R n_min for sufficiently "
+        "large n_min. The positive K and a may depend on the program, ε and R."
     ),
     terms=(),
     lean_identity=_BETA_CLASSES + """
   ∀ (P : VardimReal.BetaStar.Program C) {p q : ℕ}, P.Valid p q → 1 ≤ P.depth →
-    ∀ {R ε : ℝ}, 1 ≤ R → 0 < ε → ε ≤ 1 →
+    ∀ {R ε : ℝ}, 1 ≤ R → 0 < ε →
     VardimReal.BetaStar.Upper P R (VardimReal.BetaStar.exponent P.depth p (P.outDegree p q)) ε
 """,
 )
@@ -156,7 +166,11 @@ VARDIM_BETA_STAR_SHARP = Claim(
     name="vardim_beta_star_sharp",
     bounds=Bounds.LOWER,
     used_by="No rule consumes this claim",
-    statement="For every positive exponent constant, a matching lower-tail witness exists.",
+    statement=(
+        _BETA_CLASS + "For each admissible (D,p,q,p_out), R ≥ 1 and prescribed cost a > 0, there are "
+        "a program in that class, 0 < ε ≤ 1 and k > 0 such that " + _BETA_TAIL +
+        " is at least k exp(-a n_min^β*) throughout n_max ≤ R n_min for sufficiently large n_min."
+    ),
     terms=(),
     lean_identity=_BETA_CLASSES + """
   ∀ (D p q out : ℕ), 1 ≤ D → VardimReal.BetaStar.OutputLabel p q out →
@@ -174,7 +188,7 @@ VARDIM_BETA_STAR_THREE = Claim(
     lean_identity=_BETA_CLASSES + """
   ∀ (p q out : ℕ), VardimReal.BetaStar.OutputLabel p q out → ∀ {R : ℝ}, 1 ≤ R →
     (∀ P : VardimReal.BetaStar.Program C, P.Valid p q → P.depth = 3 → P.outDegree p q = out →
-      ∀ ε : ℝ, 0 < ε → ε ≤ 1 →
+      ∀ ε : ℝ, 0 < ε →
         VardimReal.BetaStar.Upper P R (VardimReal.BetaStar.exponentThree p out) ε) ∧
     (∀ a > (0 : ℝ), ∃ P : VardimReal.BetaStar.Program C,
       P.Valid p q ∧ P.depth = 3 ∧ P.outDegree p q = out ∧
@@ -187,8 +201,10 @@ VARDIM_BETA_STAR_STRETCHED_IFF = Claim(
     name="vardim_beta_star_stretched_iff",
     used_by="No rule consumes this claim",
     statement=(
-        "Along a positive-ratio schedule, every program of the class converges almost surely "
-        "under every coupling iff the stretched-exponential series is summable for every positive constant."
+        _BETA_CLASS + "Along n_c(m)/w_m → ρ_c > 0, Σ_m exp(-a w_m^β*) < ∞ for every a > 0 iff "
+        "the absolute deviation of the class average from the moving class-row center at the profile’s "
+        "own ratios tends to zero almost surely for every program in the fixed (D,p,q,p_out) class "
+        "under every marginal-preserving coupling. Necessity is for the class, not each program."
     ),
     terms=(),
     lean_identity=_BETA_CLASSES + """

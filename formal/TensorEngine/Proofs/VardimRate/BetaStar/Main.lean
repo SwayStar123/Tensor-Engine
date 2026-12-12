@@ -31,9 +31,13 @@ theorem active_branch (D p out : ℕ) (hD : 1 ≤ D) :
   by_cases hmid : 2 ≤ D ∧ 1 ≤ p
   · by_cases hcmp : 1 / ((p : ℝ)+1) ^ (D/2) ≤
         2 / (((out : ℝ)+1) * ((p : ℝ)+1)^((D-1)/2))
-    · exact Or.inr (Or.inl ⟨hmid.1, hmid.2, by unfold exponent; rw [min_eq_left hcmp, min_eq_right hmiddle]⟩)
+    · exact Or.inr (Or.inl ⟨hmid.1, hmid.2, by
+        unfold exponent
+        rw [min_eq_left hcmp, min_eq_right hmiddle]⟩)
     · have hlt := le_of_not_ge hcmp
-      exact Or.inr (Or.inr (by unfold exponent; rw [min_eq_right hlt, min_eq_right (hlt.trans hmiddle)]))
+      exact Or.inr (Or.inr (by
+        unfold exponent
+        rw [min_eq_right hlt, min_eq_right (hlt.trans hmiddle)]))
   · have hm : 1 / ((p : ℝ)+1) ^ (D/2) = 1 := by
       by_cases hp : p = 0
       · simp [hp]
@@ -52,7 +56,7 @@ theorem approx_mono (P : Program C) {ρ : C → ℝ} {θ : P.Params} {a b : ℝ}
 
 /-- Balanced-width concentration around the moving Gaussian center, including programs with moment feedback. -/
 theorem vardim_beta_star_rate (P : Program C) {p q : ℕ} (hp : P.Valid p q)
-    (hD : 1 ≤ P.depth) {R ε : ℝ} (hR : 1 ≤ R) (hε : 0 < ε) (_hε₁ : ε ≤ 1) :
+    (hD : 1 ≤ P.depth) {R ε : ℝ} (hR : 1 ≤ R) (hε : 0 < ε) :
     Upper P R (exponent P.depth p (P.outDegree p q)) ε := by
   obtain ⟨K⟩ := P.remainder_radii p q hp R hR
   have hK := K.positive P.T
@@ -80,7 +84,7 @@ theorem vardim_beta_star_rate (P : Program C) {p q : ℕ} (hp : P.Valid p q)
   change ε ≤ |P.average n x.1 - P.center (VardimRate.minimumRatios n)| at hx
   linarith
 
-/-- Local witness assembly (square width), reused by the sharpness and schedule headlines. -/
+/-- A witness attaining the prescribed tail cost at the test class’s own width. -/
 theorem local_sharp (c : C) (D p q out : ℕ) (hD : 1 ≤ D)
     (hout : OutputLabel p q out) {a : ℝ} (ha : 0 < a) :
     ∃ P : Program C, P.testClass = c ∧ P.Valid p q ∧ P.depth = D ∧ P.outDegree p q = out ∧
@@ -103,7 +107,7 @@ theorem vardim_beta_star_sharp (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputLa
     hD hout (div_pos ha (Real.rpow_pos_of_pos (zero_lt_one.trans_le hR) _))
   exact ⟨P, hv, hd, ho, ε, hε, hε₁, local_to_box P R _ a ε hR hb ha hl⟩
 
-/-- The explicit depth-three exponent from Corollary T1. -/
+/-- The explicit depth-three exponent. -/
 def exponentThree (p out : ℕ) : ℝ :=
   min (1 / ((p : ℝ)+1)) (2 / (((out : ℝ)+1) * ((p : ℝ)+1)))
 
@@ -119,15 +123,17 @@ theorem exponent_three (p out : ℕ) : exponent 3 p out = exponentThree p out :=
 theorem vardim_beta_star_three (p q out : ℕ) (hout : OutputLabel p q out)
     {R : ℝ} (hR : 1 ≤ R) :
     (∀ P : Program C, P.Valid p q → P.depth = 3 → P.outDegree p q = out →
-      ∀ ε : ℝ, 0 < ε → ε ≤ 1 →
+      ∀ ε : ℝ, 0 < ε →
         Upper P R (exponentThree p out) ε) ∧
     (∀ a > (0 : ℝ), ∃ P : Program C, P.Valid p q ∧ P.depth = 3 ∧ P.outDegree p q = out ∧
       ∃ ε > (0 : ℝ), ε ≤ 1 ∧
         Lower P R (exponentThree p out) a ε) := by
   constructor
-  · intro P hp hd ho ε he he₁
+  · intro P hp hd ho ε he
     simpa only [hd, ho, exponent_three] using
-      vardim_beta_star_rate P hp (by rw [hd]; decide) hR he he₁
+      vardim_beta_star_rate P hp (by
+        rw [hd]
+        decide) hR he
   · intro a ha
     simpa only [exponent_three] using vardim_beta_star_sharp (C := C) 3 p q out (by decide) hout hR ha
 
