@@ -175,7 +175,7 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
     from types import SimpleNamespace
     from tensor_engine import Graph
     from tensor_engine.assumptions import LAYER_NORM_UNCORRELATED
-    from tensor_engine.primitives import norm as norm_module
+    from tensor_engine import claims as norm_module
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
     assert LAYER_NORM_UNCORRELATED.consequence == ("centred_mean_square",)

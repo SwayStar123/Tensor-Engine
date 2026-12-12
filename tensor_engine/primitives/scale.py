@@ -13,7 +13,7 @@ from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
+from .base import (first_order, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
                    InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
@@ -63,7 +63,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     equivariant = True
     affine = True
     output_factor = True
@@ -226,20 +225,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         if "table_value" in op.attrs:
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
         return xs[0][0] * ctx.factor(op), xs[0][1]
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        if "table_value" in op.attrs:
-            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        from dataclasses import replace
-
-        from ..step_constants import StepRule, scaled
-        f = sc.ctx.factor(op)
-        along = xs[0].along
-        if f < 0 and along is not None and along.mean:
-            along = replace(along, mean=-along.mean)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
-                        structured=True, along=along)
 
     limit_masked = True
 

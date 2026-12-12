@@ -29,7 +29,7 @@ from ..lipschitz import factor, scaled
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
+from .base import (first_order, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
                    weights_logits)
 
 Per = Literal["coordinate", "example"]
@@ -46,7 +46,6 @@ class Dropout(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
 
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
@@ -158,36 +157,6 @@ class Dropout(Primitive):
         # E[y^2] = E[x^2] / q; across positions a per-coordinate mask keeps the covariance (independent masks), a
         # per-example mask scales it by 1 / q as well
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
-
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        from ..use_kernels import Uses
-        import numpy as np
-
-        x = xs[0]
-        if not sc.ctx.training:
-            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
-        if op.attrs["per"] != "coordinate":
-            raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
-                                   "example's gradient at once, so the gradient entries are not independent given the mask")
-        if op.inputs[0] in sc.ctx.notes:
-            raise FirstStepRefused("first-step coefficients of dropout on attention probabilities: attend reads the "
-                                   "softmax's weights (`ctx.notes`), not the dropped ones")
-        q = 1.0 - rate(op, sc.ctx)
-
-        def masked(stat):
-            """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
-            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so against the variances
-            (each divided by q) it is multiplied by q, and each position's variance stays its share."""
-            u = sc.uses_of(stat)
-            within = q * u.within + (1.0 - q) * np.diag(np.diag(u.within))
-            across = q * u.across_matrix
-            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
-                           rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across), score_rows=None)
-        out = masked(x)
-        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                        **({} if q == 1 else _dropped(xs[0], q)))
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
@@ -312,15 +281,6 @@ def rate(op, ctx) -> float:
 def _probability(p0, ratio):
     r = math.sqrt(p0 / (1 - p0)) * ratio
     return r * r / (1 + r * r)
-
-
-def _dropped(x, kept: float) -> dict:
-    """A mask's atoms: entries at 0 on top of the input's per-entry mass, no floor; a row at its atom stays there only
-    as the zero row (floor 0)."""
-    from ..step_constants import PointMass
-    held = 0.0 if x.atom is None else x.atom.mass
-    return {"atom": PointMass(1.0 - kept * (1.0 - held), zero=x.atom is None or x.atom.zero),
-            "row_atom": None if x.row_atom is None else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
 
 
 def _masked(model, x, mask, shape: tuple, name: str):

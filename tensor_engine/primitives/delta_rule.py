@@ -404,10 +404,6 @@ class DeltaRule(Primitive):
     kind = "delta_rule"
     sums_operands = False
     unit_constant = False
-    first_step_excluded = (
-        "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
-        "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
-        "second moments of the gradient")
 
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
@@ -492,8 +488,6 @@ class DeltaRule(Primitive):
         return tuple(sums)
 
     builders = ("delta_rule",)
-
-
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:

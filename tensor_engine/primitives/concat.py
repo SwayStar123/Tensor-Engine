@@ -1,7 +1,6 @@
 """Concatenate feature axes, or concatenate a recorded physical batch, position, or spatial axis."""
 from __future__ import annotations
 
-import math
 from fractions import Fraction
 from typing import Literal, get_args
 
@@ -16,8 +15,8 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
-                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
+from .base import (first_order, HELD, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
+                   Primitive, Sums, attr_axes, contracted_pairs, equal, own_sum,
                    pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
@@ -123,7 +122,6 @@ class Concat(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
     affine = True
     joins_operands = True
@@ -361,81 +359,6 @@ class Concat(Gather, Primitive):
         power = sum(r * r for r, _ in xs) / len(xs)
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
-
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, restrict_gradient
-        from ..use_kernels import Uses
-        if op.attrs.get("along") != "positions":
-            return self._features_first_step(op, xs, sc)
-        extents = [x.positions for x in xs]
-        if any(n is None for n in extents):
-            raise UnsupportedFirstStepError(self.kind, op, "position concat needs every input's position extent")
-        total = sum(extents)
-        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]
-        if sum(e > 1e-12 for e in energy) > 1:
-            raise UnsupportedFirstStepError(
-                self.kind, op, "position axis with several parts carrying signal: their uses' cross-part correlation is "
-                               "a joint law of the parts that their statistics (`Stat`, one per tensor) do not carry")
-        within = np.zeros((total, total))
-        across = np.zeros_like(within)
-        offset = 0
-        for x, n, e in zip(xs, extents, energy):
-            if e > 1e-12:
-                u = sc.uses_of(x)
-                factor = total / n
-                within[offset:offset + n, offset:offset + n] = factor * u.within
-                across[offset:offset + n, offset:offset + n] = factor * u.across_matrix
-            offset += n
-        uses = Uses(within, across)
-
-        def backward(g):
-            starts = np.cumsum([0, *extents[:-1]])
-            return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n)
-                         for start, n in zip(starts, extents))
-        rms = (sum(energy) / total) ** 0.5
-        return StepRule(backward, uses=uses, positions=total, rms=rms)
-
-    def _features_first_step(self, op, xs, sc):
-        """Parts of one mean square side by side: their size-weighted mixture; the backward hands each part its
-        coordinates of the gradient (`Stat.profile`)."""
-        from ..step_constants import StepRule, with_profile
-        from ..use_kernels import Uses
-        dims, axis = op.output.dims, op.attrs["joined"]
-        ms = [x.rms ** 2 for x in xs]
-        if any(not math.isclose(m, ms[0], rel_tol=1e-9) for m in ms):
-            raise UnsupportedFirstStepError(self.kind, op, f"feature parts of mean squares {ms}, not equal to rel_tol "
-                                                           "1e-9: its features differ in scale at every use, a law per "
-                                                           "feature (column) not derived")
-        if len({x.positions for x in xs}) > 1 or any(x.score_classes is not None for x in xs):
-            raise UnsupportedFirstStepError(self.kind, op, "feature parts with different position extents or score "
-                                                           "classes")
-        sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
-        w = [n / sum(sizes) for n in sizes]
-
-        def mean(values):
-            return sum(wi * v for wi, v in zip(w, values))
-        uses = [sc.uses_of(x) for x in xs]
-        spreads = [np.zeros_like(u.within) if u.spread_within is None else u.spread_within for u in uses]
-        laws = [(x.abs, x.kurt, u.within, u.across_matrix, spread, u.spread_across_matrix)
-                for x, u, spread in zip(xs, uses, spreads)]
-        if any(not np.allclose(a, b) for law in laws[1:] for a, b in zip(law, laws[0])):
-            sc.state(CONCAT_PARTS)
-        # the parts' correlations are one draw of their inputs (`CONCAT_PARTS`): their spreads' roots add
-        mixed = Uses(mean(u.within for u in uses), mean(u.across_matrix for u in uses),
-                     None if all(u.spread_within is None for u in uses) else mean(map(np.sqrt, spreads)) ** 2,
-                     mean(np.sqrt(u.spread_across_matrix) for u in uses) ** 2)
-        grid = np.arange(sc.ctx.numel(dims)).reshape([sc.ctx.size(d) for d in dims])
-        starts = np.cumsum([0, *(sc.ctx.size(t.dims[axis]) for t in op.inputs)])
-        parts = [np.take(grid, np.arange(a, b), axis=axis).reshape(-1) for a, b in zip(starts[:-1], starts[1:])]
-
-        def backward(g):
-            if g.score_rows is not None:
-                raise UnsupportedFirstStepError(self.kind, op, "a score gradient's row moments split over feature parts")
-            coordinates = np.ones(grid.size) if g.profile is None else g.profile
-            return tuple(with_profile(g, coordinates[part]) for part in parts)
-        # the size-weighted mean square (claims.CONCAT_FORWARD), and so of every per-coordinate moment
-        return StepRule(backward, abs_mean=mean(x.abs for x in xs), kurt=mean(x.kurt for x in xs), uses=mixed,
-                        positions=xs[0].positions, rms=math.sqrt(mean(ms)))
 
     limit_masked = True
 

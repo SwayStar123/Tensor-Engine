@@ -31,7 +31,8 @@ from tensor_engine.primitives import reshape as reshape_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.depth_push import DepthPush
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.primitives.mix import Mix, mix, mixed_stream
+from tensor_engine.primitives.mix import Mix, mix
+from tensor_engine.defn.step_weighted import mixed_stream
 from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
@@ -63,9 +64,6 @@ U = UnsupportedMeasurementError
 NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.limit": "unplantable: the default refuses unconditionally (a primitive "
                                                      "without a limit rule), so no clean case returns",
-    "tensor_engine.primitives.base:Primitive.first_step": "unplantable: the default always raises, a stated exclusion "
-                                                          "(UnsupportedFirstStepError) or a missing rule "
-                                                          "(NotImplementedError), so no clean case returns",
     "tensor_engine.primitives.base:undeclared": "unplantable: refuses unconditionally (an undeclared accumulation), "
                                                 "so no clean case returns"}
 
@@ -526,10 +524,10 @@ def _mixed_stream_backward(gradient):
 
 
 MIX = {
-    "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
+    "tensor_engine.defn.step_weighted:mixed_stream.<locals>.backward": guards(
         _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.mix:Mix.first_step": guards(
+    "tensor_engine.defn.step_weighted:weighted": guards(
         lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
                                                        ({"width": 0, "copies": False},)], FirstStepRefused),
     "tensor_engine.primitives.mix:Mix.mix": guards(_mix_built, ("n", "nd", "n"), [
@@ -753,7 +751,11 @@ SCALE = PRIMITIVES["scale"]
 
 
 def _scale_op(table: bool):
-    return SimpleNamespace(attrs={"table_value": [0.0, 1.0]} if table else {}, output=SimpleNamespace(name="s"))
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d"), encoding="dense"), ONE, "s").producer
+    if table:
+        op.attrs["table_value"] = [0.0, 1.0]
+    return op
 
 
 def _scale_limit(table: bool):
@@ -767,8 +769,22 @@ def _scale_limit(table: bool):
 
 
 STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
+def _grouped_weights(grouped):
+    g = Graph()
+    d = g.dim("features")
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", g.seq, d)
+    if grouped is None:
+        y = g.feature_reduce(x, (d,), (), "sum", "sum", (2,), False)
+    else:
+        y = g.group_softmax(x, 1, (0, 0), "p") if grouped else g.stop_gradient(x, "fixed")
+    return of(y.producer).first_step(y.producer, [Stat(1.)], None, None)
+
+
 SCALE_PLANTS = {
-    "tensor_engine.primitives.scale:Scale.first_step": guards(
+    "tensor_engine.defn.step:rule": guards(_grouped_weights, (False,), [(True,), (None,)],
+                                           (UnsupportedFirstStepError, FirstStepRefused)),
+    "tensor_engine.defn.step_pointwise:scale": guards(
         lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
             ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, (False,), [(True,)], LimitRefusal),

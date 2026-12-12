@@ -138,6 +138,11 @@ class Radial:
     def entries(self):
         return self.count if self.summed else 1
 
+    def energy(self, ms, n):
+        """Expected power after subtracting the group mean, before the radial division."""
+        from ..claims import CENTRED_MEAN_SQUARE
+        return CENTRED_MEAN_SQUARE.evaluate(ms=ms, n=n) if self.centred else ms
+
     def against(self, op):
         from .scalar import machine_epsilon
         if not self.clamp and self.floor.value is machine_epsilon:
@@ -178,9 +183,9 @@ def _gain(g, op, ctx):
 
 
 def _normalised(r, op, x, ctx):
-    from ..primitives.norm import CENTRED_MEAN_SQUARE, reduction_count
+    from ..primitives.norm import reduction_count
     n, eps = reduction_count(op, ctx), r.eps(ctx)
-    ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if r.centred else x.rms ** 2
+    ms = r.energy(x.rms ** 2, n)
     total = n * ms if r.summed else ms
     if r.clamp:
         rms = math.sqrt(ms) / max(math.sqrt(total), eps) if ms else 0.0

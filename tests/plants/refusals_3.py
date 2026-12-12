@@ -40,6 +40,7 @@ from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepErro
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
+from tensor_engine.defn import step_projection
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
 from tensor_engine.tp.series import Series
@@ -289,17 +290,17 @@ def _stat(**fields):
 
 def _concentrates(fixed: bool = False, fields=None):
     _, op = _normed(fixed=fixed)
-    return primitives.of(op)._concentrates(op, _stat(**fields or {}), frozenset(op.inputs[0].dims), 0.0, 1.0, 4, "rms")
+    return step_projection._concentrates(op, _stat(**fields or {}), frozenset(op.inputs[0].dims), 0.0, 1.0, 4, "rms")
 
 
 def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0.5):
     _, op = _normed()
-    return primitives.of(op)._radial_share(op, _stat(radial=radial, projected=projected), whole)
+    return step_projection._radial_share(op, _stat(radial=radial, projected=projected), whole)
 
 
 def _profile_floor(groups: int):
     _, op = _normed(groups=groups)
-    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda f: f(1.0), 4)
+    return step_projection._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda f: f(1.0), 4)
 
 
 def _norm_of(**options):
@@ -319,14 +320,14 @@ NORM = {
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
-    "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
+    "tensor_engine.defn.step_projection:radial": guards(_first_step, (), [
         ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
-    "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
+    "tensor_engine.defn.step_projection:_concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.norm:Norm._radial_share": guards(_radial_share, (False,), [
+    "tensor_engine.defn.step_projection:_radial_share": guards(_radial_share, (False,), [
         (True,), (True, True, None)], UnsupportedFirstStepError),
-    "tensor_engine.primitives.norm:Norm._profile_floor": guards(_profile_floor, (1,), [(3,)],
+    "tensor_engine.defn.step_projection:_profile_floor": guards(_profile_floor, (1,), [(3,)],
                                                                 UnsupportedFirstStepError),
 }
 

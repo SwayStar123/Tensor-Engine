@@ -63,3 +63,22 @@ def mixture_axis(out):
                         and total.over == over):
                     return over[0]
     return None
+
+
+def normalized(t):
+    """Exponential weights over one label. The centring shift and the denominator include the same extra slot."""
+    match t:
+        case term.Co(fn="div", args=(term.Co(fn="exp", args=(
+                term.Co(fn="sub", args=(x, shift)),)) as numerator, total)):
+            extra = None
+            match total, shift:
+                case (term.Co(fn="add", args=(s, term.Co(fn="exp", args=(
+                        term.Co(fn="sub", args=(slot, offset)),)))),
+                      term.Co(fn="max", args=(maximum, sink))) if slot is sink and offset is shift:
+                    total, shift, extra = s, maximum, slot
+            match total, shift:
+                case (term.Red(how="sum", over=(axis,), arg=e, groups=1),
+                      term.Red(how="max", arg=y, groups=1)) if (
+                        e is numerator and x is y and shift.over == (axis,)):
+                    return x, axis, extra
+    return None

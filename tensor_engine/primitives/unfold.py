@@ -27,7 +27,6 @@ class Unfold(Gather, Primitive):
     unit_constant = False
     gradient_order = first_order
     tp_layout_transform = True
-    first_step_excluded = "unfold requires first-step gradient statistics"
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
     affine = True                           # a gather (padding adds zeros)

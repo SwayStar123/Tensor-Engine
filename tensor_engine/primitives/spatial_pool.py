@@ -198,7 +198,6 @@ class SpatialPool(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = "spatial pooling requires first-step gradient statistics"
     tp_layout_transform = True
     carries_copies = True                   # channel by channel: identical channels pool alike
     builders = ("spatial_pool",)

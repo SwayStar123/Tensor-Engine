@@ -3,46 +3,16 @@ parameter of dims ``dims`` (a suffix of the operands' dims, or one scalar)."""
 from __future__ import annotations
 
 import math
-from dataclasses import replace
-from fractions import Fraction
 
 from .. import provenance
 from ..capture import join_scaled, leading_indices
-from ..errors import DerivationError
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, Dependence, Primitive, equal, own_sum, rescaled, weight_gradient, weight_std,
+from .base import (first_order, Dependence, Primitive, equal, own_sum, rescaled, weight_gradient, weight_std,
                    per_entry_support, use_positions)
-
-
-def _root_mean(ma: float, mb: float, s: float) -> float:
-    """E sqrt(m(w)), m(w) = (1 - w)^2 ma + w^2 mb, w ~ N(0, s^2): closed where one of ma, mb, s is 0, else the midpoint of the
-    core's enclosure (`gauss_quad.expectations`) accepted by `step_constants.enclosed_midpoint`."""
-    from ..constants import MOMENT_TOLERANCE
-    from ..errors import FirstStepRefused
-    from ..gauss_quad import Program, expectations
-    from ..step_constants import enclosed_midpoint, folded_mean
-    if ma + mb == 0:
-        return 0.0
-    if s == 0:
-        return math.sqrt(ma)
-    if mb == 0:
-        return math.sqrt(ma) * folded_mean(1.0, s)
-    if ma == 0:
-        return math.sqrt(mb) * folded_mean(0.0, s)
-    top = max(ma, mb)       # sqrt(top) E sqrt(((1 - s Z)^2 pa + (s Z)^2 pb)): positive, scaled to O(1), continuous at 0
-    pa, pb = Fraction(ma) / Fraction(top), Fraction(mb) / Fraction(top)
-    b = Program()
-    z = b.scaled(Fraction(s), b.var())
-    out = b.sqrt(b.add(b.scaled(pa, b.sq(b.sub(b.rat(1), z))), b.scaled(pb, b.sq(z))))
-    try:
-        (low, high), = expectations(b, [out], s * math.sqrt(float(pa + pb)), tolerance=MOMENT_TOLERANCE)
-    except DerivationError as error:
-        raise FirstStepRefused(f"a lerp's E|out| at ma {ma:g}, mb {mb:g}, s {s:g}: {error}") from error
-    return math.sqrt(top) * enclosed_midpoint(f"a lerp's E|out| at ma {ma:g}, mb {mb:g}, s {s:g}", low, high)
 
 
 def _expression(a, b, w):
@@ -55,7 +25,6 @@ class Lerp(Primitive):
     claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     affine = True
     sums_operands = True
 
@@ -150,50 +119,6 @@ class Lerp(Primitive):
         s2 = weight_std(op, ctx) ** 2
         power = (1 + s2) * ra * ra + s2 * rb * rb
         return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
-
-    def first_step(self, op, xs, y, sc):
-        from ..use_kernels import mean_offdiagonal
-        from ..step_constants import (GradientLaw, Stat, StepRule, affine_gaussian_moments, dense_columns,
-                                      gaussian_moment, mix_uses, population_gradient, scaled, sum_flags, sum_kurtosis)
-        a, b = xs
-        ctx = sc.ctx
-        s = weight_std(op, ctx)                                           # the weight's init std (`predict`)
-        ma, mb = a.rms ** 2, b.rms ** 2
-        # a + w (b - a) with w independent of a, b: E out^2 = (1 + s^2) ma + s^2 mb (as `predict`); the gradient to a is
-        # (1 - w) g, to b is w g (claim LERP_BACKWARD), the weight's is Sum g (b - a) (claim GAIN_PARAM_GRADIENT)
-        uses = mix_uses(sc, [(a, (1 + s * s) * ma), (b, s * s * mb)]) if ma + mb > 0 else None
-        # given w, an output entry is Gaussian of mean square m(w) = (1 - w)^2 ma + w^2 mb (a, b independent Gaussians), w
-        # Gaussian over the entries: E|out| = sqrt(2/pi) E sqrt(m(w)), E out^4 = 3 E m(w)^2 (a scale mixture, not a Gaussian)
-        abs_mean = math.sqrt(2 / math.pi) * _root_mean(ma, mb, s)
-        # m(w) = ma - 2 ma w + (ma + mb) w^2, squared and averaged by the Gaussian moments of w
-        m_w = (ma, -2 * ma, ma + mb)
-        m2 = sum(ci * cj * gaussian_moment(i + j, s) for i, ci in enumerate(m_w) for j, cj in enumerate(m_w))
-        kurt = 3.0 * m2 / ((1 + s * s) * ma + s * s * mb) ** 2 if ma + mb > 0 else 3.0
-        diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
-        diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
-                    diff_uses.across_mean if diff_uses else 0.0, diff_uses, positions=a.positions)
-
-        def gradient(g):
-            rows = ctx.numel(op.param.shape)
-            n = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
-            # the population gradient (`step_constants.population_gradient`): the output y = a + w (b - a) has
-            # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
-            # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a
-            # part with the sign of the weight's init value w ~ N(0, s^2) (its spread)
-            mean = population_gradient(sc, g, -n * ma, ctx.multiplier(op))
-            spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
-            return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
-                               corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
-                               mean_sd=spread)
-
-        def through(g, alpha, beta):
-            """g times the factor f = alpha + beta w of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a
-            scale mixture, with the second moment E f^2, E|f g| = E|f| E|g| and the kurtosis kurt_g E f^4 / (E f^2)^2."""
-            m2, m1, m4 = affine_gaussian_moments(alpha, beta, s)
-            return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * m1, kurt=g.kurt * m4 / m2 ** 2)
-        return StepRule(lambda g: (through(g, 1, -1), through(g, 0, 1)), gradient=gradient,
-                        abs_mean=abs_mean, kurt=kurt, uses=uses,      # (1 - w) a + w b
-                        **sum_flags([scaled(a, math.sqrt(1 + s * s)), scaled(b, s)]))
 
     def limit(self, op, model, xs, layer, name):
         """a + w (b - a): the difference (linear), its product with the weight (bilinear, the weight broadcast over the

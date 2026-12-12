@@ -668,10 +668,10 @@ BUILDER = {
 
 
 PLANTS = {
-    "tensor_engine.primitives.sink_softmax:SinkSoftmax.first_step": tuple(
+    "tensor_engine.defn.step_rows:key_rows": tuple(
         Plant(lambda case=case: _sink(*case), _sink, raises=UnsupportedFirstStepError)
         for case in (("dense", "dense", False), ("tokens", "dense"))),
-    "tensor_engine.primitives.sink_softmax:_uncorrelated_values": Plant(
+    "tensor_engine.defn.step_rows:_uncorrelated_values": Plant(
         lambda: _sink("dense", "tokens"), _sink, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.sink_softmax": Plant(
         lambda: _sink_graph(mask="sliding"), _sink_graph, raises=ValueError),
@@ -698,7 +698,7 @@ PLANTS = {
         lambda: _capture(lambda params: {}), lambda: _capture(dict), raises=ValueError),
     "tensor_engine.primitives.residual:Residual.eps_statistic": Plant(
         lambda: _eps_statistic(None), lambda: _eps_statistic(torch.tensor(0.1)), raises=UnsupportedMeasurementError),
-    "tensor_engine.primitives.residual:Residual.first_step": Plant(
+    "tensor_engine.defn.step_pointwise:residual": Plant(
         lambda: _residual_first_step(True), lambda: _residual_first_step(False), raises=FirstStepRefused),
     "tensor_engine.relative:Relative.__post_init__": tuple(
         Plant(lambda edit=edit: edit(LARS.transform), lambda: replace(LARS.transform, floor=0.5), raises=ValueError)

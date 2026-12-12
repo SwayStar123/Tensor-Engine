@@ -5,9 +5,8 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
+from .base import (first_order, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
+                   Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, param_along, passes, per_entry_support, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
@@ -43,7 +42,6 @@ class Gain(BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
     affine = True
     constant_param = True                   # starts at ones
@@ -158,26 +156,6 @@ class Gain(BaseValue, Primitive):
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
-        refuse_unknown_gain(op)
-        ctx, x = sc.ctx, xs[0]
-        w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
-
-        def gradient(g):
-            rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            effective_init = ctx.init_scale(op)
-            effective_init = None if effective_init is None else effective_init * ctx.multiplier(op)
-            derivative = (mapped_parameter(op.attrs["parameter_map"], effective_init)[1]
-                          if "parameter_map" in op.attrs else 1.0)
-            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
-        # one init value for every entry: second moments along fixed axes per unit mean square are x's
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

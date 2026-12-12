@@ -4203,6 +4203,13 @@ tensor_engine/defn/run.py
 tensor_engine/defn/scalar.py
 tensor_engine/defn/scan.py
 tensor_engine/defn/selection.py
+tensor_engine/defn/step.py
+tensor_engine/defn/step_moves.py
+tensor_engine/defn/step_pointwise.py
+tensor_engine/defn/step_projection.py
+tensor_engine/defn/step_rows.py
+tensor_engine/defn/step_weighted.py
+tensor_engine/defn/step_window.py
 tensor_engine/defn/structure.py
 tensor_engine/defn/term.py
 tensor_engine/depth_law.py

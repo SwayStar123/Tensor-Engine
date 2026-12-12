@@ -18,7 +18,7 @@ from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
+from .base import (first_order, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -48,7 +48,6 @@ class StreamMap(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
     equivariant = True
     affine = True
     stream_role = "update"
@@ -140,12 +139,6 @@ class StreamMap(Primitive):
 
     def predict(self, op, xs, ctx):
         return xs[1]
-
-    def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0), g), abs_mean=xs[1].abs,
-                        kurt=xs[1].kurt, inherit=True, structured=True, along=xs[1].along)
 
     def limit(self, op, model, xs, layer, name):
         return xs[1]

@@ -56,9 +56,7 @@ from tests.derivation_grid import BASE as TRANSFORMER_BASE
 NOT_CHECKS = {
     f"tensor_engine.symbolic_betas:Gaps.{name}": "unplantable: a gap function refuses unconditionally, so no clean "
                                                   "case returns"
-    for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")} | {
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.first_step": "unplantable: the primitive refuses "
-                                                                         "unconditionally, so no clean case returns"}
+    for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")}
 
 
 # ----- assumptions ----------------------------------------------------------------------------------------------------
@@ -598,7 +596,7 @@ DROPOUT = {
     "tensor_engine.primitives.dropout:Dropout.dropped": guards(
         lambda rates, training: Dropout.dropped(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
         ((0.1,), (False,)), [((0.1, 0.1), (True, False)), ((1.5,), (True,))], FrontendError),
-    "tensor_engine.primitives.dropout:Dropout.first_step": guards(_dropout_first_step, (), [("example",),
+    "tensor_engine.defn.step_pointwise:draw": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
     "tensor_engine.primitives.dropout:Dropout.predict": guards(_dropout_predict, (False,), [(True,)],

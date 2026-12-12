@@ -29,8 +29,8 @@ from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, parameterize
-from tensor_engine.primitives import contract, of, softmax
-from tensor_engine.primitives import pool as pool_module
+from tensor_engine.primitives import of, softmax
+from tensor_engine.defn import step_rows, step_window
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act, input_regime
 from tensor_engine.primitives.base import UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
@@ -262,22 +262,22 @@ POOL = {
     "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",),
                                                                       ("values",)],
                                                        raises=FrontendError),
-    "tensor_engine.primitives.pool:Pool.first_step": _against(
+    "tensor_engine.defn.step_window:weighted_window": _against(
         _pool_step, (lambda: _pooled(pool_graph(bias=True, random_bias=True)), UnsupportedFirstStepError),
         (lambda: _pooled(seq=2), UnsupportedFirstStepError),
         (lambda: _pool_step(logits=lambda z: dataclasses.replace(z, uses=Uses(np.diag(np.arange(1.0, SEQ + 1)),
                                                                                   0.0))), UnsupportedFirstStepError),
         (lambda: _pool_step(values=lambda v: dataclasses.replace(v, uses=Uses(np.zeros((SEQ, SEQ)), 0.0))),
          UnsupportedFirstStepError)),
-    "tensor_engine.primitives.pool:Pool.first_step.<locals>.carried": Plant(
+    "tensor_engine.defn.step_window:weighted_window.<locals>.carried": Plant(
         lambda: _pool_step(g=lambda v: dataclasses.replace(v, loss_kernel=None)), _pooled,
         raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.pool:Pool.first_step.<locals>.backward": _against(
+    "tensor_engine.defn.step_window:weighted_window.<locals>.backward": _against(
         lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.pool:_slot_kurtoses": guards(
-        pool_module._slot_kurtoses, (softmax.row_law([[True, True]], 1.0, 2), np.ones(2), 3.0),
+    "tensor_engine.defn.step_window:_slot_kurtoses": guards(
+        step_window._slot_kurtoses, (softmax.row_law([[True, True]], 1.0, 2), np.ones(2), 3.0),
         [(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), 3.0)]),
 }
 
@@ -681,16 +681,16 @@ def _scores_step(rows=lambda rows: rows, uses=None):
 
 SCORES_OP = SimpleNamespace(kind="contract", attrs={})
 CONTRACT = {
-    "tensor_engine.primitives.contract:Contract.first_step.<locals>.backward": _against(
+    "tensor_engine.defn.step_rows:pairs.<locals>.backward": _against(
         _scores_step, (lambda: _scores_step(lambda rows: dataclasses.replace(rows, law=dataclasses.replace(
             rows.law, visible=rows.visible[:1]))), ValueError),
         (lambda: _scores_step(lambda rows: dataclasses.replace(rows, classes=SimpleNamespace())),
          UnsupportedFirstStepError), (lambda: _scores(SKEWED_TARGETS), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.contract:Contract.first_step.<locals>.through_rows": Plant(
+    "tensor_engine.defn.step_rows:pairs.<locals>.through_rows": Plant(
         lambda: _scores_step(uses=Uses(np.zeros((SIGNAL_CASES["T4"][2],) * 2), 0.0)), _scores_step,
         raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.contract:_require_independent_rows": guards(
-        contract._require_independent_rows, (SCORES_OP, None, 4, 4),
+    "tensor_engine.defn.step_rows:_require_independent_rows": guards(
+        step_rows._require_independent_rows, (SCORES_OP, None, 4, 4),
         [(SCORES_OP, SimpleNamespace(one_law=False), 4, 4), (SCORES_OP, None, 4, 5)], raises=UnsupportedFirstStepError),
 }
 
@@ -1035,7 +1035,7 @@ ROUTING = {
 }
 
 NOT_CHECKS = {
-    "tensor_engine.primitives.pool:_shared_input.<locals>.refuse": "unplantable: refuses unconditionally (called only "
+    "tensor_engine.defn.step_window:_shared_input.<locals>.refuse": "unplantable: refuses unconditionally (called only "
                                                                    "to refuse), so no clean case returns",
 }
 PLANTS = (SEEDED | POOL | SINKHORN | BOUNDS | DEPTH_LAW | FEATURE_SOFTMAX | CONTRACT | SPLIT | RESCALING

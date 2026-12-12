@@ -22,8 +22,9 @@ from tensor_engine import radial, step_constants
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives import norm as norm_module
-from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
+from tensor_engine.defn import step_projection as norm_module
+from tensor_engine.defn.step_projection import NORM_STATISTIC_AT_MEAN
+from tensor_engine.primitives.norm import Norm
 from tensor_engine.radial import chi2_mean
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat
 from tensor_engine.validate import measure_first_step
@@ -49,7 +50,7 @@ def concentrated(monkeypatch):
 def projected_twice(monkeypatch):
     """Mutant: a norm's signal forgets that the norm after it removed its radial part."""
     monkeypatch.setattr(norm_module, "already_removed", lambda g, tensor, dims: frozenset())
-    monkeypatch.setattr(Norm, "_radial_share", lambda self, op, g, whole: 1.0)
+    monkeypatch.setattr(norm_module, "_radial_share", lambda op, g, whole: 1.0)
 
 
 def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0):

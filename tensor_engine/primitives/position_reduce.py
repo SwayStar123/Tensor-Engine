@@ -45,7 +45,6 @@ class PositionReduce(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = "position reduction requires first-step gradient statistics"
     carries_copies = True                   # reduces over positions, alike for every slice of its dims
     affine = True
     claims = ("EQUICORRELATED_SUM",)

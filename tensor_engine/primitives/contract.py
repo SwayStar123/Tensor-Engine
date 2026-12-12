@@ -5,11 +5,10 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-import numpy as np
 
 from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
-                           TRAINED_GAIN_READING, Coherence, Stated)
+                           TRAINED_GAIN_READING, Coherence)
 from ..checks import Passed
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
@@ -19,14 +18,11 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, UnsupportedFirstStepError,
-                   attr_axes,
-                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, key_position_count,
+from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, attr_axes,
+                   count_attrs, derived_factor, grown_attr_axes, passes, rescaled, key_position_count,
                    forward_accumulation, unknown_value)
 from .base import coherent_sum
 from . import softmax
-from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
-from .softmax import ScoreClasses
 
 
 def _coherent(op, assumptions) -> bool:
@@ -59,13 +55,6 @@ def _producers(tensor: Tensor):
         seen.add(id(t))
         yield t.producer
         pending.extend(t.producer.inputs)
-
-
-INDEPENDENT_ROWS = Stated(
-    "independent contraction rows",
-    "first-step covariances of a contraction's operand gradients when its gradient has no softmax row moments (linear "
-    "attention, a soft-capped score, a score read by several paths): rows independent on both operands' position axes, "
-    "the key side's loss kernel its own covariance")
 
 
 OVER = Var("over_size")
@@ -290,92 +279,6 @@ class Contract(Primitive):
         size = math.prod(ctx.base_size(d) for d in op.attrs["over"])
         return certified.times(value, [(Fraction(size), Fraction(-1, 2))])
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        from ..step_constants import StepRule, gaussian_read, wishart_inv_width
-        from ..use_kernels import Uses, equicorrelated
-        f = sc.ctx.factor(op)
-        # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
-        # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
-        # _QUERIES, independent keys); the position average of the row sums is that of the column sums when queries == keys
-        a, b = xs
-        queries = sc.extent(a)
-        keys = first_step_keys(op, sc, b)
-        classes = _score_classes(_shares(sc.uses_of(a).within), _normalised(sc.uses_of(b).within))
-        query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
-        key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
-
-        # the other operand acts on each operand as a random map, block-diagonal over the free dims (heads): the Jacobian's
-        # anisotropy adds the total fan-in, the operand's own size (a head's bottleneck is averaged over the heads)
-        sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
-
-        def passed(g, i, other, uses, fan_in):
-            return gaussian_read(sc, op.inputs[i], replace(
-                g, rms=abs(f) * other.rms * g.rms, rho=uses.mean, rho_across=uses.across_mean, uses=uses, mixed=True,
-                inv_width=wishart_inv_width(g.inv_width, fan_in), positions=uses.seq, score_rows=None))
-
-        def through_rows(g, i, other, transport, fan_in):
-            # a score gradient's rows (`softmax.ScoreRows`) carry its query-row correlations (signals, loss kernel) to an
-            # operand's gradient; its mean variance relative to the rows' energy, which g.rms holds, rescales it
-            raw = transport(sc.uses_of(g).within)
-            scale = float(np.diag(raw).mean())
-            if scale <= 0:
-                raise UnsupportedFirstStepError(op.kind, op,
-                                                "a score gradient with energy carries no covariance to an operand")
-            kernel = None if g.loss_kernel is None else Uses(transport(g.loss_kernel.within) / scale, 0.0)
-            out = passed(g, i, other, Uses(raw / scale, 0.0), fan_in)
-            return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), loss_kernel=kernel)
-
-        def backward(g):
-            rows = g.score_rows
-            if rows is None:            # no softmax row moments (linear attention, a soft-capped score, ...)
-                if g.rms > 0:           # else dS = 0 (every row sees one key): dq = dk = 0, nothing read
-                    _require_independent_rows(op, classes, queries, keys)
-                    sc.state(INDEPENDENT_ROWS)
-                return (passed(g, 0, b, query_independent, sizes[0]),
-                        replace(passed(g, 1, a, key_independent, sizes[1]), loss_kernel=key_independent))
-            # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
-            # side against the queries' position covariance Q); no between-sequence part
-            if rows.visible.shape != (queries, keys):
-                raise ValueError(f"score rows' visibility {rows.visible.shape} against ({queries}, {keys}) "
-                                 "queries and keys")
-            if rows.classes is not classes:
-                raise UnsupportedFirstStepError(
-                    op.kind, op, "its score rows were not built on its operands' zero or unequal per-position variances "
-                                 "(an op between it and the softmax is not position-wise: it drops `Stat.score_classes`)")
-            for statement in (rows.stated, *rows.unconfirmed):
-                sc.state(statement)
-            query = rows.query
-            if rows.value_source is not None:
-                values, cotangent_across = rows.value_source
-                keys_operand = op.inputs[1]
-                shared = shared_map_input(keys_operand, values, sc)
-                if shared is not None or nearest_map_inputs(keys_operand) & nearest_map_inputs(values):
-                    if rows.classes is not None and (rows.visible & rows.classes.constant).any():
-                        reason = "rows see constant keys"
-                    elif not rows.uniform:
-                        reason = "rows lack uniform sink-free weights"
-                    elif shared is None or (widths := gaussian_widths(shared, sc)) is None:
-                        reason = "keys and values lack distinct Gaussian maps of a Gaussian chain"
-                    else:
-                        if cotangent_across:
-                            raise UnsupportedFirstStepError(op.kind, op, "uniform query Gram pairing requires zero "
-                                                            "between-sequence cotangent covariance: the term "
-                                                            "b tr(J_t) tr(J_u) is not carried between sequences")
-                        traces = rows.uniform_query_traces(*covariance_moments(widths))
-                        query = lambda weights: weights * traces
-                        sc.state(softmax.QUERY_SHARED_INPUT)
-                        reason = None
-                    if reason is not None:
-                        detail = f"{op.output.name} drops the shared-input Gram term because {reason}."
-                        sc.state(replace(rows.stated, statement=detail))
-            q = sc.uses_of(a).within
-            return (through_rows(g, 0, b, query, sizes[0]),
-                    through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
-        return StepRule(backward, positions=queries, classes=classes)
-
     def limit(self, op, model, xs, layer, name):
         a, b = xs
         axes = ("B", "P", "K") + tuple(op.output.dims)
@@ -385,43 +288,3 @@ class Contract(Primitive):
         f = model.factor(op)
         model.record_fluctuation(name, fn, a.value, b.value, grows, f)
         return model.tape.scale(node, f, name)
-
-
-def _require_independent_rows(op, classes: ScoreClasses | None, queries: int, keys: int) -> None:
-    """Reject operands the independent rows (`INDEPENDENT_ROWS`) do not cover."""
-    if classes is not None and not classes.one_law:
-        raise UnsupportedFirstStepError(
-            op.kind, op, "its score gradient carries no softmax row moments (no softmax, an elementwise map of the "
-                         "scores, or several readers' gradients merged), and the independent rows that replace them "
-                         "need its operands' positions at one law: these have zero positions or unequal per-position "
-                         "query variances")
-    if queries != keys:
-        raise UnsupportedFirstStepError(
-            op.kind, op, f"independent score rows with {queries} queries and {keys} keys: without softmax row moments "
-                         "the score gradient does not record which queries see each key, so the key gradient's per-key "
-                         "profile is not derived")
-
-
-def _normalised(within: np.ndarray) -> np.ndarray:
-    """A position covariance over its mean variance (all zero for a zero operand)."""
-    mean = np.diag(within).mean()
-    return within / mean if mean > 0 else np.zeros_like(within)
-
-
-def _shares(within: np.ndarray) -> np.ndarray:
-    """Each position's variance over the mean (all zero for a zero operand)."""
-    return np.diag(_normalised(within))
-
-
-def _score_classes(query_share: np.ndarray, keys: np.ndarray) -> ScoreClasses | None:
-    """The score rows' classes of operands with these query variance shares and normalised key covariance (None: every
-    position at one law, independent keys of one variance): a zero key is a constant key (score 0), a zero query a row
-    of score RMS 0. The softmax law reads them (`softmax.classified`, which rejects what it has no class for)."""
-    key_share = np.diag(keys)
-    constant = key_share <= 1e-12
-    nonzero = key_share[~constant]
-    # the predicted score RMS averages over every (query, key) pair: the score variance at (t, s) is it times
-    # query_share_t key_share_s, so a row's Gaussian keys sit at sqrt(query_share_t * the nonzero keys' share) times it
-    # (their key-centred part: `softmax.classified`)
-    classes = ScoreClasses(np.sqrt(query_share * (nonzero.mean() if nonzero.size else 0.0)), constant, keys)
-    return None if classes.one_law and np.allclose(keys, np.eye(len(keys)), rtol=0.0, atol=1e-12) else classes

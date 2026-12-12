@@ -56,7 +56,6 @@ class Grouped(MatrixUse):
     own_stated = matrix.stated
     sums_operands = False
     unit_constant = False
-    first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     builders = ("grouped", "grouped_conv")
 

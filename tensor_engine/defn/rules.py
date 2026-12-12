@@ -226,17 +226,6 @@ def identity():
     return _port(0)
 
 
-def _softmax(t):
-    """The numerator and denominator share the *same* exponentials of centred logits."""
-    match t:
-        case term.Co(fn="div", args=(e, term.Red(how="sum", over=(axis,), arg=total))) if e is total:
-            match e:
-                case term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, term.Red(how="max") as shift)),)) if (
-                        shift.arg is x and shift.over == (axis,) and shift.groups == t.args[1].groups == 1):
-                    return x, axis
-    return None
-
-
 def _contraction(t, product, visit):
     from . import key_sum, matrix
     a, b = product.args
@@ -308,8 +297,8 @@ def _coordinate(t, visit):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
-    if pair := _softmax(t):
-        x, axis = pair
+    if (row := contractions.normalized(t)) and row[2] is None:
+        x, axis, _ = row
         if axis.sort == term.KEY:
             return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")

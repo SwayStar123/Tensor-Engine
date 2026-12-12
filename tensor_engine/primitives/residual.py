@@ -14,14 +14,14 @@ from .. import affine_lineage, coordinates, measurable, provenance, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..checks import Record
-from ..errors import FirstStepRefused, UnsupportedMeasurementError
+from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
+from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
                    floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
@@ -76,7 +76,6 @@ def summed_share(primitive, op, derivation) -> DepthShare:
         init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
     return DepthShare(stream, (branch,), each, mono_max(one_changes) if one_changes else None, init,
                       mono_max(changes) if changes else None, reading, SUMMED_BOUND)
-
 
 
 def _normalized(op) -> bool:
@@ -146,7 +145,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
@@ -472,21 +470,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
         ~1, as for nGPT's alpha ~ 1/n_layers."""
         return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_scales
-        if _normalized(op):
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
-        a = sc.ctx.factor(op)
-        energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
-        uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None
-        branch = scaled(xs[1], a)
-        scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))   # none: flags kept
-                  if any(x.random_gram for x in xs) and sc.ctx.factor_scale is not None else None)
-        # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
-        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], branch), uses=uses,
-                        **sum_flags([xs[0], branch], scales, sc.ctx))
 
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its

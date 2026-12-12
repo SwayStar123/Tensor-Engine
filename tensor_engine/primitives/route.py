@@ -109,7 +109,6 @@ def selection_constant(op: Op) -> bool:
     return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
 
 
-
 def top_base(op: Op) -> Fraction:
     """A route's k at the base build: its exposure constant k / N times N's base size."""
     return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
@@ -364,12 +363,7 @@ class Route(Primitive):
     sums_operands = False
     unit_constant = False
     carries_copies = True                   # one selection per position for every slice of the values' axes
-    first_step_excluded = (
-        "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
-        "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
-        "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-
 
     def dead_entries(self, op):
         return not op.attrs["selects_all"]      # an unselected member passes no gradient
@@ -420,7 +414,6 @@ class Route(Primitive):
         return tuple(sums)
 
     builders = ("route",)
-
 
     def decided(self, op, assumptions=None):
         spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
@@ -478,7 +471,6 @@ class Route(Primitive):
         return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
                            f"normaliser's eps = {op.attrs['eps']} vanishes on some ray: the weights leave s / S for "
                            "s / eps, which no rule reads", names),)
-
 
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
@@ -691,7 +683,6 @@ class Route(Primitive):
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
                                optimizers=("adam", "muon"), kwargs=kwargs,
                                deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
-
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")

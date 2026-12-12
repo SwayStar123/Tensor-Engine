@@ -46,7 +46,8 @@ from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactoriza
 from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives import feature_softmax, lerp
+from tensor_engine.primitives import feature_softmax
+from tensor_engine.defn.step_pointwise import _root_mean
 from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
@@ -927,10 +928,10 @@ def _offset_first_step(c: float):
 PRIMITIVE = {
     "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
                                                              FirstStepRefused),
-    "tensor_engine.primitives.lerp:_root_mean": (
-        Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
+    "tensor_engine.defn.step_pointwise:_root_mean": (
+        Plant(lambda: _root_mean(1.0, 1.0, 1e6), lambda: _root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
               core=True),),
-    "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
+    "tensor_engine.defn.step_pointwise:shift": guards(_offset_first_step, (0.5,), [(-1.0,)],
                                                                 FirstStepRefused),
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
@@ -956,7 +957,7 @@ PRIMITIVE = {
                                                          FrontendError)),
     "tensor_engine.primitives.rope:Rope.limit": guards(
         lambda *frequencies: _limit(_rope_graph(frequencies)).forward(TOKENS, inputs=DENSE), (1.0, 0.5), [(1.0,)]),
-    "tensor_engine.primitives.rope:Rope.first_step.<locals>.backward": guards(
+    "tensor_engine.defn.step_moves:rotation.<locals>.backward": guards(
         _rope_backward, ((1, 1, 1, 1),), [((1, 1, 2, 2),)], UnsupportedFirstStepError),
     "tensor_engine.primitives.scan:Scan.scan": (
         *_keyed(_scan, [{"fn": "max"}, {"source": "unverified"}, {"axis": 5}]),

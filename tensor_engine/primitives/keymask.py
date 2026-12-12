@@ -131,7 +131,6 @@ class Keymask(Primitive):
     unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # one mask per position pair for every slice of the dims
-    first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
 
     def defn(self, op):
         query = term.position(op.attrs["queries"])
@@ -342,14 +341,6 @@ class Keymask(Primitive):
                                           within=noted_visibility(op.inputs[1], ctx) if len(op.inputs) > 1 else None,
                                           extent=noted_visibility(op.inputs[0], ctx))
         return xs[0]
-
-    def first_step(self, op, xs, y, sc):
-        from ..errors import FirstStepRefused
-        from ..step_constants import StepRule
-        if op.attrs["mode"] == "topk":
-            raise FirstStepRefused(
-                f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
-        return StepRule(lambda g: (g,), inherit=True)       # the visible scores keep their classes (the softmax masks)
 
     limit_masked = True
 

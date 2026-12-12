@@ -30,8 +30,6 @@ class ScoreBias(AddedParameter):
     unit_constant = False
     gradient_order = first_order
     builders = ("score_bias",)
-    first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
-                           "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
     def defn(self, op):
         index = op.attrs["index_table"]

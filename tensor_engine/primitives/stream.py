@@ -10,7 +10,7 @@ from ..lipschitz import scaled
 from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
+from .base import (first_order, AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
 
 
@@ -70,7 +70,6 @@ class Stream(InitRows, BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: the identity
     equivariant = True
     affine = True
     stream_role = "start"
@@ -184,12 +183,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def predict(self, op, xs, ctx):
         return xs[0]
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,     # the identity
-                        structured=True, along=xs[0].along)
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]

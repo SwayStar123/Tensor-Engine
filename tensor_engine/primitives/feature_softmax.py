@@ -50,9 +50,6 @@ class FeatureSoftmax(Primitive):
     unit_constant = False
     gradient_order = first_order
     equivariant = True                  # equal logits along any dim give equal weights along it
-    first_step_excluded = (
-        "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
-        "covariance across positions are not derived")
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
@@ -204,26 +201,6 @@ class FeatureSoftmax(Primitive):
         return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
 
     limit_masked = True
-
-    def first_step(self, op, xs, y, sc):
-        if not isinstance(op.attrs.get("over"), Dim):       # over a position axis's groups (`first_step_excluded`)
-            return super().first_step(op, xs, y, sc)
-        from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean
-        sc.state(LOGIT_LAW)
-        n, rms = sc.ctx.size(op.attrs["over"]), xs[0].rms
-        m = member_moments(n, rms)
-        z = sc.uses_of(xs[0])
-
-        def backward(g):
-            # dx_e = p_e (g_e - <p, g>): given the weights, Gaussian of variance sigma^2 w_e (claim
-            # `softmax_backward_second_moment`, w_e its energy per entry) over the logits' law
-            if m.energy == 0.0:                                 # one entry: p = 1, so dx = g - g
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),)
-            return (mapped_signal(sc, g, z, correlation_map(n, rms, backward=True), math.sqrt(m.energy / n),
-                                  sign_mean() * g.rms * m.root / n, 3.0 * n * m.energy_sq / m.energy ** 2),)
-        # every weight is positive with mean 1/N (N exchangeable weights summing to 1, claims.BLOCK_SOFTMAX_WEIGHTS)
-        return StepRule(backward, abs_mean=1.0 / n, kurt=n * m.sum_p4 / m.sum_p2 ** 2,
-                        uses=mapped_uses(z, correlation_map(n, rms)))
 
     def limit(self, op, model, xs, layer, name):
         x, fn = xs[0], model.fn(op)

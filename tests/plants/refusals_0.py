@@ -903,9 +903,9 @@ def _dropped(args):
 PLANTS = {
     "tensor_engine.primitives.attend:Attend.attend": Plant(lambda: _attend(False), lambda: _attend(True),
                                                            raises=ValueError),
-    "tensor_engine.primitives.attend:Attend.first_step": Plant(
+    "tensor_engine.defn.step_rows:average": Plant(
         lambda: attention_step(x=ZERO_FIRST), attention_step, raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.attend:Attend.first_step.<locals>.backward": tuple(
+    "tensor_engine.defn.step_rows:average.<locals>.backward": tuple(
         Plant(lambda change=change: _backward(change), _backward, raises=UnsupportedFirstStepError)
         for change in (lambda g: {"loss_kernel": None},
                        lambda g: {"uses": Uses(0 * g.uses.within, g.uses.across_matrix)})),
