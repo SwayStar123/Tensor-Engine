@@ -4,7 +4,8 @@
   verification short of the whole suite now includes `tests/test_behaviour_dump.py` (the release replicas' goldens).
   Demos predictions regenerated: no prediction moves; the dense Engine arm states 19 more premises (#670, O1, R0
   floor bound). The frozen execution record holds `Rule.assumes` and `memory_class` (#749 reads them) and is
-  re-frozen; the root import no longer loads scipy.optimize (#692).
+  re-frozen; the root import no longer loads scipy.optimize (#692). The schedule program's explicit fixed-memory
+  statements (stationary undetermined, skew below sqrt(D)) again win over its reading-derived refusals (lost in #749).
 - **G9 Borel VarDim rates (2026-12-12).** Moment-free polynomial tails with transposes, forward controlled tails,
   sharp integer-label witnesses, exact a.s. schedule criteria and shared-innovation failure (`vardim_borel_*`).
 - **G5 rank-free feedback, square (2026-12-12).** Every-degree convergence reduces to the moments of the total

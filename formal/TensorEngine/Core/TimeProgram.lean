@@ -456,6 +456,10 @@ def prepare (i : Input) : Except Failure Reading := do
   if i.exposure.get "tokens" != 0 || i.tokens.get "tokens" != 1 then throw ⟨.tokenExposure, src, ps⟩
   if i.gaps.any (fun x => classify x == .batch) then throw ⟨.batchClock, src, ps⟩
   if i.zeroEps && !i.damping.isEmpty && i.dominant == some true then throw ⟨.zeroDominant, src, ps⟩
+  -- the user's explicit fixed-memory statements win over every reading-derived refusal below
+  let qs := ps ++ whenP (!i.executable) .filter
+  if i.fixed && i.stationary == .undetermined then throw ⟨.stationary, src, qs⟩
+  if i.fixed && i.stationary == .below then throw ⟨.skew, src, qs⟩
   if i.dominant.isNone then throw ⟨.uncertain, src, ps⟩
   if let some e := err then throw ⟨(if mode == .off then .off else e), src, ps⟩
   if i.uncorrected then
@@ -463,9 +467,7 @@ def prepare (i : Input) : Except Failure Reading := do
       if let .error e := top x .horizon then throw ⟨.filter e, src, ps⟩
     if i.gaps.any (fun x => classify x == .read .beyond .horizon) then throw ⟨.beyond, src, ps⟩
   if i.custom && mode != .weak && !i.declared then throw ⟨.custom, src, ps⟩
-  let ps := ps ++ whenP (!i.executable) .filter
-  if i.fixed && i.stationary == .undetermined then throw ⟨.stationary, src, ps⟩
-  if i.fixed && i.stationary == .below then throw ⟨.skew, src, ps⟩
+  let ps := qs
   let some g := i.grade | throw ⟨.heterogeneous, src, ps⟩
   let weak := mode == .weak
   let sized := g.1 != 0 || (i.dominant != some true && i.damping.any (·.1 != 0))
