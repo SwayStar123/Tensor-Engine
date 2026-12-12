@@ -156,6 +156,19 @@ def same_coordinates(out: term.Term, *, layout=False) -> bool:
     return out in live or layout and isinstance(out, term.Const) and out.like is not None
 
 
+def peer_source(t):
+    """A singleton expanded to a peer's matching axis without a permutation."""
+    match t:
+        case term.Move(ix=term.Bc(axis=dst, extent=n), args=(
+                term.Move(ix=term.Drop(axis=src), args=(x,)) as dropped,)) if (
+                    n == dst and dst.sort == src.sort and dst.sort in (term.BATCH, term.POSITION)
+                    and src.extent == 1 and src in x.labels
+                    and tuple(l for l in x.labels if l != src) == dropped.labels
+                    and tuple(dst if l == src else l for l in x.labels) == t.labels):
+            return x
+    return None
+
+
 def implicit(out):
     """Leave a singleton slot's repetitions to the array kernel. Slot norms take a maximum over those repetitions."""
     from dataclasses import replace
@@ -164,10 +177,7 @@ def implicit(out):
     rewritten = {}
     for t in term.walk(out):
         match t:
-            case term.Move(ix=term.Bc(axis=dst, extent=n), args=(
-                    term.Move(ix=term.Drop(axis=src), args=(x,)),)) if (
-                        n == dst and dst.sort == src.sort and dst.sort in (term.BATCH, term.POSITION)
-                        and src.extent == 1 and tuple(dst if l == src else l for l in x.labels) == t.labels):
+            case term.Move() if (x := peer_source(t)):
                 rewritten[t] = rewritten.get(x, x)
             case term.Co() if any(a in rewritten for a in t.args):
                 rewritten[t] = replace(t, args=tuple(rewritten.get(a, a) for a in t.args))

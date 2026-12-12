@@ -5,11 +5,11 @@ from fractions import Fraction
 
 from .. import provenance
 from ..activations import ACTIVATIONS
-from ..exponents import ONE
+from ..exponents import ONE, mono_max
 from ..primitives import base
 from ..graph import exact_count
 from . import contractions, diff
-from .term import ENTRIES, FEATURE, Co, Const, Ein, Fac, Fold, Input, Move, Param, Rec, Red, Sel, Stop, walk
+from .term import (ENTRIES, FEATURE, KEY, Co, Const, Ein, Fac, Fold, Input, Mod, Move, Param, Rec, Red, Sel, Slot, Stop, walk)
 
 
 def _is(t, *fns):
@@ -313,16 +313,64 @@ def own_gains(op, out):
     return None
 
 
-def centered(op, defn, xs, grads, g, p, factor, a, sym):
+def _parameter_part(t, g, p):
+    """The varying part of a sum of cotangents. A direct path g contributes nothing to dJ."""
+    if isinstance(t, Param):
+        return p.sigma
+    if isinstance(t, Slot):
+        return g
+    if isinstance(t, Const) and t.value in (-1, 1):
+        return ONE
+    if isinstance(t, Ein) and not contractions.summed(t):
+        values = [_parameter_part(x, g, p) for x in t.args]
+        if all(v is not None for v in values):
+            return sum(values, ONE)
+    return None
+
+
+def _affine(primitive, op, defn, xs, grads, g, p, factor, a, sym):
+    from .. import copies
+    adjoints = diff.adjoint(defn)
+    varying = list(grads)
+    for i, adj in adjoints.items():
+        if i is not None and _is(adj, "add") and p is not None:
+            terms = [_parameter_part(x, g, p) for x in adj.args if any(isinstance(v, Param) for v in walk(x))]
+            if terms and all(v is not None for v in terms):
+                varying[i] = mono_max(terms)
+    parts = copies.centered(primitive, op, xs, grads, p, factor, a, sym, varying)
+    for i, adj in adjoints.items():
+        if i is None:
+            continue
+        # A reduction broadcasts the same cotangent over every removed copy.
+        if isinstance(adj, diff.Transpose) and isinstance(adj.source, Red) and adj.source.groups == 1:
+            reduced = {l.dim.name for l in adj.source.over if l.sort == FEATURE and l.dim is not None}
+            for axis in (sym.axes[i] - sym.out_axes) & reduced:
+                parts[i][axis] = None
+        # A rotated coordinate of the cotangent is not a copy of the original coordinate.
+        for t in walk(adj):
+            if isinstance(t, diff.Transpose) and isinstance(t.source, Move):
+                ix = t.source.ix
+                if isinstance(ix, Mod) and ix.shift and ix.axis.dim and ix.axis.dim.name in sym.axes[i]:
+                    parts[i][ix.axis.dim.name] = grads[i]
+    return parts
+
+
+def centered(primitive, op, defn, xs, grads, g, p, factor, a, sym):
     """J dg + dJ[dx] g. Relative changes of a smooth slope are first order, kink crossings cost a square root."""
+    if primitive.affine(op):
+        return _affine(primitive, op, defn, xs, grads, g, p, factor, a, sym)
     out = defn.out
     act, radial = activation(out), projection(out)
-    if not (act or radial or isinstance(out, Ein) and all(isinstance(t, Input) for t in out.args)):
+    weights = contractions.normalized(out)
+    pair = len(xs) == 2 and primitive.linear_inputs(op) == (0, 1)
+    if not (act or radial or pair or weights and weights[1].sort == KEY):
         return [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
     adjoints = diff.adjoint(defn)
 
     def variation(i, axis):
-        adj = adjoints[i]
+        adj = adjoints.get(i)
+        if adj is None:
+            return
         for j in _inputs(adj):
             dev = sym.devs[j].get(axis)
             if dev is None:
