@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 
 open Set Finset MeasureTheory Filter
 open scoped ENNReal Topology Classical
@@ -12,12 +12,9 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
 variable {q : StagePolicy L}
 
-/-- The finite profile gives these resampled and executed arrays the same joint law. -/
-lemma padded_resampled_law (h : Valid P p q K) (hk : k ≤ K) (n : PosProfile C) :
-    (matsLaw M (Width n)).map (P.run v n k) =
-      (Limits.weightLaw (Width n) k).map (P.resampled v n) := by
-  sorry
-
+/- The remaining legacy entry points are kept only while proofs are migrated
+   to TerminalWindowTransfer, WindowSeeds, and ScalarStep. Their population,
+   resampling law and deterministic scalar equations already use WindowCore. -/
 /-- Transfer after exact/dead reconstruction or the event-restricted cutoff. -/
 lemma active_window_transfer (hs : Invariant P v p F q k) (c : C) {f : Row k × Row L → ℝ}
     (hf : Admitted P p q (P.classTest c f)) :

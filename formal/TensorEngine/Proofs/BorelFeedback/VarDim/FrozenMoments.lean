@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowTransfer
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
 
