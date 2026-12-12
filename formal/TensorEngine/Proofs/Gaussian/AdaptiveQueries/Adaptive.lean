@@ -225,9 +225,7 @@ private lemma posterior_step (q : Queries A X) (x : X) (m : A → ℝ) {b : ℝ}
   obtain ⟨hP, hPP, _⟩ := projection_spec q x k h
   change P * P = P at hPP
   have hQ : Q.transpose = Q := by simp [Q,residual,hP]
-  have hQQ : Q * Q = Q := by
-    change (1-P)*(1-P) = 1-P
-    simp [Matrix.sub_mul, Matrix.mul_sub, hPP]
+  have hQQ : Q * Q = Q := (show IsIdempotentElem P from hPP).one_sub
   have hd : Q.mulVec d = d := by rw [show d = Q.mulVec u from rfl, Matrix.mulVec_mulVec, hQQ]
   have hr : Measurable r := measurable_dot measurable_const (measurable_const.add
     (measurable_id.const_smul b))
@@ -252,7 +250,7 @@ private lemma posterior_step (q : Queries A X) (x : X) (m : A → ℝ) {b : ℝ}
     rw [← hdu]
     change 1 - (P + _) = 1-P-_
     abel
-  have hbase := affine_gaussian_step Q hQ hQQ d g hd r₀ b hb.ne'
+  have hbase := affine_gaussian_step Q d g hd r₀ b hb.ne'
   dsimp only at hbase
   dsimp only
   change ((posteriorKernel q x m b k h).map fun G => (r G,G)) =
@@ -323,28 +321,5 @@ theorem adaptive_gaussian (q : Queries A X) (x : X) (m : A → ℝ) {b : ℝ} (h
       (hH k) measurable_id h.map_eq] with y hy
     exact hy.trans (posteriorKernel_apply q x m b k y)
   exact hasCondDistrib_adaptive q x m hb k
-
-/-- Any finite shift in a realised residual space leaves the same observations. -/
-lemma observe_add_residual (q : Queries A X) (x : X) (Y H : A → ℝ) (k : ℕ) :
-    observe q x (Y + (residual q x k (observe q x Y k)).mulVec H) k = observe q x Y k := by
-  let Z := (residual q x k (observe q x Y k)).mulVec H
-  have hz (i : Fin k) : dotProduct (q.coeff i (x, observe q x Y i)) Z = 0 := by
-    let s := observe q x Y k
-    let P := projection q x k s
-    have hP := projection_spec q x k s
-    have hzero : P.mulVec Z = 0 := by
-      change P.mulVec ((1 - P).mulVec H) = 0
-      have hPP : P * P = P := hP.2.1
-      rw [Matrix.sub_mulVec, Matrix.one_mulVec, Matrix.mulVec_sub, Matrix.mulVec_mulVec, hPP, sub_self]
-    have hz' := (hP.2.2 Z).1 hzero i
-    change dotProduct (q.coeff i (x, observe q x Y k ∘ Fin.castLE i.isLt.le)) Z = 0 at hz'
-    rwa [observe_prefix] at hz'
-  change observe q x (Y + Z) k = observe q x Y k
-  suffices h : ∀ j ≤ k, observe q x (Y + Z) j = observe q x Y j from h k le_rfl
-  intro j hj
-  induction j with
-  | zero => rfl
-  | succ j ih =>
-    simp only [observe, ih (Nat.le_of_succ_le hj), dotProduct_add, hz ⟨j,hj⟩, add_zero]
 
 end TensorEngine.Gaussian.AdaptiveQueries
