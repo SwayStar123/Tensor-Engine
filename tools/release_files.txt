@@ -1155,6 +1155,8 @@ formal/TensorEngine/Proofs/BorelFeedback/FreshColumnMoments.lean
 formal/TensorEngine/Proofs/BorelFeedback/FrozenPopulation.lean
 formal/TensorEngine/Proofs/BorelFeedback/FrozenSmoothing.lean
 formal/TensorEngine/Proofs/BorelFeedback/Gaussian.lean
+formal/TensorEngine/Proofs/BorelFeedback/GaussianColumn.lean
+formal/TensorEngine/Proofs/BorelFeedback/GlobalBudget.lean
 formal/TensorEngine/Proofs/BorelFeedback/GramKernelNormalize.lean
 formal/TensorEngine/Proofs/BorelFeedback/GramRank.lean
 formal/TensorEngine/Proofs/BorelFeedback/H1Projection.lean
