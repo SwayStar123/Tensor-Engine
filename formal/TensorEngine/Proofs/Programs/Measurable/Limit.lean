@@ -7,7 +7,6 @@
    μ_(k+1) = law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent (q_* = 0 gives the
    zero-innovation branch). For pseudo-Lipschitz φ it is the law of the PL theory's limit row
    (`limLaw_eq_map_zG`). `limLaw_hnull` turns μ_(k+1)(B) = 0 into the section-null input of `restricted_ac_step`. -/
-import TensorEngine.Proofs.Programs.General.X.RowWise
 import TensorEngine.Proofs.Programs.Measurable.BasisEvent
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
