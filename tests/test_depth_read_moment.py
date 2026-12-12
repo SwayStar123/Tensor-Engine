@@ -67,6 +67,15 @@ def test_unequal_keys_cross_the_orthogonal_value():
     assert key_share(r, 12) > 9 / 32 * 385 / 384
 
 
+@pytest.mark.parametrize("rms, features, share", [((1.0, 2.0, 3.0), 9, 0.556420869514778564),
+                                                   ((1.0, 0.3, 0.7, 0.2), 12, 0.588173536760972156)])
+def test_unequal_sources_match_their_high_precision_values(rms, features, share):
+    """Formulas (2) and (4) evaluated by mpmath at 30 digits with its Bessel J (the review's probe, independent of the
+    certified quadrature): the enclosure holds them."""
+    low, high = enclosure(rms, features)
+    assert low <= share <= high
+
+
 @pytest.mark.parametrize("rms", [(1.0, 2.0, 3.0), (1.0, 0.31, 0.31, 0.31, 0.15), (1.0,) * 6])
 def test_the_share_follows_its_one_over_n_expansion(rms):
     """1 - d + c_1 / N within the refereed remainder 138 b^2 / N^2 (answer (13), its constant corrected)."""

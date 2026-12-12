@@ -580,7 +580,7 @@ _ENTRIES = ("the executor records a depth stack as its entries side by side, not
             "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
             "n^1/2")
 _DEPTH_MISS = ("at 2-8 blocks the attention reads' queries' gradients sit above their finite-depth predictions "
-               "(`state_direction_bends`), `read_attn0` by +0.31 ± 0.06 and `read_attn1` by +0.19 (an attention "
+               "(`state_direction_bends`), `read_attn0` by +0.29 ± 0.06 and `read_attn1` by +0.17 (an attention "
                "branch's backward gain and its positions' dependent gradients are not derived); block 1's attention "
                "gradients 0.24 above (Adam), block 0's read changes 0.3 above (Muon)")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)

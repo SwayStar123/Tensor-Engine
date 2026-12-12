@@ -114,7 +114,8 @@ def _integrals(sets, budget: float) -> list[tuple[float, float]]:
     """Each of ``sets``' integrals (`_quadrature`) and a bound on its error. Each factor is tabulated once at the nodes
     in decimal (its argument r t rounded three times: |phi_D'(s)| <= s / D adds s^2 3 eps / D), then held in float
     with its error; products carry their errors exactly (err' = err (|f| + e) + |value| e) and (n + m + 4) u of the
-    weighted absolute sum covers the float products and the sum. Float bounds are rounded up by 1 + 1e-12."""
+    weighted absolute sum covers the float products and the sum, cut^2 (n + 1) 2^-1074 their underflow. Float bounds
+    are rounded up by 1 + 1e-12."""
     cut, nodes, weights, rule = _quadrature(sets, budget)
     half, u = cut / 2, 2.0 ** -53
     digits = 30 + int(max(r for rates in sets for r, _ in rates) * cut / math.log(10))
@@ -140,7 +141,8 @@ def _integrals(sets, budget: float) -> list[tuple[float, float]]:
             f, e = table[factor]
             value, err = value * f, err * (np.abs(f) + e) + np.abs(value) * e
         total = half * float(np.asarray(weights) @ value)
-        bound = half * (w @ err + (len(rates) + len(nodes) + 4) * u * (w @ np.abs(value)))
+        bound = half * (w @ err + (len(rates) + len(nodes) + 4) * u * (w @ np.abs(value))) \
+            + cut * cut * (len(rates) + 1) * 2.0 ** -1074
         out.append((total, (bound + rule + _tail(rates, cut) + abs(total) * u) * (1 + 1e-12)))
     return out
 
@@ -149,9 +151,10 @@ def _integrals(sets, budget: float) -> list[tuple[float, float]]:
 def enclosure(rms: tuple[float, ...], features: int) -> tuple[float, float]:
     """[low, high] holding the share of ``rms`` (the weights r >= 0; a zero one adds nothing to M or h) over
     ``features`` (N >= 2) independent uniform keys (module docstring). Float sums of the r's and the combination below
-    are covered by 8 n^2 u of their magnitudes (each a few-term sum per integral, |terms| <= T + |Q|)."""
-    if features < 2 or min(rms) < 0:
-        raise DerivationError(f"key_share: weights {rms} over {features} features (the result needs N >= 2, r >= 0)")
+    are covered by 8 n^2 u of their terms' absolute sum."""
+    if features < 2 or not all(math.isfinite(x) and x >= 0 for x in rms):
+        raise DerivationError(f"key_share: weights {rms} over {features} features (the result needs N >= 2, "
+                              f"finite r >= 0)")
     present = [x for x in rms if x > 0]
     n = len(present)
     if n <= 1:
@@ -167,22 +170,24 @@ def enclosure(rms: tuple[float, ...], features: int) -> tuple[float, float]:
     paired = [tuple((r[l], N + 4 if l == i else N + 2 if l == j else N) for l in range(n)) for i, j in pairs]
     values = _integrals(own + paired, TARGET * (N + 2) / B)
     q, err = total / N, 0.0
+    size = total + abs(q)
     for i, (k, e) in enumerate(values[:n]):
         c = a * r[i] ** 3 * B / (N + 2)
-        q, err = q + c * k, err + c * e
+        q, err, size = q + c * k, err + c * e, size + abs(c * k)
     for (i, j), (k, e) in zip(pairs, values[n:]):
         c = a * d * r[i] ** 3 * r[j] / (N + 2)
-        q, err = q - c * k, err + c * e
+        q, err, size = q - c * k, err + c * e, size + abs(c * k)
     share = (total - q) / A
-    slack = err / A + 8 * n * n * 2.0 ** -52 * (abs(total) + abs(q)) / A       # float arithmetic above
+    slack = err / A + 8 * n * n * 2.0 ** -52 * size / A       # float arithmetic above
     return share - slack, share + slack
 
 
 def key_share(rms, features: int) -> float:
     """The share (module docstring) of weights ``rms`` over ``features`` independent uniform keys: its certified
-    enclosure's midpoint, refused where wider than `TOLERANCE` of it (in practice below about 12 features, where the
-    Bessel tail decays slowly, or a share dominated to below ~1e-6)."""
+    enclosure's midpoint, refused where wider than `TOLERANCE` of it (in practice below about 9 features, where the
+    Bessel tail decays slowly, or with weights spread over more than ~1e4, where a small one's integrals need more
+    nodes)."""
     low, high = enclosure(tuple(float(x) for x in rms), int(features))
-    if high - low > TOLERANCE * abs(high + low) / 2:
+    if not high - low <= TOLERANCE * abs(high + low) / 2:
         raise DerivationError(f"key_share: enclosed only in [{low:.12g}, {high:.12g}]")
     return (low + high) / 2
