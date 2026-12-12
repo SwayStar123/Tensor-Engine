@@ -7,6 +7,13 @@
 import TensorEngine.Generated.ProgramsMeasurable
 import TensorEngine.Proofs.BorelFeedback.Identification
 import TensorEngine.Proofs.BorelFeedback.Selector
+import TensorEngine.Proofs.BorelFeedback.Master
+import TensorEngine.Proofs.BorelFeedback.Gaussian
+import TensorEngine.Proofs.BorelFeedback.Transfer
+import TensorEngine.Proofs.BorelFeedback.Rank
+import TensorEngine.Proofs.BorelFeedback.Modes
+import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
+import TensorEngine.Proofs.BorelFeedback.Cutoff
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.Programs.Measurable.GramStability
 import TensorEngine.Proofs.TPCor.BorelMaster
@@ -106,5 +113,41 @@ theorem borel_feedback_identification_identity_holds : borel_feedback_identifica
 
 theorem borel_feedback_selector_identity_holds : borel_feedback_selector_identity :=
   BorelFeedback.borel_feedback_selector
+
+theorem borel_feedback_master_identity_holds : borel_feedback_master_identity :=
+  @BorelFeedback.borel_feedback_master
+
+theorem borel_feedback_constant_identity_holds : borel_feedback_constant_identity :=
+  @BorelFeedback.borel_feedback_constant
+
+theorem borel_feedback_relation_identity_holds : borel_feedback_relation_identity :=
+  @BorelFeedback.borel_feedback_relation
+
+theorem borel_feedback_prefix_rank_identity_holds : borel_feedback_prefix_rank_identity :=
+  @BorelFeedback.borel_feedback_prefix_rank
+
+theorem borel_feedback_hybrid_identity_holds : borel_feedback_hybrid_identity :=
+  @BorelFeedback.borel_feedback_hybrid
+
+theorem borel_feedback_smoothing_identity_holds : borel_feedback_smoothing_identity :=
+  @BorelFeedback.borel_feedback_smoothing
+
+theorem borel_feedback_transfer_identity_holds : borel_feedback_transfer_identity :=
+  @BorelFeedback.borel_feedback_transfer
+
+theorem borel_feedback_rank_stability_identity_holds : borel_feedback_rank_stability_identity :=
+  @BorelFeedback.borel_feedback_rank_stability
+
+theorem borel_feedback_modes_identity_holds : borel_feedback_modes_identity :=
+  @BorelFeedback.borel_feedback_modes
+
+theorem borel_feedback_modes_constant_identity_holds : borel_feedback_modes_constant_identity :=
+  @BorelFeedback.borel_feedback_modes_constant
+
+theorem borel_feedback_interpolation_identity_holds : borel_feedback_interpolation_identity :=
+  @BorelFeedback.borel_feedback_interpolation
+
+theorem borel_feedback_cutoff_identity_holds : borel_feedback_cutoff_identity :=
+  @BorelFeedback.borel_feedback_cutoff
 
 end TensorEngine
