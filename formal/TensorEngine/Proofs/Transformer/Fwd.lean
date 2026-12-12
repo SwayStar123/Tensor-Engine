@@ -194,7 +194,8 @@ lemma pl_sNd {ε : ℝ} (hε : 0 < ε) : ∃ L p, PseudoLipschitz (fun u : Fin 1
   have hs : Plx fun u : Fin 1 → ℝ => NormNet.sN ε (u 0) := (plx_coord 0).comp (NormNet.sN_lip hε)
   exact ((plx_const (-1 / 2)).mul ((hs.mul hs).mul hs)).pl
 
-lemma reg_const (r : ℝ) : (∃ B, |r| ≤ B) ∧ Lip fun _ : ℝ => r := ⟨⟨_, le_rfl⟩, 0, le_rfl, fun x y => by simp⟩
+lemma reg_const (r : ℝ) : (∃ B, |r| ≤ B) ∧ Lip fun _ : ℝ => r :=
+  ⟨⟨_, le_rfl⟩, 0, le_rfl, fun x y => by simp⟩
 
 /-- Unfold the regularity of a forward instruction; every map is regular under `Reg`. -/
 local macro "freg_tac" hc:term : tactic => `(tactic| (
