@@ -16,8 +16,8 @@ variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → �
 
 /-- `_prune` keeps the first of two terms equal on every axis. -/
 theorem prune_pair {a b : Exp} (h : ∀ x, get a x = get b x) : prune [a, b] = [a] := by
-  have hab : Exp.one.le (b.sub a) = true := (pruneLe_iff a b).mpr fun x => (h x).le
-  have hba : Exp.one.le (a.sub b) = true := (pruneLe_iff b a).mpr fun x => (h x).ge
+  have hab : pruneBelow a b = true := (pruneBelow_iff a b).mpr ⟨fun x => (h x).le, fun x _ => h x⟩
+  have hba : pruneBelow b a = true := (pruneBelow_iff b a).mpr ⟨fun x => (h x).ge, fun x _ => (h x).symm⟩
   simp [prune, show List.range 2 = [0, 1] from rfl, hab, hba]
 
 /-- The rule's output exponent for `position_reduce` not read coherent at init: the input's, plus half the reduced

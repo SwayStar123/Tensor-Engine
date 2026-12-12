@@ -50,9 +50,38 @@ end maxterm
 
 section prune
 
+theorem pruneBelow_iff (a b : Exp) :
+    pruneBelow a b = true ↔ (∀ x, get a x ≤ get b x) ∧ ∀ x, x.startsWith "$" = true → get a x = get b x := by
+  have hle : Exp.one.le (b.sub a) = true ↔ ∀ x, get a x ≤ get b x := by
+    rw [le_true_iff]
+    simp [sub_nonneg]
+  have hgap : a.knownGap b = true ↔ ∀ x, x.startsWith "$" = true → get a x = get b x := by
+    unfold Exp.knownGap Exp.sub Exp.combine Exp.build
+    simp only [List.all_eq_true, List.mem_filterMap, mem_sortAxes, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true']
+    constructor
+    · intro h x hx
+      by_contra hne
+      have hmem : x ∈ b.axes ++ a.axes := by
+        by_contra hn
+        simp only [List.mem_append, not_or] at hn
+        exact hne (by rw [get_eq_zero_of_not_mem a x hn.2, get_eq_zero_of_not_mem b x hn.1])
+      have := h (x, get b x - get a x) ⟨x, ⟨hmem, by simp [sub_eq_zero, Ne.symm hne]⟩, by simp [sub_eq_zero, Ne.symm hne]⟩
+      simp only [sub_eq_zero, hx] at this
+      rcases this with h | h <;> simp_all
+    · rintro h ⟨k, q⟩ ⟨x, ⟨hx, hne⟩, hq⟩
+      split_ifs at hne hq with hz
+      · simp at hne
+      · simp only [Option.some.injEq, Prod.mk.injEq] at hq
+        obtain ⟨rfl, rfl⟩ := hq
+        by_cases hs : k.startsWith "$" = true
+        · have := h k hs
+          simp [this] at hz
+        · simp_all
+  simp only [pruneBelow, Bool.and_eq_true, hle, hgap, and_comm]
+
 theorem mem_prune_of_kept (ts : List Exp) (j : Nat) (hj : j < ts.length)
-    (hkeep : ∀ k (hk : k < ts.length), k ≠ j → (∀ x, get ts[j] x ≤ get ts[k] x) →
-      (k < j ∨ ¬ ∀ x, get ts[k] x ≤ get ts[j] x) → False) :
+    (hkeep : ∀ k (hk : k < ts.length), k ≠ j → pruneBelow ts[j] ts[k] = true →
+      (k < j ∨ pruneBelow ts[k] ts[j] = false) → False) :
     ts[j] ∈ prune ts := by
   unfold prune
   rw [List.mem_filterMap]
@@ -62,17 +91,9 @@ theorem mem_prune_of_kept (ts : List Exp) (j : Nat) (hj : j < ts.length)
   rw [List.any_eq_true]
   rintro ⟨⟨k, u⟩, hku, hc⟩
   obtain ⟨hk, rfl⟩ := mem_zip_range.mp hku
-  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true',
-    pruneLe_iff] at hc
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
   obtain ⟨⟨hne, hle⟩, hor⟩ := hc
-  refine hkeep k hk hne hle ?_
-  rcases hor with h | h
-  · exact Or.inl h
-  · right
-    intro hall
-    have := (pruneLe_iff ts[k] ts[j]).mpr hall
-    rw [this] at h
-    exact Bool.noConfusion h
+  exact hkeep k hk hne hle hor
 
 /-- Every term is dominated (on every axis) by a term `_prune` keeps. -/
 theorem prune_dominates (ts : List Exp) (t : Exp) (ht : t ∈ ts) :
@@ -105,7 +126,8 @@ theorem prune_dominates (ts : List Exp) (t : Exp) (ht : t ∈ ts) :
   have hjS : j ∈ S := (Finset.mem_filter.mp hjS').1
   obtain ⟨hj, hdom⟩ := (Finset.mem_filter.mp hjS).2
   refine ⟨ts[j], mem_prune_of_kept ts j hj ?_, hdom⟩
-  intro k hk hne hle hor
+  intro k hk hne hpb hor
+  have hle : ∀ x, get ts[j] x ≤ get ts[k] x := ((pruneBelow_iff _ _).mp hpb).1
   have hkS : k ∈ S := by
     simp only [S, Finset.mem_filter, Finset.mem_range]
     exact ⟨hk, hk, fun x => (hdom x).trans (hle x)⟩
@@ -114,20 +136,19 @@ theorem prune_dominates (ts : List Exp) (t : Exp) (ht : t ∈ ts) :
   have hmaxk := hj0max k hkS
   rw [dif_pos hk] at hmaxk
   rw [dif_pos hj] at hpotj
-  rcases hor with hlt | hnot
-  · -- equal terms, an earlier index: contradicts the min
-    by_cases heq : ∀ x, get ts[k] x ≤ get ts[j] x
-    · have hpk : pot ts[k] = pot ts[j] := le_antisymm (Finset.sum_le_sum fun a _ => heq a)
+  by_cases heq : ∀ x, get ts[k] x ≤ get ts[j] x
+  · rcases hor with hlt | hnot
+    · -- equal terms, an earlier index: contradicts the min
+      have hpk : pot ts[k] = pot ts[j] := le_antisymm (Finset.sum_le_sum fun a _ => heq a)
         (Finset.sum_le_sum fun a _ => hle a)
       have hkS' : k ∈ S' := by
         simp only [S', Finset.mem_filter]
         exact ⟨hkS, by rw [dif_pos hk, hpk, hpotj]⟩
       have := Finset.min'_le S' k hkS'
       exact absurd hlt (not_lt.mpr this)
-    · have := hstrict ts[j] ts[k] (List.getElem_mem hj) (List.getElem_mem hk) hle heq
-      rw [hpotj] at this
-      exact absurd hmaxk (not_le.mpr this)
-  · have := hstrict ts[j] ts[k] (List.getElem_mem hj) (List.getElem_mem hk) hle hnot
+    · rw [(pruneBelow_iff _ _).mpr ⟨heq, fun x _ => le_antisymm (heq x) (hle x)⟩] at hnot
+      exact Bool.noConfusion hnot
+  · have := hstrict ts[j] ts[k] (List.getElem_mem hj) (List.getElem_mem hk) hle heq
     rw [hpotj] at this
     exact absurd hmaxk (not_le.mpr this)
 

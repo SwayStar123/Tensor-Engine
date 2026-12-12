@@ -105,7 +105,7 @@ end TensorEngine.Core.Coherence
 
 namespace TensorEngine.Rules
 
-#print axioms pruneKept_drops
+#print axioms pruneKept_terms
 
 end TensorEngine.Rules
 
