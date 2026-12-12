@@ -1380,30 +1380,31 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] Stage 2: NETSOR with matrix reuse, no transposes (`claims/programs.py`): exact resampling at every width n of
   the joint law of all G-vars by an iid Gaussian array with Gram–Schmidt coefficients (`netsor_resample_law`; any
   number of uses per matrix, inputs may depend on the matrix's own earlier outputs); master theorem in probability
-  for pseudo-Lipschitz φ, ψ with no nondegeneracy hypothesis (round 3; round 2 assumed `NonDegenerate`, nonzero limit
-  pivots): repeated inputs, x and −x, zero inputs and linear dependences are included, a zero pivot read as 0⁻¹ = 0
+  for pseudo-Lipschitz φ, ψ with no nondegeneracy hypothesis: repeated inputs, x and −x, zero inputs and
+  linear dependences are included, a zero pivot read as 0⁻¹ = 0
   (`netsor_reuse_master_theorem`, via the general theorem); the limit covariance is Yang's kernel ([same matrix] E x̃^a x̃^b), incl.
   the cross-input kernel of an MLP on two inputs (`netsor_reuse_limit_kernel`). Gaussian, square n×n matrices, no
   rate; fixed-fan-in inputs are encodable as initial G-vars (fresh matrices, constant φ); 1/√n readouts not covered
 - [x] Stage 3, minimal class (`FwdThenBwd`: every matrix used at most once forward, then at most once transposed:
   one forward + one backward pass at init): exact resampling at every n, a transposed use is g = b̂ x̃^s + â e (b̂ x̃^s
   = Yang's Ż term) (`netsor_transpose_resample_law`); limit in probability Z_t = b*_t x̃^s(Z) + a*_t ξ_t, in general not
-  jointly Gaussian, with no nondegeneracy hypothesis (round 3; round 2 assumed `NonDegenerateT`; a zero forward input gives
-  b* = 0) (`netsor_transpose_master_theorem`); gradient independence (GIA: independent
+  jointly Gaussian, with no nondegeneracy hypothesis (a zero forward input gives b* = 0)
+  (`netsor_transpose_master_theorem`); gradient independence (GIA: independent
   Gaussians) holds when every b* = 0 (proved: e.g. backward seeded by a fresh zero-mean readout), and fails otherwise
   (converse not formalized; numeric: loss ½‖h‖², b* = σ). Single input only (a batch uses each matrix twice forward)
 - [x] Stein's lemma (univariate, any v ≥ 0; standard Gaussian vector) and Yang's Ż formula for the FwdThenBwd class:
   b*_t = E[∂x̃^t/∂Ẑ_s] (total derivative; differentiable pseudo-Lipschitz φ, so relu excluded); GIA at t iff that
   expectation vanishes; = 0 for a backward signal not depending on the forward output, = σ_t for loss ½‖h‖²
   (`gaussian_stein`, `netsor_transpose_zdot`)
-- [x] K4: the round-2 used-once theorem (`Limits.netsor_master`) is a corollary of the reuse theorem (law equality of
+- [x] K4: the used-once theorem (`Limits.netsor_master`) is a corollary of the reuse theorem (law equality of
   the nested and flat presentations; limStage diagonal = √progVar) (`netsor_used_once_from_reuse`)
 - [x] Stage 3, general NETSOR⊤ part I: exact resampling at every width for any forward and transposed uses in any order
-  (only measurable φ) (`netsor_general_resample_law`)
+  (only measurable φ) by `GenX.resampleGen_law` at `rowX` (`netsor_general_resample_law`); the no-transpose and
+  FwdThenBwd laws follow by pointwise identification of the resampled programs
 - [x] Stage 3, general NETSOR⊤ part II: master theorem in probability for any forward / transposed uses in any order
   (`netsor_general_master_theorem`), exact row-map identity at every n, limit = a pseudo-Lipschitz map of a standard
   Gaussian with Ż coefficients c*_tk = E[ξ_t res_k(Z)] (in general not jointly Gaussian; a nonzero c* alone does not make it non-Gaussian, P39), with no nondegeneracy
-  hypothesis (round 3; round 2 assumed `NonDegenerateG`): the moment-free case of NETSOR⊤+, which is rank stable;
+  hypothesis: the moment-free case of NETSOR⊤+, which is rank stable;
   stage 2 is a special case (tr ≡ false) and the FwdThenBwd limit agrees, both as pointwise identities of the limit row
   maps, zero pivots included (`netsor_general_special_cases`);
   satisfiability witnesses incl. a formal GIA failure (`netsor_hypotheses_satisfiable`). The Stein form of c* for
@@ -2644,8 +2645,8 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
   (ii) a.s. for the other frozen-route and piecewise limits (Adam, Muon, batch, NormAdam, attention,
   `netsor_piecewise_master_theorem`, the fixed-fan-in `training_*`) and a rank-free block analogue;
   (iii) O(n^-q) fixed-tolerance bounds for every q (G10 covers TP4b's Gaussian a.s. Õ(n^-1/2) error rate);
-  (iv) the remaining copies of the in-probability induction (`General/RowCvp`, `General/X/MRowCvp`, `Transpose`,
-  `NonSmooth`, `cvp_norm_parG(M)`, `Stab.gvars_msApprox`) are not yet `ProbRate` instances, and
+  (iv) the remaining copies of the in-probability induction (`General/X/MRowCvp`, `NonSmooth`,
+  `cvp_norm_parGM`, `Stab.gvars_msApprox`) are not yet `ProbRate` instances, and
   `Exec.netLawD_run_bad` repeats `NetLaw/Transport.netLaw_tendsto_unused`'s read-off.
 - **Engine soundness** (task 43, `Soundness/`; "Engine soundness", whose "Open (todo P0.4)" holds the short form).
   Proved at every depth (`stage1_all`) for strictly increasing C¹ φ, odd or one-signed, one step, plus the shipped-lr
