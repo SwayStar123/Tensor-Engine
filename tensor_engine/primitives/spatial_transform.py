@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
+from ..defn.layout import source_layout
 from .. import lineage, provenance, rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -89,7 +90,7 @@ class SpatialTransform(Gather, Primitive):
 
     def index_map(self, op):
         # a roll is a bijection of entries: of features within a position, or of positions, or of keys
-        transform, shape = op.attrs["transform"], op.attrs["input_shape"] or op.inputs[0].physical_layout
+        transform, shape = op.attrs["transform"], source_layout(op)
         if not shape:
             return unknown(op)
         positions, keys = lead_axes(op.inputs[0], shape)
@@ -195,7 +196,7 @@ class SpatialTransform(Gather, Primitive):
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
 
         x = op.inputs[0]
-        shape = op.attrs["input_shape"] or x.physical_layout or ("batch", *x.dims, "height", "width")
+        shape = source_layout(op) or ("batch", *x.dims, "height", "width")
         out = term.Input(movement.axes(shape), 0)
         transform = op.attrs["transform"]
         if transform[0] == "roll":
@@ -226,7 +227,7 @@ class SpatialTransform(Gather, Primitive):
         from ..tp.tape import Node
 
         model.validate_axes(xs[0], op.inputs[0], op, name)
-        shape = op.attrs["input_shape"] or op.inputs[0].physical_layout
+        shape = source_layout(op)
         source = PhysicalLayout(op.inputs[0], model, shape, op.attrs["input_sizes"])
         target = PhysicalLayout(op.output, model)
         transform = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
