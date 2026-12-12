@@ -63,7 +63,7 @@ def netsor_measurable_rank_stability_identity : Prop :=
         (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
         ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, ∀ i : Fin n, f (Programs.gvarsT mat tr σ φ n K (W n ω) i) = 0
 
-/-- K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ, K* = E_μ_K ψψᵀ. Not in Lean: equal kernels give equal ranks and images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j (E f² = 0); the result also covers ψ without growth bound. The inclusion ker K* ⊆ ker K_n follows by zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise close to K* (`netsor_measurable_master_rate` on ψ_aψ_b).
+/-- K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ, K* = E_μ_K ψψᵀ. Not in Lean: equal kernels give equal ranks and images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j (E f² = 0). For Borel ψ without growth bounds, the constant branch of `borel_feedback_rank_stability` uses the a.e. relation kernel instead: K* need not be finite. The inclusion ker K* ⊆ ker K_n follows by zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise close to K* (`netsor_measurable_master_rate` on ψ_aψ_b).
     Used by: No rule reads it: TP3's `lemma:rankStability` (1) [P:2361-2391] (the kernel of the empirical Gram matrix; image and rank follow) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`. -/
 def netsor_measurable_gram_rank_stability_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -229,30 +229,30 @@ def netsor_bplike_gaussian_limit_identity : Prop :=
         (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, ψ (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, ψ (Z ξ) ∂(Programs.stdPi (d + K))))
 
-/-- For every prefix of the square Borel feedback program the population row law equals the law with input functions frozen at their causal population scalars. The terminal law is the image of a standard Gaussian row under the existing TP3 limit-row map. Each population scalar is its map of earlier scalars or its moment under the corresponding frozen prefix law.
-    Used by: Identification of the population recursion for square Borel programs with moment feedback. -/
+/-- For square n×n Gaussian programs with arbitrary transposes, inputs read earlier G-vars and moment/map scalars. Schedule every scalar by K and require Borel, polynomially bounded frozen inputs and moment slices. Every prefix law equals limLaw with inputs frozen at their causal population scalars. The terminal law is the law of TP3’s Z (zRow applied to a standard Gaussian row). Each scalar is its map of earlier scalars or its moment under the frozen law at its instruction time.
+    Used by: No rule reads it: population recursion for Borel programs with moment feedback. -/
 def borel_feedback_identification_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K),
     (∀ k ≤ K, (P.pop k).law = Programs.Measurable.limLaw P.mat P.tr 1 P.freeze 1 k) ∧
     (P.pop K).law = (Programs.stdPi K).map (Programs.Measurable.zRow P.mat P.tr 1 P.freeze 1 K) ∧
     BorelFeedback.FrozenScalarRecursion P K
 
-/-- The factorial-spaced dyadic code is Borel, has a Gaussian oscillation envelope, and is linearly independent over the rationals on the open unit interval. Sorted finite samples can be recovered from their code averages by a Borel inverse. A Borel selector produces an arbitrarily small common dilation into the fixed dense null set.
-    Used by: Decoding Gaussian sample statistics in the Borel feedback counterexamples. -/
+/-- The factorial-spaced dyadic code is Borel, has a Gaussian oscillation envelope, and is linearly independent over the rationals on the open unit interval. Strictly increasing nonempty finite samples in (0,1) can be recovered from their code averages by a Borel inverse. A Borel selector produces an arbitrarily small common dilation into the fixed dense null set.
+    Used by: No rule reads it: decoding Gaussian samples in feedback counterexamples. -/
 def borel_feedback_selector_identity : Prop :=
   ∀ (q : ℕ ≃ ℚ),
     BorelFeedback.CodeOscillation ∧ BorelFeedback.CodeH2b ∧ BorelFeedback.CodeIndependent ∧
       BorelFeedback.CodeDecoding ∧ BorelFeedback.BaireSelection q
 
-/-- For an exact Borel reconstruction, the empirical test and scalar prefix concentrate at every polynomial rate. The row test converges almost surely under any coupling of widths.
-    Used by: Feedback concentration for square Gaussian tensor programs. -/
+/-- Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read earlier G-vars and earlier moment/map scalars. Standing requires scheduled scalars, joint Borel data, polynomial growth on frozen input and moment slices, and scalar maps continuous at their population values. With Standing, causal Borel coefficients give locally uniform exact relations at all zero pivots on reduced rows; inputs and moments satisfy H1 after reconstruction. For each Borel test F satisfying composed H1: The limit is the frozen population recursion: G-row law μ_K = limLaw (TP3’s Z) and scalar vector θ* as in `borel_feedback_identification`. For each ε > 0 and s ∈ ℕ, the empirical test average and entire scalar vector deviate from E_{μ_K} F(·,θ*) and θ* by ≥ ε with probabilities O(n⁻ˢ). Both converge almost surely under every coupling of widths.
+    Used by: No rule reads it: feedback concentration for square Gaussian tensor programs. -/
 def borel_feedback_master_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ c) {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F)
       (hF : BorelFeedback.H1 (P.reducedLaw K) (P.pop K).θ (P.comp c F)),
       BorelFeedback.TestRate P (fun _ => Set.univ) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F
 
-/-- Exact frozen coefficients allow all parameter-free Borel polynomially bounded tests, as well as tests with the prescribed parameter envelope. The scalar prefix and empirical means concentrate, and the means converge almost surely.
-    Used by: The constant-coefficient branch of square feedback concentration. -/
+/-- Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read earlier G-vars and earlier moment/map scalars. Standing requires scheduled scalars, joint Borel data, polynomial growth on frozen input and moment slices, and scalar maps continuous at their population values. With Standing, frozen regression coefficients give locally uniform exact relations at every zero pivot on full rows; inputs and moments satisfy full-law H1. Take any full-law H1 test F, including any parameter-free polynomially bounded Borel test. The limit is the frozen population recursion: G-row law μ_K = limLaw (TP3’s Z) and scalar vector θ* as in `borel_feedback_identification`. For each ε > 0 and s ∈ ℕ, the empirical test average and entire scalar vector deviate from E_{μ_K} F(·,θ*) and θ* by ≥ ε with probabilities O(n⁻ˢ). Both converge almost surely under every coupling of widths.
+    Used by: No rule reads it: concentration with frozen coefficients. -/
 def borel_feedback_constant_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.ConstantHyp P K),
       (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
@@ -261,8 +261,8 @@ def borel_feedback_constant_identity : Prop :=
         BorelFeedback.TestRate P (fun _ => Set.univ) (fun x => g x.1) ∧
         BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P (fun x => g x.1)
 
-/-- Constant exactness implies hybrid exactness. Full oscillation implies the composed parameter envelope under hybrid exactness. Explicit programs show both strictness of the constant branch and failure of exactness from oscillation alone.
-    Used by: Comparison of exactness and oscillation assumptions for feedback programs. -/
+/-- Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read earlier G-vars and earlier moment/map scalars. Standing requires scheduled scalars, joint Borel data, polynomial growth on frozen input and moment slices, and scalar maps continuous at their population values. Full-law H1 and constant exactness imply the empty-dead hybrid hypotheses with frozen coefficients, not conversely: a repeated input scaled by one plus the empirical mean needs varying coefficients. Under the empty-dead hypotheses joint oscillation implies composed H1. With coded feedback, Standing and input and moment oscillation hold but the empty-dead hybrid hypotheses fail for every choice of coefficients.
+    Used by: No rule reads it: comparison of exactness and oscillation assumptions for feedback programs. -/
 def borel_feedback_relation_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L},
       (BorelFeedback.ConstantHyp P K → BorelFeedback.HybridHyp P K ∅ (fun j _ => P.coef j)) ∧
@@ -272,23 +272,23 @@ def borel_feedback_relation_identity : Prop :=
       (∃ Q : BorelFeedback.Program 1 4, BorelFeedback.Standing Q 3 ∧ Q.integrands 3 (fun _ F => Q.osc F) ∧
         ¬ ∃ c : BorelFeedback.Coefficients 4, BorelFeedback.HybridHyp Q 3 ∅ c)
 
-/-- When only the oscillation conditions are assumed, the test and scalar deviation bounds apply on the event that every population-zero input has the required finite-width retained-span relation.
-    Used by: Concentration on the cumulative prefix rank event. -/
+/-- Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read earlier G-vars and earlier moment/map scalars. Standing requires scheduled scalars, joint Borel data, polynomial growth on frozen input and moment slices, and scalar maps continuous at their population values. The limit is the frozen population recursion: G-row law μ_K = limLaw (TP3’s Z) and scalar vector θ* as in `borel_feedback_identification`. Require joint oscillation (H2b) for inputs, moments and the Borel test F. For every ε > 0 and s ∈ ℕ, the probability of the intersection of the cumulative prefix rank event with a deviation ≥ ε of the empirical average from E_{μ_K} F(·,θ*) or of the whole scalar vector from θ* is O(n⁻ˢ), not a conditional probability. Eventual rank success almost surely yields almost-sure convergence of the average under that coupling.
+    Used by: No rule reads it: concentration on the cumulative prefix rank event. -/
 def borel_feedback_prefix_rank_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K) (hi : P.integrands K (fun _ F => P.osc F))
       {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hmF : Measurable F) (hF : P.osc F),
       BorelFeedback.TestRate P (fun _ => P.rankEvent) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => P.rankEvent) ∧
         BorelFeedback.RankUpgrades.{u} P F
 
-/-- A dead instruction is a population-zero pivot whose matrix is not reused. With uniform exact relations at the other zero pivots and the hybrid oscillation envelopes, the test and scalar rates are unconditional and the test converges almost surely.
-    Used by: Hybrid concentration in the presence of dead coordinates. -/
+/-- Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read earlier G-vars and earlier moment/map scalars. Standing requires scheduled scalars, joint Borel data, polynomial growth on frozen input and moment slices, and scalar maps continuous at their population values. Dead pivots are zero and their matrices are never reused later. Use causal Borel coefficients and locally uniform exactness at all other zero pivots for every dead-coordinate vector. Require joint oscillation (H2b) in dead values and parameters after reconstruction for inputs, moments and the Borel test F. The limit is the frozen population recursion: G-row law μ_K = limLaw (TP3’s Z) and scalar vector θ* as in `borel_feedback_identification`. For each ε > 0 and s ∈ ℕ, the empirical test average and entire scalar vector deviate from E_{μ_K} F(·,θ*) and θ* by ≥ ε with probabilities O(n⁻ˢ). Both converge almost surely under every coupling of widths.
+    Used by: No rule reads it: hybrid concentration in the presence of dead coordinates. -/
 def borel_feedback_hybrid_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} {dead : Set ℕ} (h : BorelFeedback.HybridHyp P K dead c)
       {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F) (hF : P.deadOsc dead c F),
       BorelFeedback.TestRate P (fun _ => Set.univ) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F
 
-/-- For a Borel test of polynomial growth, its Gaussian average has a quantitative bound in changes of mean and scale, uniformly on a fixed strictly positive scale interval.
-    Used by: Continuity control for a Gaussian conditional average of a Borel test. -/
+/-- For Borel f bounded by A(1+‖u‖+|y|)ᵖ and scales in [lo,hi] with lo > 0, the change in E f(u,a+σZ) for standard Gaussian Z is bounded by a constant times the sum of the absolute mean and scale changes, weighted polynomially in u, the initial mean and the mean change.
+    Used by: No rule reads it: continuity control for a Gaussian conditional average of a Borel test. -/
 def borel_feedback_smoothing_identity : Prop :=
   ∀ {d : ℕ} {f : BorelFeedback.Row d × ℝ → ℝ} (hf : Measurable f) {A : ℝ} (p : ℕ)
       (hg : ∀ u y, |f (u,y)| ≤ A * (1 + ‖u‖ + |y|) ^ p)
@@ -297,8 +297,8 @@ def borel_feedback_smoothing_identity : Prop :=
         |BorelFeedback.smooth f u a σ - BorelFeedback.smooth f u a₀ σ₀| ≤ BorelFeedback.smoothConstant A p lo hi *
           (|a - a₀| + |σ - σ₀|) * ((1 + ‖u‖) ^ p + |a₀| ^ p + |a - a₀| ^ p + 1)
 
-/-- Restricted absolute continuity, frozen-test rates and scalar concentration transfer every-order bounds to a test with a uniform vanishing oscillation envelope.
-    Used by: Transfer of estimates from frozen Borel tests to parameter-dependent tests. -/
+/-- For a row law ν with all polynomial moments and an H1 test F at θ, require measurable samples and parameters, restricted row absolute continuity on a good subset of R, and every-order bounds for its complement in R, frozen polynomially bounded Borel tests and parameter deviations. Along the given filter the probability of R intersected with an empirical-average deviation ≥ ε from E_ν F(·,θ) is O(m⁻ˢ) for every ε > 0 and s ∈ ℕ, with 1 ≤ m ≤ sample size.
+    Used by: No rule reads it: transfer from frozen to parameter-dependent Borel tests. -/
 def borel_feedback_transfer_identity : Prop :=
   ∀ {ι : Type} {d l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} {f : Filter ι}
   {m : ι → ℕ} {S : BorelFeedback.Sample.{u} ι d l} {R good : ∀ z, Set (S.Ω z)} (h : BorelFeedback.TransferReady S ν θ f m R good)
@@ -306,8 +306,8 @@ def borel_feedback_transfer_identity : Prop :=
       ∀ ε > 0, BorelFeedback.FilterRate f m fun z => S.P z (R z ∩
         {w | ε ≤ |BorelFeedback.avg (fun i => F (S.row z i w, S.param z w)) - ∫ u, F (u,θ) ∂ν|})
 
-/-- The retained ranks stabilize, local uniform relations transfer to the executed rows, and continuous lifts of population Gram-kernel bases give the empirical Gram rank and kernel. For the constant branch the truncated Borel kernel also determines the empirical Gram rank.
-    Used by: Prefix rank, reconstructed relations, and empirical Gram kernels. -/
+/-- Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read earlier G-vars and earlier moment/map scalars. With Standing, causal Borel coefficients give locally uniform exact relations at all zero pivots on reduced rows; inputs and moments satisfy H1 after reconstruction. The limit is the frozen population recursion: G-row law μ_K = limLaw (TP3’s Z) and scalar vector θ* as in `borel_feedback_identification`. At every prefix, matrix-orientation class ranks match population ranks and the rank event holds eventually almost surely under every coupling. Locally uniform Borel relations transfer to executed rows. For Borel features with composed H1, locally exact Borel lifts of a population Gram-kernel basis continuous at the center determine empirical rank and kernel. Under the constant hypotheses the a.e. relation kernel suffices for arbitrary parameter-free Borel features. All failure probabilities are O(n⁻ˢ) for every s ∈ ℕ.
+    Used by: No rule reads it: prefix rank, reconstructed relations, and empirical Gram kernels. -/
 def borel_feedback_rank_stability_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ c),
       BorelFeedback.PrefixRankStable.{u} P K ∧
@@ -321,8 +321,8 @@ def borel_feedback_rank_stability_identity : Prop :=
           BorelFeedback.matrixKer (BorelFeedback.empiricalGram P (fun x => Y x.1) G) ≠ BorelFeedback.borelKernel P Y ∨
           (BorelFeedback.empiricalGram P (fun x => Y x.1) G).rank ≠ d - Module.finrank ℝ (BorelFeedback.borelKernel P Y)})
 
-/-- The augmented rows are exchangeable, and bounded admissible tests satisfy the row-model convergence modes. Global polynomial growth additionally gives uniform row moments and the polynomial-test modes.
-    Used by: Modes of convergence for augmented square feedback rows. -/
+/-- Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read earlier G-vars and earlier moment/map scalars. With Standing, causal Borel coefficients give locally uniform exact relations at all zero pivots on reduced rows; inputs and moments satisfy H1 after reconstruction. The limit is the frozen population recursion: G-row law μ_K = limLaw (TP3’s Z) and scalar vector θ* as in `borel_feedback_identification`. Admissible tests are Borel with composed H1. Augmented rows are exchangeable. Distinct rows converge jointly in law to independent limit rows. For bounded admissible tests the single-row means converge uniformly in the row index, empirical averages converge in every finite Lᵖ (p ≥ 1) and almost surely under every coupling, and their moving conditional expectations converge in L¹ and almost surely to the limit mean. Global polynomial growth gives all row moments uniformly and extends these modes to admissible polynomially bounded tests.
+    Used by: No rule reads it: modes of convergence for augmented square feedback rows. -/
 def borel_feedback_modes_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ c),
       BorelFeedback.AugmentedExchangeable P K ∧
@@ -333,8 +333,8 @@ def borel_feedback_modes_identity : Prop :=
         (BorelFeedback.GlobalProgram P K → (∀ p, (P.modeModel K hp).PolyRowMoments p) ∧
           (P.modeModel K hp).Modes.{u} (BorelFeedback.ModeTests P c K false))
 
-/-- The augmented rows are exchangeable with setwise row-law convergence in the constant branch. The row-model convergence modes include bounded tests and extend to polynomial tests under global polynomial growth.
-    Used by: Setwise convergence for the constant-coefficient branch. -/
+/-- Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read earlier G-vars and earlier moment/map scalars. With Standing, frozen regression coefficients give locally uniform exact relations at every zero pivot on full rows; inputs and moments satisfy full-law H1. The limit is the frozen population recursion: G-row law μ_K = limLaw (TP3’s Z) and scalar vector θ* as in `borel_feedback_identification`. Admissible tests satisfy full-law H1. Augmented rows are exchangeable. Distinct rows converge jointly in law to independent limit rows. For bounded admissible tests the single-row means converge uniformly in the row index, empirical averages converge in every finite Lᵖ (p ≥ 1) and almost surely under every coupling, and their moving conditional expectations converge in L¹ and almost surely to the limit mean. Global polynomial growth gives all row moments uniformly and extends these modes to admissible polynomially bounded tests. Setwise convergence holds for the G-row alone, uniformly over row indices.
+    Used by: No rule reads it: setwise convergence for the constant-coefficient branch. -/
 def borel_feedback_modes_constant_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.ConstantHyp P K),
       BorelFeedback.AugmentedExchangeable P K ∧ BorelFeedback.SetwiseRows P K ∧
@@ -344,16 +344,16 @@ def borel_feedback_modes_constant_identity : Prop :=
         (BorelFeedback.GlobalProgram P K → (∀ p, (P.modeModel K hp).PolyRowMoments p) ∧
           (P.modeModel K hp).Modes.{u} (BorelFeedback.ConstantModeTests P K false))
 
-/-- Polynomial domination and vanishing mean imply vanishing higher real moments. The parameter and joint oscillation classes are closed under linear combinations and products.
-    Used by: Oscillation envelope interpolation and closure under products. -/
+/-- For a row law with all polynomial moments, nonnegative Borel envelopes uniformly dominated by a polynomial and vanishing in mean as the radius decreases to zero also vanish in every real power mean q ≥ 1. Both the parameter (H1) and joint (H2b) oscillation classes form algebras.
+    Used by: No rule reads it: oscillation envelope interpolation and closure under products. -/
 def borel_feedback_interpolation_identity : Prop :=
   ∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} (hm : Programs.Measurable.PolyMoments ν) (A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
       (∀ r₀ D, BorelFeedback.Envelope ν r₀ D → ∀ q : ℝ, 1 ≤ q →
         Tendsto (fun r => ∫ u, (D r u) ^ q ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0)) ∧
       BorelFeedback.ObservableAlgebra (BorelFeedback.H1 ν θ) ∧ BorelFeedback.ObservableAlgebra (BorelFeedback.H2b ν A θ)
 
-/-- A moving polynomial tail cutoff turns a joint oscillation bound into an explicit integrable envelope after small linear-map changes. Composing with a Borel reconstruction continuous at the population parameter gives the parameter envelope.
-    Used by: A cutoff envelope for perturbations of singular-coordinate reconstructions. -/
+/-- For a row law with all polynomial moments and joint oscillation (H2b) at (A,θ), a moving tail cutoff bounds the change in F for perturbations of both the linear map and parameter by δ ≤ min(r₀²,1), outside one null set. The envelope vanishes in mean as δ decreases to zero. Composition with a Borel family B continuous at θ with B(θ) = A gives H1.
+    Used by: No rule reads it: a cutoff envelope for perturbations of singular-coordinate reconstructions. -/
 def borel_feedback_cutoff_identity : Prop :=
   ∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} {A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e} {F : (BorelFeedback.Row d × BorelFeedback.Row e) × BorelFeedback.Row l → ℝ}
       {r₀ C : ℝ} {p : ℕ} {N : Set (BorelFeedback.Row d)} {D : ℝ → BorelFeedback.Row d → ℝ}
