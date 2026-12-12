@@ -338,16 +338,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
     LP's exact minimum (`_LPContext.minimum`, one stability case split per deviation tensor, most proved away by
     `saturate`'s rows), then the evaluation's `mono_min`, together.
-  - **O29 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
-    a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
-    rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
-    such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
-    (docs/research/feature_softmax_joint_growth.md).
   - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width and the mixed ray
     with a conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
-    propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
-    miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
+    propagated part (the logits' input changing); until then `joint_router`'s width-alone change keeps its bound, the mixed ray
+    is undetermined, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of the rows its rule reads
     (`solve._premises_by_rule`: `rests_on` at the training gradient scale over its uses' rows and gradient row, plus
     the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
@@ -785,6 +780,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Attend's init moment: two dependences** (failing tests on branch `claude/k3-attend-init-moment-tests`, not merged:
+  `known_misses` only shrinks). Keys and values of one fixed-rank source at a fixed sequence (K3's MLA): attend's ms
+  0.18 against 0.13 at K3's widths; the test's (rank 16, T = 64, 6 seeds) 0.577 against 0.553 (band 0.013). Record the
+  shared source at a fixed count and add the Stein tilt σ²(1 − S2 − 6 S3 + 6 Q) / r. Tied keys of repeated ids (vocab
+  4, T = 32, 6 seeds): ms 0.378 against 0.402 predicted (band 0.019; RMS 3% above); the row law reads the scores'
+  rho. → findings 2026-12-11 "Unit scaling divided the delta rule's gates".
 - **Blind wave P470 (2026-12-11, e602eaabb): engine-loses classes left open.** Evidence: `results/blind/P470_summary.md`,
   `P470_scoreboard.md`, `P470_<case>_verdicts.md` (backed up with the pro answers).
   - ε at the coherent sum where the init gradient is a CLT sum: Mamba-2 `in_bc`, `conv_bc` (L^-1 vs n^-1/2 L^-1;

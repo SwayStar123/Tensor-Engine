@@ -43,7 +43,7 @@ from .primitives.base import Moments, weight_std
 from .primitives.route import Run
 from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
 from .scalar_maps import ScalarMap, scalar_maps
-from .solve import Derivation, forward_scales, resolve_assumptions
+from .solve import Derivation, _growth_limits, forward_scales, require_ray_domain, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError
 
@@ -120,15 +120,21 @@ class _Params(torch.nn.ParameterDict):
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
-                 init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                 init_law: InitLaw | str = InitLaw.GAUSSIAN, *, product_trial: bool = False):
         """``init_law``: how random parameters are drawn (`init_law`).
         ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
         (activations, attention's average) and the own-row uses (`own_rows`) are also divided by their theoretical
-        init RMS (`unit_op_scales`), so every tensor starts at unit scale."""
+        init RMS (`unit_op_scales`), so every tensor starts at unit scale. ``product_trial``: execute externally chosen
+        trial coefficients, not an engine prediction."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
+        refused = None if derivation is None else derivation.outside_domain
+        if not product_trial or refused is not None:
+            limits = _growth_limits(graph) if derivation is None else derivation.ray_limits
+            limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
+            require_ray_domain(limits, shape.ratios, refused)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -357,7 +363,8 @@ class GraphModel(torch.nn.Module):
                 y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
-            if make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed:
+            if (make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed
+                    and op not in self._fact_producers):
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
@@ -379,6 +386,13 @@ class GraphModel(torch.nn.Module):
         self._walk(run, state, own)
         return out
 
+    @cached_property
+    def _fact_producers(self) -> frozenset[Op]:
+        """The ops a rule reads by value (`Primitive.fact_producers`): unit scaling gives them no constant."""
+        assumptions = (resolve_assumptions(self.graph, Assumptions()) if self.derivation is None
+                       else self.derivation.assumptions)
+        return frozenset(producer for op in self.graph.ops for producer in of(op).fact_producers(op, assumptions))
+
     def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:
         """``op``'s output's coefficients on the own-row sources' outputs (`own_rows`) from its inputs' (``own``). An op
         with no own rule drops them: its output is even in the own key (c = 0), or reaches no own-row use (whose paths
@@ -395,7 +409,8 @@ class GraphModel(torch.nn.Module):
 
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
         """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer) by its
-        predicted init RMS, correlations across positions included, so it starts at unit scale. A derived own-row use
+        predicted init RMS, correlations across positions included, so it starts at unit scale; a producer a rule reads
+        by value (`Primitive.fact_producers`) keeps its range instead. A derived own-row use
         (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS with the axes its derived
         multiplier carries held at the base: its constant does not repeat what that multiplier already scales (the
         width; not a depth the multiplier does not carry, which the constant then absorbs)."""
