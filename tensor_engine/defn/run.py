@@ -204,6 +204,8 @@ class _Interpreter:
                 return self._count(args[0])
             if op == "table":
                 return torch.as_tensor(args[0], device=self.device)[tuple(map(ev, args[1:]))]
+            if op == "floor32":
+                return (ev(args[0]).float() * args[1]).floor().long()
             if op == "coord":
                 return ev(args[0])
             if op in ("add", "mul", "and"):
