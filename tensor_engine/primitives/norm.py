@@ -287,8 +287,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             gain = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
         y = _expression(kind, term.Input(labels, 0), over, reduction.groups, axes, gain,
                         term.Const((), lambda ctx: _eps(op, ctx)), _eps(op) if op.attrs.get("clamp") else None)
-        constant = op.attrs.get("constant_gain")
-        if constant is not None:
+        if (constant := op.attrs.get("constant_gain")) is not None:
             y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 

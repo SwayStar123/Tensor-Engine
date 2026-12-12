@@ -101,14 +101,14 @@ def _encode(op: Op, defn: term.Defn) -> str:
         return f"{edge} gather {labels[ix.out]} {len(ix.ids)} " + " ".join(map(str, ix.ids))
 
     def table(t, own):
-        rows = getattr(op, "attrs", {}).get("table_rows")
+        rows = op.attrs.get("table_rows")
         data = t.value
         matrix = []
         if isinstance(data, (tuple, list)) and data and isinstance(data[0], (tuple, list)) and len(t.labels) == 2:
             matrix = [" ".join([str(len(row)), *(str(int(bool(x))) for x in row)]) for row in data]
         if isinstance(t, term.Const) and not callable(data) and t.labels:
             from ..primitives.offset import table_rows
-            if "table_value" in getattr(op, "attrs", {}):
+            if "table_value" in op.attrs:
                 rows = table_rows(op)
         return " ".join([f"table {own}", "_" if rows is None else str(rows), str(len(matrix)), *matrix])
 
