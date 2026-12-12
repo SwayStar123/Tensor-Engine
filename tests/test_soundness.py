@@ -1025,10 +1025,10 @@ def _divides(fn, seen, owner=None) -> bool:
 
 
 def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_vanish(monkeypatch):
-    """A dividing op (its `run` divides or normalises, found by reading it) is listed in `NONVANISHING`, or none of its
+    """A dividing op (its definition or kernel divides or normalises) is listed in `NONVANISHING`, or none of its
     zero, constant and change rules claims anything once `divisor_nonzero` proves nothing (each reads the guard, or
     claims nothing at all, as the sinkhorn's)."""
-    dividing = {kind for kind, p in PRIMITIVES.items() if _divides(type(p).run, set(), type(p))}
+    dividing = {kind for kind, p in PRIMITIVES.items() if _divides(type(p).defn, set(), type(p))}
     assert set(NONVANISHING) <= dividing, sorted(set(NONVANISHING) - dividing)
     guarded = dividing - set(NONVANISHING)
     sites = _all_sites()
