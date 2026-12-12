@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import provenance
 from ..assumptions import ALIGNED_HEAD_CHANGE
-from ..defn.rules import derive
+from ..defn import key_sum, rules as exponents
 from ..defn.key_sum import grows_apart, score_sizes
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
@@ -26,7 +26,7 @@ from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain
                       visible_rows)
 
 
-def _expression(key=term.Label("k", term.KEY), query=term.P, heads=(), tail=()):
+def _expression(key, query, heads, tail):
     values = heads + tail
     return term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0),
                     term.Input((term.B, key, *values), 1), name="values")
@@ -40,7 +40,7 @@ class Attend(Primitive):
     sums_operands = False
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
     unit_constant = True
 
     def defn(self, op):

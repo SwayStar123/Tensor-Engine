@@ -19,7 +19,7 @@ from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
-from ..defn.rules import W, X, Y, derive
+from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
@@ -129,7 +129,7 @@ class _DerivedScales(dict):
     """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
 
 
-def _expression(x=X, branch=Y, depth=None, weight=None, over=(), eps=None):
+def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
     if weight is None:
         step = term.co("add", x, term.co("mul", branch, term.Fac()))
     else:
@@ -151,7 +151,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     constant_param = True                   # starts at ones
     stream_role = "update"
 
-    rule_set, assumes, own_stated = derive(kind, {False: _expression(), True: _expression(weight=W)})
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.writes, 2))
     claims = rule_set.claims()
 
     builders = ("residual",)

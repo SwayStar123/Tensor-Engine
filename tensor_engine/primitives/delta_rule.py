@@ -39,7 +39,7 @@ from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
-from ..defn.rules import derive
+from ..defn import rules as exponents
 from ..defn import term
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
                    forward_accumulation, kept_inputs, read_through, rescaled,
@@ -550,7 +550,8 @@ class DeltaRule(Primitive):
                          erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set, assumes, own_stated = derive(kind, _expression(("q", "k", "v", "beta", "decay"), True, True))
+    from ..defn import scan
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan.unroll, 0))
     claims = rule_set.claims()
 
     def issues(self, op, assumptions):

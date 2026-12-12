@@ -17,18 +17,18 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
 
 
-def _expression(x=X):
+def _expression(x):
     return term.Stop(x)
 
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
     gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
-    rule_set, assumes, own_stated = derive(kind, _expression(),
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False

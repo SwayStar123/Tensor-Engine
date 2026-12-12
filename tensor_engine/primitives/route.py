@@ -58,7 +58,7 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
 from ..defn import selection
-from ..defn.rules import derive
+from ..defn import rules as exponents
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..defn import term
@@ -394,7 +394,7 @@ class Route(Primitive):
 
         return term.Defn(out, execute)
 
-    rule_set, assumes, own_stated = derive(kind, {k: _expression(k, *selection.operands()) for k in (False, True)})
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(selection.selected, 2))
     claims = rule_set.claims()
 
     def sum_rule(self, op, d):

@@ -9,7 +9,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..defn import pointwise, term
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
 
@@ -59,13 +59,13 @@ def _largest_bound(rhos: tuple, blocks: int) -> float | None:
     return low
 
 
-def _expression(x=X, depth=None):
+def _expression(x, depth=None):
     return term.Fold(x.labels, x, x, depth, "depth")
 
 
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
-    rule_set, assumes, own_stated = derive(kind, _expression(),
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.identity(),
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
     unit_constant = False

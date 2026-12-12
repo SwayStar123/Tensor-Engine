@@ -26,8 +26,8 @@ from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
-from ..defn.rules import X, derive
-from ..defn.mask import Inverted, NOISE_CHANNEL
+from ..defn import rules as exponents
+from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
                    weights_logits)
@@ -36,7 +36,7 @@ Per = Literal["coordinate", "example"]
 PER = get_args(Per)
 
 
-def _expression(x=X, law=Inverted(), per_example=False):
+def _expression(x, law, per_example):
     draw = term.Draw(x.labels[:1] if per_example else x.labels, law)
     return term.co("mul", x, draw)
 
@@ -54,7 +54,7 @@ class Dropout(Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         return ceilings[0]
 
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
 
     builders = ("dropout",)

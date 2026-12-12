@@ -11,20 +11,20 @@ from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
                    own_first, passes, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
-def _expression(x=X, c=term.Const(())):
+def _expression(x, c):
     return term.co("add", x, c)
 
 
 class Offset(ConditionalMean, Primitive):
     kind = "offset"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False

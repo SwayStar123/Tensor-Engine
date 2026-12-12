@@ -13,7 +13,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
-from ..defn.rules import W, X, derive
+from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, ALL, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
@@ -43,7 +43,7 @@ def _random_bias_along(op, x, std: float, ctx):
     return Along(mean, second - mean ** 2)
 
 
-def shifted_parameter(x=X, b=W):
+def shifted_parameter(x, b):
     return term.co("add", x, b)
 
 
@@ -67,7 +67,7 @@ class AddedParameter(Primitive):
         b = Tail(SUBGAUSSIAN, param_along(op, op.attrs.get("bias_dims", op.param.shape)))
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
-    rule_set, assumes, own_stated = derive("bias", shifted_parameter())
+    rule_set, assumes, own_stated = exponents.declare("bias", exponents.shift())
 
     def param_roles(self, op):
         return ("out",) * len(op.param.shape)               # added: it indexes the output only
