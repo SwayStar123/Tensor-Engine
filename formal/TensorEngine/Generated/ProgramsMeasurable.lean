@@ -15,6 +15,14 @@ import TensorEngine.Proofs.BorelFeedback.Cutoff
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeRank
+import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
+import TensorEngine.Proofs.BorelFeedback.VarDim.Modes
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankBox
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
+import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates
+import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
 open MeasureTheory
 open Filter
 open scoped Topology
@@ -418,5 +426,139 @@ def vardim_borel_rank_box_identity : Prop :=
     ZeroStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
     RelationsStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
     GramStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c)
+
+/-- Exact-composed feedback has local all-order tails and ratio-schedule convergence at one positive ratio.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_feedback_local_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
+      (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f),
+      LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
+
+/-- Hybrid feedback has the same local conclusions under uniform exactness and polynomial dead-coordinate bounds.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_hybrid_local_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
+      (hρ : ∀ b, 0 < ρ b) (h : HybridHyp P (P.balanced ρ) K c f),
+      LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
+
+/-- Local tails and ratio conclusions hold on the reference rank event, with no lower bound on its probability.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_rank_local_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
+      (hρ : ∀ b, 0 < ρ b) (h : RestrictedHyp P (P.balanced ρ) K)
+      (hf : P.zeroOsc (P.balanced ρ) (P.classTest c f)),
+      LocalTails P ρ c f (fun n => P.rankEvent (P.balanced ρ) .source n K) ∧
+        RatioConclusions.{u} P .source c f ρ (fun n => P.rankEvent (P.balanced ρ) .source n K)
+
+/-- Exact feedback on the closed ratio box gives continuous centres, uniform tracking and bounded or polynomial mode upgrades.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_feedback_box_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, ExactHyp P (P.balanced r) K c f),
+      CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
+      BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
+      ClassExchangeable P .source K ∧
+      (TestBounded f → BalancedModes.{u} P .source c f R) ∧
+      (P.globalPoly K → GlobalPoly f →
+        EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
+        BalancedModes.{u} P .source c f R)
+
+/-- Hybrid partitions may vary across the closed ratio box; the moving-centre estimates and mode upgrades are uniform.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_hybrid_box_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f),
+      CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
+      BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
+      ClassExchangeable P .source K ∧
+      (TestBounded f → BalancedModes.{u} P .source c f R) ∧
+      (P.globalPoly K → GlobalPoly f →
+        EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
+        BalancedModes.{u} P .source c f R)
+
+/-- Constant feedback regressions preserve the zero pattern, Borel relations and Gram rank, including lifted kernels in a scalar tube.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_feedback_rank_box_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C)
+      {R : ℝ} (hR : 1 ≤ R)
+      (h : ∀ r ∈ ratioBox R, ConstantHyp P (P.balanced r) K),
+      Rigid P (ratioBox R) P.balanced K ∧
+      ZeroStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c) ∧
+      RelationsStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c) ∧
+      GramStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c) ∧
+      TubeRelations P c (R := R) K ∧ TubeGram P c (R := R) K
+
+/-- Local domination and nonvanishing mass along floor profiles force a common zero-pivot pattern.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_dominating_rank_rigidity_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) {R : ℝ}
+      (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, MeasurableSet (A n))
+      (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
+      (hd : DominatesLocally P A K R) (hn : FloorNonvanishing A R),
+      ConstantZeros P K R
+
+/-- Linear-growth gates and quadratic moment tests with joint oscillation control give balanced-box tracking without rank assumptions.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_rankfree_box_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {R : ℝ} (h : ∀ r ∈ ratioBox R, RankFreeHyp P (P.balanced r) K c f),
+      CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M)
+
+/-- With input normalization, moment-free Borel gates have uniform null-set avoidance and Gram stability on directed Stein boxes.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_directed_moment_free_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : BorelFeedback.VarDim.Program C M 0) (c : C)
+      {E : Set (Edge C)} {R : ℝ} (hR : 1 ≤ R) (hE : P.steinEdges K ⊆ E)
+      (h : MomentFreeRegular P),
+      Rigid P Set.univ P.edgeScales K ∧
+      (∀ g : Edge C → ℝ, ∀ k ≤ K, ZeroStable P .input c k (comap (edgeRatios E) (𝓝 g))
+        (P.classLaw (P.edgeScales g) k c)) ∧
+      ZeroStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c) ∧
+      RelationsStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c) ∧
+      GramStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c)
+
+/-- For rank-free input normalization, bounds on the used input-to-output ratios suffice for uniform moving-centre tracking.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_directed_rankfree_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {R : ℝ}
+      (h : ∀ g ∈ gammaBox (P.allEdges K) R, RankFreeHyp P (P.edgeScales g) K c f),
+      DirectedBoxRate P c f (P.allEdges K) R
+
+/-- Convergent overrides of a fixed set of initial scalar slots preserve all-order tails at the reference population.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_initial_scalars_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fin L → Option ℝ}
+      {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
+      (hη : InitialScalars P η η₀ F) (hl : ActiveLimits P v p F K)
+      (h : ExactHyp (P.seeded η₀) p K c f ∨ HybridHyp (P.seeded η₀) p K c f),
+      ∀ ε > (0 : ℝ), Rate F fun n => matsLaw M (Width n) {W |
+        ε ≤ |(P.seeded (η n)).average v n c f W - (P.seeded η₀).realLimit p c f| ∨
+        ε ≤ ‖(P.seeded (η n)).parameters v n K W - ((P.seeded η₀).pop p K).θ‖}
+
+/-- Under companion admissibility, source normalization has continuous boundary centres, directed-box tails and lattice almost-sure tracking.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_convention_i_directed_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, CompanionHyp P c f σ),
+      ContinuousOn (companionCenter P c f) (sigmaBox P K R) ∧
+      (∀ σ ∈ sigmaBox P K R, (∀ m, 0 < σ m) →
+        companionCenter P c f σ = ((P.pop (sourceScales P σ) K).θ, P.realLimit (sourceScales P σ) c f)) ∧
+      P.Tails (Filter.principal (directedBox (conventionIEdges P K) R)) .source K c f
+        (sourceScales P ∘ transposeScales P K) (allDraws M) ∧
+      LatticeAS.{u} P c f .source (directedBox (conventionIEdges P K) R) (sourceScales P ∘ transposeScales P K)
 
 end TensorEngine

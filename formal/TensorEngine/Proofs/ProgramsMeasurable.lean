@@ -162,4 +162,40 @@ theorem vardim_class_factor_identity_holds : vardim_class_factor_identity :=
 theorem vardim_borel_rank_box_identity_holds : vardim_borel_rank_box_identity :=
   @BorelFeedback.VarDim.vardim_borel_rank_box
 
+theorem vardim_feedback_local_identity_holds : vardim_feedback_local_identity :=
+  @BorelFeedback.VarDim.vardim_feedback_local
+
+theorem vardim_hybrid_local_identity_holds : vardim_hybrid_local_identity :=
+  @BorelFeedback.VarDim.vardim_hybrid_local
+
+theorem vardim_rank_local_identity_holds : vardim_rank_local_identity :=
+  @BorelFeedback.VarDim.vardim_rank_local
+
+theorem vardim_feedback_box_identity_holds : vardim_feedback_box_identity :=
+  @BorelFeedback.VarDim.vardim_feedback_box
+
+theorem vardim_hybrid_box_identity_holds : vardim_hybrid_box_identity :=
+  @BorelFeedback.VarDim.vardim_hybrid_box
+
+theorem vardim_feedback_rank_box_identity_holds : vardim_feedback_rank_box_identity :=
+  @BorelFeedback.VarDim.vardim_feedback_rank_box
+
+theorem vardim_dominating_rank_rigidity_identity_holds : vardim_dominating_rank_rigidity_identity :=
+  @BorelFeedback.VarDim.vardim_dominating_rank_rigidity
+
+theorem vardim_rankfree_box_identity_holds : vardim_rankfree_box_identity :=
+  @BorelFeedback.VarDim.vardim_rankfree_box
+
+theorem vardim_directed_moment_free_identity_holds : vardim_directed_moment_free_identity :=
+  @BorelFeedback.VarDim.vardim_directed_moment_free
+
+theorem vardim_directed_rankfree_identity_holds : vardim_directed_rankfree_identity :=
+  @BorelFeedback.VarDim.vardim_directed_rankfree
+
+theorem vardim_initial_scalars_identity_holds : vardim_initial_scalars_identity :=
+  @BorelFeedback.VarDim.vardim_initial_scalars
+
+theorem vardim_convention_i_directed_identity_holds : vardim_convention_i_directed_identity :=
+  @BorelFeedback.VarDim.vardim_conventionI_directed
+
 end TensorEngine
