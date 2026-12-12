@@ -210,7 +210,6 @@ class ShortConv(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..closed_forms import gram_moments
         from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, gaussian_read, sign_mean
         from .base import weight_std
         ctx, x = sc.ctx, xs[0]
@@ -223,7 +222,7 @@ class ShortConv(Primitive):
         # E|y| = sqrt(2/pi) rms s chi_mean(taps), kurtosis 3 (1 + 2 / taps) (SHORTCONV_WINDOW at random taps, Gaussian x)
         scale = s * math.sqrt(taps)
         abs_factor = sign_mean() * s * chi_mean(taps)
-        kurt = 3.0 * gram_moments(1.0, 1.0, taps)[0]     # second moment of ||w||² / (s² taps)
+        kurt = 3.0 * (1.0 + 2.0 / taps)
 
         def backward(g):    # the same window law read off a Gaussian g given the taps
             read = gaussian_read(sc, op.inputs[0], g)

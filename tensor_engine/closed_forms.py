@@ -44,8 +44,7 @@ def isserlis(covariance, terms) -> float:
 def gram_pair(a, b, direct, crossed, reversed_):
     """Contract E[R_ij R_kl], R the Gram of i.i.d. Gaussian rows given covariance S, a=E(tr S)^2, b=E tr S².
     Pairing i with j leaves two feature traces; with k or l one. Arguments give the three row contractions."""
-    contractions = (None, direct, crossed, reversed_)
-    return sum((a if j == 1 else b) * contractions[j] for j, _ in _partners((0, 1, 2, 3)))
+    return a * direct + b * (crossed + reversed_)
 
 
 def gram_moments(a, b, d):
