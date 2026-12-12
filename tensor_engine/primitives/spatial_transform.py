@@ -140,9 +140,6 @@ class SpatialTransform(Gather, Primitive):
     def forward_zero(self, op, z, pz):
         return z[0] and not inserts_constant(op.attrs["transform"])
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 

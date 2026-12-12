@@ -1,5 +1,5 @@
 /- The infinite-width limit of T executed μP Adam steps of the relu MLP on a batch of B inputs: the no-atom hypothesis
-   `NullTop` (the relu form of `KinkFree`: h1*_(r,b), r < T, and h2*_(t,b), t ≤ T have no atom at 0) and its discharge
+   `NullTop` (the relu form of `KinkFree`: h1*_(r,b), r ≤ T, and h2*_(t,b), t ≤ T have no atom at 0) and its discharge
    under disjoint input supports.
 
    * `adam_batch_relu_limit` (B1): act = relu, act' = relu' = step(var 0), ℓ'_b Lipschitz, 0 < β₂ < 1, ε > 0 and
@@ -15,7 +15,7 @@
      β₂ = 0.999, ε = 10⁻⁸) of the hypotheses of C. -/
 import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.AdamBatch.ReluNull
-import TensorEngine.Proofs.AdamBatch.Limit
+import TensorEngine.Proofs.AdamBatch.NetLimit
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
@@ -45,10 +45,10 @@ def LimitConcl (c : Cfg d) (T : ℕ) : Prop :=
       (∫ ξ, f (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))))
 
-/-- **The no-atom hypothesis, relu form** (a sufficient device): no atom at 0 of h1*_(r,b), r < T, and h2*_(t,b),
+/-- **The no-atom hypothesis, relu form** (a sufficient device): no atom at 0 of h1*_(r,b), r ≤ T, and h2*_(t,b),
     t ≤ T. -/
 def NullTop (c : Cfg d) (T : ℕ) : Prop := ∀ b < c.B,
-  (∀ r < T, stdPi (K c.B d T)
+  (∀ r ≤ T, stdPi (K c.B d T)
       {ξ | h1 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) r b = 0} = 0) ∧
   ∀ t ≤ T, stdPi (K c.B d T)
       {ξ | h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b = 0} = 0
@@ -72,7 +72,7 @@ theorem adam_batch_relu_limit (hact : c.act = Ops.relu) (hdact : c.dact = heav) 
 /-- **`NullTop` from disjoint supports** (B2), when ℓ'_b is nonzero at the limit outputs f*_(t,b). -/
 theorem adam_batch_relu_nullTop (R : ReluDisj c)
     (hne : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : NullTop c T := by
-  have hO := outerPL_star (e := .step (.var 0)) R.regA trivial (eval_step_var R.dact) T
+  have hO := outerPL_star (e := .step (.var 0)) R.regA ⟨1, fun x => R.dact ▸ abs_heav_le x⟩ trivial (eval_step_var R.dact) (T := T)
   have H := R.pair hO.1 hO.2
   have hne' := dl_fLim_pair H hne
   exact fun b hb => ⟨fun r hr => null_h1 R H hb hne' hr,

@@ -24,16 +24,14 @@ from .base import PhysicalSumAxis, forward_accumulation
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)",
-    consequence=("equicorrelated_sum",))
+    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)")
 
 
 INIT_MEAN_READING = Stated(
     "feature-reduction init mean",
     "the coherent init reading (entries that share a source or may share a mean) is a Cauchy-Schwarz upper bound; "
     "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
-    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)",
-    consequence=("equicorrelated_sum",))
+    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)")
 
 
 def reduction_sum(op, d, assumes: tuple[Stated, ...]) -> Accumulation:
@@ -190,15 +188,6 @@ class FeatureReduce(Primitive):
     def invariance(self, op, out, copies):
         return [passes(out)]
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
         # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero
@@ -234,7 +223,7 @@ class FeatureReduce(Primitive):
         """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""
         x, axes = op.inputs[0], op.attrs["reduce_axes"]
         over = op.attrs["over"]
-        labels = list(term.laid_out(x, term.features(x.dims), split=True))
+        labels = list(term.laid_out(x, term.features(x.dims)))
         for j, axis in enumerate(axes):
             labels[axis] = term.feature(over[j], f"/reduce{j}", attr=("over", j))
         y = term.red("sum", tuple(labels[a] for a in axes), term.Input(tuple(labels), 0), "reduction", axes=axes)

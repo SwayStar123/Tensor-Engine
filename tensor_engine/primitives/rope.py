@@ -150,9 +150,6 @@ class Rope(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
@@ -263,4 +260,3 @@ def _frequencies(op, ctx):
     if "frequencies" in op.attrs:
         return torch.tensor(op.attrs["frequencies"], dtype=torch.float64)
     return ctx.buffer(op.attrs["buffer"]) if "buffer" in op.attrs else None
-

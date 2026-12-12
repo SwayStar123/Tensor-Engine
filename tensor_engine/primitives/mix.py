@@ -409,16 +409,6 @@ class Mix(BaseValue, Primitive):
         return OwnGains(lambda xs, y, a: (None, a.mul(xs[0], a.size(op.attrs["over"]), a.factor(op))),
                         "its weights' sum is not derived")
 
-    # ----- structural zeros: s sum_i w_i x_i -----------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # dw x1 + w0 dx
-
     # ----- parities and coherence --------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity

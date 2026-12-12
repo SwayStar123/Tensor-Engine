@@ -1162,7 +1162,7 @@ ZERO_PRODUCTS = Stated(
     "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
     "eps vanishes in the dtype it is added in, an optimizer state's or a normaliser's input (0 / 0 = NaN, "
-    "`compounding.vanishes`; a floor must survive rounding in the executed dtype); otherwise the executed "
+    "`compounding.vanishes`; the graph analysis uses exact positive eps; the kernel must preserve it); otherwise the executed "
     "state is NaN, not the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
     "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "

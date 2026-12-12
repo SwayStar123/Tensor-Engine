@@ -7,7 +7,7 @@ from tensor_engine import Mono
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.index_maps import position_map
+from tensor_engine.index_maps import extents, position_map
 from tensor_engine.input_set import distinct_inputs, use_bound
 from tensor_engine.param_geometry import is_lookup_input, param_geometry
 from tensor_engine.parameterization import Rule, Status
@@ -411,3 +411,47 @@ def test_reshapes_selecting_or_moving_positions_gather_one_slot():
         assert bounds[t.name] == bounds[f"ln_{t.name}"] == (ONE, 3), t.name
     executed = _distinct_rows(g, torch.arange(3)[:, None].expand(3, 4))
     assert all(executed[t.name] == 3 for t in (moved, selected, unbound))
+
+
+def test_splitting_positions_and_joining_features_do_not_gather_one_input_row():
+    """A row after a split contains a tuple of tokens. A feature join can pair independent tokens."""
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = _embedded(g, g.dim("vocab", base_size=3), d)
+    rows = g.reshape(x, (d,), "rows")
+    rows.producer.attrs.update(physical_shape=("batch", 2, 3, d), source_batch_axis=0)
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    joined = g.concat([x, first], (g.dim("joint", base_size=6),), "joined")
+    g.loss(rows, CROSS_ENTROPY)
+    g.loss(joined, CROSS_ENTROPY)
+    tokens = torch.tensor([[0, 0, 1, 0, 1, 2], [1, 1, 2, 1, 2, 0], [2, 2, 0, 2, 0, 1]])
+    actual = _distinct_rows(g, tokens)
+    bounds = distinct_inputs(g)
+    for t in (rows, joined):
+        assert actual[t.name] > (1 if t is rows else 2) * actual[x.name]
+        assert bounds[t.name] is None
+
+
+def test_a_batch_join_does_not_keep_the_input_position_tuple():
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    joined = g.concat([x, x], (d,), "batches", along="positions", physical_axis=0)
+    op = joined.producer
+    data = torch.ones(2, 2, 3)
+    assert of(op).run(op, [data, data], None, None).shape[:2] == (4, 2)
+    positions = position_map(op)
+    assert not positions.keeps and positions.of is None and positions.rows is None
+    assert not extents(g)[joined].sequence
+
+
+def test_a_position_join_cannot_broadcast_away_an_unplaced_part():
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    part = g.slice(x, (d,), "gather", position_index=(1, [0, 1, 1]))
+    joined = g.concat([x, part], (d,), "joined", along="positions")
+    spans = extents(g)
+    assert spans[x].axis == 2 and spans[part].axis is None
+    assert spans[joined].axis is None

@@ -16,7 +16,7 @@ from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
-from ..defn.rules import X, Y, derive
+from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
 from .residual import SUMMED_BOUND
@@ -38,13 +38,13 @@ TRANSPORT = Stated(
     "stay above their eps floor; and attainment (a later normaliser erases a write's radial part)")
 
 
-def _expression(stream=X, value=Y, depth=None):
+def _expression(stream, value, depth=None):
     return term.Fold(value.labels, value, stream, depth, "depth")
 
 
 class StreamMap(Primitive):
     kind = "stream_map"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.through, 2))
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -122,15 +122,6 @@ class StreamMap(Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
-
-    def forward_zero(self, op, z, pz):
-        return z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [True, False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[1]
 
     def init_parity(self, op, xs, sweep):
         return xs[1]

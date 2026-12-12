@@ -33,7 +33,7 @@ LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "l
 
 NOT_BUILT = "in the verified core, which is not built"
 UNAVAILABLE = Stated("verified core unavailable",
-                     "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
+                     "the verified core (tensor_engine.core) is not built: structural zeros, norm floors, product comparisons and nontrivial "
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's")

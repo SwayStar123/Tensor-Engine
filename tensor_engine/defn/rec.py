@@ -8,20 +8,8 @@ from . import term
 
 
 def moments(rec: term.Rec, op, xs, ctx):
-    """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
-    channels exchangeable and sign-symmetric (independence and exchangeability: `INDEPENDENT_INPUTS`), ||k|| = K
-    fixed; source correlations across positions are read as 0 (a lower rho). Per channel c of a gate law atom
-    (`gate_laws`, `channel_law`; else one pooled atom, `POOLED_GATE_ENERGY`), E[S_t S_t^T] is diagonal:
-    sigma_c,t = lam g_c sigma_c,(t-1) + kap sum_j g_j sigma_j,(t-1) + E[beta^2] K^2 v^2 / dk, g_c = E[alpha_c^2];
-    erasure: lam = 1 - 2 E[beta] K^2 / dk + 2 kap,
-    kap = E[beta^2] K^4 / (dk (dk + 2)) (else lam = 1, kap = 0), so one law gives g psi, psi = lam + dk kap, with
-    gamma = rho^2 (1 - h / r) at r = dk for fixed gates. The sum over a head's channels is read at the law's mean
-    (`CHANNEL_COUPLING`: exact for one law or a per-head decay). E[S_u | S_t] = (E[alpha_c] phi)^(u - t) S_t per
-    channel, phi = 1 - E[beta] K^2 / dk (else 1); a pooled gate's mean is rho^1/2 rms. The energies average over
-    the atoms. The one-law sigma recursion is verified in Lean for random gates and a fixed key norm
-    (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic unit-key directions, inputs independent
-    across positions, centred values, one E[A^2] per channel); the iterated mean, the channel laws and the
-    aggregation are not. g psi > 1 (a state growing with T) is refused."""
+    """Track diagonal state energy per gate-law atom under independent, isotropic keys.
+    See DeltaMemory.erasure_predict_sigma for the one-law recursion; channel pooling is an assumption."""
     import numpy as np
     from ..primitives.delta_rule import _atoms, _grows, gate_laws
     # scan.rank_one has established the read, key and write slots and the shared erasure path.

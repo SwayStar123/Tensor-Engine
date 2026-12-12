@@ -5,8 +5,6 @@ from . import contractions, pointwise, term
 
 
 def output_layout(op, defn):
-    if defn is None:
-        return None
     layouts = [tensor.physical_layout for tensor in op.inputs]
     if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
         if pointwise.same_coordinates(defn.out, layout=True):

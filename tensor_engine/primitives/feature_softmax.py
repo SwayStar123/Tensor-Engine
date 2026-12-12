@@ -30,7 +30,6 @@ from ..defn import term
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from ..index_maps import IndexMap, Map
 from .base import (first_order, ANY, FEATURES, POSITION, SCALE, Dependence, Primitive,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes)
 from ..constants import correlation_midpoint
@@ -66,7 +65,7 @@ class FeatureSoftmax(Primitive):
             out = term.softmax(scores, along)
         else:
             axis, ids = op.attrs["axis"], op.attrs["groups"]
-            labels = list(term.laid_out(x, features, split=True))
+            labels = list(term.laid_out(x, features))
             pos = labels[axis] = replace(labels[axis], count=ONE)
             scores = term.Input(tuple(labels), 0)
             target = term.Label("target", term.POSITION, extent=pos)
@@ -88,12 +87,6 @@ class FeatureSoftmax(Primitive):
         return term.Defn(out, execute)
 
     builders = ("feature_softmax", "group_softmax")
-
-    def index_map(self, op):
-        # a group softmax normalises over the groups of a position axis, on the position axis or another
-        if "groups" not in op.attrs:
-            return super().index_map(op)
-        return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
         # fixed group sizes: 1/N is Theta(1), only `coupled_examples`

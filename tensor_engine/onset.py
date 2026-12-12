@@ -176,21 +176,12 @@ def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
-def _values(graph: Graph, pzero: dict[str, bool], *, possible_eps=False) -> dict:
+def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         xs = [values[t.name] for t in op.inputs]
-        value = of(op).forward_value(op, xs, pz)
-        if value is None and possible_eps:
-            # This diagnostic must include dtypes where eps survives, even if it vanishes in another.
-            z = [v is not None and v.zero for v in xs]
-            if of(op).eps_dominated(op, z):
-                from .defn.scalar import jet
-                definition = of(op).defn(op)
-                if definition is not None and jet(op, definition, z, pz).zero:
-                    return ZERO_VALUE
-        return value
+        return of(op).forward_value(op, xs, pz)
     return forward_sweep(graph, rule, lambda name: None,
                          lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
                              previous[r.output.name] == ZERO_VALUE for r in ops) else None)
@@ -289,7 +280,7 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
     (`Primitive.eps_dominated`)."""
     params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-    z = _zero_flags(_values(graph, params, possible_eps=True))
+    z = _zeros(graph, params)
     return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
 
 
@@ -770,23 +761,10 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
 def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],
                   steps: Collection[str]) -> dict[str, bool]:
     """First motion on the finite trajectory assumed by ZERO_PRODUCTS, including survival of eps."""
-    from .defn.scalar import jet, scalar
-    from .primitives.base import _definition
-
     def rule(op, d):
         p = op.param.name if op.param else None
-        dp, pz = p in steps, pz0[p] if p else None
-        moved = [d[t.name] for t in op.inputs]
-        before, after = [z0[t.name] for t in op.inputs], [z1[t.name] for t in op.inputs]
-        primitive = of(op)
-        if not primitive.changes(op, moved, before, after, dp, pz):
-            return False
-        # A positive floor may be lost in some dtype. Onset excludes those executions, unlike changes.
-        if primitive.floored(op):
-            definition = _definition(primitive, op)
-            if all(scalar(op, definition, None, None, z, "exact").safe for z in (before, after)):
-                return jet(op, definition, before, pz, moved, after, dp).changes
-        return True
+        return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
+                              [z1[t.name] for t in op.inputs], p in steps, pz0[p] if p else None)
     return forward_sweep(graph, rule, lambda name: False,
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 

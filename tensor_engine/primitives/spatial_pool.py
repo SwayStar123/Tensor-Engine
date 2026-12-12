@@ -117,6 +117,18 @@ def _windows(op, shape, out_shape):
                  for i in range(2))
 
 
+def _may_be_empty(op):
+    """A dilated maximum can jump from left padding straight into right padding."""
+    config = op.attrs["spatial_pool"]
+    if config["kind"] != "max":
+        return False
+    pads = _pair(config.get("padding", 0))
+    steps = _pair(config.get("dilation", 1))
+    # Windows start before the end. From a negative start the first nonnegative tap lies in [0, dilation).
+    return any(p and d > 1 and (type(n) is not int or n < d)
+               for n, p, d in zip(op.attrs["input_shape"][2:], pads, steps))
+
+
 def covers(config, sizes) -> bool:
     """Whether every input position lies in some window at every shape (``sizes``: the spatial extents): adaptive
     windows tile the input; fixed ones of contiguous taps leave no gap where the stride is at most the kernel, and reach
@@ -145,7 +157,7 @@ def _adaptive(x, axis, size, maximum):
     fill = term.Const((), -math.inf if maximum else 0.)
     values = term.Co((*labels, src), "where", (mask, x, fill))
     if maximum:
-        return term.red("max", (src,), values)
+        return term.red("max", (src,), values, first=mask)
     return term.co("div", term.red("sum", (src,), values), term.red("sum", (src,), mask))
 
 
@@ -167,13 +179,13 @@ def _fixed(x, config, maximum):
         ix = term.Aff(src, window, tap, lo=p, hi=hi, stride=s, dilation=d, kernel=k, fill=-math.inf if maximum else 0.)
         labels = tuple(window if lab == src else lab for lab in value.labels)
         value = term.move((*labels, tap), ix, value)
-        if not maximum and config.get("divisor_override") is None:
-            pad = p if config.get("count_include_pad", True) else 0
+        if maximum or config.get("divisor_override") is None:
+            pad = p if not maximum and config.get("count_include_pad", True) else 0
             offset = ("add", ("mul", window, s), ("mul", tap, d), -p)
             mask = term.pred(("and", ("<=", -pad, offset), ("<", offset, ("add", ("size", src), pad))))
-            divisor = term.co("mul", divisor, term.red("sum", (tap,), mask))
+            divisor = term.co("mul", divisor, mask if maximum else term.red("sum", (tap,), mask))
     if maximum:
-        return term.red("max", tuple(taps), value)
+        return term.red("max", tuple(taps), value, first=divisor)
     if config.get("divisor_override") is not None:
         divisor = term.Const((), config["divisor_override"])
     return term.co("div", term.red("sum", tuple(taps), value), divisor)
@@ -196,7 +208,7 @@ class SpatialPool(Primitive):
         # backward reaches only each window's argmax, so only an average's windows cover
         config = op.attrs["spatial_pool"]
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
-        return IndexMap((Map(("window", covered), "top"),), None)
+        return IndexMap((Map(("window", covered), "top", unsure=_may_be_empty(op)),), None)
 
     def carried(self, op):
         return op.inputs                    # per channel
@@ -211,10 +223,7 @@ class SpatialPool(Primitive):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
     def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
+        return z[0] and not _may_be_empty(op)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
@@ -260,6 +269,8 @@ class SpatialPool(Primitive):
         return True                    # checks its channel axis
 
     def lipschitz(self, op, xs, weight, ctx):
+        if _may_be_empty(op):
+            return no_rule(op, "max pooling may return -inf on an all-padding window")
         if feature_axes(op.inputs[0]) != (1 - len(op.attrs["input_shape"]),):
             return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
         config, x = op.attrs["spatial_pool"], xs[0]
@@ -276,10 +287,14 @@ class SpatialPool(Primitive):
         return scaled(x, window / override if override else 1.0)
 
     def constants(self, op, step):
-        # an exact zero where every entry of the window is (not a gather: `Reshape.constants`)
+        # An empty maximum is -inf, not a window of zeros.
         from .dependence import einsum, zero_unless
         a, b = _windows(op, step.shapes[0], step.out_shape)
-        return zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
+        result = zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
+        if op.attrs["spatial_pool"]["kind"] == "max":
+            present = a.any(1)[:, None] & b.any(1)[None, :]
+            return result.masked_fill(~present, -math.inf)
+        return result
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -290,7 +305,9 @@ class SpatialPool(Primitive):
         maximum = "max" in config["kind"]
         out = term.Input(movement.axes(op.attrs["input_shape"]), 0)
         if config["kind"].startswith("adaptive"):
-            for i, size in enumerate(_pair(config["output_size"]), 2):
+            # Reduce the innermost axis first so ties choose the first row, then the first column.
+            bins = tuple(enumerate(_pair(config["output_size"]), 2))
+            for i, size in reversed(bins) if maximum else bins:
                 out = _adaptive(out, i, size, maximum)
         else:
             out = _fixed(out, config, maximum)

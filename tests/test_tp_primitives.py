@@ -3304,14 +3304,18 @@ def test_spatial_pool_refuses_unverified_reduction_layouts():
 
 
 def test_linked_axes_packed_on_one_side_only_are_refused():
-    from tensor_engine.primitives.reshape import _linked
+    from tensor_engine.primitives import of
 
     graph = Graph()
     feature, taps = graph.dim("feature"), graph.dim("taps")
-    op = graph.unfold(_stored(("batch", feature, 3, 5), feature), (feature, taps), "windows",
-                      {"kind": "spatial", "kernel_size": 2, "split_taps": False}).producer
-    with pytest.raises(DerivationError, match="windows: executed axis 1 .* packed on one side only"):
-        _linked(op, ("batch", ("mul", feature, taps)), ("batch", feature), [(1, 1)])
+    x = graph.input("x", (feature, taps), encoding="dense")
+    op = graph.reshape(x, x.dims, "windows").producer
+    x.layout = ("batch", ("mul", feature, taps))
+    op.attrs["order"] = (0, 1)
+    assert of(op).axis_links(op)
+    op.output.dims = (feature,)
+    with pytest.raises(DerivationError, match="windows: layout .* does not hold its dims"):
+        of(op).axis_links(op)
 
 
 def pairwise_view_graph(kind: str) -> Graph:

@@ -140,16 +140,6 @@ class ShortConv(Primitive):
         # the current position's tap carries its own component
         return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
 
-    # ----- structural zeros: sum_j w_j x_{t-j} ---------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
-
     def init_parity(self, op, xs, sweep):
         if op.param.name in sweep.out.zero:
             return xs[0]

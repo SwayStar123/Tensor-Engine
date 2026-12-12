@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
-from ..defn.rules import W, X, derive
+from ..defn import rules as exponents
 from .base import (first_order, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
                    Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
@@ -31,13 +31,13 @@ def _map_sign(op) -> int | None:
     return None if parameter_map is None else parameter_map.sign
 
 
-def _expression(a=X, w=W):
+def _expression(a, w):
     return term.co("mul", a, w)
 
 
 class Gain(BaseValue, Primitive):
     kind = "gain"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
     keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
@@ -136,15 +136,6 @@ class Gain(BaseValue, Primitive):
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
-
-    def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w multiplies, independent of x: x's oddness holds

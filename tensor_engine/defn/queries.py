@@ -66,8 +66,6 @@ def _symmetric(x):
     if x is None or x.param is None or not sign_symmetric_draw(x) or not fresh_use(x):
         return False
     definition = of(x).defn(x)
-    if definition is None:
-        return False
     match definition.out:
         case t.Co(fn="mul", args=(t.Ein(args=(t.Input() | t.Move(), t.Param())), t.Fac())):
             return True

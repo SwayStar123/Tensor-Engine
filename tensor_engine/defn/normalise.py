@@ -25,7 +25,8 @@ def parts(t):
         case term.Co(fn="mul", args=(_, term.Co(fn="rsqrt", args=(
                 term.Co(fn="add", args=(_, term.Const(labels=()) as eps)),)))):
             clamp = False
-        case term.Co(fn="div", args=(_, term.Co(fn="clamp", attr=eps))):
+        case term.Co(fn="div", args=(_, term.Co(fn="clamp", attr=eps, args=(
+                term.Co(fn="sqrt" | "sqrt0", args=(term.Red(),)),)))):
             clamp = True
         case _:
             return None
@@ -58,13 +59,8 @@ ROOT = Sum(Input(0), L2_LENGTH)
 
 
 def through_floor(nominal):
-    """``nominal`` (the eps-free reading of a quantity with one factor 1 / D) through the divisor D^2 = m + eps or
-    max(m, eps) on the branch the base moment selects: on the floor-bound branch (`floor_bound`: E m at most eps at
-    the base build) D is sqrt(eps), so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward
-    (u_perp + rho u_par) / D); else ``nominal``. The forward reading is an upper bound under every row law; that it
-    is attained is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the
-    coefficients resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is
-    not read."""
+    """On the floor branch the divisor is constant. Restore the root factor cancelled in the eps-free
+    reading (RMS_NORM_OUTPUT); floor_attained states when the resulting upper bound is attained."""
     return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
 
 

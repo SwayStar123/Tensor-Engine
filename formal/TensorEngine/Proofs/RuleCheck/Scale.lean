@@ -395,10 +395,6 @@ end maxterm
 
 section prune
 
-theorem pruneLe_iff (a b : Exp) : (Exp.one.le (b.sub a) = true) ↔ ∀ x, get a x ≤ get b x := by
-  rw [le_true_iff]
-  simp [sub_nonneg]
-
 theorem mem_zip_range {ts : List Exp} {k : Nat} {u : Exp} :
     (k, u) ∈ (List.range ts.length).zip ts ↔ ∃ h : k < ts.length, ts[k] = u := by
   rw [List.mem_iff_getElem]
