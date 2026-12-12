@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassCoordinateProduct
 import Mathlib.MeasureTheory.Integral.Prod
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassCoordinateProduct
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowClassBudget
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

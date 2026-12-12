@@ -1,10 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.PolynomialModeTransfer
-import TensorEngine.Proofs.BorelFeedback.VarDim.ModeEnvelope
-import TensorEngine.Proofs.BorelFeedback.VarDim.BoundedModeTransfer
-import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
-import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
+import TensorEngine.Proofs.BorelFeedback.VarDim.ModeEnvelope
+import TensorEngine.Proofs.BorelFeedback.VarDim.PolynomialModeTransfer
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology

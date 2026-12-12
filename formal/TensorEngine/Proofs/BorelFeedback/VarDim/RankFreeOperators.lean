@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
-import TensorEngine.Proofs.Composition3.RectOpNorm
 import Mathlib.Analysis.SpecificLimits.Normed
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

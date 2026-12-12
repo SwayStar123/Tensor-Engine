@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.Hypotheses
 import Mathlib.Topology.Algebra.Order.Archimedean
+import TensorEngine.Proofs.BorelFeedback.VarDim.Model
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

@@ -1242,7 +1242,6 @@ formal/TensorEngine/Proofs/BorelFeedback/TerminalAssembly.lean
 formal/TensorEngine/Proofs/BorelFeedback/Transfer.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ActiveRegression.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/ActiveWindow.lean
-formal/TensorEngine/Proofs/BorelFeedback/VarDim/AxiomAudit.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/BalancedLocal.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/BoundaryCenter.lean
 formal/TensorEngine/Proofs/BorelFeedback/VarDim/BoundaryExecution.lean

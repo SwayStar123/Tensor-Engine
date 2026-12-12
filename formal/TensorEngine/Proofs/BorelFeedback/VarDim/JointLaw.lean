@@ -1,7 +1,6 @@
 import Mathlib.MeasureTheory.Integral.Pi
 import TensorEngine.Proofs.BorelFeedback.VarDim.ProductTracking
 import TensorEngine.Proofs.BorelFeedback.VarDim.TupleTests
-import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
 
 open MeasureTheory Filter Topology Finset
 open scoped ENNReal BoundedContinuousFunction Classical

@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.RetainedProjection
-import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
-import TensorEngine.Proofs.BorelFeedback.PositiveReindexMaps
 
 open Set Finset MeasureTheory
 

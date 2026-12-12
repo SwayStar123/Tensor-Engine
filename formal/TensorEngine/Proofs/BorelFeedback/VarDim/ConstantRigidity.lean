@@ -1,9 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
-import TensorEngine.Proofs.Programs.Measurable.SeedGood
-import TensorEngine.Proofs.BorelFeedback.H1Projection
-import TensorEngine.Proofs.BorelFeedback.FeedbackInputGrowth
 
 open Set Filter Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

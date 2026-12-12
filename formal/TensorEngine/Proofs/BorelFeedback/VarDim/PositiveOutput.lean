@@ -1,12 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveRowRates
 import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveWindowBias
-import TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowKernel
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowMagnitude
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
-import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveEventGeometry
-import TensorEngine.Proofs.Programs.Measurable.CondFluct
-import TensorEngine.Proofs.BorelFeedback.ConditionalGaussianMoment
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassAppend
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical Matrix

@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
-import TensorEngine.Proofs.BorelFeedback.VarDim.SmoothWindowOsc
 
 open MeasureTheory ProbabilityTheory Real
 open scoped RealInnerProductSpace

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.InputApproximation
-import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 
 open Filter MeasureTheory Finset
 open scoped Topology Classical

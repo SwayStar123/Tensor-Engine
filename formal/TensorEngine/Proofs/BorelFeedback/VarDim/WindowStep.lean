@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowTransfer
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowMatrixTails
 import TensorEngine.Proofs.BorelFeedback.VarDim.FixedInduction
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowMatrixTails
 
 open Set Finset MeasureTheory Filter
 open scoped ENNReal Topology Classical

@@ -1,7 +1,6 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
-import TensorEngine.Proofs.BorelFeedback.ReducedAppendLaw
-import TensorEngine.Proofs.Programs.Measurable.CondFluct
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

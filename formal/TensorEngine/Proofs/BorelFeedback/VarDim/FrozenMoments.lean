@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
-import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
-import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
+import TensorEngine.Proofs.BorelFeedback.VarDim.Hypotheses
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical

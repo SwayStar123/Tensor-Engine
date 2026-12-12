@@ -1,6 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveWindow
-import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
-import TensorEngine.Proofs.Programs.Degenerate.Exact
+import TensorEngine.Proofs.BorelFeedback.VarDim.FixedInduction
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

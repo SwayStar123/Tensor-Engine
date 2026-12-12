@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledPopulation
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeedAdmission
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowContinuity
 
 open Set Filter MeasureTheory Finset

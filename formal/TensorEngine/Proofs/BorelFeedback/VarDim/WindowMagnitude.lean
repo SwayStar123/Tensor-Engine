@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeeds
 import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveRegression
-import TensorEngine.Proofs.BorelFeedback.ConditionalGaussianMoment
-import TensorEngine.Proofs.Programs.Measurable.ParamSplit
+import TensorEngine.Proofs.BorelFeedback.VarDim.TerminalWindowTransfer
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeedAdmission
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical Matrix

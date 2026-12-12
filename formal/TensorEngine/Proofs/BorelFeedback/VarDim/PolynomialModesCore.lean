@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.BoundedModesCore
-import TensorEngine.Proofs.ProgramsModes.WidthConditioning
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.MeasureTheory.Integral.Bochner.Set
+import Mathlib.MeasureTheory.Order.Group.Lattice
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical

@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ObservedRows
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassPermutations
+import TensorEngine.Proofs.BorelFeedback.VarDim.ObservedRows
 import TensorEngine.Proofs.BorelFeedback.VarDim.Schedules
 
 open Set Filter MeasureTheory

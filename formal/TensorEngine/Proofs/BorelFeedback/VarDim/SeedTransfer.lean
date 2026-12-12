@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionModel
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowStep
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

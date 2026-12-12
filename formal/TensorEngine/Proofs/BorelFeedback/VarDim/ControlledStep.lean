@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledRates
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledOutput
-import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixInduction
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowMatrixTails
+import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledRates
 
 open MeasureTheory ProbabilityTheory Filter Finset
 open scoped ENNReal Topology Classical

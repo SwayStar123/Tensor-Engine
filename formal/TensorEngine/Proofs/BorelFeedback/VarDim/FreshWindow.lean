@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 import TensorEngine.Proofs.BorelFeedback.FreshColumnMoments
-import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

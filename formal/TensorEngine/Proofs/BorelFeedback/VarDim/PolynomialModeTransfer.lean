@@ -1,8 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundedModeTransfer
-import TensorEngine.Proofs.BorelFeedback.VarDim.ModeObservations
-import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowTruncation
 import TensorEngine.Proofs.BorelFeedback.VarDim.PolynomialModesCore
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowTruncation
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

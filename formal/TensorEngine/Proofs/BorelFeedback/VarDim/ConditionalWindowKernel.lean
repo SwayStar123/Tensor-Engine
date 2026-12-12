@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
 import TensorEngine.Proofs.BorelFeedback.ConditionalGaussianMoment
-import TensorEngine.Proofs.Programs.Measurable.CondFluct
+import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical Matrix

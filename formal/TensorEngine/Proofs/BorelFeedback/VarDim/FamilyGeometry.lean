@@ -1,7 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
-import TensorEngine.Proofs.BorelFeedback.VarDim.UniformRates
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
-import TensorEngine.Proofs.Programs.Measurable.ACStep
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical Matrix

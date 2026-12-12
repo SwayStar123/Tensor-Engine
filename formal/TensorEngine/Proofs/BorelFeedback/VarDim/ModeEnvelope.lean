@@ -1,6 +1,6 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.ExactWindowContinuity
 import TensorEngine.Proofs.BorelFeedback.VarDim.OscillationNorm
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassWindowEnvelope
 
 open Finset Filter MeasureTheory
 open scoped Topology Classical

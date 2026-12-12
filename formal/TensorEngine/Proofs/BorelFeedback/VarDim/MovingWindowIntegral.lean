@@ -1,4 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.HybridWindowEnvelope
+import Mathlib.Algebra.Order.Star.Real
+import TensorEngine.Proofs.BorelFeedback.HybridTailEstimate
+import TensorEngine.Proofs.Programs.Measurable.Moments
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

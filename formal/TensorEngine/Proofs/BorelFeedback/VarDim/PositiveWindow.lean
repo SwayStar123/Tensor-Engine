@@ -1,8 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveOutput
 import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveEventGeometry
-import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowTransfer
-import TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowKernel
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical Matrix

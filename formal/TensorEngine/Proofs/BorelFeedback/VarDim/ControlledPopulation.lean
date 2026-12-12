@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledEnvelope
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
 import TensorEngine.Proofs.BorelFeedback.VarDim.ForwardGaussian
 import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 

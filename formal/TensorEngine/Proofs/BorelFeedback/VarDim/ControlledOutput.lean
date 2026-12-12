@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledRegression
+import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledTransfer
 
 open MeasureTheory ProbabilityTheory Filter Finset
 open scoped ENNReal Topology Classical

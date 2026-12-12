@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankSurrogate
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeedAdmission
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowRegression
 
 open Filter MeasureTheory Finset
 open scoped Topology Classical

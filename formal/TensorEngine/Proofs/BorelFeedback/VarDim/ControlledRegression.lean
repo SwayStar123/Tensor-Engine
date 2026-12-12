@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledTransfer
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledKernel
-import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveOutput
+import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledPopulation
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped RealInnerProductSpace Classical

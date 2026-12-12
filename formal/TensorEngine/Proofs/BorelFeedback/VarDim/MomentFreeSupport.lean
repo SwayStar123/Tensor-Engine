@@ -1,10 +1,9 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeDesign
 import TensorEngine.Proofs.BorelFeedback.VarDim.ObservedRows
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.VarDim.Schedules
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
-import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
+import TensorEngine.Proofs.BorelFeedback.VarDim.Schedules
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

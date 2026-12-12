@@ -9,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim
 
-open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
+open Programs Programs.Measurable VardimReal VardimReal.Forward
 
 /-- Boundary C3: the fifth column changes its residual direction as the sample mean crosses 1/2. -/
 def program6A (Φ : Row 3 → ℝ) : Program (Fin 2) 3 4 where

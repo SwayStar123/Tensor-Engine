@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeedData
-import TensorEngine.Proofs.Programs.Measurable.ParamError
-import TensorEngine.Proofs.Programs.Measurable.SeedGood
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical Ring Matrix
