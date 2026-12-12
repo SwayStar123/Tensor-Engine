@@ -163,7 +163,7 @@ def Applies (i : Input) (v : Option Exp) (p : Rat) (l : Limit) : Prop :=
   | .slow => ¬i.fixed ∧ ¬i.declared ∧ ¬fast ∧ i.clocks.first ≠ .zero
   | .hybrid => ¬i.fixed ∧ ¬i.declared ∧ ¬fast ∧ i.clocks.first = .zero
 
-private theorem applies (i : Input) (v : Option Exp) (p : Rat) (l : Limit) :
+theorem applies (i : Input) (v : Option Exp) (p : Rat) (l : Limit) :
     Applies i v p l ↔ limit i v p = l := by
   have fast : (v.any (· != H) && !(p == 1 && i.clocks.first == .zero)) = true ↔
       (∃ x, v = some x ∧ x ≠ H) ∧ ¬(p = 1 ∧ i.clocks.first = .zero) := by
