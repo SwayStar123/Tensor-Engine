@@ -352,6 +352,7 @@ def test_divergence_witness_is_a_cycle_of_the_input_system_or_the_failed_scalar_
     for system, cycle in [
         ({"unrelated": ONE, "a": b, "b": a + step}, {("a", "b", 1), ("b", "a", 0)}),
         ({"unrelated": ONE, "a": ONE, "b": b + step}, {("b", "b", 1)}),
+        ({"a": a + step, "b": b + step * 2}, {("a", "a", 1)}),
     ]:
         with pytest.raises(Diverges) as result:
             least_fixed_point(system)

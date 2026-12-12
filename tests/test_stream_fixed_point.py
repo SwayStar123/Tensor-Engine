@@ -551,3 +551,10 @@ def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry(direction
     why = "copy_backward must be a shipped" if direction == "copy_backward" else "forward, delta and backward must run"
     with pytest.raises(TypeError, match=f"^route: {why}"):
         primitives.check_rule_sets(primitives.PRIMITIVES | {"route": own()})
+
+
+def test_the_equation_work_budget_refuses_instead_of_guessing_a_limit(monkeypatch):
+    monkeypatch.setattr(exponents, "SEARCH_STEPS", 0)
+    ctx, _ = _swept_channels(_halving, monkeypatch)
+    assert not ctx.settled and isinstance(ctx.unsettled[0].error, fixpoint.Unsolved)
+    assert "normal-form searches" in ctx.unsettled[0]

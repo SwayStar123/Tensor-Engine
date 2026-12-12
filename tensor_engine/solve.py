@@ -8020,8 +8020,10 @@ def _swept(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     for _ in range(max(1, SOLVE_AFTER) if sweeps is None else sweeps):
         ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
                                                    like, weak, ceiling, held)
-        found = _trained_deviations(graph, flows, fwd, change, scales, ctx, sweeps=sweeps)
         # No conclusion from a failed inner solve with copy channels held. Probes need their whole horizon.
+        if flows and sweeps is None and not ctx.settled:
+            break
+        found = _trained_deviations(graph, flows, fwd, change, scales, ctx, sweeps=sweeps)
         if flows and sweeps is None and not ctx.settled:
             break
         if found == deviations:
@@ -8103,7 +8105,7 @@ def _feedback(sweep, state: dict, what: str, sweeps: int | None = None, *, ceili
             del bounds[mark:]
         if isinstance(error, SearchExhausted) and search_steps_remaining() is not None:
             raise       # the enclosing built sweep owns this budget
-        failure = error
+        failure = Unsolved(str(error)) if isinstance(error, SearchExhausted) else error
     else:
         _check_solved_streams(least, solved[-1], mark is not None and len(bounds) > mark)
         return (*solved[:-1], least)
@@ -8259,6 +8261,7 @@ def _joint_map(mapped, axes, base, shift, prefix):
         for p, value in after.items():
             if value is None:
                 continue
+            # Use the signed map, not out: at t=0 a variable can hide a seed needed at absence.
             terms = [g for g in representation(mapped[p]) if not any(absent & m.axes for m in g)] if p in out else []
             if not terms or not value.le(substituted(Envelope(tuple(terms)), {shift: ONE, **values})):
                 raise Unsolved(f"joint feedback at {p} does not justify its prefix from absence")

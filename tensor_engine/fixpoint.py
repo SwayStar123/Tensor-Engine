@@ -91,7 +91,7 @@ class NoCandidate:
     scalar: Scale
 
 
-def _cycle(system, ray) -> PositiveCycle | None:
+def _cycle(system, ray, variable) -> PositiveCycle | None:
     """Bellman–Ford on forced translations of the ORIGINAL equations, not the substitution history.
     A group gives i ≥ j+c if every piece contains j with power ≥1; all other unknowns are nonnegative."""
     edges = []
@@ -100,22 +100,26 @@ def _cycle(system, ray) -> PositiveCycle | None:
             for source in sorted(group[0].axes & system.keys()):
                 if all(m.get(source) >= 1 for m in group):
                     edges.append((source, target, min(m.at(ray) for m in group)))
-    best, previous = dict.fromkeys(system, Fraction(0)), {}
+    # Follow dependencies backwards from the failed equation only. Prefer its own positive loop
+    # to another stream's divergence, even when both occur on the witness ray.
+    best, following = {variable: Fraction(0)}, {}
     for _ in system:
         last = None
         for source, target, gain in edges:
-            if best[source] + gain > best[target]:
-                best[target] = best[source] + gain
-                previous[target] = source, target, gain
-                last = target
+            if source == target == variable and gain > 0:
+                return PositiveCycle(((source, target, gain),))
+            if target in best and (source not in best or gain + best[target] > best[source]):
+                best[source] = gain + best[target]
+                following[source] = source, target, gain
+                last = source
         if last is None:
             return None
     for _ in system:
-        last = previous[last][0]
-    path = [previous[last]]
-    while path[-1][0] != last:
-        path.append(previous[path[-1][0]])
-    return PositiveCycle(tuple(reversed(path)))
+        last = following[last][1]
+    path = [following[last]]
+    while path[-1][1] != last:
+        path.append(following[path[-1][1]])
+    return PositiveCycle(tuple(path))
 
 
 class Diverges(DerivationError):
@@ -251,7 +255,7 @@ def _eliminated(system: dict[str, Scale], raised: list | None, bound_start: int)
             except _Parametric as error:
                 undecided.append(error)
             except Diverges as error:
-                cycle = _cycle(system, error.ray)
+                cycle = _cycle(system, error.ray, error.variable)
                 if cycle is None:
                     error.witness = NoCandidate(tuple(system.items()), tuple(solved), error.witness)
                 else:

@@ -125,7 +125,8 @@ def test_a_dimension_on_an_engine_axis_is_refused(axis):
 
 
 def test_a_refused_backward_solve_stops_without_retrying(monkeypatch):
-    """Even if the next few sweeps could settle it, the refusal cannot certify a limit."""
+    """Extraction timing affects coverage: this map settles later in plain passes, but if the
+    earlier extraction refuses, the engine must not report a fixed point or retry to an arbitrary cap."""
     graph, scales = _block(0)
     ctx = solve._EvalContext(graph, Assumptions(), {})
     start = graph.tensors["stream"]
@@ -144,3 +145,7 @@ def test_a_refused_backward_solve_stops_without_retrying(monkeypatch):
     assert not ctx.settled and ctx.stream_gradients is None
     assert "test refusal" in ctx.unsettled[0]
     assert whole[start] == n(width=1 + solve.SOLVE_AFTER) != cap
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 8)
+    later = solve._EvalContext(graph, Assumptions(), {})
+    settled, _ = solve._backward(graph, {}, scales, later)
+    assert later.settled and settled[start] == cap
