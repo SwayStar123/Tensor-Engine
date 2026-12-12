@@ -81,11 +81,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
-  proved on paper and refereed (P445–P454); G10, G5b, G9's β*, and G5's square
+  proved on paper and refereed (P445–P454); G10, G5b, G9 (β* and Borel rates), and G5's square
   forms (Borel feedback, rank-free) are in Lean. In progress:
   - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
-    library as its unit instance, one uniform prefix induction. G9 `cl-136-g9-borel` (P453; ~70 sorry).
-  - Each needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
+    library as its unit instance, one uniform prefix induction.
+  - G5 needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
@@ -255,8 +255,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. Refused until derived (astra prompts): pool's shared-Gram stream at logit RMS > 0
-    (P471), Sinkhorn's first step (P472), `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48
+    way past), ρ near 1 at RMS ≥ 2. Refused until certified (refereed answers exact, their bounds not usable):
+    pool's shared-Gram stream at logit RMS > 0 (P471's reduction; certificate P475), Sinkhorn's first step (P472's σ²
+    coefficients; a remainder uniform in the iterations, P474). Open: score RMS > 48
     (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
@@ -824,19 +825,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   shared source at a fixed count and add the Stein tilt σ²(1 − S2 − 6 S3 + 6 Q) / r. Tied keys of repeated ids (vocab
   4, T = 32, 6 seeds): ms 0.378 against 0.402 predicted (band 0.019; RMS 3% above); the row law reads the scores'
   rho. → findings 2026-12-11 "Unit scaling divided the delta rule's gates".
-- **Blind wave P470 (2026-12-11, e602eaabb): engine-loses classes left open.** Evidence: `results/blind/P470_summary.md`,
-  `P470_scoreboard.md`, `P470_<case>_verdicts.md` (backed up with the pro answers).
-  - ε at the coherent sum where the init gradient is a CLT sum: Mamba-2 `in_bc`, `conv_bc` (L^-1 vs n^-1/2 L^-1;
-    taps n^-1 L^-1), GQA `wk` / `wv` shared by r heads (r vs r^1/2). Referees: init CLT (high, probes), training undetermined. One fixed
-    ε cannot track both regimes: derive the crossover or state the choice per parameter.
-  - MoE routed / router ε along E: P180 / P310 referees chose E^0 over the engine's E^-1/2; P470's chose E^-1/2 over
-    the engine's (now) E^0, with probes (E slope routed −0.52 ± 0.02, router −0.67). Settle which statistic √v̂ tracks under
-    count-concentrated routing, then fix once.
-  - GQA `attn_norm` ε lacks the r^-1/2 the engine's own thin `wv` init puts on the attention branch (`wo`'s ε has it).
+- **Blind wave P470: open after the fix pass (2026-12-12).** Evidence: `results/blind/P470_*`, `results/blind/astra63/`
+  (a newer model's blind runs on all 14 cases flip no verdict). Fixed: GQA and routed MoE ε;
+  the LoRA and Gated DeltaNet cells were no engine error (findings 2026-12-12).
+  - **A certain read loses its feature restriction (soundness, on master).** `cat([p(x), q(x)], -1)[:, 1:][:, 0, :w].sum()`
+    certifies that q gets a gradient, executed exactly zero; also rolls, negative pads, adaptive average pools,
+    regroups. `cl-p470-reads-core` (unmerged) is incomplete: stacks, position folds and crops of concats still pass.
+    Needs a second certainty level in `Core/Reads.lean`, "some entry is read", which no concat, stack or split hands to
+    one branch, proved against executed dependencies (700-1,200 lines; after `tc-v41fix`, which edits the same files).
+  - Mamba-2 `in_bc`, `conv_bc` ε (L^-1 for n^-1/2 L^-1; taps n^-1 L^-1): the copy sum is decided CLT at init (6f4ec5b8d);
+    ε waits for the causal conv's `[..., :T]` crop to be certified to pass a gradient, on the branch above.
+  - Routed ε in the sparse regime (under one routed token per member and step): E^0 B^-1, stated as a crossover, not
+    emitted. `sde.schedule` refuses a co-scaled ε of gradient degree zero where only the exposure unit is missing.
   - Kimi K3: terminal-projection σ / η / λ, router σ / η, `f_down` / `wkv_a` σ, `f_up` / `wkv_a` ε lose to the local
     order-one init reading; the engine's hold in its coherent small-branch regime (referee: joint rates undetermined).
-  - Regression since P310: `wE-lora-muon` A-row ε r^-1/2 → r^-1, outside the referee's band [r^-1/2, 1] (medium).
-  - Reach: real Mamba-2 code is refused (fused mixed-growth `in_proj`, `-inf` mask then `exp`); dynamic HC newly refused.
+  - Reach, reference Mamba-2: one projection split into blocks of different growth (needs per-slice init, storage and
+    optimizer rules); `masked_fill(mask, -inf).exp()` (needs a primitive carrying the fixed support through its forward,
+    change and backward rules); exp of a causal prefix-sum difference (needs a core decision: for x_i <= 0,
+    S_t = sum_{i<=t} x_i and fixed M_ts >= 0 zero for s > t, M_ts (S_t - S_s) <= 0).
+  - Frontend, wrong on a replay at other lengths: `x + y` of two inputs whose traced lengths coincide; samples coupled
+    through `cat([x[:1], x[:1]], 0)`; a lerp weight of higher rank; an unknown layout's class axis read as trailing; a
+    reduced singleton through a reshape.
 - **An unrecorded routed share refuses all of `parameterize`.** `sde.parameter_exposures` refuses a member whose share
   k / N is unrecorded (a declared support no route carries), and every `Rule` records its exposure, so width-only
   coefficients are refused too: report that parameter's exposure undetermined and keep the rest.

@@ -1,4 +1,6 @@
 # Done
+- **G9 Borel VarDim rates (2026-12-12).** Moment-free polynomial tails with transposes, forward controlled tails,
+  sharp integer-label witnesses, exact a.s. schedule criteria and shared-innovation failure (`vardim_borel_*`).
 - **G5 rank-free feedback, square (2026-12-12).** Every-degree convergence reduces to the moments of the total
   opposite-class correction; bounded for locally Lipschitz gates, and it fails in general (`Proofs/RankFree/`).
 - **G5 Borel programs with moment feedback, square (2026-12-12).** O(n⁻ˢ) and a.s. limits, modes and rank stability for
@@ -2619,6 +2621,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   chain (`Exec`, `IdealProg`, `IdealPW`, `CloseBase`, `CloseInd`, `Exist`, `Limit`) and the `adam_batch_executed`
   claim are deleted; `adam_batch_outer_consistent` now assumes bounded act' and a Lipschitz expression; `KinkFree` / `NullTop`
   need r ≤ T (was r < T): the generic `NoAtom` also covers the step-T gradient sites.
+- **Exact key share; P471-P473 refereed (2026-12-12, O17).** `key_share` is the exact share over independent uniform
+  keys (P473 (2), (4)) as a certified enclosure (Gauss-Legendre with exact float-rule defects, Landau's Bessel tail),
+  for any n including past the features; the orthogonal value bounded it on neither side. Referees: P473 exact, its
+  remainder constant 67 → 138; P472's σ² coefficients exact (after a convention fix) but its remainder vacuous at
+  T = 20; P471's reduction exact, its certificate ~1e15 operations. Sinkhorn and the shared-Gram pool stay refused.
 - **Nondegenerate desideratum and attend's prune in the core (2026-12-12, R0).** Its rows rebuilt per op at exact
   scales (`Cert.nondegenerateRows`); a prune over unknowns where none decides a comparison (`pruneKept`).
 - **Exact sign of a log-linear form and data exposure in the verified core (2026-12-12, time calculus Units).** `sign-log`
