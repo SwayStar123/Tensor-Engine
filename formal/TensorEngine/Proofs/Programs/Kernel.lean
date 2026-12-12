@@ -26,6 +26,17 @@ lemma stdPi_map_init (k : ℕ) : (stdPi (k + 1)).map (fun ξ : Fin (k + 1) → �
     simp [Fin.init_snoc]
   rw [this, Measure.map_fst_prod, measure_univ, one_smul]
 
+/-- E[f(ξ_(<k)) ξ_k] = 0 under N(0, I_(k+1)), f measurable. -/
+lemma integral_init_mul_last {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) :
+    ∫ ξ, f (Fin.init ξ) * ξ (Fin.last k) ∂(stdPi (k + 1)) = 0 := by
+  rw [← (measurePreserving_snocRow k).map_eq]
+  have hc : Measurable fun ξ : Fin (k + 1) → ℝ => f (Fin.init ξ) * ξ (Fin.last k) :=
+    (hf.comp (measurable_init k)).mul (measurable_pi_apply _)
+  rw [integral_map (measurePreserving_snocRow k).measurable.aemeasurable hc.aestronglyMeasurable]
+  simp only [Fin.init_snoc, Fin.snoc_last]
+  rw [integral_prod_mul (f := f) (g := fun z : ℝ => z)]
+  simp
+
 lemma integral_coord (k : ℕ) (s : Fin k) : ∫ ξ, ξ s ∂(stdPi k) = 0 := by
   have := integral_map (μ := stdPi k) (φ := fun x : Fin k → ℝ => x s) (f := id)
     (measurable_pi_apply s).aemeasurable aestronglyMeasurable_id

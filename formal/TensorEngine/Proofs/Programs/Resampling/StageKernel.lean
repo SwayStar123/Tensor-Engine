@@ -106,7 +106,7 @@ lemma noiseSlot (K : ℕ) (reg : Regular mat tr σ get φ ψ v₀)
         (LocReg.of_pl (pseudoLipschitz_coord (Fin.last k)))
     have hv := hAvg hF
     simp only [id_eq] at hv
-    rw [integral_init_mul_last_meas hD.1] at hv
+    rw [integral_init_mul_last hD.1] at hv
     exact hv
   · simp only [ite_eq_right ht]
     exact CvI.const hI 0

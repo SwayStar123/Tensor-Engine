@@ -31,52 +31,15 @@ lemma measurable_inp_zGA {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ)
   · simp only [dif_neg h]
     exact measurable_const
 
-/-- E[f(ξ_(<k)) ξ_k] = 0 under N(0, I_(k+1)), f measurable. -/
-lemma integral_init_mul_last_meas {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) :
-    ∫ ξ, f (Fin.init ξ) * ξ (Fin.last k) ∂(stdPi (k + 1)) = 0 := by
-  rw [← (Programs.measurePreserving_snocRow k).map_eq]
-  have hc : Measurable fun ξ : Fin (k + 1) → ℝ => f (Fin.init ξ) * ξ (Fin.last k) :=
-    (hf.comp (Programs.measurable_init k)).mul (measurable_pi_apply _)
-  rw [integral_map (Programs.measurePreserving_snocRow k).measurable.aemeasurable hc.aestronglyMeasurable]
-  simp only [Fin.init_snoc, Fin.snoc_last]
-  rw [integral_prod_mul (f := f) (g := fun z : ℝ => z)]
-  simp
-
 /-! ### Stages of the limit -/
-
-lemma gramA_succ {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : ∀ a, Measurable (stacked (φ a)))
-    {K k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
-    gramG mat tr σ φ (k + 1) (thetaStarG mat tr σ φ ψ K (k + 1)) a b
-      = gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b := by
-  unfold gramG
-  have hrest : restP (thetaStarG mat tr σ φ ψ K (k + 1)) = thetaStarG mat tr σ φ ψ K k := restP_growP _ _
-  have hθ : ∀ a' ≤ k, ∀ c < a', pg (thetaStarG mat tr σ φ ψ K (k + 1)) 4 c c
-      = pg (thetaStarG mat tr σ φ ψ K k) 4 c c :=
-    fun _ ha' c hc => pg_growP_old _ _ 4 (lt_of_lt_of_le hc ha') (lt_of_lt_of_le hc ha')
-  have hfun : ∀ ξ : Fin (k + 1) → ℝ,
-      inpM σ φ (thetaStarG mat tr σ φ ψ K (k + 1)) (k + 1) a
-          (zG mat tr σ φ (k + 1) (thetaStarG mat tr σ φ ψ K (k + 1)) ξ)
-        * inpM σ φ (thetaStarG mat tr σ φ ψ K (k + 1)) (k + 1) b
-            (zG mat tr σ φ (k + 1) (thetaStarG mat tr σ φ ψ K (k + 1)) ξ)
-      = (fun η => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
-          * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k b (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η))
-          (Fin.init ξ) := by
-    intro ξ
-    simp only [inpM_init σ φ _ _ (hθ a ha) ha, inpM_init σ φ _ _ (hθ b hb) hb, init_zGM, hrest]
-  simp_rw [hfun]
-  have hc : Measurable fun η => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a
-        (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
-      * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k b (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η) :=
-    (measurable_inp_zGA mat tr σ hφ _ a).mul (measurable_inp_zGA mat tr σ hφ _ b)
-  rw [← integral_map (Programs.measurable_init k).aemeasurable hc.aestronglyMeasurable, Programs.stdPi_map_init]
 
 lemma gramA_stage {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : ∀ a, Measurable (stacked (φ a)))
     {K j k : ℕ} (hjk : j ≤ k) {a b : ℕ} (ha : a ≤ j) (hb : b ≤ j) :
     gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b
-      = gramG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) a b := by
-  induction k, hjk using Nat.le_induction with
-  | base => rfl
-  | succ k hjk ih => rw [gramA_succ mat tr σ hφ (ha.trans hjk) (hb.trans hjk), ih]
+      = gramG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) a b :=
+  gramGM_stage_of_meas mat tr σ hjk ha hb fun i _ =>
+    (measurable_inp_zGA mat tr σ hφ (thetaStarG mat tr σ φ ψ K i) a).mul
+      (measurable_inp_zGA mat tr σ hφ _ b)
 
 /-- `RegAt` at the stage-a limit point transfers to every later stage k ≥ a (marginals of the limit row map). -/
 lemma regAt_lift {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {K a : ℕ} {f : (Fin (a + a) → ℝ) → ℝ} :

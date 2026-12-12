@@ -417,7 +417,7 @@ theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
       have hθ := rootRate_initCol (X := fun n E => ‖θ n E - θs‖) ih
       have h := locPL_mean_rootRate (θ := fun n E => θ n (initCol E))
         (hp.mul (LocPL.of_pl (pseudoLipschitz_coord (Fin.last k)))) hθ
-      rw [integral_init_mul_last (hdir t).continuous_at₀] at h
+      rw [integral_init_mul_last (hdir t).continuous_at₀.measurable] at h
       simpa only [if_pos ht] using h
     · simpa only [if_neg ht, sub_self] using rootRate_zero I μ
   · let row (p : GenX.ParG k) (e : Fin k → ℝ) :=

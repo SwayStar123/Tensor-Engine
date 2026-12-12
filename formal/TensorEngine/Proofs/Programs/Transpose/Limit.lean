@@ -86,17 +86,6 @@ theorem locPL_phiT : ∀ (k : ℕ) (θ₀ : Fin k → ℝ × ℝ) (a : Fin k),
 
 end LocPhi
 
-/-- E[f(ξ_{<k}) ξ_k] = 0 under N(0, I_(k+1)). -/
-lemma integral_init_mul_last {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Continuous f) :
-    ∫ ξ, f (Fin.init ξ) * ξ (Fin.last k) ∂(stdPi (k + 1)) = 0 := by
-  rw [← (measurePreserving_snocRow k).map_eq]
-  have hc : Continuous fun ξ : Fin (k + 1) → ℝ => f (Fin.init ξ) * ξ (Fin.last k) :=
-    (hf.comp (continuous_pi fun i => continuous_apply _)).mul (continuous_apply _)
-  rw [integral_map (measurePreserving_snocRow k).measurable.aemeasurable hc.aestronglyMeasurable]
-  simp only [Fin.init_snoc, Fin.snoc_last]
-  rw [integral_prod_mul (f := f) (g := fun z : ℝ => z)]
-  simp
-
 /-- With all Ż coefficients zero, the row map is diagonal: Z_t = a_t ξ_t. -/
 lemma phiT_of_b_zero : ∀ (k : ℕ) (θ : Fin k → ℝ × ℝ) (e : Fin k → ℝ), (∀ t, (θ t).2 = 0) →
     phiT mat σ φ k θ e = fun t => (θ t).1 * e t
