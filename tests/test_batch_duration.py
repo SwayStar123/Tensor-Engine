@@ -38,7 +38,7 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale,
                                eps_premise, matched_horizon, parameter_exposures, parameter_moments, parameter_schedules,
-                               schedule, seen_scale)
+                               schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -95,15 +95,6 @@ def test_an_exposed_parameter_under_a_summed_objective_derives_at_the_gradient_s
         assert (summed.lr, summed.weight_decay) == (mean.lr - shift, mean.weight_decay + shift)
 
 
-def test_the_exposure_shifts_a_stated_noise_with_batch_or_token_powers_like_the_mean_gradient():
-    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    noise = Mono.of(batch=1, tokens=Fraction(-1, 2))
-    seen = seen_scale(TrainingScale(Mono.of(tokens=-1), noise, Mono.of(batch=1)), exposure, summed=False)
-    assert seen.token_noise == noise + exposure.scale * Fraction(1, 2)
-    assert seen.mean_gradient == Mono.of(tokens=-1) - exposure.scale
-    assert seen.displacement == Mono.of(batch=1) + exposure.scale
-
-
 @pytest.mark.parametrize("route", [True, False])
 def test_exposed_schedules_state_the_selection_premises_and_unexposed_ones_do_not(route):
     stated = parameter_schedules(derive_for(routed_graph("mean", route), ADAM), ADAM, ROUTED)["W"].assumes
@@ -117,36 +108,6 @@ def test_a_matched_horizon_is_carried_as_data_not_read_from_the_reason_text():
     assert matched_horizon(unasserted) == MATCHED
     assert matched_horizon(replace(unasserted, reason="reworded")) == MATCHED
     assert matched_horizon(Undetermined("no horizon")) is None
-
-
-def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
-    # the first moment a ~ (D e)^-1/2 (A read at the expert's tokens) is not degree 0 under (B, D) -> (B + e, D + e),
-    # e = experts^-1: lr and decay shift by e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the
-    # beta clocks stay put
-    scale = TrainingScale(Mono.of(tokens="-1/2"),
-                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
-                          mean_noise_ratio=1, duration_exponent=MATCHED)
-    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    unit = schedule(Identity(), scale, exposure=Exposure())
-    result = schedule(Identity(), scale, exposure=exposure)
-    assert result.lr == unit.lr + Mono.of(experts="-1/2")
-    assert result.weight_decay == unit.weight_decay + Mono.of(experts="1/2")
-    assert result.weight_decay_decoupled == unit.weight_decay_decoupled
-    assert (result.one_minus_beta1, result.one_minus_beta2, result.steps) == (
-        unit.one_minus_beta1, unit.one_minus_beta2, unit.steps)
-
-
-def test_exposure_moves_a_declared_clock_that_is_not_a_horizon_power():
-    # a clock B^p D^q is read at (B + e, D + e): it moves by e^(p + q), so only a power of the horizon B/D stays put
-    h = Mono.of(batch=1, tokens=-1)
-    clocks = MemoryClocks(Mono.of(batch=1, tokens="-1/2"), h)
-    e = Mono.of(experts=-1)
-    scale = TrainingScale(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h,
-                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
-                          mean_noise_ratio=1)
-    data = _clock_data(Elementwise(), MemoryClass.SLOW, clocks)
-    result = schedule(data, scale, exposure=Exposure(e, Fraction(1, 4)))
-    assert (result.one_minus_beta1, result.one_minus_beta2) == (clocks.first + e * Fraction(1, 2), clocks.second)
 
 
 def test_fixed_offset_certificate_uses_exposure_scale_and_constant():

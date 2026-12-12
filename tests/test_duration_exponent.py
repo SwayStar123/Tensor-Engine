@@ -72,7 +72,7 @@ def test_gamma_moves_exactly_the_factors_that_read_it(scale):
     gradient-coupled L2 by its inverse; steps, gain, eps, per-step decay and the betas do not move."""
     make, exposure = NOISE[scale]
     base, moved = (_schedules(make(g), exposure) for g in (MATCHED, OTHER))
-    shift = (D + exposure.scale) * (OTHER - MATCHED)
+    shift = exposure.seen(D) * (OTHER - MATCHED)
     moving = set()
     for label, r in base.items():
         m = moved[label]
@@ -101,7 +101,7 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
             continue
         reason = u.lr
         assert isinstance(reason, Undetermined) and "in [-1, 0]" in reason.reason
-        tokens = D + exposure.scale
+        tokens = exposure.seen(D)
         own = "D" if tokens == D else f"({tokens})"
         assert f"~ {r.lr + r.gain - tokens * MATCHED} {own}^gamma_D" in reason.reason     # the derived batch power
         matched = matched_horizon(reason)

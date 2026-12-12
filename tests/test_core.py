@@ -17,9 +17,11 @@ from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, der
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.sde import Exposure
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
@@ -63,6 +65,14 @@ def test_answers_agree_with_exponents(x, y):
     assert core.scale_max(x, y) == x.max(y) or core.scale_max(x, y).le(x.max(y)) and x.max(y).le(core.scale_max(x, y))
     total = core.scale_add(x, y)
     assert total.le(x + y) and (x + y).le(total)
+
+
+def test_exposure_substitutes_both_units_in_an_envelope():
+    x = Mono.of(batch=1).min(Mono.of(tokens="1/2")).max(Mono.of(width=1))
+    seen = Exposure(Mono.from_dict({"ä %": -1})).seen(x)
+    for batch, tokens, width in ((2, 5, 0), (4, 4, 0), (2, 4, 3)):
+        ray = {"batch": batch, "tokens": tokens, "width": width, "ä %": 1}
+        assert seen.at(ray) == x.at(dict(ray, batch=batch - 1, tokens=tokens - 1))
 
 
 def test_axis_names_round_trip():
@@ -137,6 +147,7 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.le(x, y)
         core.witness(y, x)
         core.scale_max(x, y)
+    core.unit_shift(Mono.of(batch=1), scales[1])
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
@@ -153,12 +164,16 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments",
+        "half_line_moments", "unit_shift",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
+    batch = Mono.of(batch=1)
+    assert Exposure().seen(batch) is batch
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        Exposure(Mono.of(experts=-1)).seen(batch)
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):
