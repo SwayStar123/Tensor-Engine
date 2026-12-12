@@ -2593,6 +2593,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
-- **Fixed-trace Gaussian steps (O17b, 2026-12-12).** For lookups the closed path covers only uncorrelated
-  i.i.d. live rectangles: Laguerre powers, bounded polynomial tails and chi ratios. Round cumulative active counts,
-  preserving energy; the old draw also missed position columns’ joint colour and the signal spectrum.
+- **Fixed-trace Gaussian steps (O17b, 2026-12-12).** Laguerre powers, bounded polynomial tails and chi ratios
+  for single moments on i.i.d. rectangles (lookups: only fixed, uncorrelated live columns). Draw joint token
+  counts and nonlinear composites; the old draw missed position columns’ joint colour and the signal spectrum.

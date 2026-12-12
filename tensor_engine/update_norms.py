@@ -198,7 +198,7 @@ class UnitRMS(Wrapper):
         the full-rank RMS at the matrix's shape (``by="shape"``) or the step's own RMS ||Q(G)||_F / sqrt(numel) (``"actual"``,
         which pins the step's RMS to gamma)."""
         from .step_constants import StepResponse
-        inner = self.inner.first_step(law, betas)
+        inner = self.inner.first_step(law if self.by == "shape" else law.on_draw(), betas)
         if self.by == "shape":
             rho = self._shape_rms(law.rows, law.cols)
         else:
@@ -276,7 +276,7 @@ class Clipped(Wrapper):
     def first_step(self, law, betas):
         """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
         from .step_constants import StepResponse
-        inner = self.inner.first_step(law, betas)
+        inner = self.inner.first_step(law.on_draw(), betas)
         rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
         factor = min(1.0, self.d / rms) if rms > 0 else 1.0
         return StepResponse(factor * inner.gain, factor * inner.fro)

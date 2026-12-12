@@ -1,5 +1,7 @@
 # Fixed-trace Gaussian steps (O17b)
 
+For the open product, spike, Stein and rate arguments see the initial note at commit `29c7f5163`.
+
 On the live iid rectangle r × m (2 ≤ r ≤ m), use s=L√x, L²=`grad_f2()`.
 The standard real Gaussian Z has direction independent of ||Z||² ~ χ²_rm;
 x are eigenvalues λ of ZZᵀ divided by that radius squared. Thus divide

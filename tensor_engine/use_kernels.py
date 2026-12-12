@@ -250,21 +250,25 @@ def cross_shared(a: Template, b: Template, uses: float) -> float:
     return float(uses * (a.weights @ bt).trace() / (a.trace * b.trace)) if min(a.trace, b.trace) > 0 else 1.0
 
 
+def colour_root(cov: np.ndarray) -> np.ndarray:
+    """Covariance factor on resolved support only. Taking square roots before removing numerical
+    nulls would amplify O(eps) residual eigenvalues into O(sqrt(eps)) singular directions."""
+    if np.all(cov == cov[0, 0]):
+        return np.full((len(cov), 1), np.sqrt(max(0.0, cov[0, 0])))
+    w, v = np.linalg.eigh((cov + cov.T) / 2)
+    live = w > len(w) * np.finfo(float).eps * np.max(np.abs(w))
+    return v[:, live] * np.sqrt(w[live])
+
+
 def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.ndarray | None = None) -> np.ndarray:
     """A (rows x K) Gaussian matrix whose K columns (uses, sequence-major) have the correlation structure ``u``: every
     sequence shares one vector (weight across) and adds its own colouring of independent noise (the within-sequence
     correlation less the shared part, clipped to be positive semidefinite). ``spectrum`` (one entry per row, mean 1): the
     rows' variances, the eigenvalues of the feature covariance in its own basis (None: independent unit-variance rows).
     Correlated draws materialize all K uses: O(rows * K) memory, with no large-K independence fallback."""
-    t = u.seq
     across = (u.across_matrix + u.across_matrix.T) / 2
-    inner = u.within - across
-    w, v = np.linalg.eigh((inner + inner.T) / 2)
-    colour = v * np.sqrt(np.clip(w, 0.0, None))
-    if np.all(across == across[0, 0]):      # one shared scalar per row (the draw stream of a constant between-sequence part)
-        shared = rng.standard_normal((rows, 1)) * np.sqrt(max(float(across[0, 0]), 0.0))
-    else:
-        wa, va = np.linalg.eigh(across)
-        shared = rng.standard_normal((rows, t)) @ (va * np.sqrt(np.clip(wa, 0.0, None))).T
-    out = np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
+    colour = colour_root(u.within - across)
+    common = colour_root(across)
+    shared = rng.standard_normal((rows, common.shape[1])) @ common.T
+    out = np.concatenate([shared + rng.standard_normal((rows, colour.shape[1])) @ colour.T for _ in range(batch)], axis=1)
     return out if spectrum is None else np.sqrt(spectrum)[:, None] * out

@@ -980,11 +980,22 @@ STEP = {
         (None,), [(np.arange(16.0, 0.0, -1.0),)], FirstStepRefused),
     "tensor_engine.step_constants:spectral_law": guards(
         sc_module.spectral_law, (case_law(uses=256, rows=16, cols=18), -1),
-        [(case_law(uses=256), -1), (case_law(uses=16), -1), (case_law(uses=256), 15),
-         (_law(uses=256, mean=1), -0.25)], FirstStepRefused),
+        [(case_law(uses=256), 15), (_law(uses=8, delta=Stat(1, profile=np.array([1e-36] * 10 + [1] * 6))), -0.25)],
+        FirstStepRefused),
+    "tensor_engine.step_constants:_inverse_support": guards(
+        sc_module._inverse_support, (case_law(uses=256, rows=16, cols=18), -1),
+        [(case_law(uses=256), -1), (case_law(uses=16), -1), (_law(mean=1), -0.25)], FirstStepRefused),
+    "tensor_engine.step_constants:_coordinate_law": guards(
+        sc_module._coordinate_law, (_law(),), [(_law(delta=Stat(1, spectrum=np.arange(16))),)], FirstStepRefused),
     "tensor_engine.step_constants:_lookup_colour": guards(
-        lambda p: sc_module._lookup_colour(_law(x=None, columns=(sc_module.Column(1, p, p, p),))),
-        (1,), [(0.25,)], FirstStepRefused),
+        lambda p, rho=0: sc_module._lookup_colour(_law(x=None, columns=(sc_module.Column(1, 1, 1, p),),
+                                                     delta=Stat(1, rho))),
+        (1,), [(0.25,), (0,), (1, 0.5)], FirstStepRefused),
+    "tensor_engine.step_constants:_token_draw": guards(
+        lambda fixed: sc_module._token_draw(_law(x=None, columns=(sc_module._binomial_column(
+            2, 8, 0.5, Stat(1), fixed=fixed),), coherence=sc_module.coherence(Uses(np.eye(8), 0),
+            Uses(np.ones((8, 8)), 0), 1)), np.random.default_rng(1)),
+        (0,), [(1,)], FirstStepRefused),
     "tensor_engine.step_spectrum:SpectralLaw.polynomial": guards(
         lambda steps: sc_module.muon_spectrum_response(case_law(uses=256), steps),
         (5,), [(6,)], FirstStepRefused),

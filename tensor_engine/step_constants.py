@@ -69,7 +69,7 @@ from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .step_spectrum import SpectralLaw
-from .use_kernels import (Coherence, Template, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
+from .use_kernels import (Coherence, Template, Uses, coherence, colour_root, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
@@ -570,6 +570,8 @@ class Column:
     energy: float
     root: float
     active: float = 1.0
+    # The joint assignment law behind binomial marginals: random uses, probability, fixed hits, signal correlation.
+    token: tuple[int, float, int, float] | None = None
 
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
@@ -606,7 +608,7 @@ def _binomial_column(n: float, k: int, p: float, delta: Stat, corr: float = 0.0,
     pmf = np.exp(_log_binom_pmf(k, p))
     root = float(sum(pmf[c] * sum_root(fixed + c, delta, corr) for c in range(k + 1)))
     pairs = k * (k - 1) * p * p + 2 * fixed * k * p + fixed * (fixed - 1)
-    return Column(n, fixed + k * p + corr * pairs, root, 1.0 if fixed else 1.0 - float(pmf[0]))
+    return Column(n, fixed + k * p + corr * pairs, root, 1.0 if fixed else 1.0 - float(pmf[0]), (k, p, fixed, corr))
 
 
 def uniform_token_columns(n: int, uses: float, delta: Stat, corr: float = 0.0) -> tuple[Column, ...]:
@@ -665,6 +667,14 @@ class GradientLaw:
     mean_sd: float = 0.0
     # where a step states its matrix model (`GAUSSIAN_STEP`, `DRAWN_STEP`)
     context: StepContext | None = field(default=None, compare=False, repr=False)
+    joint: bool = False      # take nonlinear combinations before averaging
+
+    def on_draw(self):
+        return replace(self, joint=True)
+
+    @property
+    def tokens(self):
+        return any(c.token is not None for c in self.columns)
 
     def __post_init__(self):
         p = self.delta.profile
@@ -1021,17 +1031,13 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 
 DRAWN_STEP = Stated(
     "drawn first step",
-    "one fixed-seed Gaussian draw (`_gradient_draw`), no uniform error rate. Spectral reads: population terms; "
-    "dense products and their Stein projections (all matching use covariances, even independent and at large K, "
-    "or rounded K <= 8 max(rows, cols), except one centred pair); coloured Gaussian rectangles (unequal live "
-    "variances or correlated lookup signals). Position columns retain their joint colour; other lookups use "
-    "independent columns, rounding cumulative active counts by descending conditional energy and rescaling "
-    "to preserve total energy. Row/column RMS steps draw on those "
-    "laws except for one-use and vector closed forms. Even i.i.d. rectangles draw for multi-use factoring and "
-    "Newton-Schulz of Sign(G), balancing not reduced to signs, post-moments and sign agreement unless a centred "
-    "one-use matrix has known direction. Dense action ratios for non-sign block or factored matrix steps, spectral "
-    "maps of signs and post-moments draw on retained inputs. The draw misses shared non-Gaussian row or column "
-    "scales (docs/findings_log.md, 2026-11-04).")
+    "one fixed-seed gradient (`_gradient_draw`), no uniform error rate. Spectral and block reads draw for "
+    "population terms, finite dense products (including Stein projections), coloured Gaussian laws, random "
+    "lookups (joint multinomial counts then Gaussian signals), and joint reads before nonlinear rescaling. "
+    "A centred single pair has exact spectrum. Covariance modes within dimension times machine epsilon of "
+    "the largest are treated as zero before colouring. Matrix draws also cover multi-use factoring and "
+    "Newton-Schulz of Sign(G), balancing not reduced to signs, post-moments and sign agreement without a "
+    "one-use formula, and their dense action ratios on retained inputs. Non-Gaussian scales remain unmodelled.")
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:
@@ -1046,73 +1052,97 @@ def _row_scale(law: GradientLaw) -> np.ndarray:
 
 GAUSSIAN_STEP = Stated(
     "fixed-trace Gaussian step",
-    "the active rectangle is i.i.d. Gaussian at fixed sqrt(E ||G||²). Lookup counts are homogenised to "
-    "conditional means with cumulative rounding by descending energy, preserving total energy (V = K = 256, "
-    "64 rows: quintic gain/Frobenius "
-    "6.54 vs 6.38). Only without matching use covariances, dense rounded K > 8 max(rows, cols) uses the "
-    "Gaussian limit (16 x 16, K = 129: quintic gain/Frobenius 3.20 vs 3.12); traced dense products with matching covariances still "
-    "draw. Real Wishart powers and block gains use closed forms; polynomial gain and squared length carry "
-    "absolute cosine-tail bounds, excluding roundoff and model error.")
+    "i.i.d. Gaussian entries on a deterministic live rectangle, rescaled to sqrt(E ||G||²): independent "
+    "fixed lookup columns or the Gaussian limit for independent dense uses at rounded K > 8 max(rows, cols) "
+    "(16 x 16, K = 129: quintic gain/Frobenius 3.20 vs 3.12). Real Wishart powers and block gains use closed "
+    "forms; polynomial integrals check cosine tails, excluding roundoff and model error.")
+
+
+def _white(u: Uses | None, batch: int) -> bool:
+    return u is not None and np.array_equal(u.within, np.eye(u.seq)) and (batch == 1 or not np.any(u.across_matrix))
+
+
+def _independent(law: GradientLaw) -> bool:
+    coh = law.coherence
+    if coh is not None:
+        return (_white(coh.signals, coh.batch) and coh.batch * coh.signals.seq == round(law.uses)
+                and (law.x is None or _white(coh.inputs, coh.batch)))
+    return not law.corr and all(not (s.rho or s.rho_across) and
+                                (s.uses is None or _white(s.uses, 2)) for s in (law.delta, law.x) if s is not None)
+
+
+def _coordinate_law(law: GradientLaw):
+    """Spectral steps may rotate to a covariance eigenbasis. Coordinate steps need the actual axes."""
+    for stat in (law.delta, law.x):
+        if stat is not None and stat.spectrum is not None and np.ptp(stat.spectrum) > 0:
+            raise FirstStepRefused("coordinate step with a covariance spectrum but no eigenvectors")
 
 
 def _lookup_colour(law: GradientLaw):
-    """Round cumulative live counts so rare classes cannot all vanish. Keep relative conditional energies
-    and restore the total lost or gained in rounding. Repeated position columns sum the signals of
-    all sequences at each position: their covariance is B within + B(B-1) across."""
-    counts = collections.Counter()
-    for col in law.columns:
-        if col.active > 0 and col.energy > 0:
-            counts[col.energy / col.active] += col.count * col.active
-    energies = sorted(counts, reverse=True)
-    cumulative = np.cumsum([counts[e] for e in energies])
-    sizes = np.diff(np.rint(cumulative).astype(int), prepend=0)
-    cols = np.repeat(energies, sizes)
+    """Fixed lookup energies. For a position index, sum that position's signals over the batch."""
+    if any(c.active not in (0, 1) or c.count != int(c.count) for c in law.columns):
+        raise FirstStepRefused("random lookup without a joint assignment law")
+    cols = np.array([c.energy for c in law.columns if c.active and c.energy > 0 for _ in range(int(c.count))])
     if not len(cols) and _noise_f2(law) > 0:
-        raise FirstStepRefused("positive lookup energy but no active column after rounding")
-    if len(cols):
-        cols = cols * (math.fsum(c.count * c.energy for c in law.columns) / math.fsum(cols))
+        raise FirstStepRefused("positive lookup energy but no active column")
+    if _independent(law):
+        return cols
     coh = law.coherence
-    if coh is not None and coh.inputs is not None and coh.signals is not None:
-        eye = np.eye(coh.inputs.seq)
-        # A distinct index per position and as many live columns as positions: align across sequences.
-        if len(cols) == len(eye) and np.array_equal(coh.inputs.within, eye):
-            return coh.batch * (coh.signals.within + (coh.batch - 1) * coh.signals.across_matrix)
-    return cols
+    if (coh is not None and coh.inputs is not None and coh.signals is not None
+            and np.array_equal(coh.inputs.within, np.eye(len(cols)))):
+        return coh.batch * (coh.signals.within + (coh.batch - 1) * coh.signals.across_matrix)
+    raise FirstStepRefused("correlated fixed lookup without a position assignment")
 
 
-def _lookup_correlated(law: GradientLaw):
-    """Do not certify independent columns from marginal energies when assignment to uses is unknown."""
-    u = (law.coherence.signals if law.coherence is not None else None) or law.delta.uses
+def _token_draw(law: GradientLaw, rng: np.random.Generator) -> np.ndarray:
+    """Multinomial counts, and the signal sum at each occupied token. For correlated uses, conditionally
+    permute the hits back onto the uses before summing their jointly coloured signals."""
+    tokens = [c.token for c in law.columns if c.token is not None for _ in range(int(c.count))]
+    k, _, _, corr = tokens[0]
+    fixed = np.array([f for _, _, f, _ in tokens])
+    hits = fixed + rng.multinomial(k, [p for _, p, _, _ in tokens])
+    live = hits[hits > 0]
+    rows = _row_scale(law)
+    if _independent(law) and not corr:
+        return rng.standard_normal((law.rows, len(live))) * np.sqrt(np.outer(rows, live))
+    coh = law.coherence
+    u = law.delta.uses if coh is None else coh.signals
     if u is None:
-        return bool(law.delta.rho or law.delta.rho_across)
-    return not np.array_equal(u.within, np.eye(u.seq)) or np.any(u.across_matrix)
+        cov = (1 - corr) * np.diag(live) + corr * np.outer(live, live)
+        return _coloured_matrix(rows, cov, rng)
+    batch = k // u.seq if coh is None else coh.batch
+    if np.any(fixed) or batch * u.seq != k:
+        raise FirstStepRefused("correlated token lookup without the assignment of fixed hits to uses")
+    ids = rng.permutation(np.repeat(np.arange(len(live)), live))
+    signals = draw(u, batch, law.rows, rng, rows)
+    out = np.zeros((len(live), law.rows))
+    np.add.at(out, ids, signals.T)
+    return out.T
 
 
-def _gaussian_scales(law: GradientLaw):
-    """Row and column variances for the Gaussian matrix model, None for the finite product (including
-    correlated uses at any size). The draw and the quadrature must read exactly the same ensemble."""
-    if law.x is None:
-        return _row_scale(law), _lookup_colour(law)
-    k, n, coh = round(law.uses), int(law.cols), law.coherence
-    if k <= 8 * max(law.rows, n) or (coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k):
-        return None
-    return _row_scale(law), _spectrum(law.x, n)
+def _coloured_matrix(rows, cols, rng):
+    if cols.ndim == 1:
+        return rng.standard_normal((len(rows), len(cols))) * np.sqrt(np.outer(rows, cols))
+    root = colour_root(cols)
+    return (rng.standard_normal((len(rows), root.shape[1])) @ root.T) * np.sqrt(rows)[:, None]
+
+
+def _many(law: GradientLaw) -> bool:
+    return round(law.uses) > 8 * max(law.rows, int(law.cols)) and _independent(law)
 
 
 def _iid_shape(law: GradientLaw) -> tuple[int, int] | None:
-    if law.mean or law.mean_sd:
+    if law.joint or law.mean or law.mean_sd or law.tokens:
         return None
-    scales = _gaussian_scales(law)
-    if scales is None:
-        return None
-    rows, cols = scales
-    if cols.ndim == 2:
-        diagonal = np.diag(cols)
-        if not np.array_equal(cols, np.diag(diagonal)):
+    if law.x is None:
+        cols = _lookup_colour(law)
+        if cols.ndim != 1:
             return None
-        cols = diagonal
-    elif law.x is None and _lookup_correlated(law):
+    elif _many(law):
+        cols = _spectrum(law.x, int(law.cols))
+    else:
         return None
+    rows = _row_scale(law)
     a, b = rows[rows != 0], cols[cols != 0]
     if (a.size and np.any(a != a[0])) or (b.size and np.any(b != b[0])):
         return None
@@ -1122,6 +1152,7 @@ def _iid_shape(law: GradientLaw) -> tuple[int, int] | None:
 def gaussian_block_step(law: GradientLaw, rows: bool) -> StepResponse | None:
     """A block of d live coordinates out of D has mean norm L E chi_d / E chi_D at fixed radius L
     (Gaussian radius independent of direction). RMS division uses the stored width, including dead entries."""
+    _coordinate_law(law)
     shape = _iid_shape(law)
     if shape is None:
         return None
@@ -1140,18 +1171,13 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
     """One draw of the remaining matrix readings: (Delta, X) with G = Delta X^T, or (G, None)."""
     if law.context is not None:
         law.context.state(DRAWN_STEP)
-    scales = _gaussian_scales(law)
-    if scales is not None:
-        rows, cols = scales
-        if not len(cols):
-            return None, None
-        g = rng.standard_normal((len(rows), len(cols)))
-        if cols.ndim == 2:
-            w, v = np.linalg.eigh((cols + cols.T) / 2)
-            return (g * np.sqrt(np.clip(w, 0.0, None))) @ v.T * np.sqrt(rows)[:, None], None
-        if law.x is None:
-            return g * np.sqrt(cols) * np.sqrt(rows)[:, None], None
-        return g * np.sqrt(np.outer(rows, cols)), None
+    if law.tokens:
+        return _token_draw(law, rng), None
+    if law.x is None:
+        cols = _lookup_colour(law)
+        return (_coloured_matrix(_row_scale(law), cols, rng) if len(cols) else None), None
+    if law.coherence is None and _many(law):
+        return _coloured_matrix(_row_scale(law), _spectrum(law.x, int(law.cols)), rng), None
     k, m, coh = round(law.uses), law.rows, law.coherence
     if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k:
         # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
@@ -1162,20 +1188,29 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
             rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None])
 
 
-def _spectral_dimensions(law: GradientLaw):
-    """Dimensions controlling inverse moments. For a product, split the use covariances along
-    the batch mean and its orthogonal complement to count the live intermediate directions."""
-    scales = _gaussian_scales(law)
-    if scales is not None:
-        rows, cols = scales
-        return np.count_nonzero(rows), np.count_nonzero(cols) if cols.ndim == 1 else np.linalg.matrix_rank(cols)
-    k, coh = round(law.uses), law.coherence
-    if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k:
-        def rank(factor):
-            a, b = (u.within + factor * u.across_matrix for u in (coh.inputs, coh.signals))
-            return np.linalg.matrix_rank(a @ b)
-        k = rank(coh.batch - 1) + (coh.batch - 1) * rank(-1)
-    return np.count_nonzero(_row_scale(law)), np.count_nonzero(_spectrum(law.x, int(law.cols))), k
+def _inverse_support(law: GradientLaw, power: float):
+    """Finiteness uses the two smallest live dimensions, not the rank of one draw. Random occupancy:
+    guard the closest possible count to the row dimension, conservatively including all smaller counts."""
+    if not (law.mean or law.mean_sd or law.tokens) and law.x is None:
+        cols = _lookup_colour(law)
+        if cols.ndim == 2 and np.all(cols == cols[0, 0]) and cols[0, 0] > 0:
+            return 1     # identical columns: exactly one live direction
+    if law.mean or law.mean_sd or not _independent(law) or any(c.token and c.token[3] for c in law.columns):
+        raise FirstStepRefused("negative spectral power with a population term or unresolved covariance rank")
+    rows = np.count_nonzero(_row_scale(law))
+    if law.tokens:
+        possible = sum(int(c.count) for c in law.columns if c.token and (c.token[1] or c.token[2]))
+        dims = [rows, min(rows, possible, round(law.uses))]
+    elif law.x is None:
+        dims = [rows, len(_lookup_colour(law))]
+    else:
+        dims = [rows, np.count_nonzero(_spectrum(law.x, int(law.cols)))]
+        if not _many(law):
+            dims.append(round(law.uses))
+    r, m, *_ = sorted(dims)
+    if r > 1 and m - r + 1 <= -2 * power:
+        raise FirstStepRefused(f"negative spectral power {power}: squared length needs dimension gap + 1 > {-2 * power}")
+    return None if law.tokens else r
 
 
 def spectral_law(law: GradientLaw, power: float = 0) -> SpectralLaw:
@@ -1183,9 +1218,10 @@ def spectral_law(law: GradientLaw, power: float = 0) -> SpectralLaw:
     frob = math.sqrt(law.grad_f2())
     if not frob:
         return SpectralLaw(np.empty(0), 0.0, 0)
-    if law.x is not None and round(law.uses) == 1 and not (law.mean or law.mean_sd):
+    if (law.x is not None or law.tokens) and law.uses == 1 and not (law.mean or law.mean_sd):
         _row_scale(law)     # a profile and probe must still compose
         return SpectralLaw(np.ones(1), frob, 1)
+    expected_rank = _inverse_support(law, power) if power < 0 else None
     shape = _iid_shape(law)
     if shape is not None:
         r, m = sorted(shape)
@@ -1200,16 +1236,12 @@ def spectral_law(law: GradientLaw, power: float = 0) -> SpectralLaw:
             g = a if b is None else a @ b.T
         s = np.linalg.svd(g, compute_uv=False)
         r = int(np.sum(s > 1e-12 * s.max()))
+        if power < 0 and r != (min(np.count_nonzero(_row_scale(law)), g.shape[1])
+                               if expected_rank is None else expected_rank):
+            raise FirstStepRefused("negative spectral power with unresolved draw rank")
         spectrum = SpectralLaw(s[:r] / np.linalg.norm(s), frob, r, pair=None if b is None else (g, b))
     if r > 1 and abs(power) > 1:
         raise FirstStepRefused(f"spectral power {power} outside the supported range [-1, 1]")
-    if power < 0 and (law.mean or law.mean_sd):
-        raise FirstStepRefused("negative spectral power with a population term: integrability not derived")
-    if r > 1 and power < 0:
-        smallest, second, *_ = sorted(shape or _spectral_dimensions(law))
-        if smallest != r or second - r + 1 <= -2 * power:
-            raise FirstStepRefused(f"negative spectral power {power}: squared length needs a resolved rank "
-                                   f"and dimension gap + 1 > {-2 * power}")
     return spectrum
 
 
@@ -1357,6 +1389,7 @@ def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
     rescaled to E ||noise||_F^2, zero columns for a lookup's inactive ones, plus the population mean and its spread
     (`GradientLaw.mean`); and the uses' inputs (cols x K) where the draw has them (None: a lookup, or many i.i.d. uses).
     Refused above `DRAWN_ENTRIES` entries."""
+    _coordinate_law(law)
     cols = int(round(law.cols))
     if law.rows * cols > DRAWN_ENTRIES:
         raise FirstStepRefused(f"a drawn first step of a {law.rows} x {cols} gradient: {law.rows * cols} entries "
@@ -1405,6 +1438,7 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     atom at zero), as `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`). The draw
     would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither the signal's law nor its
     expectation."""
+    _coordinate_law(law)
     k, d, x, m, n = abs(law.multiplier), law.delta, law.x, law.rows, law.cols
     if x is None:
         # a one-hot or constant input, entries in {0, 1}: ||x||_2 = sqrt(||x||_1); its mean sqrt(E ||x||_1) is a Jensen
@@ -1771,7 +1805,7 @@ class _Entry:
 
     def response(self, law: GradientLaw, sc: StepContext) -> tuple[StepResponse, float]:
         """The transform's first step on ``law`` and its action ratio (a step read on a draw states it in ``sc``)."""
-        in_context = replace(law, context=sc)
+        in_context = replace(law, context=sc, joint=self.sphere)
         return self.transform.first_step(in_context, self.betas), self.transform.action_ratio(in_context, self.betas)
 
     def step(self, key: tuple[str, int], law: GradientLaw, sc: StepContext) -> ParamStep:

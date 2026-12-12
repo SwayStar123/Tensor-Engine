@@ -94,7 +94,7 @@ def test_fixed_trace_moments_and_active_block_lengths():
     from tests.step_constants_cases import _law
 
     m, n = 8, 4
-    padded = sc.GradientLaw(10, (sc.Column(16, 0.25, 0.25, 0.25),), 1.0,
+    padded = sc.GradientLaw(10, (sc.Column(4, 1, 1), sc.Column(12, 0, 0, 0)), 1.0,
                             sc.Stat(1.0, profile=np.array([1.25] * m + [0.0, 0.0])), 4)
     for law in (_law(128, m, n), padded):
         spectrum = sc.spectral_law(law)
@@ -148,25 +148,30 @@ def test_lookup_colour_and_population_are_not_iid():
     lookup = sc.GradientLaw(8, (sc.Column(4, 1, 1),), 1, sc.Stat(1), 4, context=context)
     for law in (replace(lookup, coherence=coherence(u, signal, 1)),
                 replace(lookup, delta=sc.Stat(1, spectrum=np.arange(1, 9))),
-                replace(lookup, mean=1), replace(_law(256, 8, 4), context=context, coherence=coherence(u, u, 64))):
+                replace(lookup, mean=1)):
         context.stated.clear()
         sc.spectral_response(law, 0)
         assert sc.DRAWN_STEP in context.stated and sc.GAUSSIAN_STEP not in context.stated
     coloured = sc._lookup_colour(replace(lookup, coherence=coherence(u, signal, 1)))
     np.testing.assert_array_equal(coloured, signal.within)
+    context.stated.clear()
+    sc.spectral_response(replace(_law(256, 8, 4), context=context, coherence=coherence(u, u, 64)), 0)
+    assert sc.GAUSSIAN_STEP in context.stated and sc.DRAWN_STEP not in context.stated
 
 
 def test_lookup_active_counts_and_assumption_scope():
+    import numpy as np
     from dataclasses import replace
     from tensor_engine import step_constants as sc
     from tensor_engine.errors import FirstStepRefused
 
     context = sc.StepContext(None, 1, 1, tracked=frozenset())
     d = sc.Stat(1)
-    for k, active in ((8, 7), (32, 20)):
+    for k in (8, 32):
         law = sc.GradientLaw(32, sc.uniform_token_columns(32, k, d), 1, d, k, context=context)
         explicit = replace(law, columns=sc.token_columns([1 / 32] * 32, k, d))
-        assert sc.spectral_law(explicit).rank == active
+        sampled = np.random.default_rng(0).multinomial(k, [1 / 32] * 32)
+        assert sc.spectral_law(explicit).rank == np.count_nonzero(sampled)
         assert sc.spectral_response(explicit, 0) == sc.spectral_response(law, 0)
     context.stated.clear()
     sc.spectral_response(replace(law, columns=(sc.Column(1, 1, 1),)), 0)
@@ -194,8 +199,8 @@ def test_wide_spectral_integral_refuses_without_stating_the_approximation(monkey
 
 
 def test_zipf_lookup_preserves_live_count_and_energy():
-    """A distinct energy per token: rounding classes independently drops the rare end of the vocabulary.
-    With more rows than tokens the squared polar length counts occupied bins exactly."""
+    """Compare the active dimension and Gaussian energy to independent multinomial occupancies.
+    The squared polar norm counts occupied columns because there are more rows than tokens."""
     import numpy as np
     from tensor_engine import step_constants as sc
     from tests import bands
@@ -203,12 +208,72 @@ def test_zipf_lookup_preserves_live_count_and_energy():
     vocab, k = 32, 32
     probs = 1 / np.arange(1, vocab + 1)
     probs /= probs.sum()
-    counts = np.random.default_rng(42).multinomial(k, probs, size=8192)
-    live = np.count_nonzero(counts, axis=1)
-    band = bands.mean(live)
+    counts = np.random.default_rng(42).multinomial(k, probs, size=2048)
     d = sc.Stat(1)
     law = sc.GradientLaw(64, sc.token_columns(probs, k, d), 1, d, k)
-    colour = sc._lookup_colour(law)
-    assert colour.sum() == pytest.approx(counts.sum(axis=1).mean())
-    assert round(live.mean() - band) == len(colour) == round(live.mean() + band)
-    assert sc.spectral_response(law, 0).fro ** 2 == pytest.approx(len(colour))
+    rng = np.random.default_rng(1)
+    gradients = [sc._gradient_draw(law, rng)[0] for _ in counts]
+    difference = np.array([g.shape[1] for g in gradients]) - np.count_nonzero(counts, axis=1)
+    energy = np.array([(g ** 2).sum() / law.rows for g in gradients])
+    assert abs(difference.mean()) <= bands.mean(difference, tests=2)
+    assert abs(energy.mean() - k) <= bands.mean(energy, tests=2)
+    selected = np.random.default_rng(0).multinomial(k, probs)
+    assert sc.spectral_response(law, 0).fro ** 2 == pytest.approx(np.count_nonzero(selected))
+
+
+@pytest.mark.parametrize("case", ["shared", "graft", "actual", "clip", "tokens", "inverse", "probe"])
+def test_spectral_admission_counterexamples(case):
+    import math
+    import numpy as np
+    from dataclasses import replace
+    from tensor_engine import step_constants as sc
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    from tensor_engine.errors import FirstStepRefused
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+    from tensor_engine.update_norms import Clipped, UnitRMS
+    from tensor_engine.use_kernels import Uses, coherence
+
+    context = sc.StepContext(None, 1, 1, tracked=frozenset())
+    d = sc.Stat(1)
+    law = sc.GradientLaw(2, (sc.Column(2, 1, 1),), 0.5, d, 2, context=context)
+    if case == "shared":
+        for n in (5, 9):
+            c = coherence(Uses(np.eye(n), 0), Uses(np.ones((n, n)), 0), 1)
+            shared = replace(law, rows=16, columns=(sc.Column(n, 1, 1),), uses=n, coherence=c)
+            assert sc.spectral_response(shared, 0).fro == pytest.approx(1)
+    elif case == "tokens":
+        for p in ([0.35, 0.34, 0.31], [0.9, 0.1]):
+            sample = replace(law, columns=sc.token_columns(p, 2, d))
+            live = np.count_nonzero(np.random.default_rng(0).multinomial(2, p))
+            assert sc.spectral_response(sample, 0).fro ** 2 == pytest.approx(live)
+        assert sc.DRAWN_STEP in context.stated and sc.GAUSSIAN_STEP not in context.stated
+        context.stated.clear()
+        one = replace(law, columns=sc.token_columns([0.41, 0.4, 0.19], 1, d), uses=1)
+        assert sc.spectral_response(one, 0).fro == pytest.approx(1) and not context.stated
+    elif case == "inverse":
+        with pytest.raises(FirstStepRefused, match="negative spectral power"):
+            sc.spectral_response(replace(law, columns=sc.uniform_token_columns(4, 4, d), uses=4), -0.75)
+    elif case == "probe":
+        with pytest.raises(FirstStepRefused, match="eigenvectors"):
+            Elementwise(moment="rows").first_step(replace(law, delta=sc.Stat(1, spectrum=[2, 0])), DEFAULT_BETAS)
+    else:
+        direction = Kronecker("14999/20000", 0, memory_class="fixed")
+        transform = {"graft": Grafted(Identity(), direction), "actual": UnitRMS(direction, 0.5, "actual"),
+                     "clip": Clipped(direction, 0.5)}[case]
+        response = transform.first_step(law, DEFAULT_BETAS)
+        s = np.linalg.svd(np.random.default_rng(0).standard_normal((2, 2)), compute_uv=False)
+        s /= np.linalg.norm(s)
+        step = s ** (-0.4999)
+        assert response.gain == pytest.approx(s @ step / math.sqrt(step @ step))
+        assert response.fro == pytest.approx(1)
+        assert sc.DRAWN_STEP in context.stated and sc.GAUSSIAN_STEP not in context.stated
+
+
+def test_odd_rank_inverse_moment():
+    """For 3 x 4, the fixed-trace density is proportional to the absolute Vandermonde. Integrating out
+    y,z (y+z=1−x) gives marginal 5(a²−b|b|), a=(3x−1)², b=a−(1−x)². Integrate 3/sqrt(x) about x=1/2."""
+    import math
+    from tensor_engine import step_constants as sc
+
+    law = sc.GradientLaw(3, (sc.Column(4, 1, 1),), 1 / math.sqrt(12), sc.Stat(1), 4)
+    assert sc.spectral_response(law, -0.5).fro ** 2 == pytest.approx((128 + 64 * math.sqrt(2)) / 21)
