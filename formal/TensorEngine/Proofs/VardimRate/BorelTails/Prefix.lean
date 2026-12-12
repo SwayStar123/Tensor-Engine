@@ -77,25 +77,4 @@ def PositivePrefix (k : ℕ) (z : A.ι) (E : Fin (A.N z) → Fin k → ℝ) : Pr
   GoodPrefix mat tr (A.X z) SX SU E ∧
     ∀ i, projU (GenX.xin (A.X z) (prefixRows A k z E)) SU i i ≤ 1/4
 
-/-- Prepare the retained basis and leverage event from tracked Gram/cross seeds and row envelopes. -/
-lemma prepare_positive_prefix (H : TailScale) (hH : H.Valid)
-    (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ)
-    (hφ : ∀ a, Measurable (φ a))
-    {k : ℕ} (hI : BorelTailInvariant A H G R X k)
-    (hΓ : ∀ j ≤ k, ∀ l ≤ k, cls mat tr j = cls mat tr l →
-      G k (fun u => inp σ φ k j u * inp σ φ k l u))
-    (hΞ : ∀ t < k, cls mat tr t = oppClass mat tr k → ∀ j ≤ k, cls mat tr j = cls mat tr k →
-      G k (fun u => eg u t * inp σ φ k j u))
-    (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
-      (limLaw mat tr σ φ θ k))
-    (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k))
-    (hmax : ∀ c > (0 : ℝ), Cheap A H fun z => Limits.weightLaw (A.N z) k
-      {E | ∃ j < k, cls mat tr j = oppClass mat tr k ∧
-        ∃ i : Fin (A.N z), c * A.r z (A.oOut k) ≤ (X j (1 + ‖E i‖)) ^ 2}) :
-    ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ),
-      (∀ z, MeasurableSet (S z)) ∧
-      Cheap A H (fun z => Limits.weightLaw (A.N z) k (S z)ᶜ) ∧
-      ∀ z E, E ∈ S z → PositivePrefix A k z E := by
-  sorry
-
 end TensorEngine.Programs.Measurable
