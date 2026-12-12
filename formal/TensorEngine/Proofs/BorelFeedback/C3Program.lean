@@ -177,7 +177,8 @@ lemma c3_integrands {Φ : Row 3 → ℝ}
       have hG : (c3 Φ).osc (fun x : Row 1 × Row 4 => x.1 0) := by
         simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before hs (by decide : 1 ≤ 3)
           (Blocks.pl_coord (Fin.castAdd 4 (0 : Fin 1)))
-      have hA := oscillation_algebra (θ := ((c3 Φ).pop 1).θ) (reduced_probability_moments hs 1 (by decide)).2 ((c3 Φ).surrogate Set.univ 1)
+      have hA := oscillation_algebra (θ := ((c3 Φ).pop 1).θ)
+        (reduced_probability_moments hs 1 (by decide)).2 ((c3 Φ).surrogate Set.univ 1)
       unfold Program.osc
       simpa only [one_mul] using (hA.2 _ _ (hA.1 1) (hA.2 _ _ hF hG).2).1 1 1
     · let P := c3 Φ
@@ -191,7 +192,8 @@ lemma c3_integrands {Φ : Row 3 → ℝ}
       have hG : P.osc (fun x : Row 2 × Row 4 => x.1 0) := by
         simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before hs (by decide : 2 ≤ 3)
           (Blocks.pl_coord (Fin.castAdd 4 (0 : Fin 2)))
-      have hA := oscillation_algebra (θ := (P.pop 2).θ) (reduced_probability_moments hs 2 (by decide)).2 (P.surrogate Set.univ 2)
+      have hA := oscillation_algebra (θ := (P.pop 2).θ)
+        (reduced_probability_moments hs 2 (by decide)).2 (P.surrogate Set.univ 2)
       have hf : P.osc (fun x : Row 2 × Row 4 => 1 + x.2 3) := by
         unfold Program.osc
         simpa only [one_mul] using hA.2 _ _ (hA.1 1) hF |>.1 1 1

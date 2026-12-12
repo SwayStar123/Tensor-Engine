@@ -191,7 +191,8 @@ lemma constant_modes_restrict (h : ConstantHyp P K) (hp : IsProbabilityMeasure (
     (b : Bool) (hm : (P.modeModel K hp).Modes.{u} (ModeTests P (fun j _ => P.coef j) K b)) :
     (P.modeModel K hp).Modes.{u} (ConstantModeTests P K b) := by
   have hs : ConstantModeTests P K b ⊆ ModeTests P (fun j _ => P.coef j) K b := fun f hf => by
-    have he : (fun x : Row (K+L) => Fin.append (unpackAugmented (k := K) (l := L) x).1 (unpackAugmented (k := K) (l := L) x).2) =
+    have he : (fun x : Row (K+L) => Fin.append (unpackAugmented (k := K) (l := L) x).1
+      (unpackAugmented (k := K) (l := L) x).2) =
         id := by
       funext x
       exact Fin.append_castAdd_natAdd (f := x)

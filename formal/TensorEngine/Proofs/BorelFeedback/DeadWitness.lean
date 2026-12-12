@@ -145,7 +145,8 @@ private lemma dead_osc_integrands :
     · change deadWitness.osc (fun x : Row 1 × Row 1 => 1 + x.2 0 * x.1 0)
       simpa only [Fin.append_left, Fin.append_right] using
         packed_pseudoLipschitz_osc_before standing_deadWitness (by decide : 1 ≤ 3)
-          (pl_one_add (TensorEngine.Programs.PseudoLipschitz.mul' (Blocks.pl_coord (Fin.natAdd 1 (0 : Fin 1))) (Blocks.pl_coord (Fin.castAdd 1 (0 : Fin 1)))))
+          (pl_one_add (TensorEngine.Programs.PseudoLipschitz.mul' (Blocks.pl_coord (Fin.natAdd 1 (0 : Fin 1)))
+            (Blocks.pl_coord (Fin.castAdd 1 (0 : Fin 1)))))
     · change deadWitness.osc (fun x : Row 2 × Row 1 => x.1 0 + x.1 1)
       simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before standing_deadWitness
         (by decide : 2 ≤ 3) (pl_add_coords (Fin.castAdd 1 (0 : Fin 2)) (Fin.castAdd 1 (1 : Fin 2)))

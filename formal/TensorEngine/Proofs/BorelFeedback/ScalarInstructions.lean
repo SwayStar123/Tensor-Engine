@@ -91,7 +91,8 @@ private def empiricalRhs (P : Program M L) {N k : ℕ} (active : Fin L → ℕ)
 
 private lemma windowScalarFold (P : Program M L) {N k : ℕ} (active : Fin L → ℕ)
     (mask : Fin L → Row k → Row k) (seed : Fin L → Option ℝ) (G : Fin N → Row k) :
-    P.sampleFold active mask seed G = triangularScalarFold (fun j => P.time j ≤ k) (empiricalRhs P active mask seed G) 0 L le_rfl := by
+    P.sampleFold active mask seed G = triangularScalarFold (fun j => P.time j ≤ k)
+      (empiricalRhs P active mask seed G) 0 L le_rfl := by
   unfold Program.sampleFold triangularScalarFold
   congr 1
   funext t j
@@ -136,7 +137,8 @@ private def populationRhs (P : Program M L) {k : ℕ} (mask : Fin L → Row k �
     | .moment ψ => ∫ u, ψ (GenX.restrRow h.le (mask j u), prior j v) ∂μ
   else 0
 
-private lemma populationScalarFold (P : Program M L) {k : ℕ} (mask : Fin L → Row k → Row k) (μ : Measure (Row k)) (t : Row L) :
+private lemma populationScalarFold (P : Program M L) {k : ℕ} (mask : Fin L → Row k → Row k)
+    (μ : Measure (Row k)) (t : Row L) :
     P.lawFold mask (fun _ => none) μ t =
       triangularScalarFold (fun j => P.time j = k) (populationRhs P mask μ) t L le_rfl := by
   unfold Program.lawFold triangularScalarFold

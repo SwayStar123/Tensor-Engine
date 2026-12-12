@@ -92,7 +92,8 @@ lemma osc_code_singular (hp : (0 : Fin 2) ∈ P.pos 2) (hz : P.pivot 1 = 0)
       (∫ u, D r (U u) ∂P.reducedLaw 2) =
         ∫ u, D r u ∂(gaussianReal 0 1).map (fun z (_ : Fin 1) => z) := by
     rw [← hμ]
-    exact (integral_map hU.aemeasurable ((hD.envelope.bound.choose_spec.choose_spec r hr hrr).1.aestronglyMeasurable)).symm
+    exact (integral_map hU.aemeasurable
+      ((hD.envelope.bound.choose_spec.choose_spec r hr hrr).1.aestronglyMeasurable)).symm
   have hEnv : Envelope (P.reducedLaw 2) r₀ (fun r u => D r (U u)) := by
     refine ⟨hD.envelope.positive, ?_, ?_, ?_⟩
     · obtain ⟨B,d,hB⟩ := hD.envelope.bound
