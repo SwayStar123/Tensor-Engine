@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.SquareValidity
-import TensorEngine.Proofs.Limits.Clip
 
 noncomputable section
 
@@ -36,10 +35,18 @@ theorem reluPow_pl (p : ℕ) (T : ℝ) :
     exact max_le ((le_abs_self _).trans (abs_sub _ _)) (by positivity)
   let s := 1+‖x‖+‖y‖
   have hm : max |h x| |h y| ≤ (1+|T|)*s := by
-    have hs : 1 ≤ s := by unfold s; linarith [norm_nonneg x,norm_nonneg y]
+    have hs : 1 ≤ s := by
+      unfold s
+      linarith [norm_nonneg x,norm_nonneg y]
     have hp : |T| ≤ |T| *s := (le_mul_of_one_le_right (abs_nonneg _) hs)
-    have hsx : |x| ≤ s := by unfold s; rw [Real.norm_eq_abs,Real.norm_eq_abs]; linarith [abs_nonneg y]
-    have hsy : |y| ≤ s := by unfold s; rw [Real.norm_eq_abs,Real.norm_eq_abs]; linarith [abs_nonneg x]
+    have hsx : |x| ≤ s := by
+      unfold s
+      rw [Real.norm_eq_abs,Real.norm_eq_abs]
+      linarith [abs_nonneg y]
+    have hsy : |y| ≤ s := by
+      unfold s
+      rw [Real.norm_eq_abs,Real.norm_eq_abs]
+      linarith [abs_nonneg x]
     rw [add_mul, one_mul]
     exact max_le ((hbound x).trans (add_le_add hsx hp)) ((hbound y).trans (add_le_add hsy hp))
   have hpow := abs_pow_sub_pow_le (h x) (h y) (p+1)
@@ -50,7 +57,9 @@ theorem reluPow_pl (p : ℕ) (T : ℝ) :
     _ ≤ |x-y| *(p+1:ℝ)*((1+|T|)*s)^p := by
       exact mul_le_mul (mul_le_mul_of_nonneg_right hd (by positivity))
         (pow_le_pow_left₀ (by positivity) hm p) (by positivity) (by positivity)
-    _ = _ := by simp only [mul_pow,Real.norm_eq_abs,s]; ring
+    _ = _ := by
+      simp only [mul_pow,Real.norm_eq_abs,s]
+      ring
 
 /-- A 1-Lipschitz scalar map satisfies every PL degree. -/
 theorem scalar_unit_pl (f : ℝ → ℝ) (h : ∀ x y, |f x-f y| ≤ |x-y|) (p : ℕ) :

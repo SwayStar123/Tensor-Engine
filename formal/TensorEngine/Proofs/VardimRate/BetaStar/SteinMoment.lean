@@ -19,7 +19,9 @@ theorem bounded_matrix_stein (k p : ℕ) (L τ : ℝ) (hτ : 0 ≤ τ) :
   let ν := stdGaussian E
   let M := |L| *(1+2*τ)^p * ∫ g : E, (1+‖g‖)^(p+2) ∂ν
   have hI : 0 ≤ ∫ g : E, (1+‖g‖)^(p+2) ∂ν := integral_nonneg (fun _ => by positivity)
-  have hM : 0 ≤ M := by unfold M; positivity
+  have hM : 0 ≤ M := by
+    unfold M
+    positivity
   refine ⟨M+1,by positivity,?_⟩
   intro f hf A hA
   let T := Matrix.toEuclideanCLM (𝕜 := ℝ) A

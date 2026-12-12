@@ -17,7 +17,7 @@ structure Params where
   mu : Fin P.T → ℝ
 
 variable {P} in
-/-- Uniform bound on all parameters; the sup ball is equivalent to the paper's Euclidean ball. -/
+/-- Coordinatewise bounds on the finite parameter arrays. -/
 def Params.Bounded (θ : P.Params) (K : ℝ) : Prop :=
   (∀ t r, |θ.a t r| ≤ K ∧ |θ.gamma t r| ≤ K) ∧ ∀ t, |θ.mu t| ≤ K
 
@@ -45,51 +45,60 @@ def rowInput (θ : P.Params) (k : ℕ) (v : Fin k → ℝ) : ℝ :=
   P.spec.σ k * P.spec.φ k (P.momPrefix θ k)
     (fun s => if P.spec.outputClass s = P.spec.inputClass k then v s else 0)
 
-/-- Symbolic unwind in formal hat coordinates, with arbitrary fixed moment scalars. -/
-def symbolic (θ : P.Params) (u : Fin P.T → ℝ) : (k : ℕ) → Fin k → ℝ
-  | 0 => Fin.elim0
-  | k + 1 =>
-    let v := symbolic θ u k
-    Fin.snoc v (if hk : k < P.T then
-      u ⟨k, hk⟩ + ∑ r ∈ P.opposite ⟨k, hk⟩,
-        θ.gamma ⟨k, hk⟩ r * P.rowInput θ r (fun s => if hs : s.val < k then v ⟨s, hs⟩ else 0)
-      else 0)
+def frozenMom (θ : P.Params) (i : ℕ) : ℝ := if hi : i < P.T then θ.mu ⟨i,hi⟩ else 0
 
-/-- Appending symbolic slots leaves all previous coordinates unchanged. -/
-theorem symbolic_prefix (θ : P.Params) (u : Fin P.T → ℝ) {j k : ℕ} (h : j ≤ k) (i : Fin j) :
-    P.symbolic θ u k (Fin.castLE h i) = P.symbolic θ u j i := by
-  induction k, h using Nat.le_induction with
-  | base => rfl
-  | succ k hk ih =>
-    have he : Fin.castLE (hk.trans (Nat.le_succ k)) i = (Fin.castLE hk i).castSucc := Fin.ext rfl
-    rw [he, symbolic, Fin.snoc_castSucc]
-    exact ih
+def frozenCoef (θ : P.Params) (i j : ℕ) : ℝ :=
+  if hi : i < P.T then if hj : j < P.T then
+    if ⟨j,hj⟩ ∈ P.opposite ⟨i,hi⟩ then θ.gamma ⟨i,hi⟩ ⟨j,hj⟩ else 0 else 0 else 0
 
-/-- Main row G-var of (2.2). -/
-def rowG (θ : P.Params) (z : Fin P.T → ℝ) (t : Fin P.T) : ℝ :=
-  P.symbolic θ (P.hats θ z) P.T t
+/-- Candidate G-row with realized moments and arbitrary triangular correction coefficients. -/
+def rowG (θ : P.Params) (z : Fin P.T → ℝ) : Fin P.T → ℝ :=
+  (P.spec.freeze (P.frozenMom θ)).row (P.frozenCoef θ) (padHats (WithLp.toLp 2 (P.hats θ z))) P.T
 
 /-- Main row H-var, using the realized moments rather than replacing them by expectations. -/
 def rowH (θ : P.Params) (z : Fin P.T → ℝ) (t : Fin P.T) : ℝ :=
   P.rowInput θ t (fun s => P.rowG θ z (Fin.castLE t.isLt.le s))
 
+theorem rowH_eq (θ : P.Params) (z : Fin P.T → ℝ) (i : Fin P.T) {k : ℕ} (hi : i.val ≤ k) :
+    let S := P.spec.freeze (P.frozenMom θ)
+    S.rowInput (S.row (P.frozenCoef θ) (padHats (WithLp.toLp 2 (P.hats θ z))) k) i =
+      P.rowH θ z i := by
+  dsimp only
+  rw [Spec.rowInput_row_of_le _ _ _ hi, ← Spec.rowInput_row_of_le _ _ _ i.isLt.le]
+  unfold Spec.rowInput rowH rowInput
+  change P.spec.σ i * P.spec.φ i (P.momPrefix θ i) _ = _
+  congr 2
+  funext j
+  simp only [dite_eq_left (j.isLt.trans i.isLt)]
+  rfl
+
 /-- A G-var consists of its linear hat and the opposite-orientation input corrections. -/
 theorem rowG_eq (θ : P.Params) (z : Fin P.T → ℝ) (t : Fin P.T) :
     P.rowG θ z t = P.hats θ z t + ∑ r ∈ P.opposite t, θ.gamma t r * P.rowH θ z r := by
-  let u := P.hats θ z
   have ht : Fin.castLE (Nat.succ_le_of_lt t.isLt) (Fin.last t.val) = t := Fin.ext rfl
   unfold rowG
-  rw [← ht, P.symbolic_prefix θ u, symbolic, Fin.snoc_last]
-  simp only [dite_eq_left t.isLt]
+  conv_lhs => rw [← ht, Spec.row_castLE, Spec.row, Fin.snoc_last]
+  simp only [padHats, dite_eq_left t.isLt]
   congr 1
-  refine sum_congr rfl fun r hr => ?_
-  have hrt : r.val < t.val := ((mem_filter.mp hr).2).1
-  congr 1
-  unfold rowH
-  congr 1
-  funext s
-  rw [dite_eq_left (s.isLt.trans hrt)]
-  exact (P.symbolic_prefix θ u t.isLt.le ⟨s.val,s.isLt.trans hrt⟩).symm
+  let e : Fin t.val ↪ Fin P.T := ⟨Fin.castLE t.isLt.le, Fin.castLE_injective _⟩
+  have he : ((univ : Finset (Fin t.val)).filter fun j => e j ∈ P.opposite t).map e =
+      P.opposite t := by
+    ext j
+    constructor
+    · intro hj
+      obtain ⟨i,hi,rfl⟩ := mem_map.mp hj
+      exact (mem_filter.mp hi).2
+    · intro hj
+      have hlt : j.val < t.val := (mem_filter.mp hj).2.1
+      exact mem_map.mpr ⟨⟨j.val,hlt⟩,mem_filter.mpr ⟨mem_univ _,hj⟩,Fin.ext rfl⟩
+  rw [← he, sum_map, sum_filter]
+  refine sum_congr rfl fun j _ => ?_
+  have hj : j.val < P.T := j.isLt.trans t.isLt
+  have hinput := P.rowH_eq θ z (e j) (k := t.val) j.isLt.le
+  change _ * _ = if e j ∈ P.opposite t then θ.gamma t (e j) * P.rowH θ z (e j) else 0
+  rw [← hinput]
+  simp only [frozenCoef, dite_eq_left t.isLt, dite_eq_left hj, ite_mul, zero_mul]
+  rfl
 
 /-- Padded inputs vanish in the symbolic model as they do in the execution. -/
 theorem rowH_padding (p q : ℕ) (hp : P.Valid p q) (θ : P.Params) (z : Fin P.T → ℝ)
@@ -156,32 +165,23 @@ theorem rowH_envelope (p q : ℕ) (hp : P.Valid p q) (t : Fin P.T) (K A : ℝ) (
       · positivity
     _ = _ := by rw [mul_pow, ← pow_mul, Nat.mul_comm m, mul_assoc (|F 0|+|L|+1)]
 
-/-- Paper moment integrand at fixed row parameters. -/
+/-- Moment integrand at fixed row parameters. -/
 def rowMoment (θ : P.Params) (z : Fin P.T → ℝ) (t : Fin P.T) : ℝ :=
   P.spec.ψ t (P.momPrefix θ t) (fun s =>
     if P.spec.outputClass s = P.spec.momentClass t then P.rowG θ z (Fin.castLE t.isLt.le s) else 0)
 
-/-- Paper test integrand at fixed row parameters. -/
+/-- Test integrand at fixed row parameters. -/
 def rowTest (θ : P.Params) (z : Fin P.T → ℝ) : ℝ :=
   P.test (Fin.append θ.mu (fun t => if P.spec.outputClass t = P.testClass then P.rowG θ z t else 0))
 
-/-- Stein equations (2.3) of a single query. -/
+/-- Stein equations of a single query. -/
 def SteinAt (ρ : C → ℝ) (θ : P.Params) (t : Fin P.T) : Prop :=
   ∀ s ∈ P.opposite t,
     P.spec.hatScale ρ t * (∫ z, z s * P.rowH θ z t ∂Programs.stdPi P.T) =
       ∑ r ∈ P.opposite t, (if s ≤ r then θ.a r s else 0) * θ.gamma t r
 
-/-- The exact Stein equations (2.3), at every query. -/
+/-- The exact Stein equations, at every query. -/
 def Stein (ρ : C → ℝ) (θ : P.Params) : Prop := ∀ t : Fin P.T, P.SteinAt ρ θ t
-
-/-- Possible γ coefficients at one step, given the prefix and frozen moments. -/
-theorem stein_step (p q : ℕ) (hp : P.Valid p q) (t : Fin P.T) (K R : ℝ) (hK : 0 < K) (hR : 1 ≤ R) :
-    ∃ B > (0 : ℝ), ∀ (θ : P.Params) (ratio : ℝ), θ.Bounded K → 1/R ≤ ratio → ratio ≤ R →
-      ∃ γ : Fin P.T → ℝ, (∀ r, |γ r| ≤ B) ∧
-        ∀ s ∈ P.opposite t,
-          ratio * (∫ z, z s * P.rowH θ z t ∂Programs.stdPi P.T) =
-            ∑ r ∈ P.opposite t, (if s ≤ r then θ.a r s else 0) * γ r := by
-  sorry
 
 /-- Moments before a real query or needed by the final test; other terminal scalars can be dropped. -/
 def keptMoment (j : ℕ) : Prop := j ∈ P.liveMoments ∨ ∃ r ∈ P.steps, j < r
@@ -195,7 +195,7 @@ theorem kept_moment_closed (p q : ℕ) (hp : P.Valid p q) :
     if t ∈ L then L ∪ (P.momentReads t).scalar else L
   have step_mono (L : Finset ℕ) (t : ℕ) : L ⊆ step L t := by
     by_cases h : t ∈ L
-    · simp only [step, if_pos h]
+    · simp only [step, ite_eq_left h]
       exact subset_union_left
     · simp [step, h]
   have fold_mono (l : List ℕ) (L : Finset ℕ) : L ⊆ l.foldl step L := by
@@ -210,7 +210,7 @@ theorem kept_moment_closed (p q : ℕ) (hp : P.Valid p q) :
       have hj : j < t := hl j (by simp)
       have h := ih (step L j) (fun k hk => hl k (by simp [hk])) hm
       by_cases hjL : j ∈ L
-      · simp only [step, if_pos hjL, mem_union] at h
+      · simp only [step, ite_eq_left hjL, mem_union] at h
         rcases h with h | h
         · exact h
         · exact (not_lt_of_ge hj.le (hp.moment_scalar j (hj.trans_le ht) t h)).elim
@@ -232,7 +232,7 @@ theorem kept_moment_closed (p q : ℕ) (hp : P.Valid p q) :
           by_contra h
           simp [step, h] at hs
         refine Subset.trans ?_ (fold_mono _ _)
-        simp only [step, if_pos hL]
+        simp only [step, ite_eq_left hL]
         exact subset_union_right
   refine ⟨?_, ?_, ?_⟩
   · intro t ht j hj
@@ -244,7 +244,7 @@ theorem kept_moment_closed (p q : ℕ) (hp : P.Valid p q) :
   · intro j hj
     exact Or.inl (fold_mono (List.range P.T).reverse P.testReads.scalar hj)
 
-/-- Number of real MatMuls strictly before a padded slot (the zero-based paper index). -/
+/-- Number of real MatMuls strictly before a padded slot. -/
 def rank (t : ℕ) : ℕ := (P.steps.filter (· < t)).card
 
 /-- The compact rank is strictly increasing across real MatMuls. -/

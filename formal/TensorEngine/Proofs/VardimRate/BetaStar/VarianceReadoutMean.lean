@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.GaussianMatrixRows
 import Mathlib.MeasureTheory.Integral.DominatedConvergence
+import Mathlib.Probability.Distributions.Gaussian.Real
 
 open MeasureTheory ProbabilityTheory Filter Set
 open scoped Topology
@@ -84,12 +84,16 @@ theorem gainMean_strictMono (k : ℕ) (hk : 0 < k) {v w : ℝ} (hv : 0 ≤ v) (h
     exact min_le_min_right _ (mul_le_mul_of_nonneg_right (Real.sqrt_le_sqrt hvw.le) (abs_nonneg _))
   let x := (2*Real.sqrt w)⁻¹
   have hX : 0 < x := inv_pos.mpr (mul_pos zero_lt_two (Real.sqrt_pos.2 (hv.trans_lt hvw)))
-  have hw : Real.sqrt w*x = 1/2 := by unfold x; field_simp [ne_of_gt (Real.sqrt_pos.2 (hv.trans_lt hvw))]
+  have hw : Real.sqrt w*x = 1/2 := by
+    unfold x
+    field_simp [ne_of_gt (Real.sqrt_pos.2 (hv.trans_lt hvw))]
   have hx : absClip (Real.sqrt v*x) < absClip (Real.sqrt w*x) := by
     unfold absClip
     rw [abs_of_nonneg (mul_nonneg (Real.sqrt_nonneg _) hX.le),abs_of_nonneg
       (mul_nonneg (Real.sqrt_nonneg _) hX.le),hw,min_eq_left (by norm_num : (1:ℝ)/2 ≤ 1)]
-    exact (min_le_left _ _).trans_lt (by rw [← hw]; exact mul_lt_mul_of_pos_right (Real.sqrt_lt_sqrt hv hvw) hX)
+    exact (min_le_left _ _).trans_lt (by
+      rw [← hw]
+      exact mul_lt_mul_of_pos_right (Real.sqrt_lt_sqrt hv hvw) hX)
   exact stdGaussian_integral_lt (hc v) (hc w) (hi v) (hi w)
     (fun z => pow_le_pow_left₀ (absClip_nonneg _) (hle z) k) x
     (pow_lt_pow_left₀ hx (absClip_nonneg _) hk.ne')
@@ -103,19 +107,6 @@ theorem gainMean_lt_one (k : ℕ) (hk : 0 < k) (v : ℝ) : gainMean k v < 1 := b
   have hh := stdGaussian_integral_lt hc continuous_const (bounded_stdGauss_integrable hc h0 h1)
     (integrable_const (1:ℝ)) h1 0 hlt
   simpa only [g,gainMean,integral_const,probReal_univ,one_smul] using hh
-
-theorem gainMean_continuous (k : ℕ) : Continuous (gainMean k) := by
-  rw [continuous_iff_continuousAt]
-  intro v
-  apply tendsto_integral_filter_of_dominated_convergence (bound := fun _ : ℝ => (1:ℝ))
-  · exact Eventually.of_forall fun y =>
-      ((absClip_continuous.comp (continuous_const.mul continuous_id)).pow k).aestronglyMeasurable
-  · exact Eventually.of_forall fun y => ae_of_all _ fun z => by
-      rw [Real.norm_eq_abs,abs_of_nonneg (pow_nonneg (absClip_nonneg _) _)]
-      exact pow_le_one₀ (absClip_nonneg _) (absClip_le_one _)
-  · exact integrable_const _
-  · exact ae_of_all _ fun z =>
-      ((absClip_continuous.comp (Real.continuous_sqrt.mul continuous_const)).pow k).tendsto v
 
 theorem gainMean_atTop (k : ℕ) : Tendsto (gainMean k) atTop (𝓝 1) := by
   have he : (∫ _ : ℝ, (1:ℝ) ∂gaussianReal 0 1) = 1 := by simp

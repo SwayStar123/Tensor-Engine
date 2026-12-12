@@ -22,7 +22,9 @@ theorem linear_valid (c : C) (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputLabe
       (le_mul_of_one_le_left (norm_nonneg (x-y)) hpow)
   refine ⟨?_, by simp [Program.depth,linear,square], ?_⟩
   · exact square_valid c D p q id _ _ _ (D-1) hj id (out != q) id
-      zero_le_one zero_le_one (by simp) (by intros; rfl)
+      zero_le_one zero_le_one (by simp) (by
+        intros
+        rfl)
       (fun _ _ => constant_pl zero_le_one _) (fun _ => hid p)
       (fun _ => hid q) (fun _ => hid q)
   · unfold linear
@@ -46,11 +48,21 @@ theorem variance_program_valid (c : C) (D p q : ℕ) (hD : 2 ≤ D) (T : ℝ) (t
   let reads (t : ℕ) : Finset ℕ := if t=0 then ∅ else {t-1}
   let Lκ : ℝ := |κ| *((p+1:ℝ)*(1+|T|)^p)
   let L : ℝ := (p:ℝ)+1+Lκ+1
-  have hLκ : 0 ≤ Lκ := by unfold Lκ; positivity
-  have hL : 0 ≤ L := by unfold L; positivity
-  have hL1 : 1 ≤ L := by unfold L; linarith [Nat.cast_nonneg (α := ℝ) p]
-  have hLp : (p:ℝ)+1 ≤ L := by unfold L; linarith
-  have hLK : Lκ ≤ L := by unfold L; linarith [Nat.cast_nonneg (α := ℝ) p]
+  have hLκ : 0 ≤ Lκ := by
+    unfold Lκ
+    positivity
+  have hL : 0 ≤ L := by
+    unfold L
+    positivity
+  have hL1 : 1 ≤ L := by
+    unfold L
+    linarith [Nat.cast_nonneg (α := ℝ) p]
+  have hLp : (p:ℝ)+1 ≤ L := by
+    unfold L
+    linarith
+  have hLK : Lκ ≤ L := by
+    unfold L
+    linarith [Nat.cast_nonneg (α := ℝ) p]
   have hfLip (x y : ℝ) : |min |x| 1 - min |y| 1| ≤ |x-y| :=
     (min_const_lip 1 |x| |y|).trans (abs_abs_sub_abs_le_abs_sub _ _)
   unfold varianceWitness
@@ -117,14 +129,30 @@ theorem power_valid (c : C) (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputLabel
   let Lκ : ℝ := |κ| *((out+1:ℝ)*(1+|T|)^out)
   let L := (p:ℝ)+1+Lκ+1
   let L' := Lκ+1
-  have hLκ : 0 ≤ Lκ := by unfold Lκ; positivity
-  have hL : 0 ≤ L := by unfold L; positivity
-  have hL' : 0 ≤ L' := by unfold L'; positivity
-  have hL1 : 1 ≤ L := by unfold L; linarith [Nat.cast_nonneg (α := ℝ) p]
-  have hLp : (p:ℝ)+1 ≤ L := by unfold L; linarith
-  have hLK : Lκ ≤ L := by unfold L; linarith [Nat.cast_nonneg (α := ℝ) p]
-  have hLK' : Lκ ≤ L' := by unfold L'; linarith
-  have hL'1 : 1 ≤ L' := by unfold L'; linarith
+  have hLκ : 0 ≤ Lκ := by
+    unfold Lκ
+    positivity
+  have hL : 0 ≤ L := by
+    unfold L
+    positivity
+  have hL' : 0 ≤ L' := by
+    unfold L'
+    positivity
+  have hL1 : 1 ≤ L := by
+    unfold L
+    linarith [Nat.cast_nonneg (α := ℝ) p]
+  have hLp : (p:ℝ)+1 ≤ L := by
+    unfold L
+    linarith
+  have hLK : Lκ ≤ L := by
+    unfold L
+    linarith [Nat.cast_nonneg (α := ℝ) p]
+  have hLK' : Lκ ≤ L' := by
+    unfold L'
+    linarith
+  have hL'1 : 1 ≤ L' := by
+    unfold L'
+    linarith
   have hele (t : ℕ) : e t ≤ t := by unfold e; split <;> omega
   have hread : Limits.PLn (fun x => κ * reluPow out T x) Lκ out :=
     scalar_pl_mul (reluPow_pl out T) κ

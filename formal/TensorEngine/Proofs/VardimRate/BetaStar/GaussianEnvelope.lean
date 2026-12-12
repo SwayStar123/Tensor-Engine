@@ -22,11 +22,15 @@ theorem centered_gaussian_tail (d r : ℕ) (hr : 0 < r) (A : ℝ) :
   let a := 2 * max A 0
   let H (z : Fin d → ℝ) := a * (1+‖z‖)^r
   have hH : Integrable H μ := (Programs.integrable_one_add_norm_pow_stdPi d r).const_mul a
-  have hnH (z) : 0 ≤ H z := by unfold H a; positivity
+  have hnH (z) : 0 ≤ H z := by
+    unfold H a
+    positivity
   let M := ∫ z, H z ∂μ
   have hM : 0 ≤ M := integral_nonneg hnH
   let J (z : Fin d → ℝ) := H z + M
-  have hJm : Measurable J := by unfold J H; fun_prop
+  have hJm : Measurable J := by
+    unfold J H
+    fun_prop
   have hJn (z) : 0 ≤ J z := add_nonneg (hnH z) hM
   have hJbound (z) : |J z| ≤ (a+M) * (1+‖z‖)^(r-1+1) := by
     rw [abs_of_nonneg (hJn z), Nat.sub_add_cancel (by omega : 1 ≤ r)]
@@ -60,7 +64,9 @@ theorem centered_gaussian_tail (d r : ℕ) (hr : 0 < r) (A : ℝ) :
     unfold M
     exact abs_integral_le_integral_abs.trans (integral_mono hfi.abs hH hG)
   let X (z : Fin d → ℝ) := |f z - ∫ v, f v ∂μ| ^ α
-  have hXm : Measurable X := by unfold X; fun_prop (disch := positivity)
+  have hXm : Measurable X := by
+    unfold X
+    fun_prop (disch := positivity)
   have hXbound (z) : X z ≤ |J z|^α := by
     apply Real.rpow_le_rpow (abs_nonneg _) _ hα.le
     rw [abs_of_nonneg (hJn z)]

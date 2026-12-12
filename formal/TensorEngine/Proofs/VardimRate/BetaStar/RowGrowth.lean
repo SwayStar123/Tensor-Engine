@@ -8,7 +8,7 @@ namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [DecidableEq C] (P : Program C)
 
-/-- The uniform-class row-degree bound (2.2) on compact MatMul rank. -/
+/-- The uniform-class row-degree bound on compact MatMul rank. -/
 theorem row_growth (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) :
     ∃ B > (0 : ℝ), ∀ (θ : P.Params), θ.Bounded K → ∀ z (t : Fin P.T), t.val ∈ P.steps →
       |P.rowG θ z t| ≤ B * (1 + ‖z‖ ^ ((p+1) ^ (P.rank t / 2))) ∧
@@ -45,7 +45,9 @@ theorem row_growth (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) :
       obtain ⟨BH,hBH,hH⟩ := P.rowH_envelope p q hp t K A m hK.le hA
       let T₀ : ℝ := P.T
       let B := T₀*K + T₀*(K*A) + BH + 1
-      have hT₀ : 0 ≤ T₀ := by dsimp [T₀]; positivity
+      have hT₀ : 0 ≤ T₀ := by
+        dsimp [T₀]
+        positivity
       have hB : 1 ≤ B := by
         unfold B
         linarith [mul_nonneg hT₀ hK.le, mul_nonneg hT₀ (mul_nonneg hK.le hA)]
@@ -83,7 +85,8 @@ theorem row_growth (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) :
           _ ≤ (T₀*K)*W^dg t := by
             rw [mul_assoc]
             exact mul_le_mul_of_nonneg_right (by
-              dsimp [T₀]; exact_mod_cast ((card_le_univ _).trans_eq (Fintype.card_fin P.T)))
+              dsimp [T₀]
+              exact_mod_cast ((card_le_univ _).trans_eq (Fintype.card_fin P.T)))
               (mul_nonneg hK.le (pow_nonneg hW0 _))
       have hdot : |∑ r ∈ P.opposite t, θ.gamma t r * P.rowH θ z r| ≤ (T₀*(K*A))*W^dg t := by
         refine (abs_sum_le_sum_abs _ _).trans ?_
@@ -106,7 +109,8 @@ theorem row_growth (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) :
           _ ≤ (T₀*(K*A))*W^dg t := by
             rw [mul_assoc, mul_assoc]
             exact mul_le_mul_of_nonneg_right (by
-              dsimp [T₀]; exact_mod_cast ((card_le_univ _).trans_eq (Fintype.card_fin P.T)))
+              dsimp [T₀]
+              exact_mod_cast ((card_le_univ _).trans_eq (Fintype.card_fin P.T)))
               (by positivity)
       rw [P.rowG_eq]
       have hG := (abs_add_le _ _).trans (add_le_add hhat hdot)
@@ -115,7 +119,9 @@ theorem row_growth (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) :
         apply mul_le_mul_of_nonneg_right _ (pow_nonneg hW0 _)
         unfold B
         linarith), hH'.trans (mul_le_mul_of_nonneg_right
-          (by unfold B; linarith [mul_nonneg hT₀ hK.le, mul_nonneg hT₀ (mul_nonneg hK.le hA)])
+          (by
+            unfold B
+            linarith [mul_nonneg hT₀ hK.le, mul_nonneg hT₀ (mul_nonneg hK.le hA)])
           (pow_nonneg hW0 _))⟩
   have all (t : Fin P.T) : ∃ B ≥ (1 : ℝ),
       ∀ θ : P.Params, θ.Bounded K → ∀ z : Fin P.T → ℝ, t.val ∈ P.steps →

@@ -1,6 +1,4 @@
 import Mathlib.Analysis.Matrix.MeasurableSpace
-import Mathlib.Data.Matrix.Mul
-import Mathlib.MeasureTheory.Group.Arithmetic
 import Mathlib.MeasureTheory.Constructions.BorelSpace.Real
 
 open MeasureTheory Finset
@@ -16,10 +14,10 @@ theorem _root_.Measurable.matrix_mul {Ω I J K : Type*} [MeasurableSpace Ω] [Fi
   simp only [Matrix.mul_apply]
   exact measurable_sum _ fun j _ => (hf.eval_matrix (i := i) (j := j)).mul (hg.eval_matrix (i := j) (j := k))
 
-instance {I J : Type*} : MeasurableSub₂ (Matrix I J ℝ) where
+scoped instance {I J : Type*} : MeasurableSub₂ (Matrix I J ℝ) where
   measurable_sub := Measurable.of_eval_matrix _ fun _ _ => measurable_fst.eval_matrix.sub measurable_snd.eval_matrix
 
-instance {I J : Type*} : MeasurableAdd₂ (Matrix I J ℝ) where
+scoped instance {I J : Type*} : MeasurableAdd₂ (Matrix I J ℝ) where
   measurable_add := Measurable.of_eval_matrix _ fun _ _ => measurable_fst.eval_matrix.add measurable_snd.eval_matrix
 
 end TensorEngine.VardimReal.BetaStar

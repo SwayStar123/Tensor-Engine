@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
+import TensorEngine.Proofs.VardimPL.Transfer
 import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
 
 open Finset
@@ -10,18 +10,12 @@ namespace TensorEngine.VardimReal.BetaStar
 
 /-- The normalized L¹ row norm is bounded by the Euclidean RMS. -/
 theorem lpAvg_one_le_rms {N : ℕ} (hN : 0 < N) (f : Fin N → ℝ) :
-    lpAvg 1 f ≤ ‖(WithLp.toLp 2 f : Vec (Fin N))‖/Real.sqrt (N:ℝ) := by
+    lpAvg 1 f ≤ ‖(WithLp.toLp 2 f : EuclideanSpace ℝ (Fin N))‖/Real.sqrt (N:ℝ) := by
   have hn : (0:ℝ) < N := by exact_mod_cast hN
-  have hC := sum_mul_sq_le_sq_mul_sq (s := (univ : Finset (Fin N))) (fun i => |f i|) (fun _ => (1:ℝ))
-  simp only [mul_one,sq_abs,one_pow,sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul,mul_one] at hC
-  unfold lpAvg
-  rw [Nat.cast_one,div_self one_ne_zero,Real.rpow_one]
-  simp only [pow_one]
-  apply le_of_sq_le_sq _ (by positivity)
-  rw [div_pow,div_pow,Real.sq_sqrt hn.le,PiLp.norm_sq_eq_of_L2]
-  simp only [PiLp.toLp_apply,Real.norm_eq_abs,sq_abs]
-  apply (div_le_div_iff₀ (sq_pos_of_pos hn) hn).2
-  nlinarith only [mul_le_mul_of_nonneg_right hC hn.le]
+  simp only [lpAvg, Nat.cast_one, div_self one_ne_zero, Real.rpow_one, pow_one]
+  refine (div_le_div_of_nonneg_right (sum_abs_le_sqrt_mul_norm (WithLp.toLp 2 f)) hn.le).trans_eq ?_
+  rw [div_eq_div_iff hn.ne' (Real.sqrt_pos.mpr hn).ne']
+  rw [mul_right_comm, ← sq, Real.sq_sqrt hn.le, mul_comm]
 
 /-- An Lᵣ-bounded readout and Lᵣ-small errors have a uniformly small average gap. -/
 theorem pl_average_uniform {N d q : ℕ} (hN : 0 < N) {L M δ : ℝ} (hL : 0 ≤ L)

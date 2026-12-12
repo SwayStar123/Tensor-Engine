@@ -19,7 +19,7 @@ theorem inner_mv_transpose (B : Matrix I I ℝ) (v w : Vec I) :
   rw [sum_comm]
   exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
 
-/-- Pointwise inverse-free identity (2.1); degenerate Gram directions are included. -/
+/-- Pointwise inverse-free identity; degenerate Gram directions are included. -/
 theorem inverse_free (A : M → Matrix I I ℝ) (h ξ : ℕ → Vec I) (t : ℕ)
     (hn : 0 < Q.width (Q.key t)) : Q.InverseEq A h ξ t := by
   let u := Q.unit h

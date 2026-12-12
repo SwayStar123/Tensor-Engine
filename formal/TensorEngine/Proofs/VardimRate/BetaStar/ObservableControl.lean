@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.ObservableDegrees
-import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
 import TensorEngine.Proofs.VardimRate.BetaStar.RowLipschitz
+import TensorEngine.Proofs.VardimRate.BetaStar.RowMask
 import TensorEngine.Proofs.VardimRate.BetaStar.RowStructure
 
 open MeasureTheory ProbabilityTheory Finset
@@ -41,10 +41,13 @@ theorem observable_mean_lip {K : ℝ} {r : ℕ} {F : P.Params → (Fin P.T → �
   have hI (α : P.Params) (hα : α.Bounded K) : Integrable (F α) (Programs.stdPi P.T) :=
     ((P.integrable_row_envelope r).const_mul H.growth).mono'
       (H.measurable α hα).aestronglyMeasurable (Filter.Eventually.of_forall fun z => by
-        rw [Real.norm_eq_abs]; exact H.envelope α hα z)
+        rw [Real.norm_eq_abs]
+        exact H.envelope α hα z)
   rw [← integral_sub (hI θ hθ) (hI ψ hψ), ← Real.norm_eq_abs]
   have h := norm_integral_le_of_norm_le ((P.integrable_row_envelope r).const_mul (H.lip*θ.gap ψ))
-    (Filter.Eventually.of_forall fun z => by rw [Real.norm_eq_abs]; exact H.difference θ ψ hθ hψ z)
+    (Filter.Eventually.of_forall fun z => by
+      rw [Real.norm_eq_abs]
+      exact H.difference θ ψ hθ hψ z)
   rw [integral_const_mul] at h
   exact h.trans_eq (by ring)
 
@@ -98,10 +101,14 @@ def ObservableControl.mul {K : ℝ} {r s : ℕ}
     rw [abs_mul]
     refine (mul_le_mul h₁ h₂ (abs_nonneg _) (by positivity [H.growth_nonneg])).trans ?_
     change H.growth*(2*W^r)*(J.growth*(2*W^s)) ≤ a*(1+‖z‖^(r+s))
-    have he : H.growth*(2*W^r)*(J.growth*(2*W^s)) = (4*H.growth*J.growth)*W^(r+s) := by rw [pow_add]; ring
+    have he : H.growth*(2*W^r)*(J.growth*(2*W^s)) = (4*H.growth*J.growth)*W^(r+s) := by
+      rw [pow_add]
+      ring
     rw [he]
     exact (mul_le_mul_of_nonneg_left (P.rowWeight_compare (r+s) (r+s) le_rfl z)
-      (by positivity [H.growth_nonneg,J.growth_nonneg])).trans_eq (by unfold a; ring)
+      (by positivity [H.growth_nonneg,J.growth_nonneg])).trans_eq (by
+        unfold a
+        ring)
   · intro θ ψ hθ hψ z
     let Δ := θ.gap ψ
     let W := 1+‖z‖
@@ -122,11 +129,15 @@ def ObservableControl.mul {K : ℝ} {r s : ℕ}
       (mul_le_mul h₃ h₄ (abs_nonneg _) (by positivity [H.growth_nonneg]))).trans ?_
     have he : H.lip*Δ*(2*W^r)*(J.growth*(2*W^s)) +
         H.growth*(2*W^r)*(J.lip*Δ*(2*W^s)) =
-          (4*(H.lip*J.growth+H.growth*J.lip)*Δ)*W^(r+s) := by rw [pow_add]; ring
+          (4*(H.lip*J.growth+H.growth*J.lip)*Δ)*W^(r+s) := by
+            rw [pow_add]
+            ring
     change _ ≤ b*Δ*(1+‖z‖^(r+s))
     rw [he]
     exact (mul_le_mul_of_nonneg_left (P.rowWeight_compare (r+s) (r+s) le_rfl z)
-      (by positivity [H.growth_nonneg,J.growth_nonneg,H.lip_nonneg,J.lip_nonneg])).trans_eq (by unfold b; ring)
+      (by positivity [H.growth_nonneg,J.growth_nonneg,H.lip_nonneg,J.lip_nonneg])).trans_eq (by
+        unfold b
+        ring)
 
 /-- Squared-input and Stein products use the balanced class Gram envelope. -/
 theorem hObservable (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) (t : Fin P.T) :

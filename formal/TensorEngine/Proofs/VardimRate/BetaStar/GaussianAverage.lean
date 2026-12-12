@@ -59,7 +59,7 @@ def AverageLaw (d r : ℕ) (A δ : ℝ) : Prop :=
         {z | δ ≤ |(∑ i, (f (z i) - ∫ x, f x ∂Programs.stdPi d)) / N|} ≤
         ENNReal.ofReal (K * Real.exp (-(c * (N : ℝ) ^ (min 1 (2 / (r : ℝ))))))
 
-/-- Corollary 1a on standard Gaussian rows; scales are part of the integrand. -/
+/-- A stretched tail for empirical averages of polynomially bounded Gaussian observables. -/
 theorem gaussian_average (d r : ℕ) (hr : 0 < r) (A δ : ℝ) (hδ : 0 < δ) (hδ₁ : δ ≤ 1) :
     AverageLaw d r A δ := by
   obtain ⟨K,hK,c,hc,hgauss⟩ := gaussian_sum_bound d r hr A
@@ -73,7 +73,9 @@ theorem gaussian_average (d r : ℕ) (hr : 0 < r) (A δ : ℝ) (hδ : 0 < δ) (h
   let b' := δ^2/(8*B)
   let a := min b b'/2
   have hb : 0 < b := mul_pos hc (Real.rpow_pos_of_pos (by positivity) _)
-  have hb' : 0 < b' := by unfold b'; positivity
+  have hb' : 0 < b' := by
+    unfold b'
+    positivity
   have ha : 0 < a := half_pos (lt_min hb hb')
   have hp : Tendsto (fun N : ℕ => (N : ℝ)^α) atTop atTop :=
     (tendsto_rpow_atTop hα).comp tendsto_natCast_atTop_atTop
@@ -124,11 +126,17 @@ theorem gaussian_average (d r : ℕ) (hr : 0 < r) (A δ : ℝ) (hδ : 0 < δ) (h
       _ = _ := Real.rpow_one _
   have hmin : a * (N:ℝ)^α ≤ min (b*(N:ℝ)^α) (b'*N) := by
     have hpow := Real.rpow_nonneg hn.le α
-    have h₁ : a ≤ b := by dsimp [a]; linarith [min_le_left b b', lt_min hb hb']
-    have h₂ : a ≤ b' := by dsimp [a]; linarith [min_le_right b b', lt_min hb hb']
+    have h₁ : a ≤ b := by
+      dsimp [a]
+      linarith [min_le_left b b', lt_min hb hb']
+    have h₂ : a ≤ b' := by
+      dsimp [a]
+      linarith [min_le_right b b', lt_min hb hb']
     exact le_min (mul_le_mul_of_nonneg_right h₁ hpow)
       ((mul_le_mul_of_nonneg_right h₂ hpow).trans (mul_le_mul_of_nonneg_left hαn hb'.le))
-  have hab : a ≤ b/2 := by dsimp [a]; linarith [min_le_left b b']
+  have hab : a ≤ b/2 := by
+    dsimp [a]
+    linarith [min_le_left b b']
   have hExp : Real.exp (-(b/2*(N:ℝ)^α)) ≤ Real.exp (-(a*(N:ℝ)^α)) :=
     Real.exp_le_exp.mpr (neg_le_neg (mul_le_mul_of_nonneg_right hab (Real.rpow_nonneg hn.le _)))
   calc

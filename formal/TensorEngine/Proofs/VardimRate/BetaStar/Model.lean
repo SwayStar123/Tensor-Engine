@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal.BetaStar
 
-/-- Class exponent (1.1), with integer powers in the denominators. -/
+/-- Class exponent, with integer powers in the denominators. -/
 def exponent (D p q : ℕ) : ℝ :=
   min 1 (min (1 / ((p : ℝ) + 1) ^ (D / 2))
     (2 / (((q : ℝ) + 1) * ((p : ℝ) + 1) ^ ((D - 1) / 2))))
@@ -71,11 +71,11 @@ structure Valid (p q : ℕ) : Prop where
 
 variable [DecidableEq C]
 
-/-- The shipped finite-width test average. -/
+/-- The finite-width test average. -/
 def average (n : C → ℕ) (W : WIdx P.spec n → ℝ) : ℝ :=
   ProgramsModes.classAverage P.spec P.T P.testClass n P.test W
 
-/-- The shipped real-ratio limit, with scalar registers frozen to their causal expectations. -/
+/-- The real-ratio limit, with scalar registers frozen to their causal expectations. -/
 def center (ρ : C → ℝ) : ℝ := P.spec.classRowLimit P.T ρ P.testClass P.test
 
 variable [Fintype C] [Nonempty C]
@@ -89,7 +89,7 @@ def tail (ε : ℝ) (n : C → ℕ) : ℝ≥0∞ := law P.spec n {W | ε ≤ |P.
 
 end Program
 
-/-- Admissible output labels are exactly the two cases in §1.1. -/
+/-- The test degree, possibly raised by a live terminal moment. -/
 def OutputLabel (p q out : ℕ) : Prop := out = q ∨ out = max q p
 
 /-- An eventual stretched bound on the balanced box. -/

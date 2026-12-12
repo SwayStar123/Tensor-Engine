@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.MatrixMeasurable
+import Mathlib.Analysis.Matrix.MeasurableSpace
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Programs.Univ.Layered.Split
 
@@ -16,12 +16,16 @@ theorem gaussian_matrix_vector_law (m n : ℕ) (σ : ℝ) (h : Fin n → ℝ) :
       (Measure.pi fun _ : Fin m => Programs.stdPi n)
       (Measure.pi fun _ : Fin m => gaussianReal 0 ((∑ j, (σ*h j)^2):ℝ).toNNReal) := by
   let f (v : Fin n → ℝ) := ∑ j, v j*(σ*h j)
-  have hf : Measurable f := by unfold f; fun_prop
+  have hf : Measurable f := by
+    unfold f
+    fun_prop
   have he : (fun W : Matrix (Fin m) (Fin n) ℝ => (σ • W).mulVec h) =
       fun W i => f (W i) := by
     funext W i
     rw [Matrix.mulVec_apply_eq_sum]
-    exact sum_congr rfl fun j _ => by simp only [Matrix.smul_apply,smul_eq_mul]; ring
+    exact sum_congr rfl fun j _ => by
+      simp only [Matrix.smul_apply,smul_eq_mul]
+      ring
   rw [he]
   refine ⟨Measurable.of_eval fun i => hf.comp (measurable_pi_apply i),?_⟩
   change (Measure.pi (fun _ : Fin m => Programs.stdPi n)).map
@@ -65,7 +69,9 @@ theorem bounded_observable_lower {Ω : Type*} [MeasurableSpace Ω] (μ : Measure
   let E : Set Ω := {ω | t ≤ X ω}
   have hE : MeasurableSet E := measurableSet_le measurable_const hX
   have hI : Integrable X μ := (integrable_const (1:ℝ)).mono' hX.aestronglyMeasurable
-    (ae_of_all _ fun ω => by rw [Real.norm_eq_abs,abs_of_nonneg (hx ω).1]; exact (hx ω).2)
+    (ae_of_all _ fun ω => by
+      rw [Real.norm_eq_abs,abs_of_nonneg (hx ω).1]
+      exact (hx ω).2)
   have hInd : Integrable (E.indicator fun _ => (1:ℝ)) μ := (integrable_const 1).indicator hE
   have hpoint (ω : Ω) : X ω ≤ t+E.indicator (fun _ => (1:ℝ)) ω := by
     by_cases h : ω ∈ E

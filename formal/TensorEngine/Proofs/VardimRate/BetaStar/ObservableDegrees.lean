@@ -2,9 +2,56 @@ import TensorEngine.Proofs.VardimRate.BetaStar.Rows
 
 open Finset
 
+noncomputable section
+
 namespace TensorEngine.VardimReal.BetaStar.Program
 
-variable {C : Type} [DecidableEq C] (P : Program C)
+variable {C : Type} (P : Program C)
+
+abbrev gramDegree (p : ℕ) := 2 * (p+1)^(P.depth/2)
+
+abbrev outputDegree (p q : ℕ) := (P.outDegree p q+1)*(p+1)^((P.depth-1)/2)
+
+abbrev envelopeDegree (p q : ℕ) := max (P.gramDegree p) (P.outputDegree p q)
+
+/-- β* is admissible for each envelope and hence for the larger degree. -/
+theorem envelope_exponents (p q : ℕ) :
+    let β := exponent P.depth p (P.outDegree p q)
+    β ≤ min 1 (2 / (P.gramDegree p : ℝ)) ∧
+    β ≤ min 1 (2 / (P.outputDegree p q : ℝ)) ∧
+    β ≤ min 1 (2 / (P.envelopeDegree p q : ℝ)) := by
+  let β := exponent P.depth p (P.outDegree p q)
+  have hg : β ≤ min 1 (2 / (P.gramDegree p : ℝ)) := by
+    refine le_min (min_le_left _ _) ?_
+    have he : (P.gramDegree p : ℝ) = 2*((p:ℝ)+1)^(P.depth/2) := by simp [gramDegree]
+    rw [he, div_mul_eq_div_div, div_self (by norm_num : (2:ℝ) ≠ 0)]
+    exact (min_le_right _ _).trans (min_le_left _ _)
+  have ho : β ≤ min 1 (2 / (P.outputDegree p q : ℝ)) := by
+    refine le_min (min_le_left _ _) ?_
+    have he : (P.outputDegree p q:ℝ) = ((P.outDegree p q:ℝ)+1)*((p:ℝ)+1)^((P.depth-1)/2) := by
+      simp [outputDegree]
+    rw [he]
+    exact (min_le_right _ _).trans (min_le_right _ _)
+  refine ⟨hg,ho,?_⟩
+  rcases le_total (P.gramDegree p) (P.outputDegree p q) with h|h
+  · simpa only [envelopeDegree,max_eq_right h] using ho
+  · simpa only [envelopeDegree,max_eq_left h] using hg
+
+theorem degree_mul_exponent_le (p q : ℕ) {d : ℕ} (hd : d ≤ P.envelopeDegree p q) :
+    (d:ℝ) * exponent P.depth p (P.outDegree p q) ≤ 2 := by
+  have hg : 0 < P.gramDegree p := by
+    unfold gramDegree
+    positivity
+  have hm : (0:ℝ) < P.envelopeDegree p q :=
+    Nat.cast_pos.mpr (hg.trans_le (le_max_left _ _))
+  have h := (P.envelope_exponents p q).2.2.trans (min_le_right _ _)
+  rw [mul_comm]
+  exact (mul_le_mul_of_nonneg_left (Nat.cast_le.mpr hd) (by
+    unfold exponent
+    positivity)).trans
+    ((le_div_iff₀ hm).mp h)
+
+variable [DecidableEq C]
 
 /-- A real query's compact rank is strictly less than the real depth. -/
 theorem rank_lt_depth (p q : ℕ) (hp : P.Valid p q) {t : ℕ} (ht : t ∈ P.steps) :
@@ -23,8 +70,7 @@ theorem testDegree_le_outDegree (p q : ℕ) : q ≤ P.outDegree p q := by
 /-- Every vector input to a kept moment is covered by one of the two row envelopes. -/
 theorem kept_moment_degree_le (p q : ℕ) (hp : P.Valid p q) {j t : ℕ}
     (hj : j < P.T) (hlive : P.keptMoment j) (ht : t ∈ (P.momentReads j).vec) :
-    (p+1)*(p+1)^(P.rank t/2) ≤ max (2*(p+1)^(P.depth/2))
-      ((P.outDegree p q+1)*(p+1)^((P.depth-1)/2)) := by
+    (p+1)*(p+1)^(P.rank t/2) ≤ P.envelopeDegree p q := by
   obtain ⟨hts,htj,_⟩ := hp.moment_vec j hj t ht
   by_cases hlast : ∀ s ∈ P.steps, s ≤ t
   · have hkeep : j ∈ P.liveMoments := by

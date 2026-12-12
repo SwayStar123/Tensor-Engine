@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.EventRates
 import TensorEngine.Proofs.VardimRate.BetaStar.Envelope
 import TensorEngine.Proofs.VardimRate.BetaStar.UniformAverage
 import TensorEngine.Proofs.VardimRate.BetaStar.Fluctuation
@@ -12,7 +11,7 @@ namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
 
-/-- The uniform estimates of Lemma 4; take the ball radius before tolerances and Y. -/
+/-- Choose the parameter radius before the tolerance and fluctuation scale. -/
 theorem good_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
     (R K : ℝ) (hR : 1 ≤ R) (hK : 0 < K) :
     ∃ M > (0 : ℝ), ∀ δ c₀ : ℝ, 0 < δ → δ ≤ 1 → 0 < c₀ → c₀ ≤ 1 →

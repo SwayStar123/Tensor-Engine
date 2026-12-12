@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Truncation
 import TensorEngine.Proofs.VardimRate.BetaStar.TruncatedMGF
 
 open MeasureTheory ProbabilityTheory Finset Set Filter
@@ -23,7 +22,9 @@ private theorem nagaev_upper {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) 
   let C₁ := truncBias K c α * Real.exp (-(c/2 * M^α))
   have hK0 := zero_lt_one.trans_le hK
   have hB : 0 < B := truncB_pos hK0 hc hα
-  have hM : 0 < M := by unfold M; positivity
+  have hM : 0 < M := by
+    unfold M
+    positivity
   have hn : (0 : ℝ) < N := by exact_mod_cast hN
   let a₁ := c/2*M^(α-1)
   let a₂ := t/(4*B*N)
@@ -35,15 +36,22 @@ private theorem nagaev_upper {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) 
     calc
       _ ≤ a₂ * B * N :=
         mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (min_le_right _ _) hB.le) hn.le
-      _ = _ := by dsimp [a₂]; field_simp
+      _ = _ := by
+        dsimp [a₂]
+        field_simp
   have hstretch : lam*t/2 = min (c*M^α) (t^2/(8*B*N)) := by
-    have htM : t = 4*M := by dsimp [M]; ring
+    have htM : t = 4*M := by
+      dsimp [M]
+      ring
     have hfirst : a₁*t/2 = c*M^α := by
       conv_lhs => rw [htM]
       unfold a₁
       rw [show c/2*M^(α-1)*(4*M)/2 = c*(M^(α-1)*M) by ring,
         ← Real.rpow_add_one hM.ne', sub_add_cancel]
-    have hsecond : a₂*t/2 = t^2/(8*B*N) := by dsimp [a₂]; field_simp; ring
+    have hsecond : a₂*t/2 = t^2/(8*B*N) := by
+      dsimp [a₂]
+      field_simp
+      ring
     change min a₁ a₂ * t/2 = _
     rw [div_eq_mul_inv, mul_assoc, min_mul_of_nonneg _ _ (by positivity)]
     congr 1
@@ -90,7 +98,9 @@ private theorem nagaev_upper {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) 
       _ ≤ Real.exp (-lam*t) * mgf Z μ lam := measure_ge_le_exp_mul_mgf t hlam.le hZi
       _ ≤ Real.exp (-lam*t) * Real.exp (N*(lam*C₁+lam^2*B)) :=
         mul_le_mul_of_nonneg_left hZmgf (Real.exp_pos _).le
-      _ ≤ _ := by rw [← Real.exp_add]; exact Real.exp_le_exp.mpr hbudget
+      _ ≤ _ := by
+        rw [← Real.exp_add]
+        exact Real.exp_le_exp.mpr hbudget
   let E : Set Ω := ⋃ i, {x | M < |X i x|}
   have hE : μ E ≤ ENNReal.ofReal (N*K*Real.exp (-(c*M^α))) := by
     refine (measure_iUnion_fintype_le μ _).trans ?_

@@ -64,7 +64,9 @@ theorem square_reflection {n : ℕ} (hn : 16 ≤ n+1) (h : Fin (n+1) → ℝ) (h
     exact (mul_le_mul_of_nonneg_right hnorm hh).trans (le_add_of_nonneg_right hcross)
   refine (le_trans ?_ (measure_mono hincl))
   have h := mul_le_mul' (le_refl (1/2 : ℝ≥0∞)) (hlarge.trans hpos)
-  rwa [← mul_assoc, show (1/2 : ℝ≥0∞) * (1/2) = 1/4 by rw [one_div, ← ENNReal.mul_inv (by simp) (by simp)]; norm_num,
+  rwa [← mul_assoc, show (1/2 : ℝ≥0∞) * (1/2) = 1/4 by
+    rw [one_div, ← ENNReal.mul_inv (by simp) (by simp)]
+    norm_num,
     show (1/2 : ℝ≥0∞) * 2 = 1 by rw [one_div, ENNReal.inv_mul_cancel (by norm_num) (by norm_num)], one_mul] at h
 
 end TensorEngine.VardimReal.BetaStar
