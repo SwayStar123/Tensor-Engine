@@ -3789,6 +3789,7 @@ tensor_engine/primitives/unfold.py
 tensor_engine/primitives/zero.py
 tensor_engine/probes.py
 tensor_engine/provenance.py
+tensor_engine/quad_cache.py
 tensor_engine/read_log.py
 tensor_engine/readings.py
 tensor_engine/relative.py

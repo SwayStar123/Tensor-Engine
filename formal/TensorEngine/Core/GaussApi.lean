@@ -5,7 +5,8 @@
    [n_i, n_(i+1)]·2^−G and the tails beyond (`expectMany`: the program runs once per cell).
    An instruction is `r <num> <den>`, `pi`, `x`, `+ <i> <j>`, `- <i> <j>`, `* <i> <j>`, `neg <i>`, `abs <i>`, `sq <i>`, `inv <i>`,
    `sqrt <i>`, `exp <i>`, `tanh <i>`, `erf <i>`, `sin <i>` or `softplus <i>` (`Instr`'s constructors in order, less
-   `param`), its slots earlier ones. -/
+   `param`), its slots earlier ones. To use `param <i>` in quad, insert `box <n> <lo_num> <lo_den> <hi_num> <hi_den>…`
+   before the grid. The answer holds for every point of the box (`expectMany_sound`). -/
 import TensorEngine.Core.Gauss
 import TensorEngine.Core.Protocol
 
@@ -16,6 +17,7 @@ open TensorEngine.Core.Protocol TensorEngine.Core.Interval
 def instr : Parser Instr := do
   match ← token with
   | "r" => .rat <$> rat
+  | "param" => .param <$> nat
   | "pi" => pure .pi
   | "x" => pure .var
   | "+" => .add <$> nat <*> nat
@@ -83,13 +85,32 @@ def grid : Parser (Nat × List Int) := do
   if !(← get).isEmpty then throw "trailing input"
   pure (G, pts)
 
+/-- A rational interval, rounded out to the core's dyadic precision. -/
+def interval : Parser Ival := do
+  let lo ← rat
+  let hi ← rat
+  if hi < lo then throw "empty parameter interval"
+  pure (Ival.ofRat lo hi)
+
+def parameters (p : List Instr) : Parser (List Ival) := do
+  let box ← match ← get with
+    | "box" :: ts => do
+      set ts
+      repeatP interval (← nat)
+    | _ => pure []
+  for ins in p do
+    if let .param i := ins then
+      if box.length ≤ i then throw "no such parameter"
+  pure box
+
 def run : Parser String := do
   let op ← token
   if op != "quad" then throw s!"unknown op '{op}'"
   let prog ← program
   let ks ← slots prog
+  let box ← parameters prog
   let (G, pts) ← grid
-  let Is ← StateT.lift (expectMany prog ks [] G pts)
+  let Is ← StateT.lift (expectMany prog ks box G pts)
   pure (" ".intercalate (Is.map fun I => s!"{showEnd I.lo} {showEnd I.hi}"))
 
 end TensorEngine.Core.GaussApi

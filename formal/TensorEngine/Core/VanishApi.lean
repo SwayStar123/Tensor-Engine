@@ -19,6 +19,8 @@ def run : Parser String := do
   let op ← token
   if op != "vanish" then throw s!"unknown op '{op}'"
   let prog ← program
+  for ins in prog do
+    if let .param _ := ins then throw "vanish has no parameters"
   let k ← slot prog
   let (G, pts) ← grid
   match ← StateT.lift (vanish prog k G pts), pts with
