@@ -45,6 +45,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
+from tensor_engine import core, ray_domain
 from tensor_engine.solve import _growth_limits, excluded_axis, require_ray_domain
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 from tensor_engine.torch_ops import sinkhorn
@@ -739,7 +740,21 @@ def _router_build(width: int, experts: int, projected: bool = False):
     return require_ray_domain(limits, {"width": width, "experts": experts}, excluded_axis(g, limits))
 
 
+def _without_core_ray(width):
+    limits = _growth_limits(joint_router(-1))
+    with mock.patch.object(core, "_LIB", None):
+        return ray_domain.violations(limits, {"width": width, "experts": 1})
+
+
+def _build_ray(width):
+    return ray_domain.violations(_growth_limits(joint_router(-1)), {"width": width, "experts": 2}, build=True)
+
+
 FEATURE_SOFTMAX = {
+    "tensor_engine.ray_domain:violations": (
+        Plant(lambda: _build_ray(4), lambda: _build_ray(2), fired=lambda v: v.excluded is True, core=True),
+        Plant(lambda: _without_core_ray(1), lambda: _without_core_ray(0),
+              fired=lambda v: isinstance(v.excluded, core.Unknown), silent=lambda v: v.excluded is False)),
     "tensor_engine.primitives.delta_rule:DeltaRule.run": Plant(lambda: _run_scan(torch.float16, 128),
                                                                lambda: _run_scan(torch.float32, 128),
                                                                raises=DerivationError),

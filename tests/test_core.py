@@ -74,6 +74,8 @@ def test_axis_names_round_trip():
 
 def test_malformed_requests_are_refused():
     assert core.request("le 1 0 1 0").startswith("error ")
+    for query in ("point 0 0", "cone 1 0 0", "signs 0"):
+        assert core.request(f"exclusion {query}").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
@@ -186,13 +188,30 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     x = Mono.of(width=1, depth=-1)
     limit = ray_domain.RayLimit("p", x, "grows")
     assert ray_domain.intersection((x,), x.axes) is core.UNKNOWN
-    reason, = ray_domain.violations((limit,), {"width": 1, "depth": 2})  # no cancellation
-    assert core.UNAVAILABLE.name in reason and limit.reason in reason
+    verdict = ray_domain.violations((limit,), {"width": 1, "depth": 2})  # no cancellation
+    assert verdict.excluded is core.UNKNOWN and verdict.limits == (limit,)
+    assert core.UNAVAILABLE.name in verdict.explain()
+    assert ray_domain.intersection((mono_min((x, -x)),), x.axes) is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
     assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
     assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN
+
+
+def test_an_unknown_exclusion_cannot_waive_the_joint_ray_midpoint_check(monkeypatch):
+    from tensor_engine import DerivationError, trace
+    from tests.frontend_cases_heads import Scores, example
+    from tests.softmax_change_audit import joint_router
+
+    graph = trace(Scores, example, None, {"x": "BTF"}, axes={"width": (32, 64), "heads": (2, 4)}).graph
+    joint_router(-1, graph=graph, axis="heads")
+    # The second loss's fan-in width / heads cancels on the diagonal: the q/k exchange still needs a joint rule.
+    with pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
+        derive_for(graph, ADAM)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning), pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
+        derive_for(graph, ADAM)
 
 
 def _time_params():

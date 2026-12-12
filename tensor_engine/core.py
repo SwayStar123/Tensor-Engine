@@ -191,7 +191,18 @@ def _answer(op: str, fx, fy):
     return _READ[op](answer)
 
 
+@lru_cache(maxsize=4096)
+def _exclusion_reply(text: str) -> str:
+    return ask(f"exclusion {text}")
+
+
+@verified(lambda text: UNKNOWN)
+def exclusion(text: str) -> str | Unknown:
+    return _exclusion_reply(text)
+
+
 def clear_cache() -> None:
+    _exclusion_reply.cache_clear()
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
 

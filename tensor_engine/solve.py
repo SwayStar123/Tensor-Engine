@@ -75,7 +75,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
                index_maps, kernel_regularity, measurable, parts,
                primitives, ray_domain, rule_memo, rules)
 from .ray_domain import RayLimit
-from .core import UNKNOWN, UNAVAILABLE, available as core_available
+from .core import UNKNOWN, UNAVAILABLE, Unknown, available as core_available
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -6132,8 +6132,9 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
     """Refuse applying the engine's rules at a build outside their joint-ray domain."""
     if refused is not None:
         raise DerivationError(str(refused))
-    if outside := ray_domain.violations(limits, ratios, build=True):
-        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: " + "; ".join(outside))
+    verdict = ray_domain.violations(limits, ratios, build=True)
+    if verdict.excluded is not False:
+        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: {verdict.explain()}")
 
 
 EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
@@ -6141,8 +6142,9 @@ EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
 
 def _domain_refusal(limits, rates) -> Undetermined | None:
     from .sde import Undetermined
-    if found := ray_domain.violations(limits, rates):
-        return Undetermined(f"outside the rule domain along {ray_label(rates)}: " + "; ".join(found))
+    verdict = ray_domain.violations(limits, rates)
+    if verdict.excluded is not False:
+        return Undetermined(f"outside the rule domain along {ray_label(rates)}: {verdict.explain()}")
     return None
 
 
@@ -6493,7 +6495,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             raise DerivationError(f"{what} leaves no solution: {_reason(error)}") from error
 
     diagonal = dict.fromkeys(axes, Fraction(1))
-    on_rays = set() if hold_inits or ray_domain.violations(limits, diagonal) else floating(diagonal)
+    # A possible exclusion cannot waive the midpoint check.
+    on_rays = set() if hold_inits or ray_domain.violations(limits, diagonal).excluded is True else floating(diagonal)
     if joint := sorted({v.owner for v in choices.moved} & on_rays):
         # the midpoint is a mean of per-axis exponents: an init solved on joint rays, and the lr sized at it, has none
         raise DerivationError(
@@ -6819,7 +6822,7 @@ def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: 
     return FROZEN_CONFLICT if any(item in frozen for item in conflict.desiderata) else ""
 
 
-def _cone_exclusion(limits: tuple[RayLimit, ...], axes: Collection[str]):
+def _cone_exclusion(limits: tuple[RayLimit, ...], axes: Collection[str]) -> dict[str, Fraction] | None | Unknown:
     return ray_domain.intersection(tuple(limit.growth for limit in limits), axes)
 
 

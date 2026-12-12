@@ -313,7 +313,7 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
     from ..solve import _sum_ray_limits
     for limit, op, source in _sum_ray_limits(x, over.size, x.name, "denominator", "feature_softmax", builder=True):
         for axis, _ in over.size.powers:
-            if violations((limit,), {axis: Fraction(1)}):
+            if violations((limit,), {axis: Fraction(1)}).excluded is not False:
                 if source is None:
                     return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
                 return (f"a sum of {source.length} terms computing its logits "
