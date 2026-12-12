@@ -490,6 +490,17 @@ class Graph:
         return t
 
     # ----- streams ------------------------------------------------------------------
+    def define(self, definition, inputs, name: str, *, factor: Mono | None = ONE) -> Tensor:
+        """Register a labelled Defn by expansion. Each instruction runs through its ordinary graph rules and kernel.
+
+        Input indices address ``inputs``; a Param declares a fresh weight, Fac uses ``factor``. Shared subterms
+        are computed once. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
+        """
+        from .defn.rules import read
+        from .defn.program import require
+        require(definition.executes_as is None, definition.out, "a correspondence proof for an external kernel")
+        return read(definition.out).bind(self, inputs, name, factor)
+
     def downstream_tensors(self, tensors) -> list[Tensor]:
         """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream
         start (whose change accumulates all the blocks') and what reads it."""

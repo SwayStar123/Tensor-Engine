@@ -1,0 +1,219 @@
+"""Composition keeps a separate rule environment at every internal wire.
+
+The existing graph interpreter handles effects, reverse traversal, gradient accumulation, hypothesis
+discharge and certificates. A compound definition is not a new trusted kernel or a new opaque solver row.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from ..errors import DerivationError
+from ..exponents import ONE
+from ..graph import Dim, graph_inputs
+from . import term
+
+if TYPE_CHECKING:
+    from .rules import Transfer
+
+
+def require(ok, node, missing):
+    if not ok:
+        fn = f"({node.fn})" if isinstance(node, term.Co) else ""
+        labels = ", ".join(l.name for l in node.labels)
+        raise DerivationError(f"{type(node).__name__}{fn}[{labels}]: need {missing}")
+
+
+def dims(t):
+    return tuple(l.dim for l in t.labels if l.sort == term.FEATURE)
+
+
+def _sources(graph, x):
+    return ({t.source for t in graph_inputs([x])}
+            | {op.param.name for op in graph.upstream_ops([x]) if op.param is not None})
+
+
+@dataclass(frozen=True, eq=False)
+class Reading:
+    """One local transfer and its operand readings. A builder binds all local claims to their actual inputs."""
+    node: term.Term
+    operands: tuple[Reading, ...] = ()
+    build: Callable | None = None
+    transfer: Transfer | None = None
+    weight: term.Param | None = None
+
+    def bind(self, graph, inputs, name, factor=ONE):
+        values = {}
+        weights = set()
+        number = 0
+
+        def apply(cell):
+            nonlocal number
+            if cell in values:
+                return values[cell]
+            t = cell.node
+            if isinstance(t, term.Input):
+                require(0 <= t.index < len(inputs), t, f"input {t.index}")
+                x = inputs[t.index]
+                require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
+                require(term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE)) == t.labels,
+                        t, "a proved input layout")
+                values[cell] = x
+                return x
+            xs = tuple(apply(a) for a in cell.operands)
+            if cell.weight is not None:
+                require(cell.weight not in weights, t, "a tied-use action and transpose theorem")
+                weights.add(cell.weight)
+            label = name if cell is self else f"{name}_{number}"
+            number += 1
+            y = cell.build(graph, label, factor, *xs)
+            require(y.dims == dims(t), t, "a labelled output layout theorem")
+            values[cell] = y
+            return y
+
+        return apply(self)
+
+
+def product(t):
+    def build(g, name, factor, x, y):
+        require(_sources(g, x).isdisjoint(_sources(g, y)), t,
+                "a joint fourth-moment bound for a product sharing a source")
+        return g.mul(x, y, name)
+    return build
+
+
+def activation(fn):
+    def build(g, name, factor, x):
+        key, sep, value = fn.partition("@")
+        if sep:
+            from ..activations import ACTIVATIONS
+            option = ACTIVATIONS[key].parameter.option
+            return g.act(x, key, name, **{option: float(value)})
+        return g.act(x, key, name)
+    return build
+
+
+def projection(t, parts):
+    _, kind, square, gain, constant, eps, clamp = parts
+
+    def build(g, name, factor, x):
+        over = tuple(l.dim for l in square.over)
+        require(not callable(eps) and not callable(constant) and square.groups == 1
+                and all(over) and square.arg.labels[-len(over):] == square.over, t,
+                "a fixed floor and a trailing feature statistic")
+        return g.norm(x, name, gain=gain is not None, over=over, gain_dims=dims(gain) if gain else None,
+                      kind=kind, eps=eps, clamp=clamp, constant_gain=constant)
+    return build
+
+
+def matmul(product, scaled):
+    a, w = product.args
+
+    def build(g, name, factor, x):
+        outputs = tuple(l for l in product.labels if l not in a.labels)
+        summed = tuple(l for l in a.labels if l not in product.labels)
+        require(w.labels == outputs + summed, product, "a transposed parameter use with a declared source")
+        out = tuple(l.dim for l in outputs)
+        if isinstance(a, term.Move) and isinstance(a.ix, term.Aff):
+            ix = a.ix
+            require(ix.axis == ix.window == term.P and ix.tap == summed[-1] and not ix.reverse
+                    and a.args[0].labels == (term.B, *summed[:-1], term.P)
+                    and product.labels == (term.B, *outputs, term.P)
+                    and len(outputs) == 1 and len(summed) == 2 and ix.mode == "zeros"
+                    and ix.lo == ix.hi and ix.fill == 0 and not isinstance(ix.kernel, tuple)
+                    and (not scaled or factor == ONE), product,
+                    "an unscaled channel-first convolution with a symmetric window")
+            tap = ix.tap.dim
+            require(tap.extent is not None and (ix.kernel == tap or ix.kernel == tap.extent), a,
+                    "a fixed kernel extent matching the tap label")
+            y = g.conv(x, out, tap, name)
+            spatial = {"kernel_size": (tap.extent,)}
+            for key, value, default in (("padding", ix.lo, 0), ("stride", ix.stride, 1), ("dilation", ix.dilation, 1)):
+                if value != default:
+                    spatial[key] = (value,)
+            y.producer.attrs["spatial"] = spatial
+            return y
+        require(a.labels[-len(summed):] == summed and product.labels == a.labels[:-len(summed)] + outputs,
+                product, "a matrix contraction on trailing coordinates")
+        return g.linear(x, out, name, over=tuple(l.dim for l in summed), scale=factor if scaled else ONE)
+    return build
+
+
+def reduction(t):
+    def build(g, name, factor, x):
+        axes = tuple(t.arg.labels.index(l) for l in t.over)
+        if all(l.sort == term.POSITION for l in t.over):
+            return g.position_reduce(x, name, axes=axes, operation=t.how)
+        require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")
+        return g.feature_reduce(x, tuple(l.dim for l in t.over), dims(t), name, t.how, axes, False)
+    return build
+
+
+def movement(t):
+    def build(g, name, factor, *xs):
+        args = t.args
+        match t.ix:
+            case term.Bc(axis=lab, extent=n) if lab.sort == term.FEATURE:
+                require(lab not in args[0].labels and tuple(k for k in t.labels if k != lab) == args[0].labels
+                        and (n == lab.dim or n == lab.dim.extent), t, "a broadcast of the declared extent")
+                return g.expand(xs[0], dims(t), name, new=(dims(t).index(lab.dim),))
+            case term.Radix(axes=axes, outs=outs) if (args[0].labels == (term.B, term.P, *axes)
+                                                    and t.labels == (term.B, term.P, *outs)):
+                return g.reshape(xs[0], dims(t), name)
+            case term.Cat(out=axis, axes=axes) if axis.sort == term.FEATURE:
+                require(len(axes) == len(xs) and all(tuple(axis if l == src else l for l in a.labels) == t.labels
+                                                       for a, src in zip(args, axes)), t,
+                        "a disjoint concatenation on one labelled feature")
+                return g.concat(list(xs), dims(t), name)
+        require(False, t, f"an adjoint multiplicity law for {type(t.ix).__name__}")
+    return build
+
+
+def selected(t, parts):
+    scores, _, sel, normalize, eps, scale = parts
+
+    def build(g, name, factor, s, v):
+        k = sel.executed_k
+        require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
+                and isinstance(k, (int, Dim)) and dims(parts[1]) and dims(parts[1])[0] == sel.along.dim,
+                t, "a supported selection count and a fixed score scale")
+        require(sel.k == (k.size if isinstance(k, Dim) else ONE), sel, "consistent selection extents")
+        return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else ONE, name, normalize=normalize,
+                       top_base_size=k if isinstance(k, int) else None, eps=eps, scale=factor, base_scale=scale)
+    return build
+
+
+def unroll(t):
+    def build(g, name, factor, q, k, v, *extra):
+        carry, update = t.next.args
+        beta = extra[0] if isinstance(update.args[0], term.Co) else None
+        decay = extra[-1] if len(extra) > int(beta is not None) else None
+        return g.delta_rule(q, k, v, decay, beta, name, memory=t.memory,
+                            erase=isinstance(carry, term.Co) and carry.fn == "sub")
+    return build
+
+
+def shift(t, w):
+    def build(g, name, factor, x):
+        require(isinstance(w, term.Param), t, "a storage declaration for an indexed parameter")
+        return g.bias(x, name, dims(w))
+    return build
+
+
+def constant(t, c, op, scaled=False):
+    def build(g, name, factor, x):
+        require(isinstance(c, term.Const) and not c.labels and isinstance(c.value, (int, float)), t,
+                "a fixed scalar or a registered table contract")
+        if op == "add":
+            return g.offset(x, name, value=c.value)
+        require(c.value != 0, t, "a nonzero constant multiplier")
+        return g.scale(x, factor if scaled else ONE, name, base_factor=c.value if op == "mul" else 1 / c.value)
+    return build
+
+
+def mask(t, law, per):
+    def build(g, name, factor, x):
+        require(isinstance(law.rate, (int, float)) and not law.attention_layout, t, "a fixed Bernoulli probability")
+        return g.dropout(x, law.rate, name, per=per)
+    return build

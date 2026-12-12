@@ -10,7 +10,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Abs
                         Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
                         str_eq)
 from . import structure, term
-from .rules import Reading
+from .rules import Transfer
 
 
 def operands():
@@ -173,4 +173,4 @@ def contraction(x):
     """The VJP of Ein closes over the same matrix with the two fans swapped."""
     def pull(g):
         return x.pull(BACKWARD)
-    return Reading(FORWARD, DELTA, pull, parameter=PARAM_ACTIVATION, stated=stated)
+    return Transfer(FORWARD, DELTA, pull, parameter=PARAM_ACTIVATION, stated=stated)
