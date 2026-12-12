@@ -191,18 +191,30 @@ def test_uncorrelated_entries_keep_exactly_zero_covariance_through_an_activation
     np.testing.assert_allclose(np.diag(out.second(3)), 1.0, rtol=1e-15)
 
 
-def _corr_reference(fn, r, rho):
-    """E fn(rX) fn(rY) / E fn(rX)^2 at correlation rho to 30 digits (nested mpmath quadrature)."""
-    b, out = _program(fn)
-    second = _reference(fn, 2, r)
+def _corr_reference(f, r, rho):
+    """E f(rX) f(rY) / E f(rX)^2 at correlation rho to 30 digits (nested mpmath quadrature), f on mpmath numbers."""
     with mpmath.workdps(30):
         scale, rho = mpmath.mpf(r), mpmath.mpf(rho)
         c = mpmath.sqrt(1 - rho ** 2)
-        f = lambda x: _run(b.instructions, scale * x, MP)[out]    # noqa: E731
         edges = [-14, -3, 0, 3, 14]
-        inner = lambda x: mpmath.quad(lambda w: f(rho * x + c * w) * mpmath.exp(-w * w / 2), edges)    # noqa: E731
-        cross = mpmath.quad(lambda x: f(x) * mpmath.exp(-x * x / 2) * inner(x), edges) / (2 * mpmath.pi)
+        inner = lambda x: mpmath.quad(lambda w: f(scale * (rho * x + c * w)) * mpmath.exp(-w * w / 2), edges)    # noqa: E731
+        cross = mpmath.quad(lambda x: f(scale * x) * mpmath.exp(-x * x / 2) * inner(x), edges) / (2 * mpmath.pi)
+        second = mpmath.quad(lambda x: f(scale * x) ** 2 * mpmath.exp(-x * x / 2), edges) / mpmath.sqrt(2 * mpmath.pi)
         return cross / second
+
+
+def _program_function(fn):
+    b, out = _program(fn)
+    return lambda x: _run(b.instructions, x, MP)[out]
+
+
+def _sigmoid(x):
+    return 1 / (1 + mpmath.exp(-x))
+
+
+# fn' by hand (mpmath), independent of `Program.derivative`
+DERIVATIVES = {"tanh": lambda x: 1 - mpmath.tanh(x) ** 2,
+               "silu": lambda x: _sigmoid(x) * (1 + x * (1 - _sigmoid(x)))}
 
 
 @pytest.mark.parametrize(("fn", "rho", "width"), [("tanh", 0.9, 2e-6), ("silu", -0.7, 1e-7)])
@@ -210,8 +222,52 @@ def test_mehler_enclosure_contains_the_reference(fn, rho, width):
     """`act_corr_bound` contains a 30-digit reference, within its stated width at r = 1, and `constants.act_corr` reads
     its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho)
-    reference = _corr_reference(fn, 1.0, rho)
+    reference = _corr_reference(_program_function(fn), 1.0, rho)
     with mpmath.workdps(30):
         assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr(fn, 1.0, rho) == float((lo + hi) / 2)
+
+
+@pytest.mark.parametrize(("fn", "rho", "width"), [("tanh", 0.5, 1e-7), ("silu", -0.7, 1e-6)])
+def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
+    """The derivative's `act_corr_bound` (`derivative=True`) contains a 30-digit reference computed from fn' written
+    by hand, within its stated width at r = 1, and `constants.act_corr_map` reads its midpoint."""
+    lo, hi = act_corr_bound(fn, 1.0, rho, derivative=True)
+    reference = _corr_reference(DERIVATIVES[fn], 1.0, rho)
+    with mpmath.workdps(30):
+        assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
+    assert hi - lo < width, float(hi - lo)
+    assert constants.act_corr_map(fn, 1.0, derivative=True)(rho) == float((lo + hi) / 2)
+
+
+@pytest.mark.parametrize("fn", [*PROGRAMS, "leaky_relu@0.2"])
+def test_derivative_programs_match_the_declared_derivatives(fn):
+    """`Program.derivative` of each activation's program, at 241 points of [-6, 6] off every kink, equals the
+    activation's declared numpy derivative (`Activation.derivative`) to float rounding."""
+    b, out = _program(fn)
+    slope = b.derivative(out, 0)
+    declared = constants._derivative(fn)
+    xs = np.linspace(-6.0137, 5.9871, 241)
+    computed = np.array([_run(b.instructions, float(x), FLOAT)[slope] for x in xs])
+    np.testing.assert_allclose(computed, declared(xs), rtol=1e-9, atol=1e-9)
+
+
+def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative():
+    """Each rule of `Program.derivative` against mpmath's numerical derivative of the program, on a program using
+    neg, inv, -, * and sq besides the activations' kinds; a slot other than var as the variable holds var fixed."""
+    b = Program()
+    x = b.var()
+    t = b.add(x, b.rat(2))
+    out = b.sub(b.mul(b.neg(b.inv(t)), b.sq(x)), b.sqrt(t))
+    slope = b.derivative(out, x)
+    y = b.scaled(3, x)
+    inner = b.derivative(b.sin(y), y)
+    fixed = b.derivative(b.mul(x, y), y)
+    with mpmath.workdps(30):
+        for point in (mpmath.mpf("0.7"), mpmath.mpf("-1.3")):
+            slots = _run(b.instructions, point, MP)
+            numerical = mpmath.diff(lambda v: _run(b.instructions, v, MP)[out], point)
+            assert float(slots[slope]) == pytest.approx(float(numerical), rel=1e-15)
+            assert float(slots[inner]) == pytest.approx(float(mpmath.cos(3 * point)), rel=1e-15)
+            assert float(slots[fixed]) == pytest.approx(float(point), rel=1e-15)

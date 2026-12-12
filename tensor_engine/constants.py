@@ -230,24 +230,25 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
     r = abs(input_rms)
     forms = _forms(fn, derivative)
-    if derivative and (r == 0 or forms is None):
-        return _remembered(fn, input_rms, rho, lambda: _derivative_corr(fn, input_rms, rho))
     if r == 0:
-        if float(_numpy(fn)(np.array(0.0))) == 0:
-            raise DerivationError(f"{fn}: the correlation is undefined at zero input RMS: both outputs are fn(0) = 0")
+        if (_gaussian(fn).derivative_at_zero if derivative else float(_numpy(fn)(np.array(0.0)))) == 0:
+            raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS" if derivative else
+                                  f"{fn}: the correlation is undefined at zero input RMS: both outputs are fn(0) = 0")
         return 1.0
     if forms is None:
-        return _certified_correlation(fn, r, rho)
+        return _certified_correlation(fn, r, rho, derivative)
     norm = forms.moment(2, r * r) if derivative else act_moment(fn, 2, r)
     if norm == 0:
         raise DerivationError(f"{fn}: the correlation is undefined: second moment zero")
     return forms.kernel(r * r, rho) / norm
 
 
-def _certified_correlation(fn: str, r: float, rho: float) -> float:
-    """The midpoint of `gauss_quad.act_corr_bound`, certified by `certified_midpoint`."""
+def _certified_correlation(fn: str, r: float, rho: float, derivative: bool) -> float:
+    """The midpoint of `gauss_quad.act_corr_bound` (of fn' where ``derivative``), certified by `certified_midpoint`."""
     from .gauss_quad import act_corr_bound
-    return certified_midpoint(f"{fn}: the correlation map at input RMS {r:g}, rho {rho:g}", *act_corr_bound(fn, r, rho))
+    name = f"{fn}'" if derivative else fn
+    return certified_midpoint(f"{name}: the correlation map at input RMS {r:g}, rho {rho:g}",
+                              *act_corr_bound(fn, r, rho, derivative=derivative))
 
 
 def certified_midpoint(what: str, low, high) -> float:
@@ -260,22 +261,6 @@ def certified_midpoint(what: str, low, high) -> float:
         raise DerivationError(f"{what} is certified only to [{float(low):.9g}, {float(high):.9g}] (width "
                               f"{float(high - low):.3g}), wider than {MOMENT_TOLERANCE:g} of its least |h|, |1 - h|")
     return float((low + high) / 2)
-
-
-# (activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids of the
-# objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry activation's
-# repeated `act_corr_map` derivative reading is integrated once
-_CORRELATIONS: dict = {}
-
-
-def _remembered(fn: str, input_rms: float, rho: float, compute):
-    kept = (_numpy(fn), _gaussian(fn).derivative, _GL_NODES, _GL_WEIGHTS, quad)
-    declared = _gaussian(fn)
-    key = (fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
-           INV_SQRT_2PI, *map(id, kept))
-    if key not in _CORRELATIONS:
-        _CORRELATIONS[key] = compute(), kept
-    return _CORRELATIONS[key][0]
 
 
 def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = (),
@@ -390,26 +375,13 @@ def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, co
     return value
 
 
-def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
-    """Correlation of the activation's analytic derivative (`Activation.derivative`) by `_act_corr_value`."""
-    g = _derivative(fn)
-    r = abs(input_rms)
-    if r == 0:
-        if _gaussian(fn).derivative_at_zero == 0:
-            raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS")
-        return 1.0
-    points = _gaussian(fn).breakpoints
-    norm = _quadrature(lambda x: g(x) ** 2, r, points)
-    if norm == 0:
-        raise DerivationError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, g, r, rho, points, norm, "act_corr_map derivative")
-
-
 def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
     """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its
     backward factor fn'(x)) from its inputs' (Mehler's formula; h(1) = 1): `act_corr`'s values: from a closed form
-    where one exists, else certified (each nonzero value of certified sign, 0 only where certified exactly 0); the
-    derivative's from its closed form or quadrature."""
+    where one exists, else certified (each nonzero value of certified sign, 0 only where certified exactly 0), the
+    derivative's too, of the program's exact derivative (`gauss_quad.Program.derivative`; not of torch's backward
+    where the activation has a `program_excess`: softplus above its threshold, where torch's derivative is exactly 1);
+    refused where the derivative has a kink inside a cell or the activation has no program."""
     cache = {}
 
     def scalar(rho: float) -> float:

@@ -3,7 +3,9 @@
 (`Core/Parity.lean`, `parity_sound`, `parity_odd_expectation`: E g(Z) = 0). Python only chooses the cells; the
 core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
 activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
-threshold), which the enclosures of its moments do not include."""
+threshold), which the enclosures of its moments do not include; its derivative program (`Program.derivative`) is the
+program's exact derivative, which differs from the executed backward where the program differs from the executed
+function (softplus above its threshold: torch's backward is exactly 1 there)."""
 from __future__ import annotations
 
 import math
@@ -83,6 +85,49 @@ class Program:
 
     def scaled(self, q, i: int) -> int:
         return self.mul(self.rat(q), i)
+
+    def derivative(self, slot: int, wrt: int) -> int:
+        """The slot of d(``slot``)/d(slot ``wrt``) by forward-mode differentiation, every other slot (``x`` too) held
+        fixed: one rule per instruction kind. `inv` of a vanishing `sqrt` (a kink) makes the core refuse the cell."""
+        tangents: dict[int, int | None] = {}
+
+        def tangent(k: int) -> int | None:
+            if k not in tangents:
+                tangents[k] = self.rat(1) if k == wrt else self._tangent(k, tangent)
+            return tangents[k]
+
+        out = tangent(slot)
+        return self.rat(0) if out is None else out
+
+    def _tangent(self, k: int, tangent) -> int | None:
+        """The slot of d(slot k)/d(wrt), given the memoised ``tangent`` of earlier slots; None where it is 0."""
+        op, *args = self.instructions[k].split()
+        if op in ("r", "pi", "x"):
+            return None
+        i, *rest = map(int, args)
+        ti = tangent(i)
+        if op in ("+", "-", "*"):
+            j, = rest
+            tj = tangent(j)
+            if op == "*":
+                terms = [self.mul(a, b) for a, b in ((ti, j), (i, tj)) if a is not None and b is not None]
+                return self.add(*terms) if len(terms) == 2 else terms[0] if terms else None
+            if tj is None or ti is None:
+                return ti if tj is None else tj if op == "+" else self.neg(tj)
+            return self._push(op, ti, tj)
+        if ti is None:
+            return None
+        half = Fraction(1, 2)
+        slope = {"neg": lambda: self.rat(-1),
+                 "sq": lambda: self.scaled(2, i),
+                 "inv": lambda: self.neg(self.sq(k)),
+                 "sqrt": lambda: self.inv(self.scaled(2, k)),
+                 "exp": lambda: k,
+                 "tanh": lambda: self.sub(self.rat(1), self.sq(k)),
+                 "erf": lambda: self.mul(self.scaled(2, self.inv(self.sqrt(self.pi()))), self.exp(self.neg(self.sq(i)))),
+                 "sin": lambda: self.sin(self.add(i, self.scaled(half, self.pi()))),
+                 "softplus": lambda: self.scaled(half, self.add(self.rat(1), self.tanh(self.scaled(half, i))))}
+        return self.mul(slope[op](), ti)
 
     def power(self, i: int, p: int) -> int:
         """Slot i to the p-th power (p >= 1), by squaring."""
@@ -202,20 +247,22 @@ def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
 
 
 @lru_cache(maxsize=256)
-def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE) -> tuple:
-    """Certified enclosures of E fn(rZ)^2 and of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite
-    polynomials), from one program in one core request per refinement, each c_k refined to `TOLERANCE` of its
-    Cauchy-Schwarz size sqrt(k! E fn(rZ)^2) (a zero c_k too); c_k = 0 exactly where the core certifies fn(rZ) He_k(Z)
-    odd (`parities`; the true coefficient, fn(rZ) being in L2 by the energy slot's certified integrability,
-    `expectMany_sound`). The program reads fn(rZ) / `moment_unit`, scaled back exactly, as `act_moment_bound`."""
+def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, derivative: bool = False) -> tuple:
+    """Certified enclosures of E g(rZ)^2 and of c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite
+    polynomials), g = fn (``derivative``: fn', the program's forward-mode derivative, `Program.derivative`), from one
+    program in one core request per refinement, each c_k refined to `TOLERANCE` of its Cauchy-Schwarz size
+    sqrt(k! E g(rZ)^2) (a zero c_k too); c_k = 0 exactly where the core certifies g(rZ) He_k(Z) odd (`parities`; the
+    true coefficient, g(rZ) being in L2 by the energy slot's certified integrability, `expectMany_sound`). fn(rZ) is
+    read as fn(rZ) / `moment_unit`, scaled back exactly, as `act_moment_bound`; fn' is not scaled."""
     r = Fraction(abs(input_rms))
-    unit = moment_unit(fn, r)
+    unit = Fraction(1) if derivative else moment_unit(fn, r)
     if unit < MIN_RMS:
         raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(r):g} < 2^-32: the core's "
                               "precision is absolute (2^-64)")
     b = Program()
     z = b.var()
-    g = b.scaled(1 / unit, _activation(fn, b, b.scaled(r, z)))
+    x = b.scaled(r, z)
+    g = b.derivative(_activation(fn, b, x), x) if derivative else b.scaled(1 / unit, _activation(fn, b, x))
     products, previous, current = [g], b.rat(1), z
     for k in range(1, degree + 1):
         if k > 1:       # He_k = z He_(k-1) - (k - 1) He_(k-2)
@@ -235,19 +282,20 @@ def _square(c: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
     return (min(lo * lo, hi * hi) if lo * hi > 0 else Fraction(0)), max(lo * lo, hi * hi)
 
 
-def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E fn(x) fn(y) / E fn(x)^2 for x, y ~ N(0, input_rms^2) with correlation ``rho``, by
-    Mehler's formula E fn(x) fn(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`): truncated after each
-    d <= ``degree``, its tail lies between 0 and rho^(d+1) (E fn(x)^2 - sum_(k <= d) c_k^2 / k!) (Parseval:
-    sum_k c_k^2 / k! = E fn(x)^2), within that magnitude of 0 for rho < 0; the tightest of these enclosures. Both
+def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
+                   derivative: bool = False) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E g(x) g(y) / E g(x)^2, g = fn (``derivative``: fn'), for x, y ~ N(0, input_rms^2)
+    with correlation ``rho``, by Mehler's formula E g(x) g(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`): truncated after each
+    d <= ``degree``, its tail lies between 0 and rho^(d+1) (E g(x)^2 - sum_(k <= d) c_k^2 / k!) (Parseval:
+    sum_k c_k^2 / k! = E g(x)^2), within that magnitude of 0 for rho < 0; the tightest of these enclosures. Both
     are classical facts of the Hermite basis of L2(N(0, 1)), cited, not formalised: certified only given them.
     Exactly 1 at rho = 1, and within [-1, 1] (Cauchy-Schwarz)."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
-    (floor, energy), coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree)
+    (floor, energy), coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree, derivative)
     if floor <= 0:
-        raise DerivationError(f"{fn}: E fn(x)^2 is not certified positive at input RMS {input_rms}")
+        raise DerivationError(f"{fn + "'" * derivative}: E g(x)^2 is not certified positive at input RMS {input_rms}")
     if rho == 1:
         return Fraction(1), Fraction(1)
     low = high = captured = Fraction(0)

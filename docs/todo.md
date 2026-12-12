@@ -248,8 +248,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     pool's shared-Gram stream, score RMS > 48 (refused); top-k `Visibility.mask` → hypergeometric weights.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
-    (c) Scalar constants: the derivative maps of the smooth activations without a closed kernel (tanh, silu, ...) still
-    take a 2-D correlation quadrature (their value maps read `act_corr_bound`); `gamma_root` 7 % high (exact via the
+    (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
+    `Program.derivative` (certified; a kink in a derivative program refuses); `gamma_root` 7 % high (exact via the
     Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
