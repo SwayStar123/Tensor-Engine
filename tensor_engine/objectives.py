@@ -87,13 +87,17 @@ def _score_classes(boundary) -> Mono | None:
             if restriction is not None or counts != (ONE,):
                 return None
             restriction = t
-        elif len(op.inputs) == 1 and prim.key_inputs(op):
-            m = prim.index_map(op)
-            pointwise &= (m.rows == 1 and m.inputs[0].kind == m.inputs[0].keys == "identity"
-                          and (prim.elementwise and op.param is None or prim.applies_matrix(op)))
-        else:
+            t = op.inputs[0]
+            continue
+        # A fixed grid can be the sole key-carrying operand, even when other inputs supply weights.
+        carried = prim.pairwise_key_inputs(op)
+        if len(carried) != 1:
             return None
-        t = op.inputs[0]
+        (i,) = carried
+        m = prim.index_map(op)
+        pointwise &= (len(op.inputs) == 1 and m.rows == 1 and m.inputs[i].kind == m.inputs[i].keys == "identity"
+                      and (prim.elementwise and op.param is None or prim.applies_matrix(op)))
+        t = op.inputs[i]
     return None
 
 
