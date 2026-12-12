@@ -46,23 +46,28 @@ lemma mixed_term_instance :
   have hg : MixedGrowth S 2 f (fun l => P.star 2 l) := by
     refine ⟨1, zero_lt_one, 1, zero_le_one, 0, 1, 1 / 2, by norm_num, by norm_num, ?_⟩
     intro u a _
-    change |eg u 0 * √|eg u 1|| ≤ _
+    change abs (eg u 0 * Real.sqrt (abs (eg u 1))) ≤ _
     rw [abs_mul, abs_of_nonneg (Real.sqrt_nonneg _), ← Real.sqrt_eq_rpow, one_mul, pow_one, pow_zero]
-    have h0 := (mask_zero u (by decide)).trans (le_add_of_nonneg_left (by norm_num))
-    have h1 := Real.sqrt_le_sqrt ((mask_one u).trans (le_add_of_nonneg_left (by norm_num)))
+    have h0 : |eg u 0| ≤ 1 + ‖mask S u‖ :=
+      (mask_zero u (by decide)).trans (le_add_of_nonneg_left zero_le_one)
+    have h1 : √|eg u 1| ≤ √(1 + ‖mask Sᶜ u‖) :=
+      Real.sqrt_le_sqrt ((mask_one u).trans (le_add_of_nonneg_left zero_le_one))
     exact (mul_le_mul h0 h1 (Real.sqrt_nonneg _) (by positivity)).trans (by
       have hn : 0 ≤ (1 + ‖mask Sᶜ u‖) ^ (2 / (2 : ℝ)) := Real.rpow_nonneg (by positivity) _
       linarith)
   have hosc : Oscillation 2 f (P.law 2) (fun l => P.star 2 l) := by
     let w (r : ℝ) := r + Real.sqrt r
-    apply oscillation_of_modulus w (fun r hr => ?_) (by dsimp [w]; fun_prop) (by simp [w])
-    · exact ⟨add_nonneg hr.1.le (Real.sqrt_nonneg _),
-        add_le_add hr.2 (by simpa only [Real.sqrt_one] using Real.sqrt_le_sqrt hr.2)⟩
+    refine oscillation_of_modulus w ?_ (by dsimp [w]; fun_prop) (by simp [w]) ?_
+    · intro r hr
+      have hsqrt : √r ≤ 1 := by simpa only [Real.sqrt_one] using Real.sqrt_le_sqrt hr.2
+      exact ⟨add_nonneg hr.1.le (Real.sqrt_nonneg _),
+        (add_le_add hr.2 hsqrt).trans_eq (by norm_num)⟩
     · intro u r hr v a huv _
-      change |eg v 0 * √|eg v 1| - eg u 0 * √|eg u 1|| ≤ (r + √r) * (1 + ‖u‖) ^ 2
+      change abs (eg v 0 * Real.sqrt (abs (eg v 1)) -
+        eg u 0 * Real.sqrt (abs (eg u 1))) ≤ (r + √r) * (1 + ‖u‖) ^ 2
       have h0 := (abs_eg_sub_le_norm v u 0).trans huv
       have h1 := (abs_eg_sub_le_norm v u 1).trans huv
-      have he : |√|eg v 1| - √|eg u 1|| ≤ √r := by
+      have he : abs (Real.sqrt (abs (eg v 1)) - Real.sqrt (abs (eg u 1))) ≤ √r := by
         refine (abs_sqrt_sub_le_sqrt_abs_sub (abs_nonneg _) (abs_nonneg _)).trans ?_
         exact Real.sqrt_le_sqrt ((abs_abs_sub_abs_le_abs_sub _ _).trans h1)
       have hx : |eg v 0| ≤ 1 + ‖u‖ :=
@@ -73,7 +78,8 @@ lemma mixed_term_instance :
       rw [show eg v 0 * √|eg v 1| - eg u 0 * √|eg u 1| =
         eg v 0 * (√|eg v 1| - √|eg u 1|) + (eg v 0 - eg u 0) * √|eg u 1| by ring]
       calc
-        _ ≤ |eg v 0| * |√|eg v 1| - √|eg u 1|| + |eg v 0 - eg u 0| * √|eg u 1| := by
+        _ ≤ |eg v 0| * abs (Real.sqrt (abs (eg v 1)) - Real.sqrt (abs (eg u 1))) +
+            |eg v 0 - eg u 0| * √|eg u 1| := by
           simpa only [abs_mul, abs_of_nonneg (Real.sqrt_nonneg _)] using
             abs_add_le (eg v 0 * (√|eg v 1| - √|eg u 1|)) ((eg v 0 - eg u 0) * √|eg u 1|)
         _ ≤ (1 + ‖u‖) * √r + r * (1 + ‖u‖) :=
@@ -92,6 +98,7 @@ lemma mixed_term_instance :
         0, oscillation_of_modulus (fun _ => 0) (by simp) continuousAt_const rfl (by simp)⟩
       intro u a _
       simp
+      linarith [norm_nonneg (mask Sᶜ u)]
     · have he : k = 2 := by omega
       subst k
       refine ⟨?_, hg, 2, hosc⟩
@@ -105,7 +112,7 @@ lemma mixed_term_instance :
     refine ⟨(Measurable.measurable_eg _ _).comp measurable_fst,
       ⟨1, zero_lt_one, 1, zero_le_one, 1, 0, 0, le_rfl, by norm_num, ?_⟩, 0, ?_⟩
     · intro u a _
-      rw [one_mul, pow_one, pow_zero, Real.rpow_zero, mul_one, div_one, Real.rpow_two]
+      rw [one_mul, pow_one, pow_zero, Real.rpow_zero, mul_one, Nat.cast_one, div_one, Real.rpow_two]
       linarith only [mask_zero u (by decide), sq_nonneg (1 + ‖mask Sᶜ u‖)]
     · apply oscillation_of_modulus id (fun r hr => ⟨hr.1.le, hr.2.trans (by norm_num)⟩) continuousAt_id rfl
       intro u r _ v a hv _
