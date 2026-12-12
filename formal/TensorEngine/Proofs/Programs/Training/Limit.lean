@@ -105,9 +105,6 @@ lemma reg_feat {φ' : ℝ → ℝ} {M : ℝ} (hm : Measurable φ') (hM : ∀ x, 
 
 end Rows
 
-lemma reg_scalar {k : ℕ} (c : ℝ) : LocReg (K := k) (fun θ _ => θ) c :=
-  LocReg.param fun _ _ => le_of_eq (Real.norm_eq_abs _).symm
-
 lemma memLp_out_row {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (ξ : Fin d → ℝ) :
     MemLp (fun r : Fin (d + 1) → ℝ => vrow r * φ (hrow ξ r)) 2 (stdPi (d + 1)) :=
   ((reg_vrow (θ₀ := (0 : ℝ))).mul ((reg_hrow ξ).comp hφ)).memLp

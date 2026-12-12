@@ -6,9 +6,28 @@ open MeasureTheory Filter Topology
 
 noncomputable section
 
-namespace TensorEngine.Programs.GenX.NonSmooth.LocReg
+namespace TensorEngine.Programs.GenX.NonSmooth
+
+lemma norm_fin1 (u : Fin 1 → ℝ) : ‖u‖ = |u 0| := by
+  rw [Pi.norm_def]
+  simp
+
+lemma pl1_fin {F : ℝ → ℝ} {L : ℝ} {p : ℕ} :
+    (∀ a b, |F a - F b| ≤ L * (1 + |a| + |b|) ^ p * |a - b|) ↔
+      Limits.PseudoLipschitz (fun u : Fin 1 → ℝ => F (u 0)) L p := by
+  refine ⟨fun h u u' => ?_, fun h a b => ?_⟩
+  · simpa [norm_fin1] using h (u 0) (u' 0)
+  · simpa [norm_fin1] using h (fun _ => a) (fun _ => b)
+
+lemma reg_scalar {k : ℕ} (c : ℝ) : LocReg (K := k) (fun θ _ => θ) c :=
+  LocReg.param fun _ _ => le_of_eq (Real.norm_eq_abs _).symm
+
+namespace LocReg
 
 variable {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ} {θ₀ : Θ} {F : Θ → (Fin K → ℝ) → ℝ}
+
+lemma coord {r : ℕ} {a : Fin r → ℝ} (i : Fin r) : LocReg (K := K) (fun θ _ => θ i) a :=
+  LocReg.param fun θ θ' => norm_le_pi_norm (θ - θ') i
 
 lemma of_row {a : (Fin K → ℝ) → ℝ} (ha : Measurable a) {C : ℝ} (hC : 0 ≤ C) (q : ℕ)
     (hb : ∀ r, |a r| ≤ C * (1 + ‖r‖) ^ q) : LocReg (fun (_ : Θ) r => a r) θ₀ :=
@@ -23,16 +42,13 @@ lemma sq (hF : LocReg F θ₀) : LocReg (fun θ r => F θ r ^ 2) θ₀ :=
 
 lemma comp (hF : LocReg F θ₀) {φ : ℝ → ℝ} {L : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ L * |x - y|) :
     LocReg (fun θ r => φ (F θ r)) θ₀ := by
-  have hp : Limits.PseudoLipschitz (fun x : Fin 1 → ℝ => φ (x 0)) L 0 := by
-    intro x y
-    simp only [pow_zero, mul_one]
-    have he : x - y = fun _ => x 0 - y 0 := by
-      funext i
-      fin_cases i
-      rfl
-    rw [he, pi_norm_const, Real.norm_eq_abs]
-    exact hφ (x 0) (y 0)
+  have hp : Limits.PseudoLipschitz (fun x : Fin 1 → ℝ => φ (x 0)) L 0 :=
+    pl1_fin.1 fun x y => by simpa using hφ x y
   exact LocReg.comp_pl hp (F := fun _ => F) fun _ => hF
+
+lemma comp_lipschitz (hF : LocReg F θ₀) {φ : ℝ → ℝ} {L : NNReal} (hφ : LipschitzWith L φ) :
+    LocReg (fun θ r => φ (F θ r)) θ₀ :=
+  hF.comp (L := L) fun x y => by simpa [Real.dist_eq] using hφ.dist_le_mul x y
 
 /-- A bounded map Lipschitz on each open half-line needs no continuity at zero. -/
 lemma jump (hF : LocReg F θ₀) {ψ : ℝ → ℝ} {M L : ℝ} (hm : Measurable ψ)
@@ -82,4 +98,6 @@ lemma ratio {N : Θ → (Fin K → ℝ) → ℝ} (hF : LocReg F θ₀) (hN : Loc
     (ae_of_all _ fun _ => hc.continuousAt)
   exact (hF.mul hi).congr fun θ r => by simp only [g, abs_of_nonneg (hn θ r), div_eq_mul_inv]
 
-end TensorEngine.Programs.GenX.NonSmooth.LocReg
+end LocReg
+
+end TensorEngine.Programs.GenX.NonSmooth

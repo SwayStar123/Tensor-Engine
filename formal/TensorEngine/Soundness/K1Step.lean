@@ -160,19 +160,15 @@ lemma reg_phiShift (hS : Hyp S) (σ : ℝ) (θs : Fin 2 → ℝ) :
     LocReg (fun θ r => S.φ (hShift S σ (θ 0) r)) θs := by
   obtain ⟨_, hφ⟩ := hS.lip
   obtain ⟨_, hΛ⟩ := lamK_lip S hS
-  have ht : LocReg (K := d + 1) (fun θ _ => θ 0) θs :=
-    LocReg.param fun θ θ' => norm_le_pi_norm (θ - θ') 0
-  have h := (ht.mul (lin_bRow S hS).reg).comp (lip_abs hΛ)
-  exact ((lin_hRow S hS).reg.sub (h.const_mul σ)).comp (lip_abs hφ)
+  have h := ((LocReg.coord (a := θs) 0).mul (lin_bRow S hS).reg).comp_lipschitz hΛ
+  exact ((lin_hRow S hS).reg.sub (h.const_mul σ)).comp_lipschitz hφ
 
 lemma reg_psiC (hS : Hyp S) (σ : ℝ) (θs : Fin 2 → ℝ) : LocReg (psiC S σ) θs :=
   lin_last.reg.mul ((reg_phiShift S hS σ θs).sub (lin_phiRow S hS).reg)
 
 lemma reg_psiT (hS : Hyp S) (σ : ℝ) (θs : Fin 2 → ℝ) : LocReg (psiT S σ) θs := by
   obtain ⟨_, hd⟩ := dnK_lip S hS
-  have ht : LocReg (K := d + 1) (fun θ _ => θ 1) θs :=
-    LocReg.param fun θ θ' => norm_le_pi_norm (θ - θ') 1
-  exact ((ht.mul (lin_phiRow S hS).reg).comp (lip_abs hd)).mul (reg_phiShift S hS σ θs)
+  exact (((LocReg.coord (a := θs) 1).mul (lin_phiRow S hS).reg).comp_lipschitz hd).mul (reg_phiShift S hS σ θs)
 
 end Rows
 
@@ -200,7 +196,7 @@ lemma cvP_par (hS : Hyp S) :
       (continuousAt_const.div continuousAt_id (Real.sqrt_pos.2 (phi_hRowK_pos S hS)).ne')
 
 /-- The row average with the random scales converges to its limit at the limit scales. -/
-lemma cvP_rowParam (hS : Hyp S) {G : (Fin 2 → ℝ) → (Fin (d + 1) → ℝ) → ℝ}
+private lemma cvP_rowsOf_reg (hS : Hyp S) {G : (Fin 2 → ℝ) → (Fin (d + 1) → ℝ) → ℝ}
     (hG : LocReg G (parStar S)) :
     CvP (law 1 d) (fun n z => (∑ i, G (parOf S (rowsOf z)) (rowsOf z i)) / n)
       (∫ r, G (parStar S) r ∂(stdPi (d + 1))) :=
@@ -400,7 +396,7 @@ theorem coherence_one : Coherence 1 := by
   refine aboveP_abs_of_two (X := fun _ z => S.coh (xstar 1) z)
     (Y₁ := fun n z => (∑ i, psiC S 1 (parOf S (rowsOf z)) (rowsOf z i)) / n)
     (Y₂ := fun n z => (∑ i, psiC S (-1) (parOf S (rowsOf z)) (rowsOf z i)) / n) hB
-    (cvP_rowParam S hS (reg_psiC S hS 1 _)) (cvP_rowParam S hS (reg_psiC S hS (-1) _))
+    (cvP_rowsOf_reg S hS (reg_psiC S hS 1 _)) (cvP_rowsOf_reg S hS (reg_psiC S hS (-1) _))
     (integral_psiC_ne S hS (Or.inl rfl)) (integral_psiC_ne S hS (Or.inr rfl)) ?_
   filter_upwards [eventually_gt_atTop 0] with n hn z hz
   have hr : layerRms (S.grad (S.init (xstar 1) z)) 0 ≠ 0 := hz
@@ -422,8 +418,8 @@ theorem outChange_one : OutChange 1 := by
         S.c (Fin.last 1, .mu) * σ * ((∑ i, psiT S σ (parOf S (rowsOf z)) (rowsOf z i)) / n))
       (S.c (Fin.last 1, .sigma) * ∫ r, psiC S σ (parStar S) r ∂(stdPi (d + 1)) -
         S.c (Fin.last 1, .mu) * σ * ∫ r, psiT S σ (parStar S) r ∂(stdPi (d + 1))) := fun σ =>
-    ((CvP.const _).mul (cvP_rowParam S hS (reg_psiC S hS σ _))).sub
-      ((CvP.const _).mul (cvP_rowParam S hS (reg_psiT S hS σ _)))
+    ((CvP.const _).mul (cvP_rowsOf_reg S hS (reg_psiC S hS σ _))).sub
+      ((CvP.const _).mul (cvP_rowsOf_reg S hS (reg_psiT S hS σ _)))
   refine aboveP_abs_of_two (X := fun _ z => S.f1 (xstar 1) z - S.f0 (xstar 1) z) hB (hlim 1)
     (hlim (-1)) (outLimit_ne S hS (Or.inl rfl)) (outLimit_ne S hS (Or.inr rfl)) ?_
   filter_upwards [eventually_gt_atTop 0] with n hn z hz

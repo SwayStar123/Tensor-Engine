@@ -1,6 +1,7 @@
 /- Forward init at x* for every depth (`DeepInit k`): the empirical law of each init pre-activation h_m is the
    centred Gaussian of the deterministic scale `Setup.scale m` (`cvP_hInit`, for every pseudo-Lipschitz test
    function), by induction on m through the Gaussian conditioning of one hidden weight at a time. -/
+import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.GaussLayer
 import TensorEngine.Soundness.RatesProd
@@ -111,10 +112,8 @@ private lemma cvP_succ (hS : Hyp S)
   -- the law of large numbers with the random scale `c rms (hidIn)`
   have hr : LocReg (fun θ (x : Fin 1 → ℝ) => F (c * θ * x 0)) ρ := by
     obtain ⟨_, _, h⟩ := hF
-    have ht : LocReg (K := 1) (fun θ _ => θ) ρ :=
-      LocReg.param fun _ _ => le_of_eq (Real.norm_eq_abs _).symm
     exact LocReg.comp_pl (pl1_fin.1 h) (F := fun _ θ x => c * θ * x 0)
-      fun _ => ((LocReg.const c).mul ht).mul (LocReg.of_pl (Programs.pseudoLipschitz_coord 0))
+      fun _ => ((reg_scalar ρ).const_mul c).mul (LocReg.of_pl (Programs.pseudoLipschitz_coord 0))
   have h2 := lln_paramProd (fun n => stdG (HidRest k d n m)) (Ψ := fun θ x => F (c * θ * x)) hr h1
   -- given the past, weight m's output is `rms · ζ` (`gaussLayer`)
   have hrms : ∀ n, Measurable fun r : HidRest k d n m → ℝ => rms (hidIn m S p r) := fun n => by

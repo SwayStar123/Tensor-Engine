@@ -125,6 +125,7 @@ theorem chiHatB_eq {n : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ
   rw [out_trajB_eq]
   rfl
 
+/-- The SGD rows are locally regular through the observed horizon. -/
 theorem rsB_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (η : ℝ) (B : ℕ)
     (ξs : ℕ → Fin d → ℝ) (T : ℕ) (θ0 : ParT T) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
     (hrule : ∀ F, LocReg (Θ := ParT T) F θ0 → P F → LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) θ0)
@@ -146,6 +147,7 @@ theorem rsB_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ
       · have hs := LocReg.finset_sum (Finset.range B) fun b hb => (hc b hb).mul ((hh b).comp hφ)
         exact hv.sub ((hs.div_const B).const_mul η)
 
+/-- Batch SGD limits through H loss gradients under a local regularity rule for the derivative. -/
 theorem batchSGD_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ : ℝ}
     (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hℓ : ∀ b, Continuous (dloss b)) (η : ℝ) {B : ℕ}
     (ξs : ℕ → Fin d → ℝ) (H : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)

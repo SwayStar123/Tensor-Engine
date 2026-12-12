@@ -1,5 +1,6 @@
 /- Row views of the layer model and the two sweeps that need no function: `cvP_kSu` (su upward), `cvP_kKappa` and
    `cvP_kR` (κ → 0 and R downward). -/
+import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Soundness.LlnKAvg
 import TensorEngine.Soundness.SignsK
 
@@ -113,31 +114,31 @@ variable (hS : Hyp S) (u : Fin (k - 1)) {θs : Fin 8 → ℝ}
 
 include hS
 
-private lemma lp_phiH : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x)) θs := by
+private lemma reg_phiH : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x)) θs := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact lp_comp (lp_hUp S u) hK
+  exact LocReg.comp_lipschitz (reg_hUp S u) hK
 
 private lemma iU1 : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x) ^ 2) θs :=
-  (lp_phiH hS u).sq
+  (reg_phiH hS u).sq
 
 private lemma iU2 : LocReg (fun θ (x : Fin 3 → ℝ) => tUp S u (lo7 θ) x ^ 2) θs :=
-  (lp_tUp S u hS).sq
+  (reg_tUp S u hS).sq
 
 private lemma iU3 : LocReg (fun θ (x : Fin 3 → ℝ) => x 0 * tUp S u (lo7 θ) x) θs :=
-  (lp_x 0).mul (lp_tUp S u hS)
+  (reg_x 0).mul (reg_tUp S u hS)
 
 private lemma iU4 : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x) * x 1) θs :=
-  (lp_phiH hS u).mul (lp_x 1)
+  (reg_phiH hS u).mul (reg_x 1)
 
 lemma iU5 : LocReg (fun θ (x : Fin 3 → ℝ) => tUp S u (lo7 θ) x * x 2) θs :=
-  (lp_tUp S u hS).mul (lp_x 2)
+  (reg_tUp S u hS).mul (reg_x 2)
 
 private lemma iB2 : LocReg (fun θ (r : Fin (d + 1) → ℝ) => tBot S (lo7 θ) r ^ 2) θs :=
-  (lp_tBot S hS).sq
+  (reg_tBot S hS).sq
 
 private lemma iB3 : LocReg (fun _ (r : Fin (d + 1) → ℝ) => S.φ (hRowK S r) * r (Fin.last d)) θs := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact (lp_comp (lp_hRow S hS) hK).mul lp_eta
+  exact (LocReg.comp_lipschitz (reg_hRow S hS) hK).mul reg_eta
 
 private lemma zU3 {θs : Fin 7 → ℝ} (h2 : θs 2 = 0) : ∫ w, w 0 * tUp S u θs w ∂stdPi 3 = 0 := by
   obtain ⟨h1, h2'⟩ := cont_aux hS

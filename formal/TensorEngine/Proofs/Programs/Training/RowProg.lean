@@ -21,6 +21,7 @@ instance (T : ℕ) : SeminormedAddCommGroup (ParT T) :=
 
 variable {T k : ℕ}
 
+/-- Sup distance on the first T coordinates. -/
 def pd (T : ℕ) (θ θ' : ℕ → ℝ) : ℝ := ‖fun i : Fin T => θ i - θ' i‖
 
 lemma ParT.norm_sub (θ θ' : ParT T) : ‖θ - θ'‖ = pd T θ θ' := rfl

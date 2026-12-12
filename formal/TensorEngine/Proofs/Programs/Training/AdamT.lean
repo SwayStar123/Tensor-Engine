@@ -220,6 +220,7 @@ theorem rsA_moment_bound (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (hβ�
       · exact ema_bound hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hK (hj j).1 (hj j).2
       · exact ema_bound hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hK hNv hmv
 
+/-- The Adam rows and their rescaled moments are locally regular through the observed horizon. -/
 theorem rsA_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) {η ε β₁ β₂ : ℝ}
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
     (T : ℕ) (θ0 : ParT T) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
@@ -268,6 +269,7 @@ theorem rsA_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ
         exact ⟨h3.congr fun θ r => by simp only [rsA, S], h1.congr fun θ r => by simp only [rsA, S],
           h2.congr fun θ r => by simp only [rsA, S]⟩
 
+/-- Batch Adam limits through H loss gradients under a local regularity rule for the derivative. -/
 theorem adamT_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ : ℝ}
     (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hℓ : ∀ b, Continuous (dloss b)) {η ε β₁ β₂ : ℝ}
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ) (H : ℕ)

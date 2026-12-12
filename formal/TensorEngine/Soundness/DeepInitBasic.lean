@@ -3,6 +3,7 @@
    maps, and the deterministic scales `Setup.scale` (positive for every layer). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Soundness.Act
 
@@ -13,6 +14,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (CvP)
+open Programs.GenX.NonSmooth (pl1_fin norm_fin1)
 
 /-! ### Pseudo-Lipschitz functions of one variable -/
 
@@ -20,17 +22,6 @@ open Programs (CvP)
     Test functions: `φ²`, `φ⁴` (`Setup.pl1_phi`, `PL1.sq`), `(φ')²` (`PL1.of_lipschitz` on `hS.lipDeriv`). -/
 def PL1 (F : ℝ → ℝ) : Prop :=
   ∃ (L : ℝ) (p : ℕ), ∀ a b, |F a - F b| ≤ L * (1 + |a| + |b|) ^ p * |a - b|
-
-private lemma norm_fin1 (u : Fin 1 → ℝ) : ‖u‖ = |u 0| := by
-  rw [Pi.norm_def]
-  simp
-
-lemma pl1_fin {F : ℝ → ℝ} {L : ℝ} {p : ℕ} :
-    (∀ a b, |F a - F b| ≤ L * (1 + |a| + |b|) ^ p * |a - b|) ↔
-      Limits.PseudoLipschitz (fun u : Fin 1 → ℝ => F (u 0)) L p := by
-  refine ⟨fun h u u' => ?_, fun h a b => ?_⟩
-  · simpa [norm_fin1] using h (u 0) (u' 0)
-  · simpa [norm_fin1] using h (fun _ => a) (fun _ => b)
 
 namespace PL1
 

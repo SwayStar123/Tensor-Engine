@@ -1,5 +1,6 @@
 /- Row averages of polynomially Lipschitz g(P, h, h', η) over one layer's rows at random parameters θ and a random
    function F: `LocReg` pieces of the layer-m row functions and the LLN `cvP_avgUp` / `cvP_avgBot`. -/
+import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Soundness.K1Step
 import TensorEngine.Soundness.LlnKBasic
 import TensorEngine.Soundness.ModelK
@@ -29,60 +30,53 @@ section Pieces
 
 variable {k d : ℕ} (S : Setup k d) {r : ℕ} {θs : Fin 8 → ℝ}
 
-lemma lp_coord (c : Fin 8) {q : ℕ} : LocReg (fun θ (_ : Fin q → ℝ) => θ c) θs :=
-  LocReg.param fun θ θ' => norm_le_pi_norm (θ - θ') c
+lemma reg_th (c : Fin 7) {q : ℕ} : LocReg (fun θ (_ : Fin q → ℝ) => lo7 θ c) θs :=
+  LocReg.coord c.castSucc
 
-lemma lp_th (c : Fin 7) {q : ℕ} : LocReg (fun θ (_ : Fin q → ℝ) => lo7 θ c) θs :=
-  lp_coord c.castSucc
-
-lemma lp_comp {q : ℕ} {F : (Fin 8 → ℝ) → (Fin q → ℝ) → ℝ} (hF : LocReg F θs) {φ : ℝ → ℝ} {K : NNReal}
-    (hφ : LipschitzWith K φ) : LocReg (fun θ x => φ (F θ x)) θs :=
-  LocReg.comp (φ := φ) (L := K) hF fun x y => lip_abs hφ x y
-
-lemma lp_x (j : Fin 3) : LocReg (fun _ (x : Fin 3 → ℝ) => x j) θs :=
+lemma reg_x (j : Fin 3) : LocReg (fun _ (x : Fin 3 → ℝ) => x j) θs :=
   LocReg.of_pl (Programs.pseudoLipschitz_coord j)
 
-lemma lp_eta : LocReg (fun _ (r : Fin (d + 1) → ℝ) => r (Fin.last d)) θs :=
+lemma reg_eta : LocReg (fun _ (r : Fin (d + 1) → ℝ) => r (Fin.last d)) θs :=
   LocReg.of_pl (Programs.pseudoLipschitz_coord (Fin.last d))
 
 /-! ### Layer-(u+1) rows -/
 
 variable (u : Fin (k - 1))
 
-lemma lp_hUp : LocReg (fun θ w => hUp S u (lo7 θ) w) θs :=
-  (((LocReg.const (S.c (hidL u, .sigma))).mul (lp_th 0)).mul (lp_x 0)).congr fun _ _ => rfl
+lemma reg_hUp : LocReg (fun θ w => hUp S u (lo7 θ) w) θs :=
+  (((LocReg.const (S.c (hidL u, .sigma))).mul (reg_th 0)).mul (reg_x 0)).congr fun _ _ => rfl
 
-lemma lp_tUp (hS : Hyp S) : LocReg (fun θ w => tUp S u (lo7 θ) w) θs := by
+lemma reg_tUp (hS : Hyp S) : LocReg (fun θ w => tUp S u (lo7 θ) w) θs := by
   obtain ⟨K, hK⟩ := hS.lip
   obtain ⟨K', hK'⟩ := hS.lipDeriv
-  have hh := lp_hUp S u (θs := θs)
-  exact (((lp_comp hh hK').mul ((lp_x 1).add (((lp_th 2).mul (lp_comp hh hK)).mul (lp_th 1)))).mul
-    (lp_th 3)).congr fun _ _ => rfl
+  have hh := reg_hUp S u (θs := θs)
+  exact (((LocReg.comp_lipschitz hh hK').mul ((reg_x 1).add (((reg_th 2).mul (LocReg.comp_lipschitz hh hK)).mul (reg_th 1)))).mul
+    (reg_th 3)).congr fun _ _ => rfl
 
-lemma lp_h'Up (hS : Hyp S) {Fl : ℝ → ℝ} {L : NNReal} (hFl : LipschitzWith L Fl) :
+lemma reg_h'Up (hS : Hyp S) {Fl : ℝ → ℝ} {L : NNReal} (hFl : LipschitzWith L Fl) :
     LocReg (fun θ w => h'Up S u (lo7 θ) Fl w) θs := by
-  have ht := lp_tUp S u hS (θs := θs)
-  exact (((LocReg.const (S.c (hidL u, .sigma))).mul ((((((lp_th 4).mul (lp_th 0)).mul (lp_x 0)).add
-    ((lp_th 5).mul ht)).add ((lp_th 6).mul (lp_x 2))))).sub
-    ((LocReg.const (S.c (hidL u, .mu))).mul (lp_comp ht hFl))).congr fun _ _ => rfl
+  have ht := reg_tUp S u hS (θs := θs)
+  exact (((LocReg.const (S.c (hidL u, .sigma))).mul ((((((reg_th 4).mul (reg_th 0)).mul (reg_x 0)).add
+    ((reg_th 5).mul ht)).add ((reg_th 6).mul (reg_x 2))))).sub
+    ((LocReg.const (S.c (hidL u, .mu))).mul (LocReg.comp_lipschitz ht hFl))).congr fun _ _ => rfl
 
 
 /-! ### Layer-0 rows -/
 
-lemma lp_hRow (hS : Hyp S) : LocReg (fun _ (r : Fin (d + 1) → ℝ) => hRowK S r) θs :=
+lemma reg_hRow (hS : Hyp S) : LocReg (fun _ (r : Fin (d + 1) → ℝ) => hRowK S r) θs :=
   (lin_hRow S hS).reg
 
-lemma lp_tBot (hS : Hyp S) : LocReg (fun θ (r : Fin (d + 1) → ℝ) => tBot S (lo7 θ) r) θs := by
+lemma reg_tBot (hS : Hyp S) : LocReg (fun θ (r : Fin (d + 1) → ℝ) => tBot S (lo7 θ) r) θs := by
   obtain ⟨K, hK⟩ := hS.lip
   obtain ⟨K', hK'⟩ := hS.lipDeriv
-  have hh := lp_hRow S hS (θs := θs)
-  exact (((lp_comp hh hK').mul (lp_eta.add (((lp_th 2).mul (lp_comp hh hK)).mul (lp_th 1)))).mul
-    (lp_th 3)).congr fun _ _ => rfl
+  have hh := reg_hRow S hS (θs := θs)
+  exact (((LocReg.comp_lipschitz hh hK').mul (reg_eta.add (((reg_th 2).mul (LocReg.comp_lipschitz hh hK)).mul (reg_th 1)))).mul
+    (reg_th 3)).congr fun _ _ => rfl
 
-lemma lp_h'Bot (hS : Hyp S) (σ : ℝ) :
+lemma reg_h'Bot (hS : Hyp S) (σ : ℝ) :
     LocReg (fun θ (r : Fin (d + 1) → ℝ) => h'Bot S σ (lo7 θ) r) θs := by
   obtain ⟨K, hK⟩ := lamK_lip S hS
-  exact ((lp_hRow S hS).sub ((lp_comp (lp_tBot S hS) hK).const_mul σ)).congr fun _ _ => rfl
+  exact ((reg_hRow S hS).sub ((LocReg.comp_lipschitz (reg_tBot S hS) hK).const_mul σ)).congr fun _ _ => rfl
 
 end Pieces
 
@@ -96,9 +90,9 @@ def upΨ (θ : Fin 8 → ℝ) (f : ℝ → ℝ) (x : Fin 3 → ℝ) : ℝ :=
 
 variable {S u g}
 
-lemma lp_upΨ (hS : Hyp S) (hg : PolyLip4 g) {Fl : ℝ → ℝ} {L : NNReal} (hFl : LipschitzWith L Fl)
+lemma reg_upΨ (hS : Hyp S) (hg : PolyLip4 g) {Fl : ℝ → ℝ} {L : NNReal} (hFl : LipschitzWith L Fl)
     (θs : Fin 8 → ℝ) : LocReg (fun θ x => upΨ S u g θ Fl x) θs :=
-  hg.reg (lp_coord (Fin.last 7)) (lp_hUp S u) (lp_h'Up S u hS hFl) (lp_x 1)
+  hg.reg (LocReg.coord (Fin.last 7)) (reg_hUp S u) (reg_h'Up S u hS hFl) (reg_x 1)
 
 /-- `Ψ θ f` is Lipschitz in `f` near `Fl` (closeness at most one) with an L² constant. -/
 lemma upΨ_lipF (hS : Hyp S) (hg : PolyLip4 g) {Fl : ℝ → ℝ} {L : NNReal} (hFl : LipschitzWith L Fl)
@@ -107,9 +101,9 @@ lemma upΨ_lipF (hS : Hyp S) (hg : PolyLip4 g) {Fl : ℝ → ℝ} {L : NNReal} (
   obtain ⟨Lg, pg, hLg⟩ := hg
   have hZ : LocReg (fun θ x => |θ (Fin.last 7)| + |hUp S u (lo7 θ) x| + |h'Up S u (lo7 θ) Fl x| + |x 1| +
       |tUp S u (lo7 θ) x|) θs :=
-    (((((lp_comp (lp_coord (Fin.last 7)) lipschitzWith_abs).add (lp_comp (lp_hUp S u) lipschitzWith_abs)).add
-      (lp_comp (lp_h'Up S u hS hFl) lipschitzWith_abs)).add (lp_comp (lp_x 1) lipschitzWith_abs)).add
-      (lp_comp (lp_tUp S u hS) lipschitzWith_abs))
+    (((((LocReg.comp_lipschitz (LocReg.coord (Fin.last 7)) lipschitzWith_abs).add (LocReg.comp_lipschitz (reg_hUp S u) lipschitzWith_abs)).add
+      (LocReg.comp_lipschitz (reg_h'Up S u hS hFl) lipschitzWith_abs)).add (LocReg.comp_lipschitz (reg_x 1) lipschitzWith_abs)).add
+      (LocReg.comp_lipschitz (reg_tUp S u hS) lipschitzWith_abs))
   obtain ⟨Cz, qz, hCz, hb⟩ := hZ.growth
   set cμ := |S.c (hidL u, .mu)| with hcμ
   have hcμ0 : 0 ≤ cμ := abs_nonneg _
@@ -229,7 +223,7 @@ theorem cvP_avgUp (hS : Hyp S) (u : Fin (k - 1)) {g : ℝ → ℝ → ℝ → �
       (∫ w, g ps (hUp S u θs w) (h'Up S u θs Fl w) (w 1) ∂stdPi 3) := by
   obtain ⟨K₂, hK₂, hlip⟩ := upΨ_lipF hS hg hFl (Fin.snoc θs ps)
   have h := cvP_upAvgLoc (k := k) (d := d) u (Ψ := upΨ S u g) (θs := Fin.snoc θs ps) (Fl := Fl)
-    (lp_upΨ hS hg hFl _) hK₂ hlip (θ := fun n Q => Fin.snoc (θ n Q) (P n Q)) (F := F) (snoc_cvP hθ hP) hF
+    (reg_upΨ hS hg hFl _) hK₂ hlip (θ := fun n Q => Fin.snoc (θ n Q) (P n Q)) (F := F) (snoc_cvP hθ hP) hF
   simpa [upΨ, lo7_snoc, snoc_seven] using h
 
 /-- The test function on a layer-0 row at the extended parameter θ. -/
@@ -244,7 +238,7 @@ theorem cvP_avgBot (hS : Hyp S) (σ : ℝ) {g : ℝ → ℝ → ℝ → ℝ → 
         (Q.1 j (Fin.last d))) / n)
       (∫ r, g ps (hRowK S r) (h'Bot S σ θs r) (r (Fin.last d)) ∂stdPi (d + 1)) := by
   have hΨ : LocReg (botΨ S σ g) (Fin.snoc θs ps) :=
-    hg.reg (lp_coord (Fin.last 7)) (lp_hRow S hS) (lp_h'Bot S hS σ) lp_eta
+    hg.reg (LocReg.coord (Fin.last 7)) (reg_hRow S hS) (reg_h'Bot S hS σ) reg_eta
   have h := cvP_botAvg (k := k) (d := d) hΨ (θ := fun n Q => Fin.snoc (θ n Q) (P n Q)) (snoc_cvP hθ hP)
   simpa [botΨ, lo7_snoc, snoc_seven] using h
 
