@@ -2970,8 +2970,13 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
     restriction = visible_keys(t)
     if restriction is not None and restriction.hidden == MASKED:
         return restriction.key_cap, () if restriction.keys is None else (restriction.keys,)
+    # An unmasked feature map can preserve every physical key without passing masks (a dense projection).
+    while (op := t.producer) is not None and len(op.inputs) == 1:
+        mapping = of(op).index_map(op).inputs[0]
+        if not mapping.key_injective or mapping.keys != "identity":
+            break
+        t = op.inputs[0]
     if (pairs := contracted_pairs(t)) is not None:
-        op = t.producer
         extent = None if op is None else of(op).visible_key_extent(op)
         return extent, (pairs.keys,)
     return None, ()

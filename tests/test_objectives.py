@@ -330,6 +330,19 @@ def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(keys_case):
         assert measured[1] / measured[0] == pytest.approx(seed(graph, scores).value(ratios) ** 2)
 
 
+def test_a_feature_projection_keeps_the_scores_key_count():
+    """A projection reads every feature but does not reduce or replicate key positions."""
+    from tensor_engine.objectives import seed_orders
+
+    graph = Graph(seq=Mono.of(tokens=1))
+    h, f = graph.dim("heads", base_size=2), graph.dim("features", base_size=4)
+    q = graph.input("q", (h, f), encoding="dense")
+    scores = graph.contract(q, q, f, "scores")
+    projected = graph.linear(scores, graph.dim("channels", width=1), "projection")
+    graph.loss(projected, CROSS_ENTROPY)
+    assert seed_orders(graph, projected) == (-graph.seq / 2, Mono())
+
+
 def test_masked_ce_uses_the_visible_key_count_only_once():
     """A growing causal window on a longer sequence: visible RMS and full-array RMS have different orders."""
     from tensor_engine.objectives import seed_orders, seed_premise
