@@ -261,18 +261,22 @@ theorem lead_some (h : k.lead f = .ok (some l)) :
   obtain ⟨_ | d, hd, h⟩ := bind_ok.mp h
   · contradiction
   obtain ⟨_ | n, hn, h⟩ := bind_ok.mp h
-  · cases h
+  · dsimp only at h
+    split at h <;> cases h
   refine ⟨d, n, hd, hn, ?_⟩
   cases hx : n.div d <;> simp [hx, Functor.map, Except.map] at h ⊢
   exact h
 
 theorem lead_none (h : k.lead f = .ok none) :
-    (∃ d, k.polyLead f.den = .ok (some d)) ∧ k.polyLead f.num = .ok none := by
+    (∃ d, k.polyLead f.den = .ok (some d) ∧ d.sign.exact) ∧ k.polyLead f.num = .ok none := by
   unfold lead at h
   obtain ⟨_ | d, hd, h⟩ := bind_ok.mp h
   · contradiction
   obtain ⟨_ | n, hn, h⟩ := bind_ok.mp h
-  · exact ⟨⟨d, hd⟩, hn⟩
+  · dsimp only at h
+    split at h
+    · exact ⟨⟨d, hd, by assumption⟩, hn⟩
+    · contradiction
   cases hx : n.div d <;> simp [hx, Functor.map, Except.map] at h
 
 theorem lead_reads (hc : k.Base c) (h : k.lead f = .ok (some l)) :
