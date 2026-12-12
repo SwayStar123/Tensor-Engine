@@ -1,0 +1,198 @@
+"""Structural decisions and the conditions needed for their use on a kernel."""
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, Graph, Mono, core, derive_for, rule_memo
+from tensor_engine.defn import keys, scalar, term as t
+from tensor_engine.errors import DerivationError
+from tensor_engine.graph import Op, Tensor
+from tensor_engine.onset import DegenerateInit, eps_dominated, onset, zero_at_init
+from tensor_engine.primitives import of
+from tensor_engine.primitives.base import Primitive, entry_ceiling, entry_floor, floor_bound
+from tests.test_divisor_zeros import _step
+from tests.test_norm_exact_invariance import _floor_bound_gate, _norm_op
+
+
+def _projection(g, zero=False):
+    return g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W", zero_init=zero)
+
+
+@pytest.mark.parametrize("fn", ["sqrt", "exp"])
+def test_a_stream_start_does_not_constrain_a_later_read(fn):
+    g = Graph()
+    h = _projection(g)
+    x = (g.act(g.act(h, "tanh"), "sigmoid") if fn == "sqrt"
+         else g.scale(g.act(h, "softplus"), Mono(), base_factor=-1.0))
+    g.act(x, fn, "initial")
+    s = g.stream(x, "stream", Mono.of(depth=1))
+    assert entry_floor(s) is None and entry_ceiling(s) is None
+    with pytest.raises(DerivationError, match="no positive floor|neither a"):
+        g.act(s, fn, "later")
+
+
+def test_a_partial_has_its_own_key_statistic():
+    g = Graph()
+    h = _projection(g)
+    stack = g.depth_stack(g.act(h, "relu"), "stack", Mono.of(depth=1))
+    assert entry_floor(stack) is None
+    partial = g.linear(h, h.dims, "partial", zero_init=True)
+    y = g.depth_read(stack, "mix", partial=partial)
+    assert y.name in eps_dominated(g)
+    assert not of(y.producer).eps_dominated(y.producer, [False, False])
+
+
+def _saddle(eps=None):
+    g = Graph()
+    h = _projection(g, True)
+    y = g.norm(h, "norm", eps=eps) if eps is not None else h
+    g.loss(g.linear(y, g.dim("out"), "head", zero_init=True))
+    return g
+
+
+@pytest.mark.parametrize("eps", [1e-12, 1e-8])
+def test_small_positive_eps_does_not_revive_a_dead_head(eps):
+    g = _saddle(eps)
+    assert zero_at_init(g)[1]["norm"]
+    with pytest.raises(DegenerateInit):
+        onset(g)
+    with pytest.raises(DegenerateInit):
+        derive_for(g, ADAM)
+
+
+def test_missing_core_refuses_instead_of_declaring_a_live_path_or_eps_free_scale(monkeypatch):
+    saddle, norm = _saddle(), _floor_bound_gate()
+    op = _norm_op(norm)
+    assert floor_bound(op)
+    with pytest.raises(DegenerateInit):
+        onset(saddle)
+    with rule_memo.scope(fresh=True):
+        monkeypatch.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            onset(saddle)
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            floor_bound(op)
+        for g in (norm, saddle):
+            with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+                derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("eps", [2**-25, 2**-25 + 2**-51, 2**-25 + 2**-46])
+def test_a_floor_survives_the_intermediate_float_conversion(eps):
+    g = Graph()
+    op = g.norm(_projection(g), "n", gain=False, eps=eps).producer
+    x = torch.zeros(1, 1, 3, dtype=torch.float16)
+    step = _step(op, [x], x.shape, x.dtype)
+    kernel = of(op).run(op, [x], None, step.ctx)
+    assert of(op).floored(op, "float16") == bool(kernel.isfinite().all())
+    assert bool(torch.as_tensor(of(op).divisor_nonzero(op, [True], step)).all()) == bool(kernel.isfinite().all())
+
+
+def test_clamped_l2_at_zero_is_floor_set():
+    g = Graph()
+    op = g.norm(_projection(g), "n", kind="l2", gain=False, clamp=True, eps=1e-4).producer
+    assert of(op).forward_zero(op, [True], None) and of(op).eps_dominated(op, [True])
+
+
+@pytest.mark.parametrize("product", [False, True])
+def test_underflowed_gate_has_no_strict_execution_floor(product):
+    g = Graph()
+    e = g.dim("e", base_size=2)
+    s = g.input("x", e, encoding="dense")
+    if product:
+        y = g.act(s, "bounded_decay")
+        for _ in range(2):
+            y = g.mul(y, y)
+    else:
+        y = g.offset(g.act(s, "relu"), "tiny", value=1e-12)
+    values = g.input("v", (e, g.dim("d")), encoding="dense")
+    route = g.route(y, values, e, Mono(), "route", top_base_size=2).producer
+    assert entry_floor(y) == "nonnegative"
+    assert not of(route).divisor_nonzero(route, [False, True])
+
+
+def test_scalar_program_rejects_unbound_slots_and_cycles():
+    for q in ("scalar.jet 1 0 1 0 1 1 1 0 1 co sub 2 0 0 0", "scalar.jet 1 0 1 0 1 1 1 0 1 in 8 _ 0 0 0 0",
+              "scalar.pass 1 7 0 0 kept", "scalar float16 0 1 0 1 in 7 positive 0 0 0 0 0 0 0 0"):
+        assert core.request(q).startswith("error ")
+
+
+def test_a_row_measurement_belongs_to_its_own_statistic():
+    x, y = (t.Input((t.B, t.P), i) for i in range(2))
+    a, b = [t.red("mean", (t.P,), t.co("sq", v)) for v in (x, y)]
+    op = Op("probe", (Tensor("x", ()), Tensor("y", ())), Tensor("out", ()))
+    step = _step(op, [torch.ones(1, 3), torch.zeros(1, 3)], (1,))
+    assert not bool(torch.as_tensor(scalar.divisor(op, t.Defn(t.co("div", a, b)), [False, False], step)).any())
+
+
+def test_scalar_claims_require_their_own_domain():
+    op = Op("probe", (Tensor("x", ()),), Tensor("out", ()))
+    x = t.Input((t.B, t.P), 0)
+    z = t.Const((), 0)
+    clamp = t.co("clamp", t.Const((), -1), attr=0)
+    for den in (clamp, z, t.red("sum", (t.P,), x), t.red("mean", (t.P,), x)):
+        answer = scalar.scalar(op, t.Defn(t.co("div", x, den)), ["positive"])
+        assert not answer.safe and not answer.keeps
+    power = t.co("pow", t.Const((), 2), x)
+    result = scalar.jet(op, t.Defn(power), [False], None, [True], [False])
+    assert result.changes and not result.dead[0]
+    for how in ("prod", "max"):
+        assert not scalar.jet(op, t.Defn(t.red(how, (t.P,), x)), [True], None).zero
+
+
+def test_a_key_predicate_requires_an_aligned_axis_and_a_finite_row_witness():
+    q, k = t.position(Mono()), t.Label("k", t.KEY, count=Mono())
+    x = t.Input((t.B, q, k), 0)
+    op = Op("probe", (Tensor("x", ()),), Tensor("out", ()))
+    def mask(m):
+        return t.Co(x.labels, "where", (m, x, t.Const((), -float("inf"))))
+    hidden = mask(t.pred(("<", k, 0)))
+
+    class Probe(Primitive):
+        def defn(self, op):
+            return t.Defn(t.Stop(hidden))
+
+    assert Probe().visible_keys(op).pairs is None
+    assert keys.keys(op, t.Defn(t.softmax(hidden, k))).empty
+    sel = t.Sel(x.labels, x, q, executed_k=1, finite=True)
+    assert keys.keys(op, t.Defn(mask(sel))).cap is None
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
+def test_internal_norms_guard_the_executed_row(dtype):
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    stream = g.stream(x, "s", Mono.of(depth=1))
+    r = g.residual(stream, x, "r", normalized="gain")
+    read = g.depth_read(g.depth_stack(x, "stack"), "read")
+    row = torch.zeros(1, 1, 2, dtype=dtype)
+    for result, args in ((r, [row, row]), (read, [row.unsqueeze(2)])):
+        op = result.producer
+        step = _step(op, args, row.shape, dtype)
+        step.ctx.factor = lambda _: 1.0
+        z = [True] * len(args)
+        assert of(op).divisor_nonzero(op, z)
+        actual = of(op).run(op, args, torch.ones_like(row.flatten()), step.ctx)
+        assert bool(torch.as_tensor(of(op).divisor_nonzero(op, z, step)).all()) == bool(actual.isfinite().all())
+
+
+def test_overlapping_or_empty_reduction_support_is_not_positive_evidence():
+    f = t.feature(Graph().dim("f", base_size=4))
+    x = t.Input((t.B, t.P, f), 0)
+    op = Op("probe", (Tensor("x", (f.dim,)),), Tensor("out", (f.dim,)))
+    for k, groups in ((0, 1), (1, 2)):
+        sel = t.Sel(x.labels, x, f, executed_k=k)
+        den = t.red("sum", (f,), t.co("mul", x, sel), groups=groups)
+        assert not scalar.scalar(op, t.Defn(t.co("div", x, den)), ["positive"]).safe
+    exp = t.co("exp", t.co("sub", x, t.red("max", (f,), x)))
+    bad = t.co("div", exp, t.red("sum", (f,), exp, groups=2))
+    assert scalar.scalar(op, t.Defn(bad)).bounds is None
+    sq = t.co("sq", x)
+    rms = t.co("mul", x, t.co("rsqrt", t.co("add", t.red("mean", (f,), sq), sq)))
+    assert not scalar.scalar(op, t.Defn(rms)).rms
+
+
+def test_a_mixed_restriction_cannot_erase_a_possible_mask():
+    assert core.request("scalar.pass 2 0 0 0 kept 1 1 1 kept") == "ok mix 1 2"
+    assert core.request("scalar.pass 2 0 0 0 _ 1 1 1 kept") == "ok lost 1"

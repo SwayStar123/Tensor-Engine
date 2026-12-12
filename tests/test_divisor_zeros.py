@@ -191,12 +191,14 @@ def test_a_normalised_route_of_zero_scores_has_no_structural_zero():
 
 
 @pytest.mark.parametrize("eps", [1e-12, 1e-6])
-def test_a_dtype_free_route_zero_must_survive_half_precision(eps):
+def test_a_route_structural_zero_requires_surviving_eps_in_execution(eps):
     from tensor_engine import torch_ops
     route = _route("sigmoid", eps=eps)
     row = torch.zeros(1, 2, dtype=torch.float16)
     out = torch_ops.route(row, torch.ones_like(row), 2, eps=eps)
-    assert of(route).forward_zero(route, [True, False], None) == bool((out == 0).all())
+    assert of(route).forward_zero(route, [True, False], None)
+    step = _step(route, [row, torch.ones_like(row)], out.shape, row.dtype)
+    assert bool(of(route).divisor_nonzero(route, [True, False], step).all()) == bool((out == 0).all())
 
 
 def test_a_selection_bias_is_not_part_of_the_score_sum():
