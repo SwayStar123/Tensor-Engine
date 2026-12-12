@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.ModeModel
+import TensorEngine.Proofs.BorelFeedback.ModeGeometry
+import TensorEngine.Proofs.BorelFeedback.Master
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -15,35 +16,15 @@ variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
 
 open TensorEngine.ProgramsModes
 
-lemma packed_rows_measurable (h : Standing P K) (hp : IsProbabilityMeasure (P.pop K).law) :
-    ∀ n, Measurable ((P.modeModel K hp).row n) := by
-  sorry
-
-lemma packed_limit_measurable (hp : IsProbabilityMeasure (P.pop K).law) :
-    Measurable (P.modeModel K hp).limitRow := by
-  sorry
-
-lemma packed_limit_moments (h : Standing P K) (hp : IsProbabilityMeasure (P.pop K).law) :
-    ∀ p : ℕ, Integrable (fun x => (1 + ‖(P.modeModel K hp).limitRow x‖)^p) (P.modeModel K hp).noise := by
-  sorry
-
-lemma packed_exchangeable (h : Standing P K) (hp : IsProbabilityMeasure (P.pop K).law)
-    (he : AugmentedExchangeable P K) :
-    ∀ n, Blocks.Exchangeable (((P.modeModel K hp).law n).map ((P.modeModel K hp).row n)) := by
-  sorry
-
-lemma packed_test_class (h : HybridHyp P K ∅ c) (bounded : Bool) :
-    TestClass (ModeTests P c K bounded) := by
-  sorry
-
 lemma packed_complete_averages (h : HybridHyp P K ∅ c) (hp : IsProbabilityMeasure (P.pop K).law) (bounded : Bool) :
     (P.modeModel K hp).CompleteAverages (ModeTests P c K bounded) := by
-  sorry
-
-lemma packed_bounded_envelope (hp : IsProbabilityMeasure (P.pop K).law) :
-    ∀ f ∈ ModeTests P c K true, ∃ p B, (P.modeModel K hp).PolyRowMoments p ∧
-      ∀ x, |f x| ≤ B * (1 + ‖x‖)^p := by
-  sorry
+  intro f hf ε hε
+  let F (x : Row K × Row L) := f (Fin.append x.1 x.2)
+  have hFm : Measurable F := hf.1.comp (Fin.continuous_append K L).measurable
+  have hr := ((borel_feedback_master.{0} h hFm hf.2.2).1 ε hε).invSqRate
+  rw [show (P.modeModel K hp).expectation f = P.center F from rfl]
+  simp only [packed_average_eq_stat]
+  simpa only [Program.badRate, Set.univ_inter, Set.preimage_ofPred_eq, F, Program.modeModel] using hr
 
 lemma bounded_row_modes (h : HybridHyp P K ∅ c) (hp : IsProbabilityMeasure (P.pop K).law)
     (he : AugmentedExchangeable P K) :

@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
+import TensorEngine.Proofs.BorelFeedback.ExactCoefficientContinuity
 import TensorEngine.Proofs.BorelFeedback.Cutoff
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 import TensorEngine.Proofs.BorelFeedback.PopulationScalars
