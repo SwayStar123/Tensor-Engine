@@ -140,13 +140,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with #718's probes as regressions. Broadcast gain's init mean (settled 2026-12-11, two derivations + torch): for a
     fresh Gaussian readout into the loss, Stein gives E[G|x] = s^2 (h.v) E tr d2loss/dz2; under CE the init mean never
     exceeds the fluctuation (RMS Theta(min(sqrt(L/n), 1))): the engine's min(L^1/2 n^1/2, L) is an unattained
-    over-reading. The derived CE seed (classes^-1/2 under SPREAD_CE_TARGETS) merged as d4656082d1 and was reverted
-    (bb58d78160: six tests outside its verified set; fix-forward on o/o1-broadcast-mean-impl incl. a routed-eps
-    t^-3/2 change to referee). Open: the Stein reading needs a verified-core decider (a Python one gave wrong
-    first-step constants at a tie).
-    R10: type CE caps, windows and broadcasts; projected bin bias shifts all keys equally but is read live.
-    Zero or sub-nonlabel ε keeps the conservative CE peak charge; an undamped contract: `Elementwise(damped=False)`.
-    Port class-peak transport across declared contractions to the verified core; unplaced axes need a cap on both sides.
+    over-reading. Growing-class CE now reads RMS classes^-1/2 under `SPREAD_CE_TARGETS` and transports
+    coordinate peaks separately. Normalized steps use the largest simultaneous peak/RMS ratio over live
+    readings, or the full class bound if incomplete. Open: verify the Stein decision (ties changed first-step
+    constants) and class-peak transport in the core. R10: type CE caps, windows and broadcasts; projected bin
+    bias shifts all keys equally but is read live. Unplaced axes need both caps. Zero or sub-nonlabel ε keeps
+    the conservative charge; declare `Elementwise(damped=False)` for the undamped contract.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251;
     not the monotone stream solve in O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
@@ -241,10 +240,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     user's fused SDPA backward leaves a ~u residue).
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
-  - **O14 [Stream fixed points](research/stream_fixed_points.md).** Changes, gradients, noise and copy
-    deviations use Bekić or refuse; no iteration cap or fitted free-pass budget. Open: certified joint
-    max-strategy traces for mutual waits; ordinary rule replay dominates V4's sweep time.
-    Leastness outside joint extraction assumes an unchecked monotone prefix, including the nested copy rounds.
+  - **O14 [Stream fixed points](research/stream_fixed_points.md).** One driver uses Bekić or refuses.
+    Leastness assumes unchecked monotonicity of plain prefixes and nested copy rounds outside joint extraction.
+    Open: a refused map may settle later; certify joint strategies for mutual waits. Rule replay dominates V4.
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
@@ -265,16 +263,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Port larger q, slopes, meeting isolation and rank selection to the core.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
-    conditional expectation given the common draw is derived. (h) Certified activation
-    moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
-    softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
-    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h (tanh at
-    r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); the derivative-Parseval lower
-    tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
-    derivative program).
-    `Program.derivative` is Python: the core encloses the submitted program, not its identity as the derivative.
-    Cost: open beyond the lazy unit cell and point cache: a build-checked RMS grid per program. Wider cells
-    need a model in r: even E|rZ| varies linearly across a box.
+    conditional expectation given the common draw is derived.
+    (h) Certified Gaussian quadrature shares one RMS cell at 1 ± 2^-34, retries exact points and caches replies.
+    Open: cold distinct RMSs away from one (a build-checked grid needs a model in r, not constant boxes);
+    `sqrt` needs a positive input law. Verify `Program.derivative` and the Mehler/Parseval identities.
+    Near rho = 1 the degree-20 remainder can still exceed `MOMENT_TOLERANCE` (`act_corr` refuses); next:
+    tighten the upper tail with Σ k(k−1) a_k from a second derivative program.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
