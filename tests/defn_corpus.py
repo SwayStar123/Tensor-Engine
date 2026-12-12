@@ -169,7 +169,21 @@ def broadcast_join():
     return g
 
 
-VARIANTS = {"feature_moves": (feature_moves, None, rotary_inputs),
+def grid_moves():
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    rows = g.reshape(x, (d,), "rows")
+    rows.producer.attrs.update(physical_shape=("batch", 2, 3, d), source_batch_axis=0)
+    joined = g.concat([rows, rows], (d,), "columns", along="positions", physical_axis=2)
+    column = g.slice(joined, (d,), "column", position_index=(2, 1))
+    batches = g.concat([column, column], (d,), "batches", along="positions", physical_axis=0)
+    g.loss(g.linear(g.slice(batches, (d,), "same"), g.dim("out"), "W"), MSE)
+    return g
+
+
+VARIANTS = {"grid_moves": (grid_moves, None, drawn(6)),
+            "feature_moves": (feature_moves, None, rotary_inputs),
             "spatial_moves": (spatial_moves, None, drawn(20)),
             "pair_moves": (pair_moves, {}, drawn(5)),
             "broadcast_join": (broadcast_join, None, drawn(5)),

@@ -7,6 +7,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
+from ..defn import term
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
@@ -18,7 +19,7 @@ from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf,
 from ..index_maps import IndexMap, Map
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
-                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_keys)
+                   pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -96,13 +97,6 @@ class Concat(Gather, Primitive):
 
     def keeps_entries(self, op):
         return False
-
-    def axis_links(self, op):
-        if op.attrs["along"] == "positions":
-            return same_axes(op, list(range(len(op.inputs))))
-        dims, joined = op.output.dims, op.attrs["joined"]     # the joined axis, resolved once by the builder
-        return [[("out", joined), ("attr", "axis", 0)]] + [
-            [("out", k), *(("in", i, k) for i in range(len(op.inputs)))] for k in range(len(dims)) if k != joined]
 
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,
@@ -321,14 +315,36 @@ class Concat(Gather, Primitive):
         size = sum(s * x.size_in("rms") for s, x in zip(share, xs))
         return OpBound(("rms",) * len(xs), tuple(share), size, keys=xs[0].keys, also={"max": top})
 
-    def run(self, op, xs, w, ctx):
-        import torch
-        if op.attrs.get("along") == "positions":
-            return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
-        lead = xs[0].dim() - len(op.inputs[0].dims)
-        rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
-        xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
-        return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            import torch
+            if op.attrs.get("along") == "positions":
+                return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
+            lead = xs[0].dim() - len(op.inputs[0].dims)
+            rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
+            xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
+            return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
+
+        rank = _rank(op.inputs[0])
+        features = term.features(op.output.dims)
+        n = rank - len(features)
+        pairwise = n == 3 and pairwise_contractions(op.inputs[0])
+        lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
+                          for k in range(1, n)))
+        if op.attrs["along"] == "positions":
+            labels = lead + features
+            j = _joined_axis(op, rank)
+            joined = labels[j]
+            parts = tuple(term.Label(f"part{i}", joined.sort) for i in range(len(op.inputs)))
+        else:
+            k = op.attrs["joined"]
+            j = n + k
+            joined = term.feature(op.attrs["axis"], ":joined", attr=("axis", 0))
+            labels = (*lead, *features[:k], joined, *features[k + 1:])
+            parts = tuple(term.feature(x.dims[k], f":part{i}") for i, x in enumerate(op.inputs))
+        args = [term.Input((*labels[:j], part, *labels[j + 1:]), i) for i, part in enumerate(parts)]
+        out = term.move(labels, term.Cat(joined, parts), *args)
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
