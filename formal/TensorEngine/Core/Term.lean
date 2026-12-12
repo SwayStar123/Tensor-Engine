@@ -243,7 +243,9 @@ def arcs (t : Term) : Node → List Arc
   | n@(.co _ _ args) =>
     let detached := singleton t n
     args.map fun a => {arg := a, detached}
-  | .red _ over a _ => [{arg := a, action := fun l => if over.contains l then .bind else .copy}]
+  | .red ls over a _ =>
+    -- A retained reduction axis ranges over the current group, not certainly the full axis.
+    [{arg := a, action := fun l => if over.contains l then .bind else .copy, guarded := over.any ls.contains}]
   | .sel _ along a => [{arg := a, detached := true, action := fun l => if l == along then .bind else .copy}]
   | .stop _ a | .shape _ a => [{arg := a, detached := true}]
   | .fold _ a _ => [{arg := a}]
@@ -461,12 +463,12 @@ def support (data : List (List Int)) : List (List Int) :=
 /-- Recognise a direct index expression only at the output's own position. -/
 def positionExpr (t : Term) (p : Nat) (es : List Expr) : Option Rel :=
   match es with
-  | [.apply _ (.pick i) _] =>
-    if (lead t (node t t.root).labels).isNone then some (.pick i) else none
+  | [.apply j (.pick i) _] =>
+    if j == p && (lead t (node t t.root).labels).isNone then some (.pick i) else none
   | [.apply _ (.radix ins outs) _] =>
     if (ins ++ outs).all (fun l => (labelOf t l).sort == .position) then some .regroup else none
-  | [.apply _ ix (.output w)] =>
-    if !samePosition t w then none else
+  | [.apply j ix (.output w)] =>
+    if j != p || !samePosition t w then none else
     match ix with
     | .earlier _ => if (labelOf t w).extent == .axis p then some .pfx else none
     | .gather .. => some .gather
@@ -528,9 +530,15 @@ def rowLabels (t : Term) (ls : List Nat) : List Nat :=
 
 /-- Moving a non-feature axis in a physical permutation changes the table of rows. -/
 def movedRows (t : Term) : Bool :=
-  let slots := fun (ls : List Nat) => (rowLabels t ls).zipIdx.filter fun (l, _) => (labelOf t l).sort != .feature
+  let slots := fun (ls : List Nat) (group : List Nat) =>
+    let labels := rowLabels t ls
+    let folded := labels.filter fun l => !group.contains l || some l == group.head?
+    folded.zipIdx.filter fun (l, _) => (labelOf t l).sort != .feature
   t.nodes.any fun nd => match nd with
-    | .move ls [(a, _, .radix ..)] => slots ls != slots (node t a).labels
+    | .move ls [(a, _, .radix ins outs)] =>
+      if (ins ++ outs).all (fun l => (labelOf t l).sort == .feature) then
+        slots ls outs != slots (node t a).labels ins
+      else slots ls [] != slots (node t a).labels []
     | _ => false
 
 /-- A key normalizer sees the same logits at every column of its denominator. -/
