@@ -57,7 +57,7 @@ lemma Ready.gram (h : T.Ready a k) (hk : k < K) : ContinuousAt (T.gram k) a := b
     (fun b => (T.measurable_input hk b i).mul (T.measurable_input hk b j))
     ((h.input hk i).mul (h.input hk j) (h.rows.moments a))
 
-lemma det (T : RankPath P K I) (a : I) (hk : k < K) (w : Fin (2*M)) :
+lemma retained_det_ne_zero (T : RankPath P K I) (a : I) (hk : k < K) (w : Fin (2*M)) :
     detF (P.keep (T.scale a) k w) (T.gram k a) ≠ 0 :=
   (isUnit_det_gramMat_retained (valid_population_inp_memLp (T.valid a) hk) subset_rfl).ne_zero
 
@@ -68,7 +68,7 @@ lemma Ready.coef (h : T.Ready a k) (hk : k < K) :
     rw [T.keep a b k hk]
     rfl
   simp_rw [he]
-  refine continuousAt_pi.2 fun j => continuousAt_solveMat_of (h.gram hk) (T.det a hk _) ?_ j
+  refine continuousAt_pi.2 fun j => continuousAt_solveMat_of (h.gram hk) (T.retained_det_ne_zero a hk _) ?_ j
   exact fun i => continuousAt_pi.1 (continuousAt_pi.1 (h.gram hk) i) k
 
 lemma Ready.pivot (h : T.Ready a k) (hk : k < K) :
@@ -78,7 +78,7 @@ lemma Ready.pivot (h : T.Ready a k) (hk : k < K) :
     rw [T.keep a b k hk]
     exact qStar_eq_qF (valid_population_inp_memLp (T.valid b) hk)
   simp_rw [he]
-  exact (continuousAt_qF _ (T.det a hk _) k).comp (h.gram hk)
+  exact (continuousAt_qF _ (T.retained_det_ne_zero a hk _) k).comp (h.gram hk)
 
 lemma Ready.coord (h : T.Ready a k) (hk : k < K) {w : Fin (2*M)} {i : ℕ}
     (hi : i ∈ P.keep (T.scale a) k w) :
@@ -116,7 +116,7 @@ lemma Ready.stein (h : T.Ready a k) (hk : k < K) :
     have hi' : i ∈ U := by rw [hu]; exact hi
     simp only [Y,if_pos hi',residual]
   simp_rw [he]
-  refine continuousAt_pi.2 fun j => continuousAt_solveMat_of (h.gram hk) (T.det a hk _) ?_ j
+  refine continuousAt_pi.2 fun j => continuousAt_solveMat_of (h.gram hk) (T.retained_det_ne_zero a hk _) ?_ j
   intro i
   by_cases hi : i ∈ U
   · simp only [Y,if_pos hi]

@@ -22,7 +22,7 @@ private def stat (P : Program C M L) (v : Convention) (D : WindowFamily C L)
     (f : CtrlRow P k → ℝ) (n : D.Index) (E : Fin (Width (D.profile n)) → Row k) :=
   winAvg ((D.profile n).1 (P.outputClass k)) (fun i => f (rows P v D n E i))
 
-private lemma cut (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : k < K)
+private lemma controlled_average_cutoff (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : k < K)
     (hr : FamilyReducedRates (D := D) P v unitScales ctrlGrowth (ctrlPolicy b) k)
     (T : FamilyPositiveWindow D P v unitScales (ctrlPolicy b) k)
     {f : CtrlRow P k → ℝ} (hm : Measurable f) (hf : Controlled f) :
@@ -60,7 +60,7 @@ lemma conditional_moments (h : CtrlData P b K) (hD : WindowRateAlgebra D)
     (Nat.cast_nonneg _) (h.vec_bound hk) (referenceRegCoef P unitScales k)
     (Real.sqrt_pos.2 hp) (4*s+4)
   obtain ⟨A,hA,hAr,hR⟩ := family_regression_cutoff hD hLift h.facts hl hk hb T δ hδ
-  obtain ⟨B,_,U,hU,hUr,hM⟩ := h.cut hD hk hr T hH hc
+  obtain ⟨B,_,U,hU,hUr,hM⟩ := h.controlled_average_cutoff hD hk hr T hH hc
   refine ⟨B,fun n => A n ∩ U n,fun n => ⟨(hA n).1.inter (hU n).1,
     Set.inter_subset_left.trans (hA n).2⟩,family_resRate_mono hD ?_ (family_resRate_union hD hAr hUr),?_⟩
   · intro n E he
@@ -87,7 +87,7 @@ lemma conditional_bias (h : CtrlData P b K) (hD : WindowRateAlgebra D)
   obtain ⟨hf,δ,hδ,_,W,_,_,hW,hc,hn,ha⟩ := ctrl_kernel_bounds hgm hgc
     (Nat.cast_nonneg _) (h.vec_bound hk) (referenceRegCoef P unitScales k)
     (Real.sqrt_pos.2 hp) 1
-  obtain ⟨B,hB,U,_,hUr,hM⟩ := h.cut hD hk hr T hW hc
+  obtain ⟨B,hB,U,_,hUr,hM⟩ := h.controlled_average_cutoff hD hk hr T hW hc
   obtain ⟨η,hη,hsmall⟩ := exists_pos_mul_lt (half_pos hε) (2*B)
   obtain ⟨A,_,hAr,hR⟩ := family_regression_cutoff hD hLift h.facts hl hk hb T
     (min δ η) (lt_min hδ hη)
