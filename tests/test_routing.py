@@ -1217,6 +1217,30 @@ def test_primitive_locality_declarations(build, expected):
     assert _locality(build) is expected
 
 
+@pytest.mark.parametrize("transform", ["norm", "slice"])
+def test_partial_or_batch_mixed_route_exposure_is_not_dense(transform):
+    """A batch statistic couples examples within one expert; a selected expert range can leave half unused."""
+    def route(mixes):
+        g = Graph(positions=Mono.of(batch=1))
+        d = g.dim("d", width=1, base_size=2)
+        experts = g.dim("experts", experts=1, base_size=8)
+        scores = g.act(g.linear(g.input("a", d, encoding="dense"), experts, "router"), "sigmoid", "scores")
+        x = g.input("b", d, encoding="dense")
+        if transform == "norm":
+            v = g.grouped(x, experts, d, "expert")
+            over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), d), "n", ((0, 3), 4)) if mixes else (d,)
+            values = g.norm(v, "n", gain=False, over=over, eps=0.1)
+        else:
+            v = g.grouped(x, experts, g.dim("wide", width=1, base_size=4), "expert")
+            values = g.slice(v, (experts, d), "n", select={0 if mixes else 1: (0., 0.5)})
+        g.route(scores, values, experts, g.dim("top", base_size=2), "routed")
+        return v.producer.attrs["support_over"]
+
+    assert route(False).name == "experts"
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
+        route(True)
+
+
 def test_a_member_keeping_flatten_keeps_the_selection():
     """(experts, h, hd) -> (experts, d) with h hd = d keeps every member's coordinate."""
     g = Graph(positions=Mono.of(positions=1))
