@@ -67,7 +67,7 @@ def _time(built: bool):
 
 def _filter(reply):
     with mock.patch.object(core, "ask", return_value=reply):
-        return inspect.unwrap(core.filter_report)((Mono(), Mono()), None, Filter((1,)))
+        return inspect.unwrap(core._filter_report)((Mono(), Mono()), None, Filter((1,)))
 
 
 def _rounded(reply: str):
@@ -107,7 +107,7 @@ PLANTS = {
     "tensor_engine.core:_time_reply": Plant(lambda: _time(False), lambda: _time(True), raises=DerivationError),
     "tensor_engine.core:filter_reply.<locals>.result": Plant(
         lambda: _filter("invalid"), lambda: _filter("pole"), raises=core.CoreError),
-    "tensor_engine.core:filter_report": Plant(
+    "tensor_engine.core:_filter_report": Plant(
         lambda: _filter("pole trailing"), lambda: _filter("pole"), raises=core.CoreError),
     "tensor_engine.core:time_round": (
         Plant(lambda: _rounded("error overstep 1 w 0 1 1 1 width 1 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"),

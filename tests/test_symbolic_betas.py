@@ -12,6 +12,7 @@ from tensor_engine import calculus, core
 from tensor_engine.calculus import H, Elementwise, MemoryClocks, executed_transforms, transform_rule_data, with_settings
 from tensor_engine.symbolic_betas import Gaps, NotRational, ZeroGap, as_gaps
 from tensor_engine.linear_filter import Filter
+from tensor_engine.exponents import Mono
 from tensor_engine.sde import TrainingScale, Undetermined, schedule
 
 B1, B2 = Gaps.betas()
@@ -188,3 +189,23 @@ def test_mars_lions_open_sign_head_ties_a_certain_square_so_its_alpha_holds_at_e
     with mpmath.workdps(DIGITS):
         exact = _exact_exponent(data.momentum_filter(Gaps.betas()), (0.9, 0.9), (a, a))
     assert abs(exact - v.get("batch")) < 1e-3, (a, v, exact)
+
+
+def test_truncated_filter_on_independent_batch_and_steps():
+    """Both gaps are ≤ 1/(2K), so every tap is between half its initial weight and that weight.
+    The first tail carries at least 1/8 of the sum even at fixed batch."""
+    clocks = (Mono.of(tokens=-1), Mono.of(batch="1/4", tokens="-5/4"))
+    filt = Filter.ema(B1) + Filter.ema(B2)
+    report = core.filter_report(clocks, [0.5, 0.5], filt)
+    assert report.total == ("pos", Mono.of(batch=-1))
+    assert report.ratio == H and report.carried is True
+    for batch, steps in itertools.product((1, 16, 512), (16, 256, 4096)):
+        first = 1 / (2 * batch * steps)
+        second = first / steps ** 0.25
+        lag = np.arange(steps)
+        tail = first * (1 - first) ** lag
+        weights = tail + second * (1 - second) ** lag
+        total = weights.sum()
+        assert 1 / 4 <= batch * total <= 1
+        assert 1 <= steps * (weights @ weights) / total ** 2 <= 4
+        assert tail[1:].sum() >= total / 8

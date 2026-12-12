@@ -61,7 +61,9 @@ def reason : Reason → String
   | .missing axes => "missing " ++ " ".intercalate (toString axes.length :: axes.map escape)
   | .moment m e => (match m with | .first => "first " | .second => "second " | .rms => "rms ") ++ reason e
   | .filter e => "filter " ++ TimeFilterApi.refusal e
-  | .average e => "average " ++ TimeFilterApi.refusal e
+  | .total e => "total " ++ TimeFilterApi.refusal e
+  | .squares e => "squares " ++ TimeFilterApi.refusal e
+  | .batchClock => "batchClock"
   | .scale e => "scale " ++ reason e
   | .readout e => "readout " ++ reason e
   | .clipUnknown e => "clipUnknown " ++ reason e
@@ -142,6 +144,9 @@ def premise : Premise → String
   | .mehler => "mehler"
   | .negative => "negative"
   | .unknown => "unknown"
+  | .ownBatch => "ownBatch"
+  | .customLimit => "customLimit"
+  | .filterBase => "filterBase"
   | .sameOrders => "sameOrders"
   | .exactOffset => "exactOffset"
   | .cumulants => "cumulants"

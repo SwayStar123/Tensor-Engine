@@ -1084,6 +1084,8 @@ ASSUMPTION_DISPOSITIONS = {
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
                            "zero); whether it clips at the base sizes is not determined"),
+    "own batch domain": "domain of the filter bounds — effective batch at least one as steps grow",
+    "joint limit on nonstandard clocks": "conditional modelling assumption — limit for the declared memory clocks",
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "

@@ -1118,11 +1118,12 @@ def test_step_rms_undetermined():
     # base, so step = lr - B/4 - D/4 + B/2
     fast = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT))
     assert schedule(fast, slow_scale).update == Mono.of(batch="3/4", tokens="-3/4")
-    # 1/sqrt(D) crosses 1/steps at B = steps: the stated response needs no comparison, the RMS does.
+    # 1/sqrt(D) crosses 1/steps at B = steps: there is no uniform order for the normalising sum.
     other = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(tokens="-1/2"), DRIFT))
     exps = schedule(other, slow_scale)
-    assert exps.lr == HALF and isinstance(exps.update, Undetermined)
-    assert exps.update.reason == "step RMS: orders D^(-1/2) and B D^-1 cross at batch K^1 (K = steps)"
+    reason = ("transform adam: readout filter: sum over the run: orders D^(-1/2) and B D^-1 cross at batch K^1 "
+              "(K = steps)")
+    assert exps.lr == exps.update == Undetermined(reason)
     assert FILTERED_RMS not in exps.assumes
 
 
@@ -1235,7 +1236,7 @@ def test_a_gain_whose_sign_the_base_betas_set_is_read_at_the_given_betas():
     gain = schedule(data, WEAK, betas=(0.99, 0.9)).gain
     assert isinstance(gain, Undetermined) and "not positive" in gain.reason
     assert schedule(data, WEAK).gain == Undetermined(
-        f"executed first moment: terms of the filter's sum at order {-DRIFT} may cancel")
+        f"transform sgd: step-scale filter: terms of the sum at order {-DRIFT} may cancel")
 
 
 POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
@@ -1774,11 +1775,11 @@ def test_a_fixed_filter_states_a_nonzero_long_run_covariance_where_its_taps_are_
     assert min(mars.momentum_filter((0.9, 0.99)).taps) < 0
     fixed = schedule(mars, WEAK, betas=(0.9, 0.99))
     assert fixed.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
-    assert "a negative weight at the executed base betas (0.9, 0.99)" in _long_run(fixed)
-    # Without base betas the tail coefficient can vanish: the report cannot bound the sum away from zero.
+    assert "a negative part at the executed base betas (0.9, 0.99)" in _long_run(fixed)
+    # The joint sum of heads and fixed tails is one, even when individual signs remain open.
     unknown = schedule(mars, WEAK)
-    assert isinstance(unknown.lr, Undetermined)
-    assert unknown.lr.reason == "readout filter: terms at order 1 may cancel or vanish"
+    assert unknown.lr == fixed.lr
+    assert "a part whose sign is not certified" in _long_run(unknown)
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         class Mixed(Elementwise):
             def momentum_filter(self, betas):
@@ -1787,15 +1788,15 @@ def test_a_fixed_filter_states_a_nonzero_long_run_covariance_where_its_taps_are_
 
     # Uncertain signs but a certain sum: only the long-run covariance needs stating.
     mixed = Mixed(damped=False, memory_class="fixed")
-    assert "depends on base betas not given" in _long_run(schedule(mixed, WEAK))
+    assert "a part whose sign is not certified" in _long_run(schedule(mixed, WEAK))
     assert "Mehler covariance sandwich" in {s.name for s in schedule(LION.transform, WEAK).assumes}
 
 
 @pytest.mark.parametrize("a1, a2, betas, outcome", [
     (1, 1, None, DRIFT),                                   # the run's filter (v = B/D): no certificate needed
     (1, Fraction(1, 2), None, DRIFT * Fraction(3, 4)),     # h_1 led by +(1 + g) (1 - b2): weights nonnegative
-    (Fraction(1, 4), Fraction(1, 2), None, "a negative weight"),     # h_1 led by -g (1 - b1)
-    (Fraction(1, 2), Fraction(1, 2), None, "depends on base betas"),  # one order: the sign is the constants'
+    (Fraction(1, 4), Fraction(1, 2), None, "a negative part"),     # h_1 led by -g (1 - b1)
+    (Fraction(1, 2), Fraction(1, 2), None, "a part whose sign is not certified"),  # the constants set the sign
     (Fraction(1, 2), Fraction(1, 2), (0.95, 0.95), DRIFT * Fraction(3, 4)),   # and positive at these
 ], ids=["slow", "fast_first", "negative", "open", "open_at_betas"])
 def test_mars_lions_second_weight_is_read_per_clock(a1, a2, betas, outcome):
@@ -1820,7 +1821,7 @@ def test_a_negative_tap_between_fixed_and_the_run_is_refused():
                 gap = 1 - betas[0]
                 return Filter((gap, -2 * gap), ((gap, betas[0]),))
     rule = schedule(_clocked(Dipped(damped=False), Fraction(1, 2)), WEAK)
-    assert isinstance(rule.lr, Undetermined) and "a negative weight" in rule.lr.reason
+    assert isinstance(rule.lr, Undetermined) and "a negative part" in rule.lr.reason
     assert rule.response_source == "underived"
 
 

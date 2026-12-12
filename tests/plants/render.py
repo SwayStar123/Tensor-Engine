@@ -19,7 +19,7 @@ from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
-from tensor_engine.sde import TrainingScale, horizon_bound_record
+from tensor_engine.sde import TrainingScale, filter_record, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
@@ -97,6 +97,8 @@ GROUP_FAULTS = {
     "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
+    "unbound zero beta": ({"decided": ()}, {"base_betas": (0.0, 0.9)}, ValueError),
+    "filter at another base": ({"decided": (filter_record((0.5, 0.9), None),)}, {}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
     "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {}, DerivationError),

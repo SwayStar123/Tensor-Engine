@@ -376,6 +376,7 @@ class GapOrder(Choice):
     SLOW = "slow"
     BEYOND = "beyond the horizon"
     CROSSING = "crosses the horizon"
+    BATCH = "moves with batch alone"
 
 
 def scaled_l2(u, dim=None, *, mean: bool = False):
@@ -399,7 +400,8 @@ def gap_order(clock: Mono) -> GapOrder:
 
 @dataclass(frozen=True)
 class MemoryClocks:
-    """Exponents of the first- and second-moment update rates."""
+    """Gaps in the parameter's units: B^b K^s with b,s ≤ 0, effective batch B ≥ 1 and K = D/B growing.
+    A moving gap must shrink with K, not with batch alone. Horizon powers do not depend on B."""
     first: Mono
     second: Mono
 

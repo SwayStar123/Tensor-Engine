@@ -197,6 +197,9 @@ def clear_cache() -> None:
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
     _sign_reply.cache_clear()
+    clock_reading.__wrapped__.cache_clear()
+    _filter.cache_clear()
+    _filter_report.cache_clear()
 
 
 def _sign_integer(n: int) -> str:
@@ -396,7 +399,7 @@ def clock_reading(clock: Mono) -> tuple[str, Mono | str]:
     kind = next(tokens)
     if kind == "growing":
         return kind, f"clock {clock}: a gap must not grow along the run's path (batch and steps >= 1)"
-    if kind == "crossing":
+    if kind in ("crossing", "batch"):
         return kind, _crossing(tokens)
     return kind, read_mono(tokens)
 
@@ -461,9 +464,13 @@ def _filter(filt) -> str:
 
 
 @verified(lambda clocks, betas, filt: UNAVAILABLE.name)
-@lru_cache(maxsize=4096)
 def filter_report(clocks: tuple[Mono, Mono], betas, filt) -> FilterReport | str:
     """Read the symbolic filter over a whole run. Its geometric tails first contribute at lag one."""
+    return _filter_report(clocks, None if betas is None else tuple(betas), filt)
+
+
+@lru_cache(maxsize=4096)
+def _filter_report(clocks, betas, filt):
     if betas is not None and (len(betas) != 2 or not all(0 <= b < 1 for b in betas)):
         return f"base betas {betas} are not in [0, 1)"
     text = " ".join(["time.filter", *map(_mono, clocks), _optional(betas, _base_gaps), _filter(filt)])

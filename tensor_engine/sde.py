@@ -79,9 +79,7 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
 
 @dataclass(frozen=True)
 class BaseHyperparameters:
-    """The base betas and eps the param groups scale: `schedule` decides the moving-beta step bound at them, and
-    `torch_bridge.param_groups` refuses other base values for a rule it decided (`clock_bound_record`,
-    `equal_betas_record`, `horizon_bound_record`)."""
+    """Base values for filter readings and moving-beta bounds, checked again when rendering the groups."""
     betas: tuple[float, float]
     eps: float
 
@@ -306,7 +304,7 @@ CENTRED_RESPONSE_LAW = Stated(
     "can respond cubically, E cos(3 arg(Z + r e1)) = E|Z|^3 r^3 / 48 + O(r^5), P47 4). If its mean response is linear "
     "in the force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at the scale "
     "below and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + v/2 (gamma "
-    "its filter's DC-gain exponent, v its squared-weight ratio's, `_squared_weight_ratio`) and p_b in states at b has "
+    "its filter's DC-gain exponent, v its squared-weight ratio's) and p_b in states at b has "
     "m = A + gamma + (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, "
     "Gamma = 2 q b), and matching requires 2m - Gamma = h.",
     consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
@@ -340,7 +338,7 @@ FILTERED_RMS = Stated(
     "filtered step RMS",
     "One step's RMS is read (an exponent reading, not an identity: findings 2026-11-10) as lr times the transform "
     "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus independent per-step noise "
-    "times the EMA's squared-weight sum over the run, of order max(1 - beta, 1/steps), mean and noise compared "
+    "times the step-scale filter's squared-weight ratio over the run, mean and noise compared "
     "at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
     consequence=("sde_filtered_noise",))
@@ -563,7 +561,7 @@ def entrywise_batch_law(d: Derivation, name: str, b: Mono, error: str | None) ->
 
 @dataclass(frozen=True)
 class ScheduleExponents:
-    steps: Mono
+    steps: Mono | Undetermined
     lr: Mono | Undetermined
     update: Mono | Undetermined    # one step's entry RMS (claim SDE_STEP_RMS), not the mean response
     gain: Mono | Undetermined      # the executed first moment over the bias-corrected EMA
@@ -571,8 +569,8 @@ class ScheduleExponents:
     weight_decay: Mono | Undetermined
     weight_decay_decoupled: Mono | Undetermined
     weight_decay_gradient_coupled: Mono | Undetermined | None
-    one_minus_beta1: Mono
-    one_minus_beta2: Mono
+    one_minus_beta1: Mono | Undetermined
+    one_minus_beta2: Mono | Undetermined
     exposure: Exposure
     step_diffusion: Mono | Undetermined   # RMS lifetime displacement of one step's batch noise (SDE_STEP_DIFFUSION)
     assumes: tuple[Stated, ...] = field(repr=False)
@@ -660,9 +658,7 @@ def _mehler_covariance(taps: str) -> Stated:
 
 
 def _long_run_covariance(taps: str | None) -> Stated:
-    """Stated where Mehler's lower bound is unavailable on a fixed readout filter: a negative weight found ``taps``,
-    or (None) a weight whose sign needs base betas that were not given."""
-    found = f"has a negative weight {taps}" if taps else "has a weight whose sign depends on base betas not given"
+    found = f"has a negative part {taps}" if taps else "has a part whose sign is not certified"
     return Stated("nonzero long-run covariance",
                   f"The readout's fixed filter {found}, so Mehler's lower bound is not available: the long-run "
                   "covariance of its readout is stated to be nonzero.")
@@ -672,6 +668,15 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     if isinstance(transform, TransformRuleData):
         return transform
     return transform_rule_data(transform)
+
+
+FILTER_BASE = "filter reading"
+
+
+def filter_record(betas, eps) -> Decided:
+    # Preserve the exact rational values even if a caller supplied non-float reals.
+    pair = ", ".join(str(Fraction(b)) for b in betas)
+    return Decided(FILTER_BASE, Decision.DERIVED, f"filter read at base betas ({pair})")
 
 
 def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
@@ -717,12 +722,22 @@ def _symbolic(data, step):
     try:
         return (data.step_scale_filter if step else data.momentum_filter)(Gaps.betas())
     except UnsupportedMeasurementError:
-        return f"transform {data.transform.name} declares no executed momentum filter"
+        return "no executed filter is declared"
     except NotEvaluated as reason:
-        return f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
+        return f"not evaluated at symbolic betas ({reason})"
 
+
+OWN_BATCH = Stated(
+    "own batch domain",
+    "Filter orders hold as K = D/B grows with the parameter's own batch B (after exposure) at least one.")
+CUSTOM_LIMIT = Stated(
+    "joint limit on nonstandard clocks",
+    "The joint limit is assumed on the declared clocks, not covered by P47. States faster than the run are "
+    "averaged, those outlasting it hold the run's own average, with the filter's certified orders. A crossing "
+    "requires this limit on both sides and at the crossing.")
 
 _PREMISES = {
+    "ownBatch": OWN_BATCH, "customLimit": CUSTOM_LIMIT,
     "iso": ISO_HORIZON, "forgetting": FORGETTING_CONDITION, "displacement": DISPLACEMENT_READING,
     "kept": BETA_CLOCK_KEPT, "moving": MOVING_BETA_STEP_BOUND, "within": RUN_WITHIN_STEPS,
     "representable": REPRESENTABLE_SECOND_MOMENT, "filter": DECLARED_MOMENTUM_FILTER,
@@ -734,7 +749,12 @@ _PREMISES = {
     "centred": Stated("centred stationary response",
                       "The user states that the fixed-memory stationary response is centred."),
 }
-_DECISIONS = {"clock": clock_bound_record, "run": horizon_bound_record, "equal": equal_betas_record}
+BASE_RECORDS = {
+    MOVING_BETA_STEP_BOUND.name: {"clock": clock_bound_record, "run": horizon_bound_record,
+                                  "equal": equal_betas_record},
+    FILTER_BASE: {"filterBase": filter_record},
+}
+_DECISIONS = {tag: record for choices in BASE_RECORDS.values() for tag, record in choices.items()}
 _MOMENTS = {"first": "first moment a", "second": "root second moment b", "rms": "step RMS: filtered first moment"}
 _REASONS = {
     "off": NO_ISO_HORIZON_FAMILY, "rows": NO_JOINT_DRIFT_DIFFUSION_SCALING, "unread": UNREAD_DURATION_EXPONENT,
@@ -743,7 +763,7 @@ _REASONS = {
     "incomplete": "fixed-memory stationary response and integrated covariance are underived",
     "coupled": "gradient-coupled L2: the force balance is stated for slow and hybrid memory, not for a fixed, "
                "fast-clock or declared response",
-    "gain": "the filter's sum over the run is not positive",
+    "gain": "sum over the run is not positive",
 }
 _STATED = {
     "statedInputs": "the declared response and covariance win",
@@ -782,25 +802,28 @@ class _Text:
         memory = self.data.memory_class
         match tag:
             case "scale" | "readout":
-                prefix = "executed first moment" if tag == "scale" else "readout filter"
-                return f"{prefix}: {self.reason(next(tokens), tokens)}"
-            case "filter" | "average":
-                reason = core.filter_reply(tokens, (first, self.clocks.second))
-                return f"step RMS: {reason}" if tag == "average" else reason
+                which = "step-scale" if tag == "scale" else "readout"
+                return f"transform {name}: {which} filter: {self.reason(next(tokens), tokens)}"
+            case "filter" | "total" | "squares":
+                why = core.filter_reply(tokens, (first, self.clocks.second))
+                prefix = {"filter": "", "total": "sum over the run: ", "squares": "squared-weight ratio: "}
+                return prefix[tag] + (why.removeprefix("the sum ") if tag == "total" else why)
+            case "batchClock":
+                return f"transform {name}: a batch-only gap does not shrink as the run grows at fixed batch"
             case "noStep" | "noMomentum":
                 return self.filters[tag == "noStep"]
             case "cancel":
-                return f"terms of the filter's sum at order {core.read_mono(tokens)} may cancel"
+                return f"terms of the sum at order {core.read_mono(tokens)} may cancel"
             case "growing":
                 return f"the squared-weight ratio {core.read_mono(tokens)} grows on some ray"
             case "mismatch":
                 clock = "a moving memory clock" if first == Mono() else "memory clock 1"
-                return (f"transform {name}: a first-moment filter tail has {clock}, but the declared "
+                return (f"a tail has {clock}, but the declared "
                         f"{memory.value} first-moment clock is {first}")
             case "movement":
-                return f"transform {name}: a tail's memory moves with batch alone, not uniformly with the run"
+                return "a tail's memory moves with batch alone, not uniformly with the run"
             case "ignored":
-                return f"transform {name}: its executed filter does not follow its declared first-moment clock {first}"
+                return f"does not follow its declared first-moment clock {first}"
             case "beyond":
                 return (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
                         "(gap smaller than B/D) is set by its zero init (pro answer p15 Lemma 3, unverified)")
@@ -812,7 +835,7 @@ class _Text:
             case "heterogeneous":
                 return f"transform {name}: its step is {self.output.spread}"
             case "carrier":
-                return (f"transform {name}: a tail as slow as the run carries its filter's DC gain while its "
+                return ("a run-long tail may carry its DC gain while its "
                         "squared-weight ratio is faster, so a parameter-only diffusion is not established (P47 4: it "
                         "fails for Lion's argument at p2 = 1, 0 < p1 < 1/2; unproved elsewhere)")
             case "underived":
@@ -829,8 +852,8 @@ class _Text:
             case "unbounded":
                 return f"transform {name}: its readout of grade {self.output.grade} is not bounded (degree 0)"
             case "negative" | "unknown":
-                found = ("a negative weight" if tag == "negative" else
-                         "a weight whose sign depends on base betas not given")
+                found = ("a negative part" if tag == "negative" else
+                         "a part whose sign is not certified")
                 return (f"transform {name}: its readout filter has {found} ({self.taps()}) on a clock between fixed "
                         "and the run, where Mehler's lower bound on its accumulated covariance fails")
             case "relative":
@@ -883,6 +906,8 @@ class _Text:
                 if memory is MemoryClass.FIXED:
                     joint = (" The moving-parameter limit (`FIXED_MEMORY_RESPONSE`) stays assumed: sign "
                              "symmetry does not remove its corrector drift.")
+                elif any(o not in (GapOrder.FIXED, GapOrder.SLOW) for o in self.clocks.orders):
+                    joint = " The joint limit on the declared clocks stays assumed."
                 else:
                     joint = (f" The {memory.value}-memory limit stated above (the joint, moving-parameter "
                              "limit of its filter state with the parameters) stays assumed (on paper under "
@@ -915,6 +940,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     family a declared response is required. The core returns the premises and refusals with the exponents."""
     if not isinstance(exposure, Exposure):
         raise ValueError("exposure must be an Exposure")
+    if not core.available():
+        u = Undetermined(core.UNAVAILABLE.statement)
+        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, assumes=(core.UNAVAILABLE,),
+                                 response_source="underived", corrector_status=scale.corrector_status)
+    betas = None if betas is None else tuple(betas)
     data = _rule_data(transform)
     memory = checked_memory_class(data.transform.name, data.memory_class, data.keeps_second_moment)
     clocks = data.memory_clocks or MemoryClocks.default(memory)
@@ -993,4 +1023,4 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              response_source="moment dominance" if source == "dominance" else source,
                              corrector_status=scale.corrector_status, offset_certificate_status=offset,
                              biased_drift=biased_drift, augmented_state="integrated Ornstein-Uhlenbeck first moment"
-                             if memory is MemoryClass.SLOW else None)
+                             if orders[0] is GapOrder.SLOW else None)
