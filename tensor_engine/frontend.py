@@ -6245,8 +6245,7 @@ class _Builder:
             spatial["groups"] = groups
         convolution.attrs["spatial"] = spatial
         if mod.bias is not None:
-            unbiased, y = y, self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, 1)
-            y.producer.attrs["channel_axis"] = 1
+            unbiased, y = y, self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, 1, channel_axis=1)
             if mod.groups != 1 and unbiased.name in self.traced.internal_nodes:     # the same entries, before the bias
                 self.traced.internal_nodes[grouped.name] = self.traced.internal_nodes[unbiased.name]
         position_axes = []
@@ -6334,7 +6333,7 @@ class _Builder:
         if default_eps:
             eps = torch.finfo(self.records[0][n.name].dtype).eps
         if batch_norm and not uses_batch_statistics:
-            y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name) if affine else x.tensor
+            y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name, channel_axis=channel) if affine else x.tensor
         else:
             y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=affine, over=over,
                             gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps,
@@ -6343,12 +6342,11 @@ class _Builder:
         if affine:
             y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
-        if batch_norm:
+        if batch_norm and uses_batch_statistics:
             y.producer.attrs["channel_axis"] = channel
         if getattr(mod, "bias", None) is not None:
-            y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, feature_axes, dims=gain_dims)
-            if batch_norm:
-                y.producer.attrs["channel_axis"] = channel
+            y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, feature_axes, dims=gain_dims,
+                                channel_axis=channel if batch_norm else None)
         return replace(x, tensor=y)
 
     def bind_call(self, n, target, row) -> Value:
@@ -6377,9 +6375,9 @@ class _Builder:
         except (TypeError, ValueError, FrontendError, DerivationError) as error:
             raise FrontendError(f"{where}: {error}") from error
         labels = definition.out.labels
-        for port, source, value in zip(ports, sources, values):
-            if port.labels == labels and self.shapes(source) == self.shapes(n):
-                return replace(value, tensor=result)
+        # Only a unary call can reuse its layout without checking shared coordinates against a peer.
+        if len(ports) == 1 and ports[0].labels == labels and self.shapes(sources[0]) == self.shapes(n):
+            return replace(values[0], tensor=result)
         # A contraction or permutation can return a different ordered subset of the input axes.
         axes = {}
         for port, source, value in zip(ports, sources, values):
@@ -6393,6 +6391,9 @@ class _Builder:
         if (len(labels) != len(self.shapes(n)[0]) or any(
                 l not in axes or axes[l][1] != self.sizes(n, k) for k, l in enumerate(labels))):
             raise FrontendError(f"{where}: output has no matching traced operand layout")
+        for port, value in zip(ports, values):
+            if port.labels == labels:
+                return replace(value, tensor=result)
         out = [axes[l][0] for l in labels]
         return Value(result, out, physical_axes=[a.role for a in out])
 
@@ -6513,8 +6514,7 @@ class _Builder:
             y.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE) + self.parameter_uses(n.name, feature_axis=1)
             self.parameter_use(y, weight)
         if bias is not None:
-            y = self.parameter_bias(n, y, bias, n.name, 1, dims=channels)
-            y.producer.attrs["channel_axis"] = channel
+            y = self.parameter_bias(n, y, bias, n.name, 1, dims=channels, channel_axis=channel)
         return replace(x, tensor=y)
 
     def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, attending, keys, dropout, training,
@@ -6925,7 +6925,7 @@ class _Builder:
         return node if param in self.g.params else param
 
     def param_bias(self, n, y: Tensor, name: str, bias: torch.Tensor, node: str, feature_axis: int | tuple[int, ...],
-                   dims: tuple[Dim, ...] | None = None) -> Tensor:
+                   dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None) -> Tensor:
         """``y`` plus the bias ``name`` node ``n`` fuses, used once per entry of the traced ``node`` outside its feature
         axes (times its broadcast); ``y`` is measured on ``n``'s reference path if it has one."""
         name = self.parameter_owner(name, bias)
@@ -6933,17 +6933,17 @@ class _Builder:
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
-                             param_name=name, uses=self.parameter_uses(node, feature_axis))
+                             param_name=name, uses=self.parameter_uses(node, feature_axis), channel_axis=channel_axis)
         if role := op_roles(n, usable_roles(n)[0]).get(y.producer.kind):
             self.traced.internal_nodes[y.name] = (n.name, role)
         return output
 
     def parameter_bias(self, n, y: Tensor, value: Value, node: str, feature_axis: int | tuple[int, ...],
-                       dims: tuple[Dim, ...] | None = None) -> Tensor:
+                       dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None) -> Tensor:
         """Validate one functional bias use before an identically-zero bias can be erased."""
         if value.parameter_map is not None:
             raise FrontendError(f"{y.name}: parameter map on {value.param!r} is unsupported for bias")
-        output = self.param_bias(n, y, value.param, self.params[0][value.param], node, feature_axis, dims)
+        output = self.param_bias(n, y, value.param, self.params[0][value.param], node, feature_axis, dims, channel_axis)
         return self.parameter_use(output, value) if output is not y else output
 
     # ----- functions and methods ----------------------------------------------------------------
@@ -8304,6 +8304,11 @@ class _Builder:
                   (x.tensor.physical_layout is None or len(x.tensor.physical_layout) != len(roles))):
                 x.tensor.placement = tuple(a.dim if a.role == "feat" else "batch" if a.role == "batch"
                                            else ("position", x.tensor.name, k) for k, a in enumerate(x.axes))
+                # A position count needs its runtime lineage, never the size seen on a probe.
+                if x.tensor.physical_layout is None and roles[:1] == ["batch"] and all(
+                        a.role != "pos" or a.keys is False and a.runtime_position is not None for a in x.axes):
+                    x.tensor.layout = tuple(a.runtime_position if a.role == "pos" else entry
+                                            for a, entry in zip(x.axes, x.tensor.placement))
 
     @staticmethod
     def executed_axes(n, x: Value) -> list[int]:
@@ -8491,9 +8496,8 @@ class _Builder:
                     tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_gain_canonical", order=order)
                 self.refuse_zero_gain(n.name, c.param, next(node for node in n.args
                                                             if isinstance(node, fx.Node) and self.val(node) is c))
-                output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param), c)
-                if x.physical_axes is not None and len(dims) == 1:
-                    output.producer.attrs["channel_axis"] = varied[0]      # executed in torch's axis order
+                channel = varied[0] if x.physical_axes is not None and len(dims) == 1 else None
+                output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param, channel_axis=channel), c)
                 if not dims:
                     self.preserve_scalar_storage(output.producer, c.param)
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")

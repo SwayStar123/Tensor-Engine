@@ -10,9 +10,9 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (first_order, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
+from .base import (KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
                    InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
-                   loaded_table_tail, multiplied_ceiling, passes)
+                   multiplied_ceiling, passes)
 from .offset import _constant, fixed_table
 
 
@@ -57,9 +57,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
     output_factor = True
 
     builders = ("scale",)
@@ -104,16 +101,11 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         given = {} if base_factor is None else {"base_factor": base_factor}
         return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes, **given)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def decided(self, op, assumptions=None):
         if not known_scale(op):
             return ()
         return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
-
-    entry_tail = loaded_table_tail
 
     def entry_floor(self, op, floors):
         # c x >= 0 for a nonnegative multiplier of a nonnegative x (a positive floor may shrink with a derived c)
@@ -121,16 +113,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def entry_ceiling(self, op, floors, ceilings):
         return multiplied_ceiling(_multiplier_sign(op), floors[0], ceilings[0])
-
-    def row_multiple(self, op, over):
-        # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and known_scale(op)
-
-    def init_rows(self, op, over, rows):
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
-
-    def base_value(self, op, bases, graph):
-        return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
 
     def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive), a zero one narrows it; -inf only a
@@ -173,10 +155,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def jet(self, op, xs):
-        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
-        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:

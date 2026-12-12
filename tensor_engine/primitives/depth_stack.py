@@ -25,7 +25,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..rulelang import DX, G, X
 from ..defn import term
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
 
 
@@ -60,9 +60,6 @@ def appended(op):
 class DepthStack(Gather, Primitive):
     kind = "depth_stack"
     assumes = ()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
     stream_role = "start"
 
     builders = ("depth_stack",)
@@ -76,9 +73,6 @@ class DepthStack(Gather, Primitive):
         the graph describes ONE representative block: the ops after this one that read the stack, up to its last
         `depth_push`, are repeated ``depth`` times."""
         return graph._op(DepthStack.kind, (x,), x.dims, name, depth=depth)
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]
 
     # ----- theory: the state's start; what it is read as is `depth_read`'s -------------------------------------------
     rule_set = rulelang.RuleSet(

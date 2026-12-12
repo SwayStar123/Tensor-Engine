@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
+from ..defn.layout import source_layout
 from .. import lineage, rulelang
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -10,7 +11,7 @@ from ..graph import DENSE, Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -68,9 +69,6 @@ def _nearest(x, i, scale):
 class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     assumes = ()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
     builders = ("spatial_transform",)
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
@@ -85,7 +83,7 @@ class SpatialTransform(Gather, Primitive):
 
     def index_map(self, op):
         # a roll is a bijection of entries: of features within a position, or of positions, or of keys
-        transform, shape = op.attrs["transform"], op.attrs["input_shape"] or op.inputs[0].physical_layout
+        transform, shape = op.attrs["transform"], source_layout(op)
         if not shape:
             return unknown(op)
         positions, keys = lead_axes(op.inputs[0], shape)
@@ -106,9 +104,6 @@ class SpatialTransform(Gather, Primitive):
 
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
-
-    def law(self, op, ins, sweep):
-        return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
 
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged
@@ -157,7 +152,7 @@ class SpatialTransform(Gather, Primitive):
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
 
         x = op.inputs[0]
-        shape = op.attrs["input_shape"] or x.physical_layout or ("batch", *x.dims, "height", "width")
+        shape = source_layout(op) or ("batch", *x.dims, "height", "width")
         out = term.Input(movement.axes(shape), 0)
         transform = op.attrs["transform"]
         if transform[0] == "roll":

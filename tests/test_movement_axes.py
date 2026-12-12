@@ -113,3 +113,18 @@ def test_permutation_uses_the_executed_view_not_its_initial_placement():
     assert op.output.physical_layout == ("batch", 1, d, 2)
     assert of(op).axis_links(op) == [[("out", 0), ("in", 0, 0)]]
     assert torch.equal(interpret(of(op).defn(op), op, [data], None, ctx), data.transpose(2, 3))
+
+
+def test_crop_resize_unfold_carry_the_recorded_image_axes():
+    """Without shape overrides each spatial map must use the preceding map's verified physical output."""
+    from tensor_engine.graph import exact_count
+    from tests.defn_corpus import spatial_moves
+    g = spatial_moves()
+    c, taps = g.dims["c"], g.dims["taps"]
+    crop, resize, patches = (g.tensors[name] for name in ("crop", "nearest", "patches"))
+    assert crop.physical_layout == ("batch", c, 4, 3)
+    assert resize.physical_layout == ("batch", c, 6, 6)
+    batch, packed, windows = patches.physical_layout
+    assert (batch, packed, exact_count(windows)) == ("batch", ("mul", c, taps), 9)
+    op = patches.producer
+    assert of(op).axis_links(op) == [[("out", 0), ("in", 0, 0)]]

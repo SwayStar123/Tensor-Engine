@@ -16,12 +16,11 @@ from __future__ import annotations
 
 from .. import rules, rulelang
 from ..assumptions import Stated
-from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..defn import term
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
+from .base import MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
@@ -43,9 +42,6 @@ UNCORRELATED = Stated(
 class DepthPush(Gather, Primitive):
     kind = "depth_push"
     assumes = ()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
     stream_role = "update"
 
     builders = ("depth_push",)
@@ -68,18 +64,6 @@ class DepthPush(Gather, Primitive):
             raise ValueError(f"{name}: depth_push needs a depth stack (graph.depth_stack), not {stack.name}")
         graph._same(stack, entry)
         return graph._op(DepthPush.kind, (stack, entry), stack.dims, name, depth=stack_depth(stack))
-
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
-
-    def capture_write_scale(self, op, scales):
-        return scales[op.inputs[1].name]
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (1,)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -112,11 +96,6 @@ class DepthPush(Gather, Primitive):
         return own_sum(MOVES_COORDINATES)
 
     # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] and z[1]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def defn(self, op):
         stack, step = appended(op)

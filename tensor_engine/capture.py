@@ -15,6 +15,14 @@ if TYPE_CHECKING:
     from .graph import Graph
     from .param_geometry import ParamGeometry
 
+BOUNDED_LOGITS = Stated(
+    "bounded sinkhorn logits",
+    "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
+    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
+    "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
+    "range (sharpening) makes these rules under-estimates",
+    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
+
 BETAS = (0.9, 0.99)     # the group betas the ledger's filter is read at (`MOMENTUM_LEDGER`)
 
 

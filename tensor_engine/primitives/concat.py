@@ -9,12 +9,11 @@ import numpy as np
 from ..defn import movement, term
 from .. import lineage, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
-from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (first_order, HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
+from .base import (HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, attr_axes, contracted_pairs, own_sum,
                    pairwise_contractions, union_restrictions, visible_keys)
 from .dependence import Gather
@@ -118,9 +117,6 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
 
 class Concat(Gather, Primitive):
     kind = "concat"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
     joins_operands = True
 
     rule_set = rulelang.RuleSet(
@@ -175,13 +171,6 @@ class Concat(Gather, Primitive):
                                                and assumptions.gradient_scale != GradientScale.TRAINING):
             return ()
         return self.assumes
-
-    def capture_law(self, op, laws, scales):
-        # a part's energy share is its size times its squared scale
-        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
 
     def pair_inputs(self, op):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()

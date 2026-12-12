@@ -12,16 +12,15 @@ from typing import Annotated
 
 from .. import affine_lineage, coordinates, measurable, provenance, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
-from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..checks import Record
 from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, UNIT, Accumulation,
+from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
-                   Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, floor_read, identical_share, key_axis, mix, per_entry_support, stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
+                   Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, floor_read, identical_share, key_axis, mix, stream_depth_sums, undeclared, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 
@@ -138,9 +137,6 @@ def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
 
 class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     kind = "residual"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
     constant_param = True                   # starts at ones
     stream_role = "update"
 
@@ -208,23 +204,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
-        if _normalized(op):
-            return super().copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{} for _ in op.inputs]
-        for axis in sym.out_axes:
-            part = sym.centered.get(axis)
-            passed = None if part is None else rules.backward(op, xs, part, p, factor, a)
-            for i in range(len(op.inputs)):
-                if axis in sym.axes[i]:
-                    centered[i][axis] = None if passed is None else passed[i]
-        for i in range(len(op.inputs)):
-            for axis in sym.axes[i] - sym.out_axes:
-                centered[i][axis] = grads[i]
-        return grads, centered
-
     @staticmethod
     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
                  free_axes: tuple[str, ...] | None = None, normalized: str | None = None) -> Tensor:
@@ -279,19 +258,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             return refute_premise(op, d, UNCORRELATED_WRITES, reason)
         return floor_read(op, d, readers) if _normalized(op) else ()
 
-    def init_rows(self, op, over, rows):
-        """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
-        step c: the interpolated row h = (1 - c) x + c b has |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|)
-        and E |h|^2 = (1 - c)^2 E |x|^2 + c^2 E |b|^2 for a fresh write b (`measurable.Rows.fresh`), so the stream's
-        and the write's floors together are its own, which the renormalisation keeps (as `Norm.init_rows`)."""
-        x, b = op.inputs
-        d = rows.d
-        if not _normalized(op):
-            return rows.summed([(x, d.forward[x.name]), (b, d.forward[b.name] + derived_factor(op, d))], over)
-        if over != op.output.dims or unknown_value(op) is not None:
-            return None
-        return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
-
     def keeps_stream_moment(self, op, base):
         """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2, and so for any
         fixed mean of both (``mean_over``); centred where both terms are (the write's cross terms vanish)."""
@@ -299,13 +265,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if write is None or base.side not in (EXACT, AT_LEAST):
             return None
         return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
-
-    def base_value(self, op, bases, graph):
-        """Its stream input's, kept (`keeps_stream_moment`)."""
-        return None if bases[0] is None else self.keeps_stream_moment(op, bases[0])
-
-    def floor_rows(self, op):
-        return op.output.dims if _normalized(op) else None
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):
@@ -318,75 +277,16 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
-    def capture_law(self, op, laws, scales):
-        if _normalized(op):
-            difference = join(laws[1], laws[0])
-            write = self.capture_write_scale(op, scales)
-            before_norm = join_scaled([laws[0], difference], [scales[op.inputs[0].name], write])
-            return renormalized(before_norm)
-        exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
-        return join_scaled(laws, exponents)
-
-    def capture_write_scale(self, op, scales):
-        if _normalized(op):
-            params = getattr(scales, "params", None)
-            if params is None or op.param.name not in params:
-                raise ValueError(f"{op.output.name}: capture-law propagation needs the derived scale of {op.param.name}")
-            difference = scales[op.inputs[0].name].max(scales[op.inputs[1].name])
-            return difference + factor_scale(scales, op) + params[op.param.name]
-        return scales[op.inputs[1].name] + factor_scale(scales, op)
-
-    def capture_inputs(self, op, laws, scales):
-        if _normalized(op):
-            return (0, 1)
-        exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
-        return leading_indices(exponents)
-
-    def capture_write_law(self, op, laws, scales):
-        return join(laws[1], laws[0]) if _normalized(op) else laws[1]
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (0, 1) if _normalized(op) else (1,)
-
     def eps_dominated(self, op, z):
         # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the
         # conservative side, which drops invariances), a zero branch over a nonzero stream does not
         return _normalized(op) and z[0]
-
-    def eps_moment(self, op, ins, bases):
-        """The interpolated row h = (1 - c) x + c b's moment, of order at least the smaller input's at every step c:
-        |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|) and min_c (1 - c)^2 X + c^2 B = X B / (X + B) >=
-        min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`), at least their per-axis minimum as the axis
-        grows. Its base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
-        from ..torch_ops import NORMALIZED_EPS
-        if not _normalized(op):
-            return None
-        least = Mono.from_dict({axis: min(x.get(axis) for x in ins) for axis in ins[0].axes | ins[1].axes})
-        return least * 2, NORMALIZED_EPS, UNIT
-
-    def eps_statistic(self, op, xs, w, ctx):
-        """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""
-        if not _normalized(op):
-            return None
-        if w is None:
-            raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
-                                              "executor does not read")
-        from ..torch_ops import NORMALIZED_EPS, interpolated
-        h = interpolated(xs[0].double(), xs[1].double(), w.double(), ctx.factor(op))
-        return h.pow(2).mean(tuple(range(-len(op.output.dims), 0)), keepdim=True), NORMALIZED_EPS, 0.0
 
     def renormalises_output(self, op):
         return _normalized(op)
 
     def projects_backward(self, op):
         return _normalized(op)          # nGPT's RMS norm of the updated stream over its features
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
-
-    def gradient_support(self, op):
-        declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
-        return per_entry_support(op, declared)
 
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
@@ -396,9 +296,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return op.param is not None         # a normalised residual's step is the branch multiplier
 
     def parameter_scaled_inputs(self, op):
-        return (1,) if _normalized(op) else ()
-
-    def parameter_multiplied_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
     def own_gains(self, op):

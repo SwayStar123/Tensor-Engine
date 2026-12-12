@@ -738,12 +738,12 @@ PLANTED = [
     ("affine", "norm", "affine", _plant(True)),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
-    ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
+    ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
     ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", _plant(())),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
-    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
+    ("dead_entries", "act", "dead_entries", _plant(False)),                 # relu's off piece
     ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
@@ -979,6 +979,7 @@ NONVANISHING = {
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
     "act": "registry activations: only sigmoid-like denominators, 1 + e^-x >= 1",
     "spatial_pool": "an average's window count",
+    "spatial_transform": "nearest resize inverts only a non-integer scale, never zero",
     "delta_rule": "only the executed-rounding check's constant 2 (`_rounds_to_unit`)",
 }
 
@@ -1109,8 +1110,7 @@ def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypat
     values = Map(("block", pool.op.attrs["block"]), "all")
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((values, values), None)))
     assert soundness.check_index_map(pool)
-    from tensor_engine.primitives.base import first_order
-    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", first_order)       # the uniform case
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", _plant(1))       # the uniform case
     assert _gradient_reads(graph)[1]["pooled_bias"] is None
 
 
@@ -1166,3 +1166,24 @@ def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, ki
     assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
     monkeypatch.setattr(*old(module, visible_keys(site.op.output)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)
+
+
+@pytest.mark.parametrize("name", ["reductions", "feature_reduce_axes", "grouped_conv", "sink_empty", "head_selection"])
+def test_reads_probe_the_executed_axes(name):
+    """The first position remains one axis; packed and permuted features keep their own coordinates."""
+    from tensor_engine.primitives import KINDS
+    from tests.defn_corpus import corpus, graph
+    from tests.lipschitz_harness import build
+
+    make, base, inputs = corpus(KINDS)[name]
+    g = graph(make)
+    own = {key: d.base_size for key, d in g.dims.items() if d.base_size is not None}
+    model = build(g, base=own if base is None else base)
+    model.tape = []
+    torch.manual_seed(1)
+    model(None, inputs=inputs(model))
+    executed = soundness.sites(model, model.tape)
+    assert executed
+    for site in executed:
+        assert not soundness.check_index_map(site)
+        assert not soundness.check_local_along(site)

@@ -16,8 +16,6 @@ def _expression(x):
 class Zero(Primitive):
     kind = "zero"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.zero())
-    sums_operands = False
-    unit_constant = False
     builders = ("zero",)
 
     def defn(self, op):
@@ -30,9 +28,6 @@ class Zero(Primitive):
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
         return graph._op(Zero.kind, (x,), x.dims, name or f"zero({x.name})")
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]
 
     def dependence(self, op):
         return Dependence()     # an exact zero

@@ -643,7 +643,7 @@ def jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=False):
     return out
 
 
-def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
+def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry, varying=None) -> list[dict]:
     """A relative deviation of the coefficient on a carried axis."""
     if (primitive.affine(op) and op.param is not None and op.param.zero_init and op.param.is_matrix
             and any(sym.param_relative[k] is None for k in sym.out_axes & sym.param_relative.keys())):
@@ -654,15 +654,5 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
         dev = sym.out_dev.get(axis)
         rho = sym.param_relative.get(axis) if primitive.affine(op) else (None if dev is None else dev - sym.out_scale)
         if rho is not None:
-            yield grads[i] + rho
+            yield (grads if varying is None else varying)[i] + rho
     return jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=True)
-
-
-def bilinear_centered(primitive, op: Op, xs: list, g, p, factor, a, sym: OpSymmetry):
-    grads = rules.backward(op, xs, g, p, factor, a)
-
-    def variation(i, axis):
-        dev = sym.devs[1 - i].get(axis)
-        if dev is not None:
-            yield grads[i] + dev - xs[1 - i]
-    return grads, jacobian(op, xs, grads, p, factor, a, sym, variation)

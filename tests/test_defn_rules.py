@@ -231,3 +231,84 @@ def test_a_flat_tap_keeps_the_storage_order_of_its_spatial_axes():
     with pytest.raises(DerivationError):
         apply(replace(patch, ix=replace(patch.ix, axes=patch.ix.axes[::-1])))
     assert apply(patch).physical_layout == x.layout
+
+
+def test_a_selection_contracts_the_executed_member_axis(monkeypatch):
+    from tensor_engine.primitives import of
+    graph, (values, _), v = _repeated()
+    i, j = v.labels[2:]
+    scores = graph.input("scores", i.dim, encoding="dense")
+
+    def selection(member, other):
+        s = t.Input((t.B, t.P, member), 0)
+        chosen = t.co("mul", s, t.Sel(s.labels, s, member, t.ScaledCount(Mono(), 1)))
+        total = t.ein((t.B, t.P, other), chosen, t.Input(v.labels, 1))
+        return t.Defn(t.co("mul", total, t.co("mul", t.Const((), 1.), t.Fac())))
+
+    op = graph.define(selection(i, j), (scores, values), "routed").producer
+    primitive = of(op)
+    monkeypatch.setattr(primitive, "defn", lambda op: selection(j, i))
+    with pytest.raises(DerivationError):
+        primitive._rules(op)
+
+
+@pytest.mark.parametrize("operation,c,base", [("mul", -1., -1.), ("div", 4., .25)])
+def test_a_fixed_factor_is_checked_before_it_can_replace_a_literal(monkeypatch, operation, c, base):
+    graph, inputs, a = _repeated()
+    out = t.Defn(t.co(operation, a, t.Const((), c)))
+    y = graph.define(out, inputs, "scaled")
+    assert y.producer.factor == Mono() and y.producer.attrs["base_factor"] == base
+    scale = graph.scale
+
+    def different(x, factor, name, base_factor):
+        return scale(x, factor, name, base_factor=2 * base_factor)
+
+    monkeypatch.setattr(graph, "scale", different)
+    with pytest.raises(DerivationError, match="labelled axes"):
+        graph.define(out, inputs, "doubled")
+
+
+def test_a_mean_keeps_its_count_divisor(monkeypatch):
+    graph = Graph()
+    d = graph.dim("n", width=1, base_size=3)
+    x = graph.input("x", d, encoding="dense")
+    i = t.feature(d)
+    out = t.Defn(t.red("mean", (i,), t.Input((t.B, t.P, i), 0)))
+    y = graph.define(out, [x], "mean")
+    assert y.producer.factor == -d.size
+    reduce = graph.feature_reduce
+
+    def unscaled(*args, **kwargs):
+        y = reduce(*args, **kwargs)
+        y.producer.attrs["factor"] = Mono()
+        return y
+
+    monkeypatch.setattr(graph, "feature_reduce", unscaled)
+    with pytest.raises(DerivationError, match="labelled axes"):
+        graph.define(out, [x], "wrong")
+
+
+def test_a_softmax_row_must_have_its_own_denominator():
+    from dataclasses import replace
+    graph, inputs, a = _repeated()
+    axis = a.labels[-1]
+    row = t.softmax(a, axis)
+    other = t.softmax(t.Input(a.labels, 1), axis)
+    wrong = replace(row, args=(row.args[0], other.args[1]))
+    with pytest.raises(DerivationError, match="div"):
+        graph.define(t.Defn(wrong), inputs, "wrong")
+    assert graph.define(t.Defn(row), inputs, "weights").dims == inputs[0].dims
+
+
+def test_a_reduction_factor_is_not_an_arbitrary_count_callback(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph, (x, _), a = _repeated()
+    y = graph.define(t.Defn(t.red("mean", a.labels[-1:], a)), (x,), "mean")
+    primitive, op = of(y.producer), y.producer
+    assert primitive._rules(op) is primitive.rule_set
+    out = primitive.defn(op).out
+    changed = replace(out, args=(out.args[0], t.Const((), lambda ctx: 1.)))
+    monkeypatch.setattr(primitive, "defn", lambda op: t.Defn(changed))
+    with pytest.raises(DerivationError):
+        primitive._rules(op)

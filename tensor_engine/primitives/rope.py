@@ -7,12 +7,11 @@ import numpy as np
 
 from ..defn import term
 from .. import lineage, rulelang
-from ..capture import Law
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import first_order, Dependence, Primitive, Sums, own_first
+from .base import Dependence, Primitive, Sums, own_first
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -28,10 +27,6 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 class Rope(Primitive):
     kind = "rope"
     assumes = ()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-
     builders = ("rope",)
 
     def vanishing_order(self, op, orders, n):
@@ -101,32 +96,10 @@ class Rope(Primitive):
             options.update(builder.frequency_options(node, frequencies, sizes))
         return Value(builder.rope_tensor(x, node.args[0], node.name, options), list(x.axes))
 
-    def capture_law(self, op, laws, scales):
-        # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
-        return Law.DIFFUSE if laws[0] is Law.DIFFUSE else Law.UNKNOWN
-
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
     rule_set = rulelang.RuleSet(
         "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
     claims = rule_set.claims()
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from .. import rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        rotary_axis = op.attrs["over"].name
-        for axis in sym.axes[0]:
-            if axis == rotary_axis or axis not in sym.out_axes:
-                centered[0][axis] = grads[0]
-            else:
-                part = sym.centered.get(axis)
-                centered[0][axis] = None if part is None else rules.backward(
-                    op, xs, part, p, factor, a)[0]
-        return grads, centered
-
-    def linear_inputs(self, op):
-        return (0,)
 
     def dependence(self, op):
         return Dependence()     # an orthogonal map of its one input at each position
@@ -221,9 +194,6 @@ class Rope(Primitive):
             from ..buffers import RotaryFrequencies
             model.rests_on(name, buffer_law(RotaryFrequencies(op.attrs.get("base", ROPE_BASE)).law))
         return model.linear_map(op, xs[0], model.fn(op), name)
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef
 
 
 def _frequencies(op, ctx):

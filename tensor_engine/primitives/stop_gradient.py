@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+from .base import KEPT, BaseValue, Dependence, Primitive, Sums, own_first
 
 
 def _expression(x):
@@ -25,15 +25,8 @@ def _expression(x):
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
-    gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
-    sums_operands = False
-    unit_constant = False
-
-    def base_value(self, op, bases, graph):
-        return bases[0]                     # the identity forward
-
     builders = ("stop_gradient",)
 
     def defn(self, op):
@@ -48,14 +41,8 @@ class StopGradient(BaseValue, Primitive):
         """``x`` itself, through which no gradient flows (torch's ``x.detach()``)."""
         return graph._op(StopGradient.kind, (x,), x.dims, name or f"stop_gradient({x.name})")
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
-
-    def channel_law(self, op, inner):
-        return inner()
 
     def overlap_carry(self, op, i):
         return Carry(Role.SAME)
@@ -71,9 +58,6 @@ class StopGradient(BaseValue, Primitive):
 
     def scalar_function(self, op):
         return ()
-
-    def jet(self, op, xs):
-        return xs[0].detached()
 
     def predict(self, op, xs, ctx):
         return xs[0]

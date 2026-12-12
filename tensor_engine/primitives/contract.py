@@ -17,7 +17,7 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, attr_axes,
+from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, attr_axes,
                    count_attrs, derived_factor, grown_attr_axes, passes, key_position_count,
                    forward_accumulation, unknown_value)
 from .base import coherent_sum
@@ -69,9 +69,6 @@ def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
 
 class Contract(Primitive):
     kind = "contract"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
     output_factor = True
@@ -92,10 +89,6 @@ class Contract(Primitive):
         return term.Defn(term.co("mul", scores, term.Fac()), execute)
 
     builders = ("contract",)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
 
     @staticmethod
     def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
@@ -152,9 +145,6 @@ class Contract(Primitive):
 
     def certificates(self, op):
         return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
-
-    def linear_inputs(self, op):
-        return (0, 1)
 
     def exchangeable_inputs(self, op):
         """Exchanging the operands transposes the (query, key) pairs: the rules read them alike where the keys and the

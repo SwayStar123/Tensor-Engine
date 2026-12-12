@@ -7,7 +7,6 @@ import math
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from .. import rulelang, rules
-from ..capture import Law
 from ..assumptions import Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
@@ -88,8 +87,6 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
-    sums_operands = False
-    unit_constant = False
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
 
@@ -104,15 +101,6 @@ class Sinkhorn(Primitive):
         # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
         return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
                 ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
-
-    def capture_law(self, op, laws, scales):
-        return Law.MEAN
-
-    def capture_inputs(self, op, laws, scales):
-        return ()
-
-    def capture_stated(self, op, laws, scales):
-        return (BOUNDED_LOGITS,)
 
     def equivariant_at(self, op, axis):
         """A square matrix is equivariant only to the same permutation on both axes."""

@@ -51,7 +51,8 @@ def fluctuation(out, op, model, layer, exponent, coef):
         window = "sliding-window " if movement.window(out) else ""
         label = "spatial-transform" if "transform" in op.attrs else op.kind
         raise LimitRefusal(f"{op.output.name}: {label} fluctuation requires {window}position covariance statistics")
-    if movement.view(op, out):
+    from .step_moves import rotated_axis
+    if isinstance(out, Input) and out.index == 0 or movement.view(op, out) or rotated_axis(out):
         return exponent, coef
     match out:
         case Fold(step=Input(index=0)) | Co(fn="add", args=(Input(), Param() | Move(ix=Aff()) | Ein(args=(Pred(), Param())))):

@@ -9,16 +9,16 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import rulelang, rules, softmax_moments
-from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
+from .. import rules, softmax_moments
+from ..assumptions import Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..defn import term
+from ..exponents import ONE, Mono, is_mono, mono_min
+from ..defn import rules as exponents, term
 from ..graph import Graph, Tensor, exact_count
 from ..overlap import Carry, Role
-from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import (first_order, KEPT, MASKED, ZERO, Accumulation, Dependence, PairCounts,
+from ..rulelang import Attr, Need
+from .base import (KEPT, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, expect, mobius, set_partitions
@@ -72,10 +72,6 @@ TWO_VISIBLE_KEYS = Stated(
 
 class Softmax(Primitive):
     kind = "softmax"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
 
     def defn(self, op):
@@ -105,31 +101,8 @@ class Softmax(Primitive):
     def overlap_carry(self, op, i):
         return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
 
-    rule_set = rulelang.RuleSet(
-        "softmax",
-        # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
-        forward=rulelang.Do(rulelang.Regime(0, "input"), claim("SOFTMAX_UNIFORM_INIT", keys=VISIBLE)),
-        # d p_k = p_k (d s_k - <p, d s>): the backward map applied to ds (claims.SOFTMAX_DERIVATIVE)
-        delta=If(Absent(DX), NOTHING,
-                 Do(Require(DX, BOUNDED_CHANGE), claim("SOFTMAX_DERIVATIVE", v=DX, keys=VISIBLE))),
-        # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
-        # gives O(v)
-        backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.KEY))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        for axis in sym.axes[0]:
-            part = sym.centered.get(axis)
-            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
-            dev = sym.devs[0].get(axis)
-            if dev is not None:
-                terms.append(grads[0] + dev - xs[0])
-            centered[0][axis] = mono_max(terms) if terms else None
-        return grads, centered
 
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))

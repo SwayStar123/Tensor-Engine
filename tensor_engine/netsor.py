@@ -58,13 +58,13 @@ def instruction(out, op, ctx):
     """Project one term onto the vocabulary of the width theorems at init."""
     from .defn import structure, term as t
     from .init_law import InitLaw
-    from .primitives.act import _lipschitz_claim
+    from .primitives.act import lipschitz_claim
     from .primitives.base import weight_std
 
     label = f"{op.kind} {op.output.name!r}"
     if act := structure.activation(out):
         fn = out.fn.partition("@")[0]
-        claim = _lipschitz_claim(fn)
+        claim = lipschitz_claim(fn)
         slope = dict(claim.constants).get(f"lipschitz_{fn}")
         if slope is None:
             return Outside(f"{label}: claim {claim.name} states no Lipschitz constant for {fn!r}")
