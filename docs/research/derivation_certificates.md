@@ -49,8 +49,10 @@ terms, every recipe call replays and is attained (no claim it reads, logged as t
 reading: `Generated/Readings.lean`), and its own change reads no update unless the attained update is accepted. Each
 covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
 inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested). The
-nondegenerate desideratum is refused at every logged call taking a `regime` branch or not replaying (its rows come only
-from those reads). Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
+nondegenerate check (`nondegenerate_met`) visits every regime read of each recipe forward call, saturating
+or not. Other logged evaluations impose no new reads. The gain plus the operand's attained exponent must be
+nonnegative: unit graph input, parameter sigma, or a recursively computed scale without `attained divisors`.
+Forward witnesses require their claims' premises; solve-wide premises are reported with every certified step. Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
 lowers them (a weaker disjunction, met by `x*` or refused).
 
 ## Rows
@@ -71,7 +73,7 @@ or a parameter without a `sigma` variable needs `attained divisors`, reported fo
 |---|---|
 | `rule var calls` | a relaxed term in the owned variable's channels minus `var` |
 | `rule A<c> calls` | as above, inputs at attained parts, share none, live update shown attained |
-| `require calls` | a relaxed require at the call's own replay |
+| `require calls` | a relaxed recipe require, not one rerun at substituted input scales |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
 | `none reason` | masked |

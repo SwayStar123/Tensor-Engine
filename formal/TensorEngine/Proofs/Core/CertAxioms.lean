@@ -6,6 +6,7 @@ namespace TensorEngine.Core.Cert
 
 #print axioms errors_none
 #print axioms certified
+#print axioms nondegenerate_met
 #print axioms relax_implied
 #print axioms justified_holds
 #print axioms scales_sound

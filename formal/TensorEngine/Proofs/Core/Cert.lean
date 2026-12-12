@@ -21,7 +21,7 @@ open TensorEngine.Rules TensorEngine.Solver
 /-- A row's rejection is `none` exactly where its justification checks. -/
 theorem errors_none (c : Cert) (i : Nat) (h : (errors c)[i]? = some none) :
     ∃ r w, c.lp.rows[i]? = some r ∧ c.whys[i]? = some w ∧ rowError c (replays c) r w = none := by
-  simp only [errors, List.getElem?_map, List.getElem?_zip_eq_some, Option.map_eq_some_iff] at h
+  simp only [errors, rowChecks, List.map_map, List.getElem?_map, List.getElem?_zip_eq_some, Option.map_eq_some_iff] at h
   obtain ⟨⟨r, w⟩, ⟨hr, hw⟩, he⟩ := h
   exact ⟨r, w, hr, hw, he⟩
 
@@ -204,6 +204,96 @@ theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
     c.accepts family = false ∧ c.acceptsDecided family = false := by
   simp [Cert.accepts, Cert.acceptsDecided, h]
 
+/-- A graph input at unit scale, a computed attained scale without the divisor premise, or sigma. -/
+def ForwardAt (c : Cert) (rs : List Replay) (g : GOp) (r : Regime) (q : ℚ) : Prop :=
+  match r.input with
+  | some i => ∃ t, g.ins[i]? = some t ∧
+      ((produced c t = false ∧ q = 0) ∨ ScaleAt (unassisted c) (rs.map (statedReplay c)) t q)
+  | none => ∃ p v, (g.node c).param = some p ∧ varOf c "sigma" p = some v ∧ q = c.lp.at v
+
+theorem regimeScale_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime} {q : ℚ}
+    (h : regimeScale c (attainedScales c rs) g r = .ok q) : ForwardAt c rs g r q := by
+  unfold regimeScale at h
+  unfold ForwardAt
+  cases hi : r.input with
+  | some i =>
+    simp only [hi] at h
+    cases ht : g.ins[i]? with
+    | none => simp [ht, throw] at h
+    | some t =>
+      refine ⟨t, ht, ?_⟩
+      cases hp : produced c t with
+      | false =>
+        simp [ht, hp, pure, Except.pure] at h
+        exact Or.inl ⟨rfl, h.symm⟩
+      | true =>
+        right
+        apply scales_sound
+        simp only [ht, hp, Bool.not_true, Bool.false_eq_true, ite_false, attainedScales] at h
+        cases he : (scales (unassisted c) (rs.map (statedReplay c))).lookup t <;> simp [he] at h ⊢
+        exact h
+  | none =>
+    simp only [hi] at h
+    cases hp : (g.node c).param with
+    | none => simp [hp, throw] at h
+    | some p =>
+      cases hv : varOf c "sigma" p with
+      | none => simp [hp, hv, throw] at h
+      | some v =>
+        simp [hp, hv, pure, Except.pure] at h
+        exact ⟨p, v, rfl, hv, h.symm⟩
+
+def RegimeMet (c : Cert) (rs : List Replay) (g : GOp) (r : Regime) : Prop :=
+  ∃ q, ForwardAt c rs g r q ∧ 0 ≤ q + r.gain
+
+theorem regime_met {c : Cert} {rs : List Replay} {g : GOp} {r : Regime}
+    (h : regimeError c (attainedScales c rs) g r = none) : RegimeMet c rs g r := by
+  unfold regimeError at h
+  split at h
+  · rename_i q he
+    split at h
+    · exact ⟨q, regimeScale_sound he, by assumption⟩
+    · cases h
+  · cases h
+
+/-- Each recipe forward call replays and every regime read reaches unit scale after gain at x*. -/
+def Nondegenerate (c : Cert) (rs : List Replay) : Prop :=
+  ∀ j g, c.ops[j]? = some g → ∀ k ∈ recipeCalls c "F" j "forward",
+    ∃ rp, rs.getD k (.error s!"no call {k}") = .ok rp ∧ ∀ r ∈ rp.regimes, RegimeMet c rs g r
+
+theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = [])
+    (enabled : "nondegenerate" ∈ (Protocol.str c.assume "ds" "-").splitOn "|") :
+    Nondegenerate c (replays c) := by
+  obtain ⟨rows, hreq, _⟩ := unmet_none c h
+  have rebuilt := (imposed c (replays c) rows (required_ok c (replays c) rows hreq)).2.2
+  intro j g hg k hk
+  have hj := (List.getElem?_eq_some_iff.mp hg).1
+  have noError : ∀ m, Except.error m ∉ nondegenerateEntries c (replays c) := by
+    intro m hm
+    have ha := rebuilt.1 m (List.mem_flatMap.mpr ⟨"nondegenerate", enabled, by exact hm⟩)
+    rw [(accepts_strict strict _).1] at ha
+    cases ha
+  unfold nondegenerateEntries at noError
+  cases he : (replays c).getD k (.error s!"no call {k}") with
+  | error e =>
+    exfalso
+    apply noError
+    refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩
+    simp only [hg]
+    exact List.mem_flatMap.mpr ⟨k, hk, by rw [he]; exact List.mem_singleton_self _⟩
+  | ok rp =>
+    refine ⟨rp, rfl, fun r hr => regime_met ?_⟩
+    cases herr : regimeError c (attainedScales c (replays c)) g r with
+    | none => rfl
+    | some e =>
+      exfalso
+      apply noError
+      refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩
+      simp only [hg]
+      refine List.mem_flatMap.mpr ⟨k, hk, ?_⟩
+      rw [he]
+      exact List.mem_filterMap.mpr ⟨r, hr, by rw [herr]; rfl⟩
+
 /-- The headline: a coefficient the report certifies (`verdict` none over `errors` and `unmet`) is lexicographically
     maximal, in its closure's order and without pins, over the listed rows together with the checker's rebuild of the
     rows the recipe imposes on the bound graph (`required`, holding every `Imposed` row, none of the families it
@@ -239,7 +329,7 @@ def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
 theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : Row} {w : Why}
     (hcap : CappedScales c s) (hy : Holds c rs s y) (h : rowError c rs r w = none)
     (hstrict : c.whatIf = []) : evalR r.form y ≤ r.bound := by
-  unfold rowError at h
+  unfold rowError rejection at h
   split at h
   · rename_i read he
     exact rowCheck_implied hcap hy he

@@ -149,6 +149,17 @@ def candidates (c : Cert) (rs : List Replay) (own : Option Nat) (k : Nat) : List
 /-- What a justified row read: the claims, their premises and the substitution fragment bit. -/
 abbrev Read := List String × List String × Bool
 
+/-- A require listed at a substituted input, not the recipe's forward variable. Diagnostic only. -/
+def substitutedRequire (c : Cert) (r : Row) (calls : List Nat) : Option String :=
+  calls.findSome? fun k => do
+    let call ← c.calls[k]?
+    guard (call.fn == "forward" && !recipeCall c "F" call.op "forward" k)
+    let xs ← (Protocol.list call.fields "xs").toOption
+    let g ← c.ops[call.op]?
+    let (_, t) ← (xs.zip g.ins).find? fun (x, t) =>
+      !forwardRead c x t && (termRow c.axis x []).any (sameRow r)
+    return s!"the require on {t} at call {k}'s substituted scale is not a recipe require at its forward variable"
+
 /-- Match a listed row only to the relaxation of a recipe operand below both at the caps. -/
 def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls : List Nat) : Except String Read :=
   let tried := calls.flatMap fun k => (candidates lowerCall c rs own k).map (k, ·)
@@ -166,7 +177,8 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
     let failed := tried.findSome? fun (_, out) => match out with
       | .error e => some e
       | .ok _ => Option.none
-    let why := failed.orElse fun _ => calls.findSome? fun k => match rs.getD k (.error s!"no call {k}") with
+    let substituted := if own.isNone then substitutedRequire c r calls else Option.none
+    let why := (failed.orElse fun _ => substituted).orElse fun _ => calls.findSome? fun k => match rs.getD k (.error s!"no call {k}") with
       | .error e => some s!"call {k}: {e}"
       | .ok _ => incomplete c k
     .error (why.getD s!"no replayed term of calls {calls} in the variable's channels justifies the row")
