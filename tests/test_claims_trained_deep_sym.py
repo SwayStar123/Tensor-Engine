@@ -23,6 +23,7 @@ from . import bands
 from .prenorm_scaffolding import D, PrenormStack, lin_chg, loglog_slope, mean_square
 
 
+
 def _model(n, L, alpha, seed, mode, t=3, d0=4, tied=False):
     """The Lean model's stream at the init base point with a history of mode 'oblivious' (all-ones steps and grown parts,
     Adam's learning rates, t steps) or 'aligned' (adaptive grown parts). Returns the per-block pieces. ``tied``: the

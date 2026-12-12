@@ -26,6 +26,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, NORMUON_STEP, Balanced, Clipped,
                                         PostSecondMoment, SignOrthogonal, UnitRMS)
 
+
 SHIPPED = tuple(v for v in (getattr(tensor_engine, name) for name in tensor_engine.__all__) if isinstance(v, Optimizer))
 VARIANTS = executed_transforms()
 BETAS = (0.9, 0.99)
