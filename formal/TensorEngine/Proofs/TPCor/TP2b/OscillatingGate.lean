@@ -2,6 +2,7 @@ import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 import Mathlib.Probability.Independence.Integration
 import TensorEngine.Proofs.CLT.TwoLayerWitness
 import TensorEngine.Proofs.Programs.Stability.Tail
+import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.TPCor.TP2b.Network
 
 open MeasureTheory ProbabilityTheory Filter Topology

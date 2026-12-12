@@ -193,7 +193,7 @@ theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).Pow
 
 /-- P68 (4)–(5) for a PL read of the actual initial vectors, G-vars and moments. -/
 theorem initialAverage_complete : (initialRowModel mat tr σ φ ψ μ S K).CompleteAverages := by
-  have hc := (ProgramsAS.iv_master_complete mat tr σ μ S K hφ hψ).2.1
+  have hc := (ProgramsAS.iv_master_complete mat tr σ μ S K Rate.rateIdeal_invSqRate hφ hψ).2.1
   rintro f ⟨L, p, hf⟩
   apply hc (fun m u => f (Fin.append m u)) L p
   simpa only [Fin.append_castAdd_natAdd] using hf

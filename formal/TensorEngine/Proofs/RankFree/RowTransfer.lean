@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.RankFree.OpNorm
-import TensorEngine.Proofs.RankFree.OscTransfer
 import TensorEngine.Proofs.Programs.Rate.Stab
+import TensorEngine.Proofs.RankFree.OscTransfer
 
 open MeasureTheory
 
@@ -8,33 +7,20 @@ noncomputable section
 
 namespace TensorEngine.Programs.RankFree
 
-/-- For fast tails, run the arbitrary-law perturbation step at every polynomial weight. -/
+/-- Apply the perturbation bound at each polynomial order. -/
 private lemma gvar_step_fast {M k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X Y : GenX.InMap)
     (hx : Conv Rate.FastRate (fun n W => Stab.ms
       (GenX.xin X (GenX.gvarsT mat tr X n k W) k - GenX.xin Y (GenX.gvarsT mat tr Y n k W) k)) 0) :
     Conv Rate.FastRate (fun n W => Stab.ms fun i =>
       GenX.gvarsT mat tr X n (k + 1) W i (Fin.last k) -
         GenX.gvarsT mat tr Y n (k + 1) W i (Fin.last k)) 0 := by
-  intro ε hε
-  apply Rate.fast_event_of_weighted_prob (matsLaw M)
-  intro q
-  let μ := Rate.widthWeighted (matsLaw M) q
-  have hop : Stab.OpNormBoundC M 8 μ := by
-    intro m
-    apply Rate.rateIdeal_invSqRate.null
-    refine (Rate.fast_event_iff_weighted (matsLaw M) _).mp ?_ q
-    refine Rate.FastRate.mono ?_ (fast_op_norm_eight (M := M))
-    exact fun n _ => measure_mono fun W hW => ⟨m, hW⟩
-  have hin : Stab.MsApprox 0 (fun n W => GenX.xin X (GenX.gvarsT mat tr X n k W) k -
-      GenX.xin Y (GenX.gvarsT mat tr Y n k W) k) μ := by
-    intro δ hδ
-    have hd := (Rate.cvIFast_iff_weighted (matsLaw M) _ _).mp hx q δ hδ
-    simpa only [sub_zero, abs_of_nonneg (Stab.ms_nonneg _), zero_add] using
-      Rate.rateIdeal_invSqRate.null hd
-  have h := Stab.gvar_step_msApprox mat tr (fun _ _ => X) (fun _ _ => Y)
-    (Nat.lt_succ_self k) hop hin ε hε
-  simp only [Rate.ProbRate, sub_zero, abs_of_nonneg (Stab.ms_nonneg _), mul_zero, zero_add] at h ⊢
-  exact h
+  intro ε hε s
+  rcases Nat.eq_zero_or_pos s with rfl | hs
+  · refine ⟨1, ENNReal.one_ne_top, fun n _ => ?_⟩
+    rw [pow_zero, div_one]
+    exact prob_le_one
+  exact Rate.gvar_step_I mat tr X Y (Rate.rateIdeal_invPow hs) (Nat.lt_succ_self k)
+    (fun δ hδ => hx δ hδ s) ε hε
 
 variable {M K L : ℕ} (P : Program M K L)
 
@@ -42,14 +28,14 @@ variable {M K L : ℕ} (P : Program M K L)
 lemma prefix_input (mode : Mode) (S : Set ℕ) {k : ℕ} (hk : k < K)
     (h : P.Mixed S) (hp : P.prefix mode S k) :
     Conv mode.rate (fun n W => Stab.ms (GenX.xin P.input (P.rows k n W) k -
-      GenX.xin (Measurable.rowX 1 (P.frozen K)) (P.frozenRows k n W) k)) 0 ∧
+      GenX.xin (rowX 1 (P.frozen K)) (P.frozenRows k n W) k)) 0 ∧
     mode.bdd (fun n W => Stab.ms (GenX.xin P.input (P.rows k n W) k)) := by
   have hpoly := frozen_poly P S h
   have hstats := frozen_stats P hk.le hpoly
   have hclose := mixed_transfer P mode S hk.le (Or.inr rfl) hstats hp.1 hp.2.2
     (fun n W l => P.emp (P.rows k n W) l) (fun l => P.star k l)
     (fun l => hp.2.1 l l.isLt) (P.φ k) (h.gate k hk)
-  let X' : GenX.InMap := Measurable.rowX 1 (P.frozen K)
+  let X' : GenX.InMap := rowX 1 (P.frozen K)
   let x (n : ℕ) (W : Draw M n) := GenX.xin P.input (P.rows k n W) k
   let y (n : ℕ) (W : Draw M n) := GenX.xin X' (P.frozenRows k n W) k
   have hx (n : ℕ) (W : Draw M n) : x n W = fun i =>
@@ -62,7 +48,7 @@ lemma prefix_input (mode : Mode) (S : Set ℕ) {k : ℕ} (hk : k < K)
     funext i
     simp only [y, GenX.xin, dite_eq_left le_rfl]
     change X' k (P.frozenRows k n W) i = _
-    simp only [X', Measurable.rowX, Pi.one_apply, one_mul]
+    simp only [X', rowX, Pi.one_apply, one_mul]
   have hd : Conv mode.rate (fun n W => Stab.ms (x n W - y n W)) 0 := by
     simpa only [Stab.ms, hx, hy, avg, Pi.sub_apply, P.frozen_gate_eq K k hk, sq_abs] using hclose
   have hz := hstats.average
@@ -90,7 +76,7 @@ lemma propagate_row (mode : Mode) (S : Set ℕ) {k : ℕ} (hk : k < K)
     mode.bdd (fun n W => Stab.ms (GenX.xin P.input (P.rows k n W) k)) := by
   obtain ⟨hd, hb⟩ := prefix_input P mode S hk h hp
   refine ⟨?_, hb⟩
-  let Y : GenX.InMap := Measurable.rowX 1 (P.frozen K)
+  let Y : GenX.InMap := rowX 1 (P.frozen K)
   cases mode with
   | probability =>
     exact Rate.gvar_step_I P.mat P.tr P.input Y Rate.rateIdeal_probRate (Nat.lt_succ_self k) hd

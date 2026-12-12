@@ -41,7 +41,7 @@ lemma opposite_gram_cv (S : Set ℕ) {k a b : ℕ} (hk : k < K) (ha : P.opp a k)
     have hy (n : ℕ) (W : Draw M n) (i : Fin n) :
         y j n W i = P.φ j (P.frozenRows j n W i, fun l => P.star j l) := by
       have hr := congrFun (GenX.gvarsT_restrictD P.mat P.tr
-        (Measurable.rowX 1 (P.frozen K)) hj.1.le W) i
+        (rowX 1 (P.frozen K)) hj.1.le W) i
       simpa only [y, f, inp, dite_eq_left hj.1.le, Pi.one_apply, one_mul,
         P.frozen_gate_eq K j (hj.1.trans hk)] using
         congrArg (fun u => P.φ j (u, fun l => P.star j l)) hr
