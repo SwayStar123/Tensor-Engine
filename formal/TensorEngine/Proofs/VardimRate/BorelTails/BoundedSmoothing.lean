@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.GaussShift
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.Programs.Measurable.Limit
 
