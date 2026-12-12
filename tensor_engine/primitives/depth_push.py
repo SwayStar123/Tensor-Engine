@@ -5,8 +5,8 @@ writes the block's own sum (e.g. the sum of its sublayers' outputs) as a new ent
 mixes. A fixed shift into a new slot: the executor needs no layer index (it concatenates along the entries axis).
 
 The stack's state is the sum of its entries, a residual stream with factor 1 (`depth_stack`; a read at a zero query
-is that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS). So a push has a residual's rules (`residual.summed_forward`,
-`residual.grown_response`): at init the entries, uncorrelated (`UNCORRELATED`), add as a CLT sum that must stay within
+is that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS). So a push has a residual's rules (`defn.fold.summed_forward`,
+`defn.fold.grown_response`): at init the entries, uncorrelated (`UNCORRELATED`), add as a CLT sum that must stay within
 the stack's start; per step their changes add with each channel's depth coherence (`rules.depth_coherence`), and a
 stack change acted on by the blocks' grown maps compounds through them. The pushed sum's gradient is the stack's (an
 entry's: the sum over every later read of the stack, `solve._repeated_reads`, reaching this op through the stream's
@@ -25,7 +25,8 @@ from ..index_maps import position_wise
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, backward_sum, gradient_formed, own_sum, same_axes
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
-from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summed_share
+from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
+from .residual import summed_share
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
 PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth
@@ -105,7 +106,7 @@ class DepthPush(Gather, Primitive):
         # init entries is its own change rule's, at the queries' actual logit change (`depth_read.DELTA`)
         forward=summed_forward(PUSHED),
         # the entries' changes summed over the blocks with each channel's depth coherence; a stack change acted on by
-        # the blocks' grown maps compounds through them (`residual.grown_response`)
+        # the blocks' grown maps compounds through them (`defn.fold.grown_response`)
         delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
                   Cat(Change(0), If(GROWN_RESPONSE_READ, grown_response(Change(1), DEPTH),
                                     Sum(Ref("over_depth"), Change(1))))),

@@ -11,13 +11,8 @@ from . import term
 from .rules import Reading, broadcast
 
 
-def matches(variant, t):
-    """Recognise the uncentred or centred numerator, with exactly the same group partition in both statistics."""
-    match t:
-        case term.Co(fn="mul", args=(y, term.Param() as gain)) if set(gain.labels) <= set(y.labels):
-            t = y
-        case _:
-            return False
+def own_square(t):
+    """The square reduction in x / root(reduce(x²)), only when it reads the same numerator."""
     match t:
         case term.Co(fn="mul", args=(x, term.Co(fn="rsqrt", args=(
                 term.Co(fn="add", args=(square, term.Const(labels=()))),)))):
@@ -25,17 +20,27 @@ def matches(variant, t):
         case term.Co(fn="div", args=(x, term.Co(fn="clamp", args=(term.Co(fn="sqrt", args=(square,)),)))):
             pass
         case _:
-            return False
+            return None
     match square:
         case term.Red(arg=term.Co(fn="sq", args=(source,))) if source is x:
-            if square.how != ("sum" if variant in L2.values else "mean"):
-                return False
-            match x:
-                case term.Input(index=0):
-                    return variant not in CENTRED.values
-                case term.Co(fn="sub", args=(term.Input(index=0) as a, term.Red(how="mean") as mean)) if (
-                        mean.arg is a and mean.over == square.over and mean.groups == square.groups):
-                    return variant in CENTRED.values
+            return square
+    return None
+
+
+def matches(variant, t):
+    """Centring and the square must have the same group partition."""
+    match t:
+        case term.Co(fn="mul", args=(y, term.Param() as gain)) if set(gain.labels) <= set(y.labels):
+            t = y
+    square = own_square(t)
+    if not square or square.how != ("sum" if variant in L2.values else "mean"):
+        return False
+    match square.arg.args[0]:
+        case term.Input(index=0):
+            return variant not in CENTRED.values
+        case term.Co(fn="sub", args=(term.Input(index=0) as a, term.Red(how="mean") as mean)) if (
+                mean.arg is a and mean.over == square.over and mean.groups == square.groups):
+            return variant in CENTRED.values
     return False
 
 

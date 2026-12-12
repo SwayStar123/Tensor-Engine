@@ -11,20 +11,15 @@ two never meet.
 """
 from __future__ import annotations
 
-from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
-from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
+from ..defn.rules import X, Y, derive
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
 from .residual import SUMMED_BOUND
-
-STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
-KEEPS_SCALE = "the map {name} of a stream keeps its scale (the stream at a typical layer is at its start's)"
-OWN = StrIn(Str("channel"), ("shared", "local"))        # built by the map's own parameters' updates
 
 TRANSPORT = Stated(
     "stream map transport",
@@ -43,9 +38,13 @@ TRANSPORT = Stated(
     "stay above their eps floor; and attainment (a later normaliser erases a write's radial part)")
 
 
+def _expression(stream=X, value=Y, depth=None):
+    return term.Fold(value.labels, value, stream, depth, "depth")
+
+
 class StreamMap(Primitive):
     kind = "stream_map"
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression())
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -58,7 +57,7 @@ class StreamMap(Primitive):
 
     def defn(self, op):
         stream, value = pointwise.inputs(op)
-        out = term.Fold(value.labels, value, stream, op.attrs["depth"], "depth")
+        out = _expression(stream, value, op.attrs["depth"])
         return term.Defn(out, lambda xs, w, ctx: xs[1])
 
     sums = Sums.NONE  # executes no sum: at init it adds nothing
@@ -87,12 +86,6 @@ class StreamMap(Primitive):
         through the next block."""
         from ..roles import blocks
         return (blocks(graph)[graph.stream_of(op.output).name].output,)
-
-    rule_set = rulelang.RuleSet(
-        "stream_map",
-        forward=Do(Require(VALUE, KEEPS_SCALE, bound=STREAM), Do(Require(STREAM, KEEPS_SCALE, bound=VALUE), VALUE)),
-        delta=Cat(Change(0), If(OWN, Sum(SumGains(DEPTH, Str("depth_how")), Change(1)), Change(1))),
-        backward=(NOTHING, G))              # the stream is read through the map alone
 
     def depth_share(self, op, derivation):
         """The changes the L maps' own parameters build, summed as the rule sums them; none at init."""

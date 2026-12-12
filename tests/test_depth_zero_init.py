@@ -10,7 +10,8 @@ from tensor_engine.assumptions import (
     DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Coherence, Propagation)
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
-from tensor_engine.primitives import depth_read, residual
+from tensor_engine.primitives import depth_read
+from tensor_engine.defn import fold
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Change, Require, semantics
 from tests.patching import patch_claim, patch_depth_coherence
@@ -155,7 +156,7 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     change (the L^-1 row; a multi-stream transport is nonexpansive): the derived changes meet it, and the same rule at
     each block's change raised by L^1/2 (an excessive action, below the L a row without the depth sum would allow)
     fails it. A depth stack's push is a residual onto the stack's state and has the same row
-    (`residual.grown_response`)."""
+    (`defn.fold.grown_response`)."""
     checked, excessive, stored = [], [], []
     require = semantics._EVALUATORS[Require]
 
@@ -265,7 +266,7 @@ def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, al
     require = semantics._EVALUATORS[Require]
 
     def record(node, env):          # the near-identity row: per_block + depth <= stream
-        if node is residual.GROWN_RESPONSE.body.effect:
+        if node is fold.GROWN_RESPONSE.body.effect:
             (stream,) = semantics.evaluate(node.bound, env)
             checked.extend((t, stream) for t in semantics.evaluate(node.e, env)
                            if isinstance(t, Mono) and isinstance(stream, Mono))
