@@ -339,7 +339,8 @@ class GraphModel(torch.nn.Module):
         ``batch``: the sequences (needed by a reduction over the batch axis). ``inputs``: the stated mean square of
         dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``; with
-        ``with_laws`` return each tensor's law, including its radial and Gram fluctuation readings."""
+        ``with_laws`` return each tensor's law. Its ``stated(dims)`` gives the variance dropped when its energy
+        and Gram over those features are read at their means, under the indicated assumptions."""
         from .defn.laws import Law, opaque
         state: dict[Tensor, Law] = {}
         ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=None if unit_inputs else state)

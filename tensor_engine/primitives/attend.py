@@ -428,13 +428,19 @@ def attend_overlap(law: RowLaw) -> float:
     return mean_cosine(overlap, np.diag(overlap), 0.0)
 
 
+def query_gram(queries, keys, score_rms, value_rho, mask):
+    """Output Gram per unit input power: overlap on the independent part, mass on the common part."""
+    _, overlap, mass = attend_moments(queries, keys, score_rms, mask)
+    return (1 - value_rho) * overlap + value_rho * mass
+
+
+def output_moments(value_rms, cov):
+    power = np.diag(cov)
+    return value_rms * math.sqrt(float(power.mean())), mean_cosine(cov, power, 1.0)
+
+
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
-    # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
-    # its row mass (below 1 with a sink)
-    energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
-    power = (1 - value_rho) * energy + value_rho * np.diag(mass)
-    return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
-                                                                     power, 1.0)
+    return output_moments(value_rms, query_gram(queries, keys, score_rms, value_rho, mask))
 
 
 def attend_across(law: RowLaw, value_across, power):

@@ -38,3 +38,22 @@ def test_normalising_all_exponential_scores_recovers_the_softmax_energy():
     low, high = law.selected
     assert 1 / 2 < low <= mean_sum_p2(2, 1.0) <= high
     assert low <= law.rms ** 2 <= high
+
+
+def test_a_second_average_uses_the_causal_gram_not_the_mean_cosine():
+    """For two independent values, causal averaging leaves off-diagonal covariance 1/2 by exchangeability."""
+    from tensor_engine.primitives.softmax import mean_sum_p2
+
+    g = Graph()
+    d, features = g.dim("d", width=1), g.dim("features")
+    v = g.input("v", d, encoding="dense")
+    for i, mask in enumerate(("causal", "none")):
+        q = g.linear(g.input(f"x{i}", features, encoding="dense"), d, f"Q{i}")
+        k = g.linear(g.input(f"k{i}", features, encoding="dense"), d, f"K{i}")
+        scores = g.contract(q, k, d, f"s{i}")
+        v = g.attend(g.softmax(scores, f"p{i}", mask=mask), v, f"a{i}")
+    g.loss(g.linear(v, g.dim("out"), "head"), MSE)
+    model = build(g, base={"d": 4, "out": 2})
+    laws = model.predicted_rms(2, with_laws=True)
+    mass = mean_sum_p2(2, laws["s1"][0].rms)
+    assert laws["a1"][0].rms ** 2 == pytest.approx(mass * laws["a0"][0].rms ** 2 + (1 - mass) / 2)

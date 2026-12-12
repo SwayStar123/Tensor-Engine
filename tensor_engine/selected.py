@@ -100,6 +100,6 @@ def energy(fn, r, n, k, eps):
             and (eps is not None and eps >= 0 or eps is None and act.magnitude is not None)):
         for depth in (13, 15, 17):
             bounds = _enclosure(fn, r, n, k, eps, depth)
-            if bounds and bounds[1] - bounds[0] <= WIDTH * bounds[0]:
+            if bounds and bounds[0] > 0 and bounds[1] - bounds[0] <= WIDTH * bounds[0]:
                 return bounds
     raise DerivationError(f"{fn}: no tight selected energy at RMS {r:g} for {k} of {n} entries")

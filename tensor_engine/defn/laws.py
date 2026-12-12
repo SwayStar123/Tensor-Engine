@@ -8,15 +8,27 @@ on a finite network. Measuring a second moment of the map itself needs neither r
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from functools import partial
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from .. import constants
 from ..activations import ACTIVATIONS
+from ..assumptions import Stated
 from ..init_law import InitLaw
 from ..exponents import ONE
 from ..primitives.base import finite_keys, fresh_use, mapped_parameter, unknown_value, weight_std
 from . import term as t
+
+ENERGY_AT_MEAN = Stated(
+    "row energy at its mean",
+    "a nonlinear read without a finite radial integral takes the row energy at its mean. Its relative variance "
+    "is (kurtosis - 1)/n for independent entries; without independence the pair term need not vanish")
+GRAM_AT_MEAN = Stated(
+    "position Gram at its mean",
+    "cross-position kernels use the expected Gram. At joint Gaussian entries of correlation rho the off-diagonal "
+    "variance per squared mean power is (1 + rho²)/n. Shared latent scales and lookup collisions need not obey it")
 
 
 @dataclass(frozen=True)
@@ -42,20 +54,40 @@ class Image:
 
 
 @dataclass(frozen=True)
+class Gram:
+    """rho is the mean cosine. For uneven rows keep their full Gram up to scale, including its diagonal."""
+    rho: float
+    table: Callable | None = None
+
+    def matrix(self, n: int):
+        """Expected inner products between n positions per unit of average power."""
+        import numpy as np
+        if self.table is None:
+            return (1 - self.rho) * np.eye(n) + self.rho
+        cov = self.table()
+        return cov / np.diag(cov).mean()
+
+
+@dataclass(frozen=True)
 class Law:
     rms: float
-    gram: dict[str, float]
+    gram: dict[str, Gram]
     rows: dict[tuple, Iso] = field(default_factory=dict)
     image: Image | None = None
     selected: tuple[float, float] | None = None  # bracket on the contracted weights' squared length
 
     @property
     def moments(self):
-        return self.rms, self.gram[t.POSITION]
+        return self.rms, self.gram[t.POSITION].rho
 
     def scaled(self, k):
         image = replace(self.image, scale=k * self.image.scale) if self.image else None
         return replace(self, rms=self.rms * abs(k), image=image, rows=self.rows if k else {})
+
+    def stated(self, dims: tuple):
+        """Limit premises for using this row at its mean, with the variance dropped (None if not derived)."""
+        energy, gram = self.fluctuations(dims)
+        return {ENERGY_AT_MEAN: energy, GRAM_AT_MEAN: gram}
 
     def fluctuations(self, dims: tuple) -> tuple[float | None, float | None]:
         """Relative energy variance and variance of the position inner product per squared mean energy.
@@ -69,12 +101,16 @@ class Law:
             if row.fixed:
                 return 0.0, None
             if row.gaussian:
-                return 2 / row.n, (1 + self.gram[t.POSITION] ** 2) / row.n
+                return 2 / row.n, (1 + self.gram[t.POSITION].rho ** 2) / row.n
+            if row.passed is None and row.source:
+                variance, _ = row.source.fluctuations(row.over)
+                if variance is not None:
+                    return variance + (1 + variance) * 2 / row.n, None
         return None, None
 
 
 def opaque(moments):
-    return Law(moments[0], {t.POSITION: moments[1]})
+    return Law(moments[0], {t.POSITION: Gram(moments[1])})
 
 
 @dataclass(frozen=True)
@@ -173,7 +209,7 @@ def _normalised(r, op, x, ctx):
             rms = math.sqrt(value / (n if r.summed else 1))
         if not r.centred and gain and (op.param is None or unknown_value(op) is None):
             rows[r.dims] = Iso(n, not eps, x, r.dims, (low, high))
-    return Law(rms * abs(gain), x.gram, rows)
+    return Law(rms * abs(gain), {k: Gram(g.rho) for k, g in x.gram.items()}, rows)
 
 
 @dataclass(frozen=True)
@@ -251,6 +287,8 @@ class Selected:
         from ..selected import energy
         k, s = self.mask.executed_k(ctx), self.score.rms
         image = self.score.image
+        if self.eps is None and self.mask.every:
+            return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))
         if image and image.scale > 0 and self.ranks_score:
             row = image.source.rows.get((self.mask.along.dim,))
             act = ACTIVATIONS[image.fn]
@@ -260,11 +298,11 @@ class Selected:
                 low, high = energy(image.fn, image.source.rms, row.n, k, eps)
                 if eps is None:
                     low, high = low * image.scale ** 2, high * image.scale ** 2
-                return Law(scale * math.sqrt((low + high) / 2) * v.rms, v.gram, selected=(low, high))
+                return Law(abs(scale) * math.sqrt((low + high) / 2) * v.rms, v.gram, selected=(low, high))
         # Under SPREAD_ROUTING only: read k equal scores at their RMS, not an order-statistic result.
         if self.eps is not None:
             s = s / (k * s + self.eps) if self.eps else 1 / k
-        return Law(scale * (math.sqrt(k) * s) * v.rms, v.gram)
+        return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
 def _selected(y, read, ctx):
@@ -281,8 +319,25 @@ def _selected(y, read, ctx):
     return None
 
 
+def _average(queries, keys, score, mask, values):
+    """A sum over keys weighted by a softmax row: contract the weights' second moments with the key Gram."""
+    from ..primitives.attend import ATTEND_DEGREE, attend_out, output_moments, query_gram
+    from ..primitives.softmax import row_law, visible_rows
+    gram = values.gram[t.KEY]
+    if gram.table is None:
+        rms, rho = attend_out(queries, keys, score, values.rms, gram.rho, mask)
+        table = partial(query_gram, queries, keys, score, gram.rho, mask)
+    else:
+        rows = row_law(visible_rows(mask, queries, keys), score, ATTEND_DEGREE, sink=mask.sink)
+        cov = rows.pairs("a", "b", [(gram.matrix(keys), "ab")], "tu")
+        rms, rho = output_moments(values.rms, cov)
+
+        def table():
+            return cov
+    return Law(rms, {t.POSITION: Gram(rho, table)})
+
+
 def _ein(y, op, read, ctx, scale=1):
-    from ..primitives.attend import attend_out
     a, b = y.args
     summed = (set(a.labels) | set(b.labels)) - set(y.labels)
     if isinstance(b, t.Param) and summed <= set(b.labels):
@@ -291,8 +346,7 @@ def _ein(y, op, read, ctx, scale=1):
         lab, = summed
         if lab.sort == t.KEY and isinstance(a, t.Input):
             score, mask = ctx.notes[op.inputs[a.index]]
-            v = read(b)
-            return opaque(attend_out(ctx.seq_len, finite_keys(op, ctx), score, v.rms, v.gram[t.KEY], mask)).scaled(scale)
+            return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, read(b)).scaled(scale)
         if (w := _selected(a, read, ctx)) and w.mask.along == lab:
             return w.contract(read(b), scale, ctx)
     raise NotImplementedError(f"{op.output.name}: no moment law for this contraction")
@@ -326,7 +380,7 @@ def evaluate(out, op, xs, ctx) -> Law:
             if len(y.args) == 1 and y.fn.partition("@")[0] in ACTIVATIONS:
                 x = read(y.args[0])
                 rms = constants.act_rms(y.fn, x.rms)
-                gram = {k: constants.act_corr(y.fn, x.rms, rho) for k, rho in x.gram.items()}
+                gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
             if y.fn == "mul":
                 a, b = y.args
