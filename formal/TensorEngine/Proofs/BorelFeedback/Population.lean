@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.PopulationScalars
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.SquareSemantics
 

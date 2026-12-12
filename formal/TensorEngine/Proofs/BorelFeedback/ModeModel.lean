@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Population
-import TensorEngine.Proofs.ProgramsModes.RowModel
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal

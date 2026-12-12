@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Population
+import TensorEngine.Proofs.BorelFeedback.PopulationScalars
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
 
 open Finset MeasureTheory
