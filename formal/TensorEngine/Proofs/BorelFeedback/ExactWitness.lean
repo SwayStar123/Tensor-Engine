@@ -210,13 +210,13 @@ lemma witness_14 : GlobalProgram exactWitness 3 ∧ BoundedTest witnessIndicator
     apply (deadOsc_empty_iff exactWitness _ _).2
     have hp : (0 : Fin 3) ∈ exactWitness.pos 3 := by
       have h0 := witness_11a.2.2.1
-      simp [Program.pos, h0]
+      simp [Program.pos, positiveSlots, h0]
     let F (u : Row (Fintype.card ↑(exactWitness.pos 3))) : ℝ :=
       if 0 < picked (exactWitness.pos 3) u 0 then 1 else 0
     have he :
         exactWitness.comp (fun k _ => exactWitness.coef k) witnessIndicator = fun x => F x.1 := by
       funext x
-      simp only [F, witnessIndicator, Program.comp, Program.embed, hp, ite_true, Fin.val_zero]
+      simp only [F, witnessIndicator, Program.comp, Program.embed, rebuildRow, hp, ite_true, Fin.val_zero]
     rw [he]
     have hm : Measurable (fun u : Row (Fintype.card ↑(exactWitness.pos 3)) =>
         picked (exactWitness.pos 3) u 0) := by
@@ -243,12 +243,12 @@ lemma witness_24 :
     Measurable witnessGram ∧
     (∀ j, (StagePolicy.hybrid ∅ g4Coef).Test g4 (fun x => witnessGram x j)) ∧
     KernelLifts g4 g4Coef witnessGram witnessLift := by
-  have h₀ : (0 : Fin 2) ∈ g4.pos 2 := by simp [Program.pos, g4_pivot_zero]
-  have h₁ : (1 : Fin 2) ∉ g4.pos 2 := by simp [Program.pos, g4_repeat.2.2.1]
-  have hd : (1 : Fin 2) ∉ g4.deadAt ∅ 2 := by simp [Program.deadAt]
+  have h₀ : (0 : Fin 2) ∈ g4.pos 2 := by simp [Program.pos, positiveSlots, g4_pivot_zero]
+  have h₁ : (1 : Fin 2) ∉ g4.pos 2 := by simp [Program.pos, positiveSlots, g4_repeat.2.2.1]
+  have hd : (1 : Fin 2) ∉ g4.deadAt ∅ 2 := by simp [Program.deadAt, zeroSlots]
   have he (t : Row 1) (u : Row (Fintype.card ↑(g4.pos 2))) :
       g4.embed ∅ g4Coef 2 t u 0 1 = (1+t 0) * g4.embed ∅ g4Coef 2 t u 0 0 := by
-    simp [Program.embed, h₀, h₁, hd, g4_repeat.1, g4Coef]
+    simp [Program.embed, rebuildRow, h₀, h₁, hd, g4_repeat.1, g4Coef]
   have hθ : (g4.pop 2).θ = 0 := by
     funext j
     rw [population_scalar_preserved g4 j (j := 1) (k := 2) le_rfl (by decide), g4_theta_one]
@@ -256,7 +256,7 @@ lemma witness_24 :
       g4.frozenEmbed 2 u j = g4.frozenEmbed 2 u 0 := by
     fin_cases j
     · rfl
-    · simp [Program.frozenEmbed, Program.embed, h₀, h₁, hd, g4_repeat.1, g4_repeat.2.1]
+    · simp [Program.frozenEmbed, Program.embed, rebuildRow, h₀, h₁, hd, g4_repeat.1, g4_repeat.2.1]
   have hg : populationGram g4 witnessGram = (fun _ _ => 1 : Matrix (Fin 2) (Fin 2) ℝ) := by
     ext a b
     change (∫ u : Row 2, u a * u b ∂(g4.pop 2).law) = 1
