@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 import numpy as np
 
@@ -13,7 +12,6 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from ..index_maps import IndexMap, Map
 from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled
 
 
@@ -37,19 +35,10 @@ class Rope(Primitive):
 
     builders = ("rope",)
 
-    def index_map(self, op):
-        # a rotation by each position's angle: each feature and its pair partner, the identity at the first position
-        over, rotates = op.attrs["over"], op.attrs.get("position_scale", 1) != 0
-        return IndexMap((Map(passes=True, features=(("rotate", over, over, Fraction(0), Fraction(1)),) if rotates
-                             else ()),), None)
-
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
 
     sums = Sums.NONE  # rotates pairs: two-term sums
-
-    def local_along(self, op, dim, index):
-        return dim != op.attrs["over"]          # rotates pairs within ``over``
 
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
@@ -195,6 +184,8 @@ class Rope(Primitive):
         attrs = op.attrs
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims))
         x = term.Input(labels, 0)
+        if attrs.get("position_scale", 1) == 0:
+            return term.Defn(x, execute)
         position = labels[attrs.get("position_axis", 1)]
         d = next(lab for lab in reversed(labels) if lab != position)
         half = ("floordiv", d, 2)

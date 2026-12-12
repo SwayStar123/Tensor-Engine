@@ -153,7 +153,11 @@ def _physical(op, before):
 def _view(op):
     """An unchanged physical channel with a different factorization."""
     x, y = op.inputs[0], op.output
-    labels = movement.axes(x.physical_layout or ("batch", "position", *x.dims))
+    if x.physical_layout:
+        labels = movement.axes(x.physical_layout)
+    else:
+        packed = term.Label("storage", term.FEATURE, packed=term.features(x.dims))
+        labels = (term.B, packed, term.P)
     value = term.Input(labels, 0)
     channels = tuple(l for l in labels if l.sort == term.FEATURE)
     if x.dims == y.dims:
@@ -182,14 +186,19 @@ def _reshape(op):
         lead = movement.axes(layout[:len(layout) - len(x.dims)], pairwise)
     features = term.features(x.dims)
     value = term.Input(lead + features, 0)
+    # A single cut with every other axis unchanged already has the requested feature shape.
+    direct = len(selected) == 1 and len(x.dims) == len(dims) and all(
+        j in selected or d == dims[j] for j, d in enumerate(x.dims))
     for k, (lo, hi) in selected.items():
         src = features[k]
-        dst = term.Label(f"range{k}", term.FEATURE)
+        dst = term.Label(f"range{k}", term.FEATURE, dims[k] if direct else None)
         bounds = term.Aff(src, dst, lo=("mul", -1, ("round", src, lo)),
                           hi=("add", ("round", src, hi), ("mul", -1, src)))
         value = term.move(tuple(dst if l == src else l for l in value.labels), bounds, value)
     if "position_index" in attrs:
         value = _pick(value, *attrs["position_index"])
+    if direct:
+        return value
     before = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
     targets = tuple(replace(l, name=l.name + ":out") for l in term.features(dims))
     return _regroup(value, before, dims, targets, dims)
@@ -265,10 +274,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def key_inputs(self, op):
         return self.pairwise_key_inputs(op) if laid_out_pairwise(op.inputs[0]) else super().key_inputs(op)
-
-    def key_consumed(self, op):
-        axis, index = _selected(op)      # one key picked of scores laid out (batch, queries, keys, ...)
-        return (0,) if axis == 2 and isinstance(index, Integral) and laid_out_pairwise(op.inputs[0]) else ()
 
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
@@ -638,7 +643,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         """A regroup keeps its entries in order; a feature selection keeps its features' laws and pads the gradient
         with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
-        from dataclasses import replace
 
         from ..along import INDEPENDENT, structured
         from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile

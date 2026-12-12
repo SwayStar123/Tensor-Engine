@@ -18,7 +18,6 @@ from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from ..index_maps import position_wise
 from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
                    Primitive, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
@@ -56,9 +55,6 @@ class Expand(BaseValue, Gather, Primitive):
         kept = {d for d, i in pairs if i is not None and d == x[i] and d in bases[0].mean_over}    # carried, not repeated
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
-    def index_map(self, op):
-        return position_wise(op)  # copies features within a position
-
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""
         g = d.grad.get(op.output.name)
@@ -69,12 +65,6 @@ class Expand(BaseValue, Gather, Primitive):
         summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
         _, stated = backward_coherence(d)
         return (Accumulation("copies gradient", copies, summed - g, stated, forward=False),)
-
-    def local_along(self, op, dim, index):
-        x = op.inputs[0]
-        if dim not in x.dims or dim not in op.output.dims:
-            return False
-        return op.attrs["sources"][op.output.dims.index(dim)] == x.dims.index(dim)   # not repeated
 
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:
