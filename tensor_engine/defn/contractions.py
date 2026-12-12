@@ -42,6 +42,8 @@ def output_layout(op, defn: term.Defn):
             out.append(lab.dim)
         elif lab in axes:
             out.append(axes[lab])
+        elif isinstance(lab.extent, term.Label) and lab.extent in axes:
+            out.append(axes[lab.extent])
         elif isinstance(lab.extent, int):
             out.append(lab.extent)
         else:

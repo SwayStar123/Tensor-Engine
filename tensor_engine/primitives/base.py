@@ -538,7 +538,8 @@ class Primitive:
 
     @property
     def sums(self) -> Sums | str | None:
-        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit."""
+        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit.
+        Top: missing declarations raise at accumulation."""
         return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
@@ -1185,8 +1186,10 @@ class Primitive:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
         defn = self.defn(op)
-        if defn is not None and isinstance(defn.out, term.Fold) and defn.out.name:
-            return (Dim(SUMMED, defn.out.count),)
+        if defn is not None and isinstance(defn.out, term.Fold):
+            fold = defn.out
+            if fold.name and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
+                return (Dim(SUMMED, fold.count),)
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
 
@@ -1249,9 +1252,7 @@ class Primitive:
         return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
-        those each output entry reads at its own position and key (`index_map`, a position-wise op's)."""
-        same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
+        """The inputs carrying the output's explicit key label, else those passing pairs or position-wise."""
         defn = self.defn(op)
         if defn is not None:
             keys = {lab for lab in defn.out.labels if lab.sort == term.KEY}
@@ -1259,6 +1260,7 @@ class Primitive:
                 return tuple(sorted(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
                                     and any(lab.sort == term.POSITION for lab in t.labels)
                                     and keys.intersection(t.labels)))
+        same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
         return tuple(sorted({*self.pair_inputs(op), *same}))
 
     def pairwise_key_inputs(self, op: Op) -> tuple[int, ...]:
