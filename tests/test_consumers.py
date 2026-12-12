@@ -122,6 +122,7 @@ REFUSALS = (ValueError, FrontendError, DerivationError, UnsupportedMeasurementEr
 RECORDS = {
     Rule: {"param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
            "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
+           "refuted_premises",  # evidence for moment predictions, not a setup coefficient
            "lr_crossovers",     # a hint on which build decides the lr's branch (#501), not a claim the step reads
            "deduplicated"},     # premises dropped beside a parent in ``assumes``: what the rule states, not executes
     Derivation: {
@@ -136,6 +137,7 @@ RECORDS = {
         "desiderata_conflicts", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
+        "_graph_records", "_before_override",  # declaration snapshots for graph identity checks
         "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
