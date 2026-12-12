@@ -5,6 +5,7 @@
    (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) are the instances I = `ProbRate`, at the
    end. -/
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.Rate.Fast
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 open scoped ENNReal
@@ -286,6 +287,19 @@ theorem netsorGenM_moments_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K) {
   · exact netsorGenM_moment_top_I mat tr σ hI hφ hψ b hOK
 
 end Lim
+
+/-- If pivot failures decay at every polynomial order, so do all fixed-threshold test deviations. -/
+theorem netsorGenM_master_fast (hφ : JointPL φ) (hψ : JointPL ψ) {K k0 : ℕ} (hk0 : k0 ≤ K)
+    (hOK : ∀ s, PivotsOKI (InvPowRate s) mat tr σ φ ψ K k0) :
+    ∀ (f : (Fin k0 → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
+      FastRate fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n k0 Ws i)) / n
+          - ∫ ξ, f (zG mat tr σ φ k0 (thetaStarG mat tr σ φ ψ K k0) ξ) ∂(stdPi k0)|} := by
+  intro f L p hf ε hε s
+  rcases Nat.eq_zero_or_pos s with rfl | hs
+  · refine ⟨1, ENNReal.one_ne_top, fun n _ => ?_⟩
+    rw [pow_zero, div_one]
+    exact prob_le_one
+  exact netsorGenM_master_I mat tr σ (rateIdeal_invPow hs) hφ hψ hk0 (hOK s) f L p hf ε hε
 
 end TensorEngine.Rate
 

@@ -20,13 +20,6 @@ lemma div_sq_eq {C : ℝ≥0∞} (hC : C ≠ ∞) {m : ℕ} (hm : m ≠ 0) :
     C / (m : ℝ≥0∞) ^ 2 = ENNReal.ofReal (C.toReal / (m : ℝ) ^ 2) := by
   rw [ofReal_div_pow _ hm 2, ENNReal.ofReal_toReal hC]
 
-lemma tendsto_div_sq {C : ℝ≥0∞} (hC : C ≠ ∞) : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞) ^ 2) atTop (𝓝 0) := by
-  have h : Tendsto (fun n : ℕ => C.toReal / (n : ℝ) ^ 2) atTop (𝓝 0) :=
-    tendsto_const_nhds.div_atTop ((tendsto_pow_atTop two_ne_zero).comp tendsto_natCast_atTop_atTop)
-  have := ENNReal.tendsto_ofReal h
-  rw [ENNReal.ofReal_zero] at this
-  exact this.congr' ((eventually_ge_atTop 1).mono fun n hn => (div_sq_eq hC (by omega)).symm)
-
 lemma tsum_inv_sq_ne_top {C : ℝ≥0∞} (hC : C ≠ ∞) : ∑' n : ℕ, C / ((n : ℝ≥0∞) + 1) ^ 2 ≠ ∞ := by
   have hs : Summable fun n : ℕ => C.toReal / ((n + 1 : ℕ) : ℝ) ^ 2 :=
     ((summable_nat_add_iff 1).2 (Real.summable_one_div_nat_pow.2 one_lt_two)).mul_left C.toReal
@@ -57,38 +50,28 @@ theorem rateIdeal_summableRate : RateIdeal SummableRate 2 where
     exact ENNReal.add_ne_top.2 ⟨ha, hb⟩
   inv_pow C hC := tsum_inv_sq_ne_top hC
 
-theorem rateIdeal_invSqRate : RateIdeal InvSqRate 2 where
-  null {a} := by
-    rintro ⟨C, hC, h⟩
-    exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (tendsto_div_sq hC)
-      (Eventually.of_forall fun n => zero_le) ((eventually_ge_atTop 1).mono h)
-  mono h := fun ⟨C, hC, hb⟩ => ⟨C, hC, fun n hn => (h n).trans (hb n hn)⟩
-  add := by
-    rintro a b ⟨C, hC, ha⟩ ⟨D, hD, hb⟩
-    refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
-    rw [Pi.add_apply, ENNReal.add_div]
-    exact add_le_add (ha n hn) (hb n hn)
-  inv_pow C hC := ⟨C, hC, fun n hn => by
-    refine ENNReal.div_le_div_left ?_ C
-    exact_mod_cast Nat.pow_le_pow_left (Nat.le_succ n) 2⟩
-
-theorem rateIdeal_invRate : RateIdeal InvRate 2 where
+theorem rateIdeal_invPow {s : ℕ} (hs : 1 ≤ s) : RateIdeal (InvPowRate s) s where
   null {a} := by
     rintro ⟨C, hC, h⟩
     have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
       simpa only [mul_zero, div_eq_mul_inv] using
         ENNReal.Tendsto.const_mul ENNReal.tendsto_inv_nat_nhds_zero (Or.inr hC)
-    exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds h0
-      (Eventually.of_forall fun n => zero_le) ((eventually_ge_atTop 1).mono h)
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds h0
+      (Eventually.of_forall fun n => zero_le) ?_
+    filter_upwards [eventually_ge_atTop 1] with n hn
+    exact (h n hn).trans (ENNReal.div_le_div_left (le_self_pow₀ (by exact_mod_cast hn) (by omega)) C)
   mono h := fun ⟨C, hC, hb⟩ => ⟨C, hC, fun n hn => (h n).trans (hb n hn)⟩
   add := by
     rintro a b ⟨C, hC, ha⟩ ⟨D, hD, hb⟩
     refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
     rw [Pi.add_apply, ENNReal.add_div]
     exact add_le_add (ha n hn) (hb n hn)
-  inv_pow C hC := ⟨C, hC, fun n _ => by
-    refine ENNReal.div_le_div_left ?_ C
-    exact_mod_cast (by nlinarith : n ≤ (n + 1) ^ 2)⟩
+  inv_pow C hC := ⟨C, hC, fun _ _ =>
+    ENNReal.div_le_div_left (pow_le_pow_left₀ zero_le le_self_add s) C⟩
+
+theorem rateIdeal_invSqRate : RateIdeal InvSqRate 2 := rateIdeal_invPow one_le_two
+
+theorem rateIdeal_invRate : RateIdeal InvRate 1 := rateIdeal_invPow le_rfl
 
 namespace RateIdeal
 

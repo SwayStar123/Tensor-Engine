@@ -12,7 +12,7 @@ namespace TensorEngine.Rate
 
 /-- Rate n⁻ˢ for every s. -/
 def FastRate (a : ℕ → ℝ≥0∞) : Prop :=
-  ∀ s : ℕ, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n : ℕ, 1 ≤ n → a n ≤ C / (n : ℝ≥0∞) ^ s
+  ∀ s : ℕ, InvPowRate s a
 
 namespace FastRate
 
