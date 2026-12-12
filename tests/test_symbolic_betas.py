@@ -8,9 +8,9 @@ import mpmath
 import numpy as np
 import pytest
 
-from tensor_engine import calculus
+from tensor_engine import calculus, core
 from tensor_engine.calculus import Elementwise, MemoryClocks, executed_transforms, transform_rule_data, with_settings
-from tensor_engine.symbolic_betas import Gaps, Lead, NotRational, VanishingLead, ZeroGap, as_gaps, lead
+from tensor_engine.symbolic_betas import Gaps, NotRational, ZeroGap, as_gaps
 from tensor_engine.linear_filter import Filter
 from tensor_engine.sde import H, _squared_weight_ratio
 
@@ -18,37 +18,39 @@ B1, B2 = Gaps.betas()
 G1, G2 = 1 - B1, 1 - B2
 
 
+def _total(x, clocks, betas=None):
+    return core.filter_report(clocks, betas, Filter((x,))).total
+
+
 def test_a_polynomials_order_is_its_least_monomial_on_the_clocks_and_large_coefficients_do_not_move_it():
-    assert lead(G1 + 1e8 * G1 * G1, (Fraction(1, 2), 1)) == Lead(Fraction(1, 2), 1)
-    assert lead(G1 ** 2 + G2, (Fraction(1, 8), 1)) == Lead(Fraction(1, 4), 1)
-    assert lead(B1 * G2 / B2, (1, Fraction(5, 4))) == Lead(Fraction(5, 4), 1)
+    assert _total(G1 + 1e8 * G1 * G1, (H / 2, H)) == ("pos", H / 2)
+    assert _total(G1 ** 2 + G2, (H / 8, H)) == ("pos", H / 4)
+    assert _total(B1 * G2 / B2, (H, H * Fraction(5, 4))) == ("pos", H * Fraction(5, 4))
 
 
 def test_a_leading_sign_is_certified_on_the_unit_box_or_read_at_the_given_constants():
-    # (1 - g1) g1 > 0 on (0, 1); 3 g2 - g1 on one order has the constants' sign
-    assert lead(B1 * G1, (0, 0)) == Lead(Fraction(0), 1)
+    assert _total(B1 * G1, (H * 0, H * 0)) == ("pos", H * 0)
     mixed = 3 * G2 - G1
-    assert lead(mixed, (1, 1)) == Lead(Fraction(1), None)
-    assert lead(mixed, (1, 1), (Fraction(1, 2), Fraction(1, 2))).sign == 1
-    with pytest.raises(VanishingLead):          # vanishes there: the order is higher, not read
-        lead(mixed, (1, 1), (Fraction(3, 4), Fraction(1, 4)))
+    assert _total(mixed, (H, H)) == ("unknown", H)
+    assert _total(mixed, (H, H), (0.5, 0.5)) == ("pos", H)
+    assert _total(mixed, (H, H), (0.25, 0.75)) == "the sum vanishes identically"
 
 
 def test_exact_arithmetic_cancels_exactly():
     assert (B1 * G2 / B2) * B2 == B1 * G2
-    assert lead(G1 - G1, (1, 1)) is None
+    assert _total(G1 - G1, (H, H)) == "the sum vanishes identically"
 
 
 def test_a_gap_function_is_kept_in_lowest_terms():
     """A common factor cancels exactly (equal functions are equal, hash alike), so a factor whose leading part vanishes
-    at the given constants (g1 - 2 g2 at (1/2, 1/4)) leaves no spurious `VanishingLead`."""
+    at the given constants (g1 - 2 g2 at (1/2, 1/4)) leaves no spurious pole."""
     common = G1 - 2 * G2 + G1 * G2 ** 2
     reduced = (G1 + G2 ** 2) * common / (B1 * B2 + G1)
     unreduced = (G1 + G2 ** 2) * common ** 3 / ((B1 * B2 + G1) * common ** 2)
     assert (unreduced.num, unreduced.den) == (reduced.num, reduced.den) and hash(unreduced) == hash(reduced)
     assert hash(B1 * G1 / G1) == hash(B1)
     probe = G1 - 2 * G2
-    assert lead(G1 * probe / probe, (1, 1), (Fraction(1, 2), Fraction(1, 4))) == Lead(Fraction(1), 1)
+    assert _total(G1 * probe / probe, (H, H), (0.5, 0.75)) == ("pos", H)
 
 
 def test_numpy_arithmetic_is_exact_and_other_ufuncs_are_not_rational():
@@ -103,10 +105,13 @@ def _x(b):
     (lambda b: Filter((1 - b[1],), (((1 - b[0]) ** 3 / (3 * (1 - b[1]) ** 2 - (1 - b[0]) + (1 - b[0]) ** 2), b[0]),)),
      (H / 4, H / 8), (0.25, 0.5)),
 ], ids=["head", "heads_only", "denominator"])
-def test_a_leading_part_vanishing_at_the_given_betas_is_refused(momentum_filter, clocks, betas):
+def test_a_vanishing_part_at_the_given_betas_exposes_the_next_order(momentum_filter, clocks, betas):
     data = transform_rule_data(_constructed(momentum_filter), memory_clocks=MemoryClocks(*clocks))
     v, _, error = _squared_weight_ratio(data, clocks, betas)
-    assert v is None and "vanishes at the given betas" in error
+    if clocks[0] == clocks[1]:     # heads of order H/2, sum of order 3H/4
+        assert v is None and error == f"the squared-weight ratio {-H / 2} grows on some ray"
+    else:                          # denominator g1² leaves an EMA tail
+        assert (v, error) == (H / 4, None)
 
 
 DIGITS = 120
@@ -173,7 +178,7 @@ def test_a_sum_of_squares_set_only_by_squares_of_open_sign_terms_is_refused():
     a = Fraction(1, 2)
     data = transform_rule_data(_constructed(momentum_filter), memory_clocks=MemoryClocks(H * a, H * a))
     v, _, error = _squared_weight_ratio(data, (H * a, H * a), None)
-    assert v is None and "only a lower bound" in error
+    assert v is None and error == f"terms at order {H} may cancel or vanish"
     with mpmath.workdps(DIGITS):
         assert abs(_exact_exponent(data.momentum_filter(Gaps.betas()), (0.9, 0.9), (a, a)) - a) < 1e-3
 

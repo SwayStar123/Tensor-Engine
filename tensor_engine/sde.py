@@ -13,9 +13,9 @@ from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, LIMITING_ME
                           Choice, Decided, Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, checked_memory_class, clip_binds,
-                       horizon_power, transform_rule_data)
+                       transform_rule_data)
 from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
-                     SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
+                     SDE_DECAY_DISPLACEMENT, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from . import certified, core
@@ -23,7 +23,7 @@ from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefix
 from .exponents import Mono, Scale, is_mono
 from .grades import MARK
 from .param_geometry import UNRECORDED, op_share
-from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
+from .symbolic_betas import Gaps, NotEvaluated, as_gaps, depends_on
 from .graph import ONE_HOT, Graph
 from .param_geometry import is_lookup_input
 
@@ -344,8 +344,8 @@ FILTERED_RMS = Stated(
     "filtered step RMS",
     "One step's RMS is read (an exponent reading, not an identity: findings 2026-11-10) as lr times the transform "
     "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus independent per-step noise "
-    "times the EMA's squared-weight sum over the run, constants dropped (so only a clock that is a power of B/D "
-    "compares with 1/steps), mean and noise compared at the dominance's base A/sigma; an uncorrected filter times its "
+    "times the EMA's squared-weight sum over the run, of order max(1 - beta, 1/steps), mean and noise compared "
+    "at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
     consequence=("sde_filtered_noise",))
 FAST_STATE_DIFFUSION_LIMIT = Stated(
@@ -617,69 +617,39 @@ def _has_joint_scaling(m: Mono, gamma: Mono, horizon: Mono) -> bool:
     return SDE_FIXED_MATCHING.exponent(mean_response=m, integrated_covariance=gamma)[0] == horizon
 
 
-def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[float, float] | None) -> str | None:
-    """Why the executed first moment's memory does not move with the declared clocks: every geometric tail r of its
-    filters at symbolic betas moves iff its exact gap 1 - r vanishes on the clocks (`_tail_moves`), and the
-    first moment's class decides whether that is required (slow) or refused (hybrid, fixed: a tail on the moving beta2
-    is not hybrid); a filter without a tail has fixed memory."""
-    if clocks.first == Mono() and clocks.second == Mono():
-        return None         # fixed clocks: betas held constant, so any executed tail (whatever it reads) is O(1) memory
+def _report(data, clocks, betas, *, step=False, check_first=False) -> core.FilterReport | str:
     name = data.transform.name
-    moving = [int(clock != Mono()) for clock in (clocks.first, clocks.second)]
-    powers, off_path = _clock_powers((clocks.first, clocks.second))
-    constants, error = _base_gaps(betas)
-    if error:
-        return error
-    for filter_of in (data.momentum_filter, data.step_scale_filter):
-        try:
-            filt = filter_of(Gaps.betas())
-        except UnsupportedMeasurementError:
-            return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
-        except NotEvaluated as reason:
-            return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
-        tails = [_tail_moves(r, moving, None if off_path else powers, constants) for _, r in filt.tails]
-        for moves in tails or [False]:        # a filter without a tail has fixed memory
-            if isinstance(moves, str):
-                return f"transform {name}: first-moment filter: {moves}"
+    try:
+        filt = (data.step_scale_filter if step else data.momentum_filter)(Gaps.betas())
+        if check_first and clocks[0] != Mono():
+            coefficients = itertools.chain(filt.taps, *filt.tails)
+            if not any(depends_on(as_gaps(x), 0) for x in coefficients):
+                return (f"transform {name}: its executed filter does not follow its declared first-moment clock "
+                        f"{clocks[0]}")
+        return core.filter_report(clocks, betas, filt)
+    except UnsupportedMeasurementError:
+        return f"transform {name} declares no executed momentum filter"
+    except NotEvaluated as reason:
+        return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
+
+
+def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[float, float] | None) -> str | None:
+    """Every live tail must move with the first clock; no tails means fixed memory."""
+    if clocks.first == clocks.second == Mono():
+        return None
+    name = data.transform.name
+    for step in (False, True):
+        report = _report(data, (clocks.first, clocks.second), betas, step=step)
+        if isinstance(report, str):
+            return report
+        for moves in report.moves or (False,):
+            if moves is None:
+                return f"transform {name}: a tail's memory moves with batch alone, not uniformly with the run"
             if moves == (clocks.first == Mono()):
                 memory = "a moving memory clock" if moves else "memory clock 1"
                 return (f"transform {name}: a first-moment filter tail has {memory}, but the declared "
                         f"{data.memory_class.value} first-moment clock is {clocks.first}")
     return None
-
-
-def _tail_moves(r, moving, powers, constants) -> bool | str:
-    """Whether a tail's gap 1 - r (in lowest terms) vanishes on the clocks, its numerator's order above its
-    denominator's, or why that is not read (r not in (0, 1) near beta = 1): at the clocks' ``powers``, or, where they
-    are not powers of B/D (None), at every positive powers of the ``moving`` gaps (`_power_cells`), refused where those
-    disagree."""
-    try:
-        decays = [_tail_decay(r, at, constants)
-                  for at in ([powers] if powers is not None else _power_cells(as_gaps(r), moving))]
-    except VanishingLead as reason:
-        return str(reason)
-    reasons = [decay for decay in decays if isinstance(decay, str)]
-    if reasons:
-        return reasons[0]
-    if len({decay > 0 for decay in decays}) > 1:
-        return (f"whether a tail gap 1 - {r} vanishes depends on the moving gaps' powers, and the clocks are not "
-                "powers of B/D")
-    return decays[0] > 0
-
-
-def _power_cells(r: Gaps, moving) -> list[list[Fraction]]:
-    """Powers of the moving gaps, one inside each cell and on each wall of positive powers (up to scale) where no two
-    monomials of r and 1 - r tie: the orders of r and 1 - r, and their leading signs, are constant on each."""
-    moved = [i for i, m in enumerate(moving) if m]
-    if len(moved) < 2:
-        return [list(map(Fraction, moving))]      # one moving gap: its power only scales every order
-    i, j = moved        # powers (1, s): monomials k, l tie at s = (k_i - l_i) / (l_j - k_j)
-    monomials = set(r.num) | set((1 - r).num) | set(r.den)
-    walls = sorted({Fraction(k[i] - l[i], l[j] - k[j]) for k, l in itertools.combinations(monomials, 2)
-                    if (k[i] - l[i]) * (l[j] - k[j]) > 0})
-    ends = [walls[0] / 2, walls[-1] * 2] if walls else [Fraction(1)]
-    slopes = walls + ends + [(a + b) / 2 for a, b in zip(walls, walls[1:])]
-    return [[Fraction(1) if n == i else s if n == j else Fraction(0) for n in range(len(moving))] for s in slopes]
 
 
 def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, eps_response, *,
@@ -767,198 +737,54 @@ def _filter_moment_scales(memory: MemoryClass, a: Mono, b: Mono) -> tuple[Mono, 
     return (b, b) if memory is MemoryClass.FIXED else (a, b)
 
 
-def _averaging(clock: Mono) -> tuple[Mono | None, str | None]:
-    """Exponent of max(1 - beta, 1 / steps), 1 / steps = B/D (claim SDE_FILTERED_NOISE). A clock (B/D)^p is the larger
-    for p <= 1 (many steps); any other clock is only comparable up to the constants dropped (FILTERED_RMS)."""
-    p = horizon_power(clock)
-    if p is None:
-        return None, f"EMA clock {clock} is not a power of B/D, so it is not comparable with 1/steps"
-    return (clock if p <= 1 else H), None
-
-
-def _base_gaps(betas: tuple[float, float] | None) -> tuple[tuple[Fraction, ...] | None, str | None]:
-    """The base gaps 1 - beta a leading sign may need (`symbolic_betas.lead`; None: not given), or why they are not
-    usable."""
-    if betas is None:
-        return None, None
-    if not all(0 <= beta < 1 for beta in betas):
-        return None, f"base betas {betas} are not in [0, 1)"
-    return tuple(1 - Fraction(beta) for beta in betas), None
-
-
 def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
                  betas: tuple[float, float] | None) -> tuple[Mono | None, str | None]:
-    """Exponent of the executed first moment over the bias-corrected EMA: its step-scale filter's sum over the run
-    unless the transform divides it out (a sign set by the base betas read at ``betas``, as `_squared_weight_ratio`
-    does); O(1) on fixed clocks."""
-    if data.bias_corrected:
+    """The step-scale filter's sum over the run, unless bias correction divides it out."""
+    if data.bias_corrected or clocks == (Mono(), Mono()):
         return Mono(), None
-    powers, error = _clock_powers(clocks)
-    if error or not any(powers):
-        return (None, error) if error else (Mono(), None)
-    constants, error = _base_gaps(betas)
-    if error:
-        return None, error
-    try:
-        filt = data.step_scale_filter(Gaps.betas())
-    except UnsupportedMeasurementError:
-        return None, f"transform {data.transform.name} declares no executed momentum filter"
-    except NotEvaluated as reason:
-        return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
-    parts = _filter_parts(filt, powers, constants)
-    if isinstance(parts, str):
-        return None, f"transform {data.transform.name}: first-moment filter: {parts}"
-    _, head_sum, tails = parts
-    total = _leading([head for head in (head_sum,) if head] + [_run_sum(*tail) for tail in tails],
-                     "its sum over the run")
-    if isinstance(total, Lead) and total.sign != 1:
-        total = "its sum over the run is not positive"
-    if isinstance(total, str):
-        return None, f"transform {data.transform.name}: first-moment filter: {total}"
-    return H * total.order, None
+    report = _report(data, clocks, betas, step=True)
+    if isinstance(report, str):
+        return None, report
+    if isinstance(report.total, str):
+        return None, report.total
+    sign, order = report.total
+    if sign == "pos":
+        return order, None
+    if sign == "neg":
+        return None, "the filter's sum over the run is not positive"
+    return None, f"terms of the filter's sum at order {order} may cancel"
 
 
 def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
-                gain: Mono) -> tuple[Mono | None, str | None]:
-    """RMS scale of the executed first moment, or why it is unresolved: the larger of the mean and the per-step noise
-    ``step_noise`` averaged over the EMA's effective count (`_averaging`), times the filter's gain (`_filter_gain`)."""
-    averaging, error = _averaging(first_clock)
-    if error:
-        return None, error
-    first, error = scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
-                                                                                       averaging=averaging)[0])
+                gain: Mono, exposure: Exposure) -> tuple[Mono | None, str | None]:
+    """RMS from the mean and the noise over the EMA's effective count, times the executed filter's gain."""
+    _, averaging = core.clock_reading(first_clock)
+    if isinstance(averaging, str):
+        return None, averaging
+    noise = SDE_FILTERED_NOISE.exponent(noise=step_noise, averaging=exposure.seen(averaging))[0]
+    first, error = scale._dominant("filtered first moment", noise)
     return (None, error) if error else (first + gain, None)
-
-
-def _clock_powers(clocks) -> tuple[list[Fraction] | None, str | None]:
-    """Each clock's exponent p in (B/D)^p."""
-    powers = []
-    for clock in clocks:
-        power = horizon_power(clock)
-        if power is None or power < 0:
-            return None, f"EMA clock {clock} is not a nonnegative power of B/D"
-        powers.append(power)
-    return powers, None
-
-
-def _run_sum(coefficient: Lead, decay: Fraction) -> Lead:
-    """A geometric tail's sum over the run, c r^L / (1 - r) truncated at its K steps: order(c) - min(order(1 - r), 1)
-    (claim SDE_FILTER_PARTIAL_SUM)."""
-    return Lead(SDE_FILTER_PARTIAL_SUM.exponent(coefficient=H * coefficient.order,
-                                                averaging=H * min(decay, 1))[0].get("batch"), coefficient.sign)
-
-
-def _tail_decay(r, powers, constants) -> Fraction | str:
-    """The exact order of a tail's gap 1 - r on the clocks (`symbolic_betas.lead`), or why r is not in (0, 1) near
-    beta = 1."""
-    decay, ratio = lead(1 - as_gaps(r), powers, constants), lead(as_gaps(r), powers, constants)
-    if decay is None or ratio is None or decay.order < 0 or decay.sign != 1 or ratio.order != 0 or ratio.sign != 1:
-        return f"a tail ratio {r} is not in (0, 1) near beta = 1"
-    return decay.order
-
-
-def _filter_parts(filt, powers, constants) -> tuple[list[Lead], Lead | None, list[tuple[Lead, Fraction]]] | str:
-    """A symbolic filter's leading parts on the clocks (`symbolic_betas.lead`): each head weight h_k = taps[k] +
-    sum_j c_j r_j^k (k < len(taps)), their exact sum, and each tail's coefficient c_j with the order of 1 - r_j."""
-    weights = [tap + sum((c * r ** k for c, r in filt.tails), 0) if k else tap for k, tap in enumerate(filt.taps)]
-    try:
-        heads = [found for found in (lead(as_gaps(w), powers, constants) for w in weights) if found is not None]
-        tails = []
-        for c, r in filt.tails:
-            decay = _tail_decay(r, powers, constants)
-            if isinstance(decay, str):
-                return decay
-            tails.append((lead(as_gaps(c), powers, constants), decay))
-        return heads, lead(sum((as_gaps(w) for w in weights), as_gaps(0)), powers, constants), tails
-    except VanishingLead as reason:
-        return str(reason)
-
-
-def _leading(terms: list[Lead], what: str) -> Lead | str:
-    """The leading part of a sum of terms, or why it is not read: terms tying at the least order with signs that are
-    mixed or open may cancel."""
-    if not terms:
-        return f"{what} vanishes identically"
-    least = min(term.order for term in terms)
-    signs = {term.sign for term in terms if term.order == least}
-    if len(signs) != 1 or None in signs or 0 in signs:
-        return f"the terms of {what} at order (B/D)^{least} may cancel (signs {sorted(map(str, signs))})"
-    return Lead(least, signs.pop())
 
 
 def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
                           betas: tuple[float, float] | None) -> tuple[Mono | None, bool | None, str | None]:
-    """v, the exponent of max(sum f^2 / (sum f)^2, B/D) over the run for the readout's executed momentum filter f (its
-    accumulated covariance exponent alpha = v / h), whether f has a negative weight (None: its sign depends on base
-    betas not given), or why it is not derived. f is evaluated at symbolic betas (`symbolic_betas`): each weight's and
-    tail's leading order and sign are exact (`_filter_parts`, base constants from ``betas`` where a sign needs them),
-    sum f is the heads plus the tails' sums over the run, sum f^2 the heads squared plus each tail pair's
-    c_j c_l (r_j r_l)^L / (1 - r_j r_l) over the run (`_run_sum`), its order read only where a square of a term of
-    certain sign sets it. EMA and heavy ball on (B/D)^p: v = min(p, 1) h; Lion's argument on (p1, p2 <= 1):
-    min(2 p1, p2) h (pro answer p15 (7.20); P47 4), its tail truncated by the run beyond it."""
-    name = data.transform.name
-    powers, error = _clock_powers(clocks)
-    if error:
-        return None, None, error
-    try:
-        filt = data.momentum_filter(Gaps.betas())
-    except UnsupportedMeasurementError:
-        return None, None, f"transform {name} declares no executed momentum filter"
-    except NotEvaluated as reason:
-        return None, None, f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
-    coefficients = [as_gaps(x) for x in filt.taps] + [as_gaps(x) for tail in filt.tails for x in tail]
-    if powers[0] and not any(depends_on(x, 0) for x in coefficients):
-        return None, None, f"transform {name}: its executed filter does not follow its declared first-moment clock " \
-                           f"{clocks[0]}"
-    constants, error = _base_gaps(betas)
-    if error:
-        return None, None, error
-    parts = _filter_parts(filt, powers, constants)
-    if isinstance(parts, str):
-        return None, None, f"transform {name}: {parts}"
-    heads, head_sum, tails = parts
-    signs = [head.sign for head in heads] + [coefficient.sign for coefficient, _ in tails]
-    negative = True if -1 in signs else None if None in signs or 0 in signs else False
-    if not any(powers):
-        return Mono(), negative, None
-    total = _filter_sum(head_sum, tails)
-    # a diagonal pair c_j^2 is positive whatever c_j's sign; 1 - r_j r_l's order is the least of its two decays'
-    pairs = [_run_sum(Lead(first.order + second.order,
-                           1 if j == l else None if None in (first.sign, second.sign) else first.sign * second.sign),
-                      min(decay, other))
-             for j, (first, decay) in enumerate(tails) for l, (second, other) in enumerate(tails)]
-    # a square's order is exact only where its term's leading part cannot vanish (its sign certified or read at betas)
-    exact = [head.sign is not None for head in heads] + [j != l or first.sign is not None
-                                                         for j, (first, _) in enumerate(tails) for l in range(len(tails))]
-    terms = [Lead(2 * head.order, 1) for head in heads] + pairs
-    squares = _leading(terms, "its sum of squares")
-    for found in (total, squares):
-        if isinstance(found, str):
-            return None, None, f"transform {name}: {found}"
-    if not any(certain and term.order == squares.order for certain, term in zip(exact, terms)):
-        return None, None, (f"transform {name}: its sum of squares at order (B/D)^{squares.order} is only a lower "
-                            "bound: every square there is of a term whose leading part may vanish at base betas not "
-                            "given")
-    exponent = squares.order - 2 * total.order
-    if exponent < 0:
-        return None, None, f"transform {name}: its squared-weight ratio grows with the run"
-    return H * min(exponent, Fraction(1)), negative, None
-
-
-def _filter_sum(head_sum: Lead | None, tails: list[tuple[Lead, Fraction]]) -> Lead | str:
-    """The leading part of a filter's sum over the run: its heads' sum and each tail's truncated sum (`_run_sum`)."""
-    return _leading([head for head in (head_sum,) if head] + [_run_sum(*tail) for tail in tails], "its sum")
+    """The readout filter's sum of squares over its squared sum, and whether it has a negative part."""
+    report = _report(data, clocks, betas, check_first=True)
+    if isinstance(report, str):
+        return None, None, report
+    if isinstance(report.ratio, str):
+        return None, None, report.ratio
+    return report.ratio, None if report.nonneg is None else not report.nonneg, None
 
 
 def _run_clock_carrier(data: TransformRuleData, clocks: tuple[Mono, Mono], betas) -> str | None:
-    """Why a readout of a filter faster than the run has no established parameter-only diffusion: a tail as slow as the
-    run (gap order >= 1) carries the filter's leading sum. For Lion's argument at p2 = 1, 0 < p1 < 1/2 the limit is
-    coloured (P47 4); elsewhere (p2 > 1, other filters) a parameter-only limit is unproved, not refuted. Called where
-    `_squared_weight_ratio` read the same filter, so its parts are read."""
-    powers, _ = _clock_powers(clocks)
-    _, head_sum, tails = _filter_parts(data.momentum_filter(Gaps.betas()), powers, _base_gaps(betas)[0])
-    total = _filter_sum(head_sum, tails)
-    if any(decay >= 1 and _run_sum(coefficient, decay).order == total.order for coefficient, decay in tails):
+    """Why a fast readout's parameter-only diffusion is not established."""
+    report = _report(data, clocks, betas)
+    if isinstance(report, str):
+        return report
+    if isinstance(report.carried, str):
+        return report.carried
+    if report.carried:
         return (f"transform {data.transform.name}: a tail as slow as the run carries its filter's DC gain while its "
                 "squared-weight ratio is faster, so a parameter-only diffusion is not established (P47 4: it fails "
                 "for Lion's argument at p2 = 1, 0 < p1 < 1/2; unproved elsewhere)")
@@ -1135,6 +961,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     orders = clocks.orders
+    own_clocks = clocks.first, clocks.second
+    labels = [core.clock_reading(clock)[1] if order is GapOrder.CROSSING else order.value
+              for clock, order in zip(own_clocks, orders)]
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = exposure.seen(B)
@@ -1155,7 +984,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class",
                           f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
-                          f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).")]
+                          f"{labels[0]}, second {labels[1]} (pro answer p15 §4.1, unverified).")]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     if scale.displacement != Mono():
@@ -1196,13 +1025,15 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                               fixed=memory is MemoryClass.FIXED)
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
-    # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
+    # a clock outlasting the run averages the run's steps; only an uncorrected running second moment
     # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
     # (zero-init V mis-sizes eps wherever V is in the damping, renormalised step or not)
     uncorrected = data.uncorrected_damped_moment
+    if uncorrected and GapOrder.CROSSING in orders and not moment_error:
+        moment_error = labels[orders.index(GapOrder.CROSSING)]
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
-                        "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")
+                        "(gap smaller than B/D) is set by its zero init (pro answer p15 Lemma 3, unverified)")
     # the weak force: the mean at the run-averaged noise's scale, the per-step noise dominant, where the joint
     # drift-diffusion law of the readout's filter sets the rule (pro answers p15 (4.6), p16 section 10)
     weak = (a == scale.mean_gradient == SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=tokens)[0]
@@ -1254,10 +1085,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
     first_damped = any(grade.first for grade in damped)
-    gain, gain_error = _filter_gain(data, (beta1, beta2), betas) if grade.first or first_damped else (Mono(), None)
+    gain, gain_error = _filter_gain(data, own_clocks, betas) if grade.first or first_damped else (Mono(), None)
     if gain_error:
         moment_error = moment_error or f"executed first moment: {gain_error}"
         gain = Mono()
+    gain = exposure.seen(gain)
     v = negative_tap = None
     # v enters m and Gamma only through (p_a - 1) f and 2 p_a f - v with f = b + gamma + v/2: for p_a = 1 it cancels,
     # and with no first-grade damping eps does not read f either; a hybrid linear readout is not gated (`fast`), so
@@ -1266,15 +1098,16 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         v = Mono()
     elif weak:
         assumptions += [item for item in declared_filter if item not in assumptions]
-        v, negative_tap, v_error = _squared_weight_ratio(data, (beta1, beta2), betas)
+        v, negative_tap, v_error = _squared_weight_ratio(data, own_clocks, betas)
         if not v_error and v != horizon:
-            v_error = _run_clock_carrier(data, (beta1, beta2), betas)
+            v_error = _run_clock_carrier(data, own_clocks, betas)
         if v_error:
             moment_error = moment_error or f"readout filter: {v_error}"
     if v is None:
         filter_a, filter_b = _filter_moment_scales(memory, a, b)
         filter_a = filter_a + gain
     else:
+        v = exposure.seen(v)
         filter_a, filter_b = _filtered_state(b, gain, v), b
     u = SDE_TRANSFORM_RESPONSE.exponent(first_contribution=grade.first * filter_a,
                                         second_contribution=grade.second * filter_b)[0]
@@ -1421,7 +1254,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:
-        first, error = _filter_rms(scale, beta1, step_noise, gain) if grade.first else (Mono(), None)
+        first, error = (_filter_rms(scale, clocks.first, step_noise, gain, exposure)
+                        if grade.first else (Mono(), None))
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:

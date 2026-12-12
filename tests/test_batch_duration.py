@@ -19,7 +19,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, ROUTED_SELECTION, Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
-                                    Rotated, TransformRuleData, executed_transforms, horizon_power,
+                                    Rotated, TransformRuleData, executed_transforms,
                                     transform_rule_data)
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
@@ -1124,11 +1124,11 @@ def test_step_rms_undetermined():
     # base, so step = lr - B/4 - D/4 + B/2
     fast = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT))
     assert schedule(fast, slow_scale).update == Mono.of(batch="3/4", tokens="-3/4")
-    # a clock 1/B is not a power of B/D: with constants dropped it compares with 1/steps only up to Theta(1)
-    other = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(batch=-1), DRIFT))
+    # 1/sqrt(D) crosses 1/steps at B = steps: the stated response needs no comparison, the RMS does.
+    other = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(tokens="-1/2"), DRIFT))
     exps = schedule(other, slow_scale)
     assert exps.lr == HALF and isinstance(exps.update, Undetermined)
-    assert "is not a power of B/D" in exps.update.reason
+    assert exps.update.reason == "step RMS: orders D^(-1/2) and B D^-1 cross at batch K^1 (K = steps)"
     assert FILTERED_RMS not in exps.assumes
 
 
@@ -1242,7 +1242,7 @@ def test_a_gain_whose_sign_the_base_betas_set_is_read_at_the_given_betas():
     gain, error = _filter_gain(data, (DRIFT, DRIFT), (0.99, 0.9))
     assert gain is None and "not positive" in error
     gain, error = _filter_gain(data, (DRIFT, DRIFT), None)
-    assert gain is None and "may cancel (signs ['None'])" in error
+    assert gain is None and error == f"terms of the filter's sum at order {-DRIFT} may cancel"
 
 
 POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
@@ -1529,7 +1529,7 @@ def _memory_refusal(ratio, clocks, betas=None):
 
 def _ratio_near_one(ratio, clocks, base, t=1e-8):
     """r at clocks g_i = base_i t^p_i (p = 0 on a fixed clock), t small: the independent numeric reading."""
-    return ratio(*(1 - g * t ** float(horizon_power(clock)) for g, clock in zip(base, clocks)))
+    return ratio(*(1 - g * t ** float(clock.get("batch")) for g, clock in zip(base, clocks)))
 
 
 def _probe(beta1, beta2):
@@ -1545,15 +1545,14 @@ def test_a_tails_sign_is_read_at_the_clocks_powers(second):
     error = _memory_refusal(_probe, clocks, (0.5, 0.9))
     assert (error is None) == (0 < r < 1)
     if error:
-        assert "is not in (0, 1) near beta = 1" in error
+        assert "is not certified in (0, 1) near beta = 1" in error
 
 
-def test_off_path_clocks_need_the_tails_sign_at_every_positive_powers():
-    """Clocks 1/B are not powers of B/D: a sign must hold at all positive powers, which (1, 1/2) breaks for the probe;
-    a plain EMA at beta1 holds everywhere."""
-    off = Mono.of(batch=-1)
+def test_off_path_clocks_set_the_tails_sign_at_their_actual_powers():
+    off = Mono.of(tokens=-1)
     assert not 0 < _ratio_near_one(_probe, (DRIFT, DRIFT / 2), (0.5, 0.1)) < 1
-    assert "is not in (0, 1) near beta = 1" in _memory_refusal(_probe, MemoryClocks(off, off), (0.5, 0.9))
+    assert "is not certified in (0, 1)" in _memory_refusal(_probe, MemoryClocks(off, off / 2), (0.5, 0.9))
+    assert _memory_refusal(_probe, MemoryClocks(off, off), (0.5, 0.9)) is None
     assert _memory_refusal(lambda beta1, beta2: beta1, MemoryClocks(off, off), (0.5, 0.9)) is None
 
 
@@ -1570,8 +1569,9 @@ def test_a_mixed_tail_moves_iff_its_gap_vanishes(first, second):
 
 def test_the_memory_check_refusals():
     """g1 - 2 g2 at base gaps (1/2, 1/4) on equal clocks has a vanishing leading part; r = -beta1 is outside (0, 1)."""
-    assert "vanishes at the given betas" in _memory_refusal(_probe, MemoryClocks(DRIFT, DRIFT), (0.5, 0.75))
-    assert "is not in (0, 1) near beta = 1" in _memory_refusal(lambda beta1, beta2: -beta1, MemoryClocks(DRIFT, DRIFT))
+    assert "is not certified in (0, 1)" in _memory_refusal(_probe, MemoryClocks(DRIFT, DRIFT), (0.5, 0.75))
+    error = _memory_refusal(lambda beta1, beta2: -beta1, MemoryClocks(DRIFT, DRIFT))
+    assert "is not certified in (0, 1) near beta = 1" in error
 
 
 def test_a_removable_pole_cancels():
@@ -1603,12 +1603,11 @@ def test_a_tail_gap_with_a_vanishing_denominator_is_read_by_its_orders(ratio, se
         assert "memory clock 1" in error
 
 
-def test_a_tail_gap_whose_move_depends_on_off_path_powers_is_refused():
-    """Off B/D clocks 1/B, 1 - r = g1 / (2 (g1 + g2)) vanishes at powers p1 > p2 only: undecidable, a stated refusal;
-    g1^2 / g2 vanishes wherever r stays in (0, 1) near beta = 1, which fails at p2 > 2 p1."""
-    off = Mono.of(batch=-1)
-    assert "depends on the moving gaps' powers" in _memory_refusal(_split, MemoryClocks(off, off), (0.9, 0.99))
-    assert "is not in (0, 1) near beta = 1" in _memory_refusal(_quotient, MemoryClocks(off, off), (0.9, 0.99))
+def test_a_tail_gap_on_equal_off_path_clocks_is_read_at_that_pair():
+    """On g_i = c_i/D the split stays fixed and the quotient vanishes."""
+    off = Mono.of(tokens=-1)
+    assert "memory clock 1" in _memory_refusal(_split, MemoryClocks(off, off), (0.9, 0.99))
+    assert _memory_refusal(_quotient, MemoryClocks(off, off), (0.9, 0.99)) is None
 
 
 @pytest.mark.parametrize("root", [math.sqrt, lambda beta: beta ** 0.5, np.sqrt, lambda beta: np.exp(beta - 1),
@@ -1794,7 +1793,19 @@ def test_a_fixed_filter_states_a_nonzero_long_run_covariance_where_its_taps_are_
     fixed = schedule(mars, WEAK, betas=(0.9, 0.99))
     assert fixed.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
     assert "a negative weight at the executed base betas (0.9, 0.99)" in _long_run(fixed)
-    assert "depends on base betas not given" in _long_run(schedule(mars, WEAK))
+    # Without base betas the tail coefficient can vanish: the report cannot bound the sum away from zero.
+    unknown = schedule(mars, WEAK)
+    assert isinstance(unknown.lr, Undetermined)
+    assert unknown.lr.reason == "readout filter: terms at order 1 may cancel or vanish"
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        class Mixed(Elementwise):
+            def momentum_filter(self, betas):
+                x = betas[0] - betas[1]
+                return Filter((1, x, -x))
+
+    # Uncertain signs but a certain sum: only the long-run covariance needs stating.
+    mixed = Mixed(damped=False, memory_class="fixed")
+    assert "depends on base betas not given" in _long_run(schedule(mixed, WEAK))
     assert "Mehler covariance sandwich" in {s.name for s in schedule(LION.transform, WEAK).assumes}
 
 

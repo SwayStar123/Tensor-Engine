@@ -43,7 +43,7 @@ from tensor_engine import step_constants as sc_module
 from tensor_engine.along import Along
 from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
                                           gradient_matrix, mix_uses, spectral_divergence, step_constants)
-from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
+from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, ZeroGap, _pow
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item, update_config
@@ -223,8 +223,6 @@ SYMBOLIC = {
                                                         (NotRational, ZeroGap)),
     "tensor_engine.symbolic_betas:Gaps.__truediv__": guards(lambda x: GAP1 / x, (GAP2,), [(ZERO_GAP,)], ZeroGap),
     "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n), (2,), [(1000,)], NotEvaluated),
-    "tensor_engine.symbolic_betas:lead": guards(lambda c: lead(GAP1 - GAP2, (1, 1), c), ((1, 2),), [((1, 1),)],
-                                                VanishingLead),
 }
 
 

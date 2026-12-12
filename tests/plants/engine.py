@@ -967,7 +967,7 @@ def _damping(optimizer):
     return _damping_change("W_h1", r, optimizer, one, "width")
 
 
-OFF_PATH = Mono.of(batch=-1)     # a clock not a power of B/D
+OFF_PATH = Mono.of(tokens=-1)     # a clock not a power of B/D
 
 
 def _product_tail(beta1, beta2):
@@ -1004,7 +1004,7 @@ def _outgrowing(tokens: Mono, fan: Mono = Mono.of(width=1)):
 
 CERTIFICATES = {
     "tensor_engine.sde:_memory_error": (
-        Plant(lambda: _memory_refusal(_probe, MemoryClocks(OFF_PATH, OFF_PATH), (0.5, 0.9)),
+        Plant(lambda: _memory_refusal(_probe, MemoryClocks(OFF_PATH, OFF_PATH / 2), (0.5, 0.9)),
               lambda: _memory_refusal(lambda beta1, beta2: beta1, MemoryClocks(OFF_PATH, OFF_PATH), (0.5, 0.9))),
         Plant(lambda: _memory_refusal(_product_tail, MemoryClocks(DRIFT, Mono()), (0.9, 0.99)),     # a fixed tail
               lambda: _memory_refusal(_product_tail, MemoryClocks(DRIFT, DRIFT), (0.9, 0.99))),
