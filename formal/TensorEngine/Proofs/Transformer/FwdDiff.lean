@@ -8,7 +8,6 @@
    (`hasFDerivAt_causalSoftmaxRow`). -/
 import TensorEngine.Proofs.AdamNet.FwdKink
 import TensorEngine.Proofs.Transformer.ExecFwd
-import TensorEngine.Proofs.Transformer.Fwd
 
 open Finset
 

@@ -7,8 +7,6 @@
    matrix's coordinates and forward directions). The remaining adjoint rows (`FTag.Back`) are the rows `GBack`.
    Hence the stream adjoint at every layer correlates with R_o exactly as at the top:
    E[ξ_(R_o) ad x_lp] = sN(ms_Lp) ℓ'_p(f_p)_o (`integral_rd_mul_ad_x`), and the limit outputs vanish (`fStar_zero`). -/
-import TensorEngine.Proofs.AdamNet.Close
-import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.AdamNet.FwdTags
 import TensorEngine.Proofs.Transformer.Fwd
 
