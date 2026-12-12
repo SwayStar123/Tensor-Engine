@@ -44,6 +44,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
     relu' `NoAtom` witnesses).
+    - Consolidate the `BorelFeedback.StagePolicy.Invariant` and `Programs.Measurable.PrefixInvariant` inductions, deriving
+      `netsor_measurable_master_rate` and `netsor_measurable_gram_rank_stability` as its corollaries.
+    - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
+      (`Rate.frozen_feedback_prefix`).
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
@@ -74,16 +78,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
-  proved on paper and refereed (P445–P454); in Lean, branches below are sorry-free unless noted, none merged yet:
-  - G10 `cl-g10-nonstaged`: the W_q vector rate for every program on Setup 2.6.4 (transcript likelihood, P451);
-    reviewed twice, verified on master at 1f4873c03; the last review's items are pushed (9ec6ec2b7): re-review that
-    delta, re-verify, merge.
-  - G5b `cl-136-g5b-loc` (P447b: 𝒜_loc, complete and a.s. modes, R3); reviews applied, verification fixes pushed (5bb6a1e8b);
-    re-review that delta, re-verify, merge.
-  - G5 `cl-136-g5-rankfree` (P446 Thm 4.2 square, P449 T2): review CHANGES (T2.1 at the certified constant, one
-    frozen-feedback driver over the rate ideal, shared iid-moment lemmas, witness strength).
-  - G5 `cl-136-g5-feedback` (P446 Thms 1.1B–1.5, 2.4, square) and G9 `cl-136-betastar` (P445 β*, sharpness, schedule
-    iff): sorry-free, not yet code-reviewed or verified.
+  proved on paper and refereed (P445–P454); G10, G5b, G9's β*, and G5's square
+  forms (Borel feedback, rank-free) are in Lean. In progress:
   - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
     library as its unit instance, one uniform prefix induction. G9 `cl-136-g9-borel` (P453; ~70 sorry).
   - Each needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.

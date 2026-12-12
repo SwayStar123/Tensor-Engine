@@ -20,6 +20,7 @@ namespace TensorEngine
 #print axioms netsor_pc_uniform_stage_off_rank_identity_holds
 #print axioms netsor_pc_global_stage_prob_identity_holds
 #print axioms netsor_pc_global_stage_rate_identity_holds
+#print axioms netsor_pc_clamp_reduction_identity_holds
 #print axioms netsor_pc_local_master_prob_identity_holds
 #print axioms netsor_pc_local_master_rate_identity_holds
 #print axioms netsor_pc_frozen_star_bridge_identity_holds
@@ -31,6 +32,7 @@ namespace TensorEngine
 #print axioms netsor_pc_internal_independent_rate_identity_holds
 #print axioms netsor_pc_internal_moments_rate_identity_holds
 #print axioms netsor_pc_rankstablei_of_degmomentfree_a_identity_holds
+#print axioms netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity_holds
 #print axioms netsor_pc_internal_independent_as_identity_holds
 #print axioms netsor_pc_external_readout_as_identity_holds
 #print axioms netsor_pc_pivot_zero_of_ranks_a_identity_holds

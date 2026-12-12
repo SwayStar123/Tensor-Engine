@@ -480,16 +480,36 @@ GlobalStage ProbRate ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K
 NETSOR_PC_GLOBAL_STAGE_RATE = Claim(
     name="netsor_pc_global_stage_rate",
     used_by="Class-𝒜 moment and row limits at each prefix",
-    statement=("For any polynomial order, the ideal controlling pivot failures also controls the deviation "
+    statement=("The order-two rate ideal controlling pivot failures also controls the deviation "
                "probabilities of class A moments, test averages and resampled parameters. Final tests can read the "
                "realised terminal moment."),
     terms=(),
     lean_identity=r"""
 ∀ {I : (ℕ → ENNReal) → Prop}
-{s : ℕ} (_hI : RateIdeal I s),
+(_hI : RateIdeal I 2),
   GlobalStage I ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots I k →
       ∀ k' ≤ k, ∀ s t q, CvI I (fun n => Limits.weightLaw n k')
         (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
+""",
+)
+
+NETSOR_PC_CLAMP_REDUCTION = Claim(
+    name="netsor_pc_clamp_reduction",
+    used_by="Compares a locally regular program with its global clamp",
+    statement=("Clamping preserves the limit and confines changes in the executed program to a "
+               "rate-ideal exceptional event."),
+    terms=(),
+    lean_identity=r"""
+∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
+(_hI : RateIdeal I 2) (_hG : GlobalStage I)
+    (_h : ClassALoc p) (_hR : p.rank I),
+  (∃ δ > 0, CommonRadius p δ ∧ (p.clamped δ).Global ∧ (p.clamped δ).rank I ∧
+      (∀ k ≤ p.K, (p.clamped δ).star k = p.star k ∧ (p.clamped δ).row k = p.row k) ∧
+      I (fun n => matsLaw M n (escape p (p.clamped δ) p.K p.K δ n)) ∧
+      ∀ n W, W ∉ escape p (p.clamped δ) p.K p.K δ n →
+        (p.clamped δ).rows p.K n W = p.rows p.K n W ∧
+        ∀ b ≤ p.K, (p.clamped δ).moment p.K b n W = p.moment p.K b n W) ∧
+    LocalConclusion p I
 """,
 )
 
@@ -509,13 +529,13 @@ NETSOR_PC_LOCAL_MASTER_PROB = Claim(
 NETSOR_PC_LOCAL_MASTER_RATE = Claim(
     name="netsor_pc_local_master_rate",
     used_by="Local moment and test readouts at the terminal stage",
-    statement=("Under rate-ideal rank stability, fixed-tolerance deviation probabilities of local class A "
+    statement=("Under rank stability in an order-two ideal, fixed-tolerance tail probabilities of local class A "
                "moments and test averages from their Gaussian limits belong to the same rate ideal. "
                "Tests can read the realised terminal moment."),
     terms=(),
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
-{s : ℕ} (_hI : RateIdeal I s) (_h : ClassALoc p) (_hR : p.rank I),
+(_hI : RateIdeal I 2) (_h : ClassALoc p) (_hR : p.rank I),
   LocalConclusion p I
 """,
 )
@@ -565,15 +585,15 @@ NETSOR_PC_LIMLAW_FROZEN_EQ_MAP_ZG = Claim(
 NETSOR_PC_UNIFORM_OFF_RANK = Claim(
     name="netsor_pc_uniform_off_rank",
     used_by="Uniform bound used to integrate out an independent parameter",
-    statement=("For every order s and fixed tolerance, the probability of a local test deviation outside "
-               "rank failure is at most C/nˢ uniformly near the external parameter center."),
+    statement=("For fixed tolerance, the probability of a local test deviation outside "
+               "rank failure is at most C/n² uniformly near the external parameter center."),
     terms=(),
     lean_identity=r"""
-∀ {M l : ℕ} (e : ExtSpec M l) {s : ℕ}
+∀ {M l : ℕ} (e : ExtSpec M l)
 (_he : ExtLocal e) (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
   ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
       matsLaw M n ({W | ε ≤ |e.average f θ n W - e.expect f|} \ e.badRank θ e.K n)
-        ≤ C / (n : ENNReal)^s
+        ≤ C / (n : ENNReal)^2
 """,
 )
 
@@ -581,18 +601,17 @@ NETSOR_PC_INDEPENDENT_OFF_RANK = Claim(
     name="netsor_pc_independent_off_rank",
     used_by="Single-width estimate used in the independent-parameter modes",
     statement=("When the external parameter is independent of the weights at each width, test deviations "
-               "outside rank failure and the parameter tail have probability at most C/nˢ for every order s."),
+               "outside rank failure and the parameter tail have probability at most C/n²."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ}
-    (e : ExtSpec M l) {s : ℕ} (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 (_he : ExtLocal e) (_hΘ : ∀ n, Measurable (Θ n))
     (_hInd : ∀ n, IndepFun (Θ n) (W.weights n) P)
     (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
   ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n ≥ 1,
       P ({ω | ε ≤ |e.average f (Θ n ω) n (W.weights n ω) - e.expect f|} \
         ({ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n} ∪ {ω | δ ≤ ‖Θ n ω - e.center‖}))
-        ≤ C / (n : ENNReal)^s
+        ≤ C / (n : ENNReal)^2
 """,
 )
 
@@ -603,9 +622,8 @@ NETSOR_PC_EXTERNAL_TEST_TRANSFER = Claim(
                "share the program randomness."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-    {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
-{s : ℕ} (_hI : RateIdeal I s) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
+(_hI : RateIdeal I 2) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     (_hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi k))
     (_hf : (ParamControl f d.center ∧ Measurable (f d.center) ∧ RegAt (f d.center) d.limit) ∨
       LocalRegAt f d.center d.limit),
@@ -627,9 +645,8 @@ NETSOR_PC_INTERNAL_INDEPENDENT_RATE = Claim(
                "ideal of parameter and rank deviations."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-    {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
-(_he : ExtLocal e) {s : ℕ} (_hI : RateIdeal I s)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
+(_he : ExtLocal e) (_hI : RateIdeal I 2)
     (_hm : ∀ n, Measurable (Θ n)) (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P)
     (_hΘ : ParamCvI I P Θ e.center)
     (_hR : I fun n => P {ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n}),
@@ -646,7 +663,7 @@ NETSOR_PC_INTERNAL_MOMENTS_RATE = Claim(
     terms=(),
     lean_identity=r"""
 ∀ {M l : ℕ} (e : ExtSpec M l) {I : (ℕ → ENNReal) → Prop}
-(_he : ExtLocal e) {s : ℕ} (_hI : RateIdeal I s)
+(_he : ExtLocal e) (_hI : RateIdeal I 2)
     (H : (k : ℕ) → (Fin k → ℝ) → Fin l → ℝ) (_hm : ∀ a, Measurable (H a))
     (_hH : ∀ a ≤ e.K, ContinuousAt (H a) (fun b => e.limit.mstar b) ∧
       H a (fun b => e.limit.mstar b) = e.center)
@@ -666,6 +683,19 @@ NETSOR_PC_RANKSTABLEI_OF_DEGMOMENTFREE_A = Claim(
 ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop} {s : ℕ} (_hI : RateIdeal I s)
     (_hA : ClassALoc p) (_hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K),
   p.rank I
+""",
+)
+
+NETSOR_PC_RANKSTABLEI_INVSQ_OF_DEGMOMENTFREE_A = Claim(
+    name="netsor_pc_rankstablei_invsq_of_degmomentfree_a",
+    used_by="Supplies the rank premise for local class-A rates",
+    statement="Moment-free degenerate inputs give an inverse-square probability bound on rank failure.",
+    terms=(),
+    lean_identity=r"""
+∀ {M : ℕ} (p : Spec M)
+(_hA : ClassALoc p)
+    (_hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K),
+  p.rank InvSqRate
 """,
 )
 
@@ -863,6 +893,7 @@ CLAIMS: tuple[Claim, ...] = (NONSMOOTH_NO_ATOM, NETSOR_PIECEWISE_MASTER_THEOREM,
     NETSOR_PC_UNIFORM_STAGE_OFF_RANK,
     NETSOR_PC_GLOBAL_STAGE_PROB,
     NETSOR_PC_GLOBAL_STAGE_RATE,
+    NETSOR_PC_CLAMP_REDUCTION,
     NETSOR_PC_LOCAL_MASTER_PROB,
     NETSOR_PC_LOCAL_MASTER_RATE,
     NETSOR_PC_FROZEN_STAR_BRIDGE,
@@ -874,6 +905,7 @@ CLAIMS: tuple[Claim, ...] = (NONSMOOTH_NO_ATOM, NETSOR_PIECEWISE_MASTER_THEOREM,
     NETSOR_PC_INTERNAL_INDEPENDENT_RATE,
     NETSOR_PC_INTERNAL_MOMENTS_RATE,
     NETSOR_PC_RANKSTABLEI_OF_DEGMOMENTFREE_A,
+    NETSOR_PC_RANKSTABLEI_INVSQ_OF_DEGMOMENTFREE_A,
     NETSOR_PC_INTERNAL_INDEPENDENT_AS,
     NETSOR_PC_EXTERNAL_READOUT_AS,
     NETSOR_PC_PIVOT_ZERO_OF_RANKS_A,

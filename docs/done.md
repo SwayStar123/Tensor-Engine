@@ -1,4 +1,15 @@
 # Done
+- **G5 rank-free feedback, square (2026-12-12).** Every-degree convergence reduces to the moments of the total
+  opposite-class correction; bounded for locally Lipschitz gates, and it fails in general (`Proofs/RankFree/`).
+- **G5 Borel programs with moment feedback, square (2026-12-12).** O(n⁻ˢ) and a.s. limits, modes and rank stability for
+  Borel polynomially bounded maps with transposes, continuous in mean at the limit scalars, when zero pivots are exact
+  near the limit (`borel_feedback_*`).
+- **G9 sharp VarDim concentration exponent (2026-12-12).** β* for jointly pseudo-Lipschitz programs with
+  transposes, reuse and moment feedback, attained in each class, with the exact a.s. schedule criterion (`vardim_beta_star_*`).
+- **G5b parameter-controlled NETSOR⊤⁺ (2026-12-12).** The corrected theorem needs growth only near the limit moments and
+  gains a.s. and complete modes, external parameters, a rank-free linear / quadratic form, and a mixed-growth form that
+  controls only opposite-use pivots.
+- **G10 non-Gaussian vector rate (2026-12-12).** The stopped transcript likelihood, marked transport, and replay give the unrestricted Setup 2.6.4 tensor W_q rate and a checked matrix-reuse witness.
 - **Half-line Gaussian moment decider in the core (PR 2 of the moment calculus; 2026-12-12).** `Core/Moment.lean` decides
   E t(Z) for terms built from relu, abs, leaky relu, sign and the step by sums, products, powers (op `moment`,
   `Moment.sound`; bridges `relu_second`, `abs_second`, `leaky_second`). The engine reads the relu / abs / leaky second
