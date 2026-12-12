@@ -228,8 +228,10 @@ def Action.Read (b : Build) (l : Nat) (y z : Coord) : Action → Prop
   | .earlier w => z l = y l ∧ z l ≤ y w
   | .table w rows => (rows.getD (y w) []).getD (z l) 0 ≠ 0
   | .affine w tap [f] =>
-    let j := (tap.map y).getD 0
-    (z l : Int) = b.value f.stride * y w + b.value f.dilation * j - b.value f.lo
+    let j : Int := (tap.map y).getD 0
+    ∃ k, (k = j ∨ k = b.value f.kernel - 1 - j) ∧
+      let i := b.value f.stride * y w + b.value f.dilation * k - b.value f.lo
+      (0 ≤ i → i < b.extent l → (z l : Int) = i)
   | .affine .. | .unknown => True
   | .roll w s _ => (z l : Int) = ((y w : Int) - b.value s) % b.extent l
   | .pick i => (z l : Int) = fromEnd (b.extent l) i
@@ -261,12 +263,18 @@ theorem substitute_may {b : Build} {o y z : Coord} {xs : Indices} (hy : Describe
   have single : Includes b o (z l) [.apply l op .unknown] :=
     ⟨_, .head _, y, z, trivial, he, rfl⟩
   cases op with
-  | copy => rw [show z l = y l from he]; exact hy l
+  | copy =>
+    rw [show z l = y l from he]
+    exact hy l
   | bind => exact ⟨_, .head _, trivial⟩
   | unknown => exact any_index _ _ _
   | pick => exact single
-  | radix => simp only [substitute]; split <;> first | exact single | exact any_index _ _ _
-  | affine => simp only [substitute]; split <;> first | exact mapped | exact any_index _ _ _
+  | radix =>
+    simp only [substitute]
+    split <;> first | exact single | exact any_index _ _ _
+  | affine =>
+    simp only [substitute]
+    split <;> first | exact mapped | exact any_index _ _ _
   | _ => exact mapped
 
 theorem lookup_cons (l i : Nat) (es : List Expr) (xs : Indices) :
@@ -418,7 +426,9 @@ theorem transfer_up (ctx : Ctx) (b : Build) (o y z : Coord) (l : Nat) (op : Acti
     (hu : ∀ j, (ctx.get j).Up (o j) (y j)) (he : op.Read b l y z) :
     (transfer ctx l op).Up (o l) (z l) := by
   cases op with
-  | copy => rw [show z l = y l from he]; exact hu l
+  | copy =>
+    rw [show z l = y l from he]
+    exact hu l
   | earlier w =>
     have hz : z l = y l ∧ z l ≤ y w := he
     rw [hz.1]
@@ -788,7 +798,7 @@ theorem body_sound (t : Term) (b : Build) (k : Nat) :
       (hs := [seed]) (h := seed) (by simp) (Nat.lt_succ_self _) hs hd
     exact ⟨a, ha, hn, hu.1⟩
 
-/-- The contexts the engine computes at op inputs cover every dependence path in an acyclic body. -/
+/-- At each input the engine covers every structural dependency, through any number of state updates. -/
 theorem analyse_upper (t : Term) (b : Build) {i n : Nat} {ls : List Nat} {o x : Coord}
     (hi : node t n = .input i ls) (hd : Depends (Unroll t b (t.nodes.size+1)) n x t.root o) :
     ∃ r, reach t (analyse t) i = some r ∧ (∀ l, (r.ctx.get l).Up (o l) (x l)) ∧ Describes b o x r.indices := by
@@ -1005,5 +1015,115 @@ theorem rows_unknown (t : Term) (h : ∃ n ∈ t.nodes.toList, rowFactor t n = n
     · left
       cases r <;> simp [hm]
     · exact .inr ⟨k, hk, hm⟩
+
+/-- The pointwise restrictions of a classified position read. Families such as an unknown
+    permutation additionally make global claims about the set of outputs. -/
+def PositionMay (t : Term) (b : Build) (p : Nat) (o x : Coord) : TensorEngine.Core.Reads.Rel → Prop
+  | .identity => x p = o p
+  | .pfx => ∃ w, samePosition t w ∧ x p ≤ o w
+  | .pick i => (x p : Int) = fromEnd (b.extent p) i
+  | .slice a c s =>
+    let ij := TensorEngine.Core.Reads.indices (b.extent p) (a.lit?.getD none) (c.lit?.getD none) (s.lit?.getD none)
+    ∃ w, samePosition t w ∧ (x p : Int) = ij.1 + (o w : Int) * ij.2.2
+  | .table data => ∃ w, samePosition t w ∧ (x p : Int) ∈ data.getD (o w) []
+  | .part i => ∃ w, ∃ axes : List Nat, samePosition t w ∧ o w = ((axes.take i).map b.extent).sum + x p
+  | _ => True
+
+theorem support_mem {rows : List (List Int)} {i j : Nat} (h : (rows.getD i []).getD j 0 ≠ 0) :
+    (j : Int) ∈ (support rows).getD i [] := by
+  have hi : i < rows.length := by
+    by_cases hn : i < rows.length
+    · exact hn
+    · simp [List.getD, List.getElem?_eq_none (Nat.le_of_not_gt hn)] at h
+  have hx : rows.getD i [] = rows[i] := by simp [List.getD, hi]
+  rw [hx] at h
+  have hj : j < rows[i].length := by
+    by_cases hn : j < rows[i].length
+    · exact hn
+    · simp [List.getD, List.getElem?_eq_none (Nat.le_of_not_gt hn)] at h
+  simp only [support, List.getD, List.getElem?_map, List.getElem?_eq_getElem hi, Option.map_some, Option.getD_some]
+  apply List.mem_filterMap.2
+  exact ⟨j, List.mem_range.2 hj, by simpa [List.getD] using h⟩
+
+theorem positionExpr_upper (t : Term) (b : Build) (p : Nat) (o x : Coord) {es : List Expr}
+    {r : TensorEngine.Core.Reads.Rel} (h : Includes b o (x p) es) (hr : positionExpr t p es = some r) :
+    PositionMay t b p o x r := by
+  unfold positionExpr at hr
+  split at hr
+  · rename_i i
+    split at hr <;> try contradiction
+    rename_i ok
+    have := (Bool.and_eq_true_iff.1 ok).1
+    simp only [beq_iff_eq] at this
+    subst p
+    cases hr
+    obtain ⟨e, he, hv⟩ := h
+    obtain rfl := List.mem_singleton.1 he
+    obtain ⟨y,z,_,hz,eq⟩ := hv
+    unfold PositionMay
+    rw [← eq]
+    exact hz
+  · split at hr <;> try contradiction
+    cases hr
+    trivial
+  · rename_i j ix w _ _
+    split at hr <;> try contradiction
+    rename_i hw
+    simp at hw
+    obtain ⟨rfl,hh⟩ := hw
+    obtain ⟨e, he, hv⟩ := h
+    obtain rfl := List.mem_singleton.1 he
+    obtain ⟨y,z,hy,hz,eq⟩ := hv
+    cases ix <;> simp only [Option.some.injEq, Expr.May, Action.source, Action.Read] at hr hy hz <;> try contradiction
+    case earlier =>
+      split at hr <;> try contradiction
+      cases hr
+      exact ⟨w, hh, eq ▸ hy ▸ hz.2⟩
+    case table =>
+      subst r
+      exact ⟨w, hh, support_mem (by rwa [← eq, ← hy])⟩
+    case gather =>
+      subst r
+      trivial
+    case roll =>
+      subst r
+      split <;> trivial
+    case slice a i j k _ _ =>
+      subst r
+      refine ⟨w, hh, ?_⟩
+      rw [← eq, ← hy]
+      cases i <;> cases j <;> cases k <;> exact hz
+    case part a i axes _ _ =>
+      subst r
+      exact ⟨w, axes, hh, by rwa [← eq, ← hy]⟩
+  · contradiction
+
+/-- If the final classification selects a direct position expression, every structural path
+    from that output entry to the input obeys its pointwise restriction. -/
+theorem analyse_position (t : Term) (b : Build) {i n : Nat} {ls : List Nat} {o x : Coord} {r : Reach}
+    (hi : node t n = .input i ls) (hd : Depends (Unroll t b (t.nodes.size+1)) n x t.root o)
+    (hr : reach t (analyse t) i = some r) {p : Nat} {rel : TensorEngine.Core.Reads.Rel}
+    (hc : positionExpr t p (lookup r.indices p) = some rel) :
+    PositionMay t b p o x rel := by
+  obtain ⟨r', he, _, hu⟩ := analyse_upper t b hi hd
+  rw [hr] at he
+  cases he
+  exact positionExpr_upper t b p o x (hu p) hc
+
+/-- An actual operand coordinate constrained only on its own labels. The unobserved labels
+    can be chosen to witness the dependence, as in the read pullback's lower premise. -/
+theorem certain_projection (t : Term) (d : Dense t) (b : Build) {i : Nat} {r : Reach} {o x : Coord}
+    (hr : reach t (analyse t) i = some r) (hz : r.realized = true)
+    (hx : ∀ n ls, node t n = .input i ls → ∀ l ∈ ls, x l = o l ∨ r.ctx.get l = .whole) :
+    ∃ n ls z, node t n = .input i ls ∧ (∀ l ∈ ls, z l = x l) ∧ Depends (Step t b) n z t.root o := by
+  let z := fun l => if r.ctx.get l = .whole then x l else o l
+  have hb : Box r.ctx o z := by
+    intro l
+    unfold z
+    split <;> simp_all
+  obtain ⟨n,ls,hi,hd⟩ := analyse_certain t d b hr hz hb
+  refine ⟨n, ls, z, hi, ?_, hd⟩
+  intro l hl
+  rcases hx n ls hi l hl with e | e <;> simp [z, e]
 
 end TensorEngine.Core.Term
