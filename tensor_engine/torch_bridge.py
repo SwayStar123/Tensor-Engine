@@ -12,7 +12,7 @@ from typing import Callable, Collection, Mapping
 
 import torch
 
-from . import certified
+from . import certified, core
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, check_betas, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
@@ -247,7 +247,7 @@ class _Step:
 
     def exceeds(self, level: Fraction) -> bool:
         """step > ``level``, decided exactly."""
-        return any(all(certified.sign_of_log([*terms, (1 / Fraction(level), Fraction(1))]) > 0 for terms in group)
+        return any(all(core.sign_of_product([*terms, (1 / Fraction(level), Fraction(1))]) > 0 for terms in group)
                    for group in self.groups)
 
 

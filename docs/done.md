@@ -2598,6 +2598,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **O17(d) lag lift.** Core secant certificate for both ends at small q and for the meeting search's unbounded tail.
+- **Exact sign of a log-linear form and data exposure in the verified core (2026-12-12, time calculus Units).** `sign-log`
+  (`signLog_sound`) decides Σ q ln r exactly, ties included, for every comparison `certified` made (`sign_of_log`,
+  `product_is_one` and their helpers deleted; 14x faster cold); `unit-shift` (`sval_unitShift`) is the one op reading a
+  routed parameter's batch and tokens. Without the core these comparisons refuse. Release rules unchanged (182).
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.

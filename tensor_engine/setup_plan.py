@@ -9,7 +9,7 @@ from typing import Callable, Mapping
 
 import torch.nn as nn
 
-from . import certified
+from . import core
 from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import DerivationError, FrontendError
@@ -102,7 +102,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             constants[key] = MappingProxyType({
                 "value": moved(factor, ratios, key, op.attrs[attribute]), "traced": op.attrs[attribute],
                 "scale": str(factor), "law": str(forward), "reason": reason})
-            if certified.product_is_one([(Fraction(ratios[a]), e) for a, e in (forward + -factor).powers]):
+            if core.sign_of_product([(Fraction(ratios[a]), e) for a, e in (forward + -factor).powers]) == 0:
                 continue            # the forward holds the derived value here (exactly)
             if law:
                 raise FrontendError(f"{key}: the forward computes it as {Mono.from_dict(law)} of the scale, where the "
