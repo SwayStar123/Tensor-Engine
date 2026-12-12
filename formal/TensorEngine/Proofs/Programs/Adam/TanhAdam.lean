@@ -4,7 +4,6 @@
    `Reg` holds (`reg_tanhCfg`), so the Adam limit applies; with also η ≠ 0, 0 ≤ β₁ < 1 the transposed limit pivots
    are nonzero (`pivots_tanhCfg`: tanh injective, tanh' > 0 and not constant, ℓ' < 0). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Pivots
 
 open MeasureTheory Finset
