@@ -93,7 +93,7 @@ def act_hardsigmoid_forward_identity : Prop :=
 def act_hardsigmoid_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2 for every z, so ms(|x|) = ms(x) for every input (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
+/-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). And |z|^2 = z^2 for every z, so ms(|x|) = ms(x) for every input (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
     Used by: rules.forward (act, abs: output scale = input scale).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/

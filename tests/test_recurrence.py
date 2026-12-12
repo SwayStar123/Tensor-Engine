@@ -280,7 +280,7 @@ def test_the_fact_producers_hold_the_path_of_a_unit_key_read_as_its_query():
 
 
 def test_an_erasure_without_a_decay_records_its_unit_key_and_write_strength():
-    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 1] (`_erasure_contracts`),
+    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 2] (`_erasure_contracts`),
     read though no decay certificate makes the memory short, so their paths are fact producers."""
     g = Graph(seq=Mono())
     heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)

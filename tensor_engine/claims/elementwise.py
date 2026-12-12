@@ -179,7 +179,7 @@ ACT_ABS_FORWARD = Claim(
     used_by="rules.forward (act, abs: output scale = input scale)",
     statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c "
                "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
-               "whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2 for every z, so "
+               "whatever the input's distribution: exponent x (deterministic). And |z|^2 = z^2 for every z, so "
                "ms(|x|) = ms(x) for every input (deterministic). Its Gaussian second moment is decided by the verified "
                "core (`Core/Moment.lean`)."),
     terms=((("x", F(1)),),),
