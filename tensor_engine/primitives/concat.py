@@ -16,7 +16,6 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from ..index_maps import IndexMap, Map
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
                    pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
@@ -51,20 +50,40 @@ Along = Literal["features", "positions"]
 ALONG = get_args(Along)
 
 
-def _placed(prim, op: Op) -> list[tuple] | None:
-    """Per part of a feature concat, ("place", the output's joined dim, its own, lo, hi): its share [lo, hi) of the
-    joined dim (`run`'s axis), the same at every shape (every part growing as the joint does); None where not."""
-    axis = attr_axes(prim, op, None, "axis")[0]
-    joint, parts = op.output.dims[axis], [x.dims[axis] for x in op.inputs]
-    if joint.base_size is None or any(d.base_size is None or d.size != joint.size for d in parts) or \
-            sum(d.base_size for d in parts) != joint.base_size:
-        return None
-    found, lo = [], Fraction(0)
-    for d in parts:
-        hi = lo + Fraction(d.base_size, joint.base_size)
-        found.append(("place", joint, d, lo, hi))
-        lo = hi
-    return found
+def _lead_source(t):
+    """Trace a trailing-feature map to the tensor supplying its leading axes."""
+    from . import of
+    while (op := t.producer) is not None and len(op.inputs) == 1:
+        defn = of(op).defn(op)
+        if defn is None:
+            break
+        nodes = term.walk(defn.out)
+        inputs = [n for n in nodes if isinstance(n, term.Input)]
+        if len(inputs) != 1:
+            break
+        before, after = inputs[0].labels, defn.out.labels
+        lead = before[:len(before) - len(op.inputs[0].dims)]
+        if not lead or any(l.sort == term.FEATURE for l in lead) or lead != after[:len(after) - len(t.dims)]:
+            break
+        if any(isinstance(n, term.Move) and isinstance(n.ix, term.Cat) for n in nodes):
+            break
+        t = op.inputs[0]
+    return t
+
+
+def _broadcast(inputs, lead, args):
+    """Unrelated operands can have singleton leading axes, each copied to the common length."""
+    if len(inputs) < 2 or len({_lead_source(x) for x in inputs}) == 1:
+        return args
+    parts = [tuple(term.Label(f"{lab.name}:part{i}", lab.sort) for lab in lead) for i in range(len(inputs))]
+    for i, source in enumerate(parts):
+        value = term.Input((*source, *args[i].labels[len(lead):]), i)
+        for j, lab in enumerate(lead):
+            size = ("broadcast", *(part[j] for part in parts))
+            labels = (*lead[:j + 1], *value.labels[j + 1:])
+            value = term.move(labels, term.Mod(source[j], lab, extent=size), value)
+        args[i] = value
+    return args
 
 
 def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
@@ -114,20 +133,6 @@ class Concat(Gather, Primitive):
     builders = ("concat",)
 
     sums = Sums.NONE  # joins operands
-
-    def index_map(self, op):
-        # joined on the position axis (1), part i's positions follow the previous parts' (`index_maps` places each read
-        # one); on another lead axis (a pairwise tensor's keys, the batch), the parts' positions are the output's; on
-        # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
-        n = len(op.inputs)
-        if op.attrs["along"] == "positions":
-            if _joined_axis(op, _rank(op.inputs[0])) == 1:
-                return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
-            return IndexMap((Map(keys="part"),) * n, None)
-        placed = _placed(self, op)
-        if placed is None:
-            return IndexMap((Map(),) * n)
-        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
@@ -325,6 +330,8 @@ class Concat(Gather, Primitive):
             labels = (*lead, *features[:k], joined, *features[k + 1:])
             parts = tuple(term.feature(x.dims[k], f":part{i}") for i, x in enumerate(op.inputs))
         args = [term.Input((*labels[:j], part, *labels[j + 1:]), i) for i, part in enumerate(parts)]
+        if op.attrs["along"] == "features":
+            args = _broadcast(op.inputs, lead, args)
         out = term.move(labels, term.Cat(joined, parts), *args)
         return term.Defn(out, execute)
 
