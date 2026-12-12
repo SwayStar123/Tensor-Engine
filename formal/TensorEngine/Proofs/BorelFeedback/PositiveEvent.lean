@@ -31,6 +31,7 @@ structure PositivePrefix (P : Program M L) (q : StagePolicy L) (k : ℕ) where
   basis : ∀ n E, E ∈ event n → GoodPrefix P.mat P.tr P.X (P.same k) (P.opposite k) E
   leverage : ∀ n E, E ∈ event n → ∀ i,
     projU (GenX.xin P.X (P.resampled E)) (P.opposite k) i i ≤ 1 / 2
+  sub : ∀ n, event n ⊆ P.resampled ⁻¹' q.event P
 
 /-- On the common support, every earlier zero input for the current matrix is in its own retained span. -/
 lemma live_zero_input_span (h : q.Valid P K) (hk : k < K) {s : RowSupport P q k}
@@ -270,7 +271,8 @@ lemma positive_prefix_event (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot k)
     have hLev (i : Fin n) : projU x U i i ≤ 1/2 :=
       Programs.Measurable.projU_le_half x U hInv hM hLo i
     exact ⟨goodPrefix_of_feedback_grams h hk hc he.1 hC hD hq hLev, hLev⟩
-  exact ⟨⟨G,hGm,hHigh,fun n E he => (hGood n E he).1,fun n E he => (hGood n E he).2⟩,
+  exact ⟨⟨G,hGm,hHigh,fun n E he => (hGood n E he).1,fun n E he => (hGood n E he).2,
+    fun n _ he => s.sub n he.1⟩,
     fun n => Set.diff_subset⟩
 
 end TensorEngine.BorelFeedback
