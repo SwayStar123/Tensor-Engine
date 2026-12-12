@@ -1120,9 +1120,64 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     and inputs, moments and tests are continuous in mean there, off one null set (H1). With frozen coefficients this
     includes every polynomially bounded Borel test that reads no scalar (`borel_feedback_constant`). Also
     `borel_feedback_prefix_rank` (on the rank event), `borel_feedback_rank_stability`, `borel_feedback_modes`,
-    `borel_feedback_identification` (the limit); counterexamples C1, C1'', C1c, C3 in `Proofs/BorelFeedback/`. On paper
-    only: VarDim 2.3, 3.1–3.3, the controlled class 4.1, counterexamples C2a, C2b, C4, C6, C7. Open: necessity with zero
-    pivots and transposes, feedback with transposes on unbalanced widths.
+    `borel_feedback_identification` (the limit); counterexamples C1, C1'', C1c, C3 in `Proofs/BorelFeedback/`. The square
+    master, modes and rank results specialize the one-class VarDim program. On paper only: counterexamples C2a,
+    C2b, C4, C6, C7. Open: general necessity with zero pivots and transposes.
+  - **VarDim Borel feedback, any transposes** (`Proofs/BorelFeedback/VarDim/`). Write m for the minimum width.
+    Tails below are O(m⁻ˢ) for every s at fixed positive tolerance, jointly for the class average and scalars
+    unless restricted to another event. Balanced widths lie in [m, Rm]. Source normalization uses the matrix's
+    source width even at a transpose; input normalization uses the current input width.
+    - **Null sets and rank (§2.3).** For fixed polynomially bounded Borel gates, `vardim_null_ratio_invariance`
+      preserves null sets, retained sets, zero pivots and their coefficients across nonzero orientation scales
+      and arbitrary cross factors. For moment-free programs `vardim_borel_rank_box` transfers null-set avoidance
+      and linear relations and identifies the empirical Gram kernel and rank of fixed Borel features with all-order
+      failure bounds on balanced widths. The reference is the equal-width almost-sure kernel; no feature moments.
+    - **Local and uniform limits (§§3.1–3.2).** With source normalization, `vardim_feedback_local` assumes exact
+      reconstruction at zero pivots, regular scalars and H1 after composition at one positive ratio. It gives local
+      tails at that fixed population, inverse-base-width tails on ratio schedules, convergence in probability as
+      the base grows and a.s. under every coupling if some inverse power is summable. Under admission throughout
+      the closed ratio box, `vardim_feedback_box` gives continuous centres, uniform tails at the actual ratios,
+      a.s. tracking on schedules with a summable inverse power of m and class exchangeability.
+      `vardim_hybrid_local` and `vardim_hybrid_box` allow dead zero pivots whose matrices are never reused later:
+      polynomial oscillation envelopes control the free coordinates and scalar perturbations, with exact
+      reconstruction for the other zeros. `vardim_class_factor` factors the positive-coordinate law over classes,
+      localizes masked reconstruction and integrates envelope sections over the complementary factor.
+    - **Modes.** The two box theorems and `vardim_feedback_ratio_modes` (exact, fixed limiting ratio) give
+      convergence of every finite absolute error moment of order ≥ 1, active-row means and conditional L¹ on
+      the draws for bounded tests or globally polynomial programs and tests. Conditional a.s. tracking on
+      couplings requires a summable inverse power. The fixed-ratio theorem also gives joint weak convergence of
+      distinct rows, envelope moments under program growth alone and setwise row convergence under ConstantHyp.
+    - **Feedback rank (§3.3).** Under full-row H1 and constant local zero-pivot identities throughout the box,
+      `vardim_feedback_rank_box` gives rigidity, null-set, relation and Gram stability, including relations valid
+      on a common scalar tube. The lifted kernel result needs H1 features, constant nullity and measurable lifts
+      independent and continuous at the population centres. `vardim_rank_local` and `vardim_rank_box` instead
+      assume RestrictedHyp and zero-coordinate oscillation control of the test. They bound deviations intersected
+      with the reference rank event, not conditional probabilities. The box also needs a constant zero pattern.
+      Vanishing complement mass gives convergence in probability; all-order complement bounds give unrestricted
+      tails. `vardim_dominating_rank_rigidity` forces the zero pattern under local domination by reference rank
+      events and positive lower mass on each floor schedule.
+    - **Controlled (§4.1).** `vardim_controlled_forward` assumes forward uses only, exact reconstruction and
+      controlled subquadratic exponential envelopes after composition. The unit-scale population is centred
+      Gaussian, with tails over all profiles and a.s. tracking with one draw per profile on polynomial lattices
+      (each width ≤ mᴰ for fixed D ≥ 1). The one-orientation-per-matrix form uses input normalization below.
+    - **Directed widths.** For input normalization, bound input/output ratios on Stein edges (an earlier opposite
+      use). `vardim_directed_moment_free` gives rigidity and rank stability for polynomially bounded Borel gates.
+      `vardim_directed_feedback` gives local exact, hybrid and rank-restricted tails. Exact or hybrid admission
+      throughout the closed image of square-root edge ratios gives continuous moving centres, uniform tails,
+      schedule and polynomial-lattice a.s. tracking, bounded continuous product tests and bounded-test marginal
+      modes. Polynomial upgrades require global growth and a polynomial lattice. Supplied finite reorderings must
+      preserve all executed averages and scalars up to relabelling; centres agree on overlaps. ConstantHyp gives
+      rigidity; controlled exact admission with one orientation per matrix gives the centred Gaussian form.
+    - **Initial values and source normalization.** `vardim_initial_scalars` allows convergent overrides of fixed
+      time-zero slots under active scale limits and exact or hybrid admission at the reference.
+      `vardim_companion_identify` identifies diagonally rescaled prefix laws and scalars at positive transpose
+      scales for regular scalar maps and Borel integrands polynomially bounded at the population parameters.
+      `vardim_convention_i_directed` assumes companion admission on the closed transpose-scale image, yielding
+      continuous boundary centres, directed tails and a.s. polynomial-lattice tracking.
+    - **Obstructions.** `vardim_stein_direct_necessity` and `vardim_stein_monomial_necessity` give moment-free
+      failures of tightness, not of moving-centre tracking. The cosine comparison assumes the phase subsequences.
+      `vardim_counterexample_6a`, `vardim_counterexample_6b` and `vardim_counterexample_76` respectively isolate
+      moving rank events, growth above quadratic and scalar feedback missed by vector reads.
   - **Rank-free feedback (P446 §4, P449 T2, square).** For maps with integrated joint oscillation (H-cont),
     `linear_rank_free_rate`: inputs of at most linear growth, moments and tests of at most quadratic growth, O(n⁻ˢ) for
     every s without a rank hypothesis. Every degree holds iff the total opposite-class correction has bounded moments (`all_degree_reduction`); sufficient: gates jointly Lipschitz near the
@@ -1130,7 +1185,11 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     with a pivot or direction condition at opposite uses (`mixed_growth_rate`) and exact opposite relations
     (`exact_opposite_rate`) cover the selected columns and their admissible tests. Higher degrees fail in general:
     gates of linear growth can have diverging fourth moments (`spike_diverges`), and one more quadratic gate breaks a
-    bounded test (`extra_bounded_test_fails`). On paper only: the VarDim forms (P446 Thm 4.2, P449 T2).
+    bounded test (`extra_bounded_test_fails`). For VarDim (§4.2), `vardim_rankfree_box` gives continuous
+    moving centres, uniform tails and a.s. tracking on inverse-power summable schedules under source normalization
+    on a balanced box. `vardim_directed_rankfree` gives continuity and tails under input normalization with bounds
+    on **all** used edges. Both need regular scalars and integrated joint oscillation with linear gates and
+    quadratic moments and test on the entire corresponding closed ratio image.
   - **G5a** Borel moment-free classes, discontinuous included: proved in Lean. `netsor_measurable_master_rate` (P76
     Thm A): TP3 [N:186-200]'s hypotheses (Borel polynomially bounded φ, ψ, any transposes), O(n⁻ˢ) for every s (P76:
     n⁻²), a.s. under every coupling. `netsor_controlled_master_rate` (P76 Thm B): TP1's controlled class, one orientation per matrix, tests

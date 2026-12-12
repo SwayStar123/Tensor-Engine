@@ -81,11 +81,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
-  proved on paper and refereed (P445–P454); G10, G5b, G9's β*, and G5's square
-  forms (Borel feedback, rank-free) are in Lean. In progress:
-  - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
-    library as its unit instance, one uniform prefix induction. G9 `cl-136-g9-borel` (P453; ~70 sorry).
-  - Each needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
+  proved on paper and refereed (P445–P454); G10, G5b, G9's β* and G5's square and VarDim feedback forms are in Lean.
+  In progress: G9 `cl-136-g9-borel` (P453; ~70 sorry). The parametric master (R10 limit calculus) should absorb
+  its stage induction before or at merge.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
