@@ -83,14 +83,11 @@ theorem netsor_pc_global_stage_prob_identity_holds : netsor_pc_global_stage_prob
 theorem netsor_pc_global_stage_rate_identity_holds : netsor_pc_global_stage_rate_identity :=
   fun hI => Programs.GenX.ParamControlled.global_stage_rate hI
 
-theorem netsor_pc_clamp_reduction_identity_holds : netsor_pc_clamp_reduction_identity :=
-  fun {_} p {_} hI _ => Programs.GenX.ParamControlled.clamp_reduction p hI
-
 theorem netsor_pc_local_master_prob_identity_holds : netsor_pc_local_master_prob_identity :=
   @Programs.GenX.ParamControlled.local_master_prob
 
 theorem netsor_pc_local_master_rate_identity_holds : netsor_pc_local_master_rate_identity :=
-  fun {_} p {_} hI => Programs.GenX.ParamControlled.local_master_rate p hI
+  fun {_} p {_ _} hI => Programs.GenX.ParamControlled.local_master_rate p hI
 
 theorem netsor_pc_frozen_star_bridge_identity_holds : netsor_pc_frozen_star_bridge_identity :=
   @Programs.GenX.ParamControlled.frozen_star_bridge
@@ -102,34 +99,30 @@ theorem netsor_pc_limlaw_frozen_eq_map_zg_identity_holds : netsor_pc_limlaw_froz
   @Programs.GenX.ParamControlled.limLaw_frozen_eq_map_zG
 
 theorem netsor_pc_uniform_off_rank_identity_holds : netsor_pc_uniform_off_rank_identity :=
-  fun {_ _} e => Programs.GenX.ParamControlled.uniform_off_rank (order := 2) e
+  @Programs.GenX.ParamControlled.uniform_off_rank
 
 theorem netsor_pc_independent_off_rank_identity_holds : netsor_pc_independent_off_rank_identity := by
   unfold netsor_pc_independent_off_rank_identity
-  intro Ω _ P _ M l e W Θ he hm hi f hf ε hε
+  intro Ω _ P _ M l e s W Θ he hm hi f hf ε hε
   exact Programs.GenX.ParamControlled.independent_off_rank e W Θ he hm hi f hf ε hε
 
 theorem netsor_pc_external_test_transfer_identity_holds : netsor_pc_external_test_transfer_identity := by
   unfold netsor_pc_external_test_transfer_identity
-  intro Ω _ P _ k l I d hI f hMom hf
+  intro Ω _ P _ k l I d s hI f hMom hf
   exact Programs.GenX.ParamControlled.external_test_transfer d hI f hMom hf
 
 theorem netsor_pc_internal_independent_rate_identity_holds : netsor_pc_internal_independent_rate_identity := by
   unfold netsor_pc_internal_independent_rate_identity
-  intro Ω _ P _ M l e W Θ I he hI hm hi hΘ hR
+  intro Ω _ P _ M l e W Θ I he s hI hm hi hΘ hR
   exact Programs.GenX.ParamControlled.internal_independent_rate e W Θ he hI hm hi hΘ hR
 
 theorem netsor_pc_internal_moments_rate_identity_holds : netsor_pc_internal_moments_rate_identity := by
   unfold netsor_pc_internal_moments_rate_identity
-  intro M l e I he hI H hm hH hR
+  intro M l e I he s hI H hm hH hR
   exact Programs.GenX.ParamControlled.internal_moments_rate e he hI H hm hH hR
 
 theorem netsor_pc_rankstablei_of_degmomentfree_a_identity_holds : netsor_pc_rankstablei_of_degmomentfree_a_identity :=
   fun {_} p {_ _} hI => Programs.GenX.ParamControlled.rankStableI_of_degMomentFree_A p hI
-
-theorem netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity_holds :
-    netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity :=
-  fun {_} p => Programs.GenX.ParamControlled.rankStableI_of_degMomentFree_A p Rate.rateIdeal_invSqRate
 
 theorem netsor_pc_internal_independent_as_identity_holds : netsor_pc_internal_independent_as_identity := by
   unfold netsor_pc_internal_independent_as_identity

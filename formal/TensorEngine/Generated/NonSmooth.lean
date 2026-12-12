@@ -238,28 +238,14 @@ def netsor_pc_global_stage_prob_identity : Prop :=
         ∀ k' ≤ k, ∀ s t q, CvI ProbRate (fun n => Limits.weightLaw n k')
           (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
 
-/-- The order-two rate ideal controlling pivot failures also controls the deviation probabilities of class A moments, test averages and resampled parameters. Final tests can read the realised terminal moment.
+/-- For any polynomial order, the ideal controlling pivot failures also controls the deviation probabilities of class A moments, test averages and resampled parameters. Final tests can read the realised terminal moment.
     Used by: Class-𝒜 moment and row limits at each prefix. -/
 def netsor_pc_global_stage_rate_identity : Prop :=
   ∀ {I : (ℕ → ENNReal) → Prop}
-  (_hI : RateIdeal I 2),
+  {s : ℕ} (_hI : RateIdeal I s),
     GlobalStage I ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots I k →
         ∀ k' ≤ k, ∀ s t q, CvI I (fun n => Limits.weightLaw n k')
           (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
-
-/-- Clamping preserves the limit and confines changes in the executed program to a rate-ideal exceptional event.
-    Used by: Compares a locally regular program with its global clamp. -/
-def netsor_pc_clamp_reduction_identity : Prop :=
-  ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
-  (_hI : RateIdeal I 2) (_hG : GlobalStage I)
-      (_h : ClassALoc p) (_hR : p.rank I),
-    (∃ δ > 0, CommonRadius p δ ∧ (p.clamped δ).Global ∧ (p.clamped δ).rank I ∧
-        (∀ k ≤ p.K, (p.clamped δ).star k = p.star k ∧ (p.clamped δ).row k = p.row k) ∧
-        I (fun n => matsLaw M n (escape p (p.clamped δ) p.K p.K δ n)) ∧
-        ∀ n W, W ∉ escape p (p.clamped δ) p.K p.K δ n →
-          (p.clamped δ).rows p.K n W = p.rows p.K n W ∧
-          ∀ b ≤ p.K, (p.clamped δ).moment p.K b n W = p.moment p.K b n W) ∧
-      LocalConclusion p I
 
 /-- Under rank stability, local class A moments converge to their limiting values, and tests reading the realised terminal moment converge in probability to their Gaussian expectations.
     Used by: Probability consequence of the local master theorem. -/
@@ -268,11 +254,11 @@ def netsor_pc_local_master_prob_identity : Prop :=
   (_h : ClassALoc p) (_hR : RankStableG p.mat p.tr p.σ p.φ p.ψ p.K),
     LocalConclusion p ProbRate
 
-/-- Under rank stability in an order-two ideal, fixed-tolerance tail probabilities of local class A moments and test averages from their Gaussian limits belong to the same rate ideal. Tests can read the realised terminal moment.
+/-- Under rate-ideal rank stability, fixed-tolerance deviation probabilities of local class A moments and test averages from their Gaussian limits belong to the same rate ideal. Tests can read the realised terminal moment.
     Used by: Local moment and test readouts at the terminal stage. -/
 def netsor_pc_local_master_rate_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
-  (_hI : RateIdeal I 2) (_h : ClassALoc p) (_hR : p.rank I),
+  {s : ℕ} (_hI : RateIdeal I s) (_h : ClassALoc p) (_hR : p.rank I),
     LocalConclusion p I
 
 /-- Freezing moments preserves the first four starred parameter slots and the pointwise limit row.
@@ -302,32 +288,34 @@ def netsor_pc_limlaw_frozen_eq_map_zg_identity : Prop :=
       (_hφT : ∀ a, T a (p.frozen a)) {k : ℕ} (_hk : k ≤ p.K),
     Programs.Measurable.limLaw p.mat p.tr p.σ p.frozen 1 k = (stdPi k).map (p.row k)
 
-/-- For fixed tolerance, the probability of a local test deviation outside rank failure is at most C/n² uniformly near the external parameter center.
+/-- For every order s and fixed tolerance, the probability of a local test deviation outside rank failure is at most C/nˢ uniformly near the external parameter center.
     Used by: Uniform bound used to integrate out an independent parameter. -/
 def netsor_pc_uniform_off_rank_identity : Prop :=
-  ∀ {M l : ℕ} (e : ExtSpec M l)
+  ∀ {M l : ℕ} (e : ExtSpec M l) {s : ℕ}
   (_he : ExtLocal e) (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
     ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
         matsLaw M n ({W | ε ≤ |e.average f θ n W - e.expect f|} \ e.badRank θ e.K n)
-          ≤ C / (n : ENNReal)^2
+          ≤ C / (n : ENNReal)^s
 
-/-- When the external parameter is independent of the weights at each width, test deviations outside rank failure and the parameter tail have probability at most C/n².
+/-- When the external parameter is independent of the weights at each width, test deviations outside rank failure and the parameter tail have probability at most C/nˢ for every order s.
     Used by: Single-width estimate used in the independent-parameter modes. -/
 def netsor_pc_independent_off_rank_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ}
+      (e : ExtSpec M l) {s : ℕ} (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (_he : ExtLocal e) (_hΘ : ∀ n, Measurable (Θ n))
       (_hInd : ∀ n, IndepFun (Θ n) (W.weights n) P)
       (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
     ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n ≥ 1,
         P ({ω | ε ≤ |e.average f (Θ n ω) n (W.weights n ω) - e.expect f|} \
           ({ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n} ∪ {ω | δ ≤ ‖Θ n ω - e.center‖}))
-          ≤ C / (n : ENNReal)^2
+          ≤ C / (n : ENNReal)^s
 
 /-- Final test averages retain their rate or almost sure limit when the external parameters share the program randomness.
     Used by: Transfers a frozen-parameter row limit to parameter-dependent tests. -/
 def netsor_pc_external_test_transfer_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
-  (_hI : RateIdeal I 2) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+      {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
+  {s : ℕ} (_hI : RateIdeal I s) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
       (_hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi k))
       (_hf : (ParamControl f d.center ∧ Measurable (f d.center) ∧ RegAt (f d.center) d.limit) ∨
         LocalRegAt f d.center d.limit),
@@ -343,8 +331,9 @@ def netsor_pc_external_test_transfer_identity : Prop :=
 /-- With independent external parameters, moment and test tails belong to the common rate ideal of parameter and rank deviations.
     Used by: Combines off-rank test estimates with parameter and rank tails. -/
 def netsor_pc_internal_independent_rate_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
-  (_he : ExtLocal e) (_hI : RateIdeal I 2)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ}
+      (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
+  (_he : ExtLocal e) {s : ℕ} (_hI : RateIdeal I s)
       (_hm : ∀ n, Measurable (Θ n)) (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P)
       (_hΘ : ParamCvI I P Θ e.center)
       (_hR : I fun n => P {ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n}),
@@ -354,7 +343,7 @@ def netsor_pc_internal_independent_rate_identity : Prop :=
     Used by: Encodes external parameters as functions of the stored moments. -/
 def netsor_pc_internal_moments_rate_identity : Prop :=
   ∀ {M l : ℕ} (e : ExtSpec M l) {I : (ℕ → ENNReal) → Prop}
-  (_he : ExtLocal e) (_hI : RateIdeal I 2)
+  (_he : ExtLocal e) {s : ℕ} (_hI : RateIdeal I s)
       (H : (k : ℕ) → (Fin k → ℝ) → Fin l → ℝ) (_hm : ∀ a, Measurable (H a))
       (_hH : ∀ a ≤ e.K, ContinuousAt (H a) (fun b => e.limit.mstar b) ∧
         H a (fun b => e.limit.mstar b) = e.center)
@@ -367,14 +356,6 @@ def netsor_pc_rankstablei_of_degmomentfree_a_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop} {s : ℕ} (_hI : RateIdeal I s)
       (_hA : ClassALoc p) (_hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K),
     p.rank I
-
-/-- Moment-free degenerate inputs give an inverse-square probability bound on rank failure.
-    Used by: Supplies the rank premise for local class-A rates. -/
-def netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity : Prop :=
-  ∀ {M : ℕ} (p : Spec M)
-  (_hA : ClassALoc p)
-      (_hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K),
-    p.rank InvSqRate
 
 /-- Under eventual rank stability, moment and test averages with independent external parameters converge almost surely.
     Used by: Almost-sure mode on a given coupling with independent parameters. -/
