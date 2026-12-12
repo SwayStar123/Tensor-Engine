@@ -4,7 +4,7 @@ import TensorEngine.Proofs.Programs.General.Instance
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

@@ -14,7 +14,7 @@ import TensorEngine.Proofs.Programs.Outer.Lang
 
 open MeasureTheory ProbabilityTheory Filter
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

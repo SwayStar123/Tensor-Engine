@@ -8,7 +8,7 @@ import TensorEngine.Proofs.TPCor.RMT.Moments
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

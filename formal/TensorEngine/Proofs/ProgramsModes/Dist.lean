@@ -1,5 +1,5 @@
 import Mathlib.Topology.ContinuousMap.Bounded.Star
-import TensorEngine.Proofs.Programs.PLRows
+import TensorEngine.Proofs.Programs.PL
 
 open Finset
 open scoped BoundedContinuousFunction

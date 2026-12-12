@@ -263,7 +263,7 @@ theorem opposite_output_input_zero (ro : Fin d → Bool) (hμ : ∀ i, ro i = tr
     (∑ j, gvarsV mat tr σ φ ψ n q.1 K q.2 j i *
       inpV σ φ ψ q.1 (gvarsV mat tr σ φ ψ n q.1 k q.2) j) / n
   -- The full joint test computes the executed mixed statistic at every width.
-  have hrate := (ProgramsAS.iv_master_complete mat tr σ μ S K hφ hψ).2.1 f Lf pf hfpl
+  have hrate := (ProgramsAS.iv_master_complete mat tr σ μ S K Rate.rateIdeal_invSqRate hφ hψ).2.1 f Lf pf hfpl
   have hcv : CvP (fun n => ivLaw M n μ S) avg c := by
     refine CvP.congr (fun n q => ?_) (hrate.of_subset Rate.rateIdeal_invSqRate.null)
     refine congrArg (fun s : ℝ => s / n) (Finset.sum_congr rfl fun j _ => ?_)

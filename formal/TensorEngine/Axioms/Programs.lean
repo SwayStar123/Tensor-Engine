@@ -108,9 +108,9 @@ namespace TensorEngine
 #print axioms Programs.gvarsT_false
 #print axioms Programs.nonDegenerateG_example
 #print axioms Programs.gia_fails_example
-#print axioms Programs.Training.lln_param
+#print axioms Rate.lln_envelope
+#print axioms Programs.GenX.NonSmooth.lln_param_reg
 #print axioms Programs.Training.outLimit_eq_map
-#print axioms Programs.Training.lln_paramT
 #print axioms Programs.Training.gaussian_ext_fin
 #print axioms Programs.Training.ntk_out_tight
 #print axioms Programs.GenX.resampleGen_law
@@ -185,9 +185,6 @@ namespace TensorEngine
 #print axioms Programs.GenX.tState_out
 #print axioms Programs.GenX.tExec_out_limit
 #print axioms Programs.Training.rowProg_limit
-#print axioms Programs.Training.lln_LPS
-#print axioms Programs.Training.LPS.jump
-#print axioms Programs.Training.LPS.ratio
 #print axioms Programs.Training.noAtom_zero
 #print axioms Programs.Training.rsA_moment_bound
 #print axioms Programs.Training.rsA_one_first_moment

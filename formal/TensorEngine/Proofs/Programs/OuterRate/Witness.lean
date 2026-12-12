@@ -3,7 +3,7 @@ import TensorEngine.Proofs.Programs.OuterRate.Projection
 
 open MeasureTheory ProbabilityTheory
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

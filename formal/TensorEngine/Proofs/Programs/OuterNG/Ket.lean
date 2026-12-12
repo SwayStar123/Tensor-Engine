@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Programs.OuterAS.Primitive
 open MeasureTheory ProbabilityTheory
 open scoped Classical
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

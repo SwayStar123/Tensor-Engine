@@ -1,13 +1,7 @@
-/- The resampled program's new coordinate is affine in its fresh Gaussian column (round 6, area NonSmooth).
-
-   In the resampled program (`resGen`, the row map at the empirical parameters, `rowInv_all`) the G-var of
-   instruction k at row i depends on the fresh column c (column k of the driving array) only through
-   L̂_kk (c_i − Σ_t ĥ_kt D_ti), ĥ_kt = (1/n) Σ_j D_tj c_j the answer to the earlier uses t of the opposite class
-   (D their empirical directions). So it is affine in c_i with slope L̂_kk (1 − (1/n) Σ_t D_ti²) (`newCoord_update`):
-   the fresh column keeps a density at row i unless the pivot is zero or row i carries all the mass of the
-   opposite-class directions. Holds for any nonlinearities. -/
+/- The new resampled coordinate is affine in its fresh Gaussian column. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
+import TensorEngine.Proofs.Programs.Resampling.Arrays
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -168,5 +162,49 @@ lemma newCoord_update {K k : ℕ} (hk : k < K) (i : Fin n) (E : Fin n → Fin k 
     · ring
   simp only [hterm, sum_add_distrib, ← mul_sum]
   ring
+
+/-- Coordinate k of g is Σ_s β_ks g_s over the earlier uses s of its class. -/
+def RelAt (β : ℕ → ℕ → ℝ) (k : ℕ) {m : ℕ} (g : Fin m → ℝ) : Prop :=
+  eg g k = ∑ s : Fin k, if cls mat tr s = cls mat tr k then β k s * eg g s else 0
+
+variable {mat tr} {K : ℕ}
+
+lemma snocCol_initCol {k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) : snocCol (initCol E, fun i => E i (Fin.last k)) = E := by
+  funext i
+  exact Fin.snoc_init_self (α := fun _ => ℝ) (E i)
+
+lemma eg_snoc_last {k : ℕ} (y : Fin k → ℝ) (x : ℝ) : eg (Fin.snoc (α := fun _ => ℝ) y x : Fin (k + 1) → ℝ) k = x := by
+  rw [eg_last, Fin.snoc_last]
+
+lemma eg_snoc_lt {k : ℕ} (y : Fin k → ℝ) (x : ℝ) (s : Fin k) :
+    eg (Fin.snoc (α := fun _ => ℝ) y x : Fin (k + 1) → ℝ) s = y s := by
+  rw [show ((s : ℕ)) = ((Fin.castSucc s : Fin (k + 1)) : ℕ) from rfl, eg_of_lt, Fin.snoc_castSucc]
+
+/-- The relation at a snoc row reads the new entry and the earlier ones. -/
+lemma relAt_snoc {β : ℕ → ℕ → ℝ} {k : ℕ} (y : Fin k → ℝ) (x : ℝ) :
+    RelAt mat tr β k (Fin.snoc (α := fun _ => ℝ) y x : Fin (k + 1) → ℝ)
+      ↔ x = ∑ s : Fin k, if cls mat tr s = cls mat tr k then β k s * y s else 0 := by
+  unfold RelAt
+  rw [eg_snoc_last]
+  simp only [eg_snoc_lt]
+
+
+/-- The first k coordinates of a resampled row are the resampled row of the first k columns. -/
+lemma init_resGen {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {k : ℕ} (hk : k + 1 ≤ K)
+    (E : Fin n → Fin (k + 1) → ℝ) (i : Fin n) :
+    Fin.init (resGen mat tr (xM σ φ ψ) (k + 1) E i) = resGen mat tr (xM σ φ ψ) k (initCol E) i := by
+  rw [(rowInv_all mat tr σ φ ψ (K := K) (k + 1) hk E).1, (rowInv_all mat tr σ φ ψ (K := K) k (Nat.le_of_succ_le hk) _).1]
+  show Fin.init (zG mat tr σ φ (k + 1) (growP (thetaHatG mat tr σ φ ψ K k (initCol E)) _) (E i)) = _
+  rw [init_zGM, restP_growP]
+  rfl
+
+/-- A resampled row is the resampled row of the first k columns, then the new coordinate. -/
+lemma resGen_snoc {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {k : ℕ} (hk : k + 1 ≤ K)
+    (E : Fin n → Fin (k + 1) → ℝ) (i : Fin n) :
+    resGen mat tr (xM σ φ ψ) (k + 1) E i = Fin.snoc (α := fun _ => ℝ) (resGen mat tr (xM σ φ ψ) k (initCol E) i)
+      (newCoord mat tr σ φ ψ k i (initCol E) fun j => E j (Fin.last k)) := by
+  rw [← init_resGen (K := K) σ hk E i]
+  unfold newCoord
+  rw [snocCol_initCol, Fin.snoc_init_self]
 
 end TensorEngine.Programs.GenX.NonSmooth

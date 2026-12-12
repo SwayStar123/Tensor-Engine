@@ -1,7 +1,7 @@
 /- Tensor Programs claims. General/X proves exact resampling for measurable input maps and
    the NETSOR⊤+ limit with moments. RowWise, Reuse and FwdThenBwd identify the finite-width laws.
    Degenerate proves rank stability for moment-free programs; Bridge, Special and Transpose give
-   the general, forward-only and single-partner limits. K4 derives the independent Gaussian case.
+   the general, forward-only and single-partner limits. UsedOnceMaster derives the independent Gaussian case.
    Kernel and Stein identify covariances and Ż coefficients. Training applies the limits to updates. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -12,7 +12,7 @@ import TensorEngine.Proofs.Programs.Degenerate.Transpose
 import TensorEngine.Proofs.Programs.General.Example
 import TensorEngine.Proofs.Programs.General.X.MYang
 import TensorEngine.Proofs.Programs.General.X.MZdotId
-import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.UsedOnceMaster
 import TensorEngine.Proofs.Programs.General.X.FwdThenBwd
 import TensorEngine.Proofs.Programs.Training.AdamMoveLimit
 import TensorEngine.Proofs.Programs.Training.AdamStep

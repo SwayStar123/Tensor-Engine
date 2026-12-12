@@ -20,9 +20,33 @@ def LocPL {K : ℕ} (F : Θ → (Fin K → ℝ) → ℝ) (θ₀ : Θ) : Prop :=
   ∃ (L : ℝ) (p : ℕ), ∀ θ θ' e e', ‖θ - θ₀‖ ≤ 1 → ‖θ' - θ₀‖ ≤ 1 →
     |F θ e - F θ' e'| ≤ L * (1 + ‖e‖ + ‖e'‖) ^ p * (‖θ - θ'‖ + ‖e - e'‖)
 
+lemma LocPL.congr {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ} {F G : Θ → (Fin K → ℝ) → ℝ} {θ₀ : Θ}
+    (h : ∀ θ e, F θ e = G θ e) (hF : LocPL F θ₀) : LocPL G θ₀ := by
+  have : F = G := funext fun θ => funext fun e => h θ e
+  rwa [← this]
+
+lemma norm_init_le {k : ℕ} {β : Type*} [SeminormedAddCommGroup β] (x : Fin (k + 1) → β) :
+    ‖(Fin.init x : Fin k → β)‖ ≤ ‖x‖ :=
+  (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun i => norm_le_pi_norm x _
+
+lemma norm_init_sub_le {k : ℕ} {β : Type*} [SeminormedAddCommGroup β] (x y : Fin (k + 1) → β) :
+    ‖(Fin.init x : Fin k → β) - Fin.init y‖ ≤ ‖x - y‖ :=
+  (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => norm_le_pi_norm (x - y) _
+
 section Calculus
 
 variable {K : ℕ} {θ₀ : Θ}
+
+/-- A pseudo-Lipschitz function of the row at fixed parameter θ₀ (hence continuous). -/
+lemma LocPL.pl_at {F : Θ → (Fin K → ℝ) → ℝ} (hF : LocPL F θ₀) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (F θ₀) L p := by
+  obtain ⟨L, p, h⟩ := hF
+  refine ⟨L, p, fun e e' => ?_⟩
+  have := h θ₀ θ₀ e e' (by simp) (by simp)
+  simpa using this
+
+lemma LocPL.continuous_at₀ {F : Θ → (Fin K → ℝ) → ℝ} (hF : LocPL F θ₀) : Continuous (F θ₀) := by
+  obtain ⟨L, p, h⟩ := hF.pl_at
+  exact h.continuous
 
 lemma one_le_s (e e' : Fin K → ℝ) : 1 ≤ 1 + ‖e‖ + ‖e'‖ := by
   have := norm_nonneg e

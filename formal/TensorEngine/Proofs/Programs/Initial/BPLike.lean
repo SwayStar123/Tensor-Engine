@@ -13,7 +13,7 @@ import TensorEngine.Proofs.Programs.Initial.PL
 open MeasureTheory ProbabilityTheory Finset Matrix
 open scoped MatrixOrder
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

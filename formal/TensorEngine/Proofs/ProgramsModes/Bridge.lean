@@ -8,7 +8,7 @@ import TensorEngine.Proofs.VardimReal.Square
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

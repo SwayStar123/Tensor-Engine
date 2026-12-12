@@ -1,12 +1,10 @@
 /- Proofs of the generated claim statements of area ProgramsAS (`TensorEngine/Generated/ProgramsAS.lean`, generated
    from `tensor_engine/claims/programs_as.py`). One `<claim>_identity_holds` per claim.
 
-   The rate-ideal infrastructure is under `Programs/Rate/` (namespace `Rate`; the in-probability theorems of
-   area Programs are its instances I = `ProbRate`: the `CvP` calculus, `lln_rows`, `lln_param`, `cholRec_cvp_deg`,
-   `netsorGenM_master_deg`, ...): `Defs` (rate ideals), `Ideal` (the three instances), `CvI` (convergence with bad
-   events in a rate ideal), `Fourth` (fourth-moment LLN, rate n⁻²), `Rows` / `Param` (LLNs over the rows, with a
-   parameter; Cholesky continuity), `Master` (`RankStableI`, parameters, master theorem, moments), `Rank` (rank
-   stability in a rate ideal), `Frozen` (the frozen program), `Stab` (operator-norm events, stability induction).
+   `Programs/Rate/MomentLLN` gives Gaussian row tails at every polynomial order. For NETSOR⊤+,
+   `Programs/Resampling/Pivots` defines `RankStableI`; `Programs/Resampling/Master` transfers pivot control
+   to stage parameters and test averages. `Programs/Rate/Master` specializes to jointly pseudo-Lipschitz
+   programs. For moment-free inputs `Programs/Rate/Rank` gives every order without a rank hypothesis.
 
    The claim-level lemmas (`ProgramsAS/`): `Coupling` (Borel–Cantelli under any coupling and under the product
    coupling), `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs),
@@ -54,7 +52,7 @@ theorem netsor_moment_master_stable_as_identity_holds : netsor_moment_master_sta
 theorem netsor_moment_master_complete_identity_holds : netsor_moment_master_complete_identity :=
   fun mat tr σ φ ψ hφ hψ K =>
     have hB := Programs.NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
-    ⟨ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ hφ hψ K hB,
+    ⟨ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ Rate.rateIdeal_invSqRate hφ hψ K hB,
       fun {_Ω} _ P W hW hlaw => ProgramsAS.master_as_of_momBdd mat tr σ φ ψ hφ hψ K hB P W hW hlaw⟩
 
 theorem netsor_moment_norm_complete_identity_holds : netsor_moment_norm_complete_identity :=
@@ -66,8 +64,8 @@ theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_i
   fun mat tr σ φ ψ hφ hψ K =>
     ⟨Iff.rfl, fun _ hI =>
       ⟨Rate.rankStableI_of_nonDegenerate mat tr σ,
-        Rate.rankStableI_of_degMomentFree mat tr σ hI hφ hψ,
-        fun hMF => Rate.rankStableI_of_degMomentFree mat tr σ hI hφ hψ
+        Rate.rankStableI_of_degMomentFree mat tr σ hI.zero hφ hψ,
+        fun hMF => Rate.rankStableI_of_degMomentFree mat tr σ hI.zero hφ hψ
           (Programs.GenX.degMomentFree_of_momentFree mat tr σ φ ψ hMF K),
         Rate.rankStableG_of_rankStableI mat tr σ hI⟩⟩
 

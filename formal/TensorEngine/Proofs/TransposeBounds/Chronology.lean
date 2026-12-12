@@ -1,7 +1,7 @@
 /- P51 §2.1 Lemma 2 (adaptive Gaussian conditioning) on the executed general NETSOR⊤ program `GenX`: for a matrix
    whose forward uses precede its transposed uses, √N g^k = Σ_{s∈T} c_s a_s + Σ_{t∈F} ⟨a_t, x⟩ q_t for any answers
    (`gvar_bwd_eq`), the resampled answers are e_t or Π_F e_s (`ansS_col_fwd`, `ansS_col_bwd`), with the class facts
-   (orthonormal q, Σ c_s² = ‖x‖², support) and the plumbing (prefixes, `ansR_law`). -/
+   (orthonormal q, Σ c_s² = ‖x‖², support) and their prefix identities. -/
 import TensorEngine.Proofs.Programs.NoRank.ZdotSplit
 
 open MeasureTheory Finset
@@ -243,16 +243,6 @@ theorem ansR_restr (W : Idx M N → ℝ) {j : ℕ} : ∀ K (h : j ≤ K),
       show Fin.snoc (α := fun _ => ℝ) (ansR mat tr X K W i) _ (Fin.castSucc (Fin.castLE hK b)) = _
       rw [Fin.snoc_castSucc]
       exact congrFun (congrFun ih i) b
-
-/-- Exact resampling of the answers: the executed answers have the law of the resampled answers. -/
-theorem ansR_law (hX : Meas X) (K : ℕ) :
-    (matsLaw M N).map (ansR mat tr X K) = (Limits.weightLaw N K).map (ansS mat tr X K) := by
-  have h := congrArg (Measure.map Prod.fst) (resampleGen_joint mat tr X hX (M := M) (n := N) K)
-  rw [Measure.map_map measurable_fst (measurable_jointR mat tr X hX K),
-    Measure.map_map measurable_fst (measurable_jointS mat tr X hX K)] at h
-  have e : Prod.fst ∘ jointS mat tr X (M := M) (n := N) K = ansS mat tr X K ∘ Prod.fst := rfl
-  rwa [e, ← Measure.map_map (measurable_ansS mat tr X hX K) measurable_fst, Measure.map_fst_prod,
-    measure_univ, one_smul] at h
 
 /-- Columns agree on a prefix. -/
 lemma colOf_restr {j K : ℕ} (h : j ≤ K) (A : Fin N → Fin K → ℝ) {s : ℕ} (hs : s < j) :

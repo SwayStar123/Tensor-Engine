@@ -4,9 +4,9 @@
    finite width with probability → 1). The convergence theorems (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`,
    `netsorGenM_moments_deg`) are the instances I = `ProbRate` of `Rate/Master.lean`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Degenerate.Defs
-import TensorEngine.Proofs.Programs.General.X.LawG
+import TensorEngine.Proofs.Programs.Resampling.Pivots
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
+import TensorEngine.Proofs.Programs.Resampling.Arrays
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -126,11 +126,8 @@ lemma rowPivot_measure_init (hφ : JointPL φ) (hψ : JointPL ψ) {K k u n : ℕ
 
 /-! ### Pivot hypotheses -/
 
-lemma pivotsOK_of_rankStable {K : ℕ} (h : RankStableG mat tr σ φ ψ K) (k0 : ℕ) : PivotsOK mat tr σ φ ψ K k0 := by
-  intro u j huj hjK _ hm
-  by_cases h0 : cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) u u = 0
-  · exact Or.inr (h u j huj hjK hm h0)
-  · exact Or.inl h0
+lemma pivotsOK_of_rankStable {K : ℕ} (h : RankStableG mat tr σ φ ψ K) (k0 : ℕ) : PivotsOK mat tr σ φ ψ K k0 :=
+  Rate.pivotsOKI_of_rankStableI (I := Rate.ProbRate) mat tr σ h k0
 
 lemma rankStable_of_nonDegenerate {K : ℕ} (h : NonDegenerateG mat tr σ φ ψ K) : RankStableG mat tr σ φ ψ K :=
   fun u j huj hjK hm h0 => absurd h0 (h u j huj hjK hm)

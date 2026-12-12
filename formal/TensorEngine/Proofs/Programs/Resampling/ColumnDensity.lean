@@ -1,10 +1,4 @@
-/- Rows built column by column from an iid Gaussian array avoid null sets (round 6, area NonSmooth).
-
-   An n × (k + 1) array with iid N(0, 1) entries is its first k columns and an independent N(0, I_n) column
-   (`Programs.weightLaw_eq_snocCol`). A row ξ(E) ∈ ℝ^k built column by column (`colRow`: coordinate c is
-   F_c(first c columns, ξ_(<c), column c)), with F_c affine with nonzero slope along one entry of the column whenever
-   the first c columns lie in a good set, has an absolutely continuous law on the event that every stage is good:
-   P(good ∧ ξ(E) ∈ N) = 0 for every Gaussian-null N (`colRow_null`, Fubini column by column). -/
+/- Absolute continuity of good rows built one Gaussian coordinate at a time. -/
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 
 open MeasureTheory ProbabilityTheory

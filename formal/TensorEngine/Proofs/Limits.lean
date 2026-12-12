@@ -3,7 +3,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Limits
 import TensorEngine.Proofs.Limits.MLP
-import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.UsedOnceMaster
 
 open MeasureTheory ProbabilityTheory
 

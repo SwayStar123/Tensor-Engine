@@ -10,7 +10,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (CvP stdPi flipA flipA_measurePreserving)
-open Programs.Training (LocPoly)
+open Programs.GenX.NonSmooth
 
 section Lln
 
@@ -113,31 +113,31 @@ variable (hS : Hyp S) (u : Fin (k - 1)) {θs : Fin 8 → ℝ}
 
 include hS
 
-private lemma lp_phiH : LocPolyF 8 (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x)) θs := by
+private lemma reg_phiH : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x)) θs := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact lp_comp (lp_hUp S u) hK
+  exact (reg_hUp S u).comp_lipschitz hK
 
-private lemma iU1 : LocPolyF 8 (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x) ^ 2) θs :=
-  ((lp_phiH hS u).mul (lp_phiH hS u)).congr fun _ _ => (sq _).symm
+private lemma iU1 : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x) ^ 2) θs :=
+  (reg_phiH hS u).sq
 
-private lemma iU2 : LocPolyF 8 (fun θ (x : Fin 3 → ℝ) => tUp S u (lo7 θ) x ^ 2) θs :=
-  ((lp_tUp S u hS).mul (lp_tUp S u hS)).congr fun _ _ => (sq _).symm
+private lemma iU2 : LocReg (fun θ (x : Fin 3 → ℝ) => tUp S u (lo7 θ) x ^ 2) θs :=
+  (reg_tUp S u hS).sq
 
-private lemma iU3 : LocPolyF 8 (fun θ (x : Fin 3 → ℝ) => x 0 * tUp S u (lo7 θ) x) θs :=
-  (lp_x 0).mul (lp_tUp S u hS)
+private lemma iU3 : LocReg (fun θ (x : Fin 3 → ℝ) => x 0 * tUp S u (lo7 θ) x) θs :=
+  (reg_x 0).mul (reg_tUp S u hS)
 
-private lemma iU4 : LocPolyF 8 (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x) * x 1) θs :=
-  (lp_phiH hS u).mul (lp_x 1)
+private lemma iU4 : LocReg (fun θ (x : Fin 3 → ℝ) => S.φ (hUp S u (lo7 θ) x) * x 1) θs :=
+  (reg_phiH hS u).mul (reg_x 1)
 
-lemma iU5 : LocPolyF 8 (fun θ (x : Fin 3 → ℝ) => tUp S u (lo7 θ) x * x 2) θs :=
-  (lp_tUp S u hS).mul (lp_x 2)
+lemma iU5 : LocReg (fun θ (x : Fin 3 → ℝ) => tUp S u (lo7 θ) x * x 2) θs :=
+  (reg_tUp S u hS).mul (reg_x 2)
 
-private lemma iB2 : LocPolyF 8 (fun θ (r : Fin (d + 1) → ℝ) => tBot S (lo7 θ) r ^ 2) θs :=
-  ((lp_tBot S hS).mul (lp_tBot S hS)).congr fun _ _ => (sq _).symm
+private lemma iB2 : LocReg (fun θ (r : Fin (d + 1) → ℝ) => tBot S (lo7 θ) r ^ 2) θs :=
+  (reg_tBot S hS).sq
 
-private lemma iB3 : LocPolyF 8 (fun _ (r : Fin (d + 1) → ℝ) => S.φ (hRowK S r) * r (Fin.last d)) θs := by
+private lemma iB3 : LocReg (fun _ (r : Fin (d + 1) → ℝ) => S.φ (hRowK S r) * r (Fin.last d)) θs := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact (lp_comp (lp_hRow S hS) hK).mul lp_eta
+  exact ((reg_hRow S hS).comp_lipschitz hK).mul reg_eta
 
 private lemma zU3 {θs : Fin 7 → ℝ} (h2 : θs 2 = 0) : ∫ w, w 0 * tUp S u θs w ∂stdPi 3 = 0 := by
   obtain ⟨h1, h2'⟩ := cont_aux hS

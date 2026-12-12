@@ -6,7 +6,7 @@ import TensorEngine.Proofs.Programs.Outer.Limit
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

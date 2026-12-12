@@ -2,7 +2,7 @@
 import TensorEngine.Proofs.Programs.General.X.MDefs
 import TensorEngine.Proofs.Programs.General.X.RowWise
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

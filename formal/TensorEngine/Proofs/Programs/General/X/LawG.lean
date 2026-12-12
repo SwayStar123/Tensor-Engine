@@ -250,23 +250,27 @@ theorem resampleGen_joint : ∀ k,
       rw [hR]
       exact map_prod_congr _ _ _ (hT.comp hp) hF2 (fun E => fibreG mat tr X hφ k E)
 
+/-- Exact resampling of the answers: the executed answers have the law of the resampled answers. -/
+theorem ansR_law (K : ℕ) :
+    (matsLaw M n).map (ansR mat tr X K) = (Limits.weightLaw n K).map (ansS mat tr X K) := by
+  have h := congrArg (Measure.map Prod.fst) (resampleGen_joint mat tr X hφ (M := M) (n := n) K)
+  rw [Measure.map_map measurable_fst (measurable_jointR mat tr X hφ K),
+    Measure.map_map measurable_fst (measurable_jointS mat tr X hφ K)] at h
+  have e : Prod.fst ∘ jointS mat tr X (M := M) (n := n) K = ansS mat tr X K ∘ Prod.fst := rfl
+  rwa [e, ← Measure.map_map (measurable_ansS mat tr X hφ K) measurable_fst, Measure.map_fst_prod,
+    measure_univ, one_smul] at h
+
 /-- **Exact resampling, general NETSOR⊤.** For any program in which each matrix is used any number of times
     forward (W x) and transposed (Wᵀ y), in any order, the law of the G-vars at every width n is the law of the
     resampled program `resGen` (answers Π_opp e^k, e iid N(0, 1)). No nondegeneracy hypothesis. -/
 theorem resampleGen_law (k : ℕ) :
     (matsLaw M n).map (gvarsT mat tr X n k) = (Limits.weightLaw n k).map (resGen mat tr X k) := by
-  have h := congrArg (Measure.map (fun p : (Fin n → Fin k → ℝ) × (Idx M n → ℝ) => Fprog mat tr X k p.1))
-    (resampleGen_joint mat tr X hφ (n := n) k)
-  have hF : Measurable fun p : (Fin n → Fin k → ℝ) × (Idx M n → ℝ) => Fprog mat tr X k p.1 :=
-    (measurable_Fprog mat tr X hφ k).comp measurable_fst
-  rw [Measure.map_map hF (measurable_jointR mat tr X hφ k),
-    Measure.map_map hF (measurable_jointS mat tr X hφ k)] at h
-  have e1 : (fun p : (Fin n → Fin k → ℝ) × (Idx M n → ℝ) => Fprog mat tr X k p.1) ∘ jointR mat tr X k
-      = gvarsT mat tr X n k := funext fun W => ((gvarsT_eq_Fprog mat tr X W k).1).symm
-  have e2 : (fun p : (Fin n → Fin k → ℝ) × (Idx M n → ℝ) => Fprog mat tr X k p.1) ∘ jointS mat tr X k
-      = resGen mat tr X k ∘ Prod.fst := rfl
-  rw [e1, e2, ← Measure.map_map (measurable_resGen mat tr X hφ k) measurable_fst, Measure.map_fst_prod,
-    measure_univ, one_smul] at h
+  have h := congrArg (Measure.map (Fprog mat tr X k)) (ansR_law mat tr X hφ (n := n) k)
+  have hF := measurable_Fprog mat tr X hφ (n := n) k
+  have he : Fprog mat tr X k ∘ ansR mat tr X (n := n) k = gvarsT mat tr X n k :=
+    funext fun W => (gvarsT_eq_Fprog mat tr X W k).1.symm
+  rw [Measure.map_map hF (measurable_ansR mat tr X hφ k),
+    Measure.map_map hF (measurable_ansS mat tr X hφ k), he] at h
   exact h
 
 end Law

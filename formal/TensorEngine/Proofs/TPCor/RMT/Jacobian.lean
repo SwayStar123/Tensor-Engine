@@ -339,7 +339,7 @@ private lemma pre_test_rate {φ f : ℝ → ℝ} (hφ : Measurable φ) {x : Fin 
     refine (integrable_norm_rpow_iff hm.aestronglyMeasurable (by norm_num) (by norm_num)).1 ?_
     have hp : (4 : ENNReal).toReal = ((4 : ℕ) : ℝ) := by norm_num
     simpa only [hp, Real.rpow_natCast, Real.norm_eq_abs, he] using hint
-  have htail := VardimReal.Forward.iid_average_tail_even ν f (s := 2) (by norm_num) hm
+  have htail := Rate.iid_average_tail_even ν f (s := 2) (by norm_num)
     (by convert hL using 1 <;> norm_num) (half_pos hε) hmpos
   rw [show 4 * ((2 : ℕ) : ℝ) = 8 by norm_num] at htail
   have hsub : B m ⊆ {y : Fin m → ℝ | ε / 2 ≤ |(∑ i, f (y i)) / m - G v|} := by
@@ -347,7 +347,7 @@ private lemma pre_test_rate {φ f : ℝ → ℝ} (hφ : Measurable φ) {x : Fin 
     change ε ≤ |(∑ i, f (y i)) / m - G q| at hy
     change ε / 2 ≤ _
     linarith only [hy, hmean', abs_sub_le ((∑ i, f (y i)) / m) (G v) (G q)]
-  rw [← ofReal_div_sq K hmpos.ne']
+  rw [← ofReal_div_pow K hmpos.ne' 2]
   refine (measure_mono hsub).trans (htail.trans (ENNReal.ofReal_le_ofReal ?_))
   change 8 ^ 4 * (∫ z, |f z| ^ 4 ∂ν) / ((ε / 2) ^ 4 * (m : ℝ) ^ 2) ≤ K / (m : ℝ) ^ 2
   simp_rw [he]
@@ -640,7 +640,7 @@ private theorem body_weights_eventually_bounded {s : ℕ} (X : MLPDraw P d s) :
     bodyRaw d (n + 1) s (X.raw n ω) a.1 a.2.1 a.2.2
   let bad (n : ℕ) := Programs.NoRank.opBad s n
   have hsum : Rate.SummableRate (fun n => Programs.matsLaw s n (bad n)) :=
-    Rate.invSq_summable (fun _ => prob_le_one) (Programs.OuterAS.opBad_invSq s)
+    Programs.OuterAS.opBad_I Rate.rateIdeal_summableRate s
   have htail : Rate.SummableRate (fun n => Programs.matsLaw s (n + 1) (bad (n + 1))) :=
     ne_top_of_le_ne_top hsum (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective
       (fun n => Programs.matsLaw s n (bad n)))

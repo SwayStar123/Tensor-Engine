@@ -8,8 +8,9 @@
    holds for LocReg functions (`RegLLN.lean`). -/
 import Mathlib.MeasureTheory.Order.Group.Lattice
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.RowLoc
 import TensorEngine.Proofs.Programs.NonSmooth.Defs
+import TensorEngine.Proofs.Programs.PL
+import TensorEngine.Proofs.Programs.Transpose.LocPL
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

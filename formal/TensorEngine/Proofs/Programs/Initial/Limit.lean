@@ -2,7 +2,7 @@
    itself (`zG_enc_init`: a fresh matrix on the input 1 has limit pivot 1 and no other use of its classes), so
    the limit row of the initial vectors is μ + A ξ_(<d), ξ ~ N(0, I) (`zV_init`), and the limit row reads ξ_(<d)
    only through it (`zV_congr`). The terminal moment is E ψ_K(θ̊_(<K); Z) (`momLimV_top`, TP4 ZMoment). -/
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
+import TensorEngine.Proofs.Programs.Resampling.Arrays
 import TensorEngine.Proofs.Programs.Initial.Encode
 
 open MeasureTheory Finset Matrix

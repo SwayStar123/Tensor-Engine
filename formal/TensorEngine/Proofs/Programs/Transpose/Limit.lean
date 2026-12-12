@@ -16,19 +16,6 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 
 /-! ### The row map is LocPL -/
 
-lemma LocPL.congr {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ} {F G : Θ → (Fin K → ℝ) → ℝ} {θ₀ : Θ}
-    (h : ∀ θ e, F θ e = G θ e) (hF : LocPL F θ₀) : LocPL G θ₀ := by
-  have : F = G := funext fun θ => funext fun e => h θ e
-  rwa [← this]
-
-lemma norm_init_le {k : ℕ} {β : Type*} [SeminormedAddCommGroup β] (x : Fin (k + 1) → β) :
-    ‖(Fin.init x : Fin k → β)‖ ≤ ‖x‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun i => norm_le_pi_norm x _
-
-lemma norm_init_sub_le {k : ℕ} {β : Type*} [SeminormedAddCommGroup β] (x y : Fin (k + 1) → β) :
-    ‖(Fin.init x : Fin k → β) - Fin.init y‖ ≤ ‖x - y‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => norm_le_pi_norm (x - y) _
-
 lemma param_lip_fst {k : ℕ} (t : Fin k) (θ θ' : Fin k → ℝ × ℝ) : |(θ t).1 - (θ' t).1| ≤ ‖θ - θ'‖ := by
   have h1 := norm_le_pi_norm (θ - θ') t
   have h2 := norm_fst_le ((θ - θ') t)

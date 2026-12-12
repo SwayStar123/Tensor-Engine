@@ -5,7 +5,7 @@ import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

@@ -4,14 +4,14 @@ Lean: statements generated into `formal/TensorEngine/Generated/ProgramsAS.lean`;
 `formal/TensorEngine/Proofs/ProgramsAS.lean` (lemmas under `formal/TensorEngine/Proofs/ProgramsAS/`, the rate-ideal
 infrastructure under `formal/TensorEngine/Proofs/Programs/Rate/`).
 
-Every limit of area Programs is in probability; Yang states the master theorem almost surely over the product of the
-per-width probability spaces (docs/papers/tp2.md §2.15 [N:373-384]). These claims strengthen the in-probability
-theorems (the bridge to the engine: `netsor_general_master_theorem`, `netsor_moment_master_theorem`,
-`netsor_rank_stability`, the training corollaries of area Programs and `block_master_theorem`) to bad-event
-probabilities in a rate ideal: O(n⁻²), hence summable, hence a.s. under EVERY coupling of the widths and, under the
-product coupling, equivalent to a.s. Yang's nonlinearities and test functions are polynomially bounded; ours are
-jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). The fourth-moment
-LLN gives O(n⁻²) at fixed tolerance. O(n^-q) for every q remains open here. Area Outer proves TP4b Thm 2.6.10's
+For pseudo-Lipschitz maps and tests, fixed-tolerance tails are O(n⁻ˢ) at every order s for general NETSOR⊤
+without a rank assumption. With scalar moment feedback (NETSOR⊤+), the same estimate holds under pivot control
+at that order (`Rate.RankStableI` in `Programs/Resampling/Pivots.lean`). Feedback can break exact linear relations
+at finite width. For jointly pseudo-Lipschitz programs, the separate rank-free result gives O(n⁻²).
+Summability gives almost-sure convergence under every coupling of widths. Under Yang's independent product
+coupling it is also necessary (docs/papers/tp2.md §2.15 [N:373-384]).
+
+Area Outer proves TP4b Thm 2.6.10's
 Gaussian Õ(n^-1/2) scalar rate on primitive programs under the corresponding a.s. or complete input rate
 (`nexort_scalar_rate_as`, `nexort_scalar_rate`). No rule computes from these claims and they have no exponent reading.
 """
@@ -30,7 +30,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEn
                                  "TensorEngine.Proofs.Programs.Initial.BPLikeDefs",
                                  "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "scoped MatrixOrder")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Rate.lln_param_reg_tail",
+    "Rate.netsorGenM_master_fast",
+    "Rate.netsor_general_master_fast",
+)
 
 _IDEAL = ("A rate ideal of order 2 (`Rate.RateIdeal I 2`) is a class of null sequences of bad-event probabilities "
           "closed under domination by any smaller sequence and under sums, containing C/(n+1)² for every finite C; "
@@ -39,11 +43,10 @@ _IDEAL = ("A rate ideal of order 2 (`Rate.RateIdeal I 2`) is a class of null seq
 _COUPLING_NOTE = ("A.s. is over ANY coupling of the widths (any probability space with measurable maps W_n of law "
                   "`matsLaw M n`; no independence across n), including Yang's product coupling (`as_coupling`), and "
                   "for each fixed test function (the null set depends on it, as in Yang's statement). ")
-_RATE_PROOF = ("Proof: `thetaHatGM_cvI_deg`, `netsorGenM_master_I`, `netsorGenM_moments_I`, of which the "
-               "in-probability theorems (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) are "
-               "the instances I = `ProbRate`: they only use exact law identities (every n) and unions of finitely "
-               "many bad events, and the LLN for pseudo-Lipschitz functions of iid Gaussian rows is the "
-               "fourth-moment LLN, rate O(n⁻²) (`Programs/Rate/Fourth.lean`). ")
+_RATE_PROOF = ("Proof: `thetaHatGM_cvI_deg`, `netsorGenM_master_I` and `netsorGenM_moments_I` specialize "
+               "`ParamControlled.master` to jointly pseudo-Lipschitz programs. The Gaussian row LLN controls "
+               "deviations at every polynomial order (`Programs/Rate/MomentLLN.lean`); the pivot hypothesis "
+               "controls the finite union of rank failures in the same ideal.")
 
 
 def _prog(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> dict[str, object]:

@@ -1,8 +1,6 @@
-/- Members of class 𝒜 (P447 Corollaries 1.5, 1.6): a parameter-controlled map is jointly continuous wherever its
-   frozen map is continuous, and a piecewise expression without kink atoms is continuous at a.e. evaluation point,
-   so piecewise programs satisfying `KinksOK` are in class 𝒜 (`classA_of_pw`). -/
+/- Class 𝒜 for piecewise programs and continuity of parameter-controlled maps. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.NonSmooth.ClassADefs
+import TensorEngine.Proofs.Programs.Resampling.ClassA
 import TensorEngine.Proofs.Programs.NonSmooth.Osc
 import TensorEngine.Proofs.Programs.NonSmooth.PB
 

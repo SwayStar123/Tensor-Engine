@@ -9,7 +9,7 @@ import TensorEngine.Proofs.VardimReal.RealRowLip
 
 open MeasureTheory
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 

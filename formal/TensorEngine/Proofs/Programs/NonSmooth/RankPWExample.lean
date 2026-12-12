@@ -6,7 +6,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
 import TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs
-import TensorEngine.Proofs.Programs.NonSmooth.RankPWThm
+import TensorEngine.Proofs.Programs.NonSmooth.Thm
 
 open MeasureTheory ProbabilityTheory Finset
 

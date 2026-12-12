@@ -1146,8 +1146,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     (tp1 9a#12, tp2 9a#22, tp3 9a#16). Corrected (P447): `netsor_param_controlled_master` proves the theorem
     under `RankStableG` for class 𝒜 (Borel, jointly polynomially bounded, continuous at the
     limit a.e.); parameter control plus a.e. continuity of the frozen map gives the continuity, and piecewise
-    programs without kink atoms are in 𝒜. Open in Lean: local growth in m (𝒜_loc), complete and a.s. modes, and the
-    rank-free form R3 (P447b Thm 3.3; RankStableG is needed in general, Counterexample 3.2).
+    programs without kink atoms are in 𝒜. `ParamControlled.master` allows local growth in the moments
+    (𝒜_loc). At each prefix it controls the resampled parameters and tests of the row and all moments
+    in any polynomial rate ideal, given pivot control in that ideal. The rank premise is needed in
+    general (P447b, Counterexample 3.2).
 - **G6 (L), PL modes proved.** `netsor_general_modes` gives exchangeability, convergence in every finite Lʳ
   (r ≥ 1), uniform single-row means and iid limits for distinct rows of square moment-free NETSOR⊤. For every PL
   test, conditional averages converge in L¹ and a.s. under any coupling. TP3 [X:24] allows any fixed sub-σ-algebra.
@@ -1173,7 +1175,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   jointly PL (moments, row) test and every moment, no rank hypothesis. Route: P68: deterministic execution stability
   (`execErr_le`, P68 (9) with repair R1), Gaussian distance moments E d_A^(2k) ≤ (k + √2)^(2k) for γ(A) ≥ ½ (from the
   repo's Poincaré; P68's constant 4^k (k!)² not needed), a typical set from `MomBdd` and the in-probability limits
-  (`cvI_invSq_of_typical`). With random scalars, `master_initial_ae` and `master_initial_complete` give the a.s. and
+  (`cvI_of_typical`). The fixed-threshold proof gives O(n⁻ˢ) for every s (`master_complete_of_momBdd`).
+  With random scalars, `master_initial_ae` and `master_initial_complete` give the a.s. and
   complete forms under the corresponding scalar hypotheses (G1); `nexort_ae` (G10) is the NE⊗OR⊤ given-space theorem.
 - **G9 (Lean partial) VarDim.**
   - **G9a / F2 (P71).** `cdc_plus_master_real_ratios` gives rank-free convergence in prob. and Lʳ for global joint PL
@@ -1461,9 +1464,14 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   (`netsor_moment_factor_rewrite`); with it one μP SGD step holds at every degree with act, act', ℓ' Lipschitz only,
   ℓ'(f*) = 0 included (`netsor_mlp_sgd_step_all_degrees`)
 - [x] Almost-sure convergence (`claims/programs_as.py`, `Proofs/ProgramsAS/`; rate ideals in `Proofs/Programs/Rate/`):
-  bad-event probabilities in a rate ideal (→ 0, summable, O(n⁻²); fourth-moment LLN), a.s. under every coupling of the
-  widths, equivalent to a.s. under Yang's product coupling (`as_coupling`). General NETSOR⊤ at O(n⁻²) with no new
-  hypothesis (`netsor_general_master_as`); NETSOR⊤+ under rank stability in the same rate ideal
+  for pseudo-Lipschitz maps and tests, fixed-threshold tails are O(n⁻ˢ) at every order for general NETSOR⊤
+  (`netsor_general_master_fast`). For NETSOR⊤+, `netsor_pc_master` accepts any polynomial rate ideal under
+  pivot control at the corresponding stage (`Programs/Resampling/Pivots`). In particular, `netsorGenM_master_fast`
+  gives all orders for jointly pseudo-Lipschitz maps under `PivotsOKI FastRate`. The rank-free jointly
+  pseudo-Lipschitz result `netsor_moment_master_complete` gives O(n⁻²).
+  Order 2 gives a.s. convergence under every coupling of widths (`netsor_general_master_as`).
+  Summability is equivalent to a.s. convergence under Yang's product coupling (`as_coupling`).
+  NETSOR⊤+ under rank stability in the same rate ideal
   (`netsor_moment_master_rate`, `netsor_rank_stability_rate`); NETSOR⊤+ with no rank hypothesis for `StableLipAt`
   nonlinearities, degree-1 tests (`netsor_moment_master_stable_as`, frozen-program comparison;
   `rank_stability_witness`); MLP SGD step / T steps incl. the `_free` forms, executed networks from iid N(0, 1) weights
@@ -1479,13 +1487,13 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
   covariance), ms(h̄' − h̄) → (ηχ̊⟨ξ,ξ̄⟩/d)² E φ'(Z^h)² > 0 when ∫ φ'² > 0 (feature learning; φ Lipschitz, relu
   included) (`training_step_mup_limit`); under NTK scaling the feature change vanishes (continuous ℓ', e.g. squared loss)
-  (`training_step_ntk_contrast`); T SGD steps by a vector-parameter LLN: χ_t → χ̊_t, output and feature change converge
+  (`training_step_ntk_contrast`); T SGD steps by the envelope LLN (`Rate.lln_envelope`): χ_t → χ̊_t, output and feature change converge
   to the TP4 recursion (φ, φ' Lipschitz, so relu excluded from step 2) (`training_multistep_mup_limit`); Adam's first
   step (the shipped formula, ε > 0) in μP, including a positive self-input feature-change limit under positive
   derivative support and its ReLU/GELU/SiLU corollaries (`training_adam_step_limit`,
   `training_adam_feature_positivity`); a fixed batch of B inputs over T SGD steps
   (`training_batch_sgd_limit`) and T Adam steps (the shipped `calculus.Elementwise.execute` with EMA moments and bias correction,
-  `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
+  `training_adam_multistep_limit`), relu included by a.e. continuity (`LocReg.jump`) under a no-atom hypothesis at the kink
   (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
   rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below).
   Every later Adam step, `B = 1`, any `d`: the row moves on a positive-measure set iff the gradient history allows it
@@ -1496,7 +1504,7 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   exponential tail, `adam_cumulative_moving_event_iff_exp`); clamped activations cumulatively
   (`adam_cumulative_moving_event_iff_flat`, `_flat_left` for ReLU at any β₂; the per-step iff fails,
   `relu6_adam_moving_event_counterexample`, and for ReLU at β₂ = 0 < β₁,
-  `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs
+  `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LocReg.ratio` needs
   no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden matrix over T steps: the sections below
 
 ## L4 — universality beyond Gaussian init (`claims/universality.py`)
@@ -1588,10 +1596,10 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
 - [x] Piecewise master theorem: NETSOR⊤+ with piecewise pseudo-Lipschitz expressions (unit steps 1[κ > 0], relu' as in
   torch, steps nested in preactivations as in training), under `RankStableG` and `KinksOK` (no atom of each kink
   argument under the stage's limit law); averages (also of piecewise tests with no atom at their kinks) and moments
-  converge. Direct proof by local regularity (`LocReg`) and an LLN with a random parameter; no smoothing of relu', no
+  converge. An instance of `ParamControlled.master` via `classA_of_pw`, without smoothing relu' or using an
   operator-norm bound (`netsor_piecewise_master_theorem`). Task 12: a moment-free piecewise program with
   `KinksOK` is rank stable, no `NonDegenerateG` needed (`netsor_piecewise_rank_stable`: a zero-limit-pivot input is
-  an a.e. combination of the earlier ones, exact at finite width off the kinks), so the frozen route applies
+  an a.e. combination of the earlier ones, exact at finite width with probability tending to one), so the frozen route applies
   (`netsor_piecewise_master_frozen`, degree-1 averages and moments). Witness: inputs 1[g0 > 0], 1[g0 ≥ 0] of one
   matrix, equal off {g0 = 0}, zero pivot, `NonDegenerateG` false (`rankStableG_pw_ae`). GIA programs have a diagonal limit (`netsor_gia_diagonal_limit`)
 - [x] Deep relu MLP at init, forward and backward, every hypothesis discharged (s0, σw ≠ 0): kernels s0²(σw²/2)^l and
@@ -2334,8 +2342,7 @@ plus the stated desiderata).
   set of φ' (`derivNull`), probes on raw weight entries (removed).
 - Open (todo P0.4): more than one step, batches, the shipped lr in the lexicographic part; relu, gelu / silu
   (numerically true at k ≤ 2, findings 2026-11-01); residual depth α, other
-  optimizers, other graph classes (`EndGoal` is a schema); the `LocPolyF` adapter (`RatesJoint.lean`; needs `LocPoly`
-  for `Fin r` parameters).
+  optimizers, other graph classes (`EndGoal` is a schema).
 
 ## Composition theorem: an abstract interpreter (task 70; `formal/TensorEngine/AbsInt/`, claims `absint`)
 A tensor's abstract value is a certificate (`Cert`: the engine's exponent, explicit constants `lo`/`hi`, a width
@@ -2636,18 +2643,11 @@ Stages: (1) single-matrix Gaussian conditioning (completed; the original Monte C
 root cause is unverified); (2) NETSOR in probability; (3) NETSOR⊤; (4) training (TP4). Plus the remaining L2 / L3
 items above. Rounds 4-6 are done (`docs/done.md`). Open:
 
-- **Almost-sure convergence** (task 39, `claims/programs_as.py`; done for general NETSOR⊤ (O(n⁻²)), NETSOR⊤+ under
-  summable zero-pivot events, NETSOR⊤+ with no rank hypothesis for `StableLipAt` nonlinearities (degree-1 tests), the
-  MLP programs incl. `_free`, executed networks, blocks: "L4 — infinite-width limits"). Open:
-  (i) JointPL outside `StableLipAt` and tests of degree > 1 under in-probability `RankStableG` only; first missing
-  lemma: rated higher-moment closeness of executed and frozen G-vars, ∀ r, CvI I (avg ‖P_i − F_i‖^(2r)) 0 (the
-  operator-norm bound gives only r = 1, and running both programs as one doubled program makes it rank unstable);
-  (ii) a.s. for the other frozen-route and piecewise limits (Adam, Muon, batch, NormAdam, attention,
-  `netsor_piecewise_master_theorem`, the fixed-fan-in `training_*`) and a rank-free block analogue;
-  (iii) O(n^-q) fixed-tolerance bounds for every q (G10 covers TP4b's Gaussian a.s. Õ(n^-1/2) error rate);
-  (iv) the remaining copies of the in-probability induction (`General/X/MRowCvp`, `NonSmooth`,
-  `cvp_norm_parGM`, `Stab.gvars_msApprox`) are not yet `ProbRate` instances, and
-  `Exec.netLawD_run_bad` repeats `NetLaw/Transport.netLaw_tendsto_unused`'s read-off.
+- **Almost-sure convergence** (`claims/programs_as.py`). The rank-free fixed-tolerance bounds for
+  pseudo-Lipschitz tests are O(n⁻ˢ) for every s in NETSOR⊤ and O(n⁻²) for jointly PL NETSOR⊤+.
+  Local class 𝒜 gives complete convergence under summable pivot failures, including piecewise programs
+  with no kink atoms. Open: rank-free a.s. limits for the other frozen-route and piecewise applications
+  (Adam, Muon, batch, NormAdam, attention, the fixed-fan-in `training_*`) and a rank-free block analogue.
 - **Engine soundness** (task 43, `Soundness/`; "Engine soundness", whose "Open (todo P0.4)" holds the short form).
   Proved at every depth (`stage1_all`) for strictly increasing C¹ φ, odd or one-signed, one step, plus the shipped-lr
   facts at x* (`shipped_xstar`). Open:
@@ -2656,8 +2656,7 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
   (ii) activations: relu (kink: needs a no-atom route), gelu / silu (non-monotone: new integral sign proofs);
   monotone φ taking both signs without being odd is false at one constant;
   (iii) residual depth α, other optimizers, other graph classes (`EndGoal` is a schema);
-  (iv) the `LocPolyF` adapter (`RatesJoint.lean`): restate `LocPoly` for `Fin r` parameters so it can go;
-  (v) `keeps_sign` is False for one-sided / blocked SOAP (u·sign(v)ᵀ on paper, but no executed step to check it
+  (iv) `keeps_sign` is False for one-sided / blocked SOAP (u·sign(v)ᵀ on paper, but no executed step to check it
   against).
 - **Claim statement length.** About 200 other claim `statement`s are over 1500 characters (`claims/*.py`, e.g.
   norm_limit, prenorm_limit, residual_limit, trained_*, attention_*, muon_batch), mostly proof sketches the Lean module
@@ -3135,7 +3134,6 @@ Completed; see `done.md` ("P0.8.5 Rule-model drift").
 - Gaussian second moments: `Limits.gaussAvg_sq` is a one-line corollary of `GaussMoments.integral_sq_gaussianReal_zero`;
   still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; the half-line
   second moments (relu, abs, leaky) are `Core.Moment.{relu,abs,leaky}_second`, decided by the core.
-- `integrable_one_add_norm_pow` ×4 (RatesGeneral, Stein, RegLLN, `VardimPL.PLCovariance`).
 - `Univ/Haar/Witness.isClosed_opNormLe` (per-block `DepthRay.isClosed_opNormLe`).
 - Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`, `CLT.cvp_of_tendsto` vs
   `Blocks.cvp_of_tendsto`.

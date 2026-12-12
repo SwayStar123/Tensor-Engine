@@ -13,7 +13,7 @@ import TensorEngine.Proofs.Programs.Outer.Moments
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
-open TensorEngine.Programs.GenX.NonSmooth (psi0)
+open TensorEngine.Programs.GenX (psi0)
 
 noncomputable section
 
