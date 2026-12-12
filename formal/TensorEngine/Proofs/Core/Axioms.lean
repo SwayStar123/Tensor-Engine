@@ -9,6 +9,7 @@ import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Scalar
+import TensorEngine.Proofs.Core.ScalarEntry
 import TensorEngine.Proofs.Core.ScalarJet
 import TensorEngine.Proofs.Core.ScalarKeys
 import TensorEngine.Proofs.Core.Separable
@@ -30,6 +31,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sound.bilinear
 #print axioms Scalar.Sound.join
 #print axioms Scalar.Sound.map
+#print axioms Scalar.affine_sound
 #print axioms Scalar.feedback_sound
 #print axioms Scalar.rowSign_sound
 #print axioms Scalar.divide_sound
