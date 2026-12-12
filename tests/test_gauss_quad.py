@@ -124,8 +124,8 @@ def test_several_slots_answer_as_one_request_per_slot():
     assert together == tuple(gauss_quad._request(instructions, (slot,), 4, 0, 12.0)[0] for slot in slots)
 
 
-@pytest.mark.parametrize("text", ["quad 1 x 0 4 2 -1 1", "parity 1 x 0", "quad 1 x 1 1 4 2 -1 1", "parity 1 x 1 1",
-                                     "vanish 1 x 1 4 2 -1 1"])
+@pytest.mark.parametrize("text", ["quad 0 1 x 0 4 2 -1 1", "parity 0 1 x 0", "quad 0 1 x 1 1 4 2 -1 1",
+                                     "parity 0 1 x 1 1", "vanish 1 x 1 4 2 -1 1"])
 def test_the_core_refuses_a_missing_output_slot(text):
     """`quad` and `parity` read at least one slot, and every op only slots of the program (`GaussApi.slot`)."""
     assert gauss_quad.core.request(text) in ("error no output slot", "error no such output slot")
