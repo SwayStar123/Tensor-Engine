@@ -340,7 +340,4 @@ lemma companion_frozen (σ₀ : Fin M → ℝ) :
   simp only [companionTest, hl, funext ht, hz]
   rfl
 
-#print axioms companion_compatible
-#print axioms companion_frozen
-
 end TensorEngine.BorelFeedback.VarDim

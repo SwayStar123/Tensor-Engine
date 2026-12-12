@@ -338,6 +338,4 @@ theorem vardim_stein_direct_necessity {r k : ℕ} (hr : U.Opp r k) (hread : r �
   ⟨chain_admissible U _ _ (List.isChain_pair.2 hread) (by simp [hr.1.ne]), direct_stein_mean U hr hread, fun n h hm =>
     ⟨direct_stein_divergence U hr hread n h hm, direct_stein_cos U hr hread n h hm⟩⟩
 
-#print axioms vardim_stein_direct_necessity
-
 end TensorEngine.BorelFeedback.VarDim

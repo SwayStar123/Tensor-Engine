@@ -128,19 +128,25 @@ lemma dead_admission {g : ℝ → ℝ} (hm : Measurable g) (h0 : g 0 = 0)
     fun _ => hx (by decide : 1 ≤ 3) 0⟩, hx le_rfl 2, hx le_rfl 0⟩
 
 set_option maxHeartbeats 1500000 in
-/-- The repaired hybrid witness has a genuine dead step, not just an exact partition. -/
+/-- A zero pivot precedes a fresh rectangular read with positive expected energy. -/
 lemma instance_dead_hybrid :
     ∀ r ∈ ratioBox 2,
     let p := rectDeadWitness.balanced r
     ∃ b, ExactCore rectDeadWitness p 3 {1} b ∧
       rectDeadWitness.integrands (fun _ => rectDeadWitness.osc p {1} b) 3 ∧
-      rectDeadWitness.osc p {1} b (rectDeadWitness.classTest 1 (fun x : Row 3 × Row 1 => x.1 2)) ∧
+      rectDeadWitness.osc p {1} b (rectDeadWitness.classTest 1 (energyRead 2 : Row 3 × Row 1 → ℝ)) ∧
+      1 ≤ rectDeadWitness.realLimit p 1 (energyRead (2 : Fin 3)) ∧
       rectDeadWitness.pivot p 1 = 0 ∧ 0 < rectDeadWitness.pivot p 2 := by
   intro r hr p
   obtain ⟨hp0,hp1,hp2,_,h⟩ := dead_admission (g := id) measurable_id rfl (fun _ _ => le_rfl) hr
   obtain ⟨hi,ht,_⟩ := h {1} (Set.mem_singleton _)
-  refine ⟨fun j _ => rectDeadWitness.coef p j,⟨⟨fun _ => (by decide : 1 ≤ 3),fun _ => trivial⟩,fun _ _ _ _ _ => rfl,
-    fun _ _ _ => measurable_const,?_,?_,?_⟩,hi,ht,hp1,hp2⟩
+  let b := fun j (_ : Row 1) => rectDeadWitness.coef p j
+  suffices he : ExactCore rectDeadWitness p 3 {1} b by
+    have hv : Valid rectDeadWitness p (.hybrid {1} b) 3 := ⟨he,hi⟩
+    exact ⟨b,he,hi,energy_osc (i := 2) (valid_reduced_moments hv le_rfl) ht,
+      energy_limit hv rfl,hp1,hp2⟩
+  refine ⟨⟨fun _ => (by decide : 1 ≤ 3),fun _ => trivial⟩,fun _ _ _ _ _ => rfl,
+    fun _ _ _ => measurable_const,?_,?_,?_⟩
   · rintro k (hk : k = 1)
     subst k
     exact ⟨by decide,hp1⟩
@@ -153,7 +159,5 @@ lemma instance_dead_hybrid :
     · exact (hp0.ne' hz).elim
     · exact (hn (Set.mem_singleton _)).elim
     · exact (hp2.ne' hz).elim
-
-#print axioms instance_dead_hybrid
 
 end TensorEngine.BorelFeedback.VarDim

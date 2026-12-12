@@ -176,6 +176,4 @@ lemma instance_box_rank :
   · intro a ha
     exact ⟨1, one_pos, Filter.Eventually.of_forall fun j => by simp [allDraws]⟩
 
-#print axioms instance_box_rank
-
 end TensorEngine.BorelFeedback.VarDim

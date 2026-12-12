@@ -118,13 +118,15 @@ lemma instance_nontrivial_rank_event :
     ∃ (P : Program (Fin 2) 2 1) (f : Row 3 × Row 1 → ℝ),
       ConstantZeros P 3 2 ∧
       (∀ r ∈ ratioBox 2, RestrictedHyp P (P.balanced r) 3 ∧
-        P.zeroOsc (P.balanced r) (P.classTest 0 f)) ∧
+        P.zeroOsc (P.balanced r) (P.classTest 0 f) ∧ 1 ≤ P.realLimit (P.balanced r) 0 f) ∧
       ∀ n ∈ widthBox 2, 2 ≤ n.1 0 →
         matsLaw 2 (Width n) (P.rankEvent (P.balanced 1) .source n 3) = 1/2 := by
-  refine ⟨halfProgram,fun x => x.1 0,?_,fun _ hr => (half_pivots hr).2.2,fun n _ => half_rank n⟩
-  intro a ha b hb k hk
-  exact ((half_pivots ha).1 k hk).trans ((half_pivots hb).1 k hk).symm
-
-#print axioms instance_nontrivial_rank_event
+  refine ⟨halfProgram,energyRead 0,?_,?_,fun n _ => half_rank n⟩
+  · intro a ha b hb k hk
+    exact ((half_pivots ha).1 k hk).trans ((half_pivots hb).1 k hk).symm
+  · intro r hr
+    obtain ⟨hv,ht⟩ := (half_pivots hr).2.2
+    have h : Valid halfProgram (halfProgram.balanced r) .restricted 3 := hv
+    exact ⟨hv, energy_osc (i := 0) (valid_reduced_moments h le_rfl) ht, energy_limit h rfl⟩
 
 end TensorEngine.BorelFeedback.VarDim

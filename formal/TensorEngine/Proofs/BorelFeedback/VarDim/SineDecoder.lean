@@ -261,6 +261,4 @@ lemma decoder76_exists : ∃ D : Decoder76, GoodDecoder76 D := by
     rw [div_inv_eq_mul]
     rcases Real.sign_apply_eq (z.2 i) with h|h|h <;> simp [h] at hh ⊢ <;> exact hh
 
-#print axioms decoder76_exists
-
 end TensorEngine.BorelFeedback.VarDim

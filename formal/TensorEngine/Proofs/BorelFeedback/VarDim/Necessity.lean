@@ -184,6 +184,4 @@ theorem vardim_stein_monomial_necessity {k r : ℕ} (T : Refocusing U k r) :
   exact ⟨chain_admissible U _ _ hc ho.nodup, hw, hl, hn, he, fun a b _ hab ha =>
       ⟨distinct_edge_schedule a b hab, hn (wideClass a) (he a ha)⟩⟩
 
-#print axioms vardim_stein_monomial_necessity
-
 end TensorEngine.BorelFeedback.VarDim

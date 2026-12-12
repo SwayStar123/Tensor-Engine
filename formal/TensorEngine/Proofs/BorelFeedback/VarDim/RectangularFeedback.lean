@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.OscillationNorm
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
 import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularRepeat
@@ -15,6 +16,49 @@ set_option maxHeartbeats 800000
 open Programs Programs.Measurable
 
 abbrev rectTest : Row 3 × Row 1 → ℝ := (fun x : Row 3 × Row 1 => x.1 2)
+
+/-- The second moment with a unit offset gives a positive diagnostic even on a singular law. -/
+def energyRead {K L : ℕ} (i : Fin K) (x : Row K × Row L) : ℝ := 1 + x.1 i ^ 2
+
+section Energy
+
+variable {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {M L K : ℕ}
+    {P : Program C M L} {p : Scales} {q : StagePolicy L} {c : C} {i : Fin K}
+
+lemma energy_growth (i : Fin K) : PolyBounded (fun u : Row K => 1 + u i ^ 2) := by
+  have h : PolyBounded (fun u : Row K => u i) := by
+    simpa [eg] using (polyBounded_eg (k := K) i.val)
+  simpa only [sq] using (PolyBounded.const 1).add (h.mul h)
+
+lemma energy_h1 (hi : P.outputClass i = c) :
+    H1 (P.pop p K).law (P.pop p K).θ (P.classTest c (energyRead i)) := by
+  have he : P.classTest c (energyRead i) = (fun x : Row K × Row L => 1 + x.1 i ^ 2) := by
+    funext x
+    simp only [Program.classTest, energyRead, Program.mask, hi, ite_true]
+  rw [he]
+  exact h1_parameterFree (measurable_const.add ((measurable_pi_apply i).pow_const 2)) (energy_growth i) _ _
+
+lemma energy_limit (h : Valid P p q K) (hi : P.outputClass i = c) :
+    1 ≤ P.realLimit p c (energyRead i) := by
+  have : IsProbabilityMeasure (P.pop p K).law := population_probability (valid_jointBorel h) le_rfl
+  have hm : Measurable (fun u : Row K => 1 + u i ^ 2) := by fun_prop
+  have hg := (valid_polynomial_population h le_rfl).integrable hm.aestronglyMeasurable (energy_growth i)
+  simp only [Program.realLimit, energyRead, Program.mask, hi, ite_true]
+  simpa using integral_mono (integrable_const (1 : ℝ)) hg
+    (fun u => le_add_of_nonneg_right (sq_nonneg (u i)))
+
+lemma exact_energy_limit (h : ExactHyp P p K c (energyRead i)) (hi : P.outputClass i = c) :
+    1 ≤ P.realLimit p c (energyRead i) := by
+  obtain ⟨dead,b,he,ha,_⟩ := comp_to_hybrid h
+  exact energy_limit (q := .hybrid dead b) ⟨he,ha⟩ hi
+
+omit [Fintype C] [Nonempty C] in
+lemma energy_osc {dead : Set ℕ} {b : Coefficients L} (hm : PolyMoments (P.reducedLaw p K))
+    (h : P.osc p dead b (P.classTest c (fun x : Row K × Row L => x.1 i))) :
+    P.osc p dead b (P.classTest c (energyRead i)) :=
+  ⟨measurable_const.add (h.1.pow_const 2), oscillation_add (oscillation_const _ 1) (oscillation_pow hm h.2 2)⟩
+
+end Energy
 
 private lemma rect_instructions : rectWitness.jointBorel 3 ∧
     ∀ p : Scales, ∀ k < 3, PolyBounded (rectWitness.freeze p k) := by
@@ -108,8 +152,5 @@ lemma instance_directed_feedback :
   have ha (g : Edge (Fin 2) → ℝ) :=
     rect_admission (rectWitness.edgeScales g) ⟨1,fun _ => one_ne_zero,rfl⟩ rfl rfl one_pos
   exact ⟨fun g _ => ⟨(ha g).1,(ha g).2.1⟩, fun g _ => (ha g).2.2.2.2⟩
-
-#print axioms instance_balanced_feedback
-#print axioms instance_directed_feedback
 
 end TensorEngine.BorelFeedback.VarDim

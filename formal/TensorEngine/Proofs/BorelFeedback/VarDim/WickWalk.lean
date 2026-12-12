@@ -187,6 +187,4 @@ lemma refocusing_wick {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C) :
   rw [Finset.sum_const,Finset.card_univ,Fintype.card_fin,nsmul_eq_mul]
   exact le_of_eq (inv_mul_cancel_left₀ (Nat.cast_pos.2 (n.2 _)).ne' _).symm
 
-#print axioms refocusing_wick
-
 end TensorEngine.BorelFeedback.VarDim

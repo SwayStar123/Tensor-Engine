@@ -157,6 +157,4 @@ lemma instance_companion :
     ((0 : Fin 1 → ℝ) ∈ sigmaBox rectWitness 3 2) :=
   ⟨fun _ => companion_admission,zero_sigma⟩
 
-#print axioms instance_companion
-
 end TensorEngine.BorelFeedback.VarDim

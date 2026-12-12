@@ -156,6 +156,4 @@ theorem vardim_counterexample_6A :
   obtain ⟨hp, hc, hr⟩ := boundary_c3_population q Φ h
   exact ⟨program6A Φ, test6A q, 1, 1/3, one_pos, ENNReal.div_pos one_ne_zero (by norm_num), hp, hc, hr, ht⟩
 
-#print axioms vardim_counterexample_6A
-
 end TensorEngine.BorelFeedback.VarDim

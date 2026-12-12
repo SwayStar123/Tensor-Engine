@@ -223,6 +223,4 @@ lemma decoder76_drift (D : Decoder76) (h : GoodDecoder76 D) :
     rw [hneg] at hhi
     exact (not_lt_of_ge hW) (abs_lt.2 ⟨by linarith,by linarith⟩)
 
-#print axioms decoder76_drift
-
 end TensorEngine.BorelFeedback.VarDim

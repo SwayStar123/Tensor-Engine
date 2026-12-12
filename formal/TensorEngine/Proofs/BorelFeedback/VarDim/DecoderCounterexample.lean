@@ -335,6 +335,4 @@ theorem vardim_counterexample_76 :
   obtain ⟨hr, hb⟩ := decoder76_drift D hD
   exact ⟨program76 D, U, hm, ht, hs, hd, hg₀, hg₁, hg₂, hopp, hread, hpop, hpos, hz, hr, hb⟩
 
-#print axioms vardim_counterexample_76
-
 end TensorEngine.BorelFeedback.VarDim

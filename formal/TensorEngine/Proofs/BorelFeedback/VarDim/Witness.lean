@@ -107,7 +107,8 @@ lemma instance_initial_scalars :
     let p := unitScales
     let F := comap (fun n : PosProfile (Fin 2) => minDim n.1) atTop
     InitialScalars seededWitness η (fun _ => some 1) F ∧ ActiveLimits seededWitness .input p F 1 ∧
-      ExactHyp (seededWitness.seeded (fun _ => some 1)) p 1 1 (fun x => x.1 0) ∧
+      ExactHyp (seededWitness.seeded (fun _ => some 1)) p 1 1 (energyRead 0) ∧
+      1 ≤ (seededWitness.seeded (fun _ => some 1)).realLimit p 1 (energyRead (0 : Fin 1)) ∧
       0 < (seededWitness.seeded (fun _ => some 1)).pivot p 0 := by
   let Q := seededWitness.seeded (fun _ => some 1)
   let F := comap (fun n : PosProfile (Fin 2) => minDim n.1) atTop
@@ -121,7 +122,7 @@ lemma instance_initial_scalars :
     simp only [inp, h0, dite_eq_left le_rfl]
     simp [unitScales]
   refine ⟨⟨fun _ _ => rfl, fun _ _ => rfl, ?_⟩, ⟨fun _ _ => one_pos, fun _ _ _ _ _ => rfl, ?_, ?_⟩,
-    ?_, hp⟩
+    ?_⟩
   · intro j
     have hm : Tendsto (fun n : PosProfile (Fin 2) => minDim n.1) F atTop := tendsto_comap
     have ht : Tendsto (fun n : PosProfile (Fin 2) => (minDim n.1 : ℝ)⁻¹) F (𝓝 0) :=
@@ -137,7 +138,9 @@ lemma instance_initial_scalars :
     exact tendsto_const_nhds
   · intro k hk j hj
     omega
-  · apply constant_to_exact
+  · suffices h : ExactHyp Q unitScales 1 1 (energyRead 0) from
+      ⟨h, exact_energy_limit h rfl, hp⟩
+    apply constant_to_exact
     · refine ⟨⟨1, fun _ => one_ne_zero, rfl⟩,
         ⟨fun _ => Nat.zero_le _, fun _ => And.intro measurable_const continuousAt_const⟩,
         ⟨?_, fun _ => trivial⟩, ?_⟩
@@ -150,12 +153,7 @@ lemma instance_initial_scalars :
         have he : k = 0 := by omega
         subst k
         exact (hp.ne' hz).elim
-    · have he : Q.classTest 1 (fun x : Row 1 × Row 1 => x.1 0) = (fun x => x.1 0) := by
-        funext x
-        rfl
-      rw [he]
-      exact h1_parameterFree (measurable_pi_apply 0) (by
-        simpa [eg] using (polyBounded_eg (k := 1) 0)) _ _
+    · exact energy_h1 rfl
 
 /-- A two-use usage graph contains a direct Stein edge and its smallest refocusing tree. -/
 def directUsage : Usage (Fin 2) 1 where
@@ -177,7 +175,7 @@ lemma instance_necessity :
   exact ⟨hr, hread, ⟨⟨hr, .leaf hread⟩⟩⟩
 
 /-- Matrix-orientation diagram A, B, C, Cᵀ, D, Dᵀ, Bᵀ, Aᵀ on classes a=0, x=1. -/
-def erratumProgram : Program (Fin 2) 4 0 where
+def selfLoopProgram : Program (Fin 2) 4 0 where
   mat k := if k = 0 ∨ k = 7 then 0 else if k = 1 ∨ k = 6 then 1
     else if k = 2 ∨ k = 3 then 2 else 3
   tr k := decide (k = 3 ∨ k = 5 ∨ k = 6 ∨ k = 7)
@@ -189,15 +187,15 @@ def erratumProgram : Program (Fin 2) 4 0 where
   φ := fun k x => if k = 0 then 1 else eg x.1 (k-1)
   momentClass := Fin.elim0
 
-/-- Refocusing self-loop erratum: a positive exponent need not make its own edge ratio diverge. -/
+/-- A positive refocusing exponent need not make its own edge ratio diverge. -/
 theorem refocusing_self_loop_erratum :
     ∃ (U : Usage (Fin 2) 4) (T : Refocusing U 7 0),
-      U.skeleton = erratumProgram ∧ U.skeleton.edge 7 = (0,0) ∧
+      U.skeleton = selfLoopProgram ∧ U.skeleton.edge 7 = (0,0) ∧
       Refocusing.exponent U T 0 = 1 ∧
       (∀ j, Refocusing.monomial U T (wideClass 0 j) = √((j : ℝ)+1)) ∧
       (∀ j, ((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 0 = 1) := by
   let U : Usage (Fin 2) 4 :=
-    { skeleton := erratumProgram
+    { skeleton := selfLoopProgram
       reads := fun j => if j ∈ Finset.Icc (1 : ℕ) 7 then {j-1} else ∅
       causal := by
         intro j i hi

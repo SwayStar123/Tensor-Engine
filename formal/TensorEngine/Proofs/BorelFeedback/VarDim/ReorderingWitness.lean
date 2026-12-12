@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularFeedback
 import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
 
 open Set Filter MeasureTheory
@@ -21,24 +22,20 @@ private def pairProgram (transposeFirst : Bool) : Program (Fin 2) 1 0 where
   momentClass := Fin.elim0
   φ _ _ := 1
 
-private def pairTest (b : Bool) (x : Row 2 × Row 0) : ℝ := x.1 (if b then 0 else 1)
+private def pairTest (b : Bool) : Row 2 × Row 0 → ℝ := energyRead (if b then 0 else 1)
 
 private lemma pair_exact (b : Bool) (r : Edge (Fin 2) → ℝ) :
-    ExactHyp (pairProgram b) ((pairProgram b).edgeScales r) 2 0 (pairTest b) := by
+    ExactHyp (pairProgram b) ((pairProgram b).edgeScales r) 2 0 (pairTest b) ∧
+      1 ≤ (pairProgram b).realLimit ((pairProgram b).edgeScales r) 0 (pairTest b) := by
   let P := pairProgram b
-  apply constant_to_exact
-  · exact moment_free_constant P _ (fun _ _ => measurable_const)
-      (fun _ _ => PolyBounded.const 1) ⟨1, fun _ => one_ne_zero, rfl⟩
-  · let i : Fin 2 := if b then 0 else 1
-    have hi : P.outputClass i = 0 := by cases b <;> rfl
-    have he : P.classTest 0 (pairTest b) = (fun x : Row 2 × Row 0 => x.1 i) := by
-      funext x
-      exact ite_eq_left (show P.outputClass i = 0 from hi)
-    rw [show (pairProgram b).classTest 0 (pairTest b) = _ from he]
-    exact h1_parameterFree (measurable_pi_apply i) (by
-      refine ⟨1, 1, fun u => ?_⟩
-      simpa only [one_mul, pow_one, Real.norm_eq_abs] using
-        (norm_le_pi_norm u i).trans (le_add_of_nonneg_left zero_le_one)) _ _
+  let i : Fin 2 := if b then 0 else 1
+  have hi : P.outputClass i = 0 := by cases b <;> rfl
+  have h : ExactHyp P (P.edgeScales r) 2 0 (energyRead i) := by
+    apply constant_to_exact
+    · exact moment_free_constant P _ (fun _ _ => measurable_const)
+        (fun _ _ => PolyBounded.const 1) ⟨1, fun _ => one_ne_zero, rfl⟩
+    · exact energy_h1 hi
+  exact ⟨h,exact_energy_limit h hi⟩
 
 private lemma pair_edges (b : Bool) :
     (pairProgram b).steinEdges 2 = {(pairProgram b).edge 1} := by
@@ -73,6 +70,7 @@ private lemma pair_average (n : PosProfile (Fin 2)) (W : Draw 1 n) :
   unfold Program.average
   apply winAvg_congr
   intro i _
+  apply congrArg (fun t : ℝ => 1 + t ^ 2)
   change (if P.outputClass 0 = 0 then P.run .input n 2 W i 0 else 0) =
     (if Q.outputClass 1 = 0 then Q.run .input n 2 W i 1 else 0)
   rw [ite_eq_left (show P.outputClass 0 = 0 from rfl), ite_eq_left (show Q.outputClass 1 = 0 from rfl),
@@ -84,9 +82,11 @@ lemma instance_reordering_boxes :
     ∃ (P : Program (Fin 2) 1 0) (f : Row 2 × Row 0 → ℝ) (Q : Reordered P 0 f),
       Q.program.steinEdges 2 ≠ P.steinEdges 2 ∧
       directedBox (Q.program.steinEdges 2) 1 ≠ directedBox (P.steinEdges 2) 1 ∧
-      (∀ r ∈ gammaBox (P.steinEdges 2) 1, ExactHyp P (P.edgeScales r) 2 0 f) ∧
+      (∀ r ∈ gammaBox (P.steinEdges 2) 1, ExactHyp P (P.edgeScales r) 2 0 f ∧
+        1 ≤ P.realLimit (P.edgeScales r) 0 f) ∧
       (∀ r ∈ gammaBox (Q.program.steinEdges 2) 1,
-        ExactHyp Q.program (Q.program.edgeScales r) 2 0 Q.test) := by
+        ExactHyp Q.program (Q.program.edgeScales r) 2 0 Q.test ∧
+        1 ≤ Q.program.realLimit (Q.program.edgeScales r) 0 Q.test) := by
   let Q : Reordered (pairProgram false) 0 (pairTest false) :=
     ⟨pairProgram true, pairTest true, Equiv.refl _, pair_average, fun _ _ j => Fin.elim0 j⟩
   have hbox : directedBox (pairProgram true |>.steinEdges 2) 1 ≠
