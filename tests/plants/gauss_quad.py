@@ -1,6 +1,6 @@
 """Planted faults of the certified Gaussian expectations' refusals (`tensor_engine.gauss_quad`) and of the engine's
 activation moments and correlations checked against them (`constants.act_moment_range`, `constants.act_moment`,
-`constants._certified_correlation`)."""
+`constants.certified_midpoint`)."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -45,9 +45,9 @@ def _parities(slot: int):
 
 
 def _certified(low, high):
-    """`constants._certified_correlation` of an enclosure [low, high] in place of tanh's."""
-    with mock.patch.object(gauss_quad, "act_corr_bound", lambda *a: (Fraction(low), Fraction(high))):
-        return constants._certified_correlation("tanh", 1.0, 0.5)
+    """`constants.certified_midpoint` of an enclosure [low, high] in place of tanh's."""
+    with mock.patch.object(gauss_quad, "act_corr_bound", lambda *a, **k: (Fraction(low), Fraction(high))):
+        return constants._certified_correlation("tanh", 1.0, 0.5, False)
 
 
 def _without_core():
@@ -80,7 +80,7 @@ PLANTS = {
               raises=gauss_quad.core.CoreError, core=True),
         Plant(lambda: _answered("ok oddish", lambda: _parities(0)), lambda: _answered("ok odd", lambda: _parities(0)),
               raises=gauss_quad.core.CoreError, core=True)),
-    "tensor_engine.constants:_certified_correlation": (
+    "tensor_engine.constants:certified_midpoint": (
         Plant(lambda: _certified("-1/10", "1/10"), lambda: _certified(0, 0), raises=DerivationError),
         Plant(lambda: _certified("9/10", "95/100"), lambda: _certified("1/2", "50001/100000"), raises=DerivationError),
         Plant(lambda: _certified("99995/100000", "99999/100000"), lambda: _certified("1/2", "50001/100000"),

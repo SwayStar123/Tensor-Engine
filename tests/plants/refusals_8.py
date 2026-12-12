@@ -14,8 +14,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law, parameterize,
-                           parametric_explore)
+from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, gauss_quad, init_law,
+                           parameterize, parametric_explore)
 from tensor_engine.assumptions import Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
@@ -45,12 +45,15 @@ from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactoriza
 from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives import feature_softmax, lerp, of
 from tensor_engine.primitives.bias import Bias
+from tensor_engine.primitives.offset import Offset
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
+from tensor_engine.softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
@@ -254,6 +257,24 @@ def _mass_rounding(ambiguous: bool):
     step = points[len(points) // 2]
     level = stagnation.unchanged_fraction(fmt, rms, lambda x: float(x > step)) if ambiguous else 0.5
     return stagnation._constant_cutoff(fmt, rms, level)
+
+
+def _offset_first_step(c: float):
+    """`Offset.first_step` of ``x + c`` for an input of RMS 1, E|x| 0.8 and kurtosis 6 (its law known only by those)."""
+    g, x = _dense()
+    op = Offset.offset(g, x, "y", value=c).producer
+    return of(op).first_step(op, [Stat(1.0, abs_mean=0.8, kurt=6.0)], None,
+                                        StepContext(context(), 2, 4, frozenset()))
+
+
+def _lerp_clean() -> float:
+    return lerp._root_mean(1.0, 1.0, 1.0)
+
+
+def _lerp_wide() -> float:
+    """`lerp._root_mean` where the core's finest grid returns an enclosure [1, 2], far wider than `MOMENT_TOLERANCE`."""
+    with mock.patch.object(gauss_quad, "expectations", lambda *a, **k: ((Fraction(1), Fraction(2)),)):
+        return _lerp_clean()
 
 
 def _lag_sum(*values):
@@ -905,6 +926,14 @@ def _slice_bounds(expected: int):
 
 
 PRIMITIVE = {
+    "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
+                                                             DerivationError),
+    "tensor_engine.primitives.lerp:_root_mean": (
+        Plant(lambda: lerp._root_mean(1e-12, 1.0, 1.0), _lerp_clean, raises=FirstStepRefused, core=True),
+        Plant(_lerp_wide, _lerp_clean, raises=FirstStepRefused, core=True)),
+    "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.01,), [(1.0,)], FirstStepRefused),
+    "tensor_engine.softmax_mehler:MehlerSeries.__init__": guards(
+        MehlerSeries, (2, 1.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
