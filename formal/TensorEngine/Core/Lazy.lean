@@ -15,12 +15,14 @@ def statedMember (c : Cert) (name : String) : Bool :=
 
 def nonLazyPremise (g : GOp) : String := memberName "non_lazy" g.out
 
-/-- Unqualified failure is structural. A projected failure applies only to the listed axes or rays. -/
+/-- Unqualified failure is structural. A malformed projection cannot excuse a failure. -/
 def failedHere (c : Cert) (g : GOp) : Bool :=
   (c.decided.lookup (nonLazyPremise g)).any fun how =>
-    how == "failed" || how.startsWith "failed:" &&
+    how == "failed" || how.startsWith "failed:" && how != "failed:-" &&
       ((how.dropPrefix "failed:").toString.splitOn "|").any fun w =>
-        !w.isEmpty && (Protocol.parseMono w).toOption.all (· == c.weights)
+        match Protocol.pctDecode w with
+        | .error _ => true
+        | .ok rates => Protocol.pctEncode rates != w || (Protocol.parseMono rates).toOption.all (· == c.weights)
 
 /-- A forward scale variable term `t` reads with a negative coefficient. -/
 def negativeF (c : Cert) (t : Exp) : Option Nat :=

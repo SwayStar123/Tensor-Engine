@@ -301,26 +301,36 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
     accept = certificate.DECIDED | {"kind M", "decided premise"}
     report, = certificate.check([e], accept)
     assert not report.reads and any(f"{member} failed" in w for w in report.verdicts.values())
-    # A failure limited to a different projection is not a structural failure.
-    lines = e.text.replace(line, f"{line}{token(':depth:1')}").splitlines()
-    assert plants._checked(lines, accept, rebound=True, of=lambda: e).reads
+
+    def scoped(scope):
+        lines = e.text.replace(line, line + token(":" + scope)).splitlines()
+        return plants._checked(lines, accept, rebound=True, of=lambda: e)
+
+    # A separator in an axis name must not transfer its failure to width.
+    other = token("|width:1")
+    assert scoped(other).reads
+    for scope in (other + "|" + token("width:1"), other + "|", "%XX", token("bad")):
+        assert any(f"{member} failed" in w for w in scoped(scope).verdicts.values())
 
 
 @needs_core
-def test_an_attained_update_reports_the_selected_gradient_path():
+@pytest.mark.parametrize("fn, premise", [("bounded_decay", "attained gate gradient"),
+                                        ("exp", "bounded input range at gate")])
+def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     from tensor_engine.rulecheck_fields import token
 
     g = Graph()
     d, w = g.dim("d"), g.dim("w", width=1)
     a = g.linear(g.linear(g.input("x", d), w, "embed"), w, "a")
-    gate = g.act(a, "bounded_decay", "gate")
+    gate = g.act(g.act(a, "tanh", "cap") if fn == "exp" else a, fn, "gate")
     g.loss(g.bias(g.linear(gate, d, "b"), "out"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
-    premise = "attained gate gradient"
-    report, = certificate.check([e])
+    # Select exp's bounded branch, never assume update attainment or its claim premises.
+    accept = frozenset({"nonpositive input", "subgaussian input"}) if fn == "exp" else frozenset()
+    report, = certificate.check([e], accept)
     assert report.reads and all(premise in ps for _, ps in report.reads.values())
     lines = [line for line in e.text.splitlines() if line != f"stated {token(premise)}"]
-    refused = plants._checked(lines, frozenset(), rebound=True, of=lambda: e)
+    refused = plants._checked(lines, accept, rebound=True, of=lambda: e)
     assert not refused.reads and any("no attained gradient path" in w for w in refused.verdicts.values())
     assert any("no attained gradient path" in w for w in refused.rejected.values())
 

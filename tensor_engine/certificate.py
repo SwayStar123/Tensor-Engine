@@ -244,12 +244,12 @@ def _decisions(d, lexes):
             rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             for t in lazy_along(d, rates):
                 if (name := non_lazy_tensor(t).name) in scoped:
-                    scoped[name].append(mono(Mono.from_dict(rates)))
+                    scoped[name].append(token(mono(Mono.from_dict(rates))))
     for item in d.decided:
         if item.outcome is not Decision.FAILED:
             yield item.name, _deciders(item.reason)
         elif item.name in scoped:
-            yield item.name, "failed:" + "|".join(scoped[item.name])
+            yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-")
         else:
             yield item.name, "failed"
 

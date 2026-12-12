@@ -51,7 +51,8 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 The engine states each open member separately. A failure is a `FAILED` decision, not a premise.
 For non-laziness, unqualified `failed` means structural failure (an absorbed change) on every solve.
 Otherwise the same `decided` line in every solve binds `failed:` followed by the failing projections'
-rate vectors separated by `|` (`lazy_along`); only a matching vector is refused. These lines are trusted. The checker
+individually percent-encoded rate vectors separated by `|` (`lazy_along`; `-` for no failing projection in the chain).
+A matching vector or malformed scope is refused. These lines are trusted. The checker
 reports the member premises a solve uses with every certified step (`named_reported`), not all those stated.
 
 * Non-lazy (`Desired`): each op outside a stream needs a complete change alternative for each forward term.
@@ -177,10 +178,12 @@ and `zero`, and independence of distinct copies, noise and data. CLT requires sy
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
 each attained (`updateAttained_sound`). Each attained-change or covered non-lazy row using the update
 reports the selected path's premises; recipe dependencies are reported solve-wide. An edge or use is
-attained where its backward or `param_activation` rule
-replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims where a decided fact picks the
-branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted. Other decided facts have no core
-checker yet (a contraction's share in an upper-bound row);
+attained where its backward or `param_activation` rule has stated premises for both its claims and their
+attainment witnesses, and replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims
+where a decided fact picks the branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted.
+A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
+exponent zero on this projection. Other decided facts have no core checker yet
+(a contraction's share in an upper-bound row);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as

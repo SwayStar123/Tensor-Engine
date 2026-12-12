@@ -209,14 +209,21 @@ def witnesses (c : Cert) (g : GOp) (direction : String) (taken : List Expr) (use
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every branch (`usedExpr` of `e`). -/
-def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Option Nat) (env : Env) (e : Expr) :
-    Option (List String) := do
+def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) (slot : Option Nat)
+    (env : Env) (e : Expr) : Option (List String) := do
   let .ok (.ok (taken, chosen, condClaims)) := ((e.specialize env own []).run ([], [])).run.run' {} | none
   guard (taken.linear [] && ((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty)
   let claims ← if (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·) then
       (usedExpr env [] taken).all.map (branchClaims condClaims ++ ·)
     else (usedExpr env [] e).all
-  claims.eraseDups.flatMapM fun claim => attainedAt c g direction claim slot
+  -- `read_under` states a sum's premise only for a growing count. An unknown count still needs it.
+  let rests := (restsOn c j claims).filter fun (claim, premise) =>
+    match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
+    | none => true
+    | some count => ((eval env count).run' {}).toOption != some [Exp.one]
+  guard (unstated c rests).isNone
+  let ps ← claims.eraseDups.flatMapM fun claim => attainedAt c g direction claim slot
+  pure (ps ++ rests.map (·.2)).eraseDups
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable. An edge is attained where the op sends a gradient
@@ -242,12 +249,12 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
       guard (i < xs.length && !g.csum && g.sends.getD i false)
       let rs ← Gen.backwardRules op.kind
       match rs.backward with
-      | .each e => attainedRun c g own "backward" (some i) { env with item := some i } e
-      | .inputs es => attainedRun c g own "backward" (some i) env (← es[i]?)
+      | .each e => attainedRun c j g own "backward" (some i) { env with item := some i } e
+      | .inputs es => attainedRun c j g own "backward" (some i) env (← es[i]?)
     let use := do
       guard (g.live && !g.osum)
       let rs ← Gen.paramActivationRules op.kind
-      attainedRun c g own "param_activation" Option.none
+      attainedRun c j g own "param_activation" Option.none
         { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } }
         (← rs.paramActivation)
     pure { base with pass := (List.range g.ins.length).map edge, attains := use }
