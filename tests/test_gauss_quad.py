@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
+from unittest import mock
 
 import mpmath
 import numpy as np
@@ -146,7 +147,7 @@ def test_parity_verdicts_tie_the_registry_odd_flag_and_hold_at_floats(fn):
 def test_hermite_coefficients_of_an_activation_nonzero_at_zero_are_read_unscaled():
     """sigmoid(0) = 1/2: fn(rZ) is O(1) at any input RMS (`moment_unit` 1), so r = 2^-40 is certified, not refused:
     E sigmoid(rZ)^2 = 1/4 + r^2/16 + O(r^4) and c_0 = 1/2."""
-    energy, (c0, c1) = gauss_quad.hermite_coefficients("sigmoid", Fraction(1, 2 ** 40), 1)
+    energy, _, (c0, c1) = gauss_quad.hermite_coefficients("sigmoid", Fraction(1, 2 ** 40), 1)
     assert energy[0] <= Fraction(1, 4) + Fraction(1, 2 ** 84) <= energy[1] and energy[1] - energy[0] < 1e-6
     assert c0[0] <= Fraction(1, 2) <= c0[1]
 
@@ -169,7 +170,7 @@ def _mp(q):
 def test_hermite_coefficients_contain_their_references(fn, r):
     """Every certified c_k (k <= `DEGREE`) and E fn(rZ)^2 contain 30-digit references; an odd activation's even c_k are
     exactly 0."""
-    energy, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r))
+    energy, _, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r))
     with mpmath.workdps(30):
         assert _mp(energy[0]) <= _reference(fn, 2, r) <= _mp(energy[1])
         for k, (lo, hi) in enumerate(coefficients):
@@ -239,6 +240,21 @@ def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
         assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr_map(fn, 1.0, derivative=True)(rho) == float((lo + hi) / 2)
+
+
+def test_the_parseval_lower_tail_tightens_a_near_one_rho_and_keeps_the_reference():
+    """At rho = 0.99 the Mehler tail's lower bound R0 - (1 - rho) R1 (derivative Parseval) narrows the enclosure below the
+    bare Parseval one (no slope: rho^(d+1) R0 above, 0 below) and still contains the 30-digit reference."""
+    rho = 0.99
+    lo, hi = act_corr_bound("tanh", 1.0, rho)
+    energy, slope, coefficients = gauss_quad.hermite_coefficients("tanh", Fraction(1))
+    assert slope is not None
+    with mock.patch.object(gauss_quad, "hermite_coefficients", lambda *a: (energy, None, coefficients)):
+        bare_lo, bare_hi = act_corr_bound("tanh", 1.0, rho)
+    reference = _corr_reference(_program_function("tanh"), 1.0, rho)
+    with mpmath.workdps(30):
+        assert _mp(lo) <= reference <= _mp(hi)
+    assert hi - lo < bare_hi - bare_lo and lo >= bare_lo and hi <= bare_hi
 
 
 @pytest.mark.parametrize("fn", [*PROGRAMS, "leaky_relu@0.2"])

@@ -248,12 +248,13 @@ def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
 
 @lru_cache(maxsize=256)
 def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, derivative: bool = False) -> tuple:
-    """Certified enclosures of E g(rZ)^2 and of c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite
-    polynomials), g = fn (``derivative``: fn', the program's forward-mode derivative, `Program.derivative`), from one
-    program in one core request per refinement, each c_k refined to `TOLERANCE` of its Cauchy-Schwarz size
-    sqrt(k! E g(rZ)^2) (a zero c_k too); c_k = 0 exactly where the core certifies g(rZ) He_k(Z) odd (`parities`; the
-    true coefficient, g(rZ) being in L2 by the energy slot's certified integrability, `expectMany_sound`). fn(rZ) is
-    read as fn(rZ) / `moment_unit`, scaled back exactly, as `act_moment_bound`; fn' is not scaled."""
+    """Certified enclosures of E g(rZ)^2, of E (r g'(rZ))^2 (None where the core refuses it, a kink: the rest stands) and
+    of c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), g = fn (``derivative``: fn', the
+    program's forward-mode derivative, `Program.derivative`), from one program in one core request per refinement, each
+    c_k refined to `TOLERANCE` of its Cauchy-Schwarz size sqrt(k! E g(rZ)^2) (a zero c_k too); c_k = 0 exactly where the
+    core certifies g(rZ) He_k(Z) odd (`parities`; the true coefficient, g(rZ) being in L2 by the energy slot's certified
+    integrability, `expectMany_sound`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly, as
+    `act_moment_bound`; fn' is not scaled. Returns (energy, slope, coefficients)."""
     r = Fraction(abs(input_rms))
     unit = Fraction(1) if derivative else moment_unit(fn, r)
     if unit < MIN_RMS:
@@ -269,12 +270,26 @@ def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, der
             previous, current = current, b.sub(b.mul(z, current), b.scaled(k - 1, previous))
         products.append(b.mul(g, current))
     energy_slot = b.sq(g)
+    slope_slot = b.scaled(r * r, b.sq(b.derivative(g, x)))
     orders = [k for k, parity in enumerate(parities(tuple(b.instructions), tuple(products))) if parity != ODD]
-    energy, *found = expectations(b, [energy_slot, *(products[k] for k in orders)], float(max(r, 1)), lambda bounds: [
-        0, *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)])
+    wanted = [products[k] for k in orders]
+    try:
+        energy, slope, found = _energies(b, energy_slot, slope_slot, wanted, orders, r)
+    except DerivationError:
+        energy, slope, found = _energies(b, energy_slot, None, wanted, orders, r)
     coefficients = dict(zip(orders, found))
     return ((energy[0] * unit ** 2, energy[1] * unit ** 2),
+            None if slope is None else (slope[0] * unit ** 2, slope[1] * unit ** 2),
             tuple((lo * unit, hi * unit) for lo, hi in (coefficients.get(k, (0, 0)) for k in range(degree + 1))))
+
+
+def _energies(b: Program, energy_slot: int, slope_slot: int | None, products, orders, r: Fraction):
+    """`expectations` of the energy, the slope (None without its slot) and the Hermite ``products`` of ``orders``."""
+    lead = [energy_slot] if slope_slot is None else [energy_slot, slope_slot]
+    energy, *rest = expectations(b, [*lead, *products], float(max(r, 1)), lambda bounds: [
+        *[0] * len(lead), *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)])
+    slope = None if slope_slot is None else rest.pop(0)
+    return energy, slope, rest
 
 
 def _square(c: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
@@ -287,18 +302,21 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     """A certified enclosure of E g(x) g(y) / E g(x)^2, g = fn (``derivative``: fn'), for x, y ~ N(0, input_rms^2)
     with correlation ``rho``, by Mehler's formula E g(x) g(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`): truncated after each
     d <= ``degree``, its tail lies between 0 and rho^(d+1) (E g(x)^2 - sum_(k <= d) c_k^2 / k!) (Parseval:
-    sum_k c_k^2 / k! = E g(x)^2), within that magnitude of 0 for rho < 0; the tightest of these enclosures. Both
-    are classical facts of the Hermite basis of L2(N(0, 1)), cited, not formalised: certified only given them.
+    sum_k c_k^2 / k! = E g(x)^2), within that magnitude of 0 for rho < 0; for rho in [0, 1] it is also at least
+    R0 - (1 - rho) R1 (rho^k >= 1 - k (1 - rho)), R0 the Parseval remainder and R1 = sum_(k > d) k c_k^2 / k! =
+    E (x g'(x))^2 - sum_(k <= d) k c_k^2 / k! (derivative Parseval: the Hermite coefficients of g' are c_(k+1) / r by
+    Stein; absent where the core refuses g'' at a kink); the tightest of these enclosures. All are classical facts of
+    the Hermite basis of L2(N(0, 1)), cited, not formalised: certified only given them.
     Exactly 1 at rho = 1, and within [-1, 1] (Cauchy-Schwarz)."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
-    (floor, energy), coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree, derivative)
+    (floor, energy), slope, coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree, derivative)
     if floor <= 0:
         raise DerivationError(f"{fn + "'" * derivative}: E g(x)^2 is not certified positive at input RMS {input_rms}")
     if rho == 1:
         return Fraction(1), Fraction(1)
-    low = high = captured = Fraction(0)
+    low = high = captured = captured_hi = captured_slope = Fraction(0)
     lowest, highest = -energy, energy
     for k, c in enumerate(coefficients):
         square = _square(c)
@@ -306,7 +324,12 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
         low += min(square[0] * weight, square[1] * weight)
         high += max(square[0] * weight, square[1] * weight)
         captured += square[0] / math.factorial(k)
+        captured_hi += square[1] / math.factorial(k)
+        captured_slope += k * square[0] / math.factorial(k)
         tail = abs(rho) ** (k + 1) * max(energy - captured, Fraction(0))
-        lowest, highest = max(lowest, low - (tail if rho < 0 else 0)), min(highest, high + tail)
+        tail_low = Fraction(0)
+        if rho >= 0 and slope is not None:
+            tail_low = max(floor - captured_hi - (1 - rho) * (slope[1] - captured_slope), Fraction(0))
+        lowest, highest = max(lowest, low - (tail if rho < 0 else 0) + tail_low), min(highest, high + tail)
     return (max(min(lowest / floor, lowest / energy), Fraction(-1)),
             min(max(highest / floor, highest / energy), Fraction(1)))
