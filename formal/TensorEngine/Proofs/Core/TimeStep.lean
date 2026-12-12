@@ -480,9 +480,8 @@ theorem runF_succ {ps : String → Param} {names : List String}
 /-- Staircase collapse with the rule evaluator in the loop (`F k` and `U k` read off the whole states before step
     `k`, newest first, so a reading may depend on any earlier update), the class checked at the readings the undamped
     run is fed: the damped and undamped runs coincide through step K+1, and the grown state after step `j` is the
-    staircase. `N` is the engine's decode and re-encode of a state between rounds (`hN`: it leaves each state the
-    recurrence produces unchanged; the engine's parser normalises, and the recurrence's states are built from
-    normalised scales). -/
+    staircase. `N` is the engine's decode and re-encode of a state between rounds; `hN`, that it leaves each state the
+    recurrence produces unchanged, is a stated hypothesis, not proved (todo). -/
 theorem staircase_feedback (ps : String → Param) (names : List String)
     (F : Nat → List State → Key → Option Scale) (U : Nat → List State → String → Bool) (N : State → State) (K : Nat)
     (hmu : ∀ n ∈ names, Canonical (ps n).desc.mu)

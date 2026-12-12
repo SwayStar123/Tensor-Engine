@@ -359,7 +359,8 @@ def _read_orders(tokens) -> dict[tuple[str, int], Scale]:
 @verified(lambda params, K, readings: UNKNOWN)
 def time_class(params: Mapping[str, TimeParam], K: int, readings: Sequence[Orders]) -> bool | Unknown:
     """Whether the recurrence is in the staircase class (`Core/TimeStep.lean` `staircaseClass`; `staircase_collapse`,
-    `staircase_feedback`): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
+    `staircase_feedback`, which states unproved that decoding and re-encoding a state between rounds leaves it
+    unchanged): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
     return _truth(ask(f"time.class {K} {_params(params)} {' '.join(map(_orders, readings))}"))
 
 

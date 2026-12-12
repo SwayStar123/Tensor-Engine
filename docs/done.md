@@ -2548,3 +2548,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   queries, and of a Gaussian matrix (entries N(m, b²)) given forward and transposed adaptive products in any order:
   known part + b (I − P_V) Z (I − P_U), Borel in the transcript, also with an independent random mark. One proof for
   the G10 transcript chain, VarDim β* conditioning and the Borel-feedback induction.
+- **Onset recurrence in the verified core (2026-12-12, time-calculus stage 1).** `Core/TimeStep.lean`: the onset
+  step `round` (history, upper / attained marks, inflated keys, the overstep refusal) and the staircase class check
+  (H1, H2 decided); `staircase_collapse` and `staircase_feedback` proved (transient_irrelevance Thm A; `hN` stated).
+  `onset._recurrence` steps through `core.time_round`, `_damps_nothing` skips the damped run by `core.time_class`;
+  Python `_step_order` / `_step_attained` deleted; convergence is the full core state (F4). Release rules unchanged.

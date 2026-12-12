@@ -990,7 +990,7 @@ def _copy_readings(grads: dict[str, Scale | None], layers: dict[str, tuple]) -> 
 def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     """Whether the damped recurrence is ``free``, the undamped one (both brackets): no step reads an eps ``free`` does
     not, or the damped steps stay in the staircase class on ``free``'s own readings, where every update is `mu`
-    whatever the damping (`core.time_class`, `staircase_feedback`). Its ``steady["grad"]`` is `_start`'s training
+    whatever the damping (`core.time_class`, `staircase_feedback`, under its stated codec hypothesis `hN`). Its ``steady["grad"]`` is `_start`'s training
     reading, the one `_recurrence` sizes its eps by. Undecided without the core, or refused by it: not."""
     if not free.bracketed:
         return False
