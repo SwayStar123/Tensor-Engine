@@ -9,7 +9,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Abs
                         Else, Emit, Expr, Flag, If, Le, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale,
                         Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
                         str_eq)
-from . import term
+from . import structure, term
 from .rules import Reading
 
 
@@ -19,19 +19,14 @@ def operands():
     return term.Input((i,), 0), term.Param((o, i), (("out_dims", 0), ("in_dims", 0))), (o,)
 
 
-def contracts(x, w, out):
-    """Precisely one complete side is reduced, the opposite side introduced."""
-    sides = {"in_dims": set(), "out_dims": set()}
-    if not w.slots or len(w.slots) != len(w.labels):
+def contracts(product):
+    """One complete stored side contracted and the other introduced. Prefix labels must pass through."""
+    x, w = product.args
+    if structure.matrix(product) is not product or len(w.slots) != len(w.labels) or None in w.slots:
         return False
-    for lab, slot in zip(w.labels, w.slots):
-        if slot is None or slot[0] not in sides:
-            return False
-        sides[slot[0]].add(lab)
-    left, right = set(x.labels), set(out)
-    i, o = sides.values()
-    return (len(i | o) == len(w.labels) and not left & right & (i | o)
-            and (left - right, right - left) in ((i, o), (o, i)))
+    sides = {(role, slot[0]) for role, slot in zip(structure.roles(product), w.slots)}
+    return (sides in ({("in", "in_dims"), ("out", "out_dims")}, {("in", "out_dims"), ("out", "in_dims")})
+            and len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels))
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)

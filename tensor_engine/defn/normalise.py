@@ -20,8 +20,15 @@ def matches(variant, t):
     match t:
         case term.Co(fn="mul", args=(y, term.Param() as gain)) if set(gain.labels) <= set(y.labels):
             t = y
-    if not isinstance(t, term.Co) or t.fn not in ("mul", "div") or isinstance(t.args[1], (term.Param, term.Const)):
-        return False
+    # The divisor regime needs a scalar floor, even if its value is zero.
+    match t:
+        case term.Co(fn="mul", args=(_, term.Co(fn="rsqrt", args=(
+                term.Co(fn="add", args=(_, term.Const(labels=()))),)))):
+            pass
+        case term.Co(fn="div", args=(_, term.Co(fn="clamp"))):
+            pass
+        case _:
+            return False
     square = projection(t)
     if not square or square.how not in ("sum", "mean"):
         return False

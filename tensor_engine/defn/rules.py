@@ -224,9 +224,9 @@ def read(t: term.Term | dict[str | bool, term.Term]) -> Reading:
             scale = r.Else(Var("sigma"), r.Need(Var("grown"), "grown"))
             added = _binary("add", _point(x), Reading(scale, r.UPDATE, lambda g: ()))
             return replace(added, parameter=broadcast())
-        case term.Co(fn="mul", args=(term.Ein(args=(a, term.Param() as w)) as product, term.Fac())):
+        case term.Co(fn="mul", args=(term.Ein(args=(a, term.Param())) as product, term.Fac())):
             from .matrix import contracts, contraction
-            if contracts(a, w, product.labels):
+            if contracts(product):
                 match a:
                     case term.Input(index=0) as x:
                         return contraction(_point(x))
