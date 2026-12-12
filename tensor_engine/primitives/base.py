@@ -1618,11 +1618,18 @@ class Primitive:
         (`precision.accumulation`)."""
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)
-        if self.sums is Sums.NONE:
-            return ()
-        if self.sums is Sums.DECLARED:
-            return self.sum_rule(op, d)
-        raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
+        if self.sums not in (Sums.NONE, Sums.DECLARED):
+            raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
+        sums = self.sum_rule(op, d) if self.sums is Sums.DECLARED else ()
+        if op is not None and len(op.inputs) > 1 and (defn := _definition(self, op)):
+            from ..defn import pointwise
+            for i, axes in pointwise.broadcasts(defn).items():
+                if gradient_formed(op, d, i):
+                    length = pointwise.copies(op, d.graph, axes)
+                    if length is None:
+                        undeclared(self.kind, f"broadcast gradient of input {i} without a bound extent")
+                    sums += (backward_sum(f"broadcast gradient of input {i}", length, d),)
+        return sums
 
     def gradient_positions(self, op: Op, graph: Graph) -> Mono | None:
         """The P_eff of the op's weight gradient (`weight_gradient` reads it through `use_positions`); None: not
