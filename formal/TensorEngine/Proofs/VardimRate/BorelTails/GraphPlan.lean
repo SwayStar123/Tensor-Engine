@@ -9,21 +9,24 @@ open Programs Programs.Measurable Forward
 
 variable {C : Type} [DecidableEq C]
 
-/-- Safe read masks and heterogeneous polynomial growth labels. -/
-structure GraphLabels (P : Observable C) where
+/-- Gate read masks, terminal mask at index D, and heterogeneous polynomial growth labels. -/
+structure GraphLabels where
   reads : ℕ → Finset ℕ
   degree : ℕ → ℝ
   readout : ℝ
 
 /-- Masked row maps need only obey their declared reads; extra unused reads are allowed. -/
-def GraphLabels.Valid (P : Observable C) (L : GraphLabels P) : Prop :=
+def GraphLabels.Valid (P : Observable C) (L : GraphLabels) : Prop :=
   Forward.MeasProgram P.spec P.D ∧ Measurable P.test ∧ 0 ≤ L.readout ∧ Growth L.readout P.test ∧
+    (∀ u v : Fin P.D → ℝ, (∀ i : Fin P.D, i.val ∈ L.reads P.D →
+      P.spec.outputClass i = P.cls → u i = v i) →
+      classTest P.spec P.cls P.test u = classTest P.spec P.cls P.test v) ∧
     ∀ k < P.D, 0 ≤ L.degree k ∧ Growth (L.degree k) (fun u : Fin k → ℝ => P.spec.rowInput u k) ∧
       ∀ u v : Fin k → ℝ, (∀ j : Fin k, j.val ∈ L.reads k →
         P.spec.outputClass j = P.spec.inputClass k → u j = v j) →
         P.spec.rowInput u k = P.spec.rowInput v k
 
-private def GraphLabels.candidate (P : Observable C) (L : GraphLabels P)
+private def GraphLabels.candidate (P : Observable C) (L : GraphLabels)
     (ds : List ℝ) (t j : ℕ) : ℝ :=
   if P.spec.mat j = P.spec.mat t then
     if P.spec.tr j = P.spec.tr t then ds.getD j 1
@@ -31,21 +34,21 @@ private def GraphLabels.candidate (P : Observable C) (L : GraphLabels P)
       if i ∈ L.reads j ∧ P.spec.outputClass i = P.spec.inputClass j then ds.getD i 1 else 0).foldl max 0
   else 0
 
-private def GraphLabels.rows (P : Observable C) (L : GraphLabels P) (n : ℕ) : List ℝ :=
+private def GraphLabels.rows (P : Observable C) (L : GraphLabels) (n : ℕ) : List ℝ :=
   (List.range n).foldl (fun ds t =>
     ds ++ [((List.range t).map (L.candidate P ds t)).foldl max 1]) []
 
 /-- Fold causal MatMul order, transferring row degrees on same uses and input degrees on opposite uses. -/
-def GraphLabels.rowDegree (P : Observable C) (L : GraphLabels P) (k : ℕ) : ℝ :=
+def GraphLabels.rowDegree (P : Observable C) (L : GraphLabels) (k : ℕ) : ℝ :=
   (L.rows P (k+1)).getD k 1
 
 /-- Input envelope degree is zero for the empty read mask. -/
-def GraphLabels.inputDegree (P : Observable C) (L : GraphLabels P) (k : ℕ) : ℝ :=
+def GraphLabels.inputDegree (P : Observable C) (L : GraphLabels) (k : ℕ) : ℝ :=
   L.degree k * (List.ofFn fun i : Fin k =>
     if i.val ∈ L.reads k ∧ P.spec.outputClass i = P.spec.inputClass k then L.rowDegree P i else 0).foldl max 0
 
 /-- Conservative budget over Gram squares, opposite cross seeds and the terminal test. -/
-def GraphLabels.budget (P : Observable C) (L : GraphLabels P) : ℝ :=
+def GraphLabels.budget (P : Observable C) (L : GraphLabels) : ℝ :=
   let gram := (List.ofFn fun j : Fin P.D => 2 * L.inputDegree P j).foldl max 2
   let cross := (List.ofFn fun k : Fin P.D => (List.ofFn fun t : Fin k.val =>
     if P.spec.mat t = P.spec.mat k ∧ P.spec.tr t ≠ P.spec.tr k then
@@ -54,7 +57,7 @@ def GraphLabels.budget (P : Observable C) (L : GraphLabels P) : ℝ :=
           L.rowDegree P t + L.inputDegree P a else 0).foldl max 0
     else 0).foldl max 0).foldl max gram
   max cross (L.readout *
-    (List.ofFn fun i : Fin P.D => if P.spec.outputClass i = P.cls then L.rowDegree P i else 0).foldl max 0)
+    (List.ofFn fun i : Fin P.D => if i.val ∈ L.reads P.D ∧ P.spec.outputClass i = P.cls then L.rowDegree P i else 0).foldl max 0)
 
 private lemma fold_bound (s : List ℝ) (b : ℝ) :
     b ≤ s.foldl max b ∧ ∀ x ∈ s, x ≤ s.foldl max b := by
@@ -74,7 +77,7 @@ private lemma ofFn_bound {n : ℕ} (f : Fin n → ℝ) (b : ℝ) (i : Fin n) :
 
 namespace GraphLabels
 
-variable (P : Observable C) (L : GraphLabels P)
+variable (P : Observable C) (L : GraphLabels)
 
 private lemma rows_succ (k : ℕ) :
     L.rows P (k+1) = L.rows P k ++
@@ -154,7 +157,7 @@ private lemma gate_test (hL : L.Valid P) {j : ℕ} (hj : j < P.D) :
   let p := fun i : Fin j =>
     if i.val ∈ L.reads j ∧ P.spec.outputClass i = P.spec.inputClass j then L.rowDegree P i else 0
   have h₀ := (fold_bound (List.ofFn p) 0).1
-  obtain ⟨hdeg,hgrowth,hread⟩ := hL.2.2.2.2 j hj
+  obtain ⟨hdeg,hgrowth,hread⟩ := hL.2.2.2.2.2 j hj
   have he : rowGate P.spec P.D j = fun u => P.spec.rowInput (mask u) j := by
     funext u
     rw [rowGate, ite_eq_left hj]
@@ -176,7 +179,7 @@ lemma plan (hL : L.Valid P) :
     DegreePlan P.spec.mat P.spec.tr (rowGate P.spec P.D) P.D (L.rowDegree P)
       (fun j => max 0 (L.inputDegree P j)) (L.budget P) := by
   have hx {j : ℕ} (hj : j < P.D) : max 0 (L.inputDegree P j) = L.inputDegree P j :=
-    max_eq_right (mul_nonneg (hL.2.2.2.2 j hj).1 (fold_bound _ _).1)
+    max_eq_right (mul_nonneg (hL.2.2.2.2.2 j hj).1 (fold_bound _ _).1)
   refine ⟨fun j => ?_, fun _ => le_max_left _ _, fun _ _ _ hj => same_bound P L hj,
     ?_,?_,?_,?_⟩
   · rw [row_eq]
@@ -199,13 +202,25 @@ lemma plan (hL : L.Valid P) :
 
 lemma readout_test (hL : L.Valid P) :
     WeightedTest (L.rowDegree P) (L.budget P) P.D (classTest P.spec P.cls P.test) := by
-  let p := fun i : Fin P.D => if P.spec.outputClass i = P.cls then L.rowDegree P i else 0
+  let p := fun i : Fin P.D => if i.val ∈ L.reads P.D ∧ P.spec.outputClass i = P.cls then L.rowDegree P i else 0
   have hp := (fold_bound (List.ofFn p) 0).1
+  let mask := fun (u : Fin P.D → ℝ) (i : Fin P.D) =>
+    if i.val ∈ L.reads P.D ∧ P.spec.outputClass i = P.cls then u i else 0
+  have he : classTest P.spec P.cls P.test = fun u => P.test (mask u) := by
+    funext u
+    rw [hL.2.2.2.2.1 u (mask u) (fun i hi ho => (ite_eq_left ⟨hi,ho⟩).symm)]
+    unfold classTest
+    congr 1
+    funext i
+    unfold mask
+    split_ifs <;> simp_all
+  rw [he]
   refine WeightedTest.mono (weighted_of_growth hL.2.2.2.1 hL.2.2.1 hp
-    (fun u i => if P.spec.outputClass i = P.cls then u i else 0) ?_) (le_max_right _ _)
+    mask ?_) (le_max_right _ _)
   intro r hr u hu
   refine (pi_norm_le_iff_of_nonneg (Real.rpow_nonneg (zero_le_one.trans hr) _)).2 fun i => ?_
   rw [Real.norm_eq_abs]
+  unfold mask
   split_ifs with h
   · have hle := ofFn_bound p 0 i
     rw [show p i = L.rowDegree P i from ite_eq_left h] at hle
