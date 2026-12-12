@@ -45,6 +45,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
     (hT : TestClass mat tr σ φ θ Tc)
     (hI : LocalControl A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
     (hs : StageBudget A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
+    (hp : Typical A (.power β) k (PositivePrefix A k))
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)) :
     ∃ Z' : Predictor (k+1), JointTests A β d B (k+1) Z' := by
   let ν := limLaw mat tr σ φ θ k
@@ -57,9 +58,6 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
   have hw : 1 ≤ W := le_max_left _ _
   have hw' : S ≤ W := le_max_right _ _
   obtain ⟨K,hK,hr⟩ := prefix_radii hI.good plan.row
-  obtain ⟨Ω,_,hΩ,hpos⟩ := prepare_positive_prefix A _ _ _ _ hφ hT hI
-    hs.gramTests hq hs.max_leverage
-  have hp : Typical A (.power β) k (fun z e => e ∈ Ω z) := hΩ
   obtain ⟨η,hη,hwid⟩ := hwide (A.oOut k)
   have he : Typical A (.power β) k (fun z _ => A.N z*η ≤ (A.r z (A.oOut k):ℝ)/4) :=
     Typical.of_eventually (hwid.mono fun _ h _ => h)
@@ -73,8 +71,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
   refine ⟨C,hC,H,hmH,hH,hint,SU.card,η,hη,?_⟩
   have hj := JointEvent.coarse hβ.1.le ((hp.and hr).and he)
   refine ((hj.and (hpar (γ/(V+1)) (by positivity))).and hcost).mono ?_
-  rintro z t ht _ e ⟨⟨⟨⟨hΩe,hrows⟩,hwidth⟩,ha⟩,hsum⟩ o f hf had hb
-  have hgood := hpos z e hΩe
+  rintro z t ht _ e ⟨⟨⟨⟨hgood,hrows⟩,hwidth⟩,ha⟩,hsum⟩ o f hf had hb
   obtain ⟨ha,hb',hs₁,hs₂,hab,hss⟩ := ha hgood
   let b := predictedCoef mat tr σ φ ν Z (A.factors z)
   let s' := predictedScale mat tr σ φ ν Z (A.factors z)

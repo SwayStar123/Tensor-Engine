@@ -13,6 +13,10 @@ open VardimReal.BorelTails
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} (A : Design mat tr σ φ θ)
 
+/-- The same past-only leverage and basis certificate serves all test and structural updates. -/
+def PositiveStop (H : TailScale) (k : ℕ) : Prop :=
+  0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k) → Typical A H k (PositivePrefix A k)
+
 set_option maxHeartbeats 800000 in
 /-- Prepare the retained basis and leverage event from tracked Gram/cross seeds and row envelopes. -/
 lemma prepare_positive_prefix (H : TailScale)
@@ -23,15 +27,12 @@ lemma prepare_positive_prefix (H : TailScale)
     {k : ℕ} (hI : LocalControl A H G R X k)
     (hΓ : ∀ j ≤ k, ∀ l ≤ k, cls mat tr j = cls mat tr l →
       G k (fun u => inp σ φ k j u * inp σ φ k l u))
-    (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k))
     (hmax : ∀ c > (0 : ℝ), Cheap A H fun z => Limits.weightLaw (A.N z) k
       {E | ∃ j < k, cls mat tr j = oppClass mat tr k ∧
         ∃ i : Fin (A.N z), c * A.r z (A.oOut k) ≤ (X j (1 + ‖E i‖)) ^ 2}) :
-    ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ),
-      (∀ z, MeasurableSet (S z)) ∧
-      Cheap A H (fun z => Limits.weightLaw (A.N z) k (S z)ᶜ) ∧
-      ∀ z E, E ∈ S z → PositivePrefix A k z E := by
+    PositiveStop A H k := by
   classical
+  intro hq
   let ν := limLaw mat tr σ φ θ k
   let S := retained mat tr σ φ ν (oppClass mat tr k)
   have hl₂ := hT.memLp_inp (k := k) hφ
@@ -81,7 +82,6 @@ lemma prepare_positive_prefix (H : TailScale)
       ∃ i, c * A.r z (A.oOut k) ≤ (X j (1 + ‖e i‖)) ^ 2 := by
     unfold Typical
     simpa only [not_not] using hmax c hc
-  apply Typical.measurable
   refine ((hclose.and hrel).and (hκ.and hm)).mono ?_
   rintro z e ⟨⟨hseed,hE,hN⟩,hK,hx⟩
   let u := prefixRows A k z e

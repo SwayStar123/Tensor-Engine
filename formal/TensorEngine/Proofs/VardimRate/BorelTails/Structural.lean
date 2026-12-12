@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
 import TensorEngine.Proofs.VardimRate.BorelTails.RegressionEnvelope
 import TensorEngine.Proofs.VardimRate.BorelTails.StructuralStops
 
@@ -19,10 +20,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
     {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
     (hT : TestClass mat tr σ φ θ Tc) {k : ℕ}
     (hI : LocalControl A H G R X k) (hB : StageBudget A H G R X k)
-    (hp : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k) →
-      ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ), (∀ z, MeasurableSet (S z)) ∧
-        Cheap A H (fun z => Limits.weightLaw (A.N z) k (S z)ᶜ) ∧
-        ∀ z E, E ∈ S z → PositivePrefix A k z E) :
+    (hp : PositiveStop A H k) :
     PrefixGood A H R X (k+1) := by
   classical
   let ν := limLaw mat tr σ φ θ k
@@ -33,9 +31,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
   have hΩ : Typical A H k (fun z e => e ∈ Ω z) := hc
   have hpos : Typical A H k (fun z e => 0 < q → PositivePrefix A k z e) := by
     by_cases h : 0 < q
-    · obtain ⟨S,_,hs,hgood⟩ := hp h
-      have ht : Typical A H k (fun z e => e ∈ S z) := hs
-      exact ht.mono fun z e he _ => hgood z e he
+    · exact (hp h).mono fun _ _ he _ => he
     exact Typical.of_eventually (Eventually.of_forall fun _ _ h' => (h h').elim)
   obtain ⟨S,hs,hcheap,hS⟩ := (hΩ.and hpos).measurable
   have hinit : Typical A H (k+1) (fun z E => initCol E ∈ S z) :=
