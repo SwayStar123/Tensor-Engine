@@ -4189,6 +4189,7 @@ tensor_engine/defn/__init__.py
 tensor_engine/defn/accumulate.py
 tensor_engine/defn/bases.py
 tensor_engine/defn/binding.py
+tensor_engine/defn/bounds.py
 tensor_engine/defn/contractions.py
 tensor_engine/defn/correspondence.py
 tensor_engine/defn/counts.py
@@ -4199,6 +4200,7 @@ tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py
 tensor_engine/defn/laws.py
 tensor_engine/defn/layout.py
+tensor_engine/defn/limit.py
 tensor_engine/defn/mask.py
 tensor_engine/defn/matrix.py
 tensor_engine/defn/movement.py
@@ -4516,6 +4518,7 @@ tests/plants/gauss_quad.py
 tests/plants/grown.py
 tests/plants/kernel_regularity.py
 tests/plants/kinks.py
+tests/plants/limit.py
 tests/plants/memo.py
 tests/plants/moments.py
 tests/plants/objectives.py
