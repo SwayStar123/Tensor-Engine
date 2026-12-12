@@ -55,5 +55,8 @@ namespace TensorEngine
 #print axioms Programs.GenX.ParamControlled.pb_comp_pb
 #print axioms Programs.GenX.ParamControlled.localRegAt_of_paramControl
 #print axioms Programs.GenX.ParamControlled.classA_of_jointPL
+#print axioms Programs.GenX.ParamControlled.master
+#print axioms Programs.GenX.ParamControlled.uniform_stage_off_rank
+#print axioms Programs.GenX.ParamControlled.rankStableI_of_degMomentFree_A
 
 end TensorEngine

@@ -27,46 +27,6 @@ lemma as_of_complete (h : LocalConclusion p SummableRate) : LocalConclusionAS p 
   ⟨fun b hb => ae_tendsto_of_summable (h.1 b hb) P W.weights W.measurable W.marginal,
     fun f hf => ae_tendsto_of_summable (h.2 f hf) P W.weights W.measurable W.marginal⟩
 
-/-- The original program ignoring an external parameter used only in the final readout. -/
-def Spec.withReadoutParam (θ₀ : Fin l → ℝ) : ExtSpec M l :=
-  ⟨p.mat, p.tr, p.σ, fun a x => p.φ a x.1, fun a x => p.ψ a x.1, p.K, θ₀⟩
-
-lemma classA_measurable_maps (hA : ClassALoc p) :
-    (∀ k, Measurable (Function.uncurry (p.φ k))) ∧
-    (∀ k, Measurable (Function.uncurry (p.ψ k))) := by
-  constructor
-  · intro k
-    by_cases hk : k < p.K
-    · exact (hA.input k hk).measurable
-    · exact measurable_of_stacked_joint (hA.measurablePhiTail k (le_of_not_gt hk))
-  · intro k
-    by_cases hk : k ≤ p.K
-    · exact (hA.moment k hk).measurable
-    · exact measurable_of_stacked_joint (hA.measurablePsiTail k (lt_of_not_ge hk))
-
-lemma localRegAt_prod_ignore {a k : ℕ}
-    {f : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {c : Fin a → ℝ} {z : (Fin k → ℝ) → Fin k → ℝ}
-    (θ₀ : Fin l → ℝ) (hf : LocalRegAt f c z) :
-    LocalRegAt (fun (x : (Fin a → ℝ) × (Fin l → ℝ)) => f x.1) (c, θ₀) z := by
-  have hm : Measurable (fun x : ((Fin a → ℝ) × (Fin l → ℝ)) × (Fin k → ℝ) => (x.1.1, x.2)) :=
-    (measurable_fst.comp measurable_fst).prodMk measurable_snd
-  have hc : Continuous (fun x : ((Fin a → ℝ) × (Fin l → ℝ)) × (Fin k → ℝ) => (x.1.1, x.2)) :=
-    (continuous_fst.comp continuous_fst).prodMk continuous_snd
-  obtain ⟨δ, hδ, B, d, hB, hg⟩ := hf.growth
-  refine ⟨hf.measurable.comp hm, ?_, δ, hδ, B, d, hB, ?_⟩
-  · filter_upwards [hf.continuous] with ξ hξ
-    exact hξ.comp (x := ((c, θ₀), z ξ)) hc.continuousAt
-  · intro m u hm
-    exact hg m.1 u ((norm_fst_le _).trans hm)
-
-lemma extLocal_of_readoutOnly (θ₀ : Fin l → ℝ) (hA : ClassALoc p) :
-    ExtLocal (p.withReadoutParam θ₀) := by
-  obtain ⟨hφ, hψ⟩ := classA_measurable_maps p hA
-  exact ⟨fun k => (hφ k).comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd),
-    fun k => (hψ k).comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd),
-    fun k hk => localRegAt_prod_ignore θ₀ (hA.input k hk),
-    fun k hk => localRegAt_prod_ignore θ₀ (hA.moment k hk)⟩
-
 lemma independent_tests_as (he : ExtLocal e) (hm : ∀ n, Measurable (Θ n))
     (hi : ∀ n, IndepFun (Θ n) (W.weights n) P) (hΘ : ConvergesAS P Θ e.center)
     (hR : EventualRank e W Θ) (f : e.Test) (hf : e.LocalTest f)
@@ -106,7 +66,7 @@ lemma moments_as_of_ext_tests (he : ExtLocal e)
   let f : e.Test := fun m _ => m.1 j
   have heq : e.expect f = e.limit.mstar b := by
     simp [ExtSpec.expect, Spec.expect, f, j]
-  have hh := h f (moment_projection_local e he j)
+  have hh := h f (localRegAt_prod_ignore e.center (projection_local _ _ j))
   rw [heq] at hh
   filter_upwards [hh] with ω hω
   apply hω.congr'

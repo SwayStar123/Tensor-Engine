@@ -232,7 +232,7 @@ def netsor_pc_global_stage_rate_identity : Prop :=
           (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
 
 /-- Clamping preserves the limit and confines changes in the executed program to a rate-ideal exceptional event.
-    Used by: Reduces the local-growth master theorem to global stages. -/
+    Used by: Certifies that clamping preserves the program outside a rate-ideal event. -/
 def netsor_pc_clamp_reduction_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
   (_hI : RateIdeal I 2) (_hG : GlobalStage I)
@@ -246,14 +246,14 @@ def netsor_pc_clamp_reduction_identity : Prop :=
       LocalConclusion p I
 
 /-- Under rank stability, local class A moments converge to their limiting values, and tests reading the realised terminal moment converge in probability to their Gaussian expectations.
-    Used by: Probability consequence of the local clamping reduction. -/
+    Used by: Probability consequence of the local master theorem. -/
 def netsor_pc_local_master_prob_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   (_h : ClassALoc p) (_hR : RankStableG p.mat p.tr p.σ p.φ p.ψ p.K),
     LocalConclusion p ProbRate
 
 /-- Under rate-ideal rank stability, fixed-tolerance deviation probabilities of local class A moments and test averages from their Gaussian limits belong to the same rate ideal. Tests can read the realised terminal moment.
-    Used by: Transfers the global fixed-tolerance rates through the local clamp. -/
+    Used by: Local moment and test readouts at the terminal stage. -/
 def netsor_pc_local_master_rate_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
   (_hI : RateIdeal I 2) (_h : ClassALoc p) (_hR : p.rank I),

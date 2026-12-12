@@ -30,7 +30,7 @@ lemma chartBad_in_rate (hI : RateIdeal I order) (hA : p.Global) {u : ℕ} (hu : 
   classical
   let X : InMap := fun {d} => xM p.σ p.φ p.ψ (n := d)
   have hX : Meas X := meas_xM_A p.σ hA.1 hA.2.1
-  have hθ := thetaHatA_cvI hI hA hu.le hOK
+  have hθ := (global_stage_rate hI).2 p hA u hu.le hOK
   have pull {k : ℕ} {A : ∀ n, Set (Fin n → Fin k → ℝ)}
       (hA : I fun n => Limits.weightLaw n k (A n)) :
       I fun n => Limits.weightLaw n (k+1) (initCol ⁻¹' A n) := by

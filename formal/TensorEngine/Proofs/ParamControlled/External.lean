@@ -157,21 +157,6 @@ theorem external_test_transfer (hI : RateIdeal I order) (f : (Fin l → ℝ) →
 
 variable (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 
-lemma moment_projection_local (he : ExtLocal e) (b : Fin (e.K+1)) :
-    e.LocalTest (fun x _ => x.1 b) := by
-  let c : (Fin (e.K+1) → ℝ) × (Fin l → ℝ) := ((fun j => e.limit.mstar j), e.center)
-  have hc : Continuous (fun x : ((Fin (e.K+1) → ℝ) × (Fin l → ℝ)) × (Fin e.K → ℝ) => x.1.1 b) :=
-    (continuous_apply b).comp (continuous_fst.comp continuous_fst)
-  refine ⟨hc.measurable, ae_of_all _ fun _ => hc.continuousAt, 1, one_pos,
-    1 + |c.1 b|, 0, by positivity, ?_⟩
-  intro m u hm
-  have hb := (norm_le_pi_norm (m.1-c.1) b).trans ((norm_fst_le (m-c)).trans hm)
-  rw [Real.norm_eq_abs] at hb
-  simp only [pow_zero, mul_one]
-  have h := abs_add_le (m.1 b - c.1 b) (c.1 b)
-  rw [sub_add_cancel] at h
-  exact h.trans (add_le_add hb le_rfl)
-
 /-- Rate transfer from the off-rank and off-parameter-tail estimate. -/
 lemma rate_of_independent_bound (hI : RateIdeal I order) (hΘ : ParamCvI I P Θ e.center)
     (hR : I fun n => P {ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n})
@@ -205,7 +190,7 @@ lemma moments_of_ext_tests {J : (ℕ → ℝ≥0∞) → Prop} (hJ : RateIdeal J
   let j : Fin (e.K+1) := ⟨b, Nat.lt_succ_of_le hb⟩
   let f : e.Test := fun m _ => m.1 j
   have heq : e.expect f = e.limit.mstar b := by simp [ExtSpec.expect, Spec.expect, f, j]
-  have hh := (h f (moment_projection_local e he j)).congr_lim heq
+  have hh := (h f (localRegAt_prod_ignore e.center (projection_local _ _ j))).congr_lim heq
   intro ε hε
   refine hJ.mono_eventually (fun _ => prob_le_one) ((eventually_ge_atTop 1).mono fun n hn =>
     measure_mono fun ω hω => ?_) (hh ε hε)

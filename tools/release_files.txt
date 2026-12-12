@@ -1703,6 +1703,7 @@ formal/TensorEngine/Proofs/ParamControlled/Bridge.lean
 formal/TensorEngine/Proofs/ParamControlled/BridgeAdjoint.lean
 formal/TensorEngine/Proofs/ParamControlled/BridgeCovariance.lean
 formal/TensorEngine/Proofs/ParamControlled/Clamp.lean
+formal/TensorEngine/Proofs/ParamControlled/ClampBase.lean
 formal/TensorEngine/Proofs/ParamControlled/ClampExec.lean
 formal/TensorEngine/Proofs/ParamControlled/CovariateMeas.lean
 formal/TensorEngine/Proofs/ParamControlled/CovariateRow.lean
@@ -1719,6 +1720,7 @@ formal/TensorEngine/Proofs/ParamControlled/ExternalDefs.lean
 formal/TensorEngine/Proofs/ParamControlled/ExternalOsc.lean
 formal/TensorEngine/Proofs/ParamControlled/FrozenExecution.lean
 formal/TensorEngine/Proofs/ParamControlled/Global.lean
+formal/TensorEngine/Proofs/ParamControlled/Master.lean
 formal/TensorEngine/Proofs/ParamControlled/Mixed.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedGood.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedMaster.lean
@@ -1744,7 +1746,6 @@ formal/TensorEngine/Proofs/ParamControlled/RankPreimages.lean
 formal/TensorEngine/Proofs/ParamControlled/RankRelations.lean
 formal/TensorEngine/Proofs/ParamControlled/Regularity.lean
 formal/TensorEngine/Proofs/ParamControlled/StageCoordinates.lean
-formal/TensorEngine/Proofs/ParamControlled/StageGram.lean
 formal/TensorEngine/Proofs/ParamControlled/StageKernel.lean
 formal/TensorEngine/Proofs/ParamControlled/Witness.lean
 formal/TensorEngine/Proofs/ParamControlled/WitnessFixed.lean

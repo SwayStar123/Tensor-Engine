@@ -29,7 +29,8 @@ EXTRA_THEOREMS = tuple(
                  "example_readout_hypotheses", "example_feedback_hypotheses",
                  "independent_hypotheses", "external_as_hypotheses", "selected_mixed_hypotheses",
                  "selected_driven_hypotheses", "external_transfer_hypotheses",
-                 "pb_comp_pb", "localRegAt_of_paramControl", "classA_of_jointPL")
+                 "pb_comp_pb", "localRegAt_of_paramControl", "classA_of_jointPL", "master",
+                 "uniform_stage_off_rank", "rankStableI_of_degMomentFree_A")
 )
 
 NS = "Programs.GenX.NonSmooth"
@@ -464,7 +465,7 @@ NETSOR_PC_GLOBAL_STAGE_RATE = Claim(
 
 NETSOR_PC_CLAMP_REDUCTION = Claim(
     name="netsor_pc_clamp_reduction",
-    used_by="Reduces the local-growth master theorem to global stages",
+    used_by="Certifies that clamping preserves the program outside a rate-ideal event",
     statement="Clamping preserves the limit and confines changes in the executed program to a rate-ideal exceptional event.",
     terms=(),
     lean_identity=r"""
@@ -483,7 +484,7 @@ NETSOR_PC_CLAMP_REDUCTION = Claim(
 
 NETSOR_PC_LOCAL_MASTER_PROB = Claim(
     name="netsor_pc_local_master_prob",
-    used_by="Probability consequence of the local clamping reduction",
+    used_by="Probability consequence of the local master theorem",
     statement=("Under rank stability, local class A moments converge to their limiting values, and tests reading "
                "the realised terminal moment converge in probability to their Gaussian expectations."),
     terms=(),
@@ -496,7 +497,7 @@ NETSOR_PC_LOCAL_MASTER_PROB = Claim(
 
 NETSOR_PC_LOCAL_MASTER_RATE = Claim(
     name="netsor_pc_local_master_rate",
-    used_by="Transfers the global fixed-tolerance rates through the local clamp",
+    used_by="Local moment and test readouts at the terminal stage",
     statement=("Under rate-ideal rank stability, fixed-tolerance deviation probabilities of local class A "
                "moments and test averages from their Gaussian limits belong to the same rate ideal. "
                "Tests can read the realised terminal moment."),

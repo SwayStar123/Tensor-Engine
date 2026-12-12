@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ParamControlled.StageCoordinates
 import TensorEngine.Proofs.ParamControlled.OffRankUniform
 import TensorEngine.Proofs.ParamControlled.StageKernel
 import TensorEngine.Proofs.ParamControlled.OffRankPrefix

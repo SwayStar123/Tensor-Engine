@@ -122,7 +122,7 @@ private lemma local_empGram_cvI {u : ℕ} (hu : u < p.K) (hA : ClassALoc p)
   let q := p.clamped δ
   have hq := classA_clamp p hA hδ hr
   obtain ⟨hPq, hE⟩ := pivotsOKI_clamp_prefix p hI (global_stage_rate hI).1 hδ hq u hu.le hP
-  have hθ := thetaHatA_cvI hI hq hu.le hPq u le_rfl
+  have hθ := (master hI q (global_to_local q hq) hu.le hPq).1
   have hC := contAt_star q.mat q.tr q.σ hq hu.le
   have hreg (t : ℕ) : LocReg (fun θ e => inpM q.σ q.φ θ u t (zG q.mat q.tr q.σ q.φ u θ e)) (q.star u) :=
     locReg_inp_zGA q.mat q.tr q.σ hq.1 (q.star u) hC t fun ht =>
@@ -133,7 +133,7 @@ private lemma local_empGram_cvI {u : ℕ} (hu : u < p.K) (hA : ClassALoc p)
   have hGram : CvI SummableRate (matsLaw M)
       (fun n X => empGram (xM q.σ q.φ q.ψ) (q.rows u n X) a b)
       (gramG q.mat q.tr q.σ q.φ u (q.star u) a b) := by
-    refine cvI_rows_of_resample hq (fun _ => measurable_empGram_of _ hX measurable_id a b)
+    refine cvI_rows_of_resample (global_to_local q hq) (fun _ => measurable_empGram_of _ hX measurable_id a b)
       (hlln.congr fun n E => ?_)
     symm
     have hrow := rowInv_all q.mat q.tr q.σ q.φ q.ψ (K := q.K) u hu.le E

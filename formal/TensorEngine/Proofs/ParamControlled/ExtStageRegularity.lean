@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.OffRankEvents
-import TensorEngine.Proofs.ParamControlled.Clamp
+import TensorEngine.Proofs.ParamControlled.ClampBase
 import TensorEngine.Proofs.ParamControlled.CovariateRow
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
