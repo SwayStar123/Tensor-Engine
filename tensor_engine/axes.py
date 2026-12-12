@@ -49,7 +49,10 @@ SAME_AS_FIRST = IDENTITY_METHODS | {"neg", "abs", "exp", "log", "sqrt", "rsqrt",
                                     "tril", "cumsum", "cumprod", "zeros_like", "ones_like", "full_like", "empty_like",
                                     "rand_like", "randn_like", "index_add", "index_add_", "scatter",
                                     "scatter_", "scatter_add", "scatter_add_", "index_copy", "index_put",
-                                    "index_put_", "masked_scatter", "nan_to_num"}
+                                    "index_put_", "masked_scatter", "nan_to_num", "long", "int", "half",
+                                    "double", "bool", "bfloat16", "copy_", "add_", "mul_", "sub_", "div_",
+                                    "masked_fill_", "normal_", "uniform_", "zero_", "fill_", "clamp_", "clip",
+                                    "clip_", "tensor_engine.frontend.multiplier"}
 ENTRYWISE_MODULES = (nn.RMSNorm, nn.LayerNorm, nn.Dropout, nn.Identity, nn.ReLU, nn.GELU, nn.SiLU, nn.Tanh,
                      nn.Sigmoid, nn.Softmax, nn.ReLU6, nn.LeakyReLU, nn.ELU, nn.Hardtanh, nn.Mish, nn.Hardswish,
                      nn.modules.batchnorm._BatchNorm, nn.GroupNorm, nn.modules.instancenorm._InstanceNorm)
@@ -168,7 +171,7 @@ class AxisProg:
         if type(v0) is int:
             self.scalars[n.name] = self.count(n, values)
             return
-        if isinstance(v0, (tuple, list)) and key in ("split", "chunk"):
+        if isinstance(v0, (tuple, list)) and key in ("split", "chunk", "tensor_split"):
             return self.split(n, values)
         if isinstance(v0, (tuple, list)) and key in TUPLES:
             return _tuple(self, n, values)
@@ -182,7 +185,7 @@ class AxisProg:
         if key in ENTRYWISE:
             return self.entrywise(n, values, [a for a in _inputs(n) if a.name in self.bodies])
         if key in SAME_AS_FIRST:
-            return self.entrywise(n, values, [n.args[0]])
+            return self.entrywise(n, values, _inputs(n)[:1])        # the first tensor, by position or keyword
         handler = BINDINGS.get(key)
         if handler is None:
             raise Unbound(f"{key or n.target} has no binding row")
@@ -290,7 +293,7 @@ class AxisProg:
         self.ein(n.name, [(x.name, [*lead, "i"]), (weight, ["o", "i"])], [*lead, "o"], values)
 
     def module(self, n, values, module) -> None:
-        x = n.args[0] if n.args else None
+        x = (_inputs(n) or [None])[0]
         if isinstance(module, ENTRYWISE_MODULES):
             return self.entrywise(n, values, [x])
         if isinstance(module, nn.Linear):
@@ -310,6 +313,8 @@ class AxisProg:
             return self.adaptive(n, values, x, _each(module.output_size, ADAPTIVE_MODULES[type(module)]))
         if isinstance(module, nn.Upsample):
             return self.interpolate(n, values, x, module.size, module.scale_factor, module.mode)
+        if isinstance(module, nn.Flatten):
+            return self.ix(n.name, x.name, [_flattened(self, x, module.start_dim, module.end_dim)], values)
         if isinstance(module, nn.Unfold):
             return self.im2col(n, values, x, module.kernel_size, module.dilation, module.padding, module.stride)
         raise Unbound(f"module {type(module).__name__} has no binding row")
@@ -457,8 +462,8 @@ class AxisProg:
         if sum(i is Ellipsis for i in index) > 1:
             raise Unbound("an index with two ellipses")
         kinds = [self.index_kind(i) for i in index]
-        tensors = "tensor" in kinds or "mask" in kinds
-        width = {"int": 1, "slice": 1, "tensor": 1, "none": 0, "ellipsis": 0}
+        tensors = bool({"tensor", "mask", "list"} & set(kinds))
+        width = {"int": 1, "slice": 1, "tensor": 1, "list": 1, "none": 0, "ellipsis": 0}
         consumed = sum(self.records[0][i.name].dim() if kind == "mask" else width[kind] for i, kind in zip(index, kinds))
         axis, read, instructions, advanced = 0, 0, [], []     # output axis so far, source axis read so far
         for p, (i, kind) in enumerate(zip(index, kinds)):
@@ -500,6 +505,8 @@ class AxisProg:
             return "int"
         if isinstance(i, fx.Node) and isinstance(self.records[0].get(i.name), torch.Tensor):
             return "mask" if self.records[0][i.name].dtype == torch.bool else "tensor"
+        if isinstance(i, (list, tuple)) and all(type(j) is int for j in i):
+            return "list"
         raise Unbound(f"an index item {type(i).__name__}")
 
     def gathered(self, n, values, basic: str, rank: int, advanced: list) -> None:
@@ -514,12 +521,17 @@ class AxisProg:
             instructions.append(_radix([_product([s(a) for a in indexed]), *(s(a) for a in others)]))
         tensors = [i for _, kind, i, _ in advanced if kind == "tensor"]
         masks = [i for _, kind, i, _ in advanced if kind == "mask"]
+        lists = [i for _, kind, i, _ in advanced if kind == "list"]
         adjacent = [p for p, *_ in advanced] == list(range(advanced[0][0], advanced[-1][0] + 1))
         first = indexed[0] if adjacent else 0
         if masks:
             if len(advanced) > 1:
                 raise Unbound("a boolean mask beside other advanced indices")
             dims = [self.literal(f"lt:{n.name}:mask", [v.shape[first] for v in values])]
+        elif lists:         # a list of ints indexes as the tensor of them
+            if tensors or len(lists) > 1:
+                raise Unbound("a list index beside other tensor indices")
+            dims = [len(lists[0])]
         elif len(tensors) == 1:
             dims = [("s", tensors[0].name, k) for k in range(self.rank(tensors[0]))]
         else:
@@ -825,24 +837,56 @@ def _perm(prog: AxisProg, n, values):
     prog.ix(n.name, source.name, [f"perm {rank} {' '.join(map(str, order))}"], values)
 
 
+def _flattened(prog: AxisProg, source, start: int, end: int) -> str:
+    """The reshape merging axes start..end of ``source``."""
+    rank = prog.rank(source)
+    start, end = start % rank, end % rank
+    return _radix([*(("s", source.name, k) for k in range(start)), "?",
+                   *(("s", source.name, k) for k in range(end + 1, rank))])
+
+
 def _reshape(prog: AxisProg, n, values):
     source, key = n.args[0], op_key(n)
     rank = prog.rank(source)
-    kept = lambda ks: [("s", source.name, k) for k in ks]      # noqa: E731
     if key == "flatten":
-        start = (n.args[1] if len(n.args) > 1 else n.kwargs.get("start_dim", 0)) % rank
-        end = (n.args[2] if len(n.args) > 2 else n.kwargs.get("end_dim", -1)) % rank
-        outs = [*kept(range(start)), "?", *kept(range(end + 1, rank))]
-    elif key == "unflatten":
+        return prog.ix(n.name, source.name, [_flattened(prog, source, node_argument(n, "start_dim", 1, 0),
+                                                        node_argument(n, "end_dim", 2, -1))], values)
+    if key == "unflatten":
         dim = n.args[1] % rank
-        sizes = ["?" if s == -1 else prog.scalar(n, (2, j), s) for j, s in enumerate(n.args[2])]
-        outs = [*kept(range(dim)), *sizes, *kept(range(dim + 1, rank))]
-    elif len(n.args) == 2 and _shape_of(n.args[1]) is not None:
-        like = _shape_of(n.args[1])
-        outs = [("s", like.name, k) for k in range(prog.rank(like))]
+        written = n.args[2]
+        sizes = prog.sizes[written.name] if isinstance(written, fx.Node) and written.name in prog.sizes else \
+            ["?" if s == -1 else prog.scalar(n, (2, j), s) for j, s in enumerate(written)]
+        outs = [*(("s", source.name, k) for k in range(dim)), *sizes,
+                *(("s", source.name, k) for k in range(dim + 1, rank))]
+    elif key in ("view_as", "reshape_as"):
+        outs = [("s", n.args[1].name, k) for k in range(prog.rank(n.args[1]))]
     else:
         outs = prog.extents(n)
     prog.ix(n.name, source.name, [_radix(outs)], values)
+
+
+def _attribute(prog: AxisProg, n, values):
+    """A tensor attribute: `.T` / `.H` reverse the axes, `.mT` / `.mH` swap the last two (`perm`)."""
+    source, name = n.args
+    rank = prog.rank(source)
+    order = list(range(rank))
+    if name in ("T", "H"):
+        order.reverse()
+    elif name in ("mT", "mH"):
+        order[-2:] = order[:-3:-1]
+    elif name not in ("data", "real"):
+        raise Unbound(f"a tensor attribute {name}")
+    prog.ix(n.name, source.name, [f"perm {rank} {' '.join(map(str, order))}"], values)
+
+
+def _one_hot(prog: AxisProg, n, values):
+    """A new trailing axis of the class count (the per-build size where torch infers it)."""
+    ids = n.args[0]
+    rank = prog.rank(ids)
+    classes = node_argument(n, "num_classes", 1, -1)
+    count = prog.literal(f"lt:{n.name}", [v.shape[-1] for v in values]) if classes == -1 else \
+        prog.scalar(n, (1,) if len(n.args) > 1 else ("num_classes",), classes)
+    prog.ix(n.name, ids.name, [f"bc {rank} {ext(count)}"], values)
 
 
 def _unsqueeze(prog: AxisProg, n, values):
@@ -1034,7 +1078,7 @@ def _attention(prog: AxisProg, n, values):
 def _reduce(prog: AxisProg, n, values, name: str | None = None):
     """A reduction over its dims (all for an empty list), kept as size-1 axes under keepdim; ``name``: the program
     node it writes (a tuple-valued op's elements, unchecked), else ``n``'s."""
-    source = n.args[0]
+    source = node_argument(n, "input", 0)
     rank = prog.rank(source)
     dims = node_argument(n, "dim", 1)
     keep = node_argument(n, "keepdim", 2, False)
@@ -1055,7 +1099,7 @@ def _reduce(prog: AxisProg, n, values, name: str | None = None):
 def _tuple(prog: AxisProg, n, values) -> None:
     """An op returning tensors of one type (values and indices, or `unbind`'s slices): their shared program node
     (`#elements`), which each `getitem` of it reads."""
-    source, key, name = n.args[0], op_key(n), f"{n.name}#elements"
+    source, key, name = node_argument(n, "input", 0), op_key(n), f"{n.name}#elements"
     rank = prog.rank(source)
     if key in ("sort", "cummax", "cummin"):
         prog.ix(name, source.name, [_identity(rank)])
@@ -1122,7 +1166,8 @@ def _unfold(prog: AxisProg, n, values):
 
 BINDINGS = {
     **dict.fromkeys(("transpose", "swapaxes", "permute", "t"), _perm),
-    **dict.fromkeys(("view", "reshape", "flatten", "unflatten"), _reshape),
+    **dict.fromkeys(("view", "reshape", "flatten", "unflatten", "view_as", "reshape_as"), _reshape),
+    "getattr": _attribute, "one_hot": _one_hot,
     "unsqueeze": _unsqueeze, "squeeze": _squeeze, "expand": _expand, "repeat_interleave": _repeat_interleave,
     **dict.fromkeys(("cat", "concat", "concatenate"), _cat),
     "linear": _linear, **dict.fromkeys(("matmul", "bmm"), _matmul),
