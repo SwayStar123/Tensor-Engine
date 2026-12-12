@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundaryCenter
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

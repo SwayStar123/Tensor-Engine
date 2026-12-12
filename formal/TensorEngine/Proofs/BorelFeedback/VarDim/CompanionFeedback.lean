@@ -86,9 +86,9 @@ private lemma companion_admission {σ : Fin 1 → ℝ} (hs : σ ∈ sigmaBox rec
     · exact PolyBounded.const 1
     · rw [show Q.freeze p 2 = fun u => u 0 from funext hf]
       exact polyBounded_eg 0
-  haveI : IsProbabilityMeasure (Q.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
-  haveI : IsProbabilityMeasure (Q.pop p 2).law := population_probability hB (by decide : 2 ≤ 3)
-  haveI : IsProbabilityMeasure (Q.pop p 3).law := population_probability hB le_rfl
+  have : IsProbabilityMeasure (Q.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
+  have : IsProbabilityMeasure (Q.pop p 2).law := population_probability hB (by decide : 2 ≤ 3)
+  have : IsProbabilityMeasure (Q.pop p 3).law := population_probability hB le_rfl
   obtain ⟨hp0,_,hk,hcoef⟩ := repeat_unit Q p rfl rfl rfl (fun _ => rfl) (fun _ => rfl)
   have hp2 : 0 < Q.pivot p 2 := by
     apply positive_third Q p hB (by decide : 2 ≤ 3) (fun _ => rfl) rfl h2 _ one_pos

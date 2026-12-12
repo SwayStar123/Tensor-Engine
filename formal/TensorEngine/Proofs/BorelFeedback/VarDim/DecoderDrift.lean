@@ -36,7 +36,9 @@ private lemma aligned_shift (D : Decoder76) (hD : GoodDecoder76 D)
     {N m : ℕ} (hm : 0 < m) (he : N = m^2)
     (hL : 12 * logScale N ≤ √(m:ℝ) * ((driftBase/2) / logScale N)) :
     ∀ᵐ u ∂(stdPi N).prod (stdPi N), u ∉ badInput N → 12 * logScale N ≤ shift76 D m u := by
-  have hN : 0 < N := by rw [he]; positivity
+  have hN : 0 < N := by
+    rw [he]
+    positivity
   have hgood := hD.2.2.2.2.2.2.2.2.2 N hN
   filter_upwards [hgood] with x hx
   intro hg

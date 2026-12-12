@@ -127,7 +127,7 @@ lemma signed_sine_sample (hn : 0 < n) : ∀ᵐ z ∂(stdPi n).prod (stdPi n),
     have hi : Measurable (fun x : Row n => x i) := measurable_pi_apply _
     apply ae_of_ae_map hi.aemeasurable (p := fun u : ℝ => u ≠ 0)
     rw [← stdG_fin,map_coord]
-    haveI : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
+    have : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
     simp [ae_iff]
   filter_upwards [Measure.quasiMeasurePreserving_fst.ae hall,
     Measure.quasiMeasurePreserving_snd.ae hnz] with z h h'

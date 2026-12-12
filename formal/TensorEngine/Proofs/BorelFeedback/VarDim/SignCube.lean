@@ -133,7 +133,7 @@ variable [Fintype ι]
 def av (f : Cube ι → ℝ) := (Fintype.card (Cube ι) : ℝ)⁻¹ * ∑ x, f x
 
 lemma av_const (c : ℝ) : av (ι := ι) (fun _ => c) = c := by
-  simp [av,inv_mul_cancel_left₀ (by positivity : (Fintype.card (Cube ι):ℝ) ≠ 0)]
+  simp [av]
 
 lemma av_add (f g : Cube ι → ℝ) : av (fun x => f x + g x) = av f + av g := by
   simp only [av,sum_add_distrib,mul_add]
@@ -216,9 +216,13 @@ theorem Degree.fourth (hf : Degree s d f) :
       have hc : av (fun x => a x^2*b x^2) ≤ A*B := by
         apply le_of_sq_le_sq _ (mul_nonneg hA hB)
         rw [mul_pow]
-        have hn : 0 ≤ av (fun x => b x^4) := by unfold av; positivity
+        have hn : 0 ≤ av (fun x => b x^4) := by
+          unfold av
+          positivity
         exact (av_cauchy a b).trans (mul_le_mul hA' hB' hn (sq_nonneg _))
-      rw [h2,h4,mul_add,show 3^(d+1) * av (fun x => b x^2) = 3*B by unfold B; ring]
+      rw [h2,h4,mul_add,show 3^(d+1) * av (fun x => b x^2) = 3*B by
+        unfold B
+        ring]
       change _ ≤ (A+3*B)^2
       nlinarith [sq_nonneg B]
 

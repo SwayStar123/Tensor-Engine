@@ -1,9 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.GaussianFourth
 import TensorEngine.Proofs.AttnBall.SmallBall
-import TensorEngine.Proofs.L2Basics
-import TensorEngine.Proofs.BorelFeedback.VarDim.WickWalk
-import TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
+import TensorEngine.Proofs.BorelFeedback.VarDim.GaussianFourth
+import TensorEngine.Proofs.BorelFeedback.VarDim.WickWalk
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

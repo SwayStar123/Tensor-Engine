@@ -82,6 +82,7 @@ namespace TensorEngine
 #print axioms vardim_borel_witness_identity_holds
 #print axioms vardim_companion_identify_identity_holds
 #print axioms vardim_stein_direct_necessity_identity_holds
+#print axioms vardim_stein_monomial_necessity_identity_holds
 #print axioms vardim_counterexample_6a_identity_holds
 #print axioms vardim_counterexample_6b_identity_holds
 #print axioms vardim_counterexample_76_identity_holds

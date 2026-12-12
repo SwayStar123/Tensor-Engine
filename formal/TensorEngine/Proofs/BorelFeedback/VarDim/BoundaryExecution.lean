@@ -1,11 +1,10 @@
 import Mathlib.Data.Rat.Denumerable
+import TensorEngine.Proofs.BorelFeedback.C3Decoder
+import TensorEngine.Proofs.BorelFeedback.GaussianColumn
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundaryModel
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundarySwitch
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
-import TensorEngine.Proofs.BorelFeedback.C3Decoder
-import TensorEngine.Proofs.BorelFeedback.GaussianColumn
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -262,7 +261,6 @@ lemma boundary_dilation :
   refine hj.trans (measure_mono_ae ?_)
   filter_upwards [boundary_injective (profile6A j)] with W hw
   intro hW
-  change 1 ≤ |(program6A (steer6A F)).average .source (profile6A j) 1 (test6A q) W|
   rw [steering_test _ q F hf W hw.1 hw.2 hW,abs_one]
 
 end TensorEngine.BorelFeedback.VarDim

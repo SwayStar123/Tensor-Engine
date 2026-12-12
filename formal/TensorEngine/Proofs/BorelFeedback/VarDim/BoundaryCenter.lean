@@ -131,7 +131,9 @@ lemma boundary_c3_decoder :
     rw [show decoderInput6A = id from funext decoderInput6A_eq,Function.comp_id]
     change Tendsto Φ (𝓝 t) (𝓝 (Φ t))
     rw [he]
-    have hcont : Continuous (fun x : Row 3 => delta6A (x 0)) := by unfold delta6A; fun_prop
+    have hcont : Continuous (fun x : Row 3 => delta6A (x 0)) := by
+      unfold delta6A
+      fun_prop
     have hl := hcont.tendsto t
     rw [show delta6A (t 0) = 0 from max_eq_right (sub_nonpos.2 ht)] at hl
     exact squeeze_zero_norm (fun u => (Real.norm_eq_abs _).trans_le (hbound u).1) hl

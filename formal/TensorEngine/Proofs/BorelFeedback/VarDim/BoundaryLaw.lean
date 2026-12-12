@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundaryGeometry
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -117,14 +118,18 @@ lemma continuous_code_shift :
   let ν := standardNormal.prod standardNormal
   have hd : dyadics.Countable :=
     (Set.countable_range (fun p : ℕ × ℕ => (p.2:ℝ)/(2:ℝ)^p.1)).mono
-      (by rintro x ⟨k,v,_,_,rfl⟩; exact ⟨(k,v),rfl⟩)
+      (by
+        rintro x ⟨k,v,_,_,rfl⟩
+        exact ⟨(k,v),rfl⟩)
   have hs : Function.Injective squash := by
     intro x y he
     unfold squash at he
     exact Real.arctan_injective ((div_left_inj' Real.pi_ne_zero).1 (add_left_cancel he))
   have : NullSingletonClass standardNormal := nullSingletonClass_gaussianReal one_ne_zero
   have hlim (t : ℝ) : ∀ᵐ x ∂ν, squash (x.1+t*x.2) ∉ dyadics := by
-    have hm : Measurable squash := by unfold squash; fun_prop
+    have hm : Measurable squash := by
+      unfold squash
+      fun_prop
     have hM : MeasurableSet {x : ℝ × ℝ | squash (x.1+t*x.2) ∉ dyadics} :=
       (hd.measurableSet.preimage (hm.comp (measurable_fst.add (measurable_const.mul measurable_snd)))).compl
     unfold ν

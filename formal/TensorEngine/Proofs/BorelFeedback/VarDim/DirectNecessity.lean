@@ -55,7 +55,9 @@ lemma chain_regular (chain : List ℕ) (hchain : chain.IsChain fun a b => a ∈ 
         simp only [List.foldl_cons]
         apply ih ht
         by_cases hj : j = e.2
-        · have he : e.1 ∈ U.reads j := by rw [hj]; exact hl e (by simp)
+        · have he : e.1 ∈ U.reads j := by
+            rw [hj]
+            exact hl e (by simp)
           have hc := U.causal j e.1 he
           exact Or.inr ⟨⟨e.1, hc.1⟩, he, fun u => by
             rw [ite_eq_left hj]

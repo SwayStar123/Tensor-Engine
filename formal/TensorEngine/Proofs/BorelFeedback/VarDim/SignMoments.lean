@@ -117,7 +117,7 @@ lemma moment_limit (k : ℕ) : Tendsto (moment k) atTop (𝓝 (normalMoment k)) 
     match k with
     | 0 =>
       unfold moment
-      simp only [moment,pow_zero,av_const,normalMoment_zero]
+      simp only [pow_zero,av_const,normalMoment_zero]
       exact tendsto_const_nhds
     | 1 =>
       simp only [show moment 1 = fun _ => 0 from funext moment_one,normalMoment_one]

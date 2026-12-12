@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.BoundaryLaw
 import TensorEngine.Proofs.BorelFeedback.C3Population
-import TensorEngine.Proofs.BorelFeedback.H1Projection
+import TensorEngine.Proofs.BorelFeedback.VarDim.BoundaryLaw
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

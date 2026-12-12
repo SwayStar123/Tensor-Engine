@@ -96,8 +96,12 @@ private lemma half_rank (n : PosProfile (Fin 2)) (hn : 2 ≤ n.1 0) :
       rw [hx1,hx0,ite_eq_left hlt,ite_eq_left hlt,hy,mul_one,mul_comm (b 0)] at hh
       exact mul_left_cancel₀ ha hh
     by_contra! hpos
-    let i : Fin m := ⟨0,by unfold m; omega⟩
-    let j : Fin m := ⟨1,by unfold m; omega⟩
+    let i : Fin m := ⟨0,by
+      unfold m
+      omega⟩
+    let j : Fin m := ⟨1,by
+      unfold m
+      omega⟩
     have hp : 0 < max (avg (Y W)) 0 := hpos.trans_le (le_max_left _ _)
     have heq := mul_left_cancel₀ hp.ne'
       (add_left_cancel ((he i).trans (he j).symm))

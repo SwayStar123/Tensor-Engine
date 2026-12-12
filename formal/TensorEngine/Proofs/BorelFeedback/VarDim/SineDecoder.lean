@@ -156,7 +156,9 @@ private lemma selected_continuous {pick : Row 2 → ℕ × ℕ}
   obtain ⟨N,hN⟩ := eventually_atTop.1 (Metric.tendsto_nhds.1 hg ε hε)
   have hs : ∀ᶠ u in 𝓝 t, |u 1| < (2:ℝ)⁻¹ ^ N :=
     ((continuous_apply (1 : Fin 2)).abs.tendsto t).eventually
-      (gt_mem_nhds (by rw [ht,abs_zero]; positivity))
+      (gt_mem_nhds (by
+        rw [ht,abs_zero]
+        positivity))
   filter_upwards [hs] with u hu
   have h := hp u
   split at h
@@ -217,7 +219,10 @@ lemma decoder76_exists : ∃ D : Decoder76, GoodDecoder76 D := by
   have he : D.frequency = (fun t => ((max (pick t).1 (pick t).2 : ℕ):ℝ)⁻¹) := by
     funext t
     rw [max_eq_right (hfreq t)]
-  refine ⟨ha.1,by change ((pick t₀).2:ℝ)⁻¹ = 0; simp [hzero],ha.2,by rw [he]; exact hi.2,?_⟩
+  have hb₀ : D.frequency t₀ = 0 := by
+    change ((pick t₀).2:ℝ)⁻¹ = 0
+    simp [hzero]
+  refine ⟨ha.1,hb₀,ha.2,he.symm ▸ hi.2,?_⟩
   intro n hn
   filter_upwards [signed_sine_sample hn] with z hz
   let y (i : Fin n) := z.1 i * Real.sign (z.2 i)

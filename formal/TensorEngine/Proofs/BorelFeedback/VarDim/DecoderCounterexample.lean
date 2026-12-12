@@ -1,8 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderDrift
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
-import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -118,7 +116,7 @@ private lemma decoder76_law (D : Decoder76) :
   let P := program76 D
   let p := P.edgeScales 0
   let N := gaussianReal 0 1
-  letI : IsProbabilityMeasure (P.pop p 0).law :=
+  have : IsProbabilityMeasure (P.pop p 0).law :=
     inferInstanceAs (IsProbabilityMeasure (Measure.dirac (Fin.elim0 : Row 0)))
   obtain ⟨hq, hl⟩ := fresh_normal_step (k := 0) P (fun _ h => (Nat.not_lt_zero _ h).elim)
     (fun _ => rfl)
@@ -132,7 +130,7 @@ private lemma decoder76_law (D : Decoder76) :
       rw [show i = Fin.last 0 from Fin.fin_one_eq_zero i, Fin.snoc_last]
       rfl
     rw [he, ← Measure.map_map hs measurable_snd, Measure.map_snd_prod, measure_univ, one_smul]
-  letI : IsProbabilityMeasure (P.pop p 1).law := by
+  have : IsProbabilityMeasure (P.pop p 1).law := by
     rw [h₁]
     exact (Measure.isProbabilityMeasure_map_iff hs.aemeasurable).2 inferInstance
   have hnew : ∀ i < 1, cls P.mat P.tr i ≠ cls P.mat P.tr 1 := by
@@ -242,7 +240,7 @@ lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :
   let t := (P.pop p 2).θ
   obtain ⟨h0, h1, hl⟩ := decoder76_law D
   obtain ⟨ha, hb, hz⟩ := decoder76_theta D h
-  letI : IsProbabilityMeasure (P.pop p 2).law := by
+  have : IsProbabilityMeasure (P.pop p 2).law := by
     rw [hl]
     have hm : Measurable (fun x : ℝ × ℝ => (![x.1, x.2] : Row 2)) := by
       apply measurable_pi_iff.2
@@ -312,7 +310,6 @@ lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :
       (measurable_id (α := ℝ)).aestronglyMeasurable
     rw [Measure.map_snd_prod, measure_univ, one_smul] at he
     exact he.symm.trans integral_id_gaussianReal
-
 
 /-- CE 7.6: feedback can hide the opposite read in moment scalars although it is absent from the G-only graph. -/
 theorem vardim_counterexample_76 :

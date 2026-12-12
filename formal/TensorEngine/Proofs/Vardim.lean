@@ -1,14 +1,14 @@
 /- Checked CDC-network claims for commensurate, real-ratio and varying profiles. -/
 import TensorEngine.Generated.Vardim
-import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
-import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
-import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
-import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
 import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
+import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
+import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
+import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 import TensorEngine.Proofs.VardimRate.BorelInitial
 import TensorEngine.Proofs.VardimRate.ForwardFeedback
 import TensorEngine.Proofs.VardimRate.SharedRate
@@ -363,6 +363,10 @@ theorem vardim_counterexample_6b_identity_holds : vardim_counterexample_6b_ident
 
 theorem vardim_counterexample_76_identity_holds : vardim_counterexample_76_identity :=
   BorelFeedback.VarDim.vardim_counterexample_76
+
+theorem vardim_stein_monomial_necessity_identity_holds : vardim_stein_monomial_necessity_identity := by
+  intro C _ _ _ M U k r T
+  exact BorelFeedback.VarDim.vardim_stein_monomial_necessity U T
 
 theorem vardim_transpose_spike_degree_identity_holds : vardim_transpose_spike_degree_identity :=
   VardimRate.spikeDegree_le

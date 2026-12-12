@@ -108,7 +108,7 @@ lemma rect_pivots (p : Scales) (h0 : p.σ 0 = 1) (h1 : p.σ 1 = 1) (h2 : 0 < p.�
       0 < rectWitness.pivot p 2 ∧
       rectWitness.keep p 1 (cls rectWitness.mat rectWitness.tr 1) = {0} ∧ rectWitness.coef p 1 0 = 1 := by
   let P := rectWitness
-  haveI : IsProbabilityMeasure (P.pop p 1).law := population_probability rect_borel (by decide : 1 ≤ 2)
+  have : IsProbabilityMeasure (P.pop p 1).law := population_probability rect_borel (by decide : 1 ≤ 2)
   obtain ⟨ha,hb,hs,hc⟩ := repeat_unit P p rfl h0 h1 (fun _ => rfl) (fun _ => rfl)
   refine ⟨ha,hb,?_,hs,hc⟩
   have hθ : (P.pop p 2).θ 0 = 0 := by

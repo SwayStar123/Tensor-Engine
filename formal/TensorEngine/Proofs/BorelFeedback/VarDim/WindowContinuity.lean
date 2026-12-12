@@ -100,7 +100,9 @@ lemma HCont.osc {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
       refine ⟨(hd r hr hr').1.comp hM,fun u => ⟨((hd r hr hr').2 _).1,(hDb r hr hr' _).trans ?_⟩⟩
       rw [mul_assoc, ← mul_pow]
       exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
-        (by rw [mul_add,mul_one]; exact add_le_add hL (hb u)) _) hC
+        (by
+          rw [mul_add,mul_one]
+          exact add_le_add hL (hb u)) _) hC
     · intro r hr hr'
       have hi := hD.integrable r hr hr'
       rw [← hp] at hi
@@ -148,7 +150,9 @@ lemma hcont_affine_coord (hμ : PolyMoments μ) (θ : Row L) (a : ℝ) (i : Fin 
     {g : Row L → ℝ} (hm : Measurable g) (hl : ∀ t, |g t - g θ| ≤ ‖t-θ‖) :
     HCont 1 μ θ (fun x => a + g x.2 * x.1 i) := by
   let A := 1 + |a| + |g θ|
-  have hA : 1 ≤ A := by unfold A; linarith [abs_nonneg a,abs_nonneg (g θ)]
+  have hA : 1 ≤ A := by
+    unfold A
+    linarith [abs_nonneg a,abs_nonneg (g θ)]
   have hb (t) (ht : ‖t-θ‖ ≤ 1) : |g t| ≤ A := by
     have hh := abs_add_le (g t-g θ) (g θ)
     rw [sub_add_cancel] at hh
@@ -159,7 +163,9 @@ lemma hcont_affine_coord (hμ : PolyMoments μ) (θ : Row L) (a : ℝ) (i : Fin 
   · intro u t ht
     refine (abs_add_le _ _).trans ?_
     rw [abs_mul,pow_one,mul_add,mul_one]
-    exact add_le_add (by unfold A; linarith [abs_nonneg (g θ)])
+    exact add_le_add (by
+      unfold A
+      linarith [abs_nonneg (g θ)])
       (mul_le_mul (hb _ ht) (hi _) (abs_nonneg _) (zero_le_one.trans hA))
   · intro r hr hr' u v t hv ht
     have hv' : |v i - u i| ≤ r := (hi (v-u)).trans hv

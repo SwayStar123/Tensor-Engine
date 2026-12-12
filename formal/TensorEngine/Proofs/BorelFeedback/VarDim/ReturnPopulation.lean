@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
 import TensorEngine.Proofs.BorelFeedback.VarDim.FirstColumn
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
-import TensorEngine.Proofs.GaussMoments
+import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
