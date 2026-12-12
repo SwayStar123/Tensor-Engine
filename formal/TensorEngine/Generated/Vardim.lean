@@ -3,7 +3,7 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundarySwitch
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderExecution
-import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
+import TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore
 import TensorEngine.Proofs.Blocks.CDCIID
 import TensorEngine.Proofs.Blocks.CDCWitness
@@ -1103,6 +1103,24 @@ def vardim_stein_direct_necessity_identity : Prop :=
         Tendsto (fun j => minDim (n j).1) atTop atTop →
         (∀ B : ℝ, Tendsto (fun j => matsLaw M (Width (n j)) {W | chainMean U [r,k] k (n j) W ≤ B}) atTop (𝓝 0)) ∧
         CosOscillates U (r := r) (k := k) n)
+
+/-- Every refocusing tree admits a linear chain witness. Its expected output mean dominates the product of closing width ratios' square roots, with a degree-dependent positive lower tail at half that product. Divergence rules out tightness. A positive class exponent yields a quadratic-width schedule; divergence of the root edge ratio itself requires distinct endpoints.
+    Used by: Necessity of the refocusing monomial bounds for rectangular transpose reuse; no rule consumes it. -/
+def vardim_stein_monomial_necessity_identity : Prop :=
+  open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
+      (U : Usage C M) {k r : ℕ} (T : Refocusing U k r),
+      ChainAdmissible U T.chain k ∧
+      (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
+      (∀ n : PosProfile C, (1 : ℝ≥0∞) / (16 * 9 ^ (2*T.right.length-1)) ≤
+        matsLaw M (Width n) {W | Refocusing.monomial U T n / 2 ≤ |chainMean U T.chain k n W|}) ∧
+      (∀ n, Tendsto (fun j => Refocusing.monomial U T (n j)) atTop atTop →
+        ¬ ScheduleTight n (fun j => chainMean U T.chain k (n j))) ∧
+      (∀ a, 0 < Refocusing.exponent U T a →
+        Tendsto (fun j => Refocusing.monomial U T (wideClass a j)) atTop atTop) ∧
+      (∀ a b, U.skeleton.edge k = (a,b) → a ≠ b → 0 < Refocusing.exponent U T a →
+        Tendsto (fun j => ((wideClass a j).1 a : ℝ) / (wideClass a j).1 b) atTop atTop ∧
+        ¬ ScheduleTight (wideClass a) (fun j => chainMean U T.chain k (wideClass a j)))
 
 /-- An exact moving rank event can hold for every draw on a balanced rectangular schedule, with the restricted hypotheses throughout the box and continuous scalar and zero observable centres, yet empirical deviations have probability bounded away from zero.
     Used by: Failure of moving rank events to imply uniform tracking; no rule consumes it. -/

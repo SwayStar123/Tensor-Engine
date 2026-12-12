@@ -11,7 +11,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.BorelFeedback.VarDim.BoundarySwitch",
     "TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission",
     "TensorEngine.Proofs.BorelFeedback.VarDim.DecoderExecution",
-    "TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore",
+    "TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing",
     "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore",
     "TensorEngine.Proofs.Blocks.CDCIID",
     "TensorEngine.Proofs.Blocks.CDCWitness",
@@ -2097,6 +2097,34 @@ open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
 """,
 )
 
+VARDIM_STEIN_MONOMIAL_NECESSITY = Claim(
+    name="vardim_stein_monomial_necessity",
+    used_by="Necessity of the refocusing monomial bounds for rectangular transpose reuse; no rule consumes it",
+    statement=(
+        "Every refocusing tree admits a linear chain witness. Its expected output mean dominates the product "
+        "of closing width ratios' square roots, with a degree-dependent positive lower tail at half that product. "
+        "Divergence rules out tightness. A positive class exponent yields a quadratic-width schedule; divergence "
+        "of the root edge ratio itself requires distinct endpoints."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
+    (U : Usage C M) {k r : ℕ} (T : Refocusing U k r),
+    ChainAdmissible U T.chain k ∧
+    (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
+    (∀ n : PosProfile C, (1 : ℝ≥0∞) / (16 * 9 ^ (2*T.right.length-1)) ≤
+      matsLaw M (Width n) {W | Refocusing.monomial U T n / 2 ≤ |chainMean U T.chain k n W|}) ∧
+    (∀ n, Tendsto (fun j => Refocusing.monomial U T (n j)) atTop atTop →
+      ¬ ScheduleTight n (fun j => chainMean U T.chain k (n j))) ∧
+    (∀ a, 0 < Refocusing.exponent U T a →
+      Tendsto (fun j => Refocusing.monomial U T (wideClass a j)) atTop atTop) ∧
+    (∀ a b, U.skeleton.edge k = (a,b) → a ≠ b → 0 < Refocusing.exponent U T a →
+      Tendsto (fun j => ((wideClass a j).1 a : ℝ) / (wideClass a j).1 b) atTop atTop ∧
+      ¬ ScheduleTight (wideClass a) (fun j => chainMean U T.chain k (wideClass a j)))
+""",
+)
+
 VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
     name="vardim_transpose_spike_degree",
     used_by="Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it",
@@ -2162,6 +2190,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
           VARDIM_BOREL_WITNESS, VARDIM_COMPANION_IDENTIFY, VARDIM_STEIN_DIRECT_NECESSITY,
+          VARDIM_STEIN_MONOMIAL_NECESSITY,
           VARDIM_COUNTEREXAMPLE_6A, VARDIM_COUNTEREXAMPLE_6B, VARDIM_COUNTEREXAMPLE_76,
           VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
