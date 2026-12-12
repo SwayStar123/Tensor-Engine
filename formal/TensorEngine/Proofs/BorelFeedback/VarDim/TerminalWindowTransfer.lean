@@ -377,16 +377,12 @@ lemma family_window_transfer_local {D : WindowFamily C L} (hD : WindowRateAlgebr
     rw [hQ]
     exact (hS.1 z E hE).1 i
 
-/-- The global form uses the scalar rates of the same invariant, rather than
-    requiring any convergence of the original observable in its row argument. -/
-lemma family_window_transfer {D : WindowFamily C L} (hD : WindowRateAlgebra D)
-    (h : Valid P p q K) (hk : k ≤ K)
-    (hs : FamilyInvariant (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q k)
-    (c : C) {f : Row k × Row L → ℝ} (hf : Admitted P p q (P.classTest c f)) :
+lemma family_terminal_of_local (hD : WindowRateAlgebra D)
+    (ht : FamilyScalarRates (D := D) P v p q k) {c : C} {f : Row k × Row L → ℝ}
+    (hl : FamilyLocalRows (P := P) (p := p) (v := v) D q c id f) :
     FamilyTerminalRows (P := P) (p := p) (v := v) D q c f := by
-  obtain ⟨⟨S,hS⟩,hr,ht⟩ := hs
   intro ε hε
-  obtain ⟨δ,hδ,hLoc⟩ := family_window_transfer_local hD h hk S hS hr c hf id (by cases q <;> simp) ε hε
+  obtain ⟨δ,hδ,hLoc⟩ := hl ε hε
   apply hD.mono _ (hD.add hLoc (ht δ hδ))
   intro z
   refine (measure_mono ?_).trans (measure_union_le _ _)
@@ -395,6 +391,17 @@ lemma family_window_transfer {D : WindowFamily C L} (hD : WindowRateAlgebra D)
       (familyResampled (P := P) (v := v) D z E) - (P.pop p k).θ‖ ≤ δ
   · exact Or.inl ⟨hER,hδ',hE⟩
   · exact Or.inr ⟨hER,(lt_of_not_ge hδ').le⟩
+
+/-- The global form uses the scalar rates of the same invariant, rather than
+    requiring any convergence of the original observable in its row argument. -/
+lemma family_window_transfer {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+    (h : Valid P p q K) (hk : k ≤ K)
+    (hs : FamilyInvariant (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q k)
+    (c : C) {f : Row k × Row L → ℝ} (hf : Admitted P p q (P.classTest c f)) :
+    FamilyTerminalRows (P := P) (p := p) (v := v) D q c f := by
+  obtain ⟨⟨S,hS⟩,hr,ht⟩ := hs
+  exact family_terminal_of_local hD ht
+    (family_window_transfer_local hD h hk S hS hr c hf id (by cases q <;> simp))
 
 lemma active_window_transfer (h : Valid P p q K) (hk : k ≤ K) (hs : Invariant P v p F q k) (c : C) {f : Row k × Row L → ℝ}
     (hf : Admitted P p q (P.classTest c f)) :
