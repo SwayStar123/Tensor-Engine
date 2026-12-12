@@ -68,8 +68,9 @@ def momentum_ledger_identity : Prop :=
             ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2)) * qmax * dmax
 
 /-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only; the engine's composition also passes through reshape, scale, offset, add and bias ops, which it does not cover.
-    Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``.
-    Read by (generated): primitives.contract.Contract.invariance, primitives.softmax.Softmax.invariance. -/
+    Used by: primitives.base.Primitive.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and defn.equiv.shifts (POSITION on the keys' operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``.
+    Read by (generated): defn.equiv._certificates.
+    Mentioned, not read, by (generated): primitives.contract.Contract, primitives.softmax.Softmax. -/
 def key_position_null_identity : Prop :=
   (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
     Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧

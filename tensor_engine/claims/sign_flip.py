@@ -64,7 +64,7 @@ def _equivariant(op: str) -> str:
 
 NORM_SIGN_EQUIVARIANT = Claim(
     name="norm_sign_equivariant",
-    used_by=("primitives.norm.Norm.sign_equivariant (an uncentred rms / l2 norm with an added eps over one group, "
+    used_by=("primitives.base.Primitive.sign_equivariant (an uncentred rms / l2 norm with an added eps over one group, "
              "its gain absent or one known value: a slice flip passes it in `measurable`, and the group's entries "
              "it maps from `measurable.IID` rows leave `measurable.EXCHANGEABLE`: their joint law given the rest is "
              "invariant under every permutation of the group, so they share their law and second moment. i.i.d. "

@@ -7,7 +7,7 @@ from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..physical_layout import factors
 from ..index_maps import IndexMap, Map
-from .base import Dependence, Primitive, Sums, passes
+from .base import Dependence, Primitive, Sums
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -231,9 +231,6 @@ class SpatialPool(Primitive):
         return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window
 
     rule_set = rulelang.identity("spatial_pool")
-
-    def invariance(self, op, out, copies):
-        return [passes(out)]
 
     def constants(self, op, step):
         # An empty maximum is -inf, not a window of zeros.

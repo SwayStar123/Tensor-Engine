@@ -50,7 +50,8 @@ def _unplaced(defn):
     return any(l.sort == term.STORAGE or l == term.UNPLACED for t in _inputs(defn).values() for l in t.labels)
 
 
-def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visibility=True) -> str:
+def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visibility=True,
+            label_ids=None) -> str:
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
     ids = {id(t): k for k, t in enumerate(nodes)}
@@ -240,6 +241,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visib
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
+    if label_ids is not None:
+        label_ids.update(labels)
     return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
                      str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
 

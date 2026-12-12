@@ -10,15 +10,14 @@ from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence)
 from ..checks import Passed
-from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..defn import term
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, attr_axes,
-                   count_attrs, derived_factor, grown_attr_axes, passes, key_position_count,
+from .base import (Accumulation, Dependence, Primitive, attr_axes,
+                   count_attrs, derived_factor, key_position_count,
                    forward_accumulation, unknown_value)
 from .base import coherent_sum
 from . import softmax
@@ -146,14 +145,6 @@ class Contract(Primitive):
     def certificates(self, op):
         return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
 
-    def exchangeable_inputs(self, op):
-        """Exchanging the operands transposes the (query, key) pairs: the rules read them alike where the keys and the
-        queries are counted alike."""
-        pairs = op.own_pairs
-        alike = (op.attrs["keys"] == op.attrs["queries"] and "position_count" not in op.attrs
-                 and (pairs is None or pairs.keys == pairs.queries))
-        return (0, 1) if alike else ()
-
     def sum_rule(self, op, d):
         """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
         key's over the queries that see it, as the backward rule reads them."""
@@ -182,44 +173,7 @@ class Contract(Primitive):
                                              for axis in attr_axes(self, op, i, "over")
                                              if not provenance.grows((t.dims[axis],))))
 
-    def invariance(self, op, out, copies):
-        # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
-        # along the keys (operand 1 is the keys', as in `backward`)
-        shifted = KEYS in out and "contract_key_shift" in KEY_POSITION_NULL.facts
-        return [passes(out), passes(out) | ({POSITION} if shifted else set())]
-
     # ----- parities ------------------------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        a, b = op.inputs
-        if not provenance.grows(op.attrs["over"]):
-            return super().init_parity(op, xs, sweep)
-        # per growing contracted dim, CLT where the product is odd under a source each term shares with boundedly few
-        # (`provenance.product_coherence`): sources read at distinct coordinates flipped apart; a pretrained weight's
-        # sign is no symmetry of its law. The operands share one layout (`axis_links`): a's summed axes are b's
-        axes = [(a.dims[k], k) for k in grown_attr_axes(self, op, 0, "over")]
-        grown = tuple(d for d, _ in axes)
-        apart = provenance.apart(a, b, xs[1], sweep.out)
-        pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
-        laid = [sweep.out.lineage[a.name], provenance.apart_read(a, b, sweep.out)]
-        along, shared, unread, thin = provenance.product_coherence((a, b), laid, (pa, pb), axes, sweep.out)
-        coherent, diluted = (tuple(d for d, on in zip(grown, flags) if on) for flags in (along, thin))
-        if a is b:
-            reason = "an operand with itself"
-        elif coherent and provenance.odd_product(pa, pb):
-            read = sorted(set().union(*(s for s, on in zip(shared, along) if on)))
-            dims = ", ".join(dict.fromkeys(d.name for d in coherent))
-            reason = (f"odd only under sources terms differing along {dims} share"
-                      + f" ({', '.join(read)})" * bool(read)
-                      + f" or the operands do not read entrywise ({', '.join(sorted(unread))})" * bool(unread))
-        elif coherent:
-            reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
-        else:
-            reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
-                                              for k in provenance.odd_sources(pa, pb))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                             reason, a is b, lineage=True, diluted=diluted))
-        return provenance.own_mixed(super().init_parity(op, xs, sweep))
-
     def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None

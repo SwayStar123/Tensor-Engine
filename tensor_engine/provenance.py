@@ -280,7 +280,7 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
     (`lineage.diluted`: they add at most the CLT size; the oddness is then read with those diluted factors held fixed);
     those no lineage reads (a Gaussian product reads its input only through its Gram); every key of an operand whose
     lineage reads such a shared source its own parity omits (its oddness may rest on a joint flip with it,
-    `Bias.init_parity`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
+    `Primitive.init_parity`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
     only through a dilution (`DILUTED_READS`), and the unread sources."""
     read = lineage.merged(lineages)
 
@@ -663,6 +663,132 @@ def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
         carried = settled
 
 
+def _observe(op: Op, sweep: Sweep) -> None:
+    """Feed the existing coherence readings only the reductions projected by the term.
+    The two parity sweeps share the same transpose history."""
+    from .defn.equiv import observation
+    from .primitives import of
+    obs = observation(op)
+    out = sweep.out
+    if obs.source == "matrix" and op.param.name not in out.zero:
+        name = op.param.name
+        key = name, obs.transpose
+        after = (name, not obs.transpose) in sweep.hist
+        sweep.fed.setdefault(key, []).append(op.inputs[0])
+        sweep.hist = sweep.hist | {key}
+        if kind_of(op.param) == "nn":
+            if after:
+                out.zdot.append(op.output.name)
+                _record_matrix(op, out)
+        elif obs.growing:
+            _record_matrix(op, out)
+    elif obs.source == "projection":
+        if grown := tuple(d for d in op.param.shape if grows((d,))):
+            zero = op.param.name in out.zero
+            reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
+            out.contractions.append(Contraction(op.output.name, op.kind, grown, (), (), reason, of_output=False))
+
+    if obs.reduction == "positions":
+        dims = of(op).count_dims(op)
+        if grows(dims):
+            mean = position_mean((op.inputs[0],), out)
+            record_sum(op, out, dims, (mean[0] != ZERO,), ((),), mean)
+    elif obs.reduction == "sum":
+        x = op.inputs[0]
+        linked = {s[2] for group in of(op).reduction_links(op) for s in group if s[:2] == ("in", 0)}
+        if obs.axes and linked.issuperset(obs.axes):
+            repeated = repeated_axes(out.lineage[x.name], x, obs.axes)
+            parity = summed_parity(out.parity[x.name], out)
+            along = tuple(correlated(x, parity, shared, out) for shared in repeated)
+            record_sum(op, out, tuple(x.dims[k] for k in obs.axes), along, repeated, feature_mean(x, out))
+    elif obs.reduction == "state":
+        a, b, j = obs.axes
+        q, k = op.inputs[a], op.inputs[b]
+        xs = out.parity[q.name], out.parity[k.name]
+        pq, pk = (summed_parity(x, out) for x in xs)
+        coherent = q is k or not odd_product(pq, pk)
+        if q is k:
+            reason = "an operand with itself"
+        elif coherent:
+            reason = coherent_reason("q and k", *xs, out.pretrained)
+        else:
+            reason = "odd under " + ", ".join(odd_sources(pq, pk))
+        over = (q.dims[j],)
+        out.contractions.append(Contraction(op.output.name, op.kind, over, over * coherent, over * coherent,
+                                            reason, q is k, of_output=False))
+    elif obs.reduction in ("paired", "product"):
+        _record_product(op, out, obs)
+
+
+def _record_matrix(op, out):
+    """Condition on sources repeated along the summed side, except the matrix's own entries."""
+    from . import rules
+    t = op.inputs[0]
+    src = source(op.param.name)
+    x = without_sources(out.parity[t.name], out.pretrained - {op.param.name})
+    grown, coherent, odd = [], [], set()
+    for k in (s[2] for link in rules.summed_links(op) for s in link if s[0] == "in"):
+        if not grows((t.dims[k],)):
+            continue
+        kept = {op.param.name} | lineage.bounded_along(out.lineage[t.name], k)
+        names = odd_sources(src, {key: v for key, v in x.items() if key.removesuffix(OWN) in kept})
+        grown.append(t.dims[k])
+        coherent += [t.dims[k]] * (not names)
+        odd.update(name.removesuffix(OWN) for name in names)
+    if grown:
+        reason = "; ".join([f"input odd under {', '.join(sorted(odd))} apart"] * bool(odd)
+                           + [f"input shares source {op.param.name}"] * bool(coherent))
+        out.contractions.append(Contraction(op.output.name, op.kind, tuple(grown), tuple(coherent), tuple(coherent),
+                                            reason))
+
+
+def _record_product(op, out, obs):
+    """Read paired operands apart at different positions, otherwise lay both
+    on the common tuple of bound, target and value coordinates."""
+    a, b = op.inputs
+    paired = obs.reduction == "paired"
+    x, y = out.parity[a.name], out.parity[b.name]
+    grown = tuple(a.dims[k] for k in obs.axes)
+    if paired:
+        y = apart(a, b, y, out)
+        laid = [out.lineage[a.name], apart_read(a, b, out)]
+    else:
+        left, right = len(a.dims), len(b.dims)
+        laid = [lineage.copied(out.lineage[a.name], (*range(left), *(None,) * (right - obs.rank))),
+                lineage.copied(out.lineage[b.name],
+                               (*range(obs.rank), *(None,) * (left - obs.rank), *range(obs.rank, right)))]
+    pa, pb = summed_parity(x, out), summed_parity(y, out)
+    along, shared, unread, thin = product_coherence(op.inputs, laid, (pa, pb), list(zip(grown, obs.axes)), out)
+    if not paired and odd_product(pa, pb):
+        # Independent sides must both repeat a source or admit a mean.
+        reads = [lineage.unnormed(out.lineage[t.name]).keys() for t in op.inputs]
+        if not reads[0] & reads[1]:
+            repeated = [repeated_axes(out.lineage[t.name], t, ks)
+                        for t, ks in zip(op.inputs, (obs.axes, obs.other))]
+            means = [not zero_mean(t.name, out) for t in op.inputs]
+            meets = [all(r[j] or m for r, m in zip(repeated, means)) for j in range(len(grown))]
+            along, thin = (tuple(on and ok for on, ok in zip(flags, meets)) for flags in (along, thin))
+            shared = tuple(frozenset().union(*parts) for parts in zip(*repeated))
+    coherent, diluted = (tuple(d for d, on in zip(grown, flags) if on) for flags in (along, thin))
+    read = sorted(set().union(*(s for s, on in zip(shared, along) if on)))
+    names = ", ".join(dict.fromkeys(d.name for d in coherent))
+    if paired and a is b:
+        reason = "an operand with itself"
+    elif paired and coherent and odd_product(pa, pb):
+        reason = (f"odd only under sources terms differing along {names} share"
+                  + f" ({', '.join(read)})" * bool(read)
+                  + f" or the operands do not read entrywise ({', '.join(sorted(unread))})" * bool(unread))
+    elif not paired and read:
+        reason = f"terms read {', '.join(read)} at several coordinates" + f" along {names}" * (coherent != grown)
+    elif coherent:
+        reason = coherent_reason("operands" if paired else "weights and values", x, y, out.pretrained)
+    else:
+        reason = "odd under " + ", ".join(k[:-1] + " (own values)" if paired and k.endswith(OWN) else k
+                                          for k in odd_sources(pa, pb))
+    out.contractions.append(Contraction(op.output.name, op.kind, grown, coherent, coherent, reason,
+                                        paired and a is b, lineage=paired, diluted=diluted))
+
+
 def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: frozenset,
            zeros: frozenset, mixed: dict[str, frozenset]) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name). The data parity
@@ -683,8 +809,9 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
             if grows(t.dims) and not is_lookup_input(t):    # i.i.d. data coordinates (INDEPENDENT_DATA): an LLN norm
                 out.law[t.name] = "steady"
     for op in graph.ops:
-        hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()
-        sweep.hist, shadow.hist = hist, set(hist)
+        sweep.hist = set().union(*(trans[t.name] for t in op.inputs))
+        _observe(op, sweep)
+        shadow.hist, shadow.fed = sweep.hist, sweep.fed
         layers_parity, layers_lineage, layers_data = written.get(op.output.name, (None, {}, None))
         for s, parities, layers in ((sweep, par, layers_parity), (shadow, data, layers_data)):
             parity = Parity.of(of(op).init_parity(op, [parities[t.name] for t in op.inputs], s))
@@ -762,15 +889,6 @@ def source(name: str) -> Parity:
 def without_own(p: Mapping) -> Parity:
     """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
     return Parity.of(p).without(_SOURCES.marked)
-
-
-def own_mixed(p: Mapping) -> Parity:
-    """The parity with its odd own-values keys mixed: a part added alike at several coordinates (a broadcast draw) is
-    flipped by no one coordinate's own values. Also a sum's over a growing dim, CLT or coherent: a source's flip maps it
-    to plus or minus itself exactly, so it keeps its terms' exact keys."""
-    p = Parity.of(p)
-    own = p.odd & _SOURCES.marked
-    return Parity(p.odd & ~own, p.mixed | own)
 
 
 def without_fixed(parity: Mapping, out: InitProvenance) -> Parity:

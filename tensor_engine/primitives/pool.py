@@ -185,9 +185,6 @@ class Pool(BaseValue, Primitive):
         # one slot a block: the output reads no logit, nor the bias added to them
         return [False, one_slot(op)], one_slot(op) and op.param is not None
 
-    def carried(self, op):
-        return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
-
     def dependence(self, op):
         # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
         # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent). Values and

@@ -21,7 +21,7 @@ from fractions import Fraction
 
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from .. import certified, provenance, rulelang
+from .. import certified, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
@@ -121,11 +121,6 @@ class ShortConv(Primitive):
     def own_gains(self, op):
         # the current position's tap carries its own component
         return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
-
-    def init_parity(self, op, xs, sweep):
-        if op.param.name in sweep.out.zero:
-            return xs[0]
-        return self.flip_parity(op, xs, provenance.source(op.param.name))   # odd in x and in the random taps
 
     def constants(self, op, step):
         from .dependence import zero_unless

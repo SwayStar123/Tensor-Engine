@@ -4,14 +4,13 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
-from .. import provenance
 from ..assumptions import Stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
-from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
+from .base import RELEASED, ZERO, Dependence, Primitive, own_first
 from ..rulelang import Attr, Need
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
@@ -100,20 +99,6 @@ class PositionReduce(Primitive):
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
-
-    def invariance(self, op, out, copies):
-        # a shift the same at every position stays one where every output row sums its entries alike
-        table = op.attrs.get("table")
-        alike = table is None or len({sum(row) for row in table}) == 1
-        return [passes(out, {POSITION} if alike else ())]
-
-    def init_parity(self, op, xs, sweep):
-        # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
-        # undecided one too: no knob states it)
-        if provenance.count_grows(op.attrs["size"]):
-            mean = provenance.position_mean((op.inputs[0],), sweep.out)
-            provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
-        return super().init_parity(op, xs, sweep)
 
     def constants(self, op, step):
         from .dependence import reduced_constants, zero_unless

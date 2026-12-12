@@ -24,6 +24,9 @@ import TensorEngine.Core.Member
 
 import TensorEngine.Core.Homogeneous
 import TensorEngine.Core.EquivShape
+import TensorEngine.Core.CopyAction
+import TensorEngine.Core.ActionPull
+import TensorEngine.Core.Initial
 import TensorEngine.Core.Translation
 
 namespace TensorEngine.Core.ReadsApi
@@ -290,8 +293,23 @@ def origin : Parser Origin := do
 
 def detail : Parser Equiv.Detail := do
   match ← token with
-  | "red" => pure ⟨← token, ← nat, []⟩
-  | "literal" => pure {tag := "literal", extents := ← nats}
+  | "in" => pure {tag := "in", rank := ← nat}
+  | "red" => pure {tag := ← token, groups := ← nat, axes := ← bit}
+  | "param" => pure {tag := "param", sides := ← repeatP token (← nat)}
+  | "factor" =>
+    let fixedPower ← bit
+    let coefficient ← if ← bit then some <$> rat else pure none
+    pure {tag := "factor", fixedPower, coefficient}
+  | "select" =>
+    let fixed ← bit
+    let k ← nat
+    let finite ← bit
+    pure {tag := "select", groups := if fixed && !finite then k else 0}
+  | tag@"literal" | tag@"lookup" =>
+    let extents ← nats
+    let widths ← nats
+    let values ← repeatP rat (← nat)
+    pure {tag, extents, widths, values := values.toArray}
   | t => pure { tag := t }
 
 def sign : Parser Equiv.Sign := do
@@ -302,23 +320,47 @@ def sign : Parser Equiv.Sign := do
   | "0" => pure .unknown
   | s => throw s!"invalid sign {s}"
 
+def given (p : Equiv.Program) : Parser Equiv.Given := do
+  let shared ← bit
+  let axes ← repeatP nats p.xs.length
+  let sums ← repeatP nats p.xs.length
+  return ⟨axes.toArray, sums.toArray, shared⟩
+
+def showSign : Equiv.Sign → String
+  | .zero | .even => "1"
+  | .odd => "-1"
+  | .unknown => "0"
+
+def showProjection (r : Equiv.Projection) : String :=
+  let source := match r.source with
+    | .constant => "constant"
+    | .addition _ => "addition"
+    | .factor => "factor"
+    | .matrix tr growing => s!"matrix {showBit tr} {showBit growing}"
+    | .projection => "projection"
+  let reduction := match r.reduction with
+    | .none => "none"
+    | .positions => "positions"
+    | .sum ls => "sum " ++ showList toString ls
+    | .state q k j => s!"state {q} {k} {j}"
+    | .product paired n ls rs =>
+      " ".intercalate [if paired then "paired" else "product", toString n, showList toString ls, showList toString rs]
+  source ++ " " ++ reduction
+
 def actions (p : Equiv.Program) : Parser String := do
   match ← token with
-  | "shifts" =>
-    let joinFeatures := match Term.node p.t p.t.root with
-      | .move _ ((_,_,.part l ..) :: _) => (labelOf p.t l).sort == .feature
-      | _ => false
-    let transfer := fun j => [Equiv.Axis.positions, .features, .keys].map fun a =>
-      if p.storage then "_" else match Equiv.Shift.infer p j a with
-      | .fixed => "0"
-      | .same => "1"
-      | .translated => if a == .keys && !joinFeatures && !p.t.labels.any (·.sort == .key) then "_" else "2"
-      | _ => "_"
-    return " ".intercalate ((List.range p.xs.length).flatMap transfer)
+  | "observe" => return showProjection (Equiv.projection p)
+  | "init" =>
+    let law : Equiv.Sign.Law := ⟨← bit, ← bit, ← bit, ← bit, ← bit, ← bit⟩
+    let own ← bit
+    let inputs ← repeatP sign p.xs.length
+    return showSign (Equiv.Sign.initial p law own inputs.toArray (← sign) (← sign))
+  | "pull" =>
+    let g ← given p
+    let out ← repeatP token (← nat)
+    return showList (showList id) (Equiv.invariances p g out (← bit) (← bit))
   | "identical" =>
-    let shared ← bit
-    let given ← repeatP nats p.xs.length
-    return showList toString (Equiv.identical p given.toArray shared)
+    return showList toString (Equiv.identical p (← given p))
   | "copies" =>
     return showList (fun (j,k) => toString j ++ " " ++ (k.map toString).getD "_") (Equiv.copies p)
   | "shape" =>
@@ -327,17 +369,24 @@ def actions (p : Equiv.Program) : Parser String := do
     let ordered := (Term.normalizer p.t x).filter fun r =>
       !r.extra && Equiv.direct p.t r.logits == some 0 && Equiv.commonShift p r.axis
     let axes := p.y.filter fun (_,l) => z.order || ordered.any (·.axis == l)
+    let coordinates := match Equiv.view p z with
+      | .unknown => "_"
+      | .order ks => "order " ++ showList toString ks
+      | .regroup a b => s!"regroup {a} {b}"
+    let factor := match Equiv.multiplier p with
+      | none => "_"
+      | some (q,powered) => (if powered then "powered " else "unit ") ++ showRat q
     let sum := z.gather && (z.value.isNone || p.t.nodes.any fun n => n matches .move ..)
     return " ".intercalate [showBit (z.degree ≤ 1), showBit sum, showBit (Equiv.history p),
-      showBit (Equiv.diagonal p), showBit (Equiv.scalarFactor p), (z.value.map toString).getD "_",
+      showBit (Equiv.diagonal p), factor, (z.value.map toString).getD "_",
       showList toString (Equiv.exchange p), showList Prod.fst axes,
-      showList Prod.fst (p.y.filter fun (_,l) => Equiv.slice p l), showList id (Equiv.blocked p),
-      showList toString (Equiv.carriers p), showList toString (Equiv.fixedSums p), showBit p.storage]
+      showList Prod.fst (p.y.filter fun (_,l) => Equiv.signAxis p l), showList id (Equiv.blocked p),
+      showList toString (Equiv.carriers p), showList toString (Equiv.fixedSums p), showBit p.storage, coordinates]
   | "coordinate" =>
     let dims ← repeatP token (← nat)
     let w := Equiv.Weight.infer p true
     let free := Equiv.coeff w.degree 0 == 1 && w.ties.all (fun t => Equiv.coeff t 0 == 0)
-    return if !p.storage && free && Equiv.coordinateMap p && !dims.any (Equiv.blocked p).contains then "0" else "_"
+    return if free && Equiv.rowMap p dims then "0" else "_"
   | "scale" =>
     let w := Equiv.Weight.infer p (← bit)
     let ties := Equiv.Weight.equations p.count w
@@ -352,10 +401,7 @@ def actions (p : Equiv.Program) : Parser String := do
   | "odd" => return " ".intercalate ((Equiv.Sign.oddSlots p).map toString)
   | "flip" =>
     let inputs ← repeatP sign p.count
-    match Equiv.Sign.result p inputs.toArray with
-    | .zero | .even => return "1"
-    | .odd => return "-1"
-    | .unknown => return "0"
+    return showSign (Equiv.Sign.result p inputs.toArray)
   | s => throw s!"invalid action {s}"
 
 def op : Parser String := do
@@ -408,7 +454,14 @@ def op : Parser String := do
       if tag == "reads.action" then
         let param ← bit
         let extra ← repeatP detail nodes.length
-        return ← actions ⟨t, xs, y, param, extra.toArray⟩
+        let counts ← repeatP (do
+          let id ← nat
+          let powers ← repeatP rat (← nat)
+          pure (id, powers.any (· > 0))) labels.length
+        let laws : Equiv.Counts := ⟨(counts.map Prod.fst).toArray, (counts.map Prod.snd).toArray,
+          ← nat, ← nat, ← bit⟩
+        let facts ← repeatP token (← nat)
+        return ← actions ⟨t, xs, y, param, extra.toArray, laws, facts⟩
       if tag == "reads.member" then
         let i ← nat
         let k ← nat
