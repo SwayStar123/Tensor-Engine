@@ -92,8 +92,8 @@ class Contract(Primitive):
     def defn(self, op):
         query = term.position(op.attrs["queries"])
         key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=key_position_count(op))
-        free = term.features(op.output.dims)
-        dims = free + tuple(term.feature(d, attr=("over", i)) for i, d in enumerate(op.attrs["over"]))
+        free = term.leading(op.inputs[0])[2:] + term.features(op.output.dims)
+        dims = free + tuple(term.feature(d, f"/over{i}", attr=("over", i)) for i, d in enumerate(op.attrs["over"]))
         q = term.Input((term.B, query, *dims), 0)
         k = term.Input((term.B, key, *dims), 1)
         scores = term.ein((term.B, query, key, *free), q, k, name="contraction")

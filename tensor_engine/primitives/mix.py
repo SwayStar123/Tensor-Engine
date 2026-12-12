@@ -497,7 +497,7 @@ class Mix(BaseValue, Primitive):
                         for j, d in enumerate(op.attrs["targets"]))
         rest = term.features(op.inputs[1].dims[len(over):])
         key = () if keys is None else (term.Label("key", term.KEY, count=keys),)
-        lead = (term.B, term.P)
+        lead = term.leading(op.inputs[0])
         if order is not None:
             positions = len(order) - 1 - len(over) - len(rest) - len(key)
             lead = (term.B, *(term.Label(f"p{k}", term.POSITION) for k in range(positions)))

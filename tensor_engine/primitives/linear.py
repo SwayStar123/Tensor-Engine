@@ -424,18 +424,20 @@ class MatrixUse(Primitive):
         group = sides["group_dims"] if "batched" in op.attrs else ()
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
             channels = group + read[:-1]
-            labels = (term.B, *channels, term.P)
+            spatial_attrs = op.attrs.get("spatial")
+            space = term.positions(len(spatial_attrs["kernel_size"])) if spatial_attrs else (term.UNPLACED,)
+            labels = (term.B, *channels, *space)
             if group:
                 packed = term.Label("channels_in", term.FEATURE, extent=("mul", *x.dims), packed=channels)
-                xs = term.move(labels, term.Radix((packed,), channels), term.Input((term.B, packed, term.P), 0))
+                xs = term.move(labels, term.Radix((packed,), channels), term.Input((term.B, packed, *space), 0))
             else:
                 xs = term.Input(labels, 0)
-            patches = term.patches(xs, read[-1], op.attrs.get("spatial"))
-            y = term.ein((term.B, *group, *other, term.P), patches, w, name="forward")
+            patches = term.patches(xs, read[-1], spatial_attrs)
+            y = term.ein((term.B, *group, *other, *space), patches, w, name="forward")
             if group:
                 packed = term.Label("channels_out", term.FEATURE, extent=("mul", *op.output.dims),
                                     packed=group + other)
-                y = term.move((term.B, packed, term.P), term.Radix(group + other, (packed,)), y)
+                y = term.move((term.B, packed, *space), term.Radix(group + other, (packed,)), y)
 
             def execute(xs, w, ctx):
                 from .. import torch_ops

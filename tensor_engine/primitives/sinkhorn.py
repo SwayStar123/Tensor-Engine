@@ -319,7 +319,7 @@ class Sinkhorn(Primitive):
         rows = term.feature(op.attrs["rows"], "/row", attr=("rows", 0))
         cols = term.feature(op.attrs["cols"], "/column", attr=("cols", 0))
         lead = term.features(op.inputs[0].dims[:-2])
-        logits = term.Input((term.B, term.P, *lead, rows, cols), 0)
+        logits = term.Input((*term.leading(op.inputs[0]), *lead, rows, cols), 0)
         eps = term.Const((), lambda ctx: ctx.numeric(op, "eps"))
         iters = op.attrs["iters"]
 

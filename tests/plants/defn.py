@@ -18,6 +18,12 @@ def _laid_out(order: str):
     return term.laid_out(x, term.features(x.dims))
 
 
+def _spread(rank):
+    import torch
+    from tensor_engine.defn.run import _spread
+    return _spread(torch.ones((1,) * rank), (term.B, term.P))
+
+
 def _norm_axes(case):
     g = Graph()
     d = g.dim("d")
@@ -65,7 +71,8 @@ def _linear(rank: int):
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
-PLANTS = {"tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
+PLANTS = {"tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,)]),
+          "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
           "tensor_engine.defn.term:laid_out": guards(_duplicate_axis, (False,), [(True,)]),
           "tensor_engine.primitives.norm:_reduction_layout": guards(_norm_axes, ("clean",), [("unplaced",)],
                                                                     DerivationError),

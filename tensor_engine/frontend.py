@@ -8280,8 +8280,10 @@ class _Builder:
             self.traced.executed_layouts[x.tensor.name] = tuple(self.executed_axes(None, x))
             self.traced.axis_dims[x.tensor.name] = tuple(axis.dim if axis.role == "feat" else None for axis in x.axes)
             # A permutation needs only where the features sit: each position axis is its own identity, never a length
-            if (x.tensor.physical_layout is None and x.physical_axes == roles
-                    and x.tensor.dims == self.feat_dims(x.axes) and x.tensor.placement is None):
+            if roles == ["batch"] + ["feat"] * len(x.tensor.dims) and x.tensor.dims == self.feat_dims(x.axes):
+                x.tensor.placement = ("batch", *x.tensor.dims)
+            elif (x.tensor.physical_layout is None and x.physical_axes == roles
+                  and x.tensor.dims == self.feat_dims(x.axes) and x.tensor.placement is None):
                 x.tensor.placement = tuple(a.dim if a.role == "feat" else "batch" if a.role == "batch"
                                            else ("position", x.tensor.name, k) for k, a in enumerate(x.axes))
 

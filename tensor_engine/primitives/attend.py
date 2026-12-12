@@ -49,8 +49,9 @@ class Attend(Primitive):
         probs, v = op.inputs
         key = term.Label("k", term.KEY, count=op.attrs["keys"])
         query = term.position(op.attrs["queries"])
-        values = term.features(v.dims)
-        split = len(probs.dims)
+        secondary = term.leading(v)[2:]
+        values = secondary + term.features(v.dims)
+        split = len(secondary) + len(probs.dims)
         out = _expression(key, query, values[:split], values[split:])
         return term.Defn(out, lambda xs, w, ctx: attend(*xs))
 
