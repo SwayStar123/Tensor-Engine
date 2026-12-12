@@ -428,12 +428,12 @@ theorem valid_round (hp : ∀ n ∈ names, ValidDesc (ps n).desc) (hr : ValidOrd
 
 open Protocol TimeApi
 
-/-- On every successful round with parsed inputs, not merely on normal-form histories. -/
+/-- The state echoed after a parsed round is unchanged. An oversize result is refused before printing. -/
 theorem round_roundTrip {table : List (String × Param)} {ts us vs ts' us' vs' : List String}
     (ht : params.run ts = .ok (table, ts')) (hr : (orders (table.map Prod.fst)).run us = .ok (r, us'))
     (hx : (state (table.map Prod.fst)).run vs = .ok (x, vs'))
     (he : round (fun n => (table.lookup n).getD default) (table.map Prod.fst) k r up x = .ok y) :
-    roundTrip (table.map Prod.fst) y = .ok y := by
+    roundTrip (table.map Prod.fst) y = if fits (table.map Prod.fst) y then .ok y else .error countError := by
   obtain ⟨hn, hp⟩ := Post.params_valid.ok ht
   exact roundTrip_eq hn (valid_round hp (Post.orders_valid.ok hr) (Post.state_valid.ok hx) he)
 

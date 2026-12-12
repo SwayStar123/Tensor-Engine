@@ -1,4 +1,4 @@
-/- The state text echoed by `time.round`: exact on well-formed states, including unreduced envelopes.
+/- The state text echoed by `time.round`: exact on admitted well-formed states, including unreduced envelopes.
    `Encoding` accounts for the separators, the token parser and the unconsumed suffix. -/
 import TensorEngine.Core.TimeApi
 import TensorEngine.Proofs.Core.Protocol
@@ -59,26 +59,29 @@ private theorem copies_nodup {names : List String} (h : names.Nodup) : (copies n
     change ((n, 0) :: (n, 1) :: copies names).Nodup
     simp [ih h.2, mem_copies, h.1]
 
-private theorem mono_parses {m : Exp} (hm : ValidMono m) : Encoding mono (monoTokens m) m := by
+private theorem mono_parses {m : Exp} (hm : ValidMono m) (hc : m.length ≤ countLimit) :
+    Encoding mono (monoTokens m) m := by
   have hd : m.axes.Nodup := by
     rw [← hm.1]
     exact (Scale.build_facts _ _).1
   unfold mono monoTokens
-  refine (Encoding.natural m.length).bind (us := m.flatMap fun p =>
-    [escape p.1, toString p.2.num, toString p.2.den]) ?_
-  apply Encoding.thenPure (Encoding.repeated m ?_)
+  apply Encoding.thenPure (Encoding.bounded m hc
+    (write := fun p => [escape p.1, showInt p.2.num, showInt p.2.den]) ?_)
   · simp [show (m.map Prod.fst).Nodup from hd, hm.1]
   · intro p hp
     have hn : p.1 ≠ "" := fun he => hm.2 (List.mem_map.mpr ⟨p, hp, he⟩)
-    refine (Encoding.escaped hn).bind (us := [toString p.2.num, toString p.2.den]) ?_
+    refine (Encoding.escaped hn).bind (us := [showInt p.2.num, showInt p.2.den]) ?_
     apply Encoding.thenPure (Encoding.rational p.2)
     rfl
 
-private theorem scale_parses {s : Scale} (hs : ValidScale s) : Encoding wfScale (scaleTokens s) s := by
+private theorem scale_parses {s : Scale} (hs : ValidScale s) (hc : fitsScale s) :
+    Encoding wfScale (scaleTokens s) s := by
   have h : Encoding scale (scaleTokens s) s := by
-    apply Encoding.counted s (write := fun g => toString g.length :: g.flatMap monoTokens)
+    simp only [fitsScale, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hc
+    apply Encoding.bounded s hc.1 (write := fun g => toString g.length :: g.flatMap monoTokens)
     intro g hg
-    exact Encoding.counted g (fun m hm => mono_parses (hs.2 g hg m hm))
+    obtain ⟨hl, hm⟩ := hc.2 g hg
+    exact Encoding.bounded g hl (fun m h => mono_parses (hs.2 g hg m h) (hm m h))
   unfold wfScale
   apply h.thenPure
   simp [hs.1]
@@ -110,7 +113,8 @@ private theorem entries_lookup (f : Key → Option Scale) (qs : List Key) (q : K
     · cases hf : f a <;> simp [-List.find?_filterMap, hf, ih, h, Ne.symm h]
 
 private theorem orders_parses {names : List String} (hn : ValidNames names) {f : Key → Option Scale}
-    (hf : ValidOrders names f) : Encoding (orders names) (orderTokens names f) f := by
+    (hf : ValidOrders names f) (hc : fitsOrders names f) :
+    Encoding (orders names) (orderTokens names f) f := by
   let l := (copies names).filterMap fun q => (f q).map (q, ·)
   have hd : (l.map Prod.fst).Nodup := by
     have h : l.map Prod.fst = (copies names).filter fun q => (f q).isSome := by
@@ -140,7 +144,9 @@ private theorem orders_parses {names : List String} (hn : ValidNames names) {f :
     obtain ⟨u, hu, he⟩ := Option.map_eq_some_iff.mp h
     cases he
     refine (key_parses hn hk).bind (us := scaleTokens s) ?_
-    apply (scale_parses (hf q s hu).2).thenPure
+    have hs := List.all_eq_true.mp hc q hk
+    rw [hu, Option.all_some] at hs
+    apply (scale_parses (hf q s hu).2 hs).thenPure
     rfl
 
 private theorem flags_parses {names : List String} (hn : ValidNames names) {f : Key → Bool}
@@ -155,20 +161,23 @@ private theorem flags_parses {names : List String} (hn : ValidNames names) {f : 
   exact ⟨And.right, fun h => ⟨hf q h, h⟩⟩
 
 /-- The state parser recovers all six fields, consumes the derived inflated flags too, and leaves no input. -/
-theorem parse_showState {names : List String} {x : State} (hn : ValidNames names) (hx : Valid names x) :
+theorem parse_showState {names : List String} {x : State} (hn : ValidNames names) (hx : Valid names x)
+    (hc : fits names x) :
     (state names).run (tokens (showState names x)) = .ok (x, []) := by
   have hi : ValidFlags names ((inflatedKeys names x).contains ·) := fun _ h =>
     (List.mem_filter.mp (List.contains_iff_mem.mp h)).1
+  simp only [fits, Bool.and_eq_true] at hc
+  obtain ⟨⟨⟨hg, hh⟩, hu⟩, ha⟩ := hc
   unfold showState
   generalize he : _ ++ flagTokens names ((inflatedKeys names x).contains ·) = ts
   have hp : Encoding (state names) ts x := by
     rw [← he]
     simp only [List.append_assoc]
     unfold state
-    apply (orders_parses hn hx.grown).bind
-    apply (orders_parses hn hx.history).bind
-    apply (orders_parses hn hx.update).bind
-    apply (orders_parses hn hx.attained).bind
+    apply (orders_parses hn hx.grown hg).bind
+    apply (orders_parses hn hx.history hh).bind
+    apply (orders_parses hn hx.update hu).bind
+    apply (orders_parses hn hx.attained ha).bind
     apply (flags_parses hn hx.historyUpper).bind
     apply (flags_parses hn hx.bounded).bind
     apply (flags_parses hn hi).thenPure
@@ -177,9 +186,13 @@ theorem parse_showState {names : List String} {x : State} (hn : ValidNames names
   simpa using hp.run []
 
 theorem roundTrip_eq {names : List String} {x : State} (hn : ValidNames names) (hx : Valid names x) :
-    roundTrip names x = .ok x := by
-  rw [roundTrip, StateT.run'_eq, parse_showState hn hx]
-  rfl
+    roundTrip names x = if fits names x then .ok x else .error countError := by
+  unfold roundTrip emit
+  split
+  · rename_i h
+    simp only [bind, Except.bind, StateT.run'_eq, parse_showState hn hx h]
+    rfl
+  · rfl
 
 end TensorEngine.Core.Time
 
@@ -199,9 +212,8 @@ private theorem nonempty : Post name (· ≠ "") := by
 
 private theorem mono_valid : Post mono ValidMono := by
   unfold mono
-  refine Post.skip fun n => ?_
   have hr : Post rat (fun _ => True) := ⟨fun _ => trivial⟩
-  refine ((nonempty.pair hr).repeated n).bind fun l hl => ?_
+  refine (nonempty.pair hr).bounded.bind fun l hl => ?_
   split
   · exact Post.fail
   · apply Post.done
@@ -212,7 +224,7 @@ private theorem mono_valid : Post mono ValidMono := by
 
 private theorem scale_valid : Post wfScale ValidScale := by
   unfold wfScale
-  refine mono_valid.counted.counted.bind fun s hs => ?_
+  refine mono_valid.bounded.bounded.bind fun s hs => ?_
   split
   · exact Post.done ⟨by assumption, hs⟩
   · exact Post.fail

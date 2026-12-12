@@ -39,7 +39,7 @@ from tests.test_dual_overdrive import _tied_head
 from tests.test_embedding_max_norm import TOKENS as VIEWED_TOKENS, ViewedTable
 from tests.test_frontend_reach import _PositionTable, _trace_positions
 from tests.test_tp_rank_regime import BASE, TOKENS, _compare, _derive
-from tests.test_tp_primitives import _mhc_compare
+from tests.tp_primitive_cases import _mhc_compare
 
 ONE = Mono()
 SCALES = ("sigma", "mu", "grown")       # a parameter's symbolic scales (`solve._symbolic_forward`)
@@ -106,7 +106,7 @@ def _rank_compare(optimizer, measured: bool):
 
 @functools.cache
 def _deviation_call() -> tuple:
-    """`copy_deviation_rows`' arguments in the mHC graph's comparison (`tests.test_tp_primitives`)."""
+    """`copy_deviation_rows`' arguments in the mHC graph's comparison (`tests.tp_primitive_cases`)."""
     return calls(tp_compare, "copy_deviation_rows", _mhc_compare.__wrapped__)[0][0]
 
 
@@ -197,7 +197,7 @@ PLANTS = {
         LimitRefusal),
     "tensor_engine.tp.compare:copy_deviation_rows": guards(
         lambda fault: fault(), (_deviation,), [(lambda: _deviation(_deviating("tokens")),), (_off_axis,),
-                                                (lambda: _deviation(_absent),)], slow=True),
+                                                (lambda: _deviation(_absent),)]),
     "tensor_engine.tp.compare:particle_noise": guards(_noise, ({("delta", "real", 1)},), [({("delta", "zero", 1)},)]),
     "tensor_engine.tp.updates:leading_common": guards(
         _gradient, ((Series.of(_D) + Series.of(_E, HALF), _X), (-_D, _X)), [

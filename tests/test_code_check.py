@@ -1,14 +1,13 @@
 """`tools.code_check` on the repository against `tools.code_check_allow`, the allowlist only shrinking against the
 merge base, and every rule on planted sources: a violation it must flag and a near miss it must not."""
-from __future__ import annotations
 
+from __future__ import annotations
 import re
 import subprocess
 import textwrap
 from collections import Counter
 
 import pytest
-
 from tools import code_check
 from tools.code_check_allow import BENIGN, DEFECTS
 
@@ -699,8 +698,6 @@ def test_constant_hooks_are_public_op_methods_of_primitive_with_a_constant_body(
                      ("Primitive.emptied", "return ()"),                                    # an empty reason
                      ("Primitive.hook", "return ()"), ("Primitive.positional", "return ()"),
                      ("Primitive.mentions", "return False")]
-    # not `stated`, `probedattr`, `topprop` (a reason), `kind` (required), `shape`, `passed` (no default), `top`, `probed`, `forward`, `traced`
-    # (self only), `run`
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,

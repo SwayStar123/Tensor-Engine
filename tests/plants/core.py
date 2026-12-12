@@ -11,6 +11,8 @@ from unittest import mock
 import pytest
 
 from tensor_engine import core, index_maps, separable
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tests.conftest import check_core_built
 from tests.plants import Plant
@@ -48,6 +50,20 @@ def _asked(reply: str):
         return core.ask("le 1 0 1 0")
 
 
+def _sign(reply: str | None):
+    """Compare an empty product on a stand-in library, or with none built."""
+    core.clear_cache()
+    lib = object() if reply else None
+    with mock.patch.object(core, "_LIB", lib), mock.patch.object(core, "request", return_value=reply):
+        return core.sign_of_product([])
+
+
+def _shift(built: bool, x=Mono()):
+    lib = object() if built else None
+    with mock.patch.object(core, "_LIB", lib), mock.patch.object(core, "ask", return_value="1 1 0"):
+        return core.unit_shift(x, Mono.of(experts=-1))
+
+
 def _rounded(reply: str):
     """`time_round` on a stand-in core replying ``reply`` to a round that reads nothing."""
     with mock.patch.object(core, "_LIB", object()), mock.patch.object(core, "request", return_value=reply):
@@ -74,6 +90,12 @@ PLANTS = {
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
+    "tensor_engine.core:unit_shift": (
+        Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),
+        Plant(lambda: _shift(True, Mono.of(batch=1).min(Mono.of(tokens=1))), lambda: _shift(True), raises=TypeError)),
+    "tensor_engine.core:sign_of_product": (
+        Plant(lambda: _sign(None), lambda: _sign("ok 0"), raises=DerivationError),
+        Plant(lambda: _sign("error undecided"), lambda: _sign("ok 0"), raises=ValueError)),
     "tensor_engine.core:time_round": (
         Plant(lambda: _rounded("error overstep 1 w 0 1 1 1 width 1 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
               raises=core.TimeOverstep),

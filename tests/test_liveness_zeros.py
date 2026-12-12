@@ -2,6 +2,7 @@
 must make exactly the dependent parameters dead, checked against autograd. Plus the copy guard of the gather rules."""
 import copy
 import os
+from typing import NamedTuple
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
@@ -9,17 +10,69 @@ import pytest
 import torch
 
 from tensor_engine.exponents import Mono
+from tensor_engine.graph import Graph, Tensor
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.liveness import liveness
-from tests.test_liveness import autograd_support, check, conv_graph, generic_model, random_roots, rounding
-from tests.test_liveness_random import BATCH, D, SEQ, Net, image, tokens
+from tests.test_liveness import BATCH, autograd_support, check, conv_graph, generic_model, random_roots, rounding
 
 pytestmark = pytest.mark.usefixtures("one_thread")
+
+SEQ, D, BLOCK = 6, 4, 2
+
+
+class Pos(NamedTuple):
+    t: Tensor
+    n: int                                  # positions
+
+
+class Net:
+    """The graph under construction: the pool of position-feature tensors, and fresh names / dims."""
+
+    def __init__(self):
+        self.g, self.sizes, self.count = Graph(), {}, 0
+        self.d = self.dim("d", D, width=1)
+        self.block = self.dim("block", BLOCK)
+        x = self.g.linear(self.g.input("x", self.dim("in", D), encoding="dense"), self.d, "W_in")
+        self.pool = [Pos(x, SEQ)]
+
+    def dim(self, name: str, size: int, **axes):
+        self.sizes[name] = size
+        return self.g.dim(name, base_size=size, **axes)
+
+    def fresh(self, prefix: str) -> str:
+        self.count += 1
+        return f"{prefix}{self.count}"
+
+    def fresh_dim(self, prefix: str, size: int, **axes):
+        return self.dim(self.fresh(prefix), size, **axes)
+
+    def linear(self, x: Tensor, out, prefix: str = "W", **kwargs) -> Tensor:
+        return self.g.linear(x, out if isinstance(out, tuple) else (out,), self.fresh(prefix), **kwargs)
+
+    def act(self, x: Tensor, fn: str) -> Tensor:
+        return self.g.act(x, fn, self.fresh(fn))
+
+    def norm(self, x: Tensor, **kwargs) -> Tensor:
+        return self.g.norm(x, self.fresh("norm"), **kwargs)
+
+
+def image(net: Net, x: Pos):
+    """The positions read physically as a (2, n / 2) image of the features."""
+    tile = net.g.reshape(x.t, x.t.dims, net.fresh("image"))
+    tile.producer.attrs.update(physical_shape=("batch", net.d, 2, x.n // 2), source_batch_axis=0)
+    return tile
+
+
+def tokens(net: Net, grid: Tensor, shape: tuple[int, int]) -> Tensor:
+    """A (batch, d, h, w) grid read physically as h * w positions of d features."""
+    out = net.g.reshape(grid, grid.dims, net.fresh("tokens"))
+    out.producer.attrs.update(physical_shape=("batch", shape[0] * shape[1], net.d), source_batch_axis=0)
+    return out
 
 
 def zero_into(make):
     """``make(net, zero, x)``: an op reading an exact zero (and the live input ``x``), read out by the loss."""
-    net = Net(0)
+    net = Net()
     x = net.pool[0].t
     out = make(net, net.g.zero(x, "z"), x)
     net.g.loss(net.linear(out, net.dim("out", 3), "W_out"))

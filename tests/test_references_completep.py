@@ -188,7 +188,6 @@ def test_concrete_completep_shapes_preserve_fixed_and_proportional_dimensions():
         (Fraction(1), "COMPLETEP_ALPHA_ONE"),
     ],
 )
-@pytest.mark.slow
 def test_traced_concrete_completep_matches_table_one_with_recorded_disagreements(alpha, reference_name):
     traced, derivation, rules = concrete_completep_rules(alpha)
     claims = getattr(ref, reference_name)

@@ -36,7 +36,7 @@ from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, Pa
                                       RegionalCertificate)
 from tensor_engine.parametric_verify import atlas_envelope
 from tensor_engine.precision.accumulation import Rounding, _error
-from tensor_engine.primitives.base import Accumulation, GatedStatistic, UnsupportedFirstStepError
+from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
@@ -53,7 +53,7 @@ from tests.test_dual_max_norm import _packed, _tied
 from tests.test_frontend_cases_heads import along_derivation
 from tests.test_imposed_scale import _additive_branch_graph
 from tests.test_scalar_temperature import clip
-from tests.test_tp_primitives import pairwise_scores
+from tests.tp_primitive_cases import pairwise_scores
 from tests.test_tp_reference import _keys_joined_from_a_zero_part
 from tests.tp_checks import norm_on_tape
 from tests.witnessed_rows import witnessed
@@ -322,7 +322,7 @@ NORM = {
         ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
-        (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),
+        UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._radial_share": guards(_radial_share, (False,), [
         (True,), (True, True, None)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._profile_floor": guards(_profile_floor, (1,), [(3,)],
@@ -434,7 +434,7 @@ TRACES = {
         ("grouped_buffer",), ("grouped_rank4",), ("grouped_batched",), ("grouped_fan_in",), ("grouped_extra",)],
         FrontendError),
     "tensor_engine.primitives.shortconv:ShortConv.trace": guards(_traced, ("conv",), [
-        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError, slow=True),
+        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError),
 }
 
 

@@ -86,8 +86,19 @@ def state (names : List String) : Parser State := do
   let _ ← flags names  -- inflated is derived, not read by round
   pure { grown, history, update, attained, historyUpper, bounded }
 
+def fitsOrders (names : List String) (f : Key → Option Scale) : Bool :=
+  (copies names).all fun q => (f q).all fitsScale
+
+def fits (names : List String) (x : State) : Bool :=
+  fitsOrders names x.grown && fitsOrders names x.history &&
+    fitsOrders names x.update && fitsOrders names x.attained
+
+/-- Refuse a computed order that would exceed the request cap when echoed. -/
+def emit (names : List String) (x : State) : Except String String :=
+  if fits names x then .ok (showState names x) else .error countError
+
 def roundTrip (names : List String) (x : State) : Except String State :=
-  (state names).run' (tokens (showState names x))
+  emit names x >>= fun text => (state names).run' (tokens text)
 
 def run : Parser String := do
   let op ← token
@@ -106,7 +117,8 @@ def run : Parser String := do
       let r ← orders names
       let upper ← repeatP name (← nat)
       let x ← state names
-      StateT.lift ((round (fun n => (table.lookup n).getD default) names k r upper.contains x).map (showState names))
+      let y ← StateT.lift (round (fun n => (table.lookup n).getD default) names k r upper.contains x)
+      StateT.lift (emit names y)
     | _ => throw s!"unknown op '{op}'"
   if !(← get).isEmpty then throw "trailing input"
   pure answer

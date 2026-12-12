@@ -8,11 +8,6 @@ namespace TensorEngine.Core.ScaleCodec
 
 open TensorEngine.Rules TensorEngine.Core.Protocol
 
-def hexDigit (c : Char) : Option Nat :=
-  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
-  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
-  else none
-
 def decode (t : String) : List Char → ByteArray → Except String ByteArray
   | [], out => pure out
   | c :: cs, out =>
@@ -45,14 +40,20 @@ def name : Parser String := do
 
 /-- A monomial, put in canonical form (`Exp.normalize`; a repeated axis is refused). -/
 def mono : Parser Exp := do
-  let pairs ← repeatP (do pure (← name, ← rat)) (← nat)
+  let pairs ← boundedList (do pure (← name, ← rat))
   if ¬ (pairs.map (·.1)).Nodup then throw "a repeated axis"
   pure (Exp.normalize pairs)
 
-def scale : Parser Scale := do repeatP (do repeatP mono (← nat)) (← nat)
+def scale : Parser Scale := boundedList (boundedList mono)
+
+def fitsScale (s : Scale) : Bool :=
+  s.length ≤ countLimit && s.all fun g => g.length ≤ countLimit && g.all fun m => m.length ≤ countLimit
+
+def showInt (n : Int) : String :=
+  (if n < 0 then "-0x" else "0x") ++ (String.ofList (Nat.toDigits 16 n.natAbs)).toUpper
 
 def monoTokens (m : Exp) : List String :=
-  toString m.length :: m.flatMap fun (a, q) => [escape a, toString q.num, toString q.den]
+  toString m.length :: m.flatMap fun (a, q) => [escape a, showInt q.num, showInt q.den]
 
 def scaleTokens (s : Scale) : List String :=
   toString s.length :: s.flatMap fun g => toString g.length :: g.flatMap monoTokens

@@ -1,5 +1,4 @@
 """Repository scan regression for desiderata-enforcement outcomes."""
-import pytest
 
 from tools.desiderata_scan import scan
 
@@ -64,7 +63,6 @@ CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) fo
              for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
 
 
-@pytest.mark.slow
 def test_shipped_derivation_desiderata_outcomes_are_stable():
     """Freeze the manifest, enforced axes, coupled rays, fallback reasons and stability conflicts."""
     outcomes = scan(jobs=3)
