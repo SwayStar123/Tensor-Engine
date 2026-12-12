@@ -1,10 +1,11 @@
-/- The propagation share in the core (`Linear.Expr.decided`, `Env.shareFree`, `Expr.coversShare`). Off a contraction
+/- The propagation share in the core (`Linear.Expr.decided`, `Env.shareFree`, `Expr.overstated`). Off a contraction
    (fan-in at most fan-out on every axis, decided from the evaluated fans) no read depends on the share: every part but
    the built one is fi/2 at every share at most 1 or none (`propagationGainPart_share_free`), so nothing about it is
    trusted there but PROPAGATION_SPLIT and the true share at most 1 (its premise). On a contraction a whole gain's share
    at its bound 1 is not decided and its replay is marked bound (`decided_whole_share`, `whole_share_bound`); the bound
    over-states nothing (`propagationGain_le_whole`); a lower-bound row reads it at none instead (`lower_share_le`).
    Trusted there: the parsed `pr`/`prd`, `hs`, the positions' monotonicity, PROPAGATION_SPLIT. -/
+import TensorEngine.Proofs.Core.Floor
 import TensorEngine.Proofs.Core.Rank
 import TensorEngine.Proofs.TrainedRules.Gain
 
@@ -23,11 +24,15 @@ theorem decided_whole_share (env : Env) (own : Own) (fi fo : Expr)
       fi.decided env own ++ fo.decided env own := by
   by_cases hf : env.shareFree fi fo "whole" <;> simp [Expr.decided, Expr.isShare, h, hf]
 
-/-- A covered read marks its replay bound (`Replayed.bound`), so it bounds no lower-bound row. -/
+/-- A covered read is over-stated, so its replay bounds no lower-bound row (`Cert.boundRead`). -/
 theorem whole_share_bound (env : Env) (own : Own) (fi fo : Expr)
-    (h : shareOf env.op env.ctx.assumptions = some Exp.one) (hf : env.shareFree fi fo "whole" = false) :
-    (Expr.propagationGain fi fo (.var .share) "whole").coversShare env own = true := by
-  simp [Expr.coversShare, Expr.decided, Expr.isShare, Var.decided, h, hf]
+    (h : shareOf env.op env.ctx.assumptions = some Exp.one) (hf : env.shareFree fi fo "whole" = false)
+    (hn : env.shareDecided ∉ fi.decided env own ++ fo.decided env own) :
+    label env.shareDecided ∈ (Expr.propagationGain fi fo (.var .share) "whole").overstated env own := by
+  refine Expr.mem_overstated env own _ _ ?_ ?_
+  · simp [Expr.decided, Expr.isShare, Var.decided, h, hf]
+  · rw [decided_whole_share env own fi fo h]
+    exact hn
 
 /-- The gain at the bound 1 is at least the gain at any share `s` at most 1 on every axis, or none (nothing built): the
     whole gain only, `hs` (`get t x ≤ 0`: the share's exponent, so the share at most 1) taken from the engine. -/
