@@ -234,7 +234,7 @@ class FeatureReduce(Primitive):
         """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""
         x, axes = op.inputs[0], op.attrs["reduce_axes"]
         over = op.attrs["over"]
-        labels = list(term.laid_out(x, term.features(x.dims), split=True))
+        labels = list(term.laid_out(x, term.features(x.dims)))
         for j, axis in enumerate(axes):
             labels[axis] = term.feature(over[j], f"/reduce{j}", attr=("over", j))
         y = term.red("sum", tuple(labels[a] for a in axes), term.Input(tuple(labels), 0), "reduction", axes=axes)

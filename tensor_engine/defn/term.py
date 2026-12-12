@@ -58,32 +58,48 @@ def position(count: Mono | None = None) -> Label:
     return Label("p", POSITION, count=count)
 
 
-def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, *,
-             split: bool = False) -> tuple[Label, ...]:
-    """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
-    recorded layout places them otherwise (one label per run of positions unless split; a lead
-    dim the op is applied across, not among ``t``'s dims, a position label of its own)."""
-    layout = t.physical_layout
-    if layout is None or len(layout) < 2 or list(layout[2:]) == list(t.dims) and layout[0] == "batch":
+def positions(n: int, first: Label = P) -> tuple[Label, ...]:
+    """One position per physical axis, in order."""
+    return tuple(first if i == 0 else Label(f"{first.name}{i}", POSITION) for i in range(n))
+
+
+def feature_order(dims, placed) -> tuple[int, ...]:
+    """Logical slots of physical feature axes, binding the occurrences of a repeated dimension in order."""
+    if tuple(dims) == tuple(placed):
+        return tuple(range(len(dims)))
+    slots = {(d, dims[:i].count(d)): i for i, d in enumerate(dims)}
+    try:
+        order = tuple(slots[d, placed[:i].count(d)] for i, d in enumerate(placed))
+    except KeyError:
+        raise ValueError(f"physical feature axes {placed} do not match {dims}") from None
+    if len(order) != len(dims):
+        raise ValueError(f"incomplete placement of feature axes {dims} in {placed}")
+    return order
+
+
+def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, *, layout=None) -> tuple[Label, ...]:
+    """Bind the logical feature slots to the recorded storage axes, with one label per position."""
+    from ..physical_layout import factors
+    if layout is None:
+        layout = t.physical_layout
+    if layout is None:
         return (b, p, *features)
-    spare = iter([p, *(Label(f"p{k}", POSITION) for k in range(1, len(layout)))])
-    by_dim: dict[Dim, list[Label]] = {}
-    for d, lab in zip(t.dims, features):
-        by_dim.setdefault(d, []).append(lab)
-    labels: list[Label] = []
-    for entry in layout:
+    placed = tuple(d for axis in layout for d in factors(axis) if isinstance(d, Dim) and d in t.dims)
+    slots = iter(feature_order(t.dims, placed))
+    spare = iter(positions(len(layout), p))
+    labels = []
+    for i, entry in enumerate(layout):
         if entry == "batch":
             labels.append(b)
-        elif entry in t.dims:
-            if not by_dim[entry]:
-                raise ValueError(f"{t.name}'s layout places {entry.name} more often than its dims")
-            labels.append(by_dim[entry].pop(0))
         elif isinstance(entry, Dim):
-            labels.append(Label(f"lead {entry.name}", POSITION, entry))
-        elif split or not labels or labels[-1].sort != POSITION or labels[-1].dim is not None:
+            labels.append(features[next(slots)] if entry in t.dims else Label(f"lead{i}", POSITION, entry))
+        elif len(parts := factors(entry)) > 1:
+            packed = tuple(features[next(slots)] for _ in parts)
+            labels.append(Label(f"packed{i}", FEATURE, extent=entry, packed=packed))
+        else:
             labels.append(next(spare))
-    if any(by_dim.values()):
-        raise ValueError(f"{t.name}'s layout does not place all of its dims")
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"{t.name} has repeated coordinate labels")
     return tuple(labels)
 
 

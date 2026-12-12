@@ -66,7 +66,7 @@ class FeatureSoftmax(Primitive):
             out = term.softmax(scores, along)
         else:
             axis, ids = op.attrs["axis"], op.attrs["groups"]
-            labels = list(term.laid_out(x, features, split=True))
+            labels = list(term.laid_out(x, features))
             pos = labels[axis] = replace(labels[axis], count=ONE)
             scores = term.Input(tuple(labels), 0)
             target = term.Label("target", term.POSITION, extent=pos)

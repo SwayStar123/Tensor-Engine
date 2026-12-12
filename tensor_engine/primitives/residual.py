@@ -431,21 +431,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
         return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None)
 
-    def forward_zero(self, op, z, pz):
-        if _normalized(op):
-            return z[0] and (z[1] or pz)
-        return z[0] and z[1]
-
-    def backward_zero(self, op, z, pz):
-        if _normalized(op):                 # d b = a J^T g, d a = J^T g (b - s)
-            return [False, bool(pz)], z[0] and z[1]
-        return [False, False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if _normalized(op):
-            return d[0] or (dp and not (z1[0] and z1[1])) or (not pz0 and d[1])
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
