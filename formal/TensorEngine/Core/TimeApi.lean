@@ -11,7 +11,6 @@
    (`upper`: `<n> <name>…`) answers the state after step `k` (`round`): its grown, history, update and attained
    orders, its historyUpper, bounded and inflated (`inflatedKeys`) keys, a key with no order left out; an update above `mu` answers `error
    overstep` and the overstepping keys' updates in the encoding of orders. -/
-import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.TimeStep
 
 namespace TensorEngine.Core.TimeApi

@@ -33,8 +33,8 @@ scale orders the derivation relies on. `python tools/build_core.py` builds it in
 `formal/lean-toolchain`; on Linux and macOS also git, network access, cmake, make, a C++ compiler, gmp and libuv
 headers); `pip install` from a clone builds it too when elan's `lake` is on PATH, and then fails if the other
 prerequisites are missing. Without it each derivation warns (`CoreUnavailableWarning`) and states `verified core
-unavailable`: coefficients resting on orders its fallbacks cannot prove may differ from the ones documented here (eps
-sizing on unproven reads, for one).
+unavailable`. Calls needing product comparisons or nontrivial exposure shifts are refused. Where conservative
+fallbacks apply, coefficients can differ (eps sizing on unproven reads, for one).
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
 
