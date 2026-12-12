@@ -173,6 +173,10 @@ def pairwise(dot):
             and any(l.sort == term.POSITION and l not in b.labels for l in dot.labels))
 
 
+def masked(value):
+    return isinstance(value, float) and math.isinf(value) and value < 0
+
+
 def grouped_row(out):
     """The diagonal of an exponential row restricted by equality in one common table."""
     match out:
@@ -189,8 +193,7 @@ def grouped_row(out):
                         "=", ("table", ids, i), ("table", other, j))), x,
                         term.Const(labels=(), value=hidden))):
                     if (ids == other and i == pos and j == target and pos in x.labels and target not in x.labels
-                            and x.labels == out.labels and isinstance(hidden, float) and math.isinf(hidden)
-                            and hidden < 0):
+                            and x.labels == out.labels and masked(hidden)):
                         return axis, z, ids
             return None
     return None

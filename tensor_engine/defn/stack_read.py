@@ -101,11 +101,11 @@ def read(t, visit):
     radial = normalise.parts(keys)
     if not radial:
         return None
-    source, kind, square, gain, constant, floor, clamp = radial
+    source, _, square, *_ = radial
     features = values.labels[3:]
     dims = tuple(l for l in features if l.sort == term.FEATURE)
-    if (source is not values or kind != "rms" or gain or constant or clamp or floor.value != KEY_EPS
-            or square.over != features or square.groups != 1 or axis.sort != term.ENTRIES
+    if (source is not values or not normalise.plain_rms(radial, KEY_EPS)
+            or square.over != features or axis.sort != term.ENTRIES
             or values.labels[:3] != (term.B, term.P, axis) or logits.labels != values.labels[:3]
             or t.labels != (term.B, term.P, *features) or b != bs or b != term.B or p != ps or p != term.P
             or query.labels != dims or timed.labels != (p, *dims) or batched.labels != (b, p, *dims)

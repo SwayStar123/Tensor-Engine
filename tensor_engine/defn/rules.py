@@ -314,7 +314,7 @@ def _row(t, x, axis, sink, visit):
     query, mask = x.labels[1], "none"
     match x:
         case term.Co(fn="where", args=(term.Pred(pred=("<=", key, q)), scores, term.Const(labels=()) as fill)) if (
-                (key, q) == (axis, query) and scores.labels == x.labels and fill.value == float("-inf")):
+                (key, q) == (axis, query) and scores.labels == x.labels and contractions.masked(fill.value)):
             x, mask = scores, "causal"
 
     def applies(op):

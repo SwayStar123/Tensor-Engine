@@ -6,7 +6,7 @@ from ..exponents import ONE
 from ..graph import Dim
 from ..rulelang import (BOUNDED_CHANGE, NOTHING, ONE_, UPDATE, Absent, Cat, Do, If, Regime, Require,
                         Str, StrIn, Sum, Var, broadcast_pick, claim, present)
-from . import term
+from . import contractions, term
 from .program import Reading, require
 from .rules import Transfer, summary
 
@@ -123,7 +123,7 @@ def _picked(condition, key):
 def restriction(t, visit):
     match t.args:
         case (visible, scores, term.Const(labels=(), value=value)) if (
-                isinstance(value, float) and value == -float("inf") and t.labels == scores.labels and len(t.labels) >= 3):
+                contractions.masked(value) and t.labels == scores.labels and len(t.labels) >= 3):
             pass
         case _:
             return None

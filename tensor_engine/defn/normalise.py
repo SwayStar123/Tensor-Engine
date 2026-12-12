@@ -41,6 +41,13 @@ def parts(t):
     return x, kind, square, gain, constant, eps, clamp
 
 
+def plain_rms(parts_, eps):
+    """Unweighted normalization of a full group, with the specified additive floor."""
+    _, kind, square, gain, constant, floor, clamp = parts_
+    return (kind == "rms" and square.groups == 1 and gain is None and constant is None and not clamp
+            and floor.value == eps)
+
+
 def matches(variant, parts_):
     return (isinstance(parts_[0], term.Input)
             and (variant is None or variant == parts_[1]))

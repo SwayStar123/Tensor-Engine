@@ -37,9 +37,9 @@ def applies(op, t, branch, weight):
     parts = normalise.parts(t.step)
     if not parts or not op.attrs.get("normalized") or op.param is None:
         return False
-    _, kind, square, gain, constant, floor, clamp = parts
+    square = parts[2]
     features = tuple(l for l in t.labels if l.sort == term.FEATURE)
-    return (kind == "rms" and not clamp and gain is None and constant is None and floor.value == NORMALIZED_EPS
+    return (normalise.plain_rms(parts, NORMALIZED_EPS)
             and features == square.over == weight.labels and tuple(l.dim for l in features) == op.param.out_dims
             and weight.slots == tuple(("out_dims", k) for k in range(len(features))))
 
