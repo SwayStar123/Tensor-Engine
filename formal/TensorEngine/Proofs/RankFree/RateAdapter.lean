@@ -58,25 +58,6 @@ lemma cvIFast_iff_weighted {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
   · intro h ε hε
     exact (fast_event_iff_weighted μ _).mpr fun q => h q ε hε
 
-/-- Vanishing at every weight suffices for events under probability laws. -/
-lemma fast_event_of_weighted_prob {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)] (E : ∀ n, Set (Ω n))
-    (h : ∀ q, ProbRate (fun n => widthWeighted μ q n (E n))) :
-    FastRate (fun n => μ n (E n)) := by
-  intro q
-  obtain ⟨N, hN⟩ := eventually_atTop.mp ((h q).eventually (Iio_mem_nhds zero_lt_one))
-  obtain ⟨C, hC, hb⟩ := FastRate.below N q
-  refine ⟨C + 1, ENNReal.add_ne_top.mpr ⟨hC, ENNReal.one_ne_top⟩, fun n hn => ?_⟩
-  by_cases he : n < N
-  · have hc : 1 ≤ C / (n : ℝ≥0∞) ^ q := by simpa only [if_pos he] using hb n hn
-    exact prob_le_one.trans (hc.trans (ENNReal.div_le_div_right le_self_add _))
-  · apply (ENNReal.le_div_iff_mul_le (Or.inl (width_pow_ne_zero hn q))
-      (Or.inl (width_pow_ne_top n q))).mpr
-    have hw : widthWeighted μ q n (E n) < 1 := hN n (le_of_not_gt he)
-    rw [mul_comm]
-    refine le_trans ?_ (show 1 ≤ C + 1 from le_add_self)
-    simpa only [widthWeighted, Measure.smul_apply, smul_eq_mul] using hw.le
-
 /-- Accumulate same-draw column errors, refreshing scalar registers even at stage zero. -/
 theorem frozen_feedback_prefix {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) (μ : ℕ → ∀ n, Measure (Ω n))

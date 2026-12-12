@@ -271,7 +271,7 @@ theorem gaussian_limit {K : ℕ} {ψ : (Fin (d + K) → ℝ) → ℝ} (hψm : Me
         (𝓝 (∫ ξ, ψ (IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ) ∂stdPi (d + K))) := by
   rw [meanTest, gaussianRow_ofIV] at h
   refine ⟨integrable_zBP mat tr σ φ μ (CFC.sqrt S) K hψm hψ, fun ε hε => ?_, fun P q hq hlaw => ?_⟩
-  · simpa only [row_ofIV, Rate.InvSqRate] using h ε hε
+  · simpa only [row_ofIV, Rate.InvSqRate, Rate.InvPowRate] using h ε hε
   · simpa only [row_ofIV] using (ofIV mat tr σ φ hm μ S hS).testRate_ae h P q ⟨hS, hq, hlaw⟩
 
 end RowProgram

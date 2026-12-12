@@ -25,7 +25,7 @@ theorem measurable_readout (hf : Continuous f) (n : ℕ) :
     the paper defers this proof to a future paper [TP4b:5423]. -/
 theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f) (c₀ : Fin d → ℝ) :
     ∃ (A : ℝ) (U : ∀ n, PrimitiveDraw M V n → ℝ), (∀ n, Measurable (U n)) ∧
-      RootRate .summable (drawLaw E V) U ∧ CvI InvSqRate (drawLaw E V) U 0 ∧
+      (∀ I, RootRate I (drawLaw E V) U) ∧
       ∀ n c x, ‖c - c₀‖ ≤ 1 →
         |P.avg f c x - P.encoded.ketAvg f c₀| ≤ A * ‖c - c₀‖ + |U n x| := by
   let m := readoutMean P E f
@@ -104,23 +104,6 @@ theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
         simp only [div_eq_mul_inv, mul_assoc]
       _ ≤ _ := div_le_div_of_nonneg_left (mul_nonneg (pow_nonneg hr _) (le_max_right _ _))
         (pow_pos hn' _) (pow_le_pow_left₀ hn'.le (by linarith) _)
-  have hSr : RootRate .summable (drawLaw E V) S := rootRate_of_even_moments hMom
-  have hSi : CvI InvSqRate (drawLaw E V) S 0 := by
-    intro ε hε
-    obtain ⟨C, hC⟩ := hMom 2 (by norm_num)
-    refine rateIdeal_invSqRate.ofReal_inv_sq (fun _ => prob_le_one) (C := C / ε ^ 4) (fun n hn => ?_)
-    obtain ⟨hi, hmean⟩ := hC n hn
-    simp only [sub_zero]
-    calc
-      _ ≤ drawLaw E V n {x | ε ^ 4 ≤ |S n x| ^ 4} :=
-        measure_mono fun x hx => pow_le_pow_left₀ hε.le hx 4
-      _ ≤ ENNReal.ofReal ((∫ x, |S n x| ^ 4 ∂drawLaw E V n) / ε ^ 4) :=
-        Univ.meas_ge_le_ofReal_integral hi (fun x => pow_nonneg (abs_nonneg _) _) (pow_pos hε _)
-      _ ≤ ENNReal.ofReal ((C / (n : ℝ) ^ 2) / ε ^ 4) :=
-        ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right hmean (pow_nonneg hε.le _))
-      _ = _ := by
-        rw [div_div C ((n : ℝ) ^ 2) (ε ^ 4), div_div C (ε ^ 4) ((n : ℝ) ^ 2),
-          mul_comm ((n : ℝ) ^ 2) (ε ^ 4)]
   let U (n : ℕ) (x : PrimitiveDraw M V n) := S n x + |b n|
   have hU (n : ℕ) (x : PrimitiveDraw M V n) : |U n x| = |S n x| + |b n| := by
     rw [abs_of_nonneg (show 0 ≤ U n x from add_nonneg (hS₀ n x) (abs_nonneg _)),
@@ -143,9 +126,10 @@ theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
     rw [hprod] at hge
     linarith only [hge, h, mul_comm ((n : ℝ) ^ ((1 / 2 : ℝ) - ε)) |b n|]
   let A : ℝ := |B| * (2 + 2 * ‖c₀‖) ^ D
-  refine ⟨A, U, fun n => (hSm n).add measurable_const, ?_, ?_, ?_⟩
-  · intro ε hε δ hδ
-    refine rateIdeal_summableRate.mono_eventually (fun _ => prob_le_one) ?_
+  refine ⟨A, U, fun n => (hSm n).add measurable_const, ?_, ?_⟩
+  · intro I ε hε δ hδ
+    have hSr : RootRate I (drawLaw E V) S := rootRate_of_even_moments hMom
+    refine I.ideal.mono_eventually (fun _ => prob_le_one) ?_
       (hSr ε hε (δ / 2) (by positivity))
     obtain ⟨N, hN⟩ := eventually_atTop.1 (hmove ε hε δ hδ)
     filter_upwards [eventually_ge_atTop N] with j hj
@@ -159,20 +143,6 @@ theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
     rw [hU, hsplit] at hx
     change δ / 2 * t ≤ |S (j + 1) x|
     linarith only [hx, hb]
-  · intro ε hε
-    refine rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one) ?_ (hSi (ε / 2) (by positivity))
-    have hb : Tendsto (fun n => |b n|) atTop (𝓝 0) := by
-      simpa only [sub_self, Real.rpow_zero, one_mul, abs_zero] using
-        (hBias (1 / 2) (by norm_num)).abs
-    filter_upwards [hb.eventually (gt_mem_nhds (show 0 < ε / 2 by positivity))] with n hn
-    change |b n| < ε / 2 at hn
-    apply measure_mono
-    intro x hx
-    change ε ≤ |U n x - 0| at hx
-    rw [sub_zero, hU] at hx
-    change ε / 2 ≤ |S n x - 0|
-    rw [sub_zero]
-    linarith only [hx, hn]
   · intro n c x hc
     have hmean : |m n c - m n c₀| ≤ A * ‖c - c₀‖ :=
       (hBD n c c₀).trans (mul_le_mul_of_nonneg_right
@@ -201,12 +171,12 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measu
 
 /-- Transfer the uniform local estimate to the realized, possibly dependent initial scalars. -/
 theorem readout_cvI (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
-    {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
+    {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : ∀ a, CvI I μ (fun n ω => θ n ω a) (c₀ a)) :
     CvI I μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) := by
   intro ε hε
-  obtain ⟨A, U, _, _, hUi, hU⟩ := local_readout_control P E hs hf c₀
+  obtain ⟨A, U, _, hUi, hU⟩ := local_readout_control P E hs hf c₀
   let δ : ℝ := min 1 (ε / (2 * (|A| + 1)))
   have hden : 0 < 2 * (|A| + 1) := by positivity
   have hδ : 0 < δ := lt_min zero_lt_one (div_pos hε hden)
@@ -214,8 +184,16 @@ theorem readout_cvI (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
   have hδ₂ : δ ≤ ε / (2 * (|A| + 1)) := min_le_right _ _
   let bad (n : ℕ) := {x : PrimitiveDraw M V n | ε / 2 ≤ |U n x - 0|}
   have hbad : I (fun n => drawLaw E V n (bad n)) := by
-    obtain ⟨C, hC, hbound⟩ := hUi (ε / 2) (by positivity)
-    exact hI.of_le_div_pow (fun _ => prob_le_one) hC hbound
+    -- At exponent allowance 1/2 the moving threshold is constant.
+    obtain ⟨C, hC, hbound⟩ := hUi (.poly (s + 1) (Nat.succ_ne_zero s))
+      (1 / 2) (by norm_num) (ε / 2) (half_pos hε)
+    refine hI.of_le_div_pow (fun _ => prob_le_one) hC ?_
+    rintro (_ | m) hn
+    · omega
+    have hpow : ((m : ℝ≥0∞) + 1) ^ s ≤ ((m : ℝ≥0∞) + 1) ^ (s + 1) :=
+      pow_le_pow_right₀ le_add_self (Nat.le_succ s)
+    simpa only [bad, sub_zero, neg_add_cancel, Real.rpow_zero, mul_one, Nat.cast_succ] using
+      (hbound m).trans (ENNReal.div_le_div_left hpow C)
   refine hI.mono (fun n => ?_) (hI.add ((CvI.norm_pi hI hθ) δ hδ) hbad)
   have hsub : {ω | ε ≤ |P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀|} ⊆
       {ω | δ ≤ |‖θ n ω - c₀‖ - 0|} ∪ (X n) ⁻¹' bad n := by
@@ -590,8 +568,8 @@ theorem nongaussian_scalar_rate (hs : SmoothPrefix P.encoded K) (hf : Univ.PolyS
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : RootRate .summable μ (fun n ω => ‖θ n ω - c₀‖)) :
     RootRate .summable μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀) := by
-  obtain ⟨A, U, _, hu, _, h⟩ := local_readout_control P E hs hf c₀
-  apply rootRate_of_local_bound hX hu hθ (A := A)
+  obtain ⟨A, U, _, hu, h⟩ := local_readout_control P E hs hf c₀
+  apply rootRate_of_local_bound hX (hu .summable) hθ (A := A)
   intro n ω hn
   simpa only [abs_of_nonneg (norm_nonneg _)] using
     h n (θ n ω) (X n ω) (by simpa only [abs_of_nonneg (norm_nonneg _)] using hn)
@@ -607,9 +585,9 @@ theorem readout_ae_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth
     ∃ (A : ℝ) (U : ℕ → S → ℝ), ASRootRate μ U ∧
       ∀ n c ω, ‖c - c₀‖ ≤ 1 →
         |P.avg f c (X n ω) - P.encoded.ketAvg f c₀| ≤ A * ‖c - c₀‖ + |U n ω| := by
-  obtain ⟨A, U, _, hu, _, h⟩ := local_readout_control P E hs hf c₀
+  obtain ⟨A, U, _, hu, h⟩ := local_readout_control P E hs hf c₀
   exact ⟨A, fun n ω => U n (X n ω),
-    asRootRate_of_complete (ρ := μ) hu X (fun n => (hX n).measurable) (fun n => (hX n).map_eq),
+    asRootRate_of_complete (ρ := μ) (hu .summable) X (fun n => (hX n).measurable) (fun n => (hX n).map_eq),
     fun n c ω hc => h n c (X n ω) hc⟩
 
 /-- Setup 2.6.4 preserves a.s. convergence on the original probability space [TP4b:1219-1239]. -/

@@ -51,7 +51,7 @@ lemma eq_zero_of_integral_sq {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Conti
     exact pow_le_pow_left₀ (abs_nonneg _) (h e) 2
   have := Programs.isOpenPosMeasure_stdPi m
   have hae : (fun ξ => f ξ ^ 2) =ᵐ[stdPi m] 0 :=
-    (integral_eq_zero_iff_of_nonneg (fun ξ => sq_nonneg _) (integrable_of_bound (hf.pow 2) hsq)).1 h0
+    (integral_eq_zero_iff_of_nonneg (fun ξ => sq_nonneg _) (Programs.integrable_stdPi_of_growth (hf.pow 2).aestronglyMeasurable hsq)).1 h0
   have hz : f ^ 2 = 0 := (Continuous.ae_eq_iff_eq (stdPi m) (hf.pow 2) continuous_zero).1 hae
   exact fun e => pow_eq_zero_iff two_ne_zero |>.1 (congrFun hz e)
 
