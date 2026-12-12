@@ -45,7 +45,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import term
-from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts,
+from .base import (first_order, Accumulation, Dependence, Primitive, backward_coherence, backward_cuts,
                    backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through, rescaled,
                    upstream_fact)
 from ..errors import DerivationError, FirstStepRefused
@@ -564,7 +564,6 @@ class DeltaRule(Primitive):
 
     builders = ("delta_rule",)
 
-    sums = Sums.DECLARED
 
     def own_stated(self, op, assumptions=None):
         from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT

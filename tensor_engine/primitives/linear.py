@@ -27,7 +27,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Abs
                         str_eq)
 from ..defn import term
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
-                   InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
+                   InitRows, Primitive, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
                    rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .base import REFRESHED, forward_accumulation
@@ -256,7 +256,6 @@ def _matmul(op, x, w, ctx):
 
 class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
-    sums = Sums.DECLARED
     equivariant = True
     affine = True
     output_factor = True

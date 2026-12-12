@@ -8,7 +8,7 @@ from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
+                   Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
@@ -40,7 +40,6 @@ class Gain(BaseValue, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
     equivariant = True
     affine = True
