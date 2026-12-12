@@ -68,7 +68,7 @@ class StreamMap(Primitive):
     sums = Sums.NONE  # executes no sum: at init it adds nothing
 
     def forward_sums(self, op):
-        return (ForwardSum("depth", op.attrs["depth"], False),)      # its own writes' changes add over the blocks
+        return (ForwardSum("depth", op.attrs["depth"], False, None),)      # its own writes' changes add over the blocks
 
     def index_map(self, op):
         # the stream read at each position through its value's ops (the residual reading's transport, `TRANSPORT`)
