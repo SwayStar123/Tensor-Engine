@@ -187,7 +187,6 @@ def selected(t, parts):
         require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
                 and isinstance(k, (int, Dim)) and dims(parts[1]) and dims(parts[1])[0] == sel.along.dim,
                 t, "a supported selection count and a fixed score scale")
-        require(sel.k == (k.size if isinstance(k, Dim) else ONE), sel, "consistent selection extents")
         return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else ONE, name, normalize=normalize,
                        top_base_size=k if isinstance(k, int) else None, eps=eps, scale=factor, base_scale=scale)
     return build

@@ -38,7 +38,6 @@ from ..objectives import CROSS_ENTROPY
 import dataclasses
 import functools
 import math
-import sys
 from collections.abc import Callable, Iterator, Mapping
 from fractions import Fraction
 from types import MappingProxyType
@@ -350,9 +349,9 @@ def _flips(op, assumptions) -> bool:
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
 
 
-def _expression(normalize, n, s, values, out, *, bias=None, top=None, count=None, every=False, eps=None, scale=None):
+def _expression(normalize, n, s, values, out, *, bias=None, count=None, eps=None, scale=None):
     ranking = term.co("add", s, bias) if bias is not None else s
-    selected = term.Sel(s.labels, ranking, n, top, count, every)
+    selected = term.Sel(s.labels, ranking, n, count)
     weights = term.co("mul", s, selected)
     if normalize:
         total = term.red("sum", (n,), weights, "normaliser")
@@ -386,7 +385,7 @@ class Route(Primitive):
         v = term.Input(term.laid_out(values, (n, *d)), 1)
         bias = term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)) if op.attrs["selection_bias"] else None
         out = _expression(op.attrs["normalize"], n, s, v, term.laid_out(op.output, d), bias=bias,
-                          top=op.attrs["top"], count=lambda ctx: executed_k(op, ctx), every=op.attrs["selects_all"],
+                          count=_selection_count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         def execute(xs, w, ctx):
@@ -1051,24 +1050,15 @@ def members_sum(weights, values):
     return (weights.reshape(*weights.shape, *([1] * (values.dim() - weights.dim()))) * values).sum(lead)
 
 
+def _selection_count(op):
+    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
+
+
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    top_dim = op.attrs.get("top_dim")
-    if top_dim is not None:
-        k = ctx.size(top_dim)
-    else:
-        top = op.attrs["top"]
-        try:
-            v = reference_top(op) * top.value(ctx.ratios)
-            # each factor ratio**p errs by about (2 + |p| / 2 + |p ln ratio|) eps (pow's ulp, the ratio's and p's rounding)
-            tolerance = sys.float_info.epsilon * abs(v) * sum(
-                2 + abs(float(p)) * (0.5 + abs(math.log(ctx.ratios[a]))) for a, p in top.powers)
-        except KeyError as e:
-            raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
-        if abs(v - round(v)) > tolerance:
-            raise ValueError(f"route {op.output.name}: the top count is {v}, not an integer, at this shape")
-        k = round(v)
+    count = _selection_count(op)
+    k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:
         raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")
