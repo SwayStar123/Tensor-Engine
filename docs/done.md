@@ -1,4 +1,5 @@
 # Done
+- **G10 non-Gaussian vector rate (2026-12-12).** The stopped transcript likelihood, marked transport, and replay give the unrestricted Setup 2.6.4 tensor W_q rate and a checked matrix-reuse witness.
 - **C2 certificate checker (P450 follow-up 5b, 2026-12-10).** The verified core checks P450's character-support
   certificate over a program (op `support`, `Core/Support.lean`), proved sound at every size (`check_sound`,
   `check_average`, `check_expectation`, claim `c2_character_support`). No engine caller yet (task 5a).

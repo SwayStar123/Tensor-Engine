@@ -71,13 +71,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     in `Generated/Readings.lean`.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
-  - G10: the W_q vector rate on Setup 2.6.4 for every program (tp4b 9a#31). Proved on paper, refereed
-    (`research/g10_nongaussian_vector_rate.md`; no FSWW). Lean (branch `cl-g10-nonstaged`):
-    `OuterNG/General/` proves the general headline and witness from one `sorry`, `theorem_T_cond`: the conditional
-    W_q transport bound off a bad x⁰-set (F1/Part I route; needs AGS 8.3.1, a Gaussian divergence with a Meyer-type
-    bound, and LOC, none in Mathlib; Lindeberg reaches only n^-1/6). `theorem_T` (cell gluing, `General/Cells.lean`)
-    and `lemma_red` (`General/Reduce.lean`) are filled. The claim stays on
-    `Nexort.Staged` until `theorem_T_cond` closes.
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): P446's on-paper theorems into Lean (`formalization.md` G5).
   - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
   - G9 (TP3 VarDim, TP2 VarDim⁺): a.s. class averages on ratio schedules without summable w⁻ˢ (conditional a.s. fails
