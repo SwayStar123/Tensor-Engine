@@ -45,10 +45,13 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the Adam-sized derivation's statements then the decay's (Adam derives every decay)."""
+    """The export lists exactly the Adam-sized derivation's statements, its parameters' (an eps-damped onset is one
+    parameter's), then the decay's (Adam derives every decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    sized = eps_sized_for(derivation, ADAM).stated
-    assert loaded.derivation_rests_on == (*sized, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
+    sized = eps_sized_for(derivation, ADAM)
+    per_param = (s for found in sized.param_stated.values() for s in found)
+    assert loaded.derivation_rests_on == tuple(dict.fromkeys(
+        (*sized.stated, *per_param, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)))
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
