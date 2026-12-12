@@ -130,20 +130,9 @@ lemma local_lower_to_box (P : Observable C) (H : ℝ → ℝ) (h : ∀ r : C →
   have hnc : N ≤ n P.cls := hN.trans (Nat.cast_le.mp (hbox.lower _))
   have hc := hl n hnc
   have hp : ∀ c, 0 < VardimRate.minimumRatios n c :=
-    fun c => div_pos (Nat.cast_pos.2 (hbox.pos c)) (zero_lt_one.trans_le hbox.one_le)
+    fun c => zero_lt_one.trans_le (((BetaStar.Program.profile_ratios n R hbox).1 c).1)
   rw [h _ hp]
-  refine le_trans (ENNReal.ofReal_le_ofReal ?_) hc
-  apply mul_le_mul_of_nonneg_left _ hK.le
-  apply Real.exp_le_exp.2
-  apply neg_le_neg
-  have hR₀ : 0 < R := zero_lt_one.trans_le hR
-  have hRp : 0 < R ^ β := Real.rpow_pos_of_pos hR₀ _
-  calc
-    a / R ^ β * (n P.cls : ℝ) ^ β ≤ a / R ^ β * (R * (minDim n : ℝ)) ^ β :=
-      mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (Nat.cast_nonneg _) (hbox.upper _) hβ.le)
-        (div_nonneg ha.le hRp.le)
-    _ = a * (minDim n : ℝ) ^ β := by
-      rw [Real.mul_rpow hR₀.le (Nat.cast_nonneg _), ← mul_assoc, div_mul_cancel₀ _ hRp.ne']
+  exact (BetaStar.box_exp_le hbox P.cls hR hβ ha hK).trans hc
 
 /-- Matching upper-width cost for integer labels; formulated at a prescribed square reference ratio. -/
 theorem vardim_borel_depth_sharp (forward : Bool) (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)

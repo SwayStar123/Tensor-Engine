@@ -40,27 +40,4 @@ theorem box_tail_summable {β : ℝ} (hβ : 0 < β) {ρ : C → ℝ} (hρ : ∀ 
       (Real.rpow_le_rpow (Nat.cast_nonneg _) (Nat.cast_le.mpr hlt.le) hβ.le) ha.le))
   · exact (hs.mul_left K).tsum_ofReal_ne_top
 
-/-- Absorb the local lower bound’s prefactor into the summable tail. -/
-theorem normalize_lower (P : Program C) {ε β a : ℝ} (n : ℕ → C → ℕ)
-    (h : LocalLower P β a ε) (hf : (∑' m, P.tail ε (n m)) ≠ ∞) :
-    ∃ (bad : (C → ℕ) → ℝ≥0∞) (N : ℕ), (∑' m, bad (n m)) ≠ ∞ ∧
-      ∀ k, (∀ c, 0 < k c) → N ≤ k P.testClass →
-        ENNReal.ofReal (Real.exp (-(a * (k P.testClass : ℝ) ^ β))) ≤ bad k := by
-  obtain ⟨k, hk, N, ht⟩ := h
-  let c := ENNReal.ofReal k
-  have hc : c ≠ 0 := (ENNReal.ofReal_pos.mpr hk).ne'
-  have hct : c ≠ ∞ := ENNReal.ofReal_ne_top
-  refine ⟨fun w => c⁻¹ * P.tail ε w, N, ?_, ?_⟩
-  · rw [ENNReal.tsum_mul_left]
-    exact ENNReal.mul_ne_top (ENNReal.inv_ne_top.mpr hc) hf
-  · intro w hw hN
-    let v := Real.exp (-(a * (w P.testClass : ℝ) ^ β))
-    have hv : c * ENNReal.ofReal v ≤ P.tail ε w := by
-      rw [← ENNReal.ofReal_mul hk.le]
-      exact ht w hw hN
-    calc
-      ENNReal.ofReal v = c⁻¹ * (c * ENNReal.ofReal v) := by
-        exact (ENNReal.inv_mul_cancel_left hc hct).symm
-      _ ≤ _ := mul_le_mul' le_rfl hv
-
 end TensorEngine.VardimReal.BetaStar
