@@ -28,7 +28,7 @@ def Discharged (i : Input) (condition : Rat → Rat → Prop) : Prop :=
 def Certified (i : Input) : Premise → Prop
   | .clock => Discharged i (fun a b => b < a)
   | .equal => Discharged i (fun a b => a = b)
-  | .run => Discharged i (fun a b => i.seen i.clocks.first = H ∧ a < b ∧ b ≤ 1/2)
+  | .run => Discharged i (fun a b => i.seen i.clocks.first = H ∧ a < b ∧ b ≤ 1/2 ∧ (1 - a) ^ 2 < 1 - b)
   | .gaussian => Law i
   | .offset pass lhs => offset i = .offset pass lhs
   | .filterBase => i.clocks.base.isSome
