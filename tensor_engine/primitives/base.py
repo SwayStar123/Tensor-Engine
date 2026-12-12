@@ -1228,9 +1228,9 @@ class Primitive:
         if averaged is not None:
             return (Dim(AVERAGED, averaged),)
         # A reduction's explicit features already have dims. Name its implicit axes once.
-        axes = {lab for t in term.walk(defn.out)
-                if isinstance(t, term.Ein) or isinstance(t, term.Red) and t.how in ("sum", "mean")
-                for lab in contractions.summed(t)
+        from ..defn.counts import additive_axes
+        nodes = term.walk(defn.out)
+        axes = {lab for t in nodes for lab in additive_axes(op, nodes, t)
                 if lab.sort in (term.BATCH, term.POSITION, term.KEY) and lab.count is not None}
         return (Dim(SUMMED, sum((lab.count for lab in axes), ONE)),) if axes else ()
 
