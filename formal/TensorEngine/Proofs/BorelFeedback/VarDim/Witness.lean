@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionFeedback
-import TensorEngine.Proofs.BorelFeedback.VarDim.DeadFeedback
+import TensorEngine.Proofs.BorelFeedback.VarDim.NontrivialRank
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledFeedback
 import TensorEngine.Proofs.BorelFeedback.VarDim.ReorderingWitness
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
@@ -234,14 +234,5 @@ theorem refocusing_self_loop_erratum :
   · intro j
     exact div_self (by exact_mod_cast ((wideClass (0 : Fin 2) j).2 0).ne')
 
-/-- A positive-probability but nonuniversal rank event on an actual feedback program. -/
-lemma instance_nontrivial_rank_event :
-    ∃ (P : Program (Fin 2) 2 1) (f : Row 3 × Row 1 → ℝ),
-      ConstantZeros P 3 2 ∧
-      (∀ r ∈ ratioBox 2, RestrictedHyp P (P.balanced r) 3 ∧
-        P.zeroOsc (P.balanced r) (P.classTest 0 f)) ∧
-      ∀ n ∈ widthBox 2, 2 ≤ n.1 0 →
-        matsLaw 2 (Width n) (P.rankEvent (P.balanced 1) .source n 3) = 1/2 := by
-  sorry
 
 end TensorEngine.BorelFeedback.VarDim

@@ -8,6 +8,7 @@ from .vardim_recursion import real_ratio_limit
 
 AREA = "Vardim"
 LEAN_IMPORTS = (
+    "TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore",
     "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore",
     "TensorEngine.Proofs.Blocks.RectangularTranspose",
     "TensorEngine.Proofs.Blocks.CDCIID",
@@ -1989,6 +1990,33 @@ open BorelFeedback.VarDim in
 """,
 )
 
+VARDIM_STEIN_DIRECT_NECESSITY = Claim(
+    name="vardim_stein_direct_necessity",
+    used_by="Necessity of controlling direct Stein ratios in rectangular transpose reuse; no rule consumes it",
+    statement=(
+        "An opposite-orientation direct read admits linear gates with a scaled chi-square output mean. "
+        "When the input/output ratio and minimum width diverge, this mean diverges in probability. "
+        "Along cosine phase subsequences tending to +1 and -1, the expected cosine averages tend to "
+        "opposite nonzero limits. The phase subsequences are hypotheses, not asserted to exist."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
+    (U : Usage C M) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
+    ChainAdmissible U [r,k] k ∧
+    (∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =
+      (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
+        √((n.1 (U.skeleton.inputClass k) : ℝ) / n.1 (U.skeleton.outputClass k)) *
+          winAvg (n.1 (U.skeleton.inputClass k)) (fun i => x i ^ 2))) ∧
+    (∀ n, Tendsto (fun j => ((n j : PosProfile C).1 (U.skeleton.inputClass k) : ℝ) /
+      (n j).1 (U.skeleton.outputClass k)) atTop atTop →
+      Tendsto (fun j => minDim (n j).1) atTop atTop →
+      (∀ B : ℝ, Tendsto (fun j => matsLaw M (Width (n j)) {W | chainMean U [r,k] k (n j) W ≤ B}) atTop (𝓝 0)) ∧
+      CosOscillates U (r := r) (k := k) n)
+""",
+)
+
 VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
     name="vardim_transpose_spike_degree",
     used_by="Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it",
@@ -2053,7 +2081,8 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
-          VARDIM_BOREL_WITNESS, VARDIM_COMPANION_IDENTIFY, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
+          VARDIM_BOREL_WITNESS, VARDIM_COMPANION_IDENTIFY, VARDIM_STEIN_DIRECT_NECESSITY,
+          VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
