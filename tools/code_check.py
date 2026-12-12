@@ -63,8 +63,6 @@ NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buf
 READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
 # (path, method, form) -> why it may reach around the read log (agreed with #443's lead on #449)
 READ_LOG_EXCEPTIONS = {
-    ("tensor_engine/frontend.py", "_Builder.activation_module", "vars() keys"):
-        "reads its module's setting names (and a default module's); each value it uses goes through the view",
     ("tensor_engine/frontend.py", "_Builder.__init__", "raw_modules"): "builds the views from the builds' own modules",
     ("tensor_engine/frontend.py", "_Builder.check_reads", "raw_modules"):
         "reads each build's own value back to compare it",

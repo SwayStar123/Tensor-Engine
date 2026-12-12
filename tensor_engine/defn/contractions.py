@@ -127,21 +127,30 @@ def pairwise(dot):
 
 def row(out):
     """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
-    t = out
-    parts = normalized(t)
+    match out:
+        case term.Ein(args=(weights, term.Pred(pred=("=", pos, target)))):
+            parts = normalized(weights)
+            if parts is None:
+                return None
+            z, axis, sink = parts
+            if (axis != pos or axis.sort != term.POSITION or not isinstance(target, term.Label)
+                    or target.sort != term.POSITION or target.extent != pos or sink is not None):
+                return None
+            match z:
+                case term.Co(fn="where", args=(term.Pred(pred=(
+                        "=", ("table", ids, i), ("table", other, j))), term.Input() as x,
+                        term.Const(labels=(), value=hidden))):
+                    if (ids == other and i == pos and j == target and pos in x.labels and target not in x.labels
+                            and x.labels == out.labels and isinstance(hidden, float) and math.isinf(hidden)
+                            and hidden < 0):
+                        return axis, z, sink
+            return None
+    parts = normalized(out)
     if parts is None:
         return None
     z, axis, sink = parts
     if sink is not None and not isinstance(sink, term.Param):
         return None
-    if t is not out:
-        if axis.sort != term.POSITION or not isinstance(z, term.Co) or z.fn != "where":
-            return None
-        shown, x, hidden = z.args
-        if not (isinstance(shown, term.Pred) and isinstance(hidden, term.Const) and math.isinf(hidden.value)
-                and hidden.value < 0
-                and isinstance(x, term.Input) and out.labels == x.labels and out.args[1].pred[1] == axis):
-            return None
     return axis, z, sink
 
 
