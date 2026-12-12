@@ -179,9 +179,10 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
     return Stated(
         "asserted duration exponent",
         f"The tuned lr * gain / Delta (the effective step) scales as D^{gamma} at the parameter's own tokens, fixed "
-        "batch and schedule shape, over the transfer range: asserted, since gamma_D is not graph-determined. "
-        "The batch power is the family's (the (T, tau) reduction, noise dominance at both ends); lr, step RMS "
-        "and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do not. "
+        "batch and schedule shape, over the transfer range: asserted; gamma_D is not graph-determined (refereed). "
+        "The batch power is the family's (the (T, tau) reduction, noise dominance at both ends, refereed); lr, step "
+        "RMS and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do "
+        "not. "
         f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}.",
     )
 
@@ -259,17 +260,18 @@ OPTIMUM_TRANSFER = Stated(
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
-    "At each scale the fixed-memory state has its stationary law (unique under fourth moments) with response J and "
-    "integrated covariance Gamma; assumed: the moving-parameter limit's Poisson-corrector drift B (not zero in "
-    "general; zero only for a step that is a function of the gradient history alone (not `Transform.weight_relative`), "
-    "under parameter-independent symmetric innovations: a weight-relative step has B(w) = 4 w / 3 at beta1 = 1/2) is "
-    "bounded in normalised time, the corrector regular and summable, and J, Gamma and B convergent across scales.",
+    "At each scale the fixed-memory state has its stationary law (unique under fourth moments, on paper) with response "
+    "J and integrated covariance Gamma; assumed: the moving-parameter limit's Poisson-corrector drift B (not zero in "
+    "general, on paper; zero only for a step that is a function of the gradient history alone (not "
+    "`Transform.weight_relative`), under parameter-independent symmetric innovations: a weight-relative step has B(w) "
+    "= 4 w / 3 at beta1 = 1/2) is bounded in normalised time, the corrector regular and summable, and J, Gamma and B "
+    "convergent across scales.",
 )
 DECLARED_RESPONSE = Stated(
     "declared transform response",
     "The stationary mean response and integrated covariance are stated for the declared memory clocks, with an offset "
     "R(0) = O(sqrt(B/D)) that has a limit, the Poisson-corrector drift, coefficients convergent across scales and the "
-    "limit's averaging conditions.",
+    "limit's averaging conditions (on paper).",
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
@@ -280,26 +282,26 @@ SLOW_MEMORY_RESPONSE = Stated(
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
     "Adam with eps co-scaled (fixed e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and "
-    "uniform fourth moments, for sign with Sigma_ii >= lambda > 0; assumed for other readouts (a dominant eps's linear "
-    "one included).",
+    "uniform fourth moments, for sign with Sigma_ii >= lambda > 0 (a separate derivation, refereed); assumed for other "
+    "readouts (a dominant eps's linear one included).",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
     "The declared transform response has a finite, positive linear susceptibility J (its drift descends) and the "
     "stated covariance bound. Centring does not give it: a centred three-point law with every moment makes stationary "
-    "Adam's J negative (X in {1, 10, -1000}, p ~ (8990, 1001, 19), betas (1/5, 1e-5), eps 1e-3: J < -2/25). Adam (e > "
-    "0) has J >= e / (tau + e)^2, tau^2 = E X^2, under sign-symmetric scalar innovations, and J > 0 at beta1 = beta2 "
-    "(on paper, not yet formalised).",
+    "Adam's J negative (X in {1, 10, -1000}, p ~ (8990, 1001, 19), betas (1/5, 1e-5), eps 1e-3: J < -2/25, on paper). "
+    "Adam (e > 0) has J >= e / (tau + e)^2, tau^2 = E X^2, under sign-symmetric scalar innovations, and J > 0 at beta1 "
+    "= beta2 (on paper, not yet formalised).",
 )
 CENTRED_RESPONSE_LAW = Stated(
     "centred fixed-memory response law",
     "Conditional exponent algebra, assumed: the readout's homogeneity does not imply it (a centred degree-0 readout "
-    "can respond cubically, E cos(3 arg(Z + r e1)) = E|Z|^3 r^3 / 48 + O(r^5)). If its mean response is linear in the "
-    "force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at the scale below "
-    "and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + v/2 (gamma its "
-    "filter's DC-gain exponent, v its squared-weight ratio's) and p_b in states at b has m = A + gamma + (p_a - 1) f + "
-    "p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and matching "
-    "requires 2m - Gamma = h.",
+    "can respond cubically, E cos(3 arg(Z + r e1)) = E|Z|^3 r^3 / 48 + O(r^5), on paper). If its mean response is "
+    "linear in the force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at "
+    "the scale below and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + "
+    "v/2 (gamma its filter's DC-gain exponent, v its squared-weight ratio's) and p_b in states at b has m = A + gamma "
+    "+ (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
+    "matching requires 2m - Gamma = h.",
     consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
 )
 BETA_CLOCK_KEPT = Stated(
@@ -340,25 +342,25 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly with "
     "the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent effective "
     "coefficients: proved on paper only in subclasses (its moving-variance case for a < 1/4; every a < 1 in a further "
-    "derivation on paper), false for general fast Adam (findings 2026-11-10). At finite K the readout's filtered "
-    "mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the optimal lr (measured on "
-    "sign: findings 2026-11-06).",
+    "derivation on paper, refereed), false for general fast Adam (findings 2026-11-10). At finite K the readout's "
+    "filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the optimal lr "
+    "(measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
     "The gradient innovations are iid Gaussian with covariance Sigma, lambda_min(Sigma) > 0, and the mean gradient is "
     "Lipschitz in the parameters (not verified): the readout's susceptibility and covariance certificates read this "
     "law. Gaussianity is what they read: positive covariance with every moment finite gives neither a positive nor a "
-    "finite nonzero susceptibility (a centred three-point law makes Adam's negative, a lattice law makes sign's vanish "
-    "or jump).",
+    "finite nonzero susceptibility (on paper: a centred three-point law makes Adam's negative, a lattice law makes "
+    "sign's vanish or jump).",
 )
 SIGN_SUSCEPTIBILITY = Stated(
     "sign susceptibility closed form",
     "The readout is the sign, the l-infinity ball's LMO, read under Gaussian innovations only: its response has a "
-    "finite positive slope iff the filtered state's law has a positive density at 0 (findings 2026-11-10). A Gaussian "
-    "state of marginal sd s_i has E sign(mu_i + R_i) = 2 Phi(mu_i / s_i) - 1 (stated; claim post_filter_sign_response "
-    "proves only its derivative 2 phi(0) / s_i at mu = 0); each entry reads its own state, so the mean susceptibility "
-    "diag(2 phi(0) / s_i) is positive definite.",
+    "finite positive slope iff the filtered state's law has a positive density at 0 (on paper; findings 2026-11-10). A "
+    "Gaussian state of marginal sd s_i has E sign(mu_i + R_i) = 2 Phi(mu_i / s_i) - 1 (stated; claim "
+    "post_filter_sign_response proves only its derivative 2 phi(0) / s_i at mu = 0); each entry reads its own state, "
+    "so the mean susceptibility diag(2 phi(0) / s_i) is positive definite.",
 )
 NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "norm-gradient susceptibility",

@@ -22,9 +22,6 @@ from .exponents import Mono
 from .graph import Dim, Op, Tensor
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
-# a crossover's terms with no fixed constants (no `Claim.term_constants`), or differing in a non-count argument (a
-# scale, a built share), are taken equal where their exponent readings are; a floored divisor's location decides which
-# sizes a rule is emitted at (`parameterization.past_crossovers`), so there it is a premise
 _UNIT_READING = ("where a claim does not fix its terms' constants (no `Claim.term_constants`), or its leading and "
                  "dropped terms differ in an argument that is not a count (a scale, a built share), that part of the "
                  "crossover is read at 1: the terms are taken equal where their exponent readings are, with every "
@@ -33,7 +30,6 @@ UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
     "For a floored divisor's crossover, " + _UNIT_READING + ". That location decides at which sizes the coefficients "
     "its rows feed are emitted. It is stated derivation-wide, not on the rules whose fields it gates.")
-# elsewhere the location only places diagnostics (where a derived exponent becomes measurable)
 DIAGNOSTIC_CROSSOVER_CONSTANT = Stated(
     "diagnostic crossover constant",
     "For any other crossover, " + _UNIT_READING + ": it locates where a derived exponent is measurable, not the "

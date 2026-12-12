@@ -1090,18 +1090,18 @@ FALLING_STEP = Stated(
     "step falling with the gradient",
     "An update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. "
     "Where its damped statistic carries every gradient its momentum does (`Transform.matched_memory`), its damping "
-    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p), at most C_m "
-    "`falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = eps over the damped "
-    "quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic filters (1 "
-    "iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a root reused between "
-    "refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds: the step is read at its window's "
-    "largest gradient. A cap read is an upper reading unless the gradient sits at eps's size.")
+    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (a refereed theorem), at most "
+    "C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = eps over the "
+    "damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic "
+    "filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a root reused "
+    "between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (the same theorem): the step is "
+    "read at its window's largest gradient. A cap read is an upper reading unless the gradient sits at eps's size.")
 
 HYBRID_FALLING_STEP = Stated(
     "falling step's memory constant under hybrid memory",
     "Under hybrid memory (1 - beta2 ~ 1/H, beta1 fixed) `FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2) (C_inf^2 = (1 - "
     "beta1) / ((1 + beta1) (1 - beta2))), attained by a spike after a quiet stretch: the exponents along the horizon "
-    "hold only up to that H^(1/2) factor.")
+    "hold only up to that H^(1/2) factor (a refereed result).")
 
 
 @dataclass(frozen=True)

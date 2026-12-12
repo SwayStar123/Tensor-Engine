@@ -45,9 +45,9 @@ SIGMAS = 4              # its error estimate: this many standard errors of the d
 
 SIGN_LAW = Stated(
     "Gaussian sign response",
-    "P_eff is the effective position count for a sign or eps -> 0 first-step Adam update: conditionally Gaussian input "
-    "coordinates, independent across coordinates, cotangents independent of the inputs, the tested use uniform over "
-    "the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff).")
+    "P_eff is the effective position count (derived on paper) for a sign or eps -> 0 first-step Adam update: "
+    "conditionally Gaussian input coordinates, independent across coordinates, cotangents independent of the inputs, "
+    "the tested use uniform over the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff).")
 
 
 @dataclass(frozen=True)

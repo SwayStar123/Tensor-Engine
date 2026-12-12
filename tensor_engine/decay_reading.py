@@ -30,7 +30,6 @@ DECAY_BOX = Stated(
     consequence=("decay_box",),
 )
 
-# `readings`: ln((1 - q) / (q wd)) picks the reading, so it sets the decay exponent; ||W_0|| and U are not derived
 DECAY_EDGE = Stated(
     "decay edge at unit sizes",
     "Each decayed weight's init norm ||W_0|| over its uniform step bound U (an equilibrium step RMS is not one) is 1 "

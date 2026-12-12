@@ -53,7 +53,7 @@ UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
     "At init the scores q_t. Phi(t, s) k_s are pairwise uncorrelated across the positions s they weight and the sums "
     "over key and value channels are sums of independent mean-zero terms: CLT sums (claims.DELTA_RULE_READOUT_MOMENT). "
-    "Keys and values of one input meet across positions (tests/test_recurrence.py): for Gaussian projections "
+    "Keys and values of one input meet across positions (on paper; tests/test_recurrence.py): for Gaussian projections "
     "independent of each other and of the inputs, a fixed unit probe and nonnegative weights, the memory sum's mean "
     "square is n mu, mu = H2 + f (H1^2 - H2) (H1, H2 the weights' sum and sum of squares, f = tr(E[u u^T]^2) over the "
     "input directions u), so the CLT reading is exact in exponent iff (N - 1) f = O(1), N = H1^2 / H2: at a fixed "
@@ -73,15 +73,15 @@ EFFECTIVE_MEMORY = Stated(
     "The state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
     "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
     "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
-    "(tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank r = dk, "
-    "theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to a common "
-    "value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), gamma = rho^2 (1 - h / "
-    "r). Centred keys of second-moment rank r < dk (a span-preserving map of a fixed-size input) hold r / h whatever "
-    "dk: reading dk then over-estimates the horizon, which can only refuse an erasing memory that is in fact fixed "
-    "(the key's rank is not derived from the graph). Reading these energies as positions of memory is a modelling "
-    "convention. Not covered: biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: "
-    "perpendicular keys reach T), read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
-    "(claims.DELTA_RULE_DECAY_WEIGHTS (2)).",
+    "(on paper; tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
+    "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
+    "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), gamma = rho^2 "
+    "(1 - h / r). Centred keys of second-moment rank r < dk (a span-preserving map of a fixed-size input) hold r / h "
+    "whatever dk (on paper and in tests/test_delta_rule_memory_laws.py): reading dk then over-estimates the horizon, "
+    "which can only refuse an erasing memory that is in fact fixed (the key's rank is not derived from the graph). "
+    "Reading these energies as positions of memory is a modelling convention. Not covered: biased keys, a per-channel "
+    "decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), read at the init horizon. An "
+    "erasing scan's decay horizon also needs theta in [0, 2] (claims.DELTA_RULE_DECAY_WEIGHTS (2)).",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -120,9 +120,9 @@ POOLED_GATE_ENERGY = Stated(
     "derived (`gate_laws`: the decay, and with erasure the write strength) at its pooled moments, exact for channels "
     "of one law drawn afresh at each position. A gate made by a weight fixed across positions has persistent, unequal "
     "channel laws wherever its producer's input covariance has a fixed effective rank (a fixed-size input, a "
-    "fixed-rank bottleneck): the energy is a mean over channels of geometric sums sum_t g_c^t, above the pooled one by "
-    "convexity (Jensen), and the pooled Gaussian reading of the channels' scale mixture moves g itself, so the "
-    "constant can be off either way.")
+    "fixed-rank bottleneck: a rank law on paper): the energy is a mean over channels of geometric sums sum_t g_c^t, "
+    "above the pooled one by convexity (Jensen), and the pooled Gaussian reading of the channels' scale mixture moves "
+    "g itself, so the constant can be off either way.")
 
 INDEPENDENT_INPUTS = Stated(
     "independent scan inputs",

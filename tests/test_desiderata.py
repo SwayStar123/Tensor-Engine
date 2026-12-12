@@ -112,9 +112,10 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
     if stated is None:
         return set(), set()
     assert stated.at, stated
-    failed = {reason.removesuffix(" failed") for reason in stated.reasons}
-    assert failed <= set(stated.at), stated
-    return set(stated.at) - failed, failed
+    open_ = {reason.removesuffix(" open") for reason in stated.reasons if reason.endswith(" open")}
+    failed = {reason.removesuffix(" failed") for reason in stated.reasons if reason.endswith(" failed")}
+    assert open_ | failed == set(stated.at) and not open_ & failed, stated
+    return open_, failed
 
 
 # graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:

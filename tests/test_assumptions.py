@@ -307,7 +307,7 @@ def test_format_stated_lists_each_assumption_once_with_its_ops_and_how_to_check_
     items = (per_op("fam", "op1", "S.", ()), FIXED_ID_LAW, per_op("fam", "op2", "S.", ()), referenced, law,
              per_op("fam", "op1", "S.", ()))
     assert format_stated(items).splitlines() == [
-        "fam (at op1, op2): S. [untestable: no validate check]",
+        "fam (at op1, op2): S. [no validate check]",
         f"fixed id law: {FIXED_ID_LAW.statement} [check: validate.fixed_id_law]",
         "moving-beta step bound: R. [proved in a stated setting: claims adam_clock_bound, adam_horizon_bound]",
         f"{law.name}: {law.statement} [decided by your input: DataLaw(tokens, targets)]"]
