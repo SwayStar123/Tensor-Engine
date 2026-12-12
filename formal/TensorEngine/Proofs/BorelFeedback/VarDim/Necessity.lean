@@ -1,4 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.Blocks.RectangularTranspose
+import TensorEngine.Proofs.Programs.K4
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
 
 open Set Finset Filter MeasureTheory
@@ -378,7 +380,147 @@ lemma direct_stein_mean {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k) (
       (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
         √((n.1 (U.skeleton.inputClass k) : ℝ) / n.1 (U.skeleton.outputClass k)) *
           winAvg (n.1 (U.skeleton.inputClass k)) (fun i => x i ^ 2)) := by
-  sorry
+  let P := chainProgram U [r,k]
+  let N := Width n
+  let d := n.1 (P.inputClass k)
+  let m := n.1 (P.outputClass k)
+  let X : GenX.InMap := P.paddedWith .input n (fun _ => none)
+  let g (W : Draw M n) (a : ℕ) (i : Fin N) := P.run .input n (a+1) W i (Fin.last a)
+  obtain ⟨hmat, htr⟩ := (cls_eq_opp_iff P.mat P.tr).1
+    (show cls P.mat P.tr r = oppClass P.mat P.tr k from hr.2)
+  have hri : P.inputClass r = P.outputClass k := by
+    cases h₁ : P.tr r <;> cases h₂ : P.tr k <;>
+      simp_all [Program.inputClass, Program.outputClass]
+  have hro : P.outputClass r = P.inputClass k := (U.causal k r hread).2
+  have hd : d ≤ N := le_outerWidth n.1 _
+  have hm : m ≤ N := le_outerWidth n.1 _
+  have hd₀ : 0 < (d : ℝ) := Nat.cast_pos.2 (n.2 _)
+  have hm₀ : 0 < (m : ℝ) := Nat.cast_pos.2 (n.2 _)
+  have hN : 0 < (N : ℝ) := hd₀.trans_le (Nat.cast_le.2 hd)
+  let ix (a : ℕ) (i j : Fin N) : Idx M N :=
+    if P.tr a then (P.mat a, j, i) else (P.mat a, i, j)
+  have hswap (i j : Fin N) : ix k j i = ix r i j := by
+    cases h₁ : P.tr r <;> cases h₂ : P.tr k <;> simp_all [ix]
+  let κ (ij : Fin d × Fin m) := ix r (Fin.castLE hd ij.1) (Fin.castLE hm ij.2)
+  have hκ : Function.Injective κ := by
+    rintro ⟨i,j⟩ ⟨i',j'⟩ h
+    cases ht : P.tr r <;> simp only [κ, ix, ht, Bool.false_eq_true, ite_false, ite_true,
+      Prod.mk.injEq, true_and] at h
+    · exact Prod.ext (Fin.castLE_injective hd h.1) (Fin.castLE_injective hm h.2)
+    · exact Prod.ext (Fin.castLE_injective hd h.2) (Fin.castLE_injective hm h.1)
+  let A (W : Draw M n) (i : Fin d) (j : Fin m) : ℝ := W (κ (i,j))
+  have hA : Measurable A :=
+    measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => measurable_pi_apply (κ (i,j))
+  have hAlaw : (matsLaw M N).map A = Limits.weightLaw d m := by
+    let E := MeasurableEquiv.curry (Fin d) (Fin m) ℝ
+    let B (W : Draw M n) (ij : Fin d × Fin m) := W (κ ij)
+    have hB : Measurable B := measurable_pi_iff.2 fun i => measurable_pi_apply (κ i)
+    have hBlaw : (matsLaw M N).map B = stdG (Fin d × Fin m) := stdG_map_comp hκ
+    have hc : (stdG (Fin d × Fin m)).map E = Limits.weightLaw d m := by
+      unfold stdG Limits.weightLaw
+      rw [← Measure.infinitePi_eq_pi]
+      simpa only [Measure.infinitePi_eq_pi] using
+        Measure.infinitePi_map_curry (fun (_ : Fin d) (_ : Fin m) => ProbabilityTheory.gaussianReal 0 1)
+    change (matsLaw M N).map (E ∘ B) = _
+    rw [← Measure.map_map E.measurable hB, hBlaw, hc]
+  have hgate_r (u : Row r) (t : Row 0) : P.gate r u t = 1 := by
+    change chainGate [r,k] r (P.mask (P.inputClass r) u) = 1
+    simp [chainGate]
+  have hgate_k (u : Row k) (t : Row 0) : P.gate k u t = u ⟨r, hr.1⟩ := by
+    have hneq : k ≠ r := hr.1.ne'
+    change chainGate [r,k] k (P.mask (P.inputClass k) u) = _
+    simp [chainGate, hneq, eg, hr.1, Program.mask, hro]
+  have hop (W : Draw M n) (a : ℕ) (i : Fin N) :
+      g W a i =
+        (∑ j : Fin (n.1 (P.inputClass a)), W (ix a i (Fin.castLE (le_outerWidth n.1 _) j)) *
+          P.gate a (P.run .input n a W (Fin.castLE (le_outerWidth n.1 _) j)) 0) /
+            √(n.1 (P.inputClass a) : ℝ) := by
+    have hl := congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) X (k := a) W) i
+    change g W a i = ClipMom.act P.mat P.tr W a (X a (P.run .input n a W)) i at hl
+    have hx (j : Fin N) : X a (P.run .input n a W) j =
+        if j.val < n.1 (P.inputClass a) then
+          √((N : ℝ) / n.1 (P.inputClass a)) * P.gate a (P.run .input n a W j) 0
+        else 0 := by
+      have hz : P.scalarsWith n (fun _ => none) (P.run .input n a W) = 0 := Subsingleton.elim _ _
+      simp only [X, Program.paddedWith, Program.normalizer, hz] <;> rfl
+    have hs : ClipMom.act P.mat P.tr W a (X a (P.run .input n a W)) i =
+        (∑ j : Fin N, W (ix a i j) * X a (P.run .input n a W) j) * (1 / √(N : ℝ)) := by
+      cases ht : P.tr a <;> simp [ClipMom.act, ht, ix, blk, mul_comm] <;> rfl
+    rw [hl, hs]
+    simp_rw [hx, mul_ite, mul_zero]
+    rw [← Finset.sum_filter, filter_val_lt (le_outerWidth n.1 (P.inputClass a)), Finset.sum_map]
+    simp only [Fin.castLEEmb_apply, Real.sqrt_div hN.le]
+    have he : √(N : ℝ) ≠ 0 := Real.sqrt_ne_zero'.2 hN
+    have hj : √(n.1 (P.inputClass a) : ℝ) ≠ 0 := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 (n.2 _))
+    simp_rw [show ∀ W G : ℝ, W * (√(N : ℝ) / √(n.1 (P.inputClass a) : ℝ) * G) =
+        (√(N : ℝ) / √(n.1 (P.inputClass a) : ℝ)) * (W * G) from fun _ _ => by ring]
+    rw [← Finset.mul_sum]
+    field_simp
+  let y (W : Draw M n) := Ops.linear (1 / √(m : ℝ)) (A W) (fun _ => 1)
+  have hy (W : Draw M n) (i : Fin d) : g W r (Fin.castLE hd i) = y W i := by
+    rw [hop]
+    simp_rw [hgate_r]
+    rw [hri]
+    simp [y, A, κ, Ops.linear_apply, div_eq_mul_inv] <;> rfl
+  have hread_exec (W : Draw M n) (i : Fin N) :
+      (P.run .input n k W i) ⟨r, hr.1⟩ = g W r i := by
+    exact congrFun (congrFun (GenX.gvarsT_restrictD P.mat P.tr X hr.1 W) i) (Fin.last r)
+  have hlast (W : Draw M n) (j : Fin m) :
+      g W k (Fin.castLE hm j) =
+        (∑ i : Fin d, A W i j * y W i) / √(d : ℝ) := by
+    rw [hop]
+    simp_rw [hgate_k, hread_exec, hswap, hy] <;> rfl
+  have hmEq (W : Draw M n) :
+      chainMean U [r,k] k n W =
+        √((d : ℝ) / m) * winAvg d (fun i => (y W i)^2) := by
+    change winAvg m (fun i => P.mask (P.outputClass k) (P.run .input n (k+1) W i) (Fin.last k)) = _
+    have hc : P.outputClass (Fin.last k) = P.outputClass k := rfl
+    simp only [Program.mask, hc, ite_true]
+    change winAvg m (g W k) = _
+    have hscale (j : Fin m) :
+        g W k (Fin.castLE hm j) =
+          (√(m : ℝ) / √(d : ℝ)) * Blocks.RectangularTranspose.output (A W) j := by
+      rw [hlast]
+      unfold Blocks.RectangularTranspose.output
+      change (∑ i : Fin d, A W i j * y W i) / √(d : ℝ) =
+        (√(m : ℝ) / √(d : ℝ)) * Ops.linearT (1 / √(m : ℝ)) (A W) (y W) j
+      simp only [Ops.linearT_apply, mul_comm (y W _) (A W _ j)]
+      field_simp [Real.sqrt_ne_zero'.2 hm₀]
+    have hsq : Ops.meanSquare d (y W) = winAvg d (fun i => (y W i)^2) := by
+      simp [Ops.meanSquare_eq, winAvg_self, div_eq_inv_mul]
+    rw [winAvg_eq hm]
+    simp_rw [hscale, ← Finset.mul_sum]
+    calc
+      _ = (√(m : ℝ) / √(d : ℝ)) * Blocks.RectangularTranspose.avg (A W) := by
+        unfold Blocks.RectangularTranspose.avg
+        ring
+      _ = _ := by
+        have havg : Blocks.RectangularTranspose.avg (A W) =
+            (d : ℝ) / m * winAvg d (fun i => (y W i)^2) := by
+          rw [← hsq]
+          exact Blocks.RectangularTranspose.avg_eq (n.2 (P.inputClass k)) (A W)
+        rw [havg, Real.sqrt_div hd₀.le]
+        field_simp [hd₀.ne', hm₀.ne', Real.sqrt_ne_zero'.2 hm₀, Real.sqrt_ne_zero'.2 hd₀] <;>
+          simp only [Real.sq_sqrt hd₀.le, Real.sq_sqrt hm₀.le] <;> ring
+  let Y (a : Fin d → Fin m → ℝ) := Ops.linear (1 / √(m : ℝ)) a (fun _ => 1)
+  have hY : Measurable Y := by
+    apply measurable_pi_iff.2
+    intro i
+    simp only [Y, Ops.linear_apply]
+    exact (Finset.measurable_sum _ fun j _ =>
+      ((measurable_pi_apply j).comp (measurable_pi_apply i)).mul_const _).mul_const _
+  have hV : (1 / √(m : ℝ)) ^ 2 * (∑ _ : Fin m, (1 : ℝ) ^ 2) = 1 := by
+    simp [Real.sq_sqrt hm₀.le, hm₀.ne']
+  have hYlaw : (Limits.weightLaw d m).map Y = stdPi d := by
+    have h := Limits.map_linear_gaussian (m := d) (1 / √(m : ℝ)) (fun _ : Fin m => (1 : ℝ))
+    rw [hV, Real.toNNReal_one] at h
+    exact h
+  let M₂ (z : Row d) := √((d : ℝ) / m) * winAvg d (fun i => z i ^ 2)
+  have hM₂ : Measurable M₂ := measurable_const.mul
+    (measurable_winAvg _ fun i => (measurable_pi_apply i).pow_const 2)
+  change (matsLaw M N).map (chainMean U [r,k] k n) = (stdPi d).map M₂
+  have heq : chainMean U [r,k] k n = M₂ ∘ Y ∘ A := funext hmEq
+  rw [heq, ← Measure.map_map hM₂ (hY.comp hA), ← Measure.map_map hY hA, hAlaw, hYlaw]
 
 /-- Chi-square concentration on a divergent direct edge. -/
 lemma direct_stein_divergence {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k)
