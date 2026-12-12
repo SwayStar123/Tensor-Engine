@@ -12,7 +12,6 @@
 import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.General.Example
-import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

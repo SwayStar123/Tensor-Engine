@@ -20,7 +20,6 @@ import TensorEngine.Proofs.Limits.MLP
 import TensorEngine.Proofs.PreNormLimit.Depth
 import TensorEngine.Proofs.PreNormLimit.Order
 import TensorEngine.Proofs.PreNormLimit.Prog
-import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.Stability.Tail
 
 open MeasureTheory ProbabilityTheory

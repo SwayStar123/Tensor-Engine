@@ -3,6 +3,7 @@
    Gaussian coordinate (`zG_coord_free`; `zG_first_use` is the case of a first use). The limit parameters have h* = 0
    (`pgStar_one`). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.Programs.Resampling.Arrays
 
 open MeasureTheory ProbabilityTheory Finset

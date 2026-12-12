@@ -1,6 +1,7 @@
 /- Local pseudo-Lipschitz operations and row lookups. -/
 import TensorEngine.Proofs.Programs.General.Defs
-import TensorEngine.Proofs.Programs.Transpose.Limit
+import TensorEngine.Proofs.Programs.PL
+import TensorEngine.Proofs.Programs.Transpose.LocPL
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

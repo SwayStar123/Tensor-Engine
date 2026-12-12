@@ -5,6 +5,7 @@
    `netsorGenM_moments_deg`) are the instances I = `ProbRate` of `Rate/Master.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Resampling.Pivots
+import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
 import TensorEngine.Proofs.Programs.Resampling.Arrays
 

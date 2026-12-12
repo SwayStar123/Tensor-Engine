@@ -1,6 +1,5 @@
-/- Parameter blocks, prefix Gram identities and measurability of executed rows. -/
+/- Parameter blocks and prefix Gram identities. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.General.X.MRowBasic
 import TensorEngine.Proofs.Programs.General.X.MRowLoc
 import TensorEngine.Proofs.Programs.Kernel

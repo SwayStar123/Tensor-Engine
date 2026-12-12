@@ -2,7 +2,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.PLRows
 import TensorEngine.Proofs.Programs.Transpose.Defs
-import TensorEngine.Proofs.Programs.Transpose.LocPL
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
