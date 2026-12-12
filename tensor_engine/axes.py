@@ -514,7 +514,8 @@ class AxisProg:
     def gathered(self, n, values, basic: str, rank: int, advanced: list, index: tuple) -> None:
         """Advanced indexing: the indexed axes moved first and merged (`perm`, `radix`), gathered jointly at the
         index tensors' broadcast extents (`gat`, a boolean mask at its per-build count), split to them (`radix`) and
-        placed where the first indexed axis was when the indices are adjacent, else first (torch's rule)."""
+        placed where the first indexed axis was when the indices are adjacent, else first (torch's rule). Indexed axes
+        of different sorts merge into a slot with no sort, which the core refuses to type."""
         indexed = [a for *_, axes in advanced for a in axes]
         others = [a for a in range(rank) if a not in indexed]
         s = lambda k: ("s", basic, k)        # noqa: E731
@@ -910,14 +911,16 @@ def _expand(prog: AxisProg, n, values):
 
 
 def _expanded(prog: AxisProg, n, values, sizes: list) -> None:
-    """A broadcast to ``sizes`` ("?" keeps an axis): new leading axes (`bc`), each grown axis re-broadcast."""
+    """A broadcast to ``sizes`` ("?" keeps an axis): new leading axes (`bc`); each grown axis, of size 1 at every
+    build, selected at its one entry (`gat … c 1`, an extent-1 slot whatever the source's extent tree) and
+    re-broadcast."""
     source = n.args[0]
     rank = prog.rank(source)
     new = len(sizes) - rank
     instructions = [f"bc 0 {ext(s)}" for s in reversed(sizes[:new])]
     for k, s in enumerate(sizes[new:]):
         if s != "?" and any(v.shape[new + k] != r[source.name].shape[k] for v, r in zip(values, prog.records)):
-            instructions += [f"drop {new + k}", f"bc {new + k} {ext(s)}"]
+            instructions += [f"gat {new + k} c 1", f"drop {new + k}", f"bc {new + k} {ext(s)}"]
     prog.ix(n.name, source.name, instructions or [_identity(rank)], values)
 
 
@@ -1029,15 +1032,22 @@ def _flip(prog: AxisProg, n, values):
 
 
 def _roll(prog: AxisProg, n, values):
-    """Each rolled axis reads (c - shift) mod v (`mod` of its own extent)."""
+    """Each rolled axis reads (c - shift) mod v (`mod` of its own extent); without dims, the flattened tensor rolls
+    (`radix` to one axis and back)."""
     source = n.args[0]
     rank = prog.rank(source)
     shifts, dims = node_argument(n, "shifts", 1), node_argument(n, "dims", 2)
     shifts, dims = ([v] if not isinstance(v, (tuple, list)) else list(v) for v in (shifts, dims))
-    if dims == [None] or not all(type(v) is int for v in shifts + dims) or len(shifts) != len(dims):
-        raise Unbound("a roll of the flattened tensor or by non-literal shifts")
-    prog.ix(n.name, source.name, [f"mod {d % rank} {ext(('s', source.name, d % rank))} {k}"
-                                  for k, d in zip(shifts, dims)], values)
+    if not all(type(v) is int for v in shifts) or dims != [None] and (
+            not all(type(v) is int for v in dims) or len(shifts) != len(dims)):
+        raise Unbound("a roll by non-literal shifts")
+    axes = [("s", source.name, k) for k in range(rank)]
+    if dims == [None]:
+        flat = _product(axes)
+        instructions = [_radix([flat]), f"mod 0 {ext(flat)} {sum(shifts)}", _radix(axes)]
+    else:
+        instructions = [f"mod {d % rank} {ext(axes[d % rank])} {k}" for k, d in zip(shifts, dims)]
+    prog.ix(n.name, source.name, instructions, values)
 
 
 def _cat(prog: AxisProg, n, values):

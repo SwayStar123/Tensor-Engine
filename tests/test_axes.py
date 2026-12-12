@@ -2,6 +2,7 @@
 wrong binding row: `tests/plants/axes.py`), and the core's index maps against torch's."""
 from __future__ import annotations
 
+import operator
 import os
 from unittest import mock
 
@@ -120,17 +121,51 @@ def _clean(model, example, layout):
         return trace(model, example, (8, 16), {"x": layout}).axes
 
 
+def _traced_prog(model, example, layout):
+    """The shadow's `AxisProg` of a trace (captured at `compare`) and the trace's verdict."""
+    progs = []
+    original = axes.compare
+
+    def spy(prog, *args, **kwargs):
+        progs.append(prog)
+        return original(prog, *args, **kwargs)
+
+    with mock.patch.dict(os.environ, {"TE_AXES_SHADOW": "1"}), mock.patch("tensor_engine.frontend.compare_axes", spy):
+        os.environ.pop("TE_AXES_LOG", None)
+        verdict = trace(model, example, (8, 16), {"x": layout}).axes
+    return progs[0], verdict
+
+
+def _assert_typed(prog, typed, name):
+    assert name not in prog.opaque
+    assert isinstance(typed[name], list) and typed[name] and all(checked for _, _, checked in typed[name]), typed[name]
+
+
+FIXED_SIZE = {       # ops the frontend refuses on a size that grows with the width (`tests/test_axes.py::DIRECT_OPS` covers them)
+    "avg_pool", "max_pool_ceil", "adaptive_1", "adaptive_3", "negative_int", "negative_slice", "tensor_index"}
+
+
 @pytest.mark.parametrize("op", [*IMAGE_OPS, *TOKEN_OPS, *UNFOLD_OPS])
 def test_the_shadow_types_the_conv_pool_resample_unfold_and_index_rows(op):
+    """Spatial and sequence sizes scale with the width where the frontend allows it, so the rows' extent expressions
+    differ between the builds."""
+    grow = lambda scaled, fixed: fixed if op in FIXED_SIZE else scaled  # noqa: E731
     if op in IMAGE_OPS:
-        model, shape, layout = lambda w: Images(w, IMAGE_OPS[op](w)), (2, 3, 8, 8), "BCHW"
+        model, layout = lambda w: Images(w, IMAGE_OPS[op](w)), "BCHW"
+        example = lambda m: (torch.randn(2, 3, grow(m.inp.out_channels, 8), grow(2 * m.inp.out_channels, 16)),)  # noqa: E731
     elif op in TOKEN_OPS:
-        model, shape, layout = lambda w: Tokens(w, TOKEN_OPS[op]), (2, 5, 6), "BTF"
+        model, layout = lambda w: Tokens(w, TOKEN_OPS[op]), "BTF"
+        example = lambda m: (torch.randn(2, grow(m.inp.out_features, 8), 6),)  # noqa: E731
     else:
-        model, shape, layout = lambda w: Unfolded(w, UNFOLD_OPS[op](w)), (2, 3, 8, 8), "BCHW"
-    verdict = _clean(model, lambda m: (torch.randn(*shape),), layout)
+        model, layout = lambda w: Unfolded(w, UNFOLD_OPS[op](w)), "BCHW"
+        example = lambda m: (torch.randn(2, 3, grow(m.inp.out_channels, 8), grow(2 * m.inp.out_channels, 16)),)  # noqa: E731
+    prog, verdict = _traced_prog(model, example, layout)
     assert verdict["disagreements"] == [] and verdict["opaque"] == {} and verdict["untyped"] == {}
     assert set(verdict["verdicts"]) <= {"proved", "checked", "leaf"} and verdict["verdicts"]["proved"] > 0
+    graph = next(iter(prog.groups.values()))[0].graph
+    head = next((n for n in graph.nodes if n.target == "out"), None)
+    under_test = (head.args[0] if head else next(n for n in graph.nodes if n.op == "output").args[0]).name
+    _assert_typed(prog, prog.check()[0], under_test)
 
 
 @pytest.mark.parametrize("flag", ["0", None])
@@ -177,3 +212,157 @@ def test_the_core_index_maps_read_what_torch_reads(op):
     run, instructions, shapes, ids = WITNESSES[op]
     got, operands = _witnessed(shapes, instructions, ids)
     assert got == run(*operands).flatten().tolist()
+
+
+class Fn(nn.Module):
+    """A function of the input and two fixed-size weights (a dense and a grouped conv kernel), for `_direct`."""
+
+    def __init__(self, fn):
+        super().__init__()
+        self.fn, self.w, self.wg = fn, nn.Parameter(torch.randn(2, 2, 3, 3)), nn.Parameter(torch.randn(2, 1, 3, 3))
+
+    def forward(self, x):
+        return self.fn(x, self)
+
+
+class _Recorder(torch.fx.Interpreter):
+    """Executes a graph, keeping every node's value."""
+
+    def __init__(self, module):
+        super().__init__(module)
+        self.record = {}
+
+    def run_node(self, n):
+        self.record[n.name] = value = super().run_node(n)
+        return value
+
+
+KINDS = {            # input kind -> (layout, shape at scale k): every extent differs between the builds
+    "tok": ("BTF", lambda k: (2, 4 * k, 6)),
+    "img": ("BCHW", lambda k: (2, 2, 4 * k, 6 * k)),
+    "ids": ("BT", lambda k: (2, 3 * k)),
+    "vec": ("T", lambda k: (4 * k,)),
+}
+J = lambda x: torch.tensor([0, 2])  # noqa: E731
+
+
+def _direct(fn, kind):
+    """AX's program of ``fn`` run at three input scales (one traced graph, executed at each), its check, and the
+    executed records."""
+    layout, shape = KINDS[kind]
+    module = Fn(fn)
+    graph = torch.fx.symbolic_trace(module)
+    records = []
+    for k in (1, 2, 3):
+        x = torch.randint(0, 5, shape(k)) if kind == "ids" else torch.randn(*shape(k))
+        run = _Recorder(graph)
+        run.run(x)
+        records.append(run.record)
+    nodes = {n.name: n for n in graph.graph.nodes}
+    prog = axes.AxisProg(records, {name: (n,) * 3 for name, n in nodes.items()}, {"x": layout},
+                         dict(graph.named_modules()), [dict(module.named_parameters())] * 3)
+    for n in graph.graph.nodes:
+        prog.record(n)
+    return prog, prog.check()[0], records, nodes
+
+
+DIRECT_OPS = {       # name -> (input kind, fn(x, module)): every tensor node of the function must be typed and checked
+    "int_and_tensor_index": ("tok", lambda x, m: x[0, :, torch.tensor([0, 2])]),
+    "tensor_int_tensor_index": ("img", lambda x, m: x.transpose(1, 2)[:, torch.tensor([0, 1]), 0, torch.tensor([0, 1])]),
+    "tensor_none_tensor_index": ("img", lambda x, m: x[:, :, torch.tensor([0, 1]), None, torch.tensor([0, 1])]),
+    "two_index_tensors": ("tok", lambda x, m: x[torch.tensor([0, 1]), torch.tensor([1, 3])]),
+    "mask_index": ("vec", lambda x, m: x[x > 0]),
+    "list_index": ("tok", lambda x, m: x[:, [0, 2, 3]]),
+    "negative_slice": ("tok", lambda x, m: x[:, -3:]),
+    "stepped_slice": ("tok", lambda x, m: x[:, 1::2]),
+    "ellipsis_index": ("img", lambda x, m: x[..., 1:, ::2]),
+    "flip_method": ("tok", lambda x, m: x.flip(1)),
+    "flip_function": ("tok", lambda x, m: torch.flip(x, (0, 1))),
+    "roll_flat": ("img", lambda x, m: torch.roll(x[0, 0], 3)),
+    "roll_dims": ("tok", lambda x, m: torch.roll(x, (1, 2), (1, 2))),
+    "expand_as": ("tok", lambda x, m: x.mean(1, keepdim=True).expand_as(x)),
+    "expand_as_tokens": ("ids", lambda x, m: x[:, :1].expand_as(x)),
+    "topk_values": ("tok", lambda x, m: x.topk(2, dim=1).values),
+    "topk_indices": ("tok", lambda x, m: x.topk(2, dim=1).indices),
+    "topk_tuple": ("tok", lambda x, m: x.topk(2)[0] + x.topk(2)[1]),
+    "max_values": ("tok", lambda x, m: x.max(dim=1).values),
+    "max_indices": ("tok", lambda x, m: x.max(dim=2, keepdim=True).indices),
+    "max_function": ("tok", lambda x, m: torch.max(x, 1)[0]),
+    "sort_values": ("tok", lambda x, m: x.sort(dim=1).values),
+    "sort_indices": ("tok", lambda x, m: torch.sort(x, dim=1)[1]),
+    "unbind": ("tok", lambda x, m: x.unbind(1)[0] + x.unbind(1)[1]),
+    "unbind_last": ("tok", lambda x, m: x.unbind(-1)[1]),
+    "split_size": ("tok", lambda x, m: x.split(2, dim=1)[1]),
+    "split_sections": ("tok", lambda x, m: x.split([1, 2, 3], dim=2)[2]),
+    "chunk": ("tok", lambda x, m: x.chunk(3, dim=2)[1]),
+    "tensor_split": ("tok", lambda x, m: torch.tensor_split(x, 3, dim=1)[1]),
+    "size_arithmetic_view": ("tok", lambda x, m: x.view(x.shape[:-1] + (2, -1))),
+    "size_arithmetic_reshape": ("tok", lambda x, m: x.reshape(x.size(0) * x.size(1), -1)),
+    "size_tuple_view": ("tok", lambda x, m: x.view(x.shape[0], x.shape[1], 3, 2)),
+    "one_hot_inferred": ("ids", lambda x, m: F.one_hot(x)),
+    "one_hot_classes": ("ids", lambda x, m: F.one_hot(x, 7)),
+    "arange": ("tok", lambda x, m: x + torch.arange(x.shape[1])[None, :, None]),
+    "arange_stepped": ("tok", lambda x, m: x[:, torch.arange(0, x.shape[1], 2)]),
+    "zeros": ("tok", lambda x, m: x + torch.zeros(x.shape)),
+    "zeros_sizes": ("tok", lambda x, m: x + torch.zeros((x.size(0), x.size(1), 1))),
+    "new_zeros": ("tok", lambda x, m: x.new_zeros(x.shape[0], x.shape[1])),
+    "new_ones": ("tok", lambda x, m: x + x.new_ones(x.shape)),
+    "new_tensor": ("tok", lambda x, m: x + x.new_tensor([1.0] * 6)),
+    "tensor": ("tok", lambda x, m: x * torch.tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])),
+    "cat_empty_part": ("vec", lambda x, m: torch.cat([x, torch.empty(0)])),
+    "cat_three": ("tok", lambda x, m: torch.cat([x, x, x[:, :2]], dim=1)),
+    "conv2d_stride_dilation": ("img", lambda x, m: F.conv2d(x, m.w, stride=2, dilation=2, padding=2)),
+    "conv2d_groups": ("img", lambda x, m: F.conv2d(x, m.wg, padding=1, groups=2)),
+    "conv2d_valid": ("img", lambda x, m: F.conv2d(x, m.w)),
+    "max_pool_ceil": ("img", lambda x, m: F.max_pool2d(x, 3, 2, ceil_mode=True)),
+    "max_pool_padded": ("img", lambda x, m: F.max_pool2d(x, 3, 2, 1)),
+    "adaptive_max_pool": ("img", lambda x, m: F.adaptive_max_pool2d(x, (3, 2))),
+    "adaptive_avg_pool": ("img", lambda x, m: F.adaptive_avg_pool2d(x, 1)),
+    "interpolate_nearest_scale": ("img", lambda x, m: F.interpolate(x, scale_factor=2)),
+    "interpolate_nearest_size": ("img", lambda x, m: F.interpolate(x, size=(5, 7))),
+    "interpolate_bilinear_scale": ("img", lambda x, m: F.interpolate(x, scale_factor=2, mode="bilinear")),
+    "interpolate_bilinear_size": ("img", lambda x, m: F.interpolate(x, size=(5, 7), mode="bilinear")),
+    "tensor_unfold": ("tok", lambda x, m: x.unfold(1, 2, 2)),
+    "tensor_unfold_overlap": ("tok", lambda x, m: x.unfold(1, 3, 1)),
+    "f_unfold": ("img", lambda x, m: F.unfold(x, 2, stride=2)),
+    "pad_constant": ("tok", lambda x, m: F.pad(x, (1, 2))),
+    "pad_reflect": ("img", lambda x, m: F.pad(x, (1, 2, 2, 1), mode="reflect")),
+    "pad_replicate": ("img", lambda x, m: F.pad(x, (1, 2, 2, 1), mode="replicate")),
+    "pad_circular": ("img", lambda x, m: F.pad(x, (1, 2, 2, 1), mode="circular")),
+    "repeat": ("tok", lambda x, m: x.repeat(1, 2, 3)),
+    "repeat_new_axis": ("tok", lambda x, m: x.repeat(2, 1, 1, 1)),
+    "reshape": ("tok", lambda x, m: x.reshape(x.shape[0], -1)),
+    "view_as": ("tok", lambda x, m: x.reshape(-1).view_as(x)),
+    "flatten": ("img", lambda x, m: x.flatten(1)),
+    "flatten_middle": ("img", lambda x, m: x.flatten(1, 2)),
+    "unflatten": ("tok", lambda x, m: x.unflatten(2, (2, 3))),
+    "transpose_T": ("tok", lambda x, m: x[0].T),
+    "mT": ("tok", lambda x, m: x.mT),
+}
+
+
+@pytest.mark.parametrize("op", sorted(DIRECT_OPS))
+def test_the_direct_rows_type_every_tensor_node_and_check_it_against_every_build(op):
+    """Rows the frontend refuses, run straight on an fx graph at three input scales: no tensor node is opaque, each is
+    typed, and every axis is checked against the executed shapes."""
+    kind, fn = DIRECT_OPS[op]
+    prog, typed, records, nodes = _direct(fn, kind)
+    tensors = [name for name, value in records[0].items() if isinstance(value, torch.Tensor) and nodes[name].op != "output"]
+    assert tensors and prog.opaque == {}
+    for name in tensors:
+        _assert_typed(prog, typed, name)
+
+
+MIXED_SORTS = {      # advanced indices whose gathered axes join a batch or feature axis with a position axis
+    "mask_over_batch_and_positions": ("tok", lambda x, m: x[x > 0]),
+    "tensor_int_tensor_over_channels_and_width": ("img", lambda x, m: x[:, torch.tensor([0, 1]), 0, torch.tensor([0, 1])]),
+}
+
+
+@pytest.mark.parametrize("op", sorted(MIXED_SORTS))
+def test_a_gather_joining_axes_of_different_sorts_does_not_type(op):
+    """The merged gather axis has no sort (`Ix.type`'s `joinSort`), so the core refuses it rather than guess one."""
+    kind, fn = MIXED_SORTS[op]
+    prog, typed, _, nodes = _direct(fn, kind)
+    getitem = next(name for name, n in nodes.items() if n.target is operator.getitem)
+    assert getitem not in prog.opaque and typed[getitem] == "TensorEngine.Core.Ix.Ix.gat_does_not_type"
