@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Anchor
 import TensorEngine.Proofs.VardimRate.BetaStar.GoodProbability
 import TensorEngine.Proofs.VardimRate.BetaStar.Remainder
 import TensorEngine.Proofs.VardimRate.BetaStar.SampleTail
