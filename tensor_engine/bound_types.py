@@ -222,9 +222,9 @@ def quantity_types(d, quantities: Iterable[str]) -> dict[tuple[str, str], tuple[
     EXACT on every axis: a change above its attained part (`Derivation.attained_delta`) or a residual stream's change
     summed aligned over depth; a gradient or a parameter's gradient no attained path reaches (`Derivation.
     unattained_grads`)."""
-    from .provenance import scoped, zero_set     # cycle: provenance imports solve, which imports this module
+    from .provenance import scoped     # cycle: provenance imports solve, which imports this module
     found: dict[tuple[str, str], tuple[QuantityType, ...]] = {}
-    with scoped(zero_set(d)):
+    with scoped():
         if "delta" in quantities:
             for key, t in [*_depth_sums(d), *_changes(d)]:
                 found[key] = found.get(key, ()) + (t,)

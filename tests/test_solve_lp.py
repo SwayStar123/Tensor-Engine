@@ -150,6 +150,7 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     graph = mlp()
     first, second = derive(graph), derive(graph)
     assert first is not second and first.params == second.params
+    assert first.graph is second.graph is graph
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
@@ -1324,7 +1325,6 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
                for note in d.joint_optimality_unchecked)
 
 
-@pytest.mark.slow
 def test_moe_block_derives_under_sgd():
     """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
     envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the

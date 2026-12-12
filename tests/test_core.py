@@ -14,18 +14,20 @@ import pytest
 import torch
 from scipy.integrate import quad
 
-from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
-                           rule_memo, separable, solve, vanish)
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, constants, copies, core, derive_for, gauss_quad, index_maps,
+                           lint, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import SHAMPOO, SOAP, Chain
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.sde import Exposure, TrainingScale, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
-from tests.lean_runner import FORMAL, lake, requires_lean
+from tests.lean_runner import FORMAL, lake, lean_file, requires_lean
 
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -67,6 +69,17 @@ def test_answers_agree_with_exponents(x, y):
     assert total.le(x + y) and (x + y).le(total)
 
 
+def test_product_comparisons_at_large_exact_endpoints():
+    n = 4 * 10 ** 6
+    delta = Fraction(1, 10 ** 55)
+    for k in (-1, 0, 1):
+        assert core.sign_of_product([(Fraction(1, 1 << n), Fraction(1)),
+                                     (Fraction(np.int64(2)), n + k * delta)]) == k
+    assert core.sign_of_product([(Fraction(3 ** 2001), Fraction(1, 2001)), (Fraction(3), Fraction(-1))]) == 0
+    assert core.sign_of_product([(Fraction(3 ** 2003), Fraction(2001, 2003)),
+                                 (Fraction(3 ** 2001), Fraction(-1))]) == 0
+
+
 def test_axis_names_round_trip():
     odd = Mono.of(**{"a b%c\tä": 1})
     assert core.witness(odd, Mono()) == {"a b%c\tä": 1}
@@ -75,13 +88,13 @@ def test_axis_names_round_trip():
 
 
 def test_malformed_requests_are_refused():
+    for text in ("sign-log 200000", "unit-shift 200000", "unit-shift 0 200000", "unit-shift 0 1 200000"):
+        assert core.request(text) == "error count exceeds 256"
     assert core.request("le 1 0 1 0").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
-    for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
-        assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
                                                           "balanced 1 -1", "spectral width", "sign")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
@@ -162,6 +175,11 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.le(x, y)
         core.witness(y, x)
         core.scale_max(x, y)
+    b, d, u, v = (Fraction(1, 2 ** k - 1) for k in (4095, 4094, 4093, 4091))
+    original = Mono.of(batch=b, tokens=d, experts=u)
+    shifted = core.unit_shift(original, Mono.of(experts=-v))
+    assert shifted.get("experts").denominator.bit_length() > 16000
+    assert core.unit_shift(shifted, Mono.of(experts=v)) == original
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
@@ -178,12 +196,20 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments",
+        "half_line_moments", "lineage", "lineage_energy",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
+    batch = Mono.of(batch=1)
+    assert Exposure().seen(batch) is batch
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        Exposure(Mono.of(experts=-1)).seen(batch)
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
+    assert core.lineage(False, Mono(), core.lineage_source(0, 0, Mono(), False)) == {}
+    assert not core.lineage_energy(core.lineage_source(0, 0, Mono(), False), [0])
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):
@@ -262,6 +288,22 @@ def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     with pytest.raises(core.TimeOverstep) as refused:
         core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, (), core.TimeState())
     assert refused.value.updates == {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}
+
+
+@requires_lean
+def test_moment_request_matches_lean_encoding(tmp_path, monkeypatch):
+    """The request from the activation family through `exact_second_moment` matches `MomentApi.encode`."""
+    log = tmp_path / "core.log"
+    monkeypatch.setenv("TE_CORE_LOG", str(log))
+    core.half_line_moments.__wrapped__.cache_clear()
+    assert constants.exact_second_moment("leaky_relu@0.375") == Fraction(73, 128)
+    probe = tmp_path / "Encode.lean"
+    probe.write_text('import TensorEngine.Core.MomentApi\n'
+                     '#eval IO.println (" ".intercalate (TensorEngine.Core.MomentApi.encode (.pow (.leaky (3/8)) 2)))\n',
+                     encoding="utf-8")
+    result = lean_file(probe)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert log.read_text(encoding="utf-8").split("\t")[0] == result.stdout.strip()
 
 
 @pytest.mark.parametrize("term, executed", [
@@ -483,3 +525,21 @@ def test_c2_refuses_a_mapped_generator_against_itself():
 def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
     """The core's refusals of malformed C2, `tie` and `separable` requests, and `separable`'s fixed point."""
     assert core.request(request_) == reply
+
+
+def test_lineage_tie_requires_a_nonunit_joint_ray():
+    skew, depth = Mono.of(width=2, heads=-1), Mono.of(depth=-1)
+    noise = core.lineage_source(2, 0, mono_max((skew, -skew)), True)
+    stream = core.lineage_source(1, 0, Mono(), False)
+    unit = core.lineage_source(0, 0, Mono(), False)
+    assert core.lineage(True, Mono(), core.lineage_add(stream, noise)) == {"write": "heads=2, width=1"}
+    shifted = core.lineage_mul(Fraction(1), depth, core.lineage_add(unit, noise))
+    assert core.lineage(False, Mono.of(width=1), shifted) == {"mean": "heads=2, width=1"}
+
+
+@pytest.mark.parametrize("order", [Mono(), Mono.of(width=2)])
+def test_lineage_collects_even_opaque_summands_before_comparing_orders(order):
+    stream = core.lineage_source(1, 0, Mono(), False)
+    noise = core.lineage_source(2, 0, order, False)
+    cancel = core.lineage_add(noise, core.lineage_mul(Fraction(-1), Mono(), noise))
+    assert core.lineage(True, Mono(), core.lineage_add(cancel, stream)) == {"write": None}

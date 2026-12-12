@@ -392,7 +392,6 @@ class GatedReadout(nn.Module):
 READOUTS = {"pooled": (PooledReadout, _images(4), "BCHW"), "gated": (GatedReadout, _rows(4), "BF")}
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("case", READOUTS)
 def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
     """BatchNorm's output sums to zero over the batch (and positions) per channel and the readout's logits are linear

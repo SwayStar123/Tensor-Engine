@@ -166,8 +166,9 @@ def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     out.objectives = {tensors[t.name]: objective for t, objective in graph.objectives.items()}
     out.return_inputs = [tensors[t.name] for t in graph.return_inputs]
     out.unit_tensors = [tensors[t.name] for t in graph.unit_tensors]
-    for p in params.values():
-        p.init_use = made.get(id(p.init_use), p.init_use)
+    for name, p in params.items():
+        initial = graph.init_use(graph.params[name])
+        p.init_use = made.get(id(initial), initial)
     return out, base
 
 
