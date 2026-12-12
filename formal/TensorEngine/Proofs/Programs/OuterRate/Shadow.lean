@@ -1,6 +1,7 @@
 import Mathlib.Analysis.Calculus.FDeriv.Mul
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutGaussian
-import TensorEngine.Proofs.Programs.OuterRate.Sampling
+import TensorEngine.Proofs.Programs.OuterRate.Complete
+import TensorEngine.Proofs.Programs.OuterRate.Program
 import TensorEngine.Proofs.RatesGeneral.TailRank
 
 open MeasureTheory

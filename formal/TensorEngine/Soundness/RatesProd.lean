@@ -3,7 +3,6 @@
    (conditional Chebyshev for Σ D_i² (ζ_i² − 1)), the quadratic minimum, and the unit-vector fourth moment. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
-import TensorEngine.Proofs.Programs.Rate.Envelope
 import TensorEngine.Soundness.Rates
 import TensorEngine.Soundness.Vec
 

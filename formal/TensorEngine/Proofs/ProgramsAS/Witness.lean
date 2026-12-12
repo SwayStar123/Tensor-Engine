@@ -12,7 +12,6 @@
 import TensorEngine.Proofs.Programs.Degenerate.Exact
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.General.X.MCalc
-import TensorEngine.Proofs.Programs.Resampling.Pivots
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.ProgramsAS.StableCalc
 import TensorEngine.Proofs.ProgramsAS.WitnessDefs

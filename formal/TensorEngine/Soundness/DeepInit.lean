@@ -1,7 +1,6 @@
 /- Forward init at x* for every depth (`DeepInit k`): the empirical law of each init pre-activation h_m is the
    centred Gaussian of the deterministic scale `Setup.scale m` (`cvP_hInit`, for every pseudo-Lipschitz test
    function), by induction on m through the Gaussian conditioning of one hidden weight at a time. -/
-import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.GaussLayer
 import TensorEngine.Soundness.RatesProd

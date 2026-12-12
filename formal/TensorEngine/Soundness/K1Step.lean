@@ -1,8 +1,6 @@
 /- The k = 1 network after one step at x*: the readout's coherence (`coherence_one`) and the output change
    (`outChange_one`) are bounded away from 0. Both are row averages with random parameters (1/ρ, 1/r) of the exact
    step (`K1StepBasic`, `lln_param_reg`), with limits of sign -s, s = sign ℓ'(f₀). -/
-import TensorEngine.Proofs.Programs.NonSmooth.Scalar
-import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import TensorEngine.Soundness.K1StepBasic
 import TensorEngine.Soundness.NonDegK
 import TensorEngine.Soundness.PairSign

@@ -1,6 +1,5 @@
 /- Row views of the layer model and the two sweeps that need no function: `cvP_kSu` (su upward), `cvP_kKappa` and
    `cvP_kR` (κ → 0 and R downward). -/
-import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Soundness.LlnKAvg
 import TensorEngine.Soundness.SignsK
 

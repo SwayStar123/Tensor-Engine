@@ -3,7 +3,6 @@
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Blocks.Block
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.ProgramsAS.StableDefs
 import TensorEngine.Proofs.ProgramsAS.WitnessDefs
 import TensorEngine.Proofs.ProgramsAS.YangDefs

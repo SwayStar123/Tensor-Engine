@@ -1,6 +1,5 @@
 /- Row averages of polynomially Lipschitz g(P, h, h', η) over one layer's rows at random parameters θ and a random
    function F: `LocReg` pieces of the layer-m row functions and the LLN `cvP_avgUp` / `cvP_avgBot`. -/
-import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Soundness.K1Step
 import TensorEngine.Soundness.LlnKBasic
 import TensorEngine.Soundness.ModelK

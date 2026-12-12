@@ -7,7 +7,6 @@
    resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length for the test
    class on the square design (`prefixInvariant_all` with `polyClass` or `ctrlClass`, `squareDesign`) gives the rate
    there (`rate_of_prefixInvariant`). -/
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.Programs.Measurable.RateSucc

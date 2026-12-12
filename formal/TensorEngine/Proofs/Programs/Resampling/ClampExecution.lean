@@ -1,5 +1,4 @@
 /- Executed programs agree until a moment leaves the clipping box. -/
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.Programs.Resampling.Spec
 import TensorEngine.Proofs.RatesGeneral.MasterClamp
 

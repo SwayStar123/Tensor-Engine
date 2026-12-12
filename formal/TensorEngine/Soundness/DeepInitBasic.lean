@@ -4,7 +4,6 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Programs.NonSmooth.Scalar
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Soundness.Act
 
 open MeasureTheory ProbabilityTheory
