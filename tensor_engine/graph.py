@@ -22,6 +22,7 @@ import weakref
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from fractions import Fraction
 from collections.abc import Callable, Mapping
+from types import MethodDescriptorType
 from typing import Any, Union
 
 from .assumptions import Stated
@@ -804,10 +805,11 @@ class Graph:
                     slots[id(item)] = len(ir)
                     ir.append(item)
                 return "slot", slots[id(item)]
+            # Unbound native method descriptors have no mutable Python function state or bound receiver.
+            if isinstance(item, (_TensorSource, MethodDescriptorType)):
+                return _Identity(item)
             if callable(item):
                 return callbacks.setdefault(id(item), _Identity(item))
-            if isinstance(item, _TensorSource):
-                return _Identity(item)
             key = id(item)
             if key in ancestry:
                 return "cycle", ancestry[key]
