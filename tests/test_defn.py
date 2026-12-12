@@ -131,7 +131,8 @@ def test_a_statistic_needs_no_display_name_to_count_its_coordinates(growth):
     op = g.norm(g.input("x", d, encoding=DENSE), "n", gain=False, eps=1.).producer
     definition = of(op).defn(op)
     square, = (t for t in walk(definition.out) if isinstance(t, term.Red))
-    total, = counts.forward_sums(op, term.Defn(replace(square, name=None)), ())
+    statistic = replace(op, output=replace(op.output, dims=()))
+    total, = counts.forward_sums(statistic, term.Defn(replace(square, name=None)), ())
     assert total.axes == (("in", 0, 0),) and total.length == d.size and not total.bounded
 
 
