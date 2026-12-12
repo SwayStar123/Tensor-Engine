@@ -341,7 +341,17 @@ def _instruction(t, visit, variant):
             return Reading(t, (visit(t.arg),), program.reduction(t))
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
-    require(False, t, "a claim for this instruction outside a supported contraction or ratio")
+        case term.Red():
+            require(False, t, f"a {t.how} reduction moment bound and a bound on its adjoint")
+        case term.Ein():
+            require(False, t, "a joint moment and adjoint law for this contraction arity")
+        case term.Sel():
+            require(False, t, "a margin and conditional jump law outside a selected sum")
+        case term.Draw():
+            require(False, t, "a fresh draw moment and gradient independence law for this use")
+        case term.Param():
+            require(False, t, "an initialization and update action for a standalone parameter")
+    require(False, t, "a value and finite-change bound outside a supported arithmetic instruction")
 
 
 def read(t: term.Term) -> Reading:
