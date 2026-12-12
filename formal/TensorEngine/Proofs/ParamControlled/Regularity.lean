@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.ExternalOsc
 import TensorEngine.Proofs.Programs.Resampling.ClassARegularity
+import TensorEngine.Proofs.Programs.Resampling.ExternalOsc
 
 open Filter MeasureTheory Topology
 

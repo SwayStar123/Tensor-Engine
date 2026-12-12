@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.ParamControlled.ExternalOsc
 import TensorEngine.Proofs.ParamControlled.ModesDefs
-import TensorEngine.Proofs.Programs.Resampling.Clamp
+import TensorEngine.Proofs.Programs.Resampling.ExternalOsc
+import TensorEngine.Proofs.Programs.Resampling.LocalMaster
 import TensorEngine.Proofs.Programs.Resampling.OffRank
 
 open Filter MeasureTheory ProbabilityTheory Topology
@@ -19,17 +19,6 @@ variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasur
 
 variable (d : TestData Ω k l)
 
-private lemma readExt_diff_le (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
-    {r : ℝ} {U : (Fin k → ℝ) → ℝ}
-    (hU : ∀ θ u, ‖θ - d.center‖ < r → |f θ u - f d.center u| ≤ U u)
-    (n : ℕ) (ω : Ω) (hn : ‖d.Θ n ω - d.center‖ < r) :
-    |d.readExt f n ω - d.read (f d.center) n ω| ≤ d.read U n ω := by
-  have hn' : (0 : ℝ) ≤ n := Nat.cast_nonneg n
-  unfold TestData.readExt TestData.read
-  rw [← sub_div, abs_div, abs_of_nonneg hn', ← Finset.sum_sub_distrib]
-  exact div_le_div_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans
-    (Finset.sum_le_sum fun i _ => hU _ _ hn)) hn'
-
 /-- Transfer via a countable family of envelopes, for either a rate ideal or pathwise convergence. -/
 lemma transfer_test_envelopes (hI : RateIdeal I order)
     (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
@@ -45,45 +34,33 @@ lemma transfer_test_envelopes (hI : RateIdeal I order)
         (∫ ξ, h (d.limit ξ) ∂(stdPi k))) →
       ConvergesAS P d.Θ d.center → ConvergesAS P (d.readExt f)
         (∫ ξ, f d.center (d.limit ξ) ∂(stdPi k))) := by
-  have hbound {ε r : ℝ} {U : (Fin k → ℝ) → ℝ}
-      (hUE : (∫ ξ, U (d.limit ξ) ∂(stdPi k)) < ε/4)
-      (hU : ∀ θ u, ‖θ - d.center‖ < r → |f θ u - f d.center u| ≤ U u)
-      {n : ℕ} {ω : Ω} (hθ : ‖d.Θ n ω - d.center‖ < r)
-      (hf : |d.read (f d.center) n ω - ∫ ξ, f d.center (d.limit ξ) ∂(stdPi k)| < ε/2)
-      (hU' : |d.read U n ω - ∫ ξ, U (d.limit ξ) ∂(stdPi k)| < ε/4) :
-      |d.readExt f n ω - ∫ ξ, f d.center (d.limit ξ) ∂(stdPi k)| < ε := by
-    have hdiff := readExt_diff_le d f hU n ω hθ
-    have htri := abs_sub_le (d.readExt f n ω) (d.read (f d.center) n ω)
-      (∫ ξ, f d.center (d.limit ξ) ∂(stdPi k))
-    linarith [(abs_lt.mp hU').2]
   constructor
   · intro hbase hθ ε hε
-    obtain ⟨r, hr, U, hUm, hUr, hUE, hU⟩ := hE (ε/4) (by positivity)
-    have h1 := hbase _ hF.1 hF.2 (ε/2) (by positivity)
-    have h2 := hbase U hUm hUr (ε/4) (by positivity)
-    refine hI.mono (fun n => ?_) (hI.add (hI.add (hθ r hr) h1) h2)
-    refine (measure_mono (t := ({ω | r ≤ ‖d.Θ n ω - d.center‖} ∪ {ω | ε/2 ≤
-      |d.read (f d.center) n ω - ∫ ξ, f d.center (d.limit ξ) ∂(stdPi k)|}) ∪
-      {ω | ε/4 ≤ |d.read U n ω - ∫ ξ, U (d.limit ξ) ∂(stdPi k)|}) ?_).trans
-      ((measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl))
-    intro ω hω
-    by_contra hh
-    have hn := not_or.mp hh
-    have hn' := not_or.mp hn.1
-    exact (not_le_of_gt (hbound hUE hU (lt_of_not_ge hn'.1) (lt_of_not_ge hn'.2) (lt_of_not_ge hn.2))) hω
+    have ht : 0 < ε / 3 := by positivity
+    obtain ⟨r, hr, U, hm, hu, hd, hU⟩ := hE _ ht
+    refine hI.mono (fun n => ?_) (hI.add (hθ _ (half_pos hr))
+      (hI.add (hbase U hm hu _ ht) (hbase _ hF.1 hF.2 _ ht)))
+    exact (measure_mono (envelope_bad_subset (F := f) (θ₀ := d.center)
+      (fun θ u h => hU θ u (h.trans_lt (half_lt_self hr))) hd.le (d.rows n) (d.Θ n))).trans
+      ((measure_union_le _ _).trans (add_le_add le_rfl (measure_union_le _ _)))
   · intro hbase hθ
     have hEv (j : ℕ) : ∀ᵐ ω ∂P, ∀ᶠ n in atTop,
         |d.readExt f n ω - (∫ ξ, f d.center (d.limit ξ) ∂(stdPi k))| < 1 / ((j : ℝ)+1) := by
       let ε : ℝ := 1 / ((j : ℝ)+1)
-      have hε : 0 < ε := by positivity
-      obtain ⟨r, hr, U, hUm, hUr, hUE, hU⟩ := hE (ε/4) (by positivity)
-      filter_upwards [hθ, hbase _ hF.1 hF.2, hbase U hUm hUr] with ω ht hf hU'
-      have h1 := Metric.tendsto_nhds.1 ht r hr
-      have h2 := Metric.tendsto_nhds.1 hf (ε/2) (by positivity)
-      have h3 := Metric.tendsto_nhds.1 hU' (ε/4) (by positivity)
-      filter_upwards [h1, h2, h3] with n hn1 hn2 hn3
-      exact hbound hUE hU (by simpa only [dist_eq_norm] using hn1)
-        (by simpa only [Real.dist_eq] using hn2) (by simpa only [Real.dist_eq] using hn3)
+      have ht : 0 < ε / 3 := by
+        unfold ε
+        positivity
+      obtain ⟨r, hr, U, hm, hu, hd, hU⟩ := hE _ ht
+      filter_upwards [hθ, hbase _ hF.1 hF.2, hbase U hm hu] with ω hθ' hf hU'
+      filter_upwards [Metric.tendsto_nhds.1 hθ' _ (half_pos hr), Metric.tendsto_nhds.1 hf _ ht,
+        Metric.tendsto_nhds.1 hU' _ ht] with n hn hfn hUn
+      rw [dist_eq_norm] at hn
+      rw [Real.dist_eq] at hfn hUn
+      refine lt_of_not_ge fun h => ?_
+      exact (envelope_bad_subset (F := f) (θ₀ := d.center)
+        (fun θ u h => hU θ u (h.trans_lt (half_lt_self hr))) hd.le (d.rows n) (d.Θ n)
+        (c := ∫ ξ, f d.center (d.limit ξ) ∂(stdPi k)) (a := ω) h).elim
+        hn.not_ge (fun hb => hb.elim hUn.not_ge hfn.not_ge)
     filter_upwards [ae_all_iff.2 hEv] with ω hω
     apply Metric.tendsto_nhds.2
     intro ε hε

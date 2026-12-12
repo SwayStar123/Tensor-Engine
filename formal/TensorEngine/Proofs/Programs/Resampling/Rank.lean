@@ -1,5 +1,5 @@
 /- Rank stability in every polynomial rate ideal for moment-free degenerate inputs. -/
-import TensorEngine.Proofs.Programs.Resampling.Clamp
+import TensorEngine.Proofs.Programs.Resampling.LocalMaster
 import TensorEngine.Proofs.Programs.Resampling.RankPreimages
 
 open MeasureTheory Filter Topology

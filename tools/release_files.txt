@@ -1830,8 +1830,6 @@ formal/TensorEngine/Proofs/ParamControlled/DrivenSplit.lean
 formal/TensorEngine/Proofs/ParamControlled/DrivenStep.lean
 formal/TensorEngine/Proofs/ParamControlled/DrivenTight.lean
 formal/TensorEngine/Proofs/ParamControlled/DrivenTightAux.lean
-formal/TensorEngine/Proofs/ParamControlled/External.lean
-formal/TensorEngine/Proofs/ParamControlled/ExternalOsc.lean
 formal/TensorEngine/Proofs/ParamControlled/FrozenExecution.lean
 formal/TensorEngine/Proofs/ParamControlled/Mixed.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedGood.lean
@@ -2288,7 +2286,6 @@ formal/TensorEngine/Proofs/Programs/Rate/Rank.lean
 formal/TensorEngine/Proofs/Programs/Rate/Rows.lean
 formal/TensorEngine/Proofs/Programs/Rate/Stab.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Arrays.lean
-formal/TensorEngine/Proofs/Programs/Resampling/Clamp.lean
 formal/TensorEngine/Proofs/Programs/Resampling/ClampExecution.lean
 formal/TensorEngine/Proofs/Programs/Resampling/ClampLimit.lean
 formal/TensorEngine/Proofs/Programs/Resampling/ClassA.lean
@@ -2297,10 +2294,13 @@ formal/TensorEngine/Proofs/Programs/Resampling/ClassInclusions.lean
 formal/TensorEngine/Proofs/Programs/Resampling/ColumnDensity.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Coordinates.lean
 formal/TensorEngine/Proofs/Programs/Resampling/ExtSpec.lean
+formal/TensorEngine/Proofs/Programs/Resampling/External.lean
+formal/TensorEngine/Proofs/Programs/Resampling/ExternalOsc.lean
 formal/TensorEngine/Proofs/Programs/Resampling/FreshColumn.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Gram.lean
 formal/TensorEngine/Proofs/Programs/Resampling/JointLaw.lean
 formal/TensorEngine/Proofs/Programs/Resampling/JointRow.lean
+formal/TensorEngine/Proofs/Programs/Resampling/LocalMaster.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Localization.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Master.lean
 formal/TensorEngine/Proofs/Programs/Resampling/OffRank.lean
