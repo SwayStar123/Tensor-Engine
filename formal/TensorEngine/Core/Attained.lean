@@ -148,12 +148,12 @@ def readingRows (g : GOp) (direction claim variant : String) (slot : Option Nat)
     on stated premises: each term has rows, each attained or of the same role (the same value) as an attained row, so
     the claim's max reaches it. -/
 def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat := Option.none) : Bool :=
-  let stated := fun (p : String) => p.isEmpty || c.statedFor g.out p && (c.decided.lookup p).isNone
+  let stated := fun (p : String) => c.statedFor g.out p && (c.decided.lookup p).isNone
   !Generated.unattainedClaims.contains claim && match Generated.upperClaims.lookup claim with
   | Option.none => true
   | some n => !(variants g).isEmpty && (variants g).all fun v =>
       let rows := readingRows g direction claim v slot
-      let reached := rows.filter fun r => r.attained && stated r.premise
+      let reached := rows.filter fun r => r.attained && r.premises.all stated
       (List.range n).all fun t =>
         let own := rows.filter (·.term == t)
         !own.isEmpty && own.all fun r => reached.any (·.role == r.role)
