@@ -16,6 +16,8 @@ NOT_CHECKS = {f"tensor_engine.axes:{name}": _NO_ROW for name in (
     "AxisProg.size_value", "_arange", "_attribute", "_conv", "_conv_pads", "_created", "_flip", "_matmul", "_padded",
     "_reduce", "_repeat", "_repeat_interleave", "_roll", "_squeeze", "_tuple", "_unfold")} | {
     "tensor_engine.axes:_lowered": "the shipped extent as tokens, `?` where it has none: compare counts it unproved",
+    "tensor_engine.axes:_folded": "the operand a folded value describes, None where there is not one: compare counts "
+                                  "the value's extents rank-differs, unproved",
     "tensor_engine.axes:_lowered.<locals>.low": "`_lowered`'s recursion; its refusal becomes `?`",
 }
 
