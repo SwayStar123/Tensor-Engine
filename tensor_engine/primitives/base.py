@@ -555,13 +555,15 @@ class Primitive:
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
         layouts = [tensor.physical_layout for tensor in op.inputs]
-        if not layouts or layouts[0] is None or any(layout != layouts[0] for layout in layouts[1:]):
+        if not layouts or layouts[0] is None:
             return None
         defn = self.defn(op)
-        if self.layout_preserving or defn is not None and pointwise.same_coordinates(defn.out, layout=True):
+        if all(layout == layouts[0] for layout in layouts[1:]) and (
+                self.layout_preserving or defn is not None and pointwise.same_coordinates(defn.out, layout=True)):
             return layouts[0]
-        if len(op.inputs) == 1 and (defn := self.defn(op)) is not None:
-            return contractions.output_layout(op, defn)
+        if defn is not None:
+            from ..defn.layout import block_layout
+            return contractions.output_layout(op, defn) if len(op.inputs) == 1 else block_layout(op, defn.out)
         return None
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
@@ -1201,6 +1203,9 @@ class Primitive:
             fold = defn.out
             if fold.name and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
                 return (Dim(SUMMED, fold.count),)
+        from ..defn.layout import reduced_counts
+        if defn is not None and (counts := reduced_counts(defn.out)):
+            return counts
         averaged = self.dependence(op).averaged
         if averaged is not None:
             return (Dim(AVERAGED, averaged),)

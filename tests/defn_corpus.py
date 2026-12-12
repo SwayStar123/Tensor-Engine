@@ -5,12 +5,13 @@ from fractions import Fraction
 import torch
 from torch import nn
 
-from tensor_engine import trace
+from tensor_engine import Mono, trace
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.model_zoo import models
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives import conformance_cases
+from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.keymask import conformance_graph as masked_keys
 from tensor_engine.validate import draw_inputs
 from tests.frontend_cases_layout import AXES, MaskedAttention, attention_example
@@ -199,6 +200,41 @@ class Strided(nn.Module):
         return self.fc(torch.relu(self.conv(x)).mean((2, 3)))
 
 
+def pooling():
+    g = Graph()
+    d, doubled = g.dim("d"), g.dim("double")
+    x = g.input("x", g.dim("in"), encoding=DENSE)
+    for i, (block, overlap, bias) in enumerate(((1, False, False), (2, False, True), (2, True, False))):
+        channels = doubled if overlap else d
+        v, z = (g.linear(x, channels, f"{key}{i}") for key in ("v", "z"))
+        y = g.pool(v, z, g.dim(f"block{i}", base_size=block), f"pooled{i}", overlap=overlap,
+                   bias=bias, out=d, zero_init=False)
+        g.loss(y, MSE)
+    return g
+
+
+def reductions():
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, *x.dims)
+    g.loss(g.position_reduce(x, "mean", (1, -2), keepdim=True), MSE)
+    g.loss(g.position_reduce(x, "sum", (-2,), operation="sum"), MSE)
+    g.loss(g.position_reduce(x, "drop_first", (1,), operation="sum"), MSE)
+    table = ((0, 0.5, 1), (2, 0, 0))
+    for axis in (1, 2):
+        g.loss(g.position_reduce(x, f"table{axis}", (axis,), operation="table", table=table), MSE)
+        g.loss(g.scan(x, f"prefix{axis}", "sum", axis), MSE)
+    g.loss(g.scan(x, "product", "prod", -1), MSE)
+    return g
+
+
+def growing():
+    size = Mono.of(seq=1)
+    g = Graph(seq=size, positions=size)
+    g.loss(g.position_reduce(g.input("x", g.dim("d"), encoding=DENSE), "mean"), MSE)
+    return g
+
+
 def dim_lead():
     """A norm, an activation and a matrix applied across a dim laid out as a lead axis
     (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
@@ -322,6 +358,10 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "per_head": (per_head, {}, drawn(5)),
             "head_selection": (head_selection, {}, drawn(5)),
             "partial_group": (masked_keys, {"block": 2}, drawn(5)),
+            "depth_random": (lambda: attnres_graph(zero_init=False), {"heads": 3, "head_dim": 2}, drawn(5)),
+            "pool_slots": (pooling, {"double": 12}, drawn(5)),
+            "reductions": (reductions, {}, lambda model: {"x": torch.randn(2, 3, 3, 6, dtype=torch.float64)}),
+            "growing_mean": (growing, {}, drawn(5)),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

@@ -42,7 +42,7 @@ from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import AVERAGED, Dim, Graph, Tensor
+from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
@@ -50,11 +50,11 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from ..index_maps import position_wise
-from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
-                   gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
-from .base import ForwardSum, forward_accumulation
-from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from ..defn import term
+from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
+                   gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
+from .base import forward_accumulation
+from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from .stream import stream_updates
 
 RANDOM_QUERY = Stated(
@@ -190,35 +190,12 @@ class DepthRead(Primitive):
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims
-        return links + [[("param", "out_dims", k), ("in", 0, k)] for k in range(len(op.param.out_dims))]
-
     rule_set = rulelang.RuleSet(
         "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g
         param_activation=GRADIENT)
     claims = rule_set.claims()
 
     builders = ("depth_read",)
-
-    sums = Sums.DECLARED
-
-    def index_map(self, op):
-        return position_wise(op)  # mixes one position's entries
-
-    def forward_sums(self, op):
-        # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
-        # softmax's normaliser (convex weights) and the mixture
-        n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
-        axes = tuple(("param", "out_dims", k) for k in range(len(op.param.out_dims)))
-        return (ForwardSum("key mean square", features, False, axes), ForwardSum("logits", features, False, axes),
-                ForwardSum("denominator", n, True, None), ForwardSum("mixture", n, False, None))
-
-    def count_dims(self, op):
-        return (Dim(AVERAGED, semantics.quantity(SOURCES, op)),)
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
@@ -395,8 +372,20 @@ class DepthRead(Primitive):
         values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
         return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
 
-    def run(self, op, xs, w, ctx):
-        return depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS)
+    def defn(self, op):
+        _, values = appended(op)
+        entries, *dims = values.labels[2:]
+        query = term.Param(tuple(dims), tuple(("out_dims", j) for j in range(len(dims))))
+        query = term.move((term.P, *dims), term.Bc(term.P, term.P), query)
+        query = term.move((term.B, term.P, *dims), term.Bc(term.B, term.B), query, grads=("weight gradient",))
+        square = term.red("mean", tuple(dims), term.co("sq", values), "key mean square")
+        inverse = term.co("rsqrt", term.co("add", square, term.Const((), KEY_EPS)))
+        keys = term.co("mul", values, inverse, grads=(None, "key radial gradient"))
+        logits = term.ein(values.labels[:3], keys, query, name="logits", grads=(None, "query gradient"))
+        weights = term.softmax(logits, entries)
+        out = term.ein((term.B, term.P, *dims), weights, values, name="mixture",
+                       grads=("mixing-weight gradient", None))
+        return term.Defn(out, lambda xs, w, ctx: depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS))
 
     def predict(self, op, xs, ctx):
         count = ctx.notes.get(_count_key(op.inputs[0]), 1)

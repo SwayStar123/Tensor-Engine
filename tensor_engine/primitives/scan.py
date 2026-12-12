@@ -1,17 +1,16 @@
 """Causal prefix scans along one physical axis of fixed extent: a prefix sum (cumsum) and a prefix product (cumprod)."""
 from __future__ import annotations
 
-from fractions import Fraction
-
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
-from ..graph import SUMMED, Dim
+from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
-from ..index_maps import IndexMap, Map
-from .base import (first_order, NORMALISED, Dependence, ForwardSum, Primitive, Sums, bounded, coupled_examples,
-                   feature_axis, feature_sum_axis, own_first, passes, rescaled, restricted, same_axes)
+from ..defn import term
+from ..defn.layout import physical_labels
+from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
+                   feature_axis, own_first, passes, rescaled, restricted)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -48,14 +47,7 @@ class Scan(Primitive):
     gradient_order = first_order
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        return same_axes(op, [0])           # a prefix sum or product along one axis keeps every axis's coordinates
-
     builders = ("scan",)
-    layout_preserving = True
     carries_copies = True                   # every slice of the other axes is scanned alike
 
     def copy_flow(self, op, copies, shared):
@@ -108,15 +100,6 @@ class Scan(Primitive):
     def variant(self, op):
         return op.attrs["fn"]
 
-    def index_map(self, op):
-        # over a position axis: the positions before each, on the position axis or another
-        if (over := op.attrs["over"]) is not None:       # each coordinate the ones before it along ``over``
-            return IndexMap((Map(passes=True, features=(("prefix", over, over, Fraction(0), Fraction(1)),)),), 1)
-        return IndexMap((Map("prefix") if op.attrs["axis"] == 1 else Map(keys="all"),), None)
-
-    def local_along(self, op, dim, index):
-        return op.attrs["over"] is not None and dim != op.attrs["over"]
-
     def rescaling(self, op):
         return rescaled(op, {0: 1} if op.attrs["fn"] == "sum" else {})       # a sum is linear, a product is not
 
@@ -125,18 +108,6 @@ class Scan(Primitive):
 
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises)
-
-    def forward_sums(self, op):
-        if op.attrs["fn"] != "sum":
-            return ()
-        if (over := op.attrs["over"]) is None:
-            return (ForwardSum("prefix", ONE, False, None),)
-        x = op.inputs[0]
-        axis = feature_sum_axis(0, x.physical_layout, x.dims, op.attrs["axis"], over)
-        return (ForwardSum("prefix", ONE, False, (axis,)),)
-
-    def count_dims(self, op):
-        return (Dim(SUMMED, ONE),) if op.attrs["fn"] == "sum" and op.attrs["over"] is None else ()
 
     def own_gains(self, op):
         return own_first("it mixes the entries along its axis, which hold other rows")
@@ -165,8 +136,17 @@ class Scan(Primitive):
             return c.cumsum(axis)
         return torch.where(_after(c == 0, axis), 0.0, c.cumprod(axis))
 
-    def run(self, op, xs, w, ctx):
-        return getattr(xs[0], "cum" + op.attrs["fn"])(op.attrs["axis"])
+    def defn(self, op):
+        axis, fn = op.attrs["axis"], op.attrs["fn"]
+        labels = physical_labels(op.inputs[0])
+        source = labels[axis]
+        row = term.Label("row", source.sort, source.dim, extent=source)
+        prefix = term.pred(("<=", source, row))
+        x = term.Input(labels, 0)
+        neutral = term.Const((), 0. if fn == "sum" else 1.)
+        selected = term.Co((*labels[:axis], row, *labels[axis:]), "where", (prefix, x, neutral))
+        out = term.red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))
+        return term.Defn(out, lambda xs, w, ctx: getattr(xs[0], "cum" + fn)(axis))
 
     def limit(self, op, model, xs, layer, name):
         """Fixed sums are linear; each product prefix is its own polynomial, including at zero factors."""
