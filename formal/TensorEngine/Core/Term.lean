@@ -607,6 +607,17 @@ def consumed (t : Term) (ls : List Nat) (ks : String) (xs : Indices) : Bool :=
   (key t ls).any fun l => !(node t t.root).labels.contains l && (ks == "all" ||
     match lookup xs l with | [.apply _ (.pick _) _] => true | _ => false)
 
+/-- A nonlocal batch statistic or a selection of a retained axis is not evidence that
+    every member on that axis participates. -/
+def locality (t : Term) (ls : List Nat) (r : Reach) (ctx : Ctx) (x y : Dims) (d : String) : Option Bool :=
+  if ls.any (fun l => (labelOf t l).sort == .batch && r.ctx.get l != .point) then none else
+  let partialAxis := fun l => (lookup r.indices l).any fun e => match e with
+    | .apply _ (.affine ..) _ | .apply _ (.slice ..) _ | .apply _ (.pick ..) _
+    | .apply _ (.gather ..) _ | .unknown => true
+    | _ => false
+  if (names y).contains d && x.any (fun (name,l) => name == d && r.ctx.get l == .top && partialAxis l)
+  then none else localAlong t ls ctx x (some d)
+
 def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
   let ls := match t.nodes.toList.find? (fun n => match n with | .input j _ => j == i | _ => false) with
     | some n => n.labels | none => []
@@ -688,7 +699,8 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     {map := {rel, features := fs, passes := pass, detached := !r.live, lag := r.lag,
              unsure := unsure || (!r.realized && !certainPrefix && !coversRow t i)},
      keys := if same then "identity" else ks, keyConsumed := consumed, block, kept, same,
-     local_ := x.map fun (d, _) => localAlong t ls localCtx x (some d), absent := localAlong t ls localCtx x none}
+     local_ := x.map fun (d, _) => locality t ls r localCtx x y d,
+     absent := localAlong t ls localCtx x none}
 
 def rowFactor (t : Term) : Node → Option Nat
   | .draw _ => none
