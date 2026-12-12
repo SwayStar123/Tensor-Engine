@@ -476,10 +476,15 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
 
 def _certified_correlation(fn: str, r: float, rho: float, derivative: bool) -> float:
     """The midpoint of `gauss_quad.act_corr_bound` (of fn' where ``derivative``), read by `correlation_midpoint`."""
-    from .gauss_quad import act_corr_bound
+    from .gauss_quad import act_corr_bound, unit_cell
     name = f"{fn}'" if derivative else fn
-    return correlation_midpoint(f"{name}: the correlation map at input RMS {r:g}, rho {rho:g}",
-                                *act_corr_bound(fn, r, rho, derivative=derivative))
+    what = f"{name}: the correlation map at input RMS {r:g}, rho {rho:g}"
+    if unit_cell(r):
+        try:
+            return correlation_midpoint(what, *act_corr_bound(fn, r, rho, derivative=derivative))
+        except DerivationError:
+            pass  # A point can settle the sign or width that a box could not.
+    return correlation_midpoint(what, *act_corr_bound(fn, r, rho, derivative=derivative, point=True))
 
 
 def correlation_midpoint(what: str, low, high) -> float:

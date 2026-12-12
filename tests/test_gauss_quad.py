@@ -133,6 +133,76 @@ def test_the_core_refuses_a_missing_output_slot(text):
     assert gauss_quad.core.request(text) in ("error no output slot", "error no such output slot")
 
 
+def test_parameter_box_contains_both_endpoints_and_the_interior():
+    """E[(a + bZ)^2] = a² + b². The minimum uses a = 0, not a corner."""
+    b = Program()
+    out = b.sq(b.add(b.param(-2, 1), b.mul(b.param(3, 4), b.var())))
+    (lo, hi), = gauss_quad._request(tuple(b.instructions), (out,), 5, 0, 12.0, tuple(b.box))
+    assert lo <= 9 and hi >= 20
+    assert gauss_quad.core.request("quad 1 param 0 1 0 4 2 -1 1") == "error no such parameter"
+    assert gauss_quad.core.request("quad 1 param 0 1 0 box 1 3 1 1 1 4 2 -1 1") == "error empty parameter interval"
+
+
+def test_persistent_quadrature_rechecks_a_swapped_reply_and_a_changed_core(tmp_path, monkeypatch):
+    """A fresh process can reuse a reply, but not a different box's file or an older library's answer."""
+    monkeypatch.setenv("TE_QUAD_CACHE", str(tmp_path))
+    monkeypatch.delenv("TE_CORE_LOG", raising=False)
+
+    def read(q):
+        gauss_quad._request.cache_clear()
+        b = Program()
+        k = b.param(q, q)
+        return gauss_quad.expectations(b, [k], tolerance=1e-2)[0]
+
+    a = read(2)
+    first, = tmp_path.iterdir()
+    with mock.patch.object(gauss_quad.core, "ask", side_effect=AssertionError("expected a cache hit")):
+        assert read(2) == a
+    original = first.read_bytes()
+    b = read(3)
+    assert a[0] <= 2 <= a[1] < b[0] <= 3 <= b[1]
+    other, = (p.read_bytes() for p in tmp_path.iterdir() if p.read_bytes() != original)
+    first.write_bytes(other)
+    assert read(2) == a
+    first.write_bytes(first.read_bytes()[:-1])
+    assert read(2) == a
+    monkeypatch.setattr(gauss_quad.core, "LIBRARY_HASH", b"new library")
+    with mock.patch.object(gauss_quad.core, "ask", wraps=gauss_quad.core.ask) as ask:
+        assert read(2) == a and ask.called
+    monkeypatch.delenv("TE_QUAD_CACHE")
+    with mock.patch("pathlib.Path.home", side_effect=RuntimeError("no home")):
+        with pytest.warns(UserWarning, match="Cannot read the quadrature cache"):
+            assert read(2) == a
+
+
+def test_unit_cell_shares_an_enclosure_not_a_rounded_argument():
+    """The unit box spans the two scaling regimes. Even a rational just outside that rounds onto its edge is out."""
+    left, right = gauss_quad.UNIT_CELL
+    assert gauss_quad.unit_cell(left) and gauss_quad.unit_cell(right)
+    assert not gauss_quad.unit_cell(right + Fraction(1, 2 ** 80))
+    lo, hi = act_moment_bound("silu", 2, left, tolerance=1e-4)
+    assert act_moment_bound("silu", 2, right, tolerance=1e-4) == (lo, hi)
+    for r in (left, right):
+        assert lo <= constants.act_moment("silu", 2, float(r)) <= hi
+
+
+def test_scale_parameter_feeds_moments_hermites_and_slope_and_retries_the_point(monkeypatch):
+    """Widen the box beyond quadrature error: replacing r by 1 would miss both endpoints."""
+    left, right = Fraction(99, 100), Fraction(101, 100)
+    monkeypatch.setattr(gauss_quad, "UNIT_CELL", (left, right))
+    fourth = act_moment_bound("identity", 4, left, tolerance=0.1)
+    energy, slope, (_, first) = gauss_quad.hermite_coefficients("identity", Fraction(1), 1)
+    for r in (left, right):
+        assert fourth[0] <= 3 * r ** 4 <= fourth[1]
+        assert energy[0] <= r ** 2 <= energy[1]
+        assert slope[0] <= r ** 2 <= slope[1]
+        assert first[0] <= r <= first[1]
+    # A tight request must resolve the actual endpoint, without affecting subsequent loose requests.
+    low, high = act_moment_bound("identity", 4, left, tolerance=1e-4)
+    assert low <= 3 * left ** 4 <= high < 3
+    assert act_moment_bound("identity", 4, left, tolerance=0.1) == fourth
+
+
 @pytest.mark.parametrize("fn", PROGRAMS)
 def test_parity_verdicts_tie_the_registry_odd_flag_and_hold_at_floats(fn):
     """The core certifies odd exactly the activations the registry declares odd (`Activation.odd`, which the Hermite

@@ -15,6 +15,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import operator
 import os
 import sys
@@ -76,7 +77,18 @@ def _load():
     return lib
 
 
+def _library_hash() -> bytes | None:
+    if not LIBRARY.exists():
+        return None
+    with LIBRARY.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").digest()
+
+
+# Pin the quadrature cache to the binary loaded here, not a later rebuild at the same path.
+LIBRARY_HASH = _library_hash()
 _LIB = _load()
+if LIBRARY_HASH != _library_hash():
+    LIBRARY_HASH = None
 FALLBACKS: dict[str, Callable] = {}     # each core function's conservative fallback, by name
 
 

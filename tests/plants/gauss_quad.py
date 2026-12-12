@@ -3,6 +3,7 @@ activation moments and correlations checked against them (`constants.act_moment_
 `constants.correlation_midpoint`)."""
 from __future__ import annotations
 
+import os
 from fractions import Fraction
 from unittest import mock
 
@@ -34,7 +35,8 @@ def _answered(reply: str, run):
     gauss_quad._request.cache_clear()
     gauss_quad.parities.__wrapped__.cache_clear()
     try:
-        with mock.patch.object(gauss_quad.core, "request", lambda text: reply):
+        with (mock.patch.dict(os.environ, TE_QUAD_CACHE=""),
+              mock.patch.object(gauss_quad.core, "request", lambda text: reply)):
             return run()
     finally:
         gauss_quad._request.cache_clear()
