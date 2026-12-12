@@ -319,8 +319,8 @@ theorem seed_indices (b : Build) (o : Coord) (ctx : Ctx) :
       exact ⟨_, .head _, rfl⟩
     · exact ih
 
-def Hit.Allows (h : Hit) (b : Build) (o x : Coord) : Prop :=
-  (∀ l, (h.ctx.get l).Up (o l) (x l)) ∧ Describes b o x h.indices
+def Hit.Allows (h : Hit) (b : Build) (o origin x : Coord) : Prop :=
+  (∀ l, (h.ctx.get l).Up (o l) (x l)) ∧ Describes b origin x h.indices
 
 theorem merge_upper (h : Hit) (hs : List Hit) {a : Hit} (ha : a ∈ h :: hs) (l : Nat) :
     (a.ctx.get l).le ((merge h hs).ctx.get l) := by
@@ -338,13 +338,13 @@ theorem distribute_keeps (f : Hit → List Hit) (n : Nat) {h : Hit} {hs : List H
 
 /-- One step is sound if each indexed operand entry gets a message allowing it. -/
 def Transfers (b : Build) (f : Hit → List Hit) (edge : Nat → Coord → Nat → Coord → Prop) : Prop :=
-  ∀ (h : Hit) (o y : Coord) (a : Nat) (z : Coord), h.Allows b o y → edge h.node y a z →
-    ∃ m ∈ f h, m.node = a ∧ m.Allows b o z
+  ∀ (h : Hit) (o origin y : Coord) (a : Nat) (z : Coord), h.Allows b o origin y → edge h.node y a z →
+    ∃ m ∈ f h, m.node = a ∧ m.Allows b o origin z
 
 theorem sweep_upper {b : Build} {f : Hit → List Hit} {edge : Nat → Coord → Nat → Coord → Prop} (ht : Transfers b f edge)
-    {i : Nat} {o x : Coord} (k : Nat) {hs : List Hit} {h : Hit} (hh : h ∈ hs) (hk : h.node < k)
-    {y : Coord} (hu : h.Allows b o y) (hd : Depends edge i x h.node y) :
-    ∃ m ∈ (List.range k).foldr (distribute f) hs, m.node = i ∧ m.Allows b o x := by
+    {i : Nat} {o origin x : Coord} (k : Nat) {hs : List Hit} {h : Hit} (hh : h ∈ hs) (hk : h.node < k)
+    {y : Coord} (hu : h.Allows b o origin y) (hd : Depends edge i x h.node y) :
+    ∃ m ∈ (List.range k).foldr (distribute f) hs, m.node = i ∧ m.Allows b o origin x := by
   induction k generalizing h hs y with
   | zero => omega
   | succ k ih =>
@@ -368,10 +368,10 @@ theorem sweep_upper {b : Build} {f : Hit → List Hit} {edge : Nat → Coord →
         | cons p ps =>
           have hp := List.mem_filter.1 (show p ∈ hs.filter (·.node == k) by rw [hlist]; simp)
           have eq : (merge p ps).node = k := by simpa [merge] using hp.2
-          have hm : (merge p ps).Allows b o y :=
-            ⟨fun l => up_mono (merge_upper p ps mem l) (hu.1 l), merge_indices b o y p ps mem hu.2⟩
+          have hm : (merge p ps).Allows b o origin y :=
+            ⟨fun l => up_mono (merge_upper p ps mem l) (hu.1 l), merge_indices b origin y p ps mem hu.2⟩
           rw [← eq] at he
-          obtain ⟨b, hb, eb, ub⟩ := ht _ o y a z hm he
+          obtain ⟨b, hb, eb, ub⟩ := ht _ o origin y a z hm he
           exact ih (List.mem_append_left _ hb) (eb.symm ▸ ha) ub (eb.symm ▸ hd)
     · exact ih (distribute_keeps _ _ hh) (by omega) hu hd
 
@@ -406,7 +406,7 @@ theorem transfer_up (ctx : Ctx) (b : Build) (o y z : Coord) (l : Nat) (op : Acti
 
 theorem send_transfers (t : Term) (b : Build) (body : Body) :
     Transfers b (send t body) (Step t b) := by
-  intro h o y a z hu he
+  intro h o origin y a z hu he
   obtain ⟨e, he, rfl, hm⟩ := he
   refine ⟨e.emit t h, ?_, rfl, ?_⟩
   · have eq : send t body h = (arcs t (node t h.node)).map (fun a => a.emit t h) := by
@@ -415,51 +415,12 @@ theorem send_transfers (t : Term) (b : Build) (body : Body) :
       cases hnd : node t h.node <;> first | rfl | simp [hnd, arcs] at he
     rw [eq]
     exact List.mem_map.2 ⟨e, he, rfl⟩
-  · refine ⟨?_, emit_indices t b o y z h e hu.2 hm⟩
+  · refine ⟨?_, emit_indices t b origin y z h e hu.2 hm⟩
     intro l
     simp only [Arc.emit, onLabels_get]
     split
     · exact transfer_up h.ctx b o y z l _ hu.1 (hm l ‹_›)
     · trivial
-
-/-- The contexts the engine computes at op inputs cover every dependence path in an acyclic body. -/
-theorem analyse_upper (t : Term) (b : Build) {i n : Nat} {ls : List Nat} {o x : Coord}
-    (hi : node t n = .input i ls) (hd : Depends (Step t b) n x t.root o) :
-    ∃ r, reach t (analyse t) i = some r ∧ (∀ l, (r.ctx.get l).Up (o l) (x l)) ∧ Describes b o x r.indices := by
-  let c := onLabels (node t t.root).labels fun _ => .point
-  let seed : Hit := {node := t.root, ctx := c, sel := false, lag := 0,
-                     indices := c.map fun (l, _) => (l, [.output l])}
-  have hu : seed.Allows b o o := by
-    refine ⟨?_, seed_indices b o c⟩
-    intro l
-    simp only [seed, c, onLabels_get]
-    split <;> trivial
-  obtain ⟨a, ha, hn, hu⟩ := sweep_upper (send_transfers t b (analyseFrom t t.nodes.size)) (t.root + 1)
-    (hs := [seed]) (h := seed) (by simp) (Nat.lt_succ_self _) hu hd
-  change a ∈ analyse t at ha
-  have hr : Reaches t i a := ⟨ls, hn.symm ▸ hi⟩
-  cases h : reach t (analyse t) i with
-  | none =>
-    have mem : a ∈ (analyse t).filter (fun h => match node t h.node with
-        | .input j _ => j == i | _ => false) := List.mem_filter.2 ⟨ha, (mine_iff t i a).2 hr⟩
-    unfold reach at h
-    dsimp only at h
-    split at h
-    · rename_i eq
-      exact False.elim (List.ne_nil_of_mem mem eq)
-    · contradiction
-  | some r =>
-    refine ⟨r, rfl, fun l => up_mono (reach_upper h ha hr l) (hu.1 l), ?_⟩
-    have mem : a ∈ (analyse t).filter (fun h => match node t h.node with
-        | .input j _ => j == i | _ => false) := List.mem_filter.2 ⟨ha, (mine_iff t i a).2 hr⟩
-    unfold reach at h
-    dsimp only at h
-    split at h
-    · contradiction
-    · rename_i h0 hs eq
-      have ha' : a ∈ h0 :: hs := by rw [← eq]; exact mem
-      cases h
-      exact merge_indices b o x h0 hs ha' hu.2
 
 /-! ### Realised products -/
 
@@ -644,6 +605,201 @@ theorem settle_sound (grow : Ctx → Ctx) (seed : Ctx) (ls : List Nat)
     exact ⟨iter _ seed, trivial⟩
   · right
     simp only [h, ↓reduceIte]
+
+/-! ### Dependencies through a state slot -/
+
+abbrev Edge := Nat → Coord → Nat → Coord → Prop
+
+/-- State coordinates needed by the output, closed under passing to the preceding update. -/
+inductive Needed (edge : Edge) (state next out : Nat) (y : Coord) : Coord → Prop
+  | start {z} : Depends edge state z out y → Needed edge state next out y z
+  | prev {u z} : Needed edge state next out y u → Depends edge state z next u → Needed edge state next out y z
+
+/-- A slot is used at the output's own step or by a state update at an earlier step.
+    Forget the length of the chain, not its direction. -/
+def Loop (t : Term) (edge : Edge) (n : Nat) (y : Coord) (a : Nat) (z : Coord) : Prop :=
+  ∃ ls args state slots next out p sl x,
+    node t n = .recur ls args state slots next out ∧
+    (ls.find? fun l => (labelOf t l).sort == .position) = some p ∧ (a, sl) ∈ args.zip slots ∧
+    (∀ l, l ≠ p → z l = x l) ∧
+    ((z p = y p ∧ Depends edge sl x out y) ∨
+     (z p < y p ∧ ∃ u, Needed edge state next out y u ∧ Depends edge sl x next u))
+
+/-- Unfold loops to their nesting depth, with arbitrarily many time steps at each level. -/
+def Unroll (t : Term) (b : Build) : Nat → Edge
+  | 0 => fun _ _ _ _ => False
+  | k+1 => fun n y a z => Step t b n y a z ∨ Loop t (Unroll t b k) n y a z
+
+def Contains (c : Ctx) (o x : Coord) := ∀ l, (c.get l).Up (o l) (x l)
+
+def BodySound (body : Body) (edge : Edge) : Prop :=
+  ∀ c o y i x n, Contains c o y → Depends edge i x n y →
+    ∃ h ∈ body n c, h.node = i ∧ Contains h.ctx o x
+
+theorem filter_position (c : Ctx) (o y : Coord) (p : Nat) (h : Contains c o y) :
+    Contains (c.filter fun a => some a.1 != some p) o y := by
+  intro l
+  have eq : ∀ xs : Ctx, Ctx.get (xs.filter fun a => some a.1 != some p) l =
+      if l = p then .top else xs.get l := by
+    intro xs
+    induction xs with
+    | nil => simp [Ctx.get]
+    | cons a xs ih =>
+      obtain ⟨i,m⟩ := a
+      rw [List.filter_cons]
+      by_cases hi : i = p
+      · subst i
+        simp [get_cons, ih, eq_comm]
+        split <;> simp_all
+      · simp only [bne_iff_ne, ne_eq, Option.some.injEq, hi, not_false_eq_true, ite_true, get_cons, ih]
+        split <;> split <;> simp_all
+  rw [eq]
+  split
+  · trivial
+  · exact h l
+
+def addHits (hs : List Hit) (i : Nat) (s : Ctx) :=
+  (hs.filter (·.node == i)).foldl (fun c h => joinCtx c h.ctx) s
+
+theorem addHits_upper {h : Hit} {hs : List Hit} {i : Nat} {s : Ctx} {o x : Coord}
+    (hm : h ∈ hs) (hn : h.node = i) (hu : Contains h.ctx o x) : Contains (addHits hs i s) o x :=
+  fun l => up_mono ((fold_ge _ s l).2 h (List.mem_filter.2 ⟨hm, by simp [hn]⟩)) (hu l)
+
+theorem needed_upper (body : Body) (edge : Edge) (hb : BodySound body edge)
+    (state next out : Nat) (c : Ctx) (ls : List Nat) {o y u : Coord} (hu : Contains c o y)
+    (hd : Needed edge state next out y u) :
+    Contains (settle (fun s => addHits (body next s) state s)
+      (addHits (body out c) state (onLabels ls fun _ => .point)) ls) o u := by
+  let seed := addHits (body out c) state (onLabels ls fun _ => .point)
+  let grow := fun s => addHits (body next s) state s
+  let fix := settle grow seed ls
+  rcases settle_sound grow seed ls (fun s l => (fold_ge _ s l).1) with ⟨hs, he⟩ | he
+  · change Contains fix o u
+    induction hd with
+    | start hd =>
+      obtain ⟨h, hm, hn, hh⟩ := hb _ _ _ _ _ _ hu hd
+      exact fun l => up_mono (hs l) (addHits_upper hm hn hh l)
+    | prev _ hd ih =>
+      obtain ⟨h, hm, hn, hh⟩ := hb _ _ _ _ _ _ ih hd
+      have hnext : Contains (grow fix) o _ := addHits_upper hm hn hh
+      rwa [show grow fix = fix from he] at hnext
+  · change Contains (settle grow seed ls) o u
+    rw [he]
+    intro l
+    rw [onLabels_get]
+    split <;> trivial
+
+theorem loop_transfers (t : Term) (b : Build) (body : Body) (edge : Edge) (hb : BodySound body edge) :
+    Transfers b (send t body) (Loop t edge) := by
+  intro h o origin y a z hu he
+  obtain ⟨ls, args, state, slots, next, out, p, sl, x, hn, hp, ha, hx, hr⟩ := he
+  let c := h.ctx.filter fun a => some a.1 != some p
+  let fromOut := body out c
+  let stateLs := (node t state).labels
+  let fix := settle (fun s => addHits (body next s) state s)
+    (addHits fromOut state (onLabels stateLs fun _ => .point)) stateLs
+  let later := body next fix
+  have hc : Contains c o y := filter_position h.ctx o y p hu.1
+  have read : (z p = y p ∧ ∃ k ∈ fromOut, k.node = sl ∧ Contains k.ctx o x) ∨
+      (z p < y p ∧ ∃ k ∈ later, k.node = sl ∧ Contains k.ctx o x) := by
+    rcases hr with ⟨hz,hd⟩ | ⟨hz,u,hneed,hd⟩
+    · exact .inl ⟨hz, hb _ _ _ _ _ _ hc hd⟩
+    · exact .inr ⟨hz, hb fix _ _ _ _ _ (needed_upper body edge hb state next out c stateLs hc hneed) hd⟩
+  let own := addHits (fromOut ++ later) sl (onLabels (node t sl).labels fun _ => .point)
+  have ho : Contains own o x := by
+    rcases read with ⟨_, k, hm, hk, hu⟩ | ⟨_, k, hm, hk, hu⟩
+    · exact addHits_upper (List.mem_append_left _ hm) hk hu
+    · exact addHits_upper (List.mem_append_right _ hm) hk hu
+  have ht : ∀ carries reaches free, (TimeEdges.mk (fromOut.any (·.node == sl))
+      (later.any (·.node == sl)) carries reaches free).mode.Up (y p) (z p) := by
+    intro carries reaches free
+    unfold TimeEdges.mode
+    rcases read with ⟨hz, _⟩ | ⟨hz, k, hm, hk, _⟩
+    · split <;> split <;> simp [Mode.Up, hz]
+    · have hwrite : later.any (·.node == sl) = true := List.any_eq_true.2 ⟨k, hm, by simp [hk]⟩
+      simp only [hwrite, Bool.not_true, Bool.false_eq_true, ite_false]
+      split
+      · exact Nat.le_of_lt hz
+      · trivial
+  unfold send
+  dsimp only
+  rw [hn]
+  simp only [hp, Option.map_some, Option.getD_some]
+  refine ⟨_, List.mem_map.2 ⟨(a, sl), ha, rfl⟩, rfl, ?_, fun l => any_index _ _ _⟩
+  intro l
+  rw [onLabels_get]
+  split
+  · by_cases eq : l = p
+    · subst l
+      simp only [beq_self_eq_true, ite_true]
+      exact then_up (hu.1 p) (ht _ _ _)
+    · simp only [beq_iff_eq, Option.some.injEq, eq, ite_false, hx l eq]
+      exact ho l
+  · trivial
+
+theorem unroll_transfers (t : Term) (b : Build) (k : Nat)
+    (hb : BodySound (analyseFrom t k) (Unroll t b k)) :
+    Transfers b (send t (analyseFrom t k)) (Unroll t b (k+1)) := by
+  intro h o origin y a z hu he
+  rcases he with he | he
+  · exact send_transfers t b _ _ _ _ _ _ _ hu he
+  · exact loop_transfers t b _ _ hb _ _ _ _ _ _ hu he
+
+theorem body_sound (t : Term) (b : Build) (k : Nat) :
+    BodySound (analyseFrom t k) (Unroll t b k) := by
+  induction k with
+  | zero =>
+    intro c o y i x n hu hd
+    cases hd with
+    | here => exact ⟨_, .head _, rfl, hu⟩
+    | via _ he _ => contradiction
+  | succ k ih =>
+    intro c o y i x n hu hd
+    let seed : Hit := {node := n, ctx := c, sel := false, lag := 0,
+                       indices := c.map fun (l, _) => (l, [.output l])}
+    have hs : seed.Allows b o y y := ⟨hu, seed_indices b y c⟩
+    obtain ⟨a, ha, hn, hu⟩ := sweep_upper (unroll_transfers t b k ih) (n+1)
+      (hs := [seed]) (h := seed) (by simp) (Nat.lt_succ_self _) hs hd
+    exact ⟨a, ha, hn, hu.1⟩
+
+/-- The contexts the engine computes at op inputs cover every dependence path in an acyclic body. -/
+theorem analyse_upper (t : Term) (b : Build) {i n : Nat} {ls : List Nat} {o x : Coord}
+    (hi : node t n = .input i ls) (hd : Depends (Unroll t b (t.nodes.size+1)) n x t.root o) :
+    ∃ r, reach t (analyse t) i = some r ∧ (∀ l, (r.ctx.get l).Up (o l) (x l)) ∧ Describes b o x r.indices := by
+  let c := onLabels (node t t.root).labels fun _ => .point
+  let seed : Hit := {node := t.root, ctx := c, sel := false, lag := 0,
+                     indices := c.map fun (l, _) => (l, [.output l])}
+  have hu : seed.Allows b o o o := by
+    refine ⟨?_, seed_indices b o c⟩
+    intro l
+    simp only [seed, c, onLabels_get]
+    split <;> trivial
+  obtain ⟨a, ha, hn, hu⟩ := sweep_upper (unroll_transfers t b t.nodes.size (body_sound t b _)) (t.root + 1)
+    (hs := [seed]) (h := seed) (by simp) (Nat.lt_succ_self _) hu hd
+  change a ∈ analyse t at ha
+  have hr : Reaches t i a := ⟨ls, hn.symm ▸ hi⟩
+  cases h : reach t (analyse t) i with
+  | none =>
+    have mem : a ∈ (analyse t).filter (fun h => match node t h.node with
+        | .input j _ => j == i | _ => false) := List.mem_filter.2 ⟨ha, (mine_iff t i a).2 hr⟩
+    unfold reach at h
+    dsimp only at h
+    split at h
+    · rename_i eq
+      exact False.elim (List.ne_nil_of_mem mem eq)
+    · contradiction
+  | some r =>
+    refine ⟨r, rfl, fun l => up_mono (reach_upper h ha hr l) (hu.1 l), ?_⟩
+    have mem : a ∈ (analyse t).filter (fun h => match node t h.node with
+        | .input j _ => j == i | _ => false) := List.mem_filter.2 ⟨ha, (mine_iff t i a).2 hr⟩
+    unfold reach at h
+    dsimp only at h
+    split at h
+    · contradiction
+    · rename_i h0 hs eq
+      have ha' : a ∈ h0 :: hs := by rw [← eq]; exact mem
+      cases h
+      exact merge_indices b o x h0 hs ha' hu.2
 
 /-- Position s contributes to the state after t: written now, or carried from the previous state. -/
 inductive InState (e : TimeEdges) (s : Nat) : Nat → Prop
