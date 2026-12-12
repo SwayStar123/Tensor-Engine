@@ -63,6 +63,11 @@ def rms(out, op, xs, w, ctx):
 
 
 def bound(out, op, xs, weight, ctx):
+    from .step_moves import rotated_axis
+    if rotated_axis(out):
+        # Each fixed orthogonal pair preserves energy and an entry is at most the pair's Euclidean norm.
+        x = xs[0]
+        return OpBound(("rms",), (UNIT_BOUND,), x.size_in("rms"), also={"max": math.sqrt(2) * x.size_in("max")})
     if movement.physical(op, out):
         return _physical(out, op, xs[0])
     if movement.view(op, out):

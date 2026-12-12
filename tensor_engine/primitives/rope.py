@@ -1,7 +1,6 @@
 """rope: rotary position embedding, rotating pairs of the last dim by position-dependent angles."""
 from __future__ import annotations
 
-import math
 
 import numpy as np
 
@@ -9,7 +8,6 @@ from ..defn import term
 from .. import lineage, rulelang
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
 from .base import Dependence, Primitive, Sums, own_first
 
@@ -115,12 +113,6 @@ class Rope(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # a fixed rotation of feature pairs at each position: linear and orthogonal per slot (an entry is at most its
-        # pair's l2 norm, sqrt(2) max)
-        x = xs[0]
-        return OpBound(("rms",), (const(1.0),), x.size_in("rms"), also={"max": math.sqrt(2) * x.size_in("max")})
 
     def constants(self, op, step):
         import torch
