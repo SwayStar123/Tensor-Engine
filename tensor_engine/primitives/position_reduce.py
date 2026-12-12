@@ -136,7 +136,7 @@ class PositionReduce(Primitive):
         return averaged(laws[0])
 
     def forward_sums(self, op):
-        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False),)
+        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, None),)
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
