@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.StableDegree.Domination
 import TensorEngine.Proofs.RankFree.Program
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
@@ -67,20 +68,7 @@ lemma ofGenX_rows {M K n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ 
     (φ ψ : (k : ℕ) → Row k → Row k → ℝ) (hk : k ≤ K) (W : Draw M n) :
     (Program.ofGenX (K := K) mat tr σ φ ψ).rows k n W =
       GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k W := by
-  let P := Program.ofGenX (K := K) mat tr σ φ ψ
-  change P.rows k n W = _
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    have ht : k < K := hk
-    have hrow := ih ht.le
-    let G := GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k W
-    have hinput : GenX.xin P.input G k = GenX.xin (GenX.xM σ φ ψ) G k := by
-      simp only [GenX.xin, dite_eq_left le_rfl]
-      exact ofGenX_input mat tr σ φ ψ ht _
-    change GenX.gvarsT mat tr P.input n (k + 1) W = _
-    change GenX.gvarsT mat tr P.input n k W = _ at hrow
-    dsimp only [G] at hinput
-    simp only [GenX.gvarsT, hrow, hinput]
+  exact StableDeg.gvarsT_congr_X mat tr _ _ n W k fun a ha G i =>
+    congrFun (ofGenX_input mat tr σ φ ψ (ha.trans_le hk) G) i
 
 end TensorEngine.Programs.RankFree

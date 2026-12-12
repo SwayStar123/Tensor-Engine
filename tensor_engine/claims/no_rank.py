@@ -1,11 +1,6 @@
 """NETSOR⊤+ without rank stability: the master theorem at every test degree for jointly pseudo-Lipschitz programs.
 
-Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
-(lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
-`Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
-`ZdotSplit`, `Zdot`, `ZdotMaster`, `ScalarMom`, `ScalarTight`, `ScalarLimit`, `ScalarWitness` and
-`Proofs/NoRank/Initial/` for TP4 initialization; execution
-stability with scalars in `formal/TensorEngine/Proofs/ProgramsAS/ScalarExec`). Task 40.
+Proofs: Programs/NoRank for joint PL, NoRank/Initial for initialization, RankFree for square feedback.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`, almost
 sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every moment
@@ -62,6 +57,10 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.RankFree.mixed_term_instance",
     "Programs.RankFree.local_joint_pl_degree_one_instance",
     "Programs.RankFree.ofGenX_rows",
+    "Programs.RankFree.ofGenX_star",
+    "Programs.RankFree.ofGenX_integral",
+    "Programs.RankFree.genX_master",
+    "Programs.RankFree.genX_lip_moments",
     "Programs.RankFree.local_joint_pl_rate_instance",
     "Programs.RankFree.local_joint_lip_rate_instance",
     "Programs.RankFree.exact_opposite_rate_instance",
@@ -99,15 +98,9 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
                "covered). So for jointly pseudo-Lipschitz programs (products of unbounded G-vars "
                "included) the master theorem at every degree is exactly MomBdd, with no `RankStableG` (for mean-square "
                "stable programs that are not jointly pseudo-Lipschitz see `netsor_moment_stable_all_degrees`). "
-               "Proof: the frozen program (moments replaced by m*, `Programs.GenX.phiFrozen`) is moment "
-               "free, hence rank stable, and obeys the master theorem at every degree with the same limit row map "
-               "(`Programs.GenX.thetaStar_frozen`); by induction over instructions the executed G-vars stay o(1) close "
-               "to the frozen ones in mean square (`Programs.Stab.gvars_msClose`): a jointly pseudo-Lipschitz "
-               "difference h(m; G'_i) - h(m*; G_i) is controlled on rows of norm <= R by |m - m*| and the row distance "
-               "and on the other rows by the tails of both arrays, which MomBdd and the frozen master theorem make "
-               "tight (`Programs.NoRank.msToZero_jointPL`, `cvp_avg_jointPL`); so the moments converge and the inputs "
-               "stay close. Degree 1 transfers (`Programs.Stab.avg_limit_transfer`) and degree p follows from tight "
-               "tails (`Programs.StableDeg.convDeg_of_weakTailUI`). For (3), f(u, x̃(m; u)) is jointly pseudo-Lipschitz "
+               "For (1)–(2), embed the moment schedule via ofGenX and apply all_degree_reduction in probability. "
+               "Uniqueness of the two frozen LLNs identifies the population centers and test integrals. "
+               "For (3), f(u, x̃(m; u)) is jointly pseudo-Lipschitz "
                "in (m, u), so `cvp_avg_jointPL` moves m to m* and (1) gives the limit of the pseudo-Lipschitz "
                "f(u, x̃(m*; u)). The converse (the ⇒ half of (1), the elementary one): the "
                "degree-q test |u|^(q+1) has a converging, hence bounded, average. Gaussian weights, square matrices, in probability, no rate."),
@@ -163,7 +156,7 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
                "interleaved program at horizon 2K. At every draw, "
                "`Programs.Outer.gvarsT_embed` identifies column b with outer column 2b+1. Projecting to the odd "
                "columns can only decrease the row norm, giving (1) (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
-               "`Programs.NoRank.master_of_momBdd` gives (2) and (3); (4) and (5) are "
+               "`Programs.RankFree.genX_master` gives (2) and (3); (4) and (5) are "
                "`Programs.GenX.zdot_identification` (with (4) turning the regression's Gram into the inputs'). Gaussian "
                "initial vectors: `netsor_initial_vectors`; random initial scalars: `netsor_moment_random_scalars`. "
                "For both together and continuous parameter-only moments (A3(1)), see `master_initial_in_probability`. "
