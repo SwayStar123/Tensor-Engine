@@ -2393,7 +2393,7 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
     derivation = derive_for(_recurrence(), ADAM)
     assert coherent_average_names(derivation.assumptions) == ("o",) and COHERENT_AVERAGE.name in [s.name for s in
                                                                                           derivation.stated]
-    model = GraphModel(_recurrence(), derivation, parameterize(derivation, ADAM),
+    model = GraphModel(derivation.graph, derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "d": 8, "heads": 1, "dk": 4, "hv": 4, "out": 3}, {"seq": 1.0}, {}))
     with pytest.raises(DerivationError, match=r"^o: delta_rule .*cross moment, is a statistic of the data and init "
                                                   r"laws: its init moment has no rule for correlated operands$"):
