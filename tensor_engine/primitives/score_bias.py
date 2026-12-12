@@ -26,7 +26,6 @@ SEQ = 5                                     # the conformance graph's (query, ke
 class ScoreBias(AddedParameter):
     kind = "score_bias"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     builders = ("score_bias",)
 
@@ -78,11 +77,6 @@ class ScoreBias(AddedParameter):
         if max(row for keys in op.attrs["index_table"] for row in keys) >= ctx.size(op.param.out_dims[0]):
             raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
                              "rows")
-
-    def law(self, op, ins, sweep):
-        # a bias's, but a random table read at some pairs only (-1: none) leaves a different variance at the others
-        skips = any(row < 0 for keys in op.attrs["index_table"] for row in keys)
-        return None if skips and op.param.name not in sweep.out.zero else super().law(op, ins, sweep)
 
     def predict(self, op, xs, ctx):
         """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one

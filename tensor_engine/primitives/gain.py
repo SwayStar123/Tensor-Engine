@@ -4,9 +4,9 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, param_along, passes, per_entry_support, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
+from .base import (first_order, NARROWED, PARAM, POSITION, ZERO, BaseValue, Dependence, OwnGains,
+                   Primitive, constant_start, init_value, passes, per_entry_support, rescaled,
+                   unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
 
@@ -39,7 +39,6 @@ class Gain(BaseValue, Primitive):
     claims = rule_set.claims()
     keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     equivariant = True
     affine = True
@@ -71,22 +70,6 @@ class Gain(BaseValue, Primitive):
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
-    def entry_tail(self, op, tails):
-        # x * w, w at init a constant times a derived scale (`init`, a traced "const": `derived_scale_tail`) or a
-        # Gaussian draw: a bounded x times Gaussian entries is sub-Gaussian (|x w| <= M |w|, whatever x's dependence
-        # on w), its entries independent along the dims w varies along only (one w entry multiplies all its copies;
-        # none if tied: `param_along`); a sub-Gaussian x times them is sub-exponential only. A pretrained or kept
-        # module w has no init law
-        law = op.param.init_law
-        if op.param.pretrained is not None or law == "rescaled":
-            return None
-        if sign_symmetric_draw(op):
-            return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
-        return derived_scale_tail(tails[0])
 
     def entry_floor(self, op, floors):
         # x f(w) >= 0 for x >= 0 through a parameter map f >= 0 at every parameter value (exp(w), `ParameterMap.sign`)

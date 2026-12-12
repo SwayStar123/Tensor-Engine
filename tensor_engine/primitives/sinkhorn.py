@@ -7,7 +7,7 @@ import math
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
-from ..capture import Law
+from ..capture import BOUNDED_LOGITS
 from ..assumptions import Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
@@ -17,14 +17,6 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, R
 from .base import Dependence, ForwardSum, MixingBound, Primitive
 
 ROWS = Var("rows_size")
-
-BOUNDED_LOGITS = Stated(
-    "bounded sinkhorn logits",
-    "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
-    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
-    "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
-    "range (sharpening) makes these rules under-estimates",
-    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",
@@ -89,7 +81,6 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
     sums_operands = False
-    unit_constant = False
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
 
@@ -104,15 +95,6 @@ class Sinkhorn(Primitive):
         # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
         return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
                 ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
-
-    def capture_law(self, op, laws, scales):
-        return Law.MEAN
-
-    def capture_inputs(self, op, laws, scales):
-        return ()
-
-    def capture_stated(self, op, laws, scales):
-        return (BOUNDED_LOGITS,)
 
     def equivariant_at(self, op, axis):
         """A square matrix is equivariant only to the same permutation on both axes."""

@@ -13,7 +13,7 @@ from ..index_maps import position_map
 from ..defn import pointwise, term
 from .base import (first_order, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
                    InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
-                   loaded_table_tail, multiplied_ceiling, passes, rescaled)
+                   multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
 
 
@@ -59,7 +59,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     equivariant = True
     affine = True
@@ -107,16 +106,11 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         given = {} if base_factor is None else {"base_factor": base_factor}
         return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes, **given)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def decided(self, op, assumptions=None):
         if not known_scale(op):
             return ()
         return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
-
-    entry_tail = loaded_table_tail
 
     def entry_floor(self, op, floors):
         # c x >= 0 for a nonnegative multiplier of a nonnegative x (a positive floor may shrink with a derived c)

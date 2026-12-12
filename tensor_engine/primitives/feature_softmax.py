@@ -46,7 +46,6 @@ ROOT_DEGREES = (1, 3, 5)            # odd binomial-series degrees tried (`_root`
 class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     equivariant = True                  # equal logits along any dim give equal weights along it
     assumes = (SPREAD_MEMBERS,)

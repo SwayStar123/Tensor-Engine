@@ -13,9 +13,8 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import Var, linear_reduction
-from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
-                   scaled_tail, NONPOSITIVE)
+from .base import (first_order, NONNEGATIVE, POSITIVE, Accumulation, Dependence, Primitive,
+                   derived_factor, feature_sum_axis, passes, rescaled, NONPOSITIVE)
 from .base import PhysicalSumAxis, forward_accumulation
 
 
@@ -50,7 +49,6 @@ OPERATIONS = get_args(Operation)
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     claims = ("EQUICORRELATED_SUM",)
     affine = True
@@ -125,25 +123,6 @@ class FeatureReduce(Primitive):
         ordered = tuple(free.pop(next(i for i, (dim, _) in enumerate(free) if dim == d))[1] for d in over)
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=ordered, keepdim=keepdim)
-
-    def entry_tail(self, op, tails):
-        # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one,
-        # given their producer's inputs, entries independent along its growing dims (`Tail.along`) have centred parts
-        # summing to a sub-Gaussian of proxy the sum of theirs (Hoeffding, at every size) and conditional means
-        # adding coherently into a sub-Gaussian function of those inputs (`assumptions.subgaussian_input`'s
-        # induction): the sum's proxy scales with its mean square. Entries not derived independent along them
-        # (bounded data, a random parameter shared across them, a join of operands sharing a random source: `heavier`)
-        # give none. A mean (multiplier O(1/count)) of bounded entries stays bounded; a freed multiplier keeps no
-        # bound. Each output slice sums disjoint input slices: independent along the rest
-        over = op.attrs["over"]
-        if tails[0] is not None and tails[0].law == NORMALISED:
-            return None                     # a mean-square bound per group, not per summed entry
-        kept = restricted(tails[0], frozenset(op.output.dims) - frozenset(over))
-        if not provenance.count_grows(total_size(over)):
-            return scaled_tail(op, kept)
-        if bounded(kept) and op.factor is not None and op.factor.le(-total_size(over)):
-            return kept
-        return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)

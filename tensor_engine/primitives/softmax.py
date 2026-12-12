@@ -73,7 +73,6 @@ TWO_VISIBLE_KEYS = Stated(
 class Softmax(Primitive):
     kind = "softmax"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice of its dims
     assumes = (SPREAD_ATTENTION,)

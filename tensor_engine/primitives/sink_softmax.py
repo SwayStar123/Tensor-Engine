@@ -46,7 +46,6 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice
 

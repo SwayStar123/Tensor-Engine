@@ -251,8 +251,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/finite_width.py', 'SignAction.deficit', 'h == math.inf', 1, INF),
     Site('float-equality', 'tensor_engine/rules_data.py', '_infinite', 'value == math.inf', 1, INF),
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Elementwise.action_law', '0.0', 1, EXACT_GUARD),
-    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.entry_tail',
-         "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
 )
 
 
@@ -339,7 +337,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('bare-tolerance', 'tests/test_update_norms.py', 'test_rank_one_gradient_rms_by_shape_and_by_actual',
          'pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=0.001)', 1, ITER_TOL),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.base_gain', 'return 1.0', 1, PLUMBING),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.capture_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.decided', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.deferred_inputs', 'return ()',
          1, STREAM_UPDATE),

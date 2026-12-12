@@ -19,9 +19,9 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
-from .base import (EXACT, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
-                   InitRows, Primitive, Tail, declared_positions, derived_factor,
-                   fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, use_positions, weight_gradient)
+from .base import (EXACT, PARAM, POSITION, Accumulation, Base, BaseValue, Dependence,
+                   InitRows, Primitive, declared_positions, derived_factor,
+                   fresh_use, linked_slots, passes, rescaled, sign_symmetric_draw, use_positions, weight_gradient)
 from .route import support_stated
 from ..errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -192,27 +192,6 @@ class MatrixUse(Primitive):
         """(fan_in, fan-out) of the matrix whose init action on an input change the change rule reads."""
         return semantics.quantity(matrix.FAN_IN, op), semantics.quantity(self.propagation_fan_out, op)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]  # W x carries its input's frame or mean (iid W at init)
-
-    def entry_tail(self, op, tails):
-        # given a bounded x independent of W (|x_i| <= M s_x, or a normalised one: |x|^2 <= M^2 fan_in s_x^2 over the
-        # summed dims; x's entries may depend on each other), (W x)_i is
-        # Gaussian of variance sigma^2 |x|^2 <= M^2 times its scale's square, at every size and fan-in (i.i.d.
-        # zero-mean init entries; uniform ones: Hoeffding; an orthogonal init's rows are dependent:
-        # `assumptions.subgaussian_input`), independent along the output dims indexing W (its output and group dims;
-        # shared over the rest, e.g. a prefix). A tied W may read an input built from its own entries (a head tied to
-        # its embedding: y_tok = sum_j E_j,tok tanh(E_j,tok) ~ sqrt(n)), so none. Of a heavier x none:
-        # E e^(lambda W x) = E e^(lambda^2 sigma^2 |x|^2 / 2) is infinite at small sizes for a Gaussian x (W2 W1 x),
-        # at every size for a product of three or more Gaussians (W3 W2 W1 x). Bounded
-        # weights would keep a sub-Gaussian x independent along the fan-in, but the init law is chosen at `init_`, so W
-        # is read Gaussian. A pretrained, constant or kept W is not that law
-        if op.param.pretrained is not None or op.param.tied or not (op.param.zero_init or sign_symmetric_draw(op)):
-            return None
-        p = op.param          # untied, so used as declared: a transposed use is a shared one
-        summed = normalised_over(tails[0], p.in_dims)         # |x|^2 <= M^2 fan_in s_x^2 is all the bound reads
-        return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
-
     # ----- structure -----------------------------------------------------------------------------------------------
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
@@ -256,10 +235,6 @@ class MatrixUse(Primitive):
         if other in sweep.out.transposes[op.inputs[0].name]:
             read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
         return lineage.merged(read)
-
-    def law(self, op, ins, sweep):
-        from ..defn.laws import matrix
-        return matrix(op, self.defn(op)).limit(op, ins[0], sweep.out)
 
     def coherence_sign(self, op, own):
         # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
@@ -347,10 +322,6 @@ class MatrixUse(Primitive):
 
     # ----- execution ---------------------------------------------------------------------------------------------
     # ----- init prediction ------------------------------------------------------------------------------------------
-    def channel_law(self, op, inner):
-        from ..defn.laws import matrix
-        return matrix(op, self.defn(op)).channel(op, inner)
-
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
         select one column)."""
@@ -460,8 +431,6 @@ def _expression(x, w, out):
 class Linear(BaseValue, InitRows, MatrixUse):
     kind = "linear"
     sums_operands = False
-    unit_constant = False
-
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),
         capped by `span_rank` (``span_rank``; ``incomparable``, `solve._check_sign_positions`)."""

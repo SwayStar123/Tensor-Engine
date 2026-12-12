@@ -9,7 +9,6 @@ import numpy as np
 from ..defn import movement, term
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
-from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
@@ -119,7 +118,6 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
 class Concat(Gather, Primitive):
     kind = "concat"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
     affine = True
@@ -186,13 +184,6 @@ class Concat(Gather, Primitive):
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
         return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
-
-    def capture_law(self, op, laws, scales):
-        # a part's energy share is its size times its squared scale
-        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
 
     def pair_inputs(self, op):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()

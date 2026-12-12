@@ -4196,6 +4196,7 @@ tensor_engine/defn/matrix.py
 tensor_engine/defn/movement.py
 tensor_engine/defn/normalise.py
 tensor_engine/defn/pointwise.py
+tensor_engine/defn/population.py
 tensor_engine/defn/program.py
 tensor_engine/defn/queries.py
 tensor_engine/defn/reads.py
@@ -4213,6 +4214,7 @@ tensor_engine/defn/step_rows.py
 tensor_engine/defn/step_weighted.py
 tensor_engine/defn/step_window.py
 tensor_engine/defn/structure.py
+tensor_engine/defn/tails.py
 tensor_engine/defn/term.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py

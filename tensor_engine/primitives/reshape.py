@@ -216,7 +216,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     kind = "reshape"
     assumes = ()
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
@@ -354,9 +353,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
-
-    def channel_law(self, op, inner):
-        return inner() if self.keeps_entries(op) else None
 
     def held_coordinates(self, op, held):
         # the executed index map, positions kept: an axis order moves whole axes (`axis_links`); a regroup is row-major

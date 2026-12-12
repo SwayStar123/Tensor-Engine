@@ -26,7 +26,6 @@ from .. import lineage, provenance, rulelang, rules
 from ..errors import DerivationError
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
-from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, exact_count
@@ -102,7 +101,6 @@ def mix(weights, values):
 class Mix(BaseValue, Primitive):
     kind = "mix"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
@@ -221,13 +219,6 @@ class Mix(BaseValue, Primitive):
             return None
         c = conditional_mean(w, x)
         return None if not c else Base(abs(c) * math.prod(d.base_size for d in over) * base.value, AT_LEAST)
-
-    def capture_law(self, op, laws, scales):
-        # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions
-        return averaged(laws[1]) if op.attrs.get("keys") is not None else laws[1]
-
-    def capture_inputs(self, op, laws, scales):
-        return (1,)
 
     def invariance(self, op, out, copies):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights

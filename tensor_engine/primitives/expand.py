@@ -21,7 +21,6 @@ class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
     assumes = ()
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     equivariant = True
     affine = True
@@ -70,9 +69,6 @@ class Expand(BaseValue, Gather, Primitive):
             if i is not None:
                 check_repeat(f"expand {name}", x.dims[i], dims[j], x.dims[i].base_size, dims[j].base_size)
         return graph._op(Expand.kind, (x,), dims, name, sources=sources)
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]
 
     def lineage(self, op, ins, sweep):
         # x's pieces, the new axes copies of them; an axis larger than its source repeats it

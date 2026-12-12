@@ -70,7 +70,6 @@ def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
 class Contract(Primitive):
     kind = "contract"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     assumes = (PRODUCT_CHANGE_MOMENTS,)

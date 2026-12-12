@@ -66,7 +66,6 @@ class Stream(InitRows, BaseValue, Primitive):
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.identity(),
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     equivariant = True
     affine = True
@@ -91,9 +90,6 @@ class Stream(InitRows, BaseValue, Primitive):
         layer; its change per step is the change accumulated over all layers.
         """
         return graph._op(Stream.kind, (x,), x.dims, name, depth=depth)
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]  # the blocks' writes join at `capture.input_laws`
 
     def base_value(self, op, bases, graph):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by

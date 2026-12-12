@@ -4,13 +4,11 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import provenance
-from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (first_order, AT_LEAST, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail, union_restrictions,
+                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, mix, own_sum, passes, released_zeros_stated, rescaled, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -22,7 +20,6 @@ class Add(BaseValue, InitRows, Primitive):
     kind = "add"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("add"))
     claims = rule_set.claims()
-    unit_constant = False
     gradient_order = first_order
     flip_sum = True
     equivariant = True
@@ -61,11 +58,6 @@ class Add(BaseValue, InitRows, Primitive):
         graph._same(a, b)
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
 
-    def entry_tail(self, op, tails):
-        # ||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2; independent along a dim only for operands with disjoint random
-        # sources (`heavier`)
-        return scaled_tail(op, heavier(op, *tails))
-
     def entry_floor(self, op, floors):
         # a + b >= m + 0 when one is floored at m > 0 and the other nonnegative
         if op.has_factor or None in floors:
@@ -75,12 +67,6 @@ class Add(BaseValue, InitRows, Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         # a sum of nonpositive terms
         return NONPOSITIVE if not op.has_factor and all(c is not None for c in ceilings) else None
-
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
 
     stated = released_zeros_stated
 

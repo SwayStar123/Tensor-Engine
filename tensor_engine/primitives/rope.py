@@ -29,7 +29,6 @@ class Rope(Primitive):
     kind = "rope"
     assumes = ()
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
 
     builders = ("rope",)

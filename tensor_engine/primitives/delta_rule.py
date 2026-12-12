@@ -31,10 +31,8 @@ import math
 from itertools import combinations
 
 from .. import coordinates, provenance, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence, Stated)
 from .. import claims as claim_registry
-from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
@@ -402,8 +400,6 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
 class DeltaRule(Primitive):
     kind = "delta_rule"
     sums_operands = False
-    unit_constant = False
-
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
 
@@ -487,17 +483,6 @@ class DeltaRule(Primitive):
         return tuple(sums)
 
     builders = ("delta_rule",)
-
-    def capture_law(self, op, laws, scales):
-        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[2])
-
-    def capture_inputs(self, op, laws, scales):
-        return (2,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     @staticmethod
     def delta_rule(graph: Graph, q: Tensor, k: Tensor, v: Tensor, decay: Tensor | None, beta: Tensor | None,

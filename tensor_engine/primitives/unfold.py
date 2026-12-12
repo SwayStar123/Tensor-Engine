@@ -21,7 +21,6 @@ class Unfold(Gather, Primitive):
     kind = "unfold"
     assumes = ()
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry

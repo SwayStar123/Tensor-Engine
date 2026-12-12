@@ -11,13 +11,21 @@ from ..exponents import ONE
 from ..primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, Premise, bounding, floor_ratio, fresh_use,
                                sign_symmetric_draw, unit_start, unknown_value)
 from ..vanish import NONE, UNDECIDED, act_zero_set
-from . import term as t
-from .laws import radial
+from . import movement, structure, term as t
+from .laws import projected, radial
 from .structure import activation
 
 
-def channel(y, op, inner):
+def channel(y, op, inner, keeps):
     """The channel variance law along a chain of independent maps, direction projections and a last image."""
+    if isinstance(y, t.Stop) and isinstance(y.arg, t.Input):
+        return inner()
+    if projection := projected(op, y):
+        return projection.channel(op, inner)
+    if structure.shift(y):
+        return inner() if op.param.zero_init and op.param.pretrained is None else None
+    if movement.view(op, y) and keeps(op):
+        return inner()
     if activation(y):
         law = inner()
         return law if law is None or ACTIVATIONS[y.fn].preserves_values else law.mapped(op)

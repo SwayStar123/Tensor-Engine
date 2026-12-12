@@ -127,7 +127,6 @@ def _selected(op, scores, key, count, block):
 class Keymask(Primitive):
     kind = "keymask"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # one mask per position pair for every slice of the dims
 
@@ -212,12 +211,6 @@ class Keymask(Primitive):
     builders = ("keymask",)
 
     sums = Sums.NONE  # masks scores
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
-    def capture_inputs(self, op, laws, scales):
-        return (0,)
 
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,

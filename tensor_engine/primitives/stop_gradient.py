@@ -29,7 +29,6 @@ class StopGradient(BaseValue, Primitive):
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
-    unit_constant = False
     carries_copies = True                   # the identity forward
     affine = True
 
@@ -50,9 +49,6 @@ class StopGradient(BaseValue, Primitive):
         """``x`` itself, through which no gradient flows (torch's ``x.detach()``)."""
         return graph._op(StopGradient.kind, (x,), x.dims, name or f"stop_gradient({x.name})")
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
 
@@ -61,9 +57,6 @@ class StopGradient(BaseValue, Primitive):
 
     def value_preserving_inputs(self, op):
         return (0,)                         # its input, detached
-
-    def channel_law(self, op, inner):
-        return inner()
 
     def held_coordinates(self, op, held):
         return held                         # each entry where it was

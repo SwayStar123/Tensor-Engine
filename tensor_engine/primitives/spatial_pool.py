@@ -194,7 +194,6 @@ class SpatialPool(Primitive):
     kind = "spatial_pool"
     assumes = ()
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # channel by channel: identical channels pool alike
     builders = ("spatial_pool",)

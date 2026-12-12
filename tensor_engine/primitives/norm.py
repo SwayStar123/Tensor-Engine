@@ -12,7 +12,6 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_
                            FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, NORM_EPS_NEGLIGIBLE,
                            NORMALISER_TAIL,
                            Stated)
-from ..capture import Law
 from ..checks import Record
 from ..claims import NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError
@@ -23,8 +22,8 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (ANY, FEATURES, NORMALISED, PARAM, POSITION, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, constant_start, couples_slots, floor_bound, floor_read, passes, rescaled, unknown_value)
+from .base import (ANY, FEATURES, PARAM, POSITION, SCALE,
+                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_bound, floor_read, passes, rescaled, unknown_value)
 
 
 # the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
@@ -215,7 +214,6 @@ def _expression(kind, x, over, groups, axes, gain, eps, clamp):
 class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
     sums_operands = False
-    unit_constant = False
     equivariant = True
     constant_param = True                   # starts at ones
 
@@ -333,12 +331,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
-    def capture_law(self, op, laws, scales):
-        # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
-        if op.attrs["norm_kind"] == "layer" and laws[0] is Law.MEAN:
-            return Law.UNKNOWN
-        return laws[0]
-
     def permutes(self, op, axis):
         """Not along a feature dim split into contiguous groups (GroupNorm): a permutation moves entries across them."""
         reduction = op.attrs["over"]
@@ -405,24 +397,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                                    else lineage.Coupling.SCALED)
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
-
-    def entry_tail(self, op, tails):
-        # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
-        # whatever the input (ms / (ms + eps) <= 1; a LayerNorm's centred one too; an l2 norm's square sum by 1),
-        # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
-        over = op.attrs["over"].extents
-        constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
-        if couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
-            return None
-        return Tail(NORMALISED, over=frozenset(over))
-
-    def unit_l2_over(self, op):
-        over = op.attrs["over"]
-        unit = (op.attrs["norm_kind"] == "l2" and op.param is None and over.groups == 1
-                and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
-        if not unit or floor_bound(op):        # at its floor the output is x / eps, below unit
-            return None
-        return over.extents, self.rescaling(op).stated.get(0, ())
 
     def overlap_carry(self, op, i):
         over = op.attrs["over"]

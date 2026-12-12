@@ -12,7 +12,6 @@ from typing import Annotated
 
 from .. import affine_lineage, coordinates, measurable, provenance, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
-from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..checks import Record
 from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
@@ -141,7 +140,6 @@ def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
 class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     kind = "residual"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     equivariant = True
     constant_param = True                   # starts at ones
@@ -320,36 +318,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
-
-    def capture_law(self, op, laws, scales):
-        if _normalized(op):
-            difference = join(laws[1], laws[0])
-            write = self.capture_write_scale(op, scales)
-            before_norm = join_scaled([laws[0], difference], [scales[op.inputs[0].name], write])
-            return renormalized(before_norm)
-        exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
-        return join_scaled(laws, exponents)
-
-    def capture_write_scale(self, op, scales):
-        if _normalized(op):
-            params = getattr(scales, "params", None)
-            if params is None or op.param.name not in params:
-                raise ValueError(f"{op.output.name}: capture-law propagation needs the derived scale of {op.param.name}")
-            difference = scales[op.inputs[0].name].max(scales[op.inputs[1].name])
-            return difference + factor_scale(scales, op) + params[op.param.name]
-        return scales[op.inputs[1].name] + factor_scale(scales, op)
-
-    def capture_inputs(self, op, laws, scales):
-        if _normalized(op):
-            return (0, 1)
-        exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
-        return leading_indices(exponents)
-
-    def capture_write_law(self, op, laws, scales):
-        return join(laws[1], laws[0]) if _normalized(op) else laws[1]
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (0, 1) if _normalized(op) else (1,)
 
     def eps_dominated(self, op, z):
         # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the

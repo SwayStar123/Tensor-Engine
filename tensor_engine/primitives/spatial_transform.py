@@ -69,7 +69,6 @@ class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     assumes = ()
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     affine = True
     builders = ("spatial_transform",)

@@ -22,6 +22,20 @@ def activation(out):
     return None
 
 
+def shift(out):
+    """Input plus one learned entry: direct, cropped or selected by a coordinate table."""
+    from .term import Aff, Pred
+    match out:
+        case Co(fn="add", args=(Input() as x, b)) if x.labels == out.labels:
+            match b:
+                case Param() | Move(ix=Aff(tap=None, fill=0), args=(Param(),)):
+                    return x, b, True
+                case Ein(args=(Pred(pred=("=", row, ("table", index, _, _))), Param() as w)) if (
+                        w.labels[0] == row and row not in b.labels):
+                    return x, b, all(i >= 0 for line in index for i in line)
+    return None
+
+
 def scalar(out):
     if act := activation(out):
         return act.breakpoints

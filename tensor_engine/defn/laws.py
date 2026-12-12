@@ -75,6 +75,18 @@ class Law:
     image: Image | None = None
     selected: tuple[float, float] | None = None  # bracket on the contracted weights' squared length
 
+    @staticmethod
+    def project(out, transfer):
+        """Read a projection of the law, visiting each shared operand at most once."""
+        cache = {}
+
+        def read(node):
+            if node not in cache:
+                cache[node] = transfer(node, read)
+            return cache[node]
+
+        return read(out)
+
     @property
     def moments(self):
         return self.rms, self.gram[t.POSITION].rho
@@ -159,6 +171,15 @@ class Radial:
     @property
     def summed(self):
         return self.square.how == "sum"
+
+    @property
+    def extents(self):
+        from ..graph import Count
+        return tuple(l.dim if l.dim is not None else Count(l.terms, l.extent) for l in self.square.over)
+
+    def known_gain(self, op):
+        return not any(isinstance(g, t.Param) for g in self.gains) or (
+            not op.param.zero_init and unknown_value(op) is None)
 
 
 def radial(y) -> Radial | None:
@@ -256,16 +277,25 @@ def _projection(op, source, w, summed):
     return Projection(fan, out, isinstance(source, t.Input) and source.one_hot, isinstance(source, t.Move))
 
 
-def matrix(op, definition):
-    out = definition.out
+def projected(op, out):
+    """A parameter contracts a row and writes new features, possibly packed into a single output axis."""
+    from . import structure
     while isinstance(out, t.Move) and isinstance(out.ix, t.Radix):
         out, = out.args
     match out:
         case t.Co(fn="mul", args=(product, t.Fac())):
             while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
                 product, = product.args
-            a, w = product.args
-            return _projection(op, a, w, contractions.summed(product))
+            if isinstance(product, t.Ein) and len(product.args) == 2:
+                a, w = product.args
+                if isinstance(w, t.Param) and structure.matrix(product) is product:
+                    return _projection(op, a, w, contractions.summed(product))
+    return None
+
+
+def matrix(op, definition):
+    if p := projected(op, definition.out):
+        return p
     raise NotImplementedError(f"{op.output.name}: not a projection")
 
 
@@ -338,7 +368,7 @@ def evaluate(out, op, xs, ctx) -> Law:
     from . import selection, scan, structure
     from .rec import moments
 
-    def read(y):
+    def transfer(y, read):
         if isinstance(y, t.Input):
             x = xs[y.index]
             if any(l.sort == t.KEY for l in y.labels) and not any(l.sort == t.POSITION for l in y.labels):
@@ -363,7 +393,7 @@ def evaluate(out, op, xs, ctx) -> Law:
         if isinstance(y, t.Rec) and (transition := scan.rank_one(y)):
             return opaque(moments(y, transition, op, [x.moments for x in xs], ctx))
         raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
-    return read(out)
+    return Law.project(out, transfer)
 
 
 def predict(out, op, xs, ctx):

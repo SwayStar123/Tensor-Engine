@@ -5,7 +5,6 @@ from __future__ import annotations
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
                            Stated)
-from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
@@ -103,7 +102,6 @@ def coefficient_gradient(operand, factor):
 class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     kind = "hyper_residual"
     sums_operands = False
-    unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
@@ -300,21 +298,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         if op.attrs["defect"] is None and 0 in copies[0]:
             operands[1] = ALL
         return operands
-
-    def capture_law(self, op, laws, scales):
-        exponents = [scales[op.inputs[0].name],
-                     factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]]
-        return join_scaled([laws[0], laws[3]], exponents)  # mixing and write are weights
-
-    def capture_write_scale(self, op, scales):
-        return factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]
-
-    def capture_inputs(self, op, laws, scales):
-        exponents = [scales[op.inputs[0].name], self.capture_write_scale(op, scales)]
-        return tuple((0, 3)[i] for i in leading_indices(exponents))
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (3,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def depth_share(self, op, derivation):
