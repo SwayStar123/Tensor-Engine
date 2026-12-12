@@ -1,8 +1,6 @@
 import Mathlib.Analysis.Convex.Integral
 import Mathlib.Analysis.Convex.Mul
 import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
-import TensorEngine.Proofs.Programs.Rate.Fourth
-import TensorEngine.Proofs.Programs.Rate.Ideal
 
 open Filter MeasureTheory Topology
 open scoped ENNReal

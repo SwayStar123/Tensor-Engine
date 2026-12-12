@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.ExternalDefs
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

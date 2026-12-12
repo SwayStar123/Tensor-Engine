@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.NoRankZdot
-import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.Programs.NoRank.Zdot
 
 open MeasureTheory
 

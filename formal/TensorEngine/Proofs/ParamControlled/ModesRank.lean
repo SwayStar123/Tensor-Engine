@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.ModesReadout
 import Mathlib.Probability.Independence.InfinitePi
+import TensorEngine.Proofs.ParamControlled.ModesReadout
 import TensorEngine.Proofs.ParamControlled.RankRelations
 
 open Filter MeasureTheory ProbabilityTheory Topology

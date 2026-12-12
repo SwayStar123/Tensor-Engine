@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.Regularity
+import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.Measurable.PopGS
-import TensorEngine.Proofs.Programs.NonSmooth.PB
 import TensorEngine.Proofs.ProgramsAS.Yang
 
 open Filter MeasureTheory Topology

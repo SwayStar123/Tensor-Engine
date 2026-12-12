@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.RankChart
 import TensorEngine.Proofs.ParamControlled.RankRelations
-import TensorEngine.Proofs.ParamControlled.Global
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

@@ -1,10 +1,7 @@
 import TensorEngine.Proofs.ParamControlled.Defs
-import TensorEngine.Proofs.Programs.General.RowCvp
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 import TensorEngine.Proofs.Programs.Measurable.IdentifyAdjoint
-import TensorEngine.Proofs.Programs.Measurable.TestClass
 import TensorEngine.Proofs.Programs.NonSmooth.Master
 
 open Filter MeasureTheory

@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.External
+import TensorEngine.Proofs.ParamControlled.ExternalOsc
+import TensorEngine.Proofs.Programs.NonSmooth.ClassA
 
 open Filter MeasureTheory Topology
 

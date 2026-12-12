@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.StageGram
-import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open Filter MeasureTheory Topology
 open scoped ENNReal

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.ParamControlled.LLNRate
 import TensorEngine.Proofs.Programs.NonSmooth.Master
 
 open MeasureTheory

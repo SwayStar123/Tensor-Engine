@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.RankPreimages
 import TensorEngine.Proofs.ParamControlled.RankLocal
-import TensorEngine.Proofs.ParamControlled.Clamp
+import TensorEngine.Proofs.ParamControlled.RankPreimages
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

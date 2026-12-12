@@ -1724,7 +1724,6 @@ formal/TensorEngine/Proofs/ParamControlled/Mixed.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedGood.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedMaster.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedSpecialization.lean
-formal/TensorEngine/Proofs/ParamControlled/Modes.lean
 formal/TensorEngine/Proofs/ParamControlled/ModesRank.lean
 formal/TensorEngine/Proofs/ParamControlled/ModesReadout.lean
 formal/TensorEngine/Proofs/ParamControlled/NoRank.lean

@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.ExternalOsc
+import TensorEngine.Proofs.ParamControlled.OffRank
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal

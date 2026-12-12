@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.ParamControlled.DrivenDefs
-import TensorEngine.Proofs.ParamControlled.Modes
+import TensorEngine.Proofs.ParamControlled.ModesRank
 
 open Filter MeasureTheory Topology
 
@@ -7,7 +6,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
-open Rate NoRank
+open Rate
 
 variable {M : ℕ} (p : Spec M)
 

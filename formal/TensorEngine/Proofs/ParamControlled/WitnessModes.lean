@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.Witness
-import TensorEngine.Proofs.ProgramsAS.InvSq
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal

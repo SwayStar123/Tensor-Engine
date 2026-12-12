@@ -1,8 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.DrivenSplit
-import TensorEngine.Proofs.Programs.Stability.OpNorm
-import TensorEngine.Proofs.Programs.Stability.Perturb
+import TensorEngine.Proofs.ParamControlled.DrivenDefs
 import TensorEngine.Proofs.StableDegree.Domination
-import TensorEngine.Proofs.Programs.NoRank.Zdot
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal

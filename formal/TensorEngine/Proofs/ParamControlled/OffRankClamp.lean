@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.ExtStageRegularity
+import TensorEngine.Proofs.ParamControlled.Clamp
+import TensorEngine.Proofs.ParamControlled.OffRankEvents
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal

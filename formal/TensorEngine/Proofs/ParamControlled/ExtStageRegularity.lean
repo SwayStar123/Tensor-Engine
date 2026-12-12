@@ -1,8 +1,7 @@
-import TensorEngine.Proofs.ParamControlled.OffRankEvents
-import TensorEngine.Proofs.ParamControlled.Clamp
+import TensorEngine.Proofs.ParamControlled.ClampExec
 import TensorEngine.Proofs.ParamControlled.CovariateRow
+import TensorEngine.Proofs.ParamControlled.OffRankEvents
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal

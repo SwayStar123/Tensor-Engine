@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.Defs
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.RatesGeneral.MasterClamp
 
 open MeasureTheory

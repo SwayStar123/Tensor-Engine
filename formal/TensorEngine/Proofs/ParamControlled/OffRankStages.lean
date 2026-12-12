@@ -1,8 +1,8 @@
-import TensorEngine.Proofs.ParamControlled.OffRankUniform
-import TensorEngine.Proofs.ParamControlled.StageKernel
-import TensorEngine.Proofs.ParamControlled.OffRankPrefix
 import TensorEngine.Proofs.ParamControlled.ExtStageRegularity
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
+import TensorEngine.Proofs.ParamControlled.OffRankPrefix
+import TensorEngine.Proofs.ParamControlled.OffRankUniform
+import TensorEngine.Proofs.ParamControlled.StageCoordinates
+import TensorEngine.Proofs.ParamControlled.StageKernel
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal

@@ -1,5 +1,7 @@
-import TensorEngine.Proofs.ParamControlled.Regularity
+import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.DrivenDefs
+import TensorEngine.Proofs.ParamControlled.Mixed
+import TensorEngine.Proofs.ParamControlled.Regularity
 
 open MeasureTheory
 

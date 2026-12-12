@@ -1,6 +1,6 @@
+import TensorEngine.Proofs.ParamControlled.LLNRate
 import TensorEngine.Proofs.ParamControlled.StageCoordinates
 import TensorEngine.Proofs.ParamControlled.StageKernel
-import TensorEngine.Proofs.Programs.NonSmooth.Master
 
 open MeasureTheory
 open scoped ENNReal

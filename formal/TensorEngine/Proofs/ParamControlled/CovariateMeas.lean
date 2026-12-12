@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.ParamControlled.OffRankEvents
+import TensorEngine.Proofs.ParamControlled.ExternalDefs
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

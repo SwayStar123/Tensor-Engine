@@ -3,8 +3,6 @@
    `Proofs/Programs/NonSmooth/` and `Proofs/ParamControlled/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
-import TensorEngine.Proofs.ParamControlled.Bridge
-import TensorEngine.Proofs.ParamControlled.External
 import TensorEngine.Proofs.ParamControlled.NoRank
 import TensorEngine.Proofs.ParamControlled.Rank
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW

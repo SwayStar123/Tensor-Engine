@@ -1,8 +1,6 @@
 import TensorEngine.Proofs.ParamControlled.Defs
-import TensorEngine.Proofs.Programs.NonSmooth.ClassA
-import TensorEngine.Proofs.Programs.NonSmooth.RowReg
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.NonSmooth.RowReg
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
