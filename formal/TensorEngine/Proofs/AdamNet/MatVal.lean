@@ -2,6 +2,7 @@
    assignments with the same values below the horizon (they may differ in their range `Fin M`) give the same limit
    row map and limit parameters. -/
 import TensorEngine.Proofs.Programs.General.X.Congr
+import TensorEngine.Proofs.Programs.NonSmooth.Defs
 
 open MeasureTheory Finset
 
@@ -189,5 +190,13 @@ lemma integral_stdPi_cast {K K' : ℕ} (hK : K = K') (f : (Fin K → ℝ) → �
     (h : ∀ ξ ξ', eg ξ = eg ξ' → f ξ = g ξ') : ∫ ξ, f ξ ∂stdPi K = ∫ ξ, g ξ ∂stdPi K' := by
   subst hK
   exact integral_congr_ae (Filter.Eventually.of_forall fun ξ => h ξ ξ rfl)
+
+/-- A kernel site has no atom along a row read off the Gaussian rows of equal horizons. -/
+lemma noKinkAtom_cast {K K' : ℕ} (hK : K = K') (u : (Fin K → ℝ) → Fin 1 → ℝ) (u' : (Fin K' → ℝ) → Fin 1 → ℝ)
+    (h : ∀ ξ ξ', eg ξ = eg ξ' → u ξ = u' ξ') (p : NonSmooth.PExpr 1) :
+    p.NoKinkAtom (stdPi K) u ↔ p.NoKinkAtom (stdPi K') u' := by
+  subst hK
+  obtain rfl : u = u' := funext fun ξ => h ξ ξ rfl
+  rfl
 
 end TensorEngine.Programs.GenX

@@ -557,4 +557,41 @@ theorem ofPair_star (T : ℕ) : ofPair (e := e) (Fstar c T) (Gstar c T) = (net c
   · obtain ⟨b, rfl⟩ : ∃ b, a = d1T c b := ⟨bT c a, Fin.ext (by simp [d1T, bT]; omega)⟩
     exact absurd (ins_d1 (e := e) b) (hb _)
 
+/-! ### No atom -/
+
+/-- The net's kernel sites are the pre-activations h1 (r ≤ T) and h2 (t ≤ T) of AdamBatch having no atom at the kink. -/
+theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns c.B)
+    (hk : ∀ b < c.B, (∀ r ≤ T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b]) ∧
+      ∀ t ≤ T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b]) :
+    (net c e).NoAtom T (ofPair Fs Gs) := by
+  have h2s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) : (net c e).SiteNA T (ofPair Fs Gs) t e (.row (h2T c b)) := by
+    refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).2 t ht)
+    rw [reR_row_h2, (limit_ab he T Fs Gs ξ ξ' hξ).1, zStar_ab he T Fs Gs ξ ξ' hξ]
+  have h1s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) : (net c e).SiteNA T (ofPair Fs Gs) t e (H1 c b) := by
+    refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).1 t ht)
+    rw [reR_h1]
+    simp only [vparR_col he]
+    show ![h1 c _ (zs d _) t b] = _
+    rw [(limit_ab he T Fs Gs ξ ξ' hξ).1, zStar_ab he T Fs Gs ξ ξ' hξ]
+  have triv {S : NonSmooth.PExpr 1 → RE (Tg c) (Vc d) → Prop} (b : Fin c.B) : (H1 (d := d) c b).Sites S := fun _ => trivial
+  intro t ht
+  refine ⟨fun a => ?_, fun k p => ?_, fun v => ?_⟩
+  · have h3 : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
+    rcases h3 with h3 | h3 | h3
+    · obtain ⟨b, rfl⟩ : ∃ b, a = h2T c b := ⟨bT c a, Fin.ext (by simp [h2T, bT]; omega)⟩
+      rw [ins_h2]
+      exact triv b
+    · obtain ⟨b, rfl⟩ : ∃ b, a = oT c b := ⟨bT c a, Fin.ext (by simp [oT, bT]; omega)⟩
+      rw [ins_o]
+      exact ⟨trivial, trivial⟩
+    · obtain ⟨b, rfl⟩ : ∃ b, a = d1T c b := ⟨bT c a, Fin.ext (by simp [d1T, bT]; omega)⟩
+      rw [ins_d1]
+      exact ⟨h2s t ht b, trivial, trivial⟩
+  · exact ⟨⟨h2s t ht p, trivial, trivial⟩, triv p⟩
+  · show (vgrad c e v).Sites _
+    unfold vgrad
+    split_ifs
+    · exact fun p => ⟨⟨h1s t ht p, triv p, trivial⟩, trivial⟩
+    · exact fun p => ⟨trivial, trivial⟩
+
 end TensorEngine.Programs.AdamBatch.AsNet
