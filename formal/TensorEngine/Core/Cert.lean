@@ -76,7 +76,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     | fn => throw (Rejection.other s!"unknown rule call '{fn}'")
   let specialize := runs.mapM fun (r : Env × Expr) => r.2.specialize r.1 own []
   let result ← ((specialize.run ([], [])).run.run' {}).mapError .other
-  let (taken, chosen, condClaims) ← result.mapError (Rejection.mk "symbolic branch")
+  let (taken, chosen, branches) ← result.mapError (Rejection.mk "symbolic branch")
   let taken := (runs.zip taken).map fun ((env, _), e) => e.unpruned env
   if !(runs.zip taken).all (fun ((env, _), e) => e.linearResult env []) then
     throw (Rejection.mk "symbolic branch" s!"the {call.fn} rule of {op.kind} compares an unknown (a symbolic branch)")
@@ -87,9 +87,11 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
       s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker")
   -- a branch read above its limit on its stated premise rests on it (`Cert.floorPremised`)
   let floor := if own.floorPremised && taken.any (·.has Expr.isFloorRead) then [floorReading op.floorBound] else []
-  let some used := (runs.zip taken).flatMapM (fun ((env, _), e) => (usedExpr env [] e).all) |
-    throw (Rejection.other s!"call {k} cannot resolve a gain helper's claims")
-  let claims := (taken.flatMap Expr.claims ++ condClaims ++ floor ++ used).eraseDups
+  let body := (runs.zip taken).flatMap fun ((env, _), e) => e.claims.map (env, ·)
+  let unresolved := Rejection.other s!"call {k} cannot resolve a gain helper's claims"
+  let some names := replayClaims (body ++ branches) | throw unresolved
+  let claims := (names ++ floor).eraseDups
+  let some used := (runs.zip taken).flatMapM (fun ((env, _), e) => (usedExpr env [] e).all) | throw unresolved
   -- the lower reading (share none) under-states: not an over-statement
   let over := { own with lower := false }
   -- a `lower` replay with an over-stated part keeps only the terms of its parts that over-state nothing (`dropOver`)
@@ -106,7 +108,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let terms ← if drops || taken.any (·.has fun | .saturate .. => true | _ => false) then
         (pairedRuns kept).mapError .other
       else pure (ts.map fun t => (t, t))
-    let witness := witnesses c g call.fn taken (condClaims ++ used)
+    let witness := witnesses c g call.fn taken (branchClaims branches ++ used)
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) =>
       if call.fn == "forward" && e.has regime then (regimeReads c.axis env e).mapError .other else pure []
     let rp : Replayed :=

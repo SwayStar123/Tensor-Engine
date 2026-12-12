@@ -122,35 +122,46 @@ def Expr.linearResult (env : Env) (bound : List String) : Expr → Bool
   | .prune b => (!b.tainted bound || pruneExact env b) && b.linear bound
   | e => e.linear bound
 
+/-- A gain's claim depends on the environment in which the rule evaluates it. -/
+inductive ClaimRead
+  | named (name : String)
+  | helper (gain : Expr)
+
+/-- Only explicit claims in discarded conditions contribute to result attainment. -/
+def branchClaims (reads : List (Env × ClaimRead)) : List String :=
+  reads.filterMap fun
+    | (_, .named name) => some name
+    | (_, .helper _) => Option.none
+
 mutual
 /-- The claims `e` reads (any branch): the readings whose stated premises a replay of it rests on. -/
-def Expr.claims : Expr → List String
+def Expr.claims : Expr → List ClaimRead
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => []
-  | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b
-  | .effectiveCount b _ | .sumGains b _ => b.claims
-  | .scale c _ _ b => c.name :: b.claims
+  | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b => b.claims
+  | e@(.effectiveCount b _) | e@(.sumGains b _) => .helper e :: b.claims
+  | .scale c _ _ b => .named c.name :: b.claims
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _
   | .letE _ a b => a.claims ++ b.claims
   | .ite c a b => c.claims ++ a.claims ++ b.claims
-  | .claim c args _ | .actingClaim c args _ _ _ => c.name :: args.claims
+  | .claim c args _ | .actingClaim c args _ _ _ => .named c.name :: args.claims
   | .case _ cs => cs.claims
   | .acting parts _ _ _ => parts.claims
-  | .updateGains fi fo _ pos rank _ => fi.claims ++ fo.claims ++ pos.claims ++ rank.claims
-  | .propagationGain fi fo share _ => fi.claims ++ fo.claims ++ share.claims
+  | e@(.updateGains fi fo _ pos rank _) => .helper e :: (fi.claims ++ fo.claims ++ pos.claims ++ rank.claims)
+  | e@(.propagationGain fi fo share _) => .helper e :: (fi.claims ++ fo.claims ++ share.claims)
 
-def Args.claims : Args → List String
+def Args.claims : Args → List ClaimRead
   | .nil => []
   | .cons _ e rest => e.claims ++ rest.claims
 
-def Parts.claims : Parts → List String
+def Parts.claims : Parts → List ClaimRead
   | .nil => []
   | .cons e rest => e.claims ++ rest.claims
 
-def Cases.claims : Cases → List String
+def Cases.claims : Cases → List ClaimRead
   | .nil => []
   | .cons _ e rest => e.claims ++ rest.claims
 
-def Cond.claims : Cond → List String
+def Cond.claims : Cond → List ClaimRead
   | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => []
   | .absent e => e.claims
   | .le a b => a.claims ++ b.claims
@@ -481,10 +492,11 @@ end
 
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
     `orElse`'s empty first operand's). Only the comparison guards throw in `ExceptT`; model errors stay in `RuleM`. -/
-abbrev SpecM := StateT (List String × List String) (ExceptT String RuleM)
+abbrev SpecM := StateT (List String × List (Env × ClaimRead)) (ExceptT String RuleM)
 
 def noteDecided (items : List String) : SpecM Unit := modify fun (d, k) => (d ++ items, k)
-def noteClaims (claims : List String) : SpecM Unit := modify fun (d, k) => (d, k ++ claims)
+def noteClaims (env : Env) (claims : List ClaimRead) : SpecM Unit :=
+  modify fun (d, k) => (d, k ++ claims.map (env, ·))
 
 /-- The reading a floored divisor's branch premise is keyed by (`assumptions.floor_branch`'s consequence). -/
 def floorReading (bound : Bool) : String := s!"floor_bound={if bound then 1 else 0}"
@@ -517,7 +529,7 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
   | .ite c a b => do
     if !c.linear tainted then throw "a branch condition compares an unknown"
     noteDecided (c.decided env own)
-    noteClaims c.claims
+    noteClaims env c.claims
     if ← holds env c then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
     noteDecided (s.decided env own)
@@ -526,7 +538,7 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
     if !a.linear tainted then throw "an orElse's first operand compares an unknown"
     noteDecided (a.decided env own)
     if (← eval env a).isEmpty then
-      noteClaims a.claims
+      noteClaims env a.claims
       b.specialize env own tainted
     else a.specialize env own tainted
   | .letE n v b => do
