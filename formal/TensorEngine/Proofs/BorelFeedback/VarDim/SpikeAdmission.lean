@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.FirstColumn
-import TensorEngine.Proofs.Programs.Measurable.RestrictedStep
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowModulus
 import Mathlib.Basic.Real.Sign
+import TensorEngine.Proofs.BorelFeedback.VarDim.FirstColumn
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowContinuity
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowModulus
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

@@ -1,6 +1,6 @@
 import Mathlib.Data.Fin.Tuple.Sort
 import Mathlib.Analysis.Complex.ExponentialBounds
-import TensorEngine.Proofs.BorelFeedback.C3Decoder
+import TensorEngine.Proofs.BorelFeedback.CodeDecode
 import TensorEngine.Proofs.BorelFeedback.VarDim.SineAlignment
 import TensorEngine.Proofs.Programs.Measurable.Design
 

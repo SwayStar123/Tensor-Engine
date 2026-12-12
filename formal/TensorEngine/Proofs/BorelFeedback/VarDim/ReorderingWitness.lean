@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology Classical

@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

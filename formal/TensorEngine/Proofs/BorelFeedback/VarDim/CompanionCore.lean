@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.Hypotheses
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
 
 open Set Finset Filter MeasureTheory

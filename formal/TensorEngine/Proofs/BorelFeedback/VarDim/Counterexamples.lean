@@ -1,10 +1,7 @@
+import TensorEngine.Proofs.BorelFeedback.BaireSelector
+import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
 import TensorEngine.Proofs.BorelFeedback.VarDim.SineDecoder
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
-import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
-import TensorEngine.Proofs.BorelFeedback.Counterexamples
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

@@ -1,9 +1,7 @@
-import TensorEngine.Proofs.Programs.ClipMom.Seed
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Blocks.RectangularTranspose
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCosine
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
-import TensorEngine.Proofs.Blocks.RectangularTranspose
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
