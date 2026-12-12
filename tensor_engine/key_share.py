@@ -46,8 +46,8 @@ def _tail(rates, cut: float) -> float:
 @lru_cache(maxsize=None)
 def _defects(m: int) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]:
     """numpy's m-point Gauss-Legendre nodes and weights on [-1, 1] and an upper bound on |int T_k - sum w T_k(x)| for
-    k < 2m, the rule's float nodes and weights read exactly, T_k by its recurrence at 60 digits (each step's rounding
-    below 10^-58, |T_k| <= 1 on [-1, 1])."""
+    k < 2m, the rule's float nodes and weights read exactly, T_k by its recurrence at 60 digits: |T_k| <= 1 on
+    [-1, 1], each step's rounding below 3 10^-59 (k^2 10^-58 over k steps), each product and partial sum one 10^-59."""
     nodes, weights = np.polynomial.legendre.leggauss(m)
     defects = []
     with localcontext() as ctx:
@@ -59,7 +59,7 @@ def _defects(m: int) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float,
             t = prev if k == 0 else cur
             exact = Decimal(0) if k % 2 else Decimal(2) / (1 - k * k)
             defect = abs(exact - sum(wi * ti for wi, ti in zip(w, t)))
-            defects.append(float(defect + weight * (k + 1) ** 2 * Decimal(10) ** -57) * (1 + 1e-15))
+            defects.append(float(defect + weight * ((k + 1) ** 2 + 2 * m + 2) * Decimal(10) ** -57) * (1 + 1e-15))
             if k >= 1:
                 prev, cur = cur, [2 * xi * c - p for xi, c, p in zip(x, cur, prev)]
     return tuple(nodes), tuple(weights), tuple(defects)
@@ -68,7 +68,7 @@ def _defects(m: int) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float,
 def _phi(dim: int, x: Decimal) -> tuple[Decimal, Decimal]:
     """phi_dim(x) by its Taylor series in the current decimal context and a bound on its error: truncated after the
     terms fall below 10^-prec of the largest and below it (alternating, decreasing: the next term bounds the rest), each
-    term carrying (3k + 2) roundings of relative 10^(1 - prec)."""
+    term carrying 3k + 3 roundings of relative 10^(1 - prec)."""
     eps = Decimal(10) ** (1 - getcontext().prec)
     step, term, total, size, error, k = -x * x / 4, Decimal(1), Decimal(0), Decimal(0), Decimal(0), 0
     while True:
@@ -111,45 +111,53 @@ def _quadrature(sets, budget: float):
 
 
 def _integrals(sets, budget: float) -> list[tuple[float, float]]:
-    """Each of ``sets``' integrals (`_quadrature`) and a bound on its error: the integrand's factors are tabulated
-    once at the nodes (each phi with its error), the products' errors carried to first order and their square."""
+    """Each of ``sets``' integrals (`_quadrature`) and a bound on its error. Each factor is tabulated once at the nodes
+    in decimal (its argument r t rounded three times: |phi_D'(s)| <= s / D adds s^2 3 eps / D), then held in float
+    with its error; products carry their errors exactly (err' = err (|f| + e) + |value| e) and (n + m + 4) u of the
+    weighted absolute sum covers the float products and the sum. Float bounds are rounded up by 1 + 1e-12."""
     cut, nodes, weights, rule = _quadrature(sets, budget)
-    half = cut / 2
+    half, u = cut / 2, 2.0 ** -53
     digits = 30 + int(max(r for rates in sets for r, _ in rates) * cut / math.log(10))
-    out = []
+    table = {}
     with localcontext() as ctx:
         ctx.prec = digits
+        eps = Decimal(10) ** (1 - digits)
         ts = [Decimal(half) * (1 + Decimal(x)) for x in nodes]
-        table = {key: [_phi(key[1], Decimal(key[0]) * t) for t in ts] for key in {f for rates in sets for f in rates}}
-        rounding = Decimal(10) ** (3 - digits)
-        for rates in sets:
-            total, error = Decimal(0), Decimal(0)
-            for k, (t, w) in enumerate(zip(ts, weights)):
-                value, err = t, Decimal(0)
-                for factor in rates:
-                    f, e = table[factor][k]
-                    err = err * abs(f) + abs(value) * e + err * e
-                    value *= f
-                total += Decimal(w) * value
-                error += abs(Decimal(w)) * (err + abs(value) * rounding)
-            total *= Decimal(half)
-            error = error * Decimal(half) + abs(total) * rounding
-            out.append((float(total), float(error) * (1 + 1e-12) + rule + _tail(rates, cut)
-                        + abs(float(total)) * 2.0 ** -52))
+        for r, dim in {f for rates in sets for f in rates}:
+            values, errors = [], []
+            for t in ts:
+                arg = Decimal(r) * t
+                f, e = _phi(dim, arg)
+                values.append(float(f))
+                errors.append(float(e + arg * arg * 3 * eps / dim) + abs(float(f)) * u)
+            table[r, dim] = np.array(values), np.array(errors) * (1 + 1e-12)
+    t = half * (1 + np.asarray(nodes))
+    w = np.abs(np.asarray(weights))
+    out = []
+    for rates in sets:
+        value, err = t.copy(), t * 2 * u
+        for factor in rates:
+            f, e = table[factor]
+            value, err = value * f, err * (np.abs(f) + e) + np.abs(value) * e
+        total = half * float(np.asarray(weights) @ value)
+        bound = half * (w @ err + (len(rates) + len(nodes) + 4) * u * (w @ np.abs(value)))
+        out.append((total, (bound + rule + _tail(rates, cut) + abs(total) * u) * (1 + 1e-12)))
     return out
 
 
 @lru_cache(maxsize=4096)
 def enclosure(rms: tuple[float, ...], features: int) -> tuple[float, float]:
-    """[low, high] holding the share of ``rms`` (the weights r, positive) over ``features`` (N >= 2) independent
-    uniform keys (module docstring)."""
-    if features < 2 or min(rms) <= 0:
-        raise DerivationError(f"key_share: weights {rms} over {features} features (the result needs N >= 2, r > 0)")
-    n = len(rms)
-    if n == 1:
+    """[low, high] holding the share of ``rms`` (the weights r >= 0; a zero one adds nothing to M or h) over
+    ``features`` (N >= 2) independent uniform keys (module docstring). Float sums of the r's and the combination below
+    are covered by 8 n^2 u of their magnitudes (each a few-term sum per integral, |terms| <= T + |Q|)."""
+    if features < 2 or min(rms) < 0:
+        raise DerivationError(f"key_share: weights {rms} over {features} features (the result needs N >= 2, r >= 0)")
+    present = [x for x in rms if x > 0]
+    n = len(present)
+    if n <= 1:
         return 0.0, 0.0                 # the projection removes the one source
-    top = max(rms)
-    r = [x / top for x in rms]          # the share is scale-free
+    top = 2.0 ** math.ceil(math.log2(max(present)))
+    r = [x / top for x in present]      # scale-free; a power of two divides exactly
     N = features
     A, B = sum(x * x for x in r), sum(r)
     total = A + (B * B - A) / N
@@ -172,8 +180,9 @@ def enclosure(rms: tuple[float, ...], features: int) -> tuple[float, float]:
 
 def key_share(rms, features: int) -> float:
     """The share (module docstring) of weights ``rms`` over ``features`` independent uniform keys: its certified
-    enclosure's midpoint, refused where wider than `TOLERANCE` relative."""
+    enclosure's midpoint, refused where wider than `TOLERANCE` of it (in practice below about 12 features, where the
+    Bessel tail decays slowly, or a share dominated to below ~1e-6)."""
     low, high = enclosure(tuple(float(x) for x in rms), int(features))
-    if high - low > TOLERANCE * max(abs(high + low), 1e-300):
+    if high - low > TOLERANCE * abs(high + low) / 2:
         raise DerivationError(f"key_share: enclosed only in [{low:.12g}, {high:.12g}]")
     return (low + high) / 2

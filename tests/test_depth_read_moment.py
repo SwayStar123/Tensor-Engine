@@ -77,17 +77,17 @@ def test_the_share_follows_its_one_over_n_expansion(rms):
         assert abs(key_share(rms, features) - (1 - d + c1 / features)) <= 138 * b * b / features ** 2
 
 
-def test_more_sources_than_features_match_sampled_keys():
-    """17 equal sources over 16 features (no orthogonal keys exist): the exact share against `gram_share` over
-    sampled uniform keys (seed 0, 4000 draws), within the draws' band."""
+@pytest.mark.parametrize("rms, features", [([1.0] * 17, 16), ([1.0, 2.0, 3.0], 9)])
+def test_the_share_matches_sampled_keys(rms, features):
+    """17 equal sources over 16 features (no orthogonal keys exist) and three unequal ones: the exact share against
+    `gram_share` over sampled uniform keys (seed 0, 4000 draws), within the draws' band."""
     rng = np.random.default_rng(0)
-    rms = [1.0] * 17
     draws = []
     for _ in range(4000):
-        v = rng.standard_normal((17, 16))
+        v = rng.standard_normal((len(rms), features))
         v /= np.linalg.norm(v, axis=1, keepdims=True)
         draws.append(gram_share(rms, v @ v.T))
-    assert abs(np.mean(draws) - key_share(rms, 16)) <= bands.mean(np.array(draws))
+    assert abs(np.mean(draws) - key_share(rms, features)) <= bands.mean(np.array(draws))
 
 
 def test_too_few_features_are_refused():

@@ -768,10 +768,10 @@ def test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_stat
     (`query_gradient_ratios`),
     tied to the shipped offsets' function (`depth_read.query_moments`, from the derivation's predicted RMS, pooled
     over the blocks by its consumers' gradients as the formulas pool by the executed ones): over the orthogonal-key
-    "writes" formula each query's gradient is 0 (the keys' cosines are read as 0, `ORTHOGONAL_KEYS`), over the "state"
-    formula the predicted share, both within the conformance case's allowance and the seed sets' band (the attention
-    reads sit above: their positions' gradients are not independent). The state reading fails the first, with power
-    at its predicted value. The keys' 1 / N term is below this check's resolution.
+    "writes" formula each query's gradient is 0 (the share is exact over independent uniform keys, `ORTHOGONAL_KEYS`),
+    over the "state" formula the predicted share, both within the conformance case's allowance and the seed sets' band
+    (the attention reads sit above: their positions' gradients are not independent). The state reading fails the
+    first, with power at its predicted value.
     Null: seeds 0-7; the window was chosen on `query_gradient_ratios(16, first=100)`."""
     from tensor_engine.primitives.depth_read import query_moments
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
