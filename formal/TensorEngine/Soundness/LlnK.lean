@@ -10,7 +10,6 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (CvP stdPi flipA flipA_measurePreserving)
-open Programs.Training (LocPoly)
 
 section Lln
 

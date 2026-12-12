@@ -6,7 +6,6 @@ import TensorEngine.Proofs.NetLaw.AdamBatch
 import TensorEngine.Proofs.AdamBatch.ReluLimit
 import TensorEngine.Proofs.NetLaw.Batch
 import TensorEngine.Proofs.NetLaw.MuonBatch
-import TensorEngine.Proofs.NetLaw.AttentionAdam
 import TensorEngine.Proofs.NormAdam.Eps0
 import TensorEngine.Proofs.AdamRelu.Cfg
 import TensorEngine.Proofs.BatchLimit.ReluDefs

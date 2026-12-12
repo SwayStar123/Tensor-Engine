@@ -843,7 +843,8 @@ private def effectRefused (e : Expr) (why : String) : Bool :=
   | .ok _ => false
 
 #guard effectRefused (.prune (.seq (.require .unit .unit) (.var .sigma))) "a prune over effects"
-#guard effectRefused (.prune (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0))) "a prune over effects"
+#guard effectRefused (.prune (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0)))
+    "an effect in an empty orElse arm"
 #guard effectRefused (.orElse (.require .unit (.input 0)) (.prune (.cat .unit (.input 0))))
     "an effect in an empty orElse arm"
 #guard effectRefused (.ite (.absent (.emit "shared" .unit)) (.prune (.cat .unit (.input 0))) .none)

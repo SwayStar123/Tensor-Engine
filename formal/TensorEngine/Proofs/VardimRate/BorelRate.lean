@@ -6,7 +6,7 @@
    orientation) has the window w(c) (`classWin`: the source for forward uses, the target for transposed ones) and the
    weight ω(c) = √N/(√n_s σ_c) for a per-class scale σ_c, so the input is ω times σ_c times the row input
    (`vardimDesign`, whose weight limits along a filter F of profiles are hypotheses). For a forward program every class
-   is a forward class, κ ≡ 1 and there are no opposite-class uses (`forwardDesign`), so every class-c average of a
+   is a forward class, κ ≡ 1 and there are no opposite-class uses (`allPositiveLimits`), so every class-c average of a
    Borel test of the class converges at rate (min n)⁻ˢ, every s, to its mean under the regression law μ_T
    (`borel_class_rate`). -/
 import TensorEngine.Proofs.Programs.Measurable.RateSucc
@@ -187,6 +187,24 @@ lemma prefixRows_self (n : C → ℕ) (E : Seeds n T) : prefixRows T E = E :=
 
 variable {S}
 
+/-- Finite-width law transport works for any deterministic centre and tolerance. -/
+lemma executed_tail_eq_resampled (P : MeasProgram S T) (c : C) {ψ : (Fin T → ℝ) → ℝ}
+    (hψm : Measurable ψ) (htr : ∀ k < T, tr k = S.tr k)
+    (n : C → ℕ) (hn : ∀ b, 0 < n b) (a ε : ℝ) :
+    law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - a|} =
+      Limits.weightLaw (outerWidth n) T {E | ε ≤ |winAvg (n c) (fun j =>
+        classTest S c ψ (GenX.resGen S.mat tr (paddedInput S T n) T E j)) - a|} := by
+  let B : Set (Fin T → ℕ → ℝ) := {H | ε ≤ |empiricalAverage S n H c ψ - a|}
+  have hB : MeasurableSet B := measurableSet_le measurable_const
+    ((measurable_empiricalAverage_history S n c hψm).sub_const a).abs
+  change law S n ((fun W => execute S n W T) ⁻¹' B) = _
+  have hX := P.measurable_paddedInput n
+  rw [← Measure.map_apply (measurable_execute S hX hn le_rfl) hB, resampled_law S hX htr le_rfl hn,
+    Measure.map_apply (measurable_cropped_resampled S hX tr) hB]
+  congr 1
+  ext E
+  simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, empiricalAverage_crop, resampled, prefixRows_self]
+
 /-- **The class rate of a VarDim design**: for a test class containing the class-c test, the class-c average is
     within ε of its limit-law mean except with probability ≤ K (min n)⁻ˢ, eventually along the design's filter. -/
 theorem vardimDesign_rate (htr : ∀ k < T, tr k = S.tr k) (P : MeasProgram S T) {σc : Fin (2 * S.M) → ℝ}
@@ -202,19 +220,20 @@ theorem vardimDesign_rate (htr : ∀ k < T, tr k = S.tr k) (P : MeasProgram S T)
   obtain ⟨K, hK, h⟩ := (prefixInvariant_all D (measurable_rowGate S P) hT T).rate _
     (measurable_classTest S c hψm) hψ c (adm_classTest htr P hσ hL c ψ) ε hε s
   refine ⟨K, hK, h.mono fun ⟨n, hn⟩ hz => le_of_eq_of_le ?_ hz⟩
-  let B : Set (Fin T → ℕ → ℝ) := {H | ε ≤ |empiricalAverage S n H c ψ - a|}
-  have hB : MeasurableSet B := measurableSet_le measurable_const
-    ((measurable_empiricalAverage_history S n c hψm).sub_const a).abs
-  change law S n ((fun W => execute S n W T) ⁻¹' B) = _
-  have hX := P.measurable_paddedInput n
-  rw [← Measure.map_apply (measurable_execute S hX hn le_rfl) hB, resampled_law S hX htr le_rfl hn,
-    Measure.map_apply (measurable_cropped_resampled S hX tr) hB]
-  congr 1
-  ext E
-  simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, empiricalAverage_crop, resampled, prefixRows_self]
-  rfl
+  exact executed_tail_eq_resampled P c hψm htr n hn a ε
 
 variable (S)
+
+omit [Nonempty C] in
+/-- In forward mode all Gram width factors are one and no opposite block is active. -/
+lemma allPositiveLimits :
+    WeightLimits S (fun _ => false) (fun _ => 1) (fun _ => 1) ⊤ :=
+    ⟨fun a => tendsto_const_nhds.congr fun z => by
+      rw [sq, padScale_mul_div (fun _ => one_ne_zero) z.2 rfl, classWin_cls, classMat_cls,
+        ite_eq_right Bool.false_ne_true]
+      field_simp [(Nat.cast_pos.2 (z.2 (S.source (S.mat a)))).ne'],
+    fun k ⟨j, _, h⟩ => absurd h (not_opp_false S.mat k j),
+    fun k ⟨j, _, h⟩ => absurd h (not_opp_false S.mat k j)⟩
 
 /-- **The class rate on the regression law**: for a forward moment-free program with Borel inputs and a test class
     containing the inputs, every class-c average of a Borel test in the class is within ε of its regression-law mean
@@ -227,12 +246,7 @@ theorem borel_class_rate (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k : ℕ
       ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T|} := by
   obtain ⟨K, hK, h⟩ := vardimDesign_rate (tr := fun _ => false) (fun k hk => (hf k hk).symm) P
     (σc := fun _ => 1) (fun _ => one_ne_zero) (F := ⊤)
-    ⟨fun a => tendsto_const_nhds.congr fun z => by
-      rw [sq, padScale_mul_div (fun _ => one_ne_zero) z.2 rfl, classWin_cls, classMat_cls,
-        if_neg Bool.false_ne_true]
-      field_simp [(Nat.cast_pos.2 (z.2 (S.source (S.mat a)))).ne'],
-    fun k ⟨j, _, h⟩ => absurd h (not_opp_false S.mat k j),
-    fun k ⟨j, _, h⟩ => absurd h (not_opp_false S.mat k j)⟩ hT c hψm hψ hε s
+    (allPositiveLimits S) hT c hψm hψ hε s
   refine ⟨K.toNNReal, fun n hn => ?_⟩
   rw [ENNReal.coe_toNNReal hK, ← ENNReal.inv_pow, ← div_eq_mul_inv]
   exact eventually_top.1 h ⟨n, hn⟩

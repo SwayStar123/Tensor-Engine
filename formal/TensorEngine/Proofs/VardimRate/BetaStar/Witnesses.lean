@@ -82,6 +82,25 @@ def LocalLower (P : Program C) (β a ε : ℝ) : Prop :=
     (∀ c, 0 < n c) → N ≤ n P.testClass →
     ENNReal.ofReal (k * Real.exp (-(a * (n P.testClass : ℝ) ^ β))) ≤ P.tail ε n
 
+/-- A balanced box lets the active width replace the minimum at cost R^β. -/
+theorem box_exp_le {R β a k : ℝ} {n : C → ℕ} (hn : Balanced n R (minDim n)) (c : C)
+    (hR : 1 ≤ R) (hβ : 0 < β) (ha : 0 < a) (hk : 0 < k) :
+    ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ β))) ≤
+      ENNReal.ofReal (k * Real.exp (-(a / R ^ β * (n c : ℝ) ^ β))) := by
+  apply ENNReal.ofReal_le_ofReal
+  apply mul_le_mul_of_nonneg_left _ hk.le
+  apply Real.exp_le_exp.mpr
+  apply neg_le_neg
+  have hRp : 0 < R ^ β := Real.rpow_pos_of_pos (zero_lt_one.trans_le hR) _
+  calc
+    (a / R ^ β) * (n c : ℝ) ^ β ≤
+        (a / R ^ β) * (R * (minDim n : ℝ)) ^ β :=
+      mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (by positivity) (hn.upper _) hβ.le)
+        (div_nonneg ha.le hRp.le)
+    _ = a * (minDim n : ℝ) ^ β := by
+      rw [Real.mul_rpow (zero_le_one.trans hR) (by positivity), ← mul_assoc,
+        div_mul_cancel₀ _ hRp.ne']
+
 /-- Geometric rescaling of a one-class bound on the balanced box. -/
 theorem local_to_box (P : Program C) (R β a ε : ℝ) (hR : 1 ≤ R) (hβ : 0 < β) (ha : 0 < a)
     (h : LocalLower P β (a / R ^ β) ε) : Lower P R β a ε := by
@@ -89,20 +108,7 @@ theorem local_to_box (P : Program C) (R β a ε : ℝ) (hR : 1 ≤ R) (hβ : 0 <
   refine ⟨k, hk, N, ?_⟩
   intro n hn hN
   have hnc : N ≤ n P.testClass := hN.trans (Nat.cast_le.mp (hn.lower _))
-  refine le_trans ?_ (h n hn.pos hnc)
-  apply ENNReal.ofReal_le_ofReal
-  apply mul_le_mul_of_nonneg_left _ hk.le
-  apply Real.exp_le_exp.mpr
-  apply neg_le_neg
-  have hRp : 0 < R ^ β := Real.rpow_pos_of_pos (zero_lt_one.trans_le hR) _
-  calc
-    (a / R ^ β) * (n P.testClass : ℝ) ^ β ≤
-        (a / R ^ β) * (R * (minDim n : ℝ)) ^ β :=
-      mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (by positivity) (hn.upper _) hβ.le)
-        (div_nonneg ha.le hRp.le)
-    _ = a * (minDim n : ℝ) ^ β := by
-      rw [Real.mul_rpow (zero_le_one.trans hR) (by positivity), ← mul_assoc,
-        div_mul_cancel₀ _ hRp.ne']
+  exact le_trans (box_exp_le hn P.testClass hR hβ ha hk) (h n hn.pos hnc)
 
 
 end TensorEngine.VardimReal.BetaStar

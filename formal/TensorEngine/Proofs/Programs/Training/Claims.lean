@@ -5,7 +5,9 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Training.AdamT
 import TensorEngine.Proofs.Programs.Training.Law
+import TensorEngine.Proofs.Programs.Training.Multi
 import TensorEngine.Proofs.Programs.Training.NTK
+import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -71,9 +73,9 @@ theorem training_step_mup_limit :
   exact ⟨chi_limit hφ hℓ ξ, outAfter_limit hφ hφ' hM hℓ η ξ ξ', featureChange_limit hφ hφ' hM hℓ η ξ ξ',
     fun hpos hc => mul_pos (by positivity) hpos, fun c hξ hc => relu_featureChange_limit_pos ξ hξ hc,
     fun c hc => silu_featureChange_limit_pos ξ hc, fun c hc => gelu_featureChange_limit_pos ξ hc,
-    outLimit_eq_map (continuous_of_lip hφ) hφ' η _ ξ ξ',
+    outLimit_eq_map (Rates.lip_continuous hφ) hφ' η _ ξ ξ',
     rowZ_hasGaussianLaw ξ ξ', rowZ_integral ξ ξ', rowZ_cov ξ ξ',
-    fun ν hν hm hc => outLimit_eq_gaussian (continuous_of_lip hφ) hφ' η _ ξ ξ' ν hm hc⟩
+    fun ν hν hm hc => outLimit_eq_gaussian (Rates.lip_continuous hφ) hφ' η _ ξ ξ' ν hm hc⟩
 
 /-- NTK contrast: readout 1/√n, learning rate η: the feature change carries n^(-1/2) and its mean square
     vanishes in probability (any continuous loss derivative: the NTK output at init is tight). -/
