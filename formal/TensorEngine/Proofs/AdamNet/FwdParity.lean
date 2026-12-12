@@ -168,6 +168,8 @@ section Steps
 
 variable [Fintype Vec] [Fintype Mat] {ρ : ℕ → F.GTag → SignType} {ρv : ℕ → Vec → SignType}
 
+@[simp] lemma net_ins : F.net.ins = F.gins := rfl
+
 /-- The own factors of matrix k's uses have class s at every step before t if the adjoints of those uses do. -/
 lemma ownPar_l {k : Mat} {t : ℕ} {s : SignType} (h : ∀ r < t, ∀ a e, F.ins a = .fwd k e → Refines (ρ r (.inl (.ad a))) s)
  : F.net.OwnPar ρ ρv k false t s := fun r hr p => by
