@@ -204,6 +204,6 @@ def test_heads_repeated_along_a_fixed_axis_refuse_a_step_that_is_not_entrywise()
 
 def test_a_normalisation_of_gated_experts_is_refused_as_an_expectation_over_the_per_use_latent():
     """Gates weighing a fixed number of experts make the normalisation's statistic vary per use: the step is an
-    expectation over the gates' latent, with no closed form or certified enclosure derived (todo O17(f))."""
+    expectation over the gates' latent, with no closed form or certified enclosure derived."""
     with pytest.raises(UnsupportedFirstStepError, match=r"expectation over the per-use latent"):
         _predict("gated_experts", "adam")

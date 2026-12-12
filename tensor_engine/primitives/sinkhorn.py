@@ -309,7 +309,7 @@ class Sinkhorn(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     first_step_excluded = (
         "the executed map's moments over the logits' Gaussian law have no closed form or certified enclosure; a "
-        "small-sigma expansion with a bounded remainder is open (results/pro_prompts/P472)")
+        "small-sigma expansion with a bounded remainder is open")
 
     def noncancelling(self, op):
         return True                         # positive entries: exp of the logits, then positive normalisations
