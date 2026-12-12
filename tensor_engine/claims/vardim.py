@@ -8,6 +8,8 @@ from .vardim_recursion import real_ratio_limit
 
 AREA = "Vardim"
 LEAN_IMPORTS = (
+    "TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission",
+    "TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments",
     "TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore",
     "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore",
     "TensorEngine.Proofs.Blocks.RectangularTranspose",
@@ -2017,6 +2019,32 @@ open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.For
 """,
 )
 
+VARDIM_COUNTEREXAMPLE_6B = Claim(
+    name="vardim_counterexample_6b",
+    used_by="Degree restriction for rectangular rank-free feedback tests; no rule consumes it",
+    statement=(
+        "For every real q > 2, the two-matrix spike program has linearly bounded gates, "
+        "a degree-q observable and universal rank events along a balanced schedule. The moving "
+        "population test diverges but is zero at the limiting ratio and the finite average "
+        "is exactly zero with probability tending to one."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+∀ q : ℝ, 2 < q →
+    let α := (q-2)/(2*q)
+    let P := program6B α
+    let f := test6B q
+    SpikeAdmissible α q ∧
+    P.realLimit (P.balanced ![1,3/2]) 0 f = 0 ∧
+    Tendsto (fun j => P.realLimit (P.balanced (minimumRatios (profile6B j).1)) 0 f) atTop atTop ∧
+    (∀ j, let n := profile6B j
+      n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 4 = Set.univ) ∧
+    Tendsto (fun j => let n := profile6B j
+      matsLaw 2 (Width n) {W | P.average .source n 0 f W = 0}) atTop (𝓝 1)
+""",
+)
+
 VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
     name="vardim_transpose_spike_degree",
     used_by="Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it",
@@ -2082,7 +2110,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
           VARDIM_BOREL_WITNESS, VARDIM_COMPANION_IDENTIFY, VARDIM_STEIN_DIRECT_NECESSITY,
-          VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
+          VARDIM_COUNTEREXAMPLE_6B, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
