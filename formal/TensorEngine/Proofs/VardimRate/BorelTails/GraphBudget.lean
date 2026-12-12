@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.GraphPlan
-import TensorEngine.Proofs.VardimRate.BorelTails.Rate
+import TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose
 
 open Filter MeasureTheory TensorEngine.Programs.Measurable
 open scoped ENNReal
@@ -39,48 +39,97 @@ theorem vardim_borel_graph_rate (P : Observable C) (L : GraphLabels) (hL : Graph
   exact (masked_dev_transfer P hL.1 (L.gate_poly P hL) hL.2.1 (minimumRatios n)
     (positive_minimum_ratios z.2) t z).le.trans (h z hn t ht hu)
 
-/-- The first gate reads nothing: its degree-two label costs no Gram growth. -/
+/-- The transpose reuses A, not B: g = A1, y = B(g²), z = Aᵀy. -/
+private def quadraticGraph : Observable Unit :=
+  ⟨{ refocusSpec 2 with
+      mat := fun j => if j = 1 then (1 : Fin 2) else (0 : Fin 2)
+      tr := fun j => decide (j = 2) }, 3, (), fun u => u 2 ^ 4⟩
+
+private def quadraticLabels : GraphLabels :=
+  ⟨fun k => {k-1}, fun k => if k = 1 then 2 else if k = 0 then 0 else 1, 4⟩
+
+private lemma quadratic_budget : quadraticLabels.budget quadraticGraph = 4 := by
+  let L := quadraticLabels
+  let P := quadraticGraph
+  have hr : L.rowDegree P 0 = 1 := rfl
+  have hs : L.rowDegree P 1 = 1 := by
+    change max (1 : ℝ) 0 = 1
+    norm_num
+  have ht : L.rowDegree P 2 = 1 := by
+    change max (max (1 : ℝ) (0 * 0)) 0 = 1
+    norm_num
+  have h₀ : L.inputDegree P 0 = 0 := by
+    change (0 : ℝ) * 0 = 0
+    norm_num
+  have h₁ : L.inputDegree P 1 = 2 := by
+    change (2 : ℝ) * max 0 (L.rowDegree P 0) = 2
+    rw [hr]
+    norm_num
+  have h₂ : L.inputDegree P 2 = 1 := by
+    change (1 : ℝ) * max (max 0 0) (L.rowDegree P 1) = 1
+    rw [hs]
+    norm_num
+  -- Only stages 0 and 2 have an opposite-use cross term.
+  let gram := max (max (max 2 (2 * L.inputDegree P 0)) (2 * L.inputDegree P 1)) (2 * L.inputDegree P 2)
+  let cross := max (max (max 0 0) 0) (L.rowDegree P 0 + L.inputDegree P 2)
+  change max (max (max (max gram 0) (max 0 0)) (max (max 0 cross) 0))
+    (4 * max (max (max 0 0) 0) (L.rowDegree P 2)) = 4
+  norm_num [gram, cross, hr, ht, h₀, h₁, h₂, max_def]
+
+/-- The quadratic gate forces q = 2 among integer labels, but its square never feeds the transpose correction. -/
 lemma transpose_graph_instance :
-    let P : Observable Bool := ⟨transposeSpec, 2, false, fun u => u 1⟩
-    let L : GraphLabels := ⟨fun k => if k = 1 then {0} else if k = 2 then {1} else ∅, fun k => if k = 0 then 2 else 1, 1⟩
+    let P := quadraticGraph
+    let L := quadraticLabels
     GraphLabels.Valid P L ∧ L.degree 0 ≠ L.degree 1 ∧
-      Polynomial P 2 1 ∧ exponent P.D 2 1 < 2 / L.budget P := by
-  refine ⟨⟨transpose_hyps.1, measurable_pi_apply 1, zero_le_one, transpose_tail_instance.2.2.2,
-    ?_, fun k hk => ⟨?_, ?_, ?_⟩⟩, by norm_num,
-    ⟨transpose_hyps.1, fun k _ => stepGate_growth k 2 (by norm_num), transpose_tail_instance.2.2⟩, ?_⟩
+      Polynomial P 2 4 ∧ ¬ Growth 1 (fun u : Fin 1 → ℝ => P.spec.rowInput u 1) ∧
+      exponent P.D 2 4 < 2 / L.budget P := by
+  have hg (j : ℕ) (hj : j < 3) : Growth 2
+      (fun u : Fin j → ℝ => quadraticGraph.spec.σ j * quadraticGraph.spec.φ j 0 u) := by
+    have h := (refocus_gates 2).2 j hj
+    norm_num at h
+    exact h
+  have hm : Measurable quadraticGraph.test := (measurable_pi_apply (2 : Fin 3)).pow_const 4
+  have hb : Growth 4 quadraticGraph.test := by
+    refine ⟨1, one_pos, fun u => ?_⟩
+    change |u (2 : Fin 3) ^ 4| ≤ _
+    rw [abs_pow,one_mul,show (4:ℝ) = ((4:ℕ):ℝ) by norm_num,Real.rpow_natCast]
+    exact pow_le_pow_left₀ (abs_nonneg _) ((Real.norm_eq_abs (u (2 : Fin 3)) ▸ norm_le_pi_norm u (2 : Fin 3)).trans
+      (by linarith)) _
+  have hp : MeasProgram quadraticGraph.spec 3 :=
+    ⟨(refocus_gates 2).1.momentFree, (refocus_gates 2).1.measurable⟩
+  refine ⟨⟨hp, hm, by norm_num [quadraticLabels], hb, ?_, ?_⟩,
+    by norm_num [quadraticLabels], ⟨hp, hg, hm, hb⟩, ?_, ?_⟩
   · intro u v huv
-    exact huv 1 (by simp) rfl
-  · dsimp only
-    split <;> norm_num
-  · interval_cases k
-    · exact stepGate_growth 0 2 (by norm_num)
-    · exact stepGate_growth 1 1 zero_le_one
-  · intro u v huv
-    interval_cases k
-    · rw [Subsingleton.elim u v]
-    · have h : u = v := funext fun j => huv j (by simp) (by
-        fin_cases j
-        rfl)
-      rw [h]
-  · let P : Observable Bool := ⟨transposeSpec, 2, false, fun u => u 1⟩
-    let L : GraphLabels := ⟨fun k => if k = 1 then {0} else if k = 2 then {1} else ∅, fun k => if k = 0 then 2 else 1, 1⟩
-    have hr : L.rowDegree P 0 = 1 := rfl
-    have hs : L.rowDegree P 1 = 1 := by
-      change max (1 : ℝ) (2 * 0) = 1
-      norm_num
-    have hi : L.inputDegree P 1 = 1 := by
-      change (1 : ℝ) * max 0 (L.rowDegree P 0) = 1
-      rw [hr]
-      norm_num
-    have hz : L.inputDegree P 0 = 0 := by
-      change (2 : ℝ) * 0 = 0
-      norm_num
-    change exponent 2 2 1 < 2 / L.budget P
-    norm_num [GraphLabels.budget, List.ofFn_succ, exponent, hr, hs, hi, hz,
-      show P.D = 2 from rfl, show P.spec = transposeSpec from rfl,
-      show P.cls = false from rfl, show L.readout = 1 from rfl,
-      show L.reads 2 = {1} from rfl, Spec.outputClass, transposeSpec, max_def, min_def]
-    split_ifs <;> norm_num at *
+    exact congrArg (· ^ 4) (huv (2 : Fin 3) (by decide) rfl)
+  · intro j hj
+    change j < 3 at hj
+    refine ⟨?_, ?_, ?_⟩
+    · dsimp only [quadraticLabels]
+      split_ifs <;> norm_num
+    · interval_cases j
+      · refine ⟨1, one_pos, fun u => ?_⟩
+        change |(1 : ℝ)*1| ≤ 1 * (1 + ‖u‖) ^ (0 : ℝ)
+        norm_num
+      · exact hg 1 (by decide)
+      · refine ⟨1, one_pos, fun u => ?_⟩
+        change |(1 : ℝ)*u 1| ≤ 1 * (1 + ‖u‖) ^ (1 : ℝ)
+        rw [one_mul, one_mul, Real.rpow_one]
+        exact (Real.norm_eq_abs (u 1) ▸ norm_le_pi_norm u 1).trans (by linarith)
+    · intro u v huv
+      interval_cases j
+      · rfl
+      · change (1:ℝ)*u 0^2 = 1*v 0^2
+        rw [huv 0 (by decide) rfl]
+      · change (1:ℝ)*u 1 = 1*v 1
+        rw [huv 1 (by decide) rfl]
+  · rintro ⟨A,hA,h⟩
+    have he := h (fun _ => 2*A+1)
+    change |(1:ℝ)*(2*A+1)^2| ≤ A * (1 + ‖fun _ : Fin 1 => 2*A+1‖) ^ (1:ℝ) at he
+    rw [one_mul,abs_of_nonneg (sq_nonneg _),Real.rpow_one,pi_norm_const,Real.norm_eq_abs,
+      abs_of_pos (by positivity)] at he
+    nlinarith
+  · rw [quadratic_budget]
+    norm_num [exponent, quadraticGraph, min_def]
 
 #print axioms vardim_borel_graph_rate
 
