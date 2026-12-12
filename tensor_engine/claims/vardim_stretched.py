@@ -8,6 +8,7 @@ AREA = "VardimStretched"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimRate.BetaStar.Schedule",
     "TensorEngine.Proofs.VardimRate.BorelTails.SingleRow",
+    "TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")
@@ -269,11 +270,28 @@ open VardimReal VardimReal.BorelTails in
 """,
 )
 
+VARDIM_BOREL_G6 = Claim(
+    name="vardim_borel_g6",
+    used_by="No rule consumes this claim",
+    statement="With shared innovations on the full unbalanced lattice, both clipped and tanh gates admit a fixed Borel test for which almost-sure convergence fails.",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ (f : ℝ → ℝ) (_hf : f = clippedGate ∨ f = tanhGate),
+  ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
+    ∀ᵐ E ∂Forward.sharedLaw 2,
+      ¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
+        false (indicatorTest A)) (profileAtTop Bool)
+        (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))
+""",
+)
+
 CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDIM_FORWARD_STRETCHED_IFF,
           VARDIM_LIPSCHITZ_BALANCED_RATE, VARDIM_LIPSCHITZ_STRETCHED_IFF,
           VARDIM_BETA_STAR_RATE, VARDIM_BETA_STAR_SHARP, VARDIM_BETA_STAR_THREE, VARDIM_BETA_STAR_STRETCHED_IFF,
           VARDIM_BOREL_POWER_LOWER,
           VARDIM_BOREL_CONTROLLED_LOWER,
-          VARDIM_BOREL_NO_UNIFORM_EXPONENT)
+          VARDIM_BOREL_NO_UNIFORM_EXPONENT,
+          VARDIM_BOREL_G6)
 
 __all__ = claim_exports(globals())

@@ -40,4 +40,7 @@ theorem vardim_borel_controlled_lower_identity_holds : vardim_borel_controlled_l
 theorem vardim_borel_no_uniform_exponent_identity_holds : vardim_borel_no_uniform_exponent_identity :=
   VardimReal.BorelTails.vardim_borel_no_uniform_exponent
 
+theorem vardim_borel_g6_identity_holds : vardim_borel_g6_identity :=
+  VardimReal.BorelTails.vardim_borel_g6
+
 end TensorEngine

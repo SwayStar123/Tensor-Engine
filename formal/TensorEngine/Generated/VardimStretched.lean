@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/VardimStretched.lean. -/
 import TensorEngine.Proofs.VardimRate.BetaStar.Schedule
 import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
+import TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample
 open MeasureTheory
 open ProbabilityTheory
 open Filter
@@ -137,5 +138,16 @@ def vardim_borel_no_uniform_exponent_identity : Prop :=
     ∃ b : ℝ, 2 < b ∧ BorelTails.Polynomial (oneRow c (powerTest b)) 1 b ∧
       ¬ Upper (oneRow c (powerTest b)) (box 1) (fun _ => BorelTails.center (oneRow c (powerTest b)) (fun _ => 1))
         (fun x => x ^ β) 1
+
+/-- With shared innovations on the full unbalanced lattice, both clipped and tanh gates admit a fixed Borel test for which almost-sure convergence fails.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_g6_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ (f : ℝ → ℝ) (_hf : f = clippedGate ∨ f = tanhGate),
+    ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
+      ∀ᵐ E ∂Forward.sharedLaw 2,
+        ¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
+          false (indicatorTest A)) (profileAtTop Bool)
+          (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))
 
 end TensorEngine
