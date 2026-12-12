@@ -1817,7 +1817,6 @@ formal/TensorEngine/Proofs/ParamControlled/ExternalDefs.lean
 formal/TensorEngine/Proofs/ParamControlled/ExternalOsc.lean
 formal/TensorEngine/Proofs/ParamControlled/FrozenExecution.lean
 formal/TensorEngine/Proofs/ParamControlled/Global.lean
-formal/TensorEngine/Proofs/ParamControlled/LLNRate.lean
 formal/TensorEngine/Proofs/ParamControlled/Mixed.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedGood.lean
 formal/TensorEngine/Proofs/ParamControlled/MixedMaster.lean

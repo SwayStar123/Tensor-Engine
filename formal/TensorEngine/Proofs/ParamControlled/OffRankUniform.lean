@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.OffRankEvents
-import TensorEngine.Proofs.ParamControlled.LLNRate
+import TensorEngine.Proofs.Programs.Rate.MomentLLN
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal
@@ -127,7 +127,8 @@ lemma UniformOff.average {V : Type*} [SeminormedAddCommGroup V] {k : ℕ}
     UniformOff e k (fun θ n E => (∑ i, F (X θ n E) (E i)) / n)
       (∫ ξ, F c ξ ∂(stdPi k)) := by
   intro ε hε
-  obtain ⟨η, hη, D, hD, hlln⟩ := lln_param_reg_off_rank_uniform hF ε hε
+  obtain ⟨η, hη, htail⟩ := lln_param_reg_tail hF hε
+  obtain ⟨D, hD, hlln⟩ := htail 2
   obtain ⟨δ, hδ, C, hC, hb⟩ := hx η hη
   refine ⟨δ, hδ, C+D, ENNReal.add_ne_top.2 ⟨hC,hD⟩, ?_⟩
   intro θ hθ n hn
