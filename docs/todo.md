@@ -41,8 +41,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
-    (Transformer). Open: G1 (transport, on `cl-lc-g1`, held until a caller), G2, X1, the four Adam copies through
-    AdamNet (stage B).
+    (Transformer), X1 (gradient side: kinks). Open: G1 (transport, on `cl-lc-g1`, held until a caller), G2, the four
+    Adam copies through AdamNet (stage B; relu' in the limit chain is the limit-side X1, ≈3k).
     Open per-case bridge: replace `tfNet` by `(tfF c).net` in Spec/ExecEq/Limit/Law, then delete FwdBwd and the hand
     backward (re-adds FwdReg's Reg half from `cl-lc-g3-reg`).
   - Moment, time: research swarms running.
@@ -1319,6 +1319,11 @@ Measured at the grown-map operator (executed ||ΔW||_R over μ N^gain, #350): Ad
 "full"; 0.35–0.39 by step 5; step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift); SOAP at a full-rank
 batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 (cause open; a Marchenko–Pastur gradient spectrum is not
 flat, the noisy regime `EIGENBASIS_DIAGONAL_GRADIENT` excludes).
+
+Exposed moments (time-calculus stage 0, 2026-12-11): a declared `stationary_mean_response` / `integrated_covariance` is
+read in global units on an exposed parameter and under a summed objective, while A, sigma and Delta move
+(`sde.seen_scale`): refuse or state it. Where the routed weight's mean-loss factor k / N lives: its derivation `grad`
+carries experts^-1/2 and `b` is the per-member minibatch mean sigma / sqrt(B k / N); check it is not counted twice.
 
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`
