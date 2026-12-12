@@ -2535,3 +2535,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
   (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
   `ExecBwd.lean`, the step bridge and the Python backward transcription.
+- **Kinks in the generated gradient (2026-12-12, R10 X1).** `AdamNet/FwdKink.lean`: under `FNet.Kinks K` (activations
+  Lipschitz at K with their derivative off K, moment maps differentiable within a set their moments never leave) the
+  times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
+  are countable when K is (`FNet.badTimes_subset_hit`). `transformer_adam_gradient` drops `NormPos`: relu-type act and
+  zero RMS mean squares are covered again.
