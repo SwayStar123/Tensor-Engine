@@ -38,8 +38,9 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Programs.GaussianGrowth
 import TensorEngine.Proofs.Programs.Outer.Regular
-import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.Programs.Stability.Defs
 
 open MeasureTheory ProbabilityTheory Filter
 

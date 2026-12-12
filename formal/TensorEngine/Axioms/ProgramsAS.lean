@@ -31,5 +31,8 @@ namespace TensorEngine
 #print axioms netsor_initial_vectors_identity_holds
 #print axioms netsor_bplike_inputs_identity_holds
 #print axioms netsor_initial_scalars_identity_holds
+#print axioms Rate.lln_param_reg_tail
+#print axioms Rate.netsorGenM_master_fast
+#print axioms Rate.netsor_general_master_fast
 
 end TensorEngine
