@@ -73,7 +73,8 @@ def _supplied_mark(values=None):
 
 
 def _evidence(fields):
-    return Stated("floored divisor base branch", "s", **fields)._validate_evidence()
+    family = "floored divisor eps-free branch"
+    return Stated(f"{family} at h", "s", family=family, **fields)._validate_evidence()
 
 
 def _premised_evidence():

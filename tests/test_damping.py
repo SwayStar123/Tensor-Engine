@@ -212,7 +212,7 @@ def test_stream_memo_accounts_for_solver_context():
         "fixpoint._BOUNDED": "`_memo_key` keys bounded mode. `_stream_solve` replays the appended notes.",
         "fixpoint._SOLVES": "`_stream_solve` selects the memo or bypasses it when the scope is absent.",
         "parametric_explore._work_budget": "Alias of the LP work budget checked by `mutable_lp_state_active`.",
-        "primitives.base._FACT_READS": "The solver uses formed equations and does not walk producers for value facts.",
+        "primitives.base._FACT_READS": "The solver never enters `fact_producers`, so the recorder stays unset.",
         "primitives.base._VISIBLE": "The solver walks no producer graph to compute visible keys.",
         "provenance._CEILINGS": "The solver reads no built shares or their ratio ceilings.",
         "provenance._memo": "The solver reads no graph provenance or initialization zero set.",
@@ -222,7 +222,7 @@ def test_stream_memo_accounts_for_solver_context():
         "rule_memo._TOKENS": "The solver never calls `token` to intern derivation assumptions.",
         "solve._PROBE": "The solver opens no crossover probe scopes for rule evaluation.",
         "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
-        "solve._deriving": "The solver calls no public derive entry point that warns when the core is missing.",
+        "solve._deriving": "Only gates the missing-core warning to the outermost derivation; the solver derives none.",
         "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",
         "solve._gradient_evaluators": "The solver neither evaluates graph gradients nor verifies their certificates.",
         "solve._SWEPT": "Only records the contexts `_sweep` returns. The solver runs no sweeps.",
@@ -527,7 +527,8 @@ def test_an_evaluation_outside_a_derivation_reads_the_init_provenance_once(monke
 
 
 def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
-    """`onset.orders` at another reading, outside any scope, reads the zeros on the derivation's graph."""
+    """`onset.orders` at another reading, outside any scope, evaluates at the derivation's zero set
+    (`provenance.zero_set`), not at none."""
     graph, init = deep_transformer(), {"W_o": "zero"}
     d = derive_for(graph, ADAM, init=init)
     calls, real = [], provenance._init_provenance

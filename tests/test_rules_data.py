@@ -14,7 +14,7 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE, EPS_DAMPED_ONSET,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
                                        GradientScale, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
@@ -45,10 +45,13 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the Adam-sized derivation's statements then the decay's (Adam derives every decay)."""
+    """The export lists exactly the Adam-sized derivation's statements, its parameters' (an eps-damped onset is one
+    parameter's), then the decay's (Adam derives every decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    sized = eps_sized_for(derivation, ADAM).stated
-    assert loaded.derivation_rests_on == (*sized, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
+    sized = eps_sized_for(derivation, ADAM)
+    per_param = (s for found in sized.param_stated.values() for s in found)
+    assert loaded.derivation_rests_on == tuple(dict.fromkeys(
+        (*sized.stated, *per_param, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)))
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
@@ -505,6 +508,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     assert loaded.base_sizes == traced.bases
     _check_rests_on(loaded, derivation, rules)
     assert any(item.consequence or item.special_cases for item in loaded.derivation_rests_on)    # links kept
+    assert EPS_DAMPED_ONSET in loaded.derivation_rests_on       # an undeclared loss law's seed is not attained
 
 
 def test_a_unit_gauge_s_json_round_trips_its_rules_and_base_gains():
@@ -793,7 +797,8 @@ def test_depth_read_structure_override_provenance():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stack = graph.depth_stack(graph.input("x", width), "stack", depth=Mono.of(depth=1))
-    graph.loss(graph.depth_read(stack, "read"), CROSS_ENTROPY)
+    # a second source: over the start alone the read's weight is 1 and its query has no gradient (`DepthRead.flat_at`)
+    graph.loss(graph.depth_read(stack, "read", partial=graph.input("partial", width)), CROSS_ENTROPY)
     assumptions = Assumptions(update_alignment=Structure.INDEPENDENT,
                               structures=(("read", Structure.ALIGNED),))
     derivation = derive(graph, assumptions, init_independent_of=("depth",))

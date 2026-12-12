@@ -903,11 +903,8 @@ def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its
 
 # ----- the branch statement and its check (`assumptions.floor_branch`, `validate.floor_branch`) -----
 
-BRANCH = "floored divisor base branch"
-
-
 def _branch(d):
-    return [s for s in d.stated if s.name == BRANCH]
+    return [s for s in d.stated if s.check == "floor_branch"]
 
 
 def _at_scale(shipped: ShippedModel, factor: float) -> Replayed:
@@ -943,14 +940,16 @@ def test_the_branch_is_stated_where_it_sets_exponents_and_its_check_refutes_a_ba
 
 
 @pytest.mark.parametrize("base_factor", [1.0, 1e-4], ids=["above", "below"])
-def test_no_branch_is_stated_where_both_share_their_exponents(base_factor):
-    """A moment of order 0 on every axis: either branch gives the same exponents, so nothing rests on the choice and
-    the check reads no op."""
+def test_the_branch_is_stated_where_both_share_their_exponents_at_the_solution(base_factor):
+    """A moment of order 0 on every axis at the solution: the branches still differ at the LP's other points (the
+    rows read the input's scale as an unknown), so the side read is stated per op and its check reads the op."""
     from tensor_engine.validate import floor_branch
     d = derive_for(_scaled_mlp(ONE, base_factor), ADAM)
-    assert not _branch(d)
+    (stated,) = _branch(d)
+    bound = floor_bound(_norm(d, "norm"))
+    assert stated.name == f"floored divisor {'floor-bound' if bound else 'eps-free'} branch at norm"
     found = floor_branch(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4), seeds=SEEDS)
-    assert not found.margins and not found.unmeasured
+    assert found.confirmed and set(found.margins) == {"norm"}
 
 
 def test_a_floor_bound_norms_gain_reads_the_attenuated_entries():
