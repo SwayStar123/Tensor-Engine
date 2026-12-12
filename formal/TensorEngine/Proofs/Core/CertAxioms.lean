@@ -8,6 +8,7 @@ namespace TensorEngine.Core.Cert
 #print axioms certified
 #print axioms nondegenerate_met
 #print axioms named_reported
+#print axioms chain_sound
 #print axioms relax_implied
 #print axioms justified_holds
 #print axioms scales_sound
@@ -15,7 +16,6 @@ namespace TensorEngine.Core.Cert
 #print axioms entry_scales
 #print axioms entry_spec
 #print axioms certified_maximal
-#print axioms chain_sound
 #print axioms accepts_strict
 
 end TensorEngine.Core.Cert

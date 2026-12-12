@@ -3,7 +3,7 @@
 Python emits one chain per derivation (`tensor_engine/certificate.py`): one `cert` request, solves and reports
 separated by `solve` lines (`Core/Chain.lean`). The core reports each step `certified <x*> fragment|syntactic <claims>
 <premises> <pins>` or `uncertified: <first rejection>`, each pin certified (`given` or `product`) or uncertified, each
-rejected row's reason and each uncertified coefficient's blocker family (`Rejection.family`). Free text is encoded,
+row rejection and each blocker family (`Rejection.family`). Free text is percent-encoded,
 decoded only after splitting the reply into records.
 Without the core every exponent is `uncertified (core unavailable)`. `check(..., accept=families)` (`cert-whatif`)
 accepts those blocker families: a what-if, never a verdict. Its report names them (`Report.accepted`) and
@@ -80,7 +80,8 @@ given or a product (`Report.justified`).
 ## Rows
 
 **Replay** binds calls to ops and checks the unknown slots, channels, symbolic branches and decided reads. It
-collects claims; it does not discharge their premises. For a saturation at the result, through `cat`, `let` bodies
+collects claims, including those read through gain helpers. Only comparisons of unknowns trigger the symbolic
+branch refusal, not model errors while choosing a branch. For a saturation at the result, through `cat`, `let` bodies
 and taken `ite` branches, `projectMin` runs both operands in model order. `pairedTerms` fuses the left and right
 projections, preserving effects. Ordinary terms give equal operands. A norm thus contributes `min(g + dx - x, g)`
 even in a lower replay.
@@ -94,16 +95,17 @@ row (`belowOther`). Rejections carry their family separately from the text; name
 each output's greatest forward term, recursively reading inputs at their scales. Missing or over-stated readings and
 unstated or decided claim premises fail where needed. Direct returns without a claim need an attained `passthrough`
 row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain its input's
-scale. A call not shown attained, an exactly zero output or a parameter
-without a `sigma` variable needs `attained divisors at <output>`. Premises behind divisor reads are reported for every
-certified coefficient in the solve. For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
+scale. An unrecognized claim-free term, a call not shown attained, an exactly zero output or a parameter without
+a `sigma` variable needs `attained divisors at <output>`. Divisor premises, including the selected attainment
+witnesses' premises, are reported for every certified coefficient in the solve.
+For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
 arms of its minimum must meet the bound and both rows enter the rebuild. Unresolved divisor inputs are refused.
 
 | `why` | checked |
 |---|---|
 | `rule var calls` | a relaxed term in the owned variable's channels minus `var` |
 | `rule A<c> calls` | as above, inputs at attained parts, share none, live update shown attained |
-| `require calls` | a relaxed recipe require, not one rerun at substituted input scales |
+| `require calls` | a relaxed require at the call's own replay |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
 | `none tag reason` | masked |
@@ -116,7 +118,7 @@ a symbolic comparison need not give that minimum: a negative unknown can reverse
 
 In the strict check, `certified_maximal` shows `x*` meets the recipe (`Holds`) at its own capped divisor scales
 (`scales_capped`). Unavailable scales default to 0; `entry_scales` shows those read are available. No point
-meeting it at **any** capped divisor scales improves the target while agreeing on earlier closure targets.
+meeting it at **any** capped divisor scales improves the target while agreeing on earlier targets and pins read.
 `justified_holds` shows why no additional listed rows are needed. Relative to replayed terms, `Divisor.lean` proves
 the cap relaxation (`relax_implied`), recursive maximum (`scales_sound`) and minimum test (`entry_spec`).
 
@@ -131,7 +133,7 @@ may pruning compare unknowns. `prune_exact` proves equal maxima at every point i
 a kept one by constants. Otherwise replay keeps all terms there (`unpruned_max`: unchanged effects and maximum
 where the pruning order holds). A term selector cannot use this argument. Symbolic `maxOf` stays refused.
 
-Unproved: full substitution through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
+Outside the substitution lemma: `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
 `propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report.
 `Proofs/Core/Lookup.lean`:
 every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`), which holds exactly for a graph
@@ -145,12 +147,17 @@ replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rank
 `Proofs/Core/Share.lean`: a replay reads the stated shares and `prd` (`shareOf_replay`). The one share read not decided
 is a whole gain's at share 1 where its terms reach the rule summed or unchanged (`decided_whole_share`): the gain
 is at least at any share at most 1 or none (`propagationGain_le_whole`), so such a replay is marked bound
-(`Expr.overstated`, `whole_share_bound`) and bounds no lower-bound row (`boundRead`): a `lower` replay drops an over-stated `cat` part
-(`Expr.dropOver`, trusted to keep a sublist of terms); attainment reads every branch of a covered read (`attainedRun`).
-A floored divisor's branch (`Core/Linear.lean`, `floorExact`; `Proofs/Core/Floor.lean`): the divisor is at least √m and √eps, so each branch over-states the divisor's reading and the smaller is its limit (trusted, `primitives.norm.through_floor`). A branch termwise below the other by a constant is that limit, not read (`floorExact_below`); another is covered in a monotone position and marked bound like the share (`floor_read_decided`, `floor_read_overstated`), and is read anywhere on its stated per-op premise (`floored divisor <eps-free|floor-bound> branch at <op>`, keyed by the reading `floor_bound=<0|1>` in `Generated.readingsAt`; `floorPremised_stated`); the premise text matching the op line's `floor_bound` is trusted. A gain whose fan-in is at most its fan-out with share at most 1 is free (`propagationGainPart_share_free`: its value is
-the CLT half, whatever the share). A lower-bound row replays at share none, a lower bound on the gain at any share
-(`lower_share_le`), read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share).
-
+(`Expr.overstated`, `whole_share_bound`) and bounds no lower-bound row (`boundRead`): a `lower` replay drops an
+over-stated `cat` part (`Expr.dropOver`, trusted to keep a sublist of terms); attainment reads every branch
+of a covered read (`attainedRun`).
+A floored divisor is at least √m and √eps, so each branch over-states its reading and the smaller is its limit
+(trusted, `primitives.norm.through_floor`). A branch termwise below the other by a constant is that limit
+(`floorExact_below`). Otherwise the read is covered in monotone positions and marked bound like a share
+(`floor_read_decided`, `floor_read_overstated`), or allowed anywhere on its per-op premise
+(`floored divisor <eps-free|floor-bound> branch at <op>`, `floorPremised_stated`). The premise text matching
+the op's `floor_bound` is trusted. A gain with fan-in at most fan-out and share at most 1 is free: the CLT half
+at any such share (`propagationGainPart_share_free`). Lower-bound rows replay at share none (`lower_share_le`),
+read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share).
 Forward independence (`Proofs/Core/Dependence.lean`): varying a shared draw leaves the inputs unchanged over any
 trace (`independent_shared`); varying a block-local copy does so before its layer's carry (`independent_own`).
 Independence and init coherence follow feedback except across a change of copy. Ill-formed streams (including

@@ -261,7 +261,7 @@ structure Replayed where
   claims : List String
   frag : Bool
   attained : Bool
-  direct : List String                   -- stated premises of direct forward routes
+  premises : List String                 -- premises of the selected attainment witnesses
   regimes : List Regime
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
@@ -316,14 +316,16 @@ def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × Strin
     !(c.indep.getD op false && independentPremises.contains premise)
 
 /-- Why the (claim, premise) pairs a replay rests on are not all stated (`none`: they are). A premise the engine's
-    Python decided is not stated, even if also listed stated: the core has no checker for that decision yet. -/
+    Python decided is not stated, even if also listed stated, unless discharged at this use. -/
 def unstated (c : Cert) (rests : List (String × String)) : Option Rejection :=
   let missing := rests.find? fun (_, premise) => !c.stated.contains premise || (c.decided.lookup premise).isSome
   missing.map fun (claim, premise) =>
     match c.decided.lookup premise with
     | some how =>
       let also := if c.stated.contains premise then ", and listed stated" else ""
-      ⟨"decided premise", s!"{claim} rests on {premise}, decided by the engine ({how}){also}: no core fact checker"⟩
+      let why := if independentPremises.contains premise then "not shown by the core at this use"
+        else "no core fact checker"
+      ⟨"decided premise", s!"{claim} rests on {premise}, decided by the engine ({how}){also}: {why}"⟩
     | Option.none => ⟨"unstated premise", s!"{claim} rests on {premise}, not stated"⟩
 
 /-- The channels whose terms a variable of this kind bounds: `F` a forward scale, `D<c>` / `A<c>` a change in `c`, a
@@ -419,8 +421,6 @@ def callChannels (kind : String) : List String :=
 def recipeCalls (c : Cert) (kind : String) (j : Nat) (channel : String) : List Nat :=
   (List.range c.calls.length).filter (recipeCall c kind j channel)
 
-/-! ### Recipe checks on replayed data -/
-
 /-! ### Parsing (`tensor_engine/certificate.py` writes it) -/
 
 def rat (s : String) : Except String Rat :=
@@ -510,8 +510,7 @@ def gop (tokens : List String) : Except String GOp := do
          psum := Protocol.str f "psum" "0" == "1", loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
-         fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget",
-           "unit", "mapped",
+         fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
            "split", "zero", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
@@ -555,8 +554,8 @@ def line (c : Cert) (l : String) : Except String Cert := do
 
 def parse (text : String) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := [], axis := "", order := [],
-                        lp := ⟨[], [], 0, [], [], [], [], [], []⟩, calls := [], whys := [],
-                        assume := [], stated := [], decided := [] }
+                        lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
+                        calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)

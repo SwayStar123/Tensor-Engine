@@ -20,7 +20,7 @@ partial def reach (lp : Certificate) (todo seen : List Nat) : List Nat :=
   | j :: rest => if seen.contains j then reach lp rest seen else reach lp (reads lp j ++ rest) (j :: seen)
 
 /-- Step `k` and the steps it reads, transitively (their indices, ascending). -/
-def closure (lp : Certificate) (k : Nat) : List Nat := ((reach lp (reads lp k) []).insert k).mergeSort (· ≤ ·)
+def closure (lp : Certificate) (k : Nat) : List Nat := (reach lp [k] []).mergeSort (· ≤ ·)
 
 /-- The rows with each rejected one replaced by `0 ≤ 0`. -/
 def masked (rows : List Row) (errors : List (Option Rejection)) : List Row :=

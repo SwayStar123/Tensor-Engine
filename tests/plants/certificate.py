@@ -412,7 +412,7 @@ def _norm(crop: bool) -> certificate.Emitted:
 
 
 def _divisor(zero=False, crop=False, omit=False):
-    """The norm reads a or its crop z, not b. Only the exact minimum variable family is accepted."""
+    """The norm reads a or its crop z, not b. Accept init coherence: a zero also disables the CLT check."""
     emitted = _norm(crop)
     lines = [line.replace("zero=0", f"zero={int(zero)}", 1) if line.startswith("op 0 ") else line
              for line in emitted.text.splitlines() if not line.startswith("decided ")

@@ -109,7 +109,7 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   let read := l.calls.filterMap (fun k => (replays.getD k (.error (.other ""))).toOption) ++ l.reruns
   let claims := (read.flatMap (·.claims)).eraseDups
   if let some e := unstated c (restsOn c j claims) then throw e
-  let premises := (restsOn c j claims).map (·.2) ++ read.flatMap (·.direct)
+  let premises := (restsOn c j claims).map (·.2) ++ read.flatMap (·.premises)
   pure (claims, premise :: premises, read.all (·.frag))
 
 end TensorEngine.Core.Cert

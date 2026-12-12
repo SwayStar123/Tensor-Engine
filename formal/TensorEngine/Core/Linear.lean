@@ -480,8 +480,8 @@ def Cond.has (p : Expr → Bool) : Cond → Bool
 end
 
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
-    `orElse`'s empty first operand's). -/
-abbrev SpecM := StateT (List String × List String) RuleM
+    `orElse`'s empty first operand's). Only the comparison guards throw in `ExceptT`; model errors stay in `RuleM`. -/
+abbrev SpecM := StateT (List String × List String) (ExceptT String RuleM)
 
 def noteDecided (items : List String) : SpecM Unit := modify fun (d, k) => (d ++ items, k)
 def noteClaims (claims : List String) : SpecM Unit := modify fun (d, k) => (d, k ++ claims)

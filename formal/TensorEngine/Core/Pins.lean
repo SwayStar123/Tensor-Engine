@@ -60,7 +60,8 @@ def justify (prior : List Solved) (c : Cert) (i : Nat) : Checked String :=
     .error ⟨"pinned", "pinned: not given and not a joint ray"⟩
   else match c.weights.mapM (part prior c i) with
     | .error e => .error e
-    | .ok xs => if xs.sum == c.lp.at i then .ok "product" else .error ⟨"pinned", s!"pinned: product is {xs.sum}, not {c.lp.at i}"⟩
+    | .ok xs => if xs.sum == c.lp.at i then .ok "product" else
+      .error ⟨"pinned", s!"pinned: product is {xs.sum}, not {c.lp.at i}"⟩
 
 def pinWhy (prior : List Solved) (c : Cert) (i : Nat) : Option Rejection :=
   match justify prior c i with

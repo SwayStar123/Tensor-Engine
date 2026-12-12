@@ -137,14 +137,10 @@ def free (kind : String) : Bool := ["sigma", "mu", "grown", "alpha"].contains ki
 
 abbrev Scales := List (String × Checked Rat)
 
-/-- Zero at init, including a parameter read at its grown scale. -/
-def zeroInit (c : Cert) (g : GOp) : Bool :=
-  (g.node c).zero
-
 /-- Every claim behind the forward scale, plus its own attainment premise where needed. -/
 def forwardRests (c : Cert) (g : GOp) (rp : Replayed) : List (String × String) :=
-  if !rp.attained || zeroInit c g then restsOn c rp.op ("divisor" :: rp.claims)
-  else rp.direct.map (g.out, ·) ++ restsOn c rp.op rp.claims
+  if !rp.attained || (g.node c).zero then restsOn c rp.op ("divisor" :: rp.claims)
+  else rp.premises.map (g.out, ·) ++ restsOn c rp.op rp.claims
 
 /-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise. -/
 def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Checked (List (Row × Row)) := do
@@ -244,9 +240,8 @@ def varEntries (c : Cert) (rs : List Replay) (ss : Scales) (i : Nat) (kind : Str
 
 /-- A mapped parameter's step bound `mu ≤ 0` (none for a frozen one). -/
 def mappedEntries (c : Cert) (g : GOp) : List Entry :=
-  match Protocol.pctDecode (Protocol.str g.fields "pname" "_") with
-  | .error e => [.error (.other s!"the parameter of {g.out}: {e}")]
-  | .ok p => ((varOf c "mu" p).map fun i => .ok (s!"the step bound of mapped {p}", ⟨[(i, 1)], 0⟩)).toList
+  g.param.toList.flatMap fun p =>
+    ((varOf c "mu" p).map fun i => .ok (s!"the step bound of mapped {p}", ⟨[(i, 1)], 0⟩)).toList
 
 /-- Why op `g`'s rows are not rebuilt (`none`: they are). -/
 def refusedOp (c : Cert) (g : GOp) : Option Rejection :=

@@ -461,7 +461,7 @@ theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict :
     exact ⟨r, hr, fun t ht => hf t (hr' t ht)⟩
 
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
-    its closure's earlier targets. The solved point meets the recipe at its own scales. `exactPoint` defaults
+    its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults
     unavailable scales to 0; `entry_scales` shows every divisor read by a checked entry is available. -/
 theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]? = some step)
     {why : Nat → Option Rejection} (h : verdict c (errors c) (unmet c) why k = none) (hstrict : c.whatIf = []) :
@@ -472,7 +472,7 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
         (∀ j ∈ lp.pins ++ lp.order.take (lp.order.idxOf step.target), y j = solved c j) →
         y step.target ≤ solved c step.target := by
   intro rs lp
-  obtain ⟨_, _, rows, _, hi, hd, _, hfull, hmax, hrows⟩ := certified c k h
+  obtain ⟨_, ⟨t, ht, hm⟩, rows, _, hi, hd, _, hfull, hmax, hrows⟩ := certified c k h
   have hstar := imposed_holds hstrict hi hd (fun r hr => hfull.1 r (List.mem_append_right _ hr))
   refine ⟨hstar, scales_capped hstar, ?_⟩
   intro s y hs hy hfix
@@ -482,8 +482,8 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
     rcases hrows i r hi with rfl | ⟨_, w, _, hw⟩
     · simp [evalR]
     · exact justified_holds hs hy hw hstrict
-  have hm : step.target ∈ lp.order :=
-    List.mem_map.mpr ⟨step, List.mem_filterMap.mpr ⟨k, by simp [closure], hk⟩, rfl⟩
+  have eq := Option.some.inj (ht.symm.trans hk)
+  subst t
   have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible hfix
   simpa only [List.getElem_idxOf] using! hb
 

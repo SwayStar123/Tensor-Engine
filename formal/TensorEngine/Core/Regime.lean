@@ -50,7 +50,7 @@ def fallback (c : Cert) (name : String) (rows : List Entry) : Assessment :=
 def witnessed (c : Cert) (rs : List Replay) : List Replay :=
   rs.map fun r => do
     let rp ← r
-    if !rp.attained || (c.ops[rp.op]?).all (zeroInit c) then
+    if !rp.attained || (c.ops[rp.op]?).all (fun g => (g.node c).zero) then
       throw (Rejection.mk "desideratum coverage" "forward scale not attained without a divisor premise")
     pure rp
 

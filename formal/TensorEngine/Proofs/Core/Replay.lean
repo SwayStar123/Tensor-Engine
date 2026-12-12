@@ -828,9 +828,9 @@ end Main
     plant reaches it): a first operand comparing an unknown is refused, an untainted one specialises. -/
 private def orElseRefused (a : Expr) : Bool :=
   let env : Env := { op := { kind := "" }, xs := [], p := Option.none, ctx := {} }
-  match ((Expr.orElse a .unit |>.specialize env {} []).run ([], [])).run {} with
-  | .error m => m == "an orElse's first operand compares an unknown"
-  | .ok _ => false
+  match ((Expr.orElse a .unit |>.specialize env {} []).run ([], [])).run.run' {} with
+  | .ok (.error m) => m == "an orElse's first operand compares an unknown"
+  | _ => false
 
 #guard orElseRefused (.maxOf (.var .sigma))
 #guard !orElseRefused (.var .sigma)
