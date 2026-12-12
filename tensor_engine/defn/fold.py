@@ -27,6 +27,23 @@ def write(t):
     return None
 
 
+def applies(op, t, branch, weight):
+    if branch.labels != t.stream.labels or t.labels != t.stream.labels:
+        return False
+    if weight is None:
+        return op.param is None and not op.attrs.get("normalized")
+    from ..torch_ops import NORMALIZED_EPS
+    from . import normalise
+    parts = normalise.parts(t.step)
+    if not parts or not op.attrs.get("normalized") or op.param is None:
+        return False
+    _, kind, square, gain, constant, floor, clamp = parts
+    features = tuple(l for l in t.labels if l.sort == term.FEATURE)
+    return (kind == "rms" and not clamp and gain is None and constant is None and floor.value == NORMALIZED_EPS
+            and features == square.over == weight.labels and tuple(l.dim for l in features) == op.param.out_dims
+            and weight.slots == tuple(("out_dims", k) for k in range(len(features))))
+
+
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
 BRANCH_FACTOR = If(NORMALIZED, Sum(K, Need(Var("sigma"), "the step's sigma")), K)

@@ -390,6 +390,7 @@ def _contraction(t, product, visit):
 
 def _fold(t, visit):
     from . import fold, transport
+    require(t.step.labels == t.labels, t, "a fold returning exactly its step axes")
     if t.step is t.stream and (first := fold.singleton(t.step)):
         return Reading(t, (visit(first),), lambda g, n, k, a: g.depth_stack(a, n, t.count), identity())
     x = visit(t.stream)
@@ -410,8 +411,7 @@ def _fold(t, visit):
         b, weight = write
         return Reading(t, (x, visit(b)),
                        lambda g, n, k, a, b: g.residual(a, b, n, scale=k, normalized=n if weight else None),
-                       summary(fold.writes, 2), weight, domain=lambda op: (
-                           bool(op.attrs.get("normalized")) == (weight is not None)))
+                       summary(fold.writes, 2), weight, domain=lambda op: fold.applies(op, t, b, weight))
     require(t.step.labels == t.stream.labels, t,
             "a transport bound for repeated non-additive writes")
     return Reading(t, (x, visit(t.step)), lambda g, n, k, a, b: g.stream_map(a, b, n),
@@ -568,8 +568,8 @@ def read(t: term.Term) -> Reading:
         return known[node]
     if isinstance(t, term.Input):
         # A map returning its operand unchanged is replication with no new digits.
-        from .index_rules import repetitions
-        return repetitions(t, t, tuple(range(len(dims(t)))), visit)
+        from . import index_rules, movement
+        return index_rules.repetitions(t, *movement.repeated_axes(t), visit)
     return visit(t)
 
 
