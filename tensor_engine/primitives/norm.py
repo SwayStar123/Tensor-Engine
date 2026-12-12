@@ -15,11 +15,10 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_
 from ..capture import Law
 from ..checks import Record
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import term
@@ -496,33 +495,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # checks its layout: it keeps its input's
-
-    def lipschitz(self, op, xs, weight, ctx):
-        if couples_slots(op):
-            return no_rule(op, "no bound derived: its statistic sums over batch or position entries, coupling the "
-                               "slots, whose count is not in the shape")
-        if op.attrs["over"].axes is None and feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
-            return no_rule(op, "no bound derived: it normalises the trailing axes, which do not hold its features")
-        # the normaliser (`lipschitz.normaliser`; mean removal first for layer, a projection) per normalised group,
-        # output RMS at most 1 (l2: n^-1/2); the gain then multiplies entrywise
-        c = abs(op.attrs.get("constant_gain", 1.0))
-        # (its groups are feature entries of one slot: the reduction holds no count); an l2 norm's output has unit l2
-        # norm per group, so RMS sqrt(groups / n) over the slot's n features
-        over = op.attrs["over"]
-        unit = (over.groups / extent(ctx, over.extents)) ** 0.5 if op.attrs["norm_kind"] == "l2" else UNIT_BOUND
-        g = const(1.0) if weight is None else weight
-        return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
-                       weight=None if weight is None else c * unit)
-
-    def normalised_rms(self, op, xs, w, ctx):
-        def mean(t, axes):
-            return t.mean(axes, keepdim=True)
-        x = xs[0] - _per_statistic(op, xs[0], mean) if op.attrs["norm_kind"] == "layer" else xs[0]
-        return _per_statistic(op, x.pow(2), mean).sqrt()
-
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
         if kind != "l2" and (why := _not_feature_statistics(op)):
@@ -678,63 +650,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                                                            "over other than all of its features")
         centre = 1 / n if kind == "layer" else 0
         return g.profile * expected(1 - 2 * centre, -2 / n) + expected(centre, 0, 1 / n)
-
-    def limit(self, op, model, xs, layer, name):
-        """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
-        dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
-        axes = model.act_axes(op.output)
-        reduction = op.attrs["over"]
-        over, clamp = reduction.extents, op.attrs.get("clamp", False)
-        grows = [d for d in over if isinstance(d, Dim) and model.layout.grows(d)]
-        coef, power = model.layout.sum_factor(grows)
-        lead = xs[0].value.lead
-        grouped = next((d for d in over if isinstance(d, Dim)), None) if reduction.groups > 1 else None
-        if grouped is not None and model.layout.vsize(grouped) % reduction.groups:
-            raise LimitRefusal(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
-                               f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
-        eps = _eps(op, model.ctx)
-
-        def normalise(a):
-            return _normalise(op, a, None, model.ctx)
-        held = model.eps_moments.get(op.output.name)
-        held = held if lead is not None and op.attrs["norm_kind"] != "l2" else None
-        dims = reduction.executed(len(axes))
-        init = model.init_input(name, xs[0].value)
-        rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
-        sampled = bool(rows) and not power and held is None and lead is not None and lead >= 0    # law-sampled rows
-        if model.at_init:
-            particles = tuple(i for i, axis in enumerate(axes[:len(axes) - len(over)])
-                              if isinstance(axis, Dim) and model.layout.grows(axis)) if sampled else ()
-            found = _degenerate(op, xs[0].value, xs[0].shape, coef, power, eps, held, particles)
-            if found is not None and found[1] and lead is not None and _order(op, xs[0].value, power) > 0 \
-                    and _outgrows(op, xs[0].value, xs[0].shape, coef, power, found[2]):
-                model.refuse(f"{name}: {found[0]}")
-                model.degenerate_at_init(name, None)
-            elif found is not None:
-                model.degenerate_at_init(name, found[0], found[2])
-            else:
-                model.degenerate_at_init(name, None)
-        else:
-            model.record_reach(name, _reach(op, xs[0].value, init, xs[0].shape, coef, power, eps))
-        if clamp:
-            out = _clamped_l2(op, model, xs[0], axes, dims, name, coef, power)
-        elif held is not None:
-            out = _held_eps(op, model, xs[0], axes, dims, name, held)
-        elif op.attrs["norm_kind"] == "l2" and grows:     # eps against the particles' sum, not the true one
-            out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
-                               shift=Fraction(-power, 2), all_orders=True)
-        else:
-            out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=(_share(op, eps), dims, reduction.split(len(axes))), all_orders=True)
-        if sampled:
-            _tail_guard(op, model, name, out, layer, _floor(op, xs[0].value, power, eps) > 0)
-        if op.param is not None:
-            from .. import torch_ops
-            def gain(a, w):
-                channel = op.attrs.get("channel_axis")
-                return torch_ops.gain(a, w if channel is None else torch_ops.channel_gain(w, channel, a.dim()))
-            out = model.tape.bilinear(gain, out, model.param(op, layer), axes, name=name)
-        return out
 
 
 STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum of squares"}

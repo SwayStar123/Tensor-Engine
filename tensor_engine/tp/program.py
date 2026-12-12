@@ -907,7 +907,7 @@ class LimitModel:
         if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
             raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
                                f"{op.output.name!r} is unverified")
-        if not primitive.limit_masked and any(x.mask is not None for x in xs):
+        if any(x.mask is not None for x in xs) and not primitive.limit_masked(op):
             raise LimitRefusal(f"{op.kind} {op.output.name}: an input is key-masked (-inf entries) and the "
                                "op's limit does not read the mask")
         try:

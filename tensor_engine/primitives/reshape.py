@@ -654,7 +654,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                                         f"{sc.ctx.numel(op.output.dims)}")
         return kept.reshape(-1)
 
-    limit_masked = True
+    def limit_masked(self, op):
+        return True
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.tape import regroup

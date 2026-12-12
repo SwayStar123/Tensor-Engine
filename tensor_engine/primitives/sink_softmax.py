@@ -33,7 +33,6 @@ from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono, mono_max
 from ..defn import term
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from . import softmax
@@ -147,12 +146,6 @@ class SinkSoftmax(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
-        # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
-        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
-                       keys=key_count(op, ctx), also={"max": const(1.0)})
-
     def constants(self, op, step):
         from .dependence import softmax_constants
         return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
@@ -201,17 +194,6 @@ class SinkSoftmax(Primitive):
         import torch
         return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
 
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        """A smooth map of the scores (bounded) and the sink logit (bounded), expanded in the width; the scores' key mask
-        sets those entries to -inf inside the map."""
-        x, plain = xs[0], model.fn(op)
-        fn = plain
-        if x.mask is not None:
-            masked = x.mask
-            fn = lambda s, w: plain(s.masked_fill(masked, float("-inf")), w)
-        return model.tape.smooth(fn, [x, model.param(op, layer)], [None, None], x.axes, name=name)
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

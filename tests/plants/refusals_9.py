@@ -643,8 +643,6 @@ FEATURE_SOFTMAX = {
         lambda: FeatureSoftmax().predict(_feature_softmax().producer, [(1.0, 0.0)],
                                          SimpleNamespace(size=lambda dim: 4)),
         raises=DerivationError),
-    "tensor_engine.primitives.feature_softmax:FeatureSoftmax.limit": Plant(
-        lambda: _group_limit(2), lambda: _group_limit(1), raises=LimitRefusal),
 }
 
 

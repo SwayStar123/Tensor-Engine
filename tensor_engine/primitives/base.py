@@ -64,7 +64,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
 from .. import lineage, measurable, provenance, rules
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -73,7 +73,6 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADE
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
-from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import contractions, pointwise, term
@@ -1686,17 +1685,21 @@ class Primitive:
     # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
         """The output's tape node from the inputs' (which series operation the op is)."""
-        raise LimitRefusal(f"limit of op kind {self.kind!r}")
+        from ..defn.limit import lower
+        return lower(self.defn(op).out, op, model, xs, layer, name)
 
     # its `limit` implements extended-real scores via `tp.tape.Node.mask`
-    limit_masked: bool = False      # Top: `tp.program` refuses a key-masked input
+    def limit_masked(self, op):
+        from ..defn.limit import masked
+        return masked(self.defn(op).out)
 
     def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output (an op linear in
         that input with a deterministic coefficient carries it); None: no rule, and the limit refuses that output (a
         zero limit read off a fluctuating input is not an exact zero).
         Top: the limit refuses an undeclared fluctuation."""
-        return None
+        from ..defn.limit import fluctuation
+        return fluctuation(self.defn(op).out, op, model, layer, exponent, coef)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op: Op, xs: list, y: Moments, sc):
@@ -1722,35 +1725,46 @@ class Primitive:
         `lipschitz.Measured` ``xs`` and its parameter's norm symbol ``weight`` (a `lipschitz.Bound`, None without one;
         the norm `weight_norm` measures). ``ctx``: the execution context at the shape (with ``seq_len``). A variant
         without a finite bound returns `lipschitz.no_rule` with its reason."""
-        raise NotImplementedError(f"{self.kind}: no Lipschitz rule")
+        from ..defn.bounds import bound
+        return bound(self.defn(op).out, op, xs, weight, ctx)
 
     def weight_norm(self, op: Op, w, ctx) -> float:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64): the use's
         `param_geometry.ParamNorm`, the norm `calculus.Dual` steps in."""
         from ..param_geometry import norm_value, use_norm
+        from ..defn import term as t
+        match self.defn(op).out:
+            case t.Co(fn="add", args=(_, t.Move(ix=t.Aff() as crop, args=(t.Param(),)))):
+                from .bias import Bias
+                lo, hi = Bias._slice_bounds(op, len(w), ctx.size(crop.window.dim))
+                w = w[lo:hi]
         return norm_value(use_norm(op), len(op.param.group_dims), w)
 
     def normalised_rms(self, op: Op, xs: list, w, ctx):
         """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its
         parameter as used (torch), what its premise symbol bounds from below (`lipschitz.measured_floors`)."""
-        raise NotImplementedError(f"{self.kind} normalises nothing")
+        from ..defn.bounds import rms
+        return rms(self.defn(op).out, op, xs, w, ctx)
 
     def spread_heads(self, op: Op) -> dict:
         """Operand index -> the dims indexing the heads it is read per (its `lipschitz.spread` premise); {}: none.
         Top: only the op's own Lipschitz rule reads it."""
-        return {}
+        from ..defn.bounds import heads
+        return heads(self.defn(op).out)
 
     def lipschitz_layouts(self, op: Op) -> bool:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound.
         Top: no bound off trailing layouts."""
-        return False
+        from ..defn.bounds import layouts
+        return layouts(self.defn(op).out)
 
     # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
     def netsor(self, op: Op, ctx):
         """The op at init as a `netsor` instruction (``ctx``: the execution context at the shape), or `netsor.Outside`
         with the reason it is none (the default: only the ops a width theorem is stated for override it)."""
-        return Outside(f"{self.kind} {op.output.name!r}: not a NETSOR instruction at init")
+        from ..netsor import instruction
+        return instruction(self.defn(op).out, op, ctx)
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:

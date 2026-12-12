@@ -22,10 +22,9 @@ from dataclasses import replace
 from typing import Literal, get_args
 
 from ..capture import averaged
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import FirstStepRefused
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import factor, scaled
 from ..defn.rules import X, derive
 from ..defn.mask import Inverted, NOISE_CHANNEL
 from ..defn import pointwise, term
@@ -137,15 +136,6 @@ class Dropout(Primitive):
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
-        p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
-        return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
-
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:
             if ctx.training:
@@ -189,37 +179,6 @@ class Dropout(Primitive):
         out = masked(x)
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                         **({} if q == 1 else _dropped(xs[0], q)))
-
-    def limit(self, op, model, xs, layer, name):
-        """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
-        ``r^(2e)`` correction. Reject coordinate masks because their growing trial count needs a separate aggregate
-        limit."""
-        import torch
-        from ..tp.series import Series, WINDOW
-        x, f = xs[0], model.factor(op)
-        rho = math.sqrt(op.attrs["p"] / (1 - op.attrs["p"])) * f.coef
-        if not model.ctx.training or rho == 0:
-            return x
-        if f.exp < 0 and op.attrs["per"] == "example":
-            if 2 * f.exp < -WINDOW:
-                raise LimitRefusal(
-                    f"dropout {op.output.name}: fading per-example correction r^{2 * f.exp} exceeds the "
-                    f"series window r^-{WINDOW}"
-                )
-            shape = (x.shape[0],) + (1,) * (len(x.shape) - 1)
-            ones = torch.ones(shape, dtype=model.dtype)
-            mask = Series.of(ones) + Series.of(ones).scale(rho * rho, 2 * f.exp)
-            return _masked(model, x, mask, shape, name)
-        if f.exp != 0:
-            case = "coordinate rare events" if f.exp < 0 else "a growing noise ratio"
-            raise LimitRefusal(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
-                               f"fixed-particle series limit for {case}")
-        keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
-        shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
-        noise = torch.rand(shape, generator=model.stream(f"op {op.output.name}"), dtype=model.dtype)
-        drawn = (noise < keep).to(model.dtype)
-        mask = Series.of(drawn / keep)
-        return _masked(model, x, mask, shape, name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

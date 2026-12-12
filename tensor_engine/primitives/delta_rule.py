@@ -38,7 +38,6 @@ from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, const, extent, least
 from ..defn.rules import derive
 from ..defn import term
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
@@ -601,34 +600,6 @@ class DeltaRule(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # Per head, in l2 / spectral norms, with |q|, |k|, |v| <= Q, K, V, |beta| <= b, |decay| <= a, e the erasure:
-        # A_t = (I - e beta k k^T) Diag(decay) has ||A_t|| <= rho = a (1 + e b K^2), so ||S_t|| <= sigma = b K V G with
-        # G = sum_{i<T} rho^i. dS_t = A_t dS_{t-1} + dA_t S'_{t-1} + d(beta k v^T)_t, with ||dA|| <= (1 + e b K^2)
-        # |d decay| + e a (K^2 |dbeta| + 2 b K |dk|) and ||d(beta k v^T)|| <= K V |dbeta| + b V |dk| + b K |dv|, gives
-        # ||dS_t|| <= G x (those terms), and do_t = S_t^T dq + dS_t^T q'. A head's l2 norm is at most the slot's
-        # (sqrt(numel) RMS); the output's RMS over H dv features is at most a head's l2 norm / sqrt(dv).
-        slots = op.attrs["slots"]
-        s, dims = dict(zip(slots, xs)), dict(zip(slots, (t.dims for t in op.inputs)))
-        root = {name: extent(ctx, dims[name]) ** 0.5 for name in ("q", "k", "v")}
-        q, k, v = (least(root[n] * s[n].size_in("rms"), extent(ctx, dims[n][-1:]) ** 0.5 * s[n].size_in("max"))
-                   for n in ("q", "k", "v"))
-        b = s["beta"].size_in("max") if "beta" in s else const(1.0)
-        a = s["decay"].size_in("max") if "decay" in s else const(1.0)
-        e = 1.0 if op.attrs["erase"] else 0.0
-        rho = a * (1 + e * b * k * k)
-        g = const(1.0)
-        for _ in range(ctx.seq_len - 1):
-            g = 1 + rho * g
-        sigma = b * k * v * g
-        out = extent(ctx, dims["v"][-1:]) ** -0.5
-        reads = q * g * out
-        lips = {"q": sigma * root["q"] * out, "k": reads * (2 * e * a * b * k * sigma + b * v) * root["k"],
-                "v": reads * b * k * root["v"], "beta": reads * (e * a * k * k * sigma + k * v),
-                "decay": reads * sigma * (1 + e * b * k * k)}
-        return OpBound(tuple("max" if name in ("beta", "decay") else "rms" for name in slots),
-                       tuple(lips[name] for name in slots), q * sigma * out)
-
     def constants(self, op, step):
         # o_t[v] is an exact zero when q_t is, or when no write s <= t has reached the state's column v
         from .dependence import zero_unless
@@ -636,64 +607,6 @@ class DeltaRule(Primitive):
         return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-
-    def limit(self, op, model, xs, layer, name):
-        """The scan unrolled exactly (claims.DELTA_RULE_UNROLL) into series operations, so the matrix state (dk x dv, two
-        growing sides) is never formed. o_t = sum_s beta_s c_ts v_s with c_ts = q_t . Phi(t, s) k_s, and the vectors
-        u_s^(t) = Phi(t, s) k_s for the sources s <= t at once (an axis of the array, grown by one slot per position)
-        follow u <- (I - e beta_t k_t k_t^T) Diag(alpha_t) u, then slot t := k_t (one outer product with k_t: the
-        erase's coefficients, minus the empty slot's 1): a product with the decay (elementwise), a moment over dk
-        (k_t . u), the outer product, and a moment over dk again for the scores. Each is a tape operation, so a sum over
-        a growing key dim is a moment (an odd integrand vanishes in the LLN limit and, as the scores have a fixed size,
-        is kept as its CLT fluctuation) and the backward pass is the tape's, step by step (the scan is a checkpoint:
-        its steps are recomputed there, not kept). Exact in the limit; every approximation is the
-        tape's (moments are LLN limits)."""
-        from ..tp.series import Scalar, Series
-        from ..tp.tape import Node
-        tape, slots = model.tape, op.attrs["slots"]
-
-        def scan(*nodes):
-            s = dict(zip(slots, nodes))
-            q, k, v = s["q"], s["k"], s["v"]
-            decay, beta, erase = s.get("decay"), s.get("beta"), op.attrs["erase"]
-            T = q.shape[1]
-            lead_axes, dk, dv = tuple(q.axes[2:-1]), q.axes[-1], v.axes[-1]
-            key_moment = (dk,) if model.layout.grows(dk) else ()
-            state_axes = ("B", "S") + lead_axes + (dk,)
-
-            def at(x, t):
-                return model.fixed_map(x, lambda a: a[:, t], ("B",) + tuple(x.axes[2:]))
-
-            reads = []
-            for t in range(T):
-                qt, kt = at(q, t), at(k, t)
-                if t == 0:          # the memory holds the first key alone
-                    state = model.fixed_map(kt, lambda a: place_source(a, 0, 1), state_axes)
-                else:               # sources 0 .. t - 1, then the empty slot t
-                    if decay is None:
-                        state = model.fixed_map(state, grow_sources, state_axes)
-                    else:
-                        state = tape.bilinear(decay_state, at(decay, t), state, state_axes)
-                    if erase:
-                        proj = tape.bilinear(key_read, kt, state, ("B", "S") + lead_axes, moment=key_moment)
-                        if beta is not None:
-                            proj = tape.bilinear(head_gate, at(beta, t), proj, proj.axes)
-                        # the erase and the write of slot t (empty, so its read is 0) as one outer product with k_t
-                        unit = proj.zeros(tape.dtype)
-                        unit[:, t] = 1.0
-                        slot = Node.leaf(Series.of(unit), proj.axes, proj.shape)
-                        write = tape.add(tape.scale(proj, Scalar(-1.0)), slot)
-                        state = tape.add(state, tape.bilinear(key_write, write, kt, state_axes))
-                    else:
-                        state = tape.add(state, model.fixed_map(kt, lambda a, t=t: place_source(a, t, t + 1), state_axes))
-                scores = tape.bilinear(key_read, qt, state, ("B", "S") + lead_axes, moment=key_moment)
-                if beta is not None:
-                    scores = tape.bilinear(source_gate, beta, scores, scores.axes)
-                read = tape.bilinear(read_sources, scores, v, ("B",) + lead_axes + (dv,))
-                reads.append(model.fixed_map(read, lambda a: a.unsqueeze(1), model.act_axes(op.output)))
-            return tape.concat(reads, 1, model.act_axes(op.output), name)
-
-        return tape.checkpoint(scan, xs)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

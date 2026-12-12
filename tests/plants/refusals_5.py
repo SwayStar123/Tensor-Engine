@@ -605,7 +605,7 @@ CONCAT = {
             (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
     "tensor_engine.primitives.concat:Concat.validate_shape": Plant(lambda: _concat_shape(both=10), _concat_shape,
                                                                    raises=ValueError),
-    "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
+    "tensor_engine.defn.limit:_concat": Plant(lambda: _concat_limit("features"),
                                                           lambda: _concat_limit("positions"), raises=LimitRefusal),
     "tensor_engine.primitives.concat:Concat.first_step": tuple(
         Plant(lambda p=parts: _concat_first_step("positions", p), lambda: _concat_first_step("positions"),

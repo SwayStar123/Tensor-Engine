@@ -252,7 +252,8 @@ class Expand(BaseValue, Gather, Primitive):
                         gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
                         row_atom=xs[0].row_atom)
 
-    limit_masked = True
+    def limit_masked(self, op):
+        return True
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats

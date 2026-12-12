@@ -6,8 +6,6 @@ import math
 from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
-from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn.rules import X, derive
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
@@ -98,9 +96,6 @@ class Stream(InitRows, BaseValue, Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
 
-    def netsor(self, op, ctx):
-        return Identity()
-
     def base_value(self, op, bases, graph):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
         induction over the layers each typical layer's is; centred, and its mean's moment kept, where every update
@@ -182,12 +177,6 @@ class Stream(InitRows, BaseValue, Primitive):
     def odd_slots(self, op):
         return (0,)                         # linear in x
 
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])
-
     def constants(self, op, step):
         return step.constants[0]
 
@@ -199,9 +188,3 @@ class Stream(InitRows, BaseValue, Primitive):
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,     # the identity
                         structured=True, along=xs[0].along)
-
-    def limit(self, op, model, xs, layer, name):
-        return xs[0]
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef

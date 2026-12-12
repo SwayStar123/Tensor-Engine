@@ -42,7 +42,6 @@ from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUC
                            Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..defn import term
@@ -301,20 +300,6 @@ class Pool(BaseValue, Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # per output channel: |sum_j p_j dv_j| <= max_j |dv_j| (p fixed), and a logit change moves it by
-        # Cov_p(dz, v) <= max_j |dz_j| max_j |v_j| (Popoviciu); sum_c max_j u_j[c]^2 over the m pooled positions is at
-        # most min(m, D_out) times a position's sum of squares: RMS factor sqrt(min(m, D_out) D_in / D_out). The bias
-        # is measured as columns (its largest per-channel RMS over its S slots), so max |db| <= sqrt(S) times it
-        d_in, d_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
-        m = extent(ctx, (op.attrs["block"],)) * (2 if op.attrs["overlap"] else 1)
-        spread = (least(m, d_out) * d_in / d_out) ** 0.5
-        v = xs[0]
-        top = v.size_in("max")
-        slots = None if weight is None else extent(ctx, op.param.shape[:1]) ** 0.5
-        return OpBound(("rms", "rms"), (spread, spread * top), least(top, spread * v.size_in("rms")),
-                       weight=None if weight is None else slots * top, also={"max": top})
-
     def constants(self, op, step):
         import torch
 
@@ -466,17 +451,6 @@ class Pool(BaseValue, Primitive):
         # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
         share = (1 - rho) * mean_sum_p2(n, math.hypot(z_rms, bias)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
-
-    def limit(self, op, model, xs, layer, name):
-        """A smooth map of the values (linear), the logits (bounded) and the positional bias (bounded), expanded in the
-        width; the blocks and the overlap are fixed index maps along the positions (the output has T / r of them)."""
-        values, logits = xs
-        block, overlap = model.ctx.size(op.attrs["block"]), op.attrs["overlap"]
-        inputs = [values, logits]
-        if op.param is not None:
-            inputs.append(model.param(op, layer))
-        return model.tape.smooth(lambda v, z, *b: pool(v, z, block, *b, overlap=overlap), inputs,
-                                 [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation

@@ -7,6 +7,14 @@ from ..errors import FirstStepRefused
 from . import term
 
 
+def slots(rec):
+    """After scan.rank_one: optional strength on the write, erasure on the carry and decay on the state."""
+    carry, update = rec.next.args
+    erase = isinstance(carry, term.Co) and carry.fn == "sub"
+    names = ("q", "k", "v") + ("beta",) * isinstance(update.args[0], term.Co)
+    return names + ("decay",) * (len(rec.at) > len(names)), erase
+
+
 def moments(rec: term.Rec, op, xs, ctx):
     """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
     channels exchangeable and sign-symmetric (independence and exchangeability: `INDEPENDENT_INPUTS`), ||k|| = K
@@ -24,14 +32,10 @@ def moments(rec: term.Rec, op, xs, ctx):
     aggregation are not. g psi > 1 (a state growing with T) is refused."""
     import numpy as np
     from ..primitives.delta_rule import _atoms, _grows, gate_laws
-    # scan.rank_one has established the read, key and write slots and the shared erasure path.
-    carry, update = rec.next.args
-    erase = isinstance(carry, term.Co) and carry.fn == "sub"
-    strength = isinstance(update.args[0], term.Co)
+    names, erase = slots(rec)
     key = rec.at[1].labels[-1]
-    names = ("q", "k", "v") + ("beta",) * strength
-    channel = len(xs) > len(names) and key in rec.at[-1].labels
-    s = dict(zip((*names, "decay"), xs))
+    channel = "decay" in names and key in rec.at[-1].labels
+    s = dict(zip(names, xs, strict=True))
     dk = ctx.numel((key.dim,))
     (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
     beta, rho_beta = s.get("beta", (1.0, 1.0))

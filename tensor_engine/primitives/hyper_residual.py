@@ -12,7 +12,6 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
@@ -416,20 +415,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         written = write.reshape(*write.shape, *[1] * (branch.dim() - lead)) & branch.unsqueeze(lead)
         return zero_unless(mixed | written, step.out_shape)
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # per slot X' = M^T X + c w b^T: ||M^T X||_F <= ||M||_F ||X||_F and ||w b^T||_F = ||w|| ||b||, each product
-        # bilinear; an entry is at most max_k sum_j |M_jk| max |X| + |c| max |w| max |b|
-        stream, mixing, write, branch = xs
-        c = factor(ctx, op)
-        r = stream.numel ** -0.5
-        column = least(mixing.size_in("l1"), write.numel * mixing.size_in("max"))
-        return OpBound(("rms",) * 4,
-                       (mixing.l2(), r * mixing.numel ** 0.5 * stream.l2(),
-                        c * r * write.numel ** 0.5 * branch.l2(), c * r * branch.numel ** 0.5 * write.l2()),
-                       r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
-                       also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
-
     def defn(self, op):
         """One stream step: transport the old streams and add the scaled branch write."""
         from ..torch_ops import hyper_update
@@ -488,19 +473,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
                         uses=mix_uses(sc, parts), structured=True, along=summed(along_parts, n),
                         **sum_flags([mixed, written]))
-
-    # ----- the infinite-width limit ----------------------------------------------------------------------------------
-    def limit(self, op, model, xs, layer, name):
-        """The mixed stream (bilinear in the mixing and the stream, summed over the n streams: a fixed dim) plus the
-        residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
-        its backward sums over the growing features, which the tape counts)."""
-        from ..torch_ops import mix_streams, write_streams
-        stream, mixing, write, branch = xs
-        axes = model.act_axes(op.output)
-        tape = model.tape
-        mixed = tape.bilinear(mix_streams, mixing, stream, axes)
-        written = tape.bilinear(write_streams, write, branch, axes)
-        return tape.add(mixed, tape.scale(written, model.factor(op)), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

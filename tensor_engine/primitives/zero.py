@@ -5,7 +5,6 @@ from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import scaled
 from ..defn import pointwise, term
 from ..defn.rules import X, derive
 from .base import Dependence, OwnGains, Primitive, Sums, rescaled
@@ -64,12 +63,6 @@ class Zero(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0], 0.0)                     # a constant output
-
     def constants(self, op, step):
         import torch
         return torch.zeros(step.out_shape, dtype=torch.float64)
@@ -80,10 +73,6 @@ class Zero(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
         return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0)
-
-    def limit(self, op, model, xs, layer, name):
-        from ..tp.series import Scalar
-        return model.tape.scale(xs[0], Scalar(0.0), name)
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

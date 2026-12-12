@@ -12,14 +12,12 @@ from ..capture import shifted
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..defn.rules import W, X, derive
 from ..defn import pointwise, term
 from .base import (first_order, ALL, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
-from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
 
@@ -136,12 +134,6 @@ class AddedParameter(Primitive):
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
 
-    # ----- execution --------------------------------------------------------------------------------------------------
-    def netsor(self, op, ctx):
-        if not op.param.zero_init:
-            return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
-        return Identity()
-
     def channel_law(self, op, inner):
         """A zero-init bias is the identity at init."""
         return inner() if op.param.zero_init and op.param.pretrained is None else None
@@ -151,10 +143,6 @@ class AddedParameter(Primitive):
         import torch
         return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
 
-    limit_masked = True
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef
 
 
 class Bias(AddedParameter):
@@ -263,25 +251,6 @@ class Bias(AddedParameter):
         invisible = POSITION in out or (KEYS in out and key_constant)
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise, or a channel axis it checks
-
-    def lipschitz(self, op, xs, weight, ctx):
-        axis, layout = op.attrs.get("channel_axis"), layout_of(op.inputs[0])
-        added = trailing(op.inputs[0]) if axis is None else (
-            None if layout is None else (axis % len(layout) - len(layout),))
-        if feature_axes(op.inputs[0]) != added:
-            return no_rule(op, "no bound derived: no layout shows the axes it adds along are the feature axes")
-        # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
-        return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
-
-    def weight_norm(self, op, w, ctx):
-        if op.attrs.get("param_slice") is not None:          # its slice is its block
-            lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
-            w = w[lo:hi]
-        return super().weight_norm(op, w, ctx)
-
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
         std = _init_std(op, ctx)[1]
@@ -314,16 +283,6 @@ class Bias(AddedParameter):
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
                         structured=True, along=_random_bias_along(op, xs[0], std, ctx),
                         **raised(xs[0], std * std))     # by the init's mean square
-
-    def limit(self, op, model, xs, layer, name):
-        parameter = model.param(op, layer)
-        if op.attrs.get("param_slice") is not None:
-            size = model.shape.size(model.graph, op.param.out_dims[0].name)
-            expected = model.shape.size(model.graph, op.attrs["bias_dims"][0].name)
-            lo, hi = self._slice_bounds(op, size, expected)
-            parameter = model.fixed_map(parameter, lambda value: value[lo:hi],
-                                              (op.attrs["bias_dims"][0],), f"{name}.parameter_slice")
-        return model.tape.add(xs[0], parameter, name)
 
 
 def _init_std(op, ctx) -> tuple[float, float]:

@@ -48,3 +48,80 @@ def mixture_axis(out):
                         and total.over == over):
                     return over[0]
     return None
+
+
+
+def scaled_sum(out):
+    """A sum with the fused multiplier and optional base-count conversion, restoring singleton axes."""
+    match out:
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())), term.Const(labels=()))):
+            mean = True
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Const(labels=()))), term.Fac())):
+            mean = True
+        case term.Co(fn="mul", args=(x, term.Fac())):
+            mean = False
+        case _:
+            return None
+    kept = isinstance(x, term.Move)
+    while isinstance(x, term.Move) and isinstance(x.ix, term.Bc) and x.ix.extent == 1:
+        x = x.args[0]
+    if isinstance(x, term.Red) and isinstance(x.arg, term.Input):
+        return x, kept, mean
+    return None
+
+
+def pairwise(dot):
+    """The two sides have distinct positions, both retained, unlike weights shared across keys."""
+    a, b = dot.args
+    return (any(l.sort == term.KEY and l not in a.labels for l in dot.labels)
+            and any(l.sort == term.POSITION and l not in b.labels for l in dot.labels))
+
+
+def row(out):
+    """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
+    t = out
+    match t:
+        case term.Ein(args=(weights, term.Pred(pred=("=", _, _)))):
+            t = weights
+    match t:
+        case term.Co(fn="div", args=(term.Co(fn="exp", args=(term.Co(fn="sub", args=(z, shift)),)) as e, den)):
+            pass
+        case _:
+            return None
+    sink = None
+    match den:
+        case term.Co(fn="add", args=(total, term.Co(fn="exp", args=(term.Co(fn="sub", args=(s, a)),)))):
+            if a is not shift or not isinstance(s, term.Param) or not (
+                    isinstance(shift, term.Co) and shift.fn == "max" and shift.args[1] is s):
+                return None
+            den, shift, sink = total, shift.args[0], s
+    if not (isinstance(den, term.Red) and den.how == "sum" and den.arg is e and len(den.over) == 1
+            and isinstance(shift, term.Red) and shift.how == "max" and shift.arg is z and shift.over == den.over):
+        return None
+    axis, = den.over
+    if t is not out:
+        if axis.sort != term.POSITION or not isinstance(z, term.Co) or z.fn != "where":
+            return None
+        shown, x, hidden = z.args
+        if not (isinstance(shown, term.Pred) and isinstance(hidden, term.Const) and hidden.value == -float("inf")
+                and isinstance(x, term.Input) and out.labels == x.labels and out.args[1].pred[1] == axis):
+            return None
+    return axis, z, sink
+
+
+def balancing(out):
+    """Log-domain Lipschitz cost: a softmax followed by divisions by positive row or column totals plus eps."""
+    x, steps, last = out, 0, None
+    while isinstance(x, term.Co) and x.fn == "div":
+        match x.args:
+            case (a, term.Co(fn="add", args=(term.Red(how="sum", arg=b, over=(axis,)), term.Const() as eps))) if a is b:
+                if axis.sort != term.FEATURE:
+                    return None
+                last = last or axis.dim
+                steps += 1
+                x = a
+            case _:
+                break
+    if steps and isinstance(x, term.Co) and x.fn == "add" and x.args[1] is eps and row(x.args[0]):
+        return last, steps
+    return None

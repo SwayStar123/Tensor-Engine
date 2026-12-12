@@ -603,7 +603,7 @@ DROPOUT = {
                                                                   FirstStepRefused),
     "tensor_engine.primitives.dropout:Dropout.predict": guards(_dropout_predict, (False,), [(True,)],
                                                                FirstStepRefused),
-    "tensor_engine.primitives.dropout:Dropout.limit": guards(_dropout_limit, (0, "coordinate"), [
+    "tensor_engine.defn.limit:_draw": guards(_dropout_limit, (0, "coordinate"), [
         (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
     "tensor_engine.primitives.dropout:Dropout.trace": (
         Plant(lambda: _traced_drop(lambda: _TimmDrop(False), DROP_LIBRARIES["timm"]),
@@ -705,7 +705,7 @@ OFFSETS = {
               lambda: offset_module._constant(_offset_op()), raises=ValueError),
         Plant(lambda: offset_module._constant(_offset_op(buffer_axis=0)), lambda: offset_module._constant(_offset_op()),
               raises=FirstStepRefused)),
-    "tensor_engine.primitives.offset:Offset.limit": guards(_offset_limit, (1.0,), [(float("-inf"),)], LimitRefusal),
+    "tensor_engine.defn.limit:_shift": guards(_offset_limit, (1.0,), [(float("-inf"),)], LimitRefusal),
 }
 
 

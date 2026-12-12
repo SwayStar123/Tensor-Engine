@@ -14,7 +14,6 @@ from __future__ import annotations
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..defn.rules import X, Y, derive
 from ..defn import pointwise, term
@@ -138,12 +137,6 @@ class StreamMap(Primitive):
     def odd_slots(self, op):
         return (1,)
 
-    def lipschitz_layouts(self, op):
-        return True
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return OpBound(("rms", "rms"), (const(0.0), const(1.0)), xs[1].size_in("rms"))
-
     def constants(self, op, step):
         return step.constants[1]
 
@@ -155,9 +148,6 @@ class StreamMap(Primitive):
         from ..step_constants import StepRule
         return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0), g), abs_mean=xs[1].abs,
                         kurt=xs[1].kurt, inherit=True, structured=True, along=xs[1].along)
-
-    def limit(self, op, model, xs, layer, name):
-        return xs[1]
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds

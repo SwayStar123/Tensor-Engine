@@ -317,7 +317,7 @@ NORM = {
     "tensor_engine.primitives.norm:Norm.predict": guards(
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
-    "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
+    "tensor_engine.defn.limit:_radial": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
         ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
@@ -381,7 +381,7 @@ SCORE_BIAS = {
         ({"growing": True},), ({"layout": True},), ({"rows_width": 1},), ({"index": []},), ({"index": [[0, 1], [0]]},)],
         (DerivationError, DerivationError, DerivationError, ValueError, ValueError)),
     "tensor_engine.primitives.score_bias:ScoreBias.validate_shape": guards(_validate_shape, (2,), [(1,)]),
-    "tensor_engine.primitives.score_bias:ScoreBias.limit": guards(_score_bias_limit, (True,), [(False,)],
+    "tensor_engine.defn.limit:_gather": guards(_score_bias_limit, (True,), [(False,)],
                                                                   LimitRefusal),
     "tensor_engine.primitives.grouped:Grouped.grouped": guards(_grouped, (True,), [(False,)]),
     "tensor_engine.primitives.grouped:Grouped.grouped_conv": guards(_grouped_conv, (True,), [(False,)]),

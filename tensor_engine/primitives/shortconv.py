@@ -25,7 +25,6 @@ from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..graph import DENSE, Dim, Graph, Tensor
-from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
@@ -155,14 +154,6 @@ class ShortConv(Primitive):
             return xs[0]
         return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # R = max_c sqrt(K) ||w_c||_2 (the taps' rows norm): |y_t[c]| <= ||w_c|| ||x_{t-K+1..t}[c]|| <= R max |x|, and
-        # sum_c y_t[c]^2 <= sum_c ||w_c||^2 sum_j x_{t-j}[c]^2 <= R^2 / K sum_j ||x_{t-j}||^2 <= R^2 C RMS(x)^2;
-        # linear in w alike, with the taps' change
-        x = xs[0]
-        reach = least(x.size_in("rms"), x.size_in("max"))
-        return OpBound(("rms",), (weight,), weight * reach, weight=reach, also={"max": weight * x.size_in("max")})
-
     def constants(self, op, step):
         from .dependence import zero_unless
         reached, nonzero = step.nonzero(0).clone(), step.nonzero(0)
@@ -217,11 +208,6 @@ class ShortConv(Primitive):
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
                                corr=sc.pair_correlation(x))
         return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)
-
-    def limit(self, op, model, xs, layer, name):
-        """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
-                                   name=name)
 
     def base_gain(self, op, ctx):
         """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""

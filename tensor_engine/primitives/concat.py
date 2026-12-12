@@ -11,10 +11,9 @@ from ..defn import term
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
@@ -271,34 +270,6 @@ class Concat(Gather, Primitive):
             out = provenance.par_merge(out, p)
         return out
 
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # checks its axes
-
-    def lipschitz(self, op, xs, weight, ctx):
-        norms = {x.norm for x in xs}
-        if op.attrs.get("along") == "positions":
-            # the parts' slots side by side: a per-slot norm is the parts' largest (the change at most their sum);
-            # along a pairwise tensor's keys its key sums add
-            keys = None if any(x.keys is None for x in xs) else sum(x.keys for x in xs)
-            if norms == {"keys_l1"}:
-                return OpBound(("keys_l1",) * len(xs), (const(1.0),) * len(xs), sum(x.size for x in xs),
-                               "keys_l1", keys=keys)
-            norm = norms.pop() if len(norms) == 1 and "keys_l1" not in norms else "rms"
-            return OpBound((norm,) * len(xs), (const(1.0),) * len(xs), largest(*(x.size_in(norm) for x in xs)), norm,
-                           keys=keys, also={"max": largest(*(x.size_in("max") for x in xs))})
-        if any(trailing(t) != feature_axes(t) for t in (*op.inputs, op.output)):
-            return no_rule(op, "no bound derived: it joins the trailing axes, which a layout places elsewhere than "
-                               "the features")
-        # the parts' slots joined: ms = sum_i n_i ms_i / n, so RMS <= sum_i sqrt(n_i / n) RMS_i; entries are the parts'
-        top = largest(*(x.size_in("max") for x in xs))
-        if norms == {"max"}:
-            return OpBound(("max",) * len(xs), (const(1.0),) * len(xs), top, "max", keys=xs[0].keys)
-        n = extent(ctx, op.output.dims)
-        share = [(extent(ctx, t.dims) / n) ** 0.5 for t in op.inputs]
-        size = sum(s * x.size_in("rms") for s, x in zip(share, xs))
-        return OpBound(("rms",) * len(xs), tuple(share), size, keys=xs[0].keys, also={"max": top})
-
     def defn(self, op):
         def execute(xs, w, ctx):
             import torch
@@ -417,22 +388,6 @@ class Concat(Gather, Primitive):
         return StepRule(backward, abs_mean=mean(x.abs for x in xs), kurt=mean(x.kurt for x in xs), uses=mixed,
                         positions=xs[0].positions, rms=math.sqrt(mean(ms)))
 
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
-        parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
-        if op.attrs.get("along") != "positions":
-            raise LimitRefusal(f"concat {op.output.name} along features is not executed")
-        import torch
-        pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
-        dim = 2 if pairwise else 1
-        axes = (("B", "P", "K") if pairwise else ("B", "P")) + tuple(op.output.dims)
-        out = model.tape.concat(xs, dim, axes, name)
-        if any(x.mask is not None for x in xs):
-            out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
-                                 dim)
-        return out
 
 
 def _joined_axis(op, rank: int) -> int:

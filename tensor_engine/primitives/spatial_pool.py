@@ -180,7 +180,6 @@ def _fixed(x, config, maximum):
 
 
 class SpatialPool(Primitive):
-    limit_masked = False
     kind = "spatial_pool"
     assumes = ()
     sums_operands = False

@@ -12,11 +12,10 @@ import numpy as np
 from .. import provenance, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..defn import term
 from ..graph import Graph, Tensor, exact_count
-from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from .base import (first_order, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
@@ -154,12 +153,6 @@ class Softmax(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute
-        # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
-        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=key_count(op, ctx),
-                       also={"max": const(1.0)})
-
     def constants(self, op, step):
         import torch
 
@@ -181,23 +174,6 @@ class Softmax(Primitive):
         # the attend reads its weights at these classes
         return StepRule(score_backward(sc, op.inputs[0], rows), classes=xs[0].score_classes)
 
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        import torch
-        x = xs[0]
-        fn = model.fn(op)
-        if x.mask is not None:          # the scores' key mask: those entries are -inf, their weights exactly 0
-            hidden = x.mask.expand(x.shape)
-            if _mask(op) == "causal":       # the op's own mask hides the future keys too
-                queries, keys = x.shape[1:3]
-                future = ~torch.ones(queries, keys, dtype=torch.bool).tril()
-                hidden = hidden | future.reshape(1, queries, keys, *[1] * (len(x.shape) - 3))
-            if bool(hidden.all(x.axes.index("K")).any()):
-                raise LimitRefusal(f"{name}: a fully masked softmax row produces NaNs in execution")
-            masked, plain = x.mask, fn
-            fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
-        return model.smooth(fn, op, x, x.axes, name)
 
 
 def row_weights(op, sink=None):

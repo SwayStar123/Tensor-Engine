@@ -24,11 +24,10 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused
 from ..exponents import ONE, is_mono
 from ..defn import term
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map
 from .base import (first_order, ANY, FEATURES, POSITION, SCALE, Dependence, Primitive,
@@ -180,16 +179,6 @@ class FeatureSoftmax(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
-    def lipschitz(self, op, xs, weight, ctx):
-        if "groups" in op.attrs:
-            # the Jacobian diag(p) - p p^T has l_inf row sums 2 p_e (1 - p_e) <= 1/2, and every weight is at most 1
-            return OpBound(("max",), (const(0.5),), const(1.0), "max")
-        # per row of N entries ||dp||_2 <= ||dp||_1 <= max |ds| (softmax's l1 bound) and ||p||_2 <= 1: over a slot's
-        # numel / N rows the RMS change is at most max |ds| / sqrt(N) and the RMS at most 1 / sqrt(N)
-        n = extent(ctx, (op.attrs["over"],))
-        unit = n ** -0.5
-        return OpBound(("max",), (unit,), unit, also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / n})
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
         import torch
@@ -210,7 +199,6 @@ class FeatureSoftmax(Primitive):
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
         return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
 
-    limit_masked = True
 
     def first_step(self, op, xs, y, sc):
         if not isinstance(op.attrs.get("over"), Dim):       # over a position axis's groups (`first_step_excluded`)
@@ -231,17 +219,6 @@ class FeatureSoftmax(Primitive):
         # every weight is positive with mean 1/N (N exchangeable weights summing to 1, claims.BLOCK_SOFTMAX_WEIGHTS)
         return StepRule(backward, abs_mean=1.0 / n, kurt=n * m.sum_p4 / m.sum_p2 ** 2,
                         uses=mapped_uses(z, correlation_map(n, rms)))
-
-    def limit(self, op, model, xs, layer, name):
-        x, fn = xs[0], model.fn(op)
-        if x.mask is not None:
-            visible = ~x.mask.expand(x.shape)
-            counts = _in_groups(op, visible) if "groups" in op.attrs else visible.sum(-1, keepdim=True)
-            if bool((counts == 0).any()):
-                raise LimitRefusal(f"{name}: an empty masked softmax group produces NaNs in execution")
-            plain = fn
-            fn = lambda value: plain(value.masked_fill(x.mask, float("-inf")))
-        return model.smooth(fn, op, x, model.act_axes(op.output), name)
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

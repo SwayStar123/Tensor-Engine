@@ -60,8 +60,6 @@ from tests.test_update_norms import _concatenated_score as concatenated_score
 U = UnsupportedMeasurementError
 
 NOT_CHECKS = {
-    "tensor_engine.primitives.base:Primitive.limit": "unplantable: the default refuses unconditionally (a primitive "
-                                                     "without a limit rule), so no clean case returns",
     "tensor_engine.primitives.base:Primitive.first_step": "unplantable: the default always raises, a stated exclusion "
                                                           "(UnsupportedFirstStepError) or a missing rule "
                                                           "(NotImplementedError), so no clean case returns",
@@ -755,7 +753,8 @@ SCALE = PRIMITIVES["scale"]
 
 
 def _scale_op(table: bool):
-    return SimpleNamespace(attrs={"table_value": [0.0, 1.0]} if table else {}, output=SimpleNamespace(name="s"))
+    return SimpleNamespace(attrs={"table_value": [0.0, 1.0]} if table else {}, output=SimpleNamespace(name="s"),
+                           inputs=(SimpleNamespace(dims=(A,), physical_layout=None),))
 
 
 def _scale_limit(table: bool):
@@ -773,8 +772,8 @@ SCALE_PLANTS = {
     "tensor_engine.primitives.scale:Scale.first_step": guards(
         lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
             ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),
-    "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
-    "tensor_engine.primitives.scale:Scale.limit_fluctuation": guards(
+    "tensor_engine.defn.limit:_scale": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
+    "tensor_engine.defn.limit:fluctuation": guards(
         lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
                                               0, Fraction(0), 1.0), (False,), [(True,)], LimitRefusal),
     "tensor_engine.primitives.scale:Scale.predict": guards(

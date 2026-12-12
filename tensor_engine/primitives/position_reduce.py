@@ -10,7 +10,6 @@ from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
-from ..lipschitz import OpBound, const, no_rule
 from ..defn import term
 from ..defn.movement import physical_labels
 from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes, rescaled
@@ -145,24 +144,6 @@ class PositionReduce(Primitive):
     def odd_slots(self, op):
         return (0,)                         # linear in x
 
-    def lipschitz_layouts(self, op):
-        return True                    # the builder only reduces verified position axes
-
-    def lipschitz(self, op, xs, weight, ctx):
-        x = xs[0]
-        if op.attrs["operation"] == "table":
-            # entrywise, |y_i| <= sum_j |table_ij| max_j |x_j|
-            mass = const(max(sum(row) for row in op.attrs["table"]))
-            return OpBound(("max",), (mass,), mass * x.size_in("max"), "max", keys=x.keys)
-        if op.attrs["operation"] == "sum":
-            return no_rule(op, "no bound derived: a sum's constant is its reduced position count, which the "
-                               "certificate's context does not carry")
-        # a mean over slots: a per-slot norm is at most the slots' largest ("keys_l1" is not per slot: a pairwise
-        # input is read entrywise)
-        norm = "max" if x.norm == "keys_l1" else x.norm
-        also = {n: x.size_in(n) for n in ("rms", "max") if n != norm}
-        return OpBound((norm,), (const(1.0),), x.size_in(norm), norm, keys=x.keys, also=also)
-
     def constants(self, op, step):
         from .dependence import reduced_constants, zero_unless
         if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it, and no
@@ -195,9 +176,6 @@ class PositionReduce(Primitive):
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: position reduction moments require position covariance statistics")
-
-    def limit(self, op, model, xs, layer, name):
-        return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise LimitRefusal(

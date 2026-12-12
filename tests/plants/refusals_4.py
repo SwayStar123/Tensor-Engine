@@ -435,8 +435,6 @@ ATTENTION = {
     "tensor_engine.primitives.softmax:RowLaw.expect": Plant(
         lambda: row_law(ROWS, 1.0, 2).expect((("t", "abc"),), [], ""),
         lambda: row_law(ROWS, 1.0, 2).expect((("t", "ab"),), [], ""), raises=ValueError),
-    "tensor_engine.primitives.softmax:Softmax.limit": Plant(lambda: _softmax_limit(True), lambda: _softmax_limit(False),
-                                                            raises=LimitRefusal),
     "tensor_engine.primitives.softmax:Softmax.softmax": Plant(
         lambda: _softmax_of("planted"), lambda: _softmax_of("causal"), raises=ValueError),
     "tensor_engine.primitives.softmax:classified": tuple(

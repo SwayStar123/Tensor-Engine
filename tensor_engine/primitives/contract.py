@@ -15,7 +15,6 @@ from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..defn import term
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
@@ -255,20 +254,6 @@ class Contract(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's
-        # l2 norm is at most the slot's, sqrt(N) RMS, s sqrt(n) RMS under the spread premise, or sqrt(n) max);
-        # a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
-        c, n = factor(ctx, op), extent(ctx, op.attrs["over"]) ** 0.5
-        head = least(extent(ctx, op.inputs[0].dims) ** 0.5, spread(op) * n) if self.spread_heads(op) else n
-        a, b = (least(head * x.size_in("rms"), n * x.size_in("max")) for x in xs)
-        return OpBound(("rms", "rms"), (c * head * b, c * head * a), c * a * b, "max", keys=key_count(op, ctx))
-
-    def spread_heads(self, op):
-        over = op.attrs["over"]
-        heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
-        return heads if any(heads.values()) else {}
-
     def constants(self, op, step):
         import torch
         from .dependence import einsum
@@ -372,16 +357,6 @@ class Contract(Primitive):
             return (through_rows(g, 0, b, query, sizes[0]),
                     through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
         return StepRule(backward, positions=queries, classes=classes)
-
-    def limit(self, op, model, xs, layer, name):
-        a, b = xs
-        axes = ("B", "P", "K") + tuple(op.output.dims)
-        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
-        fn = model.fn(op)
-        node = model.tape.bilinear(fn, a, b, axes, moment=grows, name=name)
-        f = model.factor(op)
-        model.record_fluctuation(name, fn, a.value, b.value, grows, f)
-        return model.tape.scale(node, f, name)
 
 
 def _require_independent_rows(op, classes: ScoreClasses | None, queries: int, keys: int) -> None:

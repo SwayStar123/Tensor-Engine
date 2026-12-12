@@ -20,7 +20,6 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 
 
 class Unfold(Gather, Primitive):
-    limit_masked = False
     kind = "unfold"
     assumes = ()
     sums_operands = False

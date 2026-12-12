@@ -4,12 +4,10 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import FirstStepRefused
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import const, factor, scaled
-from ..netsor import Combine, Outside
 from ..defn.rules import X, derive
 from ..index_maps import position_map
 from ..defn import pointwise, term
@@ -151,11 +149,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values
 
-    def netsor(self, op, ctx):
-        if op.factor is None:
-            return Outside(f"scale {op.output.name!r}: a factor the engine derives, with no stated width law")
-        return Combine((ctx.factor(op),))
-
     def noncancelling(self, op):
         from . import of
         producer = op.inputs[0].producer
@@ -191,19 +184,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def odd_slots(self, op):
         return (0,)                         # linear in x
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        k = factor(ctx, op)
-        if "buffer" in op.attrs or "table_value" in op.attrs:
-            # a fixed table multiplies entrywise: by at most max |t| (dividing: 1 / min |t|)
-            import torch
-            table = _table(op, torch.zeros((), dtype=torch.float64), ctx, whole=True).abs()
-            k *= const((1 / table.min() if op.attrs.get("table_divide") else table.max()).item(),
-                       f"{op.output.name}: a fixed table's entries")
-        return scaled(xs[0], k)
 
     def constants(self, op, step):
         c = step.constants[0]
@@ -244,32 +224,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
                         structured=True, along=along)
 
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        import torch
-        x = xs[0]
-        if "table_value" in op.attrs or "buffer" in op.attrs:
-            table = _table(op, x.zeros(model.dtype), model.context(op))
-            model.check_table(op, table, x.axes, x.shape)
-            fn = (lambda value: value / table) if op.attrs.get("table_divide") else (lambda value: value * table)
-            if x.mask is not None and not bool((torch.isfinite(table) & (table > 0)).all()):
-                raise LimitRefusal(f"{name}: masked scores require a finite positive table")
-            mask = x.mask
-            if x.pairwise:
-                x = model.fixed_map(x, fn, x.axes, name + ".table")
-            else:
-                x = model.linear_map(op, x, fn, name + ".table")
-            if mask is not None:
-                x.mask = mask.expand(x.shape)
-        return model.tape.scale(x, model.factor(op), name)
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        if "table_value" in op.attrs or "buffer" in op.attrs:
-            raise LimitRefusal(f"scale {op.output.name}: a scalar fluctuation RMS does not specify its "
-                               "joint law with the fixed table")
-        f = model.factor(op)
-        return exponent + f.exp, coef * abs(f.coef)
 
 
 def _table(op, like, ctx, whole=False):
