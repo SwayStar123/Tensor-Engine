@@ -110,7 +110,7 @@ theorem class_is_pattern (m : Memory) (c : Clocks) :
       (m = .fixed ∧ c.first = .zero ∧ c.second = .zero) ∨
       (m = .hybrid ∧ c.first = .zero ∧ c.second ≠ .zero) ∨
       (m = .slow ∧ c.first ≠ .zero ∧ c.second ≠ .zero) := by
-  cases m <;> simp [valid, show (Memory.fixed != .slow) = true by decide,
+  cases m <;> simp [valid, fixedClocks, show (Memory.fixed != .slow) = true by decide,
     show (Memory.hybrid != .slow) = true by decide]
 
 /-- Row descriptions, with each earlier row excluded. -/

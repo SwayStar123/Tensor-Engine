@@ -202,11 +202,11 @@ private def coord (i : Input) (a : String) := i.tokens.get a / 2 - i.batch.get a
 
 /-- The offset sufficient condition, including the exposure constant and both power sums. -/
 def OffsetBound (i : Input) (rho eps s3 s2 : ℚ) (x : String → ℝ) : Prop :=
-  2 * (rho : ℝ) * s3 * (s2 : ℝ) ^ (-3/2 : ℝ) * (i.constant : ℝ) ^ (-1/2 : ℝ) *
+  2 * (rho : ℝ) * ((s3 : ℝ) / (s2 : ℝ) ^ (3/2 : ℝ)) * (i.constant : ℝ) ^ (-1/2 : ℝ) *
     (∏ a ∈ (i.batch.axes ++ i.tokens.axes).toFinset,
       x a ^ ((i.tokens.get a : ℝ) / 2 - i.batch.get a)) ≤ eps
 
-theorem offset_sound {i : Input} {rho eps s3 s2 : ℚ} (hk : i.skew = some (rho,eps)) (he : 0 ≤ eps)
+private theorem offset_upper {i : Input} {rho eps s3 s2 : ℚ} (hk : i.skew = some (rho,eps)) (he : 0 ≤ eps)
     (hs : i.sums = some (s3,s2)) {lhs} (h : offset i = .offset true lhs) {x : String → ℝ}
     (hx : InBox i.toDemand x) : OffsetBound i rho eps s3 s2 x := by
   simp only [offset, hk, hs, Id.run, pure, Pure.pure] at h
@@ -220,8 +220,13 @@ theorem offset_sound {i : Input} {rho eps s3 s2 : ℚ} (hk : i.skew = some (rho,
   · contradiction
   rename_i complete
   split at h
+  · contradiction
+  rename_i hgood
+  simp at hgood
+  split at h
   · rename_i h0
-    simp [OffsetBound, beq_iff_eq.mp h0, he]
+    simp at h0
+    rcases h0 with e | e <;> simp [OffsetBound,e,he]
   split at h
   · cases h
   split at h
@@ -264,6 +269,29 @@ theorem offset_sound {i : Input} {rho eps s3 s2 : ℚ} (hk : i.skew = some (rho,
   have bound := (mul_le_mul_of_nonneg_left (extrema hx hem).2.2 hp).trans hh
   unfold OffsetBound
   rw [← eq, List.prod_toFinset _ nd]
-  simpa [factors, prod, coord, mul_assoc, p, atPoint, Function.comp_def] using bound
+  have h2 : (0 : ℝ) < s2 := by exact_mod_cast hgood.1
+  rw [div_eq_mul_inv, ← Real.rpow_neg h2.le]
+  simpa [neg_div, factors, prod, coord, mul_assoc, p, atPoint, Function.comp_def] using bound
+
+theorem offset_sound {i : Input} {lhs} (h : offset i = .offset true lhs) :
+    ∃ rho eps s3 s2, i.skew = some (rho,eps) ∧ i.sums = some (s3,s2) ∧ 0 < s2 ∧ 0 ≤ s3 ∧
+      (0 : ℝ) < (s2 : ℝ) ^ (3/2 : ℝ) ∧ (0 ≤ eps → ∀ x, InBox i.toDemand x → OffsetBound i rho eps s3 s2 x) := by
+  have hh := h
+  simp only [offset,Id.run,pure,Pure.pure] at hh
+  split at hh <;> try contradiction
+  split at hh <;> try contradiction
+  split at hh <;> try contradiction
+  split at hh
+  case h_2 => contradiction
+  rename_i rho eps hk
+  split at hh <;> try contradiction
+  split at hh
+  case h_2 => contradiction
+  rename_i s3 s2 hs
+  split at hh
+  · contradiction
+  rename_i good
+  simp at good
+  exact ⟨rho,eps,s3,s2,hk,hs,good.1,good.2,Real.rpow_pos_of_pos (by exact_mod_cast good.1) _,fun he _ => offset_upper hk he hs h⟩
 
 end TensorEngine.Core.Time.Program
