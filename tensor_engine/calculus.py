@@ -175,9 +175,12 @@ class Optimizer:
         rows = transform.stored_rows(r.param) if len(r.param.shape) > 1 else 0
         largest = gradient
         for axis, peak in peaks:
-            # One independent optimizer matrix per group member.
-            if axis == UNPLACED or (self.sized_by_peak(r.param, r.geometry) if axis == GROUP
-                                   else powers[int(axis >= rows)]):
+            # An unknown placement may be either matrix axis or a whole independent group member.
+            if axis in (UNPLACED, GROUP):
+                retained = self.sized_by_peak(r.param, r.geometry) or (axis == UNPLACED and max(powers) > 0)
+            else:
+                retained = powers[int(axis >= rows)]
+            if retained:
                 largest = largest.max(peak)
         return largest
 

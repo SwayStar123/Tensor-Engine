@@ -1289,6 +1289,8 @@ def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
     rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
     assert rules_by_param["expert"].lr == Mono.of(t=-1)
     assert rules_by_param["expert"].eps == Mono.of(t=Fraction(-3, 2))
+    # The router's class axis is unplaced, but Adam caps either placement.
+    assert rules_by_param["router"].lr == Mono.of(t=-1)
 
 
 def _measure_sign_coherence(observe, experts, top, positions):

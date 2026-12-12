@@ -103,7 +103,7 @@ def _ce_count(t) -> Mono | None:
         return keys
     if key_axis(t) is True:
         raise DerivationError(f"{t.name}: non-singleton visible class count not established for pairwise "
-                              "cross-entropy; growing keys require an uncapped pointwise score grid")
+                              "cross-entropy; the key grid or its visible support is uncertified")
     if all(dim.extent == 1 for dim in t.dims):
         raise DerivationError(f"{t.name}: one-class cross-entropy has an identically zero cotangent")
     return t.dims[0].size if axis == -1 else None
@@ -153,7 +153,7 @@ def seed(graph, t) -> Mono:
     return seed_orders(graph, t).rms
 
 
-# Unplaced at a regroup: no axis-specific cap may be used. A group is stepped per member.
+# An unplaced axis needs a cap valid for every placement. A group is stepped per member.
 UNPLACED = -2
 GROUP = -1
 

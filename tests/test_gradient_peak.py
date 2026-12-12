@@ -297,6 +297,14 @@ def _ce_readout(auxiliary=False):
     return graph
 
 
+def test_adam_caps_the_scalar_temperature_of_a_growing_class_head():
+    graph = Graph()
+    logits = graph.input("logits", graph.dim("classes", width=1, base_size=32), encoding="dense")
+    graph.loss(graph.gain(logits, "temp", dims=()), CROSS_ENTROPY)
+    d = derive_for(graph, ADAM)
+    assert parameterize(d, ADAM)["temp"].lr == Mono()
+
+
 def test_a_dense_auxiliary_gradient_joins_the_ce_peak_not_its_ratio():
     d = derive_for(_ce_readout(auxiliary=True), SGD)
     r = d.params["p"]
