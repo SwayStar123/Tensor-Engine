@@ -119,30 +119,6 @@ lemma UniformOff.of_along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → F
   exact (not_lt_of_ge ((show mass (bad b).1 n ≤ C / (n : ℝ≥0∞)^2 from hnb).trans
     (ENNReal.div_le_div_right hsmall _))) hlarge
 
-/-- The shared rate-ideal Cholesky calculus applies on the rank-good restricted law. -/
-lemma uniformOff_cholRec {k a : ℕ}
-    (G : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → ℕ → ℕ → ℝ) (G₀ : ℕ → ℕ → ℝ)
-    (hB : ∀ θ n, MeasurableSet (resampledRank e θ k n))
-    (hG : ∀ u v, UniformOff e k (fun θ n E => G θ n E u v) (G₀ u v))
-    (hZ : ∀ u < a, cls e.mat e.tr u = cls e.mat e.tr a → cholRec (cls e.mat e.tr) G₀ u u = 0 →
-      ∀ θ n E, E ∉ resampledRank e θ k n → cholRec (cls e.mat e.tr) (G θ n E) u u = 0)
-    (t : ℕ) :
-    UniformOff e k (fun θ n E => cholRec (cls e.mat e.tr) (G θ n E) a t)
-      (cholRec (cls e.mat e.tr) G₀ a t) := by
-  refine UniformOff.of_along e hB fun θ hθ => ?_
-  refine cholRec_cvI_deg (cls e.mat e.tr) rateIdeal_invSqRate
-    (μ := fun n => (Limits.weightLaw n k).restrict (resampledRank e (θ n) k n)ᶜ)
-    (fun n E => G (θ n) n E) G₀
-    (fun u v => UniformOff.along e (hG u v) hB θ hθ) a (fun u hu hc => ?_) t
-  by_cases hz : cholRec (cls e.mat e.tr) G₀ u u = 0
-  · right
-    refine rateIdeal_invSqRate.of_eq_zero fun n => ?_
-    have hs : {E | cholRec (cls e.mat e.tr) (G (θ n) n E) u u ≠ 0} ∩
-        (resampledRank e (θ n) k n)ᶜ = ∅ := by
-      exact Set.eq_empty_iff_forall_notMem.mpr fun E hE => hE.1 (hZ u hu hc hz (θ n) n E hE.2)
-    rw [Measure.restrict_apply' (hB (θ n) n).compl, hs, measure_empty]
-  · exact Or.inl hz
-
 /-- The regular LLN transfers uniform off-rank convergence of the parameter to its Gaussian row average. -/
 lemma UniformOff.average {V : Type*} [SeminormedAddCommGroup V] {k : ℕ}
     {X : (Fin l → ℝ) → ∀ n, (Fin n → Fin k → ℝ) → V} {c : V}

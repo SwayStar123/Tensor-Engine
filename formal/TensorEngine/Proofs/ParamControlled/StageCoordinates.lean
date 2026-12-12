@@ -25,26 +25,31 @@ def RowSlotCvI (k : ℕ) (q : Fin 5) : Prop :=
     (fun n E => newRowHat p.mat p.tr p.σ p.φ p.ψ p.K k (p.hat k n (initCol E)) E t q)
     (newRowStar p.mat p.tr p.σ p.φ p.ψ p.K k (p.star k) t q)
 
-/-- Pass old entries through column deletion and embed the new row and the zero column. -/
-lemma stageCvI_grow (hI : RateIdeal I 2) {k : ℕ} (h : StageCvI p I k)
-    (hr : ∀ q, RowSlotCvI p I k q) : StageCvI p I (k+1) := by
+/-- Assemble the old entries, the new row, and zero padding under any width laws. -/
+lemma cvI_growP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {μ : ∀ n, Measure (Ω n)} (hI : RateIdeal I 2) {k : ℕ}
+    {T : ∀ n, Ω n → ParG k} {T₀ : ParG k}
+    {R : ∀ n, Ω n → Fin (k+1) → Fin 5 → ℝ} {R₀ : Fin (k+1) → Fin 5 → ℝ}
+    (h : ∀ s t q, CvI I μ (fun n E => T n E s t q) (T₀ s t q))
+    (hr : ∀ t q, CvI I μ (fun n E => R n E t q) (R₀ t q)) :
+    ∀ s t q, CvI I μ (fun n E => growP (T n E) (R n E) s t q) (growP T₀ R₀ s t q) := by
   intro s t q
   refine Fin.lastCases ?_ (fun s' => ?_) s
-  · have e : ∀ n (E : Fin n → Fin (k+1) → ℝ),
-        p.hat (k+1) n E (Fin.last k) t q =
-          newRowHat p.mat p.tr p.σ p.φ p.ψ p.K k (p.hat k n (initCol E)) E t q :=
-      fun _ _ => growP_lastM _ _ _ _
-    refine CvI.congr (fun n E => (e n E).symm) ?_
-    rw [show p.star (k+1) (Fin.last k) t q = _ from growP_lastM _ _ _ _]
-    exact hr q t
+  · simp only [growP_lastM]
+    exact hr t q
   · refine Fin.lastCases ?_ (fun t' => ?_) t
-    · refine CvI.congr (fun n E => (growP_padM _ _ s' q).symm) ?_
-      rw [show p.star (k+1) (Fin.castSucc s') (Fin.last k) q = 0 from growP_padM _ _ s' q]
+    · simp only [growP_padM]
       exact CvI.const hI 0
-    · refine CvI.congr (fun n E => (growP_oldM _ _ s' t' q).symm) ?_
-      rw [show p.star (k+1) (Fin.castSucc s') (Fin.castSucc t') q = p.star k s' t' q from
-        growP_oldM _ _ s' t' q]
-      exact CvI.transport hI (μ' := fun n => Limits.weightLaw n (k+1)) (f := fun _ => initCol)
-        (fun n => measurable_initCol n k) (fun n => weightLaw_map_initCol n k) (h s' t' q)
+    · simp only [growP_oldM]
+      exact h s' t' q
+
+/-- Lift the old entries through column deletion; growth itself is independent of the laws. -/
+lemma stageCvI_grow (hI : RateIdeal I 2) {k : ℕ} (h : StageCvI p I k)
+    (hr : ∀ q, RowSlotCvI p I k q) : StageCvI p I (k+1) := by
+  exact cvI_growP I hI
+    (T := fun n E => p.hat k n (initCol E)) (T₀ := p.star k)
+    (fun s t q => CvI.transport hI (μ' := fun n => Limits.weightLaw n (k+1)) (f := fun _ => initCol)
+      (fun n => measurable_initCol n k) (fun n => weightLaw_map_initCol n k) (h s t q))
+    (fun t q => hr q t)
 
 end TensorEngine.Programs.GenX.ParamControlled

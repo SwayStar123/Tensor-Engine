@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.StageGram
+import TensorEngine.Proofs.ParamControlled.StageKernel
 
 open MeasureTheory
 open scoped ENNReal
@@ -133,5 +134,31 @@ lemma stageSlot_moment (hI : RateIdeal I 2) (hA : p.Global) (hk : k < p.K)
         (contAt_star p.mat p.tr p.σ hA hk.le) (hA.2.2.2 k hk.le))
   · simp only [ht]
     exact CvI.const hI 0
+
+section Unrestricted
+
+/-- The unrestricted rate ideal supplies the Gaussian average and the pivot event bounds. -/
+lemma stage_newRow {M k : ℕ} (p : Spec M) {I : (ℕ → ℝ≥0∞) → Prop}
+    (hI : RateIdeal I 2) (hA : p.Global) (hk : k < p.K)
+    (hOK : p.pivots I (k+1)) (h : StageCvI p I k) :
+    ∀ q, RowSlotCvI p I k q := by
+  let vhat (n : ℕ) (E : Fin n → Fin (k+1) → ℝ) := p.hat k n (initCol E)
+  have hC := contAt_star p.mat p.tr p.σ hA hk.le
+  have hreg : StageKernel.Regular p.mat p.tr p.σ id (fun _ => p.φ) (fun _ => p.ψ) (p.star k) := by
+    refine ⟨fun q i j => locReg_pgM _ q i j, locReg_stGA p.mat p.tr p.σ hA.1 k _ hC, ?_, ?_⟩
+    · intro a
+      exact locReg_inp_zGA p.mat p.tr p.σ hA.1 _ hC a fun ha =>
+        (regAt_lift p.mat p.tr p.σ k ha).2 (hA.2.2.1 a (ha.trans_lt hk))
+    · exact locReg_mom_zGA p.mat p.tr p.σ hA.1 hA.2.1 _ hC (hA.2.2.2 k hk.le)
+  have hnorm := cvI_norm_parGM hI (θ := vhat)
+    (fun s t q => CvI.transport hI (μ' := fun n => Limits.weightLaw n (k+1)) (f := fun _ => initCol)
+      (fun n => measurable_initCol n k) (fun n => weightLaw_map_initCol n k) (h s t q))
+  have hAvg : StageKernel.Average (I := I) (μ := fun n => Limits.weightLaw n (k+1)) (p.star k) vhat :=
+    fun hF => lln_param_reg_I hI hF vhat hnorm
+  have hRows := StageKernel.newRow p.mat p.tr p.σ id (fun _ => p.φ) hI
+    (fun _ => p.ψ) (p.star k) vhat p.K hk hreg hAvg (fun u hu hl => stageGram_pivot_event p hA hk hu hOK hl)
+  exact fun q t => hRows t q
+
+end Unrestricted
 
 end TensorEngine.Programs.GenX.ParamControlled
