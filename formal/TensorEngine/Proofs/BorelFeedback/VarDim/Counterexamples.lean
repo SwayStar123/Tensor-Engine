@@ -1,6 +1,6 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeFinite
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission
 import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
 import TensorEngine.Proofs.BorelFeedback.Counterexamples
@@ -14,15 +14,8 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
-/-- A two-class profile with class-zero width a and class-one width b. -/
-def twoWidths (a b : ℕ) : PosProfile (Fin 2) :=
-  ⟨![a+1,b+1], fun i => by fin_cases i <;> simp⟩
-
 /-- CE 6A approaches the endpoint (2,1) from within the box. -/
 def profile6A (j : ℕ) := twoWidths (2*j+2) (j+1)
-
-/-- CE 6B approaches the pivot change ρ = 3/2 from above. -/
-def profile6B (j : ℕ) := twoWidths (2*j+1) (3*j+3)
 
 /-- Boundary C3: the fifth column changes its residual direction as the sample mean crosses 1/2. -/
 def program6A (Φ : Row 3 → ℝ) : Program (Fin 2) 3 4 where
@@ -106,13 +99,6 @@ lemma spike_population (q : ℝ) (hq : 2 < q) :
       n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 4 = Set.univ) := by
   sorry
 
-/-- Chebyshev and Gaussian/chi-square tails put every finite row below the critical activation threshold. -/
-lemma spike_finite_off (q : ℝ) (hq : 2 < q) :
-    let P := program6B ((q-2)/(2*q))
-    let f := test6B q
-    Tendsto (fun j => let n := profile6B j
-      matsLaw 2 (Width n) {W | P.average .source n 0 f W = 0}) atTop (𝓝 1) := by
-  sorry
 
 /-- CE 6B: for every q > 2, a linearly bounded gate and degree-q test give blow-up only in the box claim. -/
 theorem vardim_counterexample_6B (q : ℝ) (hq : 2 < q) :
