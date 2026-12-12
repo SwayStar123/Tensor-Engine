@@ -41,11 +41,9 @@ def read(t, dot, visit, packed=None):
     group = w.labels[0]
     outs = tuple(l for l in w.labels[1:] if l in dot.labels)
     ins = tuple(l for l in w.labels[1:] if l not in dot.labels)
-    slots = (("group_dims", 0),) + tuple((side, i) for side, labels in (("out_dims", outs), ("in_dims", ins))
-                                           for i in range(len(labels)))
-    require(outs and ins and w.slots == slots and w.labels == (group, *outs, *ins)
+    require(ins and w.slots == matrix.slots(outs, ins, (group,)) and w.labels == (group, *outs, *ins)
             and all(l.sort == term.FEATURE and l.dim is not None for l in w.labels)
-            and len(set(w.labels)) == len(w.labels), t, "one group and two complete stored sides")
+            and len(set(w.labels)) == len(w.labels), t, "one group and one complete contracted side")
     batched = group in a.labels
     operand = a
     frames = ()
