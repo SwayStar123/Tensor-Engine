@@ -13,9 +13,14 @@ open Programs Programs.Measurable Forward VardimRate
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
 /-- Real power labels embed into the existing polynomial-bounded class by rounding up. -/
-lemma Growth.polyBounded {k : ℕ} {b : ℝ} {f : (Fin k → ℝ) → ℝ} (hb : 0 ≤ b)
+lemma Growth.polyBounded {k : ℕ} {b : ℝ} {f : (Fin k → ℝ) → ℝ} (_hb : 0 ≤ b)
     (h : Growth b f) : PolyBounded f := by
-  sorry
+  obtain ⟨K, hK, hKf⟩ := h
+  obtain ⟨q, hq⟩ := exists_nat_ge b
+  refine ⟨K, q, fun u => (hKf u).trans ?_⟩
+  rw [← Real.rpow_natCast]
+  exact mul_le_mul_of_nonneg_left
+    (Real.rpow_le_rpow_of_exponent_le (by linarith [norm_nonneg u]) hq) hK.le
 
 /-- The native-window regression design at a fixed positive reference ratio. -/
 abbrev localDesign (P : Observable C) (hp : MeasProgram P.spec P.D) (r : C → ℝ) (hr : ∀ c, 0 < r c) :=
@@ -31,7 +36,7 @@ lemma polynomial_local_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb 
       SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
   sorry
 
-/-- Resampling gives the local TP3 marginal at the same original fan-in normalization. -/
+/-- Polynomially bounded gates give the population-law identification at a positive reference ratio. -/
 lemma local_dev_transfer (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
     (hP : Polynomial P q b) (r : C → ℝ) (hr : ∀ c, 0 < r c) (ε : ℝ)
     (z : PosProfile C) :
@@ -76,10 +81,16 @@ theorem vardim_borel_stretched_balanced (P : Observable C) (q b : ℝ) (hq : 1 �
   exact local_tails_to_box P hP.1 (.power _) (fun x hx => Real.rpow_nonneg (by linarith) _)
     hc hR (polynomial_local_tail P q b hq hb hP hD) ε hε
 
+omit [Nonempty C] in
 /-- In forward mode all Gram width factors are one and no opposite block is active. -/
 lemma allPositiveLimits (P : Observable C) :
     WeightLimits P.spec (fun _ => false) (fun _ => 1) (fun _ => 1) ⊤ := by
-  sorry
+  exact ⟨fun a => tendsto_const_nhds.congr fun z => by
+    rw [sq, padScale_mul_div (fun _ => one_ne_zero) z.2 rfl, classWin_cls, classMat_cls,
+      ite_eq_right Bool.false_ne_true]
+    field_simp [(Nat.cast_pos.2 (z.2 (P.spec.source (P.spec.mat a)))).ne'],
+    fun k ⟨j, _, h⟩ => absurd h (not_opp_false P.spec.mat k j),
+    fun k ⟨j, _, h⟩ => absurd h (not_opp_false P.spec.mat k j)⟩
 
 /-- Forward design with no ratio constraints, using each original matrix's source normalization. -/
 abbrev allPositiveDesign (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : P.spec.Forward P.D) :=

@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.Model
 import TensorEngine.Proofs.VardimRate.Resampling
+import TensorEngine.Proofs.VardimRate.Stretched
+import TensorEngine.Proofs.VardimRate.BorelTails.TailBounds
 
 open MeasureTheory
 open scoped ENNReal
@@ -52,6 +54,14 @@ theorem exponent_eq_betaStar (D p b : ℕ) :
     exponent D ((p : ℝ) + 1) ((b : ℝ) + 1) = BetaStar.exponent D p b := by
   simp [exponent, BetaStar.exponent, show (b : ℝ) + 1 ≠ 0 by positivity]
 
+/-- The real-label forward formula agrees with the existing integer-label exponent. -/
+theorem forwardExponent_eq (D p b : ℕ) :
+    forwardExponent D ((p : ℝ) + 1) ((b : ℝ) + 1) = VardimReal.forwardExponent D p b := by
+  have hb : (b : ℝ) + 1 ≠ 0 := by positivity
+  by_cases h : D ≤ 1
+  · simp [forwardExponent, VardimReal.forwardExponent, h, hb]
+  · simp [forwardExponent, VardimReal.forwardExponent, h, hb, min_assoc]
+
 /-- The logarithmic stretched scale uses log(2+x) to include the small-width profiles. -/
 def logScale (γ x : ℝ) : ℝ := Real.log (2 + x) ^ γ
 
@@ -66,12 +76,27 @@ def tail (P : Observable C) (n : C → ℕ) (z ε : ℝ) : ℝ≥0∞ :=
   law P.spec n {W | ε ≤ |average P n W - z|}
 
 /-- Two-sided fixed-tolerance tails, with a deterministic centre per profile. -/
-def Upper (P : Observable C) (dom : Set (C → ℕ)) (z : (C → ℕ) → ℝ)
+abbrev Upper (P : Observable C) (dom : Set (C → ℕ)) (z : (C → ℕ) → ℝ)
     (H : ℝ → ℝ) (ε : ℝ) : Prop :=
-  ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ n ∈ dom,
-    tail P n (z n) ε ≤ ENNReal.ofReal (K * Real.exp (-(a * H (minDim n : ℝ))))
+  ScaleUpper dom (fun n => minDim n) H (fun n => tail P n (z n) ε)
 
 /-- Positive profiles in a balanced box, parameterized by the actual minimum width. -/
 def box (R : ℝ) : Set (C → ℕ) := {n | Balanced n R (minDim n)}
 
 end TensorEngine.VardimReal.BorelTails
+
+namespace TensorEngine.VardimReal.BetaStar
+
+/-- BetaStar's power-scale box bound is the common scale envelope after its cutoff. -/
+theorem upper_iff_scaleUpper {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : Program C) (R β ε : ℝ) :
+    Upper P R β ε ↔ ∃ N : ℕ,
+      VardimRate.ScaleUpper {n | Balanced n R (minDim n) ∧ N ≤ minDim n}
+        (fun n => minDim n) (fun x => x ^ β) (P.tail ε) := by
+  constructor
+  · rintro ⟨K, hK, a, ha, N, h⟩
+    exact ⟨N, K, hK, a, ha, fun n hn => h n hn.1 hn.2⟩
+  · rintro ⟨N, K, hK, a, ha, h⟩
+    exact ⟨K, hK, a, ha, N, fun n hb hn => h n ⟨hb, hn⟩⟩
+
+end TensorEngine.VardimReal.BetaStar

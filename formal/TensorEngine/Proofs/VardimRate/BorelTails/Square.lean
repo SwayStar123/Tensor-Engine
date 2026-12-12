@@ -14,10 +14,16 @@ open VardimRate
 lemma square_profile (m : ℕ) (hm : 0 < m) :
     (fun _ : Unit => m) ∈ box 1 ∧
       minDim (fun _ : Unit => m) = m ∧ minimumRatios (fun _ : Unit => m) = (fun _ => 1) := by
-  sorry
+  have h : minDim (fun _ : Unit => m) = m := by simp [minDim]
+  refine ⟨?_, h, ?_⟩
+  · change Balanced (fun _ : Unit => m) 1 (minDim (fun _ : Unit => m))
+    rw [h]
+    exact Balanced.const hm
+  · funext c
+    simp [minimumRatios, h, hm.ne']
 
 /-- P453 square case, encoded as the one-class Spec with the same Gaussian and window normalization as NETSOR⊤. -/
-theorem netsor_borel_stretched_rate (P : Observable Unit) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
+theorem vardim_borel_square_rate (P : Observable Unit) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (ε : ℝ) (hε : 0 < ε) :
     ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ m : ℕ, 0 < m →
       tail P (fun _ => m) (center P (fun _ => 1)) ε ≤
@@ -31,6 +37,6 @@ theorem netsor_borel_stretched_rate (P : Observable Unit) (q b : ℝ) (hq : 1 �
 lemma square_transpose_instance : Polynomial (refocus 2 id) 2 1 := by
   sorry
 
-#print axioms netsor_borel_stretched_rate
+#print axioms vardim_borel_square_rate
 
 end TensorEngine.VardimReal.BorelTails

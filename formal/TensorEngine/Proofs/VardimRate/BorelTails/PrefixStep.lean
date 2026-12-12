@@ -47,7 +47,35 @@ def SeedEnvelope (_ : Design mat tr σ φ θ) (X : ℕ → ℝ → ℝ) : Prop :
 
 /-- The empty program's output rows are deterministic. -/
 lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : BorelTailInvariant A H G R X 0 := by
-  sorry
+  obtain ⟨B, hB, hseed⟩ := hbase
+  have hrow (z : A.ι) (E : Fin (A.N z) → Fin 0 → ℝ) (i : Fin (A.N z)) :
+      prefixRows A 0 z E i = Fin.elim0 := Subsingleton.elim _ _
+  have ht (f : (Fin 0 → ℝ) → ℝ) (o : A.O) (ε : ℝ) (hε : 0 < ε) :
+      Cheap A H (fun z => Limits.weightLaw (A.N z) 0 (devEvent A 0 z o f ε)) := by
+    refine ⟨1, one_pos, 1, one_pos, Filter.Eventually.of_forall fun z => ?_⟩
+    have he : devEvent A 0 z o f ε = ∅ := by
+      ext E
+      simp only [devEvent, hrow, winAvg_const (A.r_pos z o) (A.r_le z o), limLaw,
+        integral_dirac, sub_self, abs_zero, Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_le]
+      exact hε
+    change Limits.weightLaw (A.N z) 0 (devEvent A 0 z o f ε) ≤ _
+    rw [he, measure_empty]
+    exact zero_le
+  refine ⟨⟨fun _ => Set.univ, fun _ => MeasurableSet.univ, ?_, ?_, B, hB, ?_⟩,
+    fun f _ _ o _ ε hε => ht f o ε hε, fun f _ _ o _ ε hε => ht f o ε hε⟩
+  · refine ⟨1, one_pos, 1, one_pos, Filter.Eventually.of_forall fun z => ?_⟩
+    simp
+  · intro z S hS hnull i
+    rw [limLaw, Measure.dirac_apply' _ hS, Set.indicator_apply_eq_zero] at hnull
+    have hn : Fin.elim0 ∉ S := fun h => one_ne_zero (hnull h)
+    simp [hrow, hn]
+  · intro z E _
+    refine ⟨fun j => Fin.elim0 j, fun i => ⟨fun j => Fin.elim0 j, ?_⟩⟩
+    intro j hj
+    have hj' : j = 0 := Nat.eq_zero_of_le_zero hj
+    subst j
+    have hnorm : ‖E i‖ = 0 := by rw [show E i = 0 from Subsingleton.elim _ _, norm_zero]
+    simpa only [hrow, hnorm, add_zero] using hseed
 
 /-- Structural step: exact zero propagation or positive regression, AC, and bounded coefficients/envelopes. -/
 lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}

@@ -29,18 +29,26 @@ def refocusRowLaw (k : ℕ) : Measure ℝ :=
   ((gaussianReal 0 1).prod (gaussianReal 0 1)).map
     (fun z : ℝ × ℝ => z.1 ^ k + Real.sqrt (∫ x, x ^ (2*k) ∂gaussianReal 0 1) * z.2)
 
-/-- The gates are Borel polynomially bounded; the exponential readouts are in the stated TP1 class. -/
-lemma refocus_instances :
-    ControlledAt (refocus 4 (expPowerTest 1 1)) 1 ∧
-    ControlledAt (refocus 2 (expPowerTest (3/2) 1)) (3/2) ∧
-    ControlledAt (refocus 2 (expPowerTest 1 (2/5))) 1 ∧
-    ¬ (refocusSpec 2).Forward 3 := by
+/-- Polynomial gates and an exponential-power test satisfy TP1 control. -/
+lemma refocus_control (k : ℕ) (h B : ℝ) (hh : 0 < h) (hB : 0 < B) :
+    ControlledAt (refocus k (expPowerTest h B)) h := by
   sorry
+
+private theorem refocus_not_forward (k : ℕ) : ¬ (refocusSpec k).Forward 3 := by
+  intro h
+  have he := h 1 (by decide)
+  change true = false at he
+  contradiction
 
 /-- Population normal equations identify the final marginal at the equal-width ratio. -/
 lemma refocus_center (k : ℕ) (f : ℝ → ℝ) (hf : Measurable f) :
     center (refocus k f) (fun _ => 1) = ∫ x, f x ∂refocusRowLaw k := by
   sorry
+
+/-- The Gaussian representation agrees with the population centre for every Borel scalar readout. -/
+def RefocusLimitLaw (k : ℕ) : Prop :=
+  ∀ f : ℝ → ℝ, Measurable f →
+    center (refocus k f) (fun _ => 1) = ∫ x, f x ∂refocusRowLaw k
 
 /-- On a fixed positive-mass noise interval the Gaussian exponential integral diverges. -/
 lemma refocus_bad_moment (k : ℕ) (h : ℝ) (hk : 1 ≤ k) (hh : 0 < h) (hhk : 2 < k * h) :
@@ -57,13 +65,15 @@ lemma refocus_diverges_of_clips (k : ℕ) (h : ℝ) (hh : 0 < h)
 /-- Both controlled-transpose examples lack an integrable population readout and diverge in probability. -/
 theorem vardim_controlled_transpose_diverges (k : ℕ) (h : ℝ)
     (hcase : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)) :
+    ControlledAt (refocus k (expPowerTest h 1)) h ∧ ¬ (refocusSpec k).Forward 3 ∧
+    RefocusLimitLaw k ∧
     (∫⁻ x, ENNReal.ofReal (expPowerTest h 1 x) ∂refocusRowLaw k) = ∞ ∧
     ∀ L : ℝ, Tendsto (fun n : ℕ => law (refocusSpec k) (fun _ => n)
       {W | L ≤ average (refocus k (expPowerTest h 1)) (fun _ => n) W}) atTop (𝓝 1) := by
   have hm : 1 ≤ k ∧ 0 < h ∧ 2 < k * h := by
     rcases hcase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> norm_num
   have hbad := refocus_bad_moment k h hm.1 hm.2.1 hm.2.2
-  exact ⟨hbad, refocus_diverges_of_clips k h hm.2.1 hbad⟩
+  exact ⟨refocus_control k h 1 hm.2.1 one_pos, refocus_not_forward k, refocus_center k, hbad, refocus_diverges_of_clips k h hm.2.1 hbad⟩
 
 /-- The integrable controlled-transpose witness, with coefficient strictly below the Gaussian square threshold. -/
 def finiteCenterWitness : Observable Unit := refocus 2 (expPowerTest 1 (2/5))
@@ -92,12 +102,14 @@ lemma refocus_selection :
 
 /-- Lower bound at a finite centre: neither every-order tails nor a proportional occurrence-product a.s. theorem. -/
 theorem vardim_controlled_transpose_finite_lower :
-    Integrable (expPowerTest 1 (2/5)) (refocusRowLaw 2) ∧
+    ControlledAt finiteCenterWitness 1 ∧ ¬ finiteCenterWitness.spec.Forward finiteCenterWitness.D ∧
+    RefocusLimitLaw 2 ∧ Integrable (expPowerTest 1 (2/5)) (refocusRowLaw 2) ∧
     ∃ c > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
       ENNReal.ofReal (c * (n : ℝ)^(-(7/18 : ℝ)) / Real.sqrt (Real.log (2+n))) ≤
         tail finiteCenterWitness (fun _ => n) (center finiteCenterWitness (fun _ => 1)) 1 := by
   obtain ⟨c, hc, N, hN⟩ := refocus_selection
-  exact ⟨refocus_finite_moment, c, hc, max N 400, fun n hn =>
+  exact ⟨refocus_control 2 1 (2/5) one_pos (by norm_num), refocus_not_forward 2,
+    refocus_center 2, refocus_finite_moment, c, hc, max N 400, fun n hn =>
     (hN _ ((le_max_left _ _).trans hn)).trans (refocus_reflection _ ((le_max_right _ _).trans hn))⟩
 
 /-- Second Borel–Cantelli for the finite-centre witness's divergent lower-bound series. -/
@@ -112,10 +124,14 @@ lemma refocus_occurrence_failure
 
 /-- Even repetition-free proportional widths fail for fresh draws in the integrable transpose example. -/
 theorem vardim_controlled_transpose_finite_as_failure :
+    ControlledAt finiteCenterWitness 1 ∧ ¬ finiteCenterWitness.spec.Forward finiteCenterWitness.D ∧
+    RefocusLimitLaw 2 ∧
     ∀ᵐ W ∂Measure.infinitePi (fun n : ℕ => law (refocusSpec 2) (fun _ => n + 1)),
       ¬ Tendsto (fun n : ℕ => average finiteCenterWitness (fun _ => n+1) (W n))
         atTop (𝓝 (center finiteCenterWitness (fun _ => 1))) :=
-  refocus_occurrence_failure vardim_controlled_transpose_finite_lower.2
+  ⟨vardim_controlled_transpose_finite_lower.1, vardim_controlled_transpose_finite_lower.2.1,
+    vardim_controlled_transpose_finite_lower.2.2.1,
+    refocus_occurrence_failure vardim_controlled_transpose_finite_lower.2.2.2.2⟩
 
 #print axioms vardim_controlled_transpose_diverges
 #print axioms vardim_controlled_transpose_finite_lower

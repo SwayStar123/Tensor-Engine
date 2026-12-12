@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.Model
 import TensorEngine.Proofs.VardimRate.StretchedWitness
+import TensorEngine.Proofs.Programs.Measurable.Subquad
+import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology
@@ -11,7 +13,7 @@ namespace TensorEngine.VardimReal.BorelTails
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
 /-- A single square fresh Gaussian column with an arbitrary scalar test. -/
-def oneRow (c : C) (f : ℝ → ℝ) : Observable C := ⟨onesSpec c, 1, c, fun u => f (u 0)⟩
+abbrev oneRow (c : C) (f : ℝ → ℝ) : Observable C := ⟨onesSpec c, 1, c, fun u => f (u 0)⟩
 
 /-- Scalar power readout. -/
 def powerTest (b x : ℝ) : ℝ := |x| ^ b
@@ -23,17 +25,65 @@ def expPowerTest (h B x : ℝ) : ℝ := Real.exp (B * |x| ^ h)
 lemma gaussian_short_interval (t : ℝ) (ht : 1 ≤ t) :
     ENNReal.ofReal ((Real.sqrt (2 * Real.pi))⁻¹ * t⁻¹ *
       Real.exp (-((t + t⁻¹)^2 / 2))) ≤ gaussianReal 0 1 (Set.Icc t (t + t⁻¹)) := by
-  sorry
+  let g : ℝ := (Real.sqrt (2 * Real.pi))⁻¹
+  let δ : ℝ := g * Real.exp (-((t + t⁻¹)^2 / 2))
+  have ht₀ : 0 < t := zero_lt_one.trans_le ht
+  have hg : 0 ≤ g := by dsimp [g]; positivity
+  have hδ : 0 ≤ δ := mul_nonneg hg (Real.exp_pos _).le
+  rw [gaussianReal_apply _ one_ne_zero]
+  calc
+    _ = ∫⁻ _ in Set.Icc t (t+t⁻¹), ENNReal.ofReal δ := by
+      rw [setLIntegral_const, Real.volume_Icc, add_sub_cancel_left, ← ENNReal.ofReal_mul hδ]
+      congr 1
+      dsimp [δ, g]
+      ring
+    _ ≤ _ := by
+      simp only [gaussianPDF_def]
+      refine setLIntegral_mono' measurableSet_Icc (fun x hx => ENNReal.ofReal_le_ofReal ?_)
+      have hx₀ : 0 ≤ x := ht₀.le.trans hx.1
+      have hs : x^2 ≤ (t+t⁻¹)^2 := pow_le_pow_left₀ hx₀ hx.2 2
+      simp only [δ, g, gaussianPDFReal, NNReal.coe_one, mul_one, sub_zero]
+      exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (by linarith)) hg
 
+omit [Fintype C] [Nonempty C] [DecidableEq C] in
 /-- Concrete one-row witnesses meet the polynomial and controlled hypotheses. -/
 lemma oneRow_polynomial (c : C) {q b : ℝ} (hq : 1 ≤ q) (hb : 0 ≤ b) :
     Polynomial (oneRow c (powerTest b)) q b ∧ (onesSpec c).Forward 1 := by
-  sorry
+  have h₀ : Measurable (powerTest b) :=
+    (continuous_abs.rpow_const (fun _ => Or.inr hb)).measurable
+  refine ⟨⟨⟨fun _ _ _ _ _ => rfl, fun j _ =>
+    (show Measurable (fun _ : Fin j → ℝ => (1 : ℝ) * 1) from measurable_const)⟩,
+    fun _ _ => ⟨1, one_pos, fun u => ?_⟩, h₀.comp (measurable_pi_apply 0), ⟨1, one_pos, fun u => ?_⟩⟩,
+    fun _ _ => rfl⟩
+  · change |(1 : ℝ) * 1| ≤ 1 * (1 + ‖u‖)^q
+    simpa only [mul_one, abs_one, one_mul] using
+      (Real.one_le_rpow (by linarith [norm_nonneg u]) (le_trans zero_le_one hq))
+  · change |(|u 0| ^ b)| ≤ 1 * (1 + ‖u‖)^b
+    rw [abs_of_nonneg (Real.rpow_nonneg (abs_nonneg _) _), one_mul]
+    exact Real.rpow_le_rpow (abs_nonneg _)
+      ((Real.norm_eq_abs (u 0) ▸ norm_le_pi_norm u 0).trans (by linarith)) hb
 
+omit [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma oneRow_controlled (c : C) {h B : ℝ} (hh : 0 < h) (hh₂ : h < 2) (hB : 0 < B) :
     ControlledAt (oneRow c (expPowerTest h B)) h ∧ (onesSpec c).Forward 1 ∧
       Integrable (expPowerTest h B) (gaussianReal 0 1) := by
-  sorry
+  have hm : Measurable (expPowerTest h B) :=
+    (Real.continuous_exp.comp ((continuous_abs.rpow_const (fun _ => Or.inr hh.le)).const_mul B)).measurable
+  have hi : Integrable (expPowerTest h B) (gaussianReal 0 1) := by
+    change Integrable (fun x : ℝ => Real.exp (B * |x| ^ h)) (gaussianReal 0 1)
+    simpa only [pow_zero, one_mul] using Programs.Measurable.integrable_subquad 0 hB.le hh hh₂
+  refine ⟨⟨⟨fun _ _ _ _ _ => rfl, fun j _ =>
+    (show Measurable (fun _ : Fin j → ℝ => (1 : ℝ) * 1) from measurable_const)⟩,
+    fun _ _ => ⟨1, one_pos, 1, one_pos, fun u => ?_⟩,
+    hm.comp (measurable_pi_apply 0), ⟨1, one_pos, B, hB, fun u => ?_⟩⟩, fun _ _ => rfl, hi⟩
+  · change |(1 : ℝ) * 1| ≤ 1 * Real.exp (1 * (1 + ‖u‖)^h)
+    simp only [mul_one, abs_one, one_mul]
+    exact Real.one_le_exp (Real.rpow_nonneg (by positivity) _)
+  · change |Real.exp (B * |u 0|^h)| ≤ 1 * Real.exp (B * (1 + ‖u‖)^h)
+    rw [abs_of_pos (Real.exp_pos _), one_mul]
+    exact Real.exp_le_exp.2 (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow (abs_nonneg _)
+        ((Real.norm_eq_abs (u 0) ▸ norm_le_pi_norm u 0).trans (by linarith)) hh.le) hB.le)
 
 /-- For a nonnegative integrable test, one exceptionally large row suffices for the whole average. -/
 lemma oneRow_large (c : C) (f : ℝ → ℝ) (hf : Measurable f) (hi : Integrable f (gaussianReal 0 1))
@@ -47,7 +97,44 @@ lemma gaussian_power_threshold (b : ℝ) (hb : 2 < b) (M : ℝ) (hM : 0 < M) :
     ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
       ENNReal.ofReal (k * Real.exp (-(a * (n : ℝ) ^ (2 / b)))) ≤
         gaussianReal 0 1 {x | (n : ℝ) * M ≤ powerTest b x} := by
-  sorry
+  have hb₀ : 0 < b := by linarith
+  obtain ⟨N, hN⟩ := exists_nat_ge M⁻¹
+  refine ⟨3 * M ^ (2/b), by positivity, (Real.sqrt (2*Real.pi))⁻¹, by positivity, N, ?_⟩
+  intro n hn
+  have hnM : 1 ≤ (n : ℝ)*M := by
+    have he := mul_le_mul_of_nonneg_right (hN.trans (Nat.cast_le.2 hn)) hM.le
+    rwa [inv_mul_cancel₀ hM.ne'] at he
+  let t := ((n : ℝ)*M) ^ (1/b)
+  have ht : 1 ≤ t := Real.one_le_rpow hnM (by positivity)
+  have ht₀ : 0 < t := zero_lt_one.trans_le ht
+  have hpow : t ^ b = (n : ℝ)*M := by
+    dsimp [t]
+    rw [← Real.rpow_mul (zero_le_one.trans hnM), one_div, inv_mul_cancel₀ hb₀.ne', Real.rpow_one]
+  have hpow₂ : t^2 = (n : ℝ)^(2/b) * M^(2/b) := by
+    dsimp [t]
+    rw [← Real.rpow_natCast, ← Real.rpow_mul (zero_le_one.trans hnM)]
+    norm_num only [Nat.cast_ofNat]
+    rw [show 1 / b * 2 = 2 / b by ring, Real.mul_rpow (Nat.cast_nonneg _) hM.le]
+  have he : (Real.sqrt (2*Real.pi))⁻¹ * Real.exp (-(3*t^2)) ≤
+      (Real.sqrt (2*Real.pi))⁻¹ * t⁻¹ * Real.exp (-((t+t⁻¹)^2/2)) := by
+    have hi : t⁻¹ ≤ t := (inv_le_one_of_one_le₀ ht).trans ht
+    have ht' : t+t⁻¹ ≤ 2*t := by linarith
+    have hsq := pow_le_pow_left₀ (by positivity : 0 ≤ t+t⁻¹) ht' 2
+    have hlog : Real.log t ≤ t^2 := by
+      nlinarith [Real.log_le_sub_one_of_pos ht₀, mul_le_mul_of_nonneg_right ht ht₀.le]
+    rw [mul_assoc]
+    apply mul_le_mul_of_nonneg_left _ (by positivity)
+    calc
+      Real.exp (-(3 * t^2)) ≤ Real.exp (-Real.log t + -((t+t⁻¹)^2/2)) :=
+        Real.exp_le_exp.2 (by linarith)
+      _ = _ := by rw [Real.exp_add, Real.exp_neg, Real.exp_log ht₀]
+  have hsub : Set.Icc t (t+t⁻¹) ⊆ {x | (n : ℝ)*M ≤ powerTest b x} := by
+    intro x hx
+    rw [← hpow]
+    exact Real.rpow_le_rpow ht₀.le (hx.1.trans (le_abs_self x)) hb₀.le
+  have hh := (ENNReal.ofReal_le_ofReal he).trans ((gaussian_short_interval t ht).trans (measure_mono hsub))
+  have heq : 3 * M ^ (2/b) * (n : ℝ) ^ (2/b) = 3*t^2 := by rw [hpow₂]; ring
+  simpa only [← heq] using hh
 
 lemma gaussian_exp_threshold (h B M a : ℝ) (hh : 0 < h) (hB : 0 < B) (hM : 0 < M)
     (ha : 1 / (2 * B ^ (2 / h)) < a) :
@@ -59,33 +146,40 @@ lemma gaussian_exp_threshold (h B M a : ℝ) (hh : 0 < h) (hB : 0 < B) (hM : 0 <
 /-- Integrability of polynomial powers and positivity of the unit-deviation threshold. -/
 lemma power_center (b : ℝ) (hb : 2 < b) :
     Integrable (powerTest b) (gaussianReal 0 1) ∧ 0 < (∫ z, powerTest b z ∂gaussianReal 0 1) + 1 := by
-  sorry
+  have hb₀ : 0 ≤ b := by linarith
+  have hm := (memLp_id_gaussianReal (μ := (0 : ℝ)) (v := 1) b.toNNReal).integrable_norm_rpow'
+  exact ⟨by
+    change Integrable (fun x : ℝ => |x| ^ b) (gaussianReal 0 1)
+    simpa [Real.norm_eq_abs, Real.coe_toNNReal b hb₀] using hm,
+    add_pos_of_nonneg_of_pos (integral_nonneg fun _ => Real.rpow_nonneg (abs_nonneg _) _) one_pos⟩
 
 /-- The one-MatMul polynomial counterexample has at least the claimed single-row cost. -/
 theorem vardim_borel_power_lower (c : C) (b : ℝ) (hb : 2 < b) :
+    Polynomial (oneRow c (powerTest b)) 1 b ∧
     ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
       ENNReal.ofReal (k * Real.exp (-(a * (n c : ℝ) ^ (2 / b)))) ≤
         tail (oneRow c (powerTest b)) n (center (oneRow c (powerTest b)) (fun _ => 1)) 1 := by
   obtain ⟨hi, hM⟩ := power_center b hb
   obtain ⟨a, ha, k, hk, N, hN⟩ := gaussian_power_threshold b hb _ hM
-  refine ⟨a, ha, k, hk, max N 1, fun n hn => (hN _ ((le_max_left _ _).trans hn)).trans ?_⟩
+  refine ⟨(oneRow_polynomial c le_rfl (by linarith)).1, a, ha, k, hk, max N 1, fun n hn => (hN _ ((le_max_left _ _).trans hn)).trans ?_⟩
   exact oneRow_large c _ (continuous_abs.rpow_const (fun _ => Or.inr (by linarith))).measurable hi (fun x => Real.rpow_nonneg (abs_nonneg x) _)
     n ((le_max_right N 1).trans hn) 1 one_pos
 
 /-- A positive centre threshold for the controlled one-row event. -/
 lemma controlled_threshold_pos (h B : ℝ) :
     0 < (∫ z, expPowerTest h B z ∂gaussianReal 0 1) + 1 := by
-  sorry
+  exact add_pos_of_nonneg_of_pos (integral_nonneg fun _ => (Real.exp_pos _).le) one_pos
 
 /-- Logarithmic power sharpness already at one MatMul, with exponent cost tending to zero as B grows. -/
 theorem vardim_borel_controlled_lower (c : C) (h B a : ℝ) (hh : 0 < h) (hh₂ : h < 2)
     (hB : 0 < B) (ha : 1 / (2 * B ^ (2 / h)) < a) :
+    ControlledAt (oneRow c (expPowerTest h B)) h ∧
     ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
       ENNReal.ofReal (Real.exp (-(a * logScale (2 / h) (n c)))) ≤
         tail (oneRow c (expPowerTest h B)) n (center (oneRow c (expPowerTest h B)) (fun _ => 1)) 1 := by
-  obtain ⟨_, _, hi⟩ := oneRow_controlled c hh hh₂ hB
+  obtain ⟨hp, _, hi⟩ := oneRow_controlled c hh hh₂ hB
   obtain ⟨N, hN⟩ := gaussian_exp_threshold h B _ a hh hB (controlled_threshold_pos h B) ha
-  refine ⟨max N 1, fun n hn => (hN _ ((le_max_left _ _).trans hn)).trans ?_⟩
+  refine ⟨hp, max N 1, fun n hn => (hN _ ((le_max_left _ _).trans hn)).trans ?_⟩
   exact oneRow_large c _ (Real.continuous_exp.comp ((continuous_abs.rpow_const (fun _ => Or.inr hh.le)).const_mul B)).measurable hi (fun x => (Real.exp_pos _).le)
     n ((le_max_right N 1).trans hn) 1 one_pos
 
@@ -96,7 +190,45 @@ lemma faster_than_power_impossible (c : C) (b β : ℝ) (hb : 2 < b) (hβ : 2 / 
         tail (oneRow c (powerTest b)) n (center (oneRow c (powerTest b)) (fun _ => 1)) 1) :
     ¬ Upper (oneRow c (powerTest b)) (box 1) (fun _ => center (oneRow c (powerTest b)) (fun _ => 1))
       (fun x => x ^ β) 1 := by
-  sorry
+  intro hu
+  obtain ⟨a, ha, k, hk, N, hl⟩ := hl
+  obtain ⟨K, hK, c', hc', hU⟩ := hu
+  let γ : ℝ := 2/b
+  have hγ : 0 < γ := div_pos (by norm_num) (by linarith)
+  have hgap : 0 < β-γ := sub_pos.2 hβ
+  have ht₁ := (tendsto_rpow_atTop hgap).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  have ht₂ := (tendsto_rpow_atTop hγ).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨n, hn, h₁, h₂⟩ :=
+    ((eventually_ge_atTop (max N 1)).and
+      ((ht₁.eventually_ge_atTop (2*a/c')).and
+        (ht₂.eventually_gt_atTop ((Real.log K - Real.log k) / a)))).exists
+  let p : C → ℕ := fun _ => n
+  have hn₀ : 0 < n := (le_max_right N 1).trans hn
+  have hnR : (0 : ℝ) < n := Nat.cast_pos.2 hn₀
+  have hmin : minDim p = n := by simp [p, minDim]
+  have hbox : p ∈ box 1 := by
+    change Balanced p 1 (minDim p)
+    rw [hmin]
+    exact Balanced.const hn₀
+  have he := (hl p ((le_max_left N 1).trans hn)).trans (hU p hbox)
+  change ENNReal.ofReal (k * Real.exp (-(a * (n : ℝ) ^ (2/b)))) ≤
+    ENNReal.ofReal (K * Real.exp (-(c' * (minDim p : ℝ) ^ β))) at he
+  rw [hmin] at he
+  have hh := (ENNReal.ofReal_le_ofReal_iff (by positivity)).1 he
+  have hlog := Real.log_le_log (mul_pos hk (Real.exp_pos _)) hh
+  rw [Real.log_mul hk.ne' (Real.exp_pos _).ne', Real.log_mul hK.ne' (Real.exp_pos _).ne',
+    Real.log_exp, Real.log_exp] at hlog
+  have h₁' : 2*a ≤ c' * (n : ℝ) ^ (β-γ) :=
+    ((div_le_iff₀ hc').1 h₁).trans_eq (mul_comm _ _)
+  have hβ' : 2*a * (n : ℝ)^γ ≤ c' * (n : ℝ)^β := by
+    have hpow : (n : ℝ)^β = (n : ℝ)^(β-γ) * (n : ℝ)^γ := by
+      rw [← Real.rpow_add hnR]
+      ring_nf
+    rw [hpow, ← mul_assoc]
+    exact mul_le_mul_of_nonneg_right h₁' (Real.rpow_nonneg hnR.le _)
+  have h₂' : Real.log K - Real.log k < (n : ℝ)^γ * a := (div_lt_iff₀ ha).1 h₂
+  change Real.log k + -(a * (n : ℝ)^γ) ≤ Real.log K + -(c' * (n : ℝ)^β) at hlog
+  linarith [mul_comm a ((n : ℝ)^γ)]
 
 /-- No positive width exponent bounds the full polynomial class, even within one MatMul. -/
 theorem vardim_borel_no_uniform_exponent (c : C) (β : ℝ) (hβ : 0 < β) :
@@ -110,7 +242,7 @@ theorem vardim_borel_no_uniform_exponent (c : C) (β : ℝ) (hβ : 0 < β) :
     have he : β * (3 / β) = 3 := by field_simp
     linarith)
   exact ⟨b, hb, (oneRow_polynomial c le_rfl (by linarith)).1,
-    faster_than_power_impossible c b β hb h' (vardim_borel_power_lower c b hb)⟩
+    faster_than_power_impossible c b β hb h' (vardim_borel_power_lower c b hb).2⟩
 
 #print axioms vardim_borel_power_lower
 #print axioms vardim_borel_controlled_lower

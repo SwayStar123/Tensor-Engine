@@ -51,7 +51,7 @@ lemma box_profile_pos {n : C → ℕ} {R : ℝ} (h : n ∈ box R) : ∀ c, 0 < n
   (show Balanced n R (minDim n) from h).pos
 
 /-- Uniform weighted-test induction after freezing the centre at each profile's own ratios.
-The positive-pivot bases are constant across ratio directions; conditioning uses independent block trials. -/
+Uniform control of the retained regressions is part of this estimate; conditioning uses independent block trials. -/
 lemma uniform_weighted_prefix_tail (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (R : ℝ) (hR : 1 ≤ R) :
     ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n : C → ℕ, ∀ hn : n ∈ box R,
