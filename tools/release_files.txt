@@ -2282,6 +2282,7 @@ formal/TensorEngine/Proofs/RankFree/AnswerTransport.lean
 formal/TensorEngine/Proofs/RankFree/Answers.lean
 formal/TensorEngine/Proofs/RankFree/BadRows.lean
 formal/TensorEngine/Proofs/RankFree/CodedDigits.lean
+formal/TensorEngine/Proofs/RankFree/CodedNamedWitness.lean
 formal/TensorEngine/Proofs/RankFree/CodedProbability.lean
 formal/TensorEngine/Proofs/RankFree/CodedReplay.lean
 formal/TensorEngine/Proofs/RankFree/CodedTents.lean
@@ -2333,6 +2334,7 @@ formal/TensorEngine/Proofs/RankFree/SinglePivot.lean
 formal/TensorEngine/Proofs/RankFree/SinglePivotDefs.lean
 formal/TensorEngine/Proofs/RankFree/SpikeReadout.lean
 formal/TensorEngine/Proofs/RankFree/SpikeReplay.lean
+formal/TensorEngine/Proofs/RankFree/SpikeSeparation.lean
 formal/TensorEngine/Proofs/RankFree/SpikeTails.lean
 formal/TensorEngine/Proofs/RankFree/SpikeWitness.lean
 formal/TensorEngine/Proofs/RankFree/ThresholdRegular.lean
