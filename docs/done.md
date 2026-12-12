@@ -2549,7 +2549,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
   (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
   `ExecBwd.lean`, the step bridge and the Python backward transcription.
-- **O17 item 5: eight sampled sites unsampled (2026-12-12).** `softmax_mehler`: two softmax rows' correlations
+- **No sampling on the constant path (2026-12-12, O17 item 5).** `softmax_mehler`: two softmax rows' correlations
   (forward and Jacobian) as an exact Mehler series with a Parseval tail, replacing `pair_moments`' draws; E Σ√w a
   binomial-series enclosure; derivative correlation maps read `act_corr_bound` through `Program.derivative`, with a
   derivative-Parseval lower tail; `lerp` through Gaussian closed forms; `offset` folded-normal or a triangle / Jensen
@@ -2569,3 +2569,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
   (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
   fields are `Fld.adj`.
+- **Correction (2026-12-12):** "No sampling on the constant path" above names O17 item 5's eight sites only;
+  `DRAWN_STEP`'s seeded draws remain (todo O17(b)).

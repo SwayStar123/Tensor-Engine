@@ -201,7 +201,7 @@ def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoint
                   epsabs=2e-12, epsrel=2e-12, limit=300)[0]
     lo, hi = act_corr_bound("tanh", r, rho, derivative=derivative)
     assert lo - 1e-10 <= cross / second <= hi + 1e-10
-    with pytest.raises(DerivationError, match="not certified|certified only to"):
+    with pytest.raises(DerivationError, match="not resolved|enclosed only in"):
         constants.act_corr_map("tanh", r, derivative=derivative)(rho)
 
 
@@ -245,7 +245,7 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
         if rho == 0.5 and r < 1000:
             assert mapped(rho) == pytest.approx(expected, rel=constants.MOMENT_TOLERANCE), (r, rho)
         else:
-            with pytest.raises(DerivationError, match="not certified|certified only to"):
+            with pytest.raises(DerivationError, match="not resolved|enclosed only in"):
                 mapped(rho)
 
 
@@ -271,7 +271,7 @@ def test_tanh_value_correlation_matches_independent_scaled_reference(
         if rho == 0.5 or (r, rho) == (1.0, -0.99):
             assert mapped(rho) == pytest.approx(expected, rel=constants.MOMENT_TOLERANCE), (r, rho)
         else:
-            with pytest.raises(DerivationError, match="certified only to"):
+            with pytest.raises(DerivationError, match="enclosed only in"):
                 mapped(rho)
 
 

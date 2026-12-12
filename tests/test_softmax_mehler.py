@@ -72,7 +72,7 @@ def test_one_key_has_no_backward_map():
 
 def test_a_correlation_the_series_cannot_resolve_is_refused():
     """Near rho = 1 at a large logit RMS the tail bound stalls above the tolerance at the largest degree."""
-    with pytest.raises(DerivationError, match="certified only to"):
+    with pytest.raises(DerivationError, match="enclosed only in"):
         feature_softmax.pair_correlation(8, 2.0, 0.99)
     reference = _two_key_value(2.0, 0.5, False) / _two_key_value(2.0, 1.0, False)
     assert feature_softmax.pair_correlation(2, 2.0, 0.5) == pytest.approx(reference, abs=MOMENT_TOLERANCE * min(reference, 1 - reference))

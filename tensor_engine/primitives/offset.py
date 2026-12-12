@@ -191,38 +191,38 @@ class Offset(ConditionalMean, Primitive):
         positions = x.positions
         const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses(positions), positions=positions)
         uses = mix_uses(sc, [(x, ms), (const, c * c)]) if ms + c * c > 0 else None
-        # a derived mean m (of x per RMS, `Along.mean`) shifts the Gaussian law to N(c + m rms, (1 - m^2) ms), and enters
-        # E y^4 through E x^3 (enclosed from the moments); not derived, x is read symmetric where it matters (c != 0)
-        m = 0.0 if x.along is None or x.along.mean is None else x.along.mean
-        gaussian = x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(m, 1.0, math.sqrt(1 - m * m))[2])
+        # x's mean m rms (`Along.mean`, per RMS) shifts its law; not derived, it is read as 0, as `forward` reads it
+        derived = x.along is not None and x.along.mean is not None
+        m = min(max(x.along.mean, -1.0), 1.0) if derived else 0.0
+        mu, sd = m * x.rms, x.rms * math.sqrt((1 - m) * (1 + m))
+        gaussian = x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(m, 1.0, sd / x.rms)[2]
+                                                       if x.rms else 1.0)
         # y = x + c (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| exact under x's carried law
         if c == 0:
             abs_mean = x.abs
         elif ms == 0:
             abs_mean = abs(c)
         elif gaussian:
-            abs_mean = folded_mean(c + m * x.rms, x.rms * math.sqrt(1 - m * m))
+            abs_mean = folded_mean(c + mu, sd)
         elif entry_floor(op.inputs[0]) if c > 0 else entry_ceiling(op.inputs[0]):    # x on c's side: |x + c| = |x| + |c|
             abs_mean = x.abs + abs(c)
         else:   # ||x| - |c|| <= |x + c| <= |x| + |c| for any law of x; E|x + c| >= |E x + c| (Jensen) where E x is derived
-            low = max(abs(x.abs - abs(c)), 0.0 if m == 0 else abs(m * x.rms + c))
-            high = x.abs + abs(c)
+            low = max(abs(x.abs - abs(c)), abs(mu + c) if derived else 0.0)
             abs_mean = enclosed_midpoint(f"{op.output.name}: E|x + c| of an input whose law is carried only by its RMS, "
-                                         f"E|x| and kurtosis ({x.kurt:g})", low, high)
-        power = ms + c * c + 2 * c * m * x.rms           # E y^2 = ms + c^2 + 2 c E x
+                                         f"E|x| and kurtosis ({x.kurt:g})", low, x.abs + abs(c))
+        power = ms + c * c + 2 * c * mu           # E y^2
         if c == 0:
             kurt = x.kurt
+        elif power <= 0:
+            raise FirstStepRefused(f"{op.output.name}: x + c vanishes (E y^2 = {power:g}): its kurtosis is undefined")
         elif gaussian:
-            kurt = affine_gaussian_moments(c + m * x.rms, 1.0, x.rms * math.sqrt(1 - m * m))[2] / power ** 2
-        elif m:     # E y^4 is linear in E x^3, which x's moments to order 4 bound (their Hankel matrix is positive):
-            # (E x^3 - E x E x^2)^2 <= Var x (E x^4 - (E x^2)^2)
-            mu, fourth = m * x.rms, x.kurt * ms ** 2
+            kurt = affine_gaussian_moments(c + mu, 1.0, sd)[2] / power ** 2
+        else:   # E y^4 is linear in E x^3, enclosed by Cauchy-Schwarz: Cov(x, x^2)^2 <= Var x Var x^2
+            fourth = x.kurt * ms ** 2
             centre = fourth + 4 * c * mu * ms + 6 * c * c * ms + 4 * c ** 3 * mu + c ** 4
-            reach = 4 * abs(c) * math.sqrt(max(ms - mu * mu, 0.0) * max(fourth - ms * ms, 0.0))
-            kurt = enclosed_midpoint(f"{op.output.name}: E (x + c)^4 of an input of mean {m:g} RMS whose law is carried "
-                                     f"only by its moments to order 4", centre - reach, centre + reach) / power ** 2
-        else:
-            kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / power ** 2 if power > 0 else 3.0
+            reach = 4 * abs(c) * math.sqrt(sd * sd * max(fourth - ms * ms, 0.0))
+            kurt = enclosed_midpoint(f"{op.output.name}: E (x + c)^4 of an input whose law is carried only by its "
+                                     f"moments to order 4", centre - reach, centre + reach) / power ** 2
         # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
         parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
         along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))

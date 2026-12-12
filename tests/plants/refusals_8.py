@@ -16,6 +16,7 @@ from torch import nn
 
 from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law,
                            parameterize, parametric_explore)
+from tensor_engine.along import Along
 from tensor_engine.assumptions import Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
@@ -907,12 +908,22 @@ def _slice_bounds(expected: int):
     return Bias._slice_bounds(op, 8, expected)
 
 
+def _offset_first_step(c: float):
+    """`Offset.first_step` of ``x + c`` for a deterministic input x = 1 (RMS 1, mean 1 per RMS, kurtosis 1)."""
+    g, x = _dense()
+    op = g.offset(x, "y", value=c).producer
+    return PRIMITIVES["offset"].first_step(op, [Stat(1.0, kurt=1.0, along=Along(1.0))], None,
+                                           StepContext(context(), 2, 4, frozenset()))
+
+
 PRIMITIVE = {
     "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
                                                              FirstStepRefused),
     "tensor_engine.primitives.lerp:_root_mean": (
         Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
               core=True),),
+    "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
+                                                                FirstStepRefused),
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
         FirstStepRefused),

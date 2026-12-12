@@ -265,7 +265,7 @@ def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fra
 @lru_cache(maxsize=256)
 def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, derivative: bool = False) -> tuple:
     """Certified enclosures (energy, slope, coefficients) of E g(rZ)^2, of E (r g'(rZ))^2 (None where the core refuses
-    it at a kink: the rest stands, the lower tail is then unused) and of c_k = E g(rZ) He_k(Z), k = 0..degree
+    the slope's program, e.g. inv of a vanishing sqrt: the rest stands, the lower tail is then unused) and of c_k = E g(rZ) He_k(Z), k = 0..degree
     (probabilists' Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per
     refinement, each c_k refined to `TOLERANCE` of sqrt(k! E g(rZ)^2); c_k = 0 exactly where the core certifies
     g(rZ) He_k(Z) odd (`parities`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly (fn' is not scaled)."""
@@ -313,7 +313,7 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     """A certified enclosure of E g(x) g(y) / E g(x)^2, g = fn (``derivative``: fn'), for x, y ~ N(0, input_rms^2)
     with correlation ``rho``: Mehler's formula E g(x) g(y) = sum_k c_k^2 rho^k / k! over `hermite_coefficients`, its tail
     bounded by Parseval (`mehler_tail`; R1 = E (r g'(x))^2 - sum_(k <= d) k c_k^2 / k!, from the Hermite coefficients
-    of g' being c_(k+1) / r by Stein, absent where the core refuses g'' at a kink). Those classical facts are cited,
+    of g' being c_(k+1) / r by Stein, absent where the core refuses the slope's program). Those classical facts are cited,
     not formalised: certified only given them. Exactly 1 at rho = 1, within [-1, 1]."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:

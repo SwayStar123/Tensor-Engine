@@ -243,7 +243,7 @@ def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
 
 
 @pytest.mark.parametrize(("fn", "master"), [("sqrt_softplus", 0.94984), ("bounded_decay", 0.71169)])
-def test_a_kinked_activation_keeps_its_correlation_without_the_slope_tail(fn, master):
+def test_an_activation_whose_slope_is_refused_keeps_its_correlation_without_the_slope_tail(fn, master):
     """The slope's program (inv of a vanishing sqrt) is refused, the request without its instructions is not: the
     value map stands on the Parseval upper tail alone (0.94984 / 0.71169 before the slope slot existed)."""
     energy, slope, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(1))

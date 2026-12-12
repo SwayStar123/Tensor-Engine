@@ -33,7 +33,7 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from ..constants import certified_midpoint
+from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
@@ -450,15 +450,15 @@ def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = Fals
     ``rho`` entry by entry, F = p (the forward overlap) or ``backward`` diag(p) - p p^T (E tr(J(s) J(t)) =
     E Sum p_e q_e (1 - p_e - q_e + <p, q>): the cross moment of the backward maps for weight gradients correlated alike at
     every entry, dx = p (g - <p, g>)). The midpoint of a Mehler enclosure over exact row moments (`softmax_mehler`), its
-    degree raised through `PAIR_DEGREES` until `certified_midpoint` accepts it, else refused."""
+    degree raised through `PAIR_DEGREES` until `correlation_midpoint` accepts it, else refused."""
     series = _series(n, logit_rms, backward)
     what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
     for degree in PAIR_DEGREES[:-1]:
         try:
-            return certified_midpoint(what, *series.correlation(Fraction(rho), degree))
+            return correlation_midpoint(what, *series.correlation(Fraction(rho), degree))
         except DerivationError:
             pass
-    return certified_midpoint(what, *series.correlation(Fraction(rho), PAIR_DEGREES[-1]))
+    return correlation_midpoint(what, *series.correlation(Fraction(rho), PAIR_DEGREES[-1]))
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
