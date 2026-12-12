@@ -9,6 +9,7 @@ The checker certified six steps on a graph whose only gradient path crossed a `s
 claim-free backward return as attained, though cropping or padding can lose the gradient. It also omitted backward
 claims' premises and took exact claims as lower witnesses even where the attainment table ruled them out.
 All three cases are now refused. The same nine steps on the model zoo and dense Llama remain certified.
+
 ## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
 
 todo B1 C4 (transient_irrelevance): Adam at (0.9, 0.5) was observed to over-step by n^0.35 for ~ln n steps inside the staircase class. At a

@@ -843,8 +843,14 @@ private def effectRefused (e : Expr) (why : String) : Bool :=
   | .ok _ => false
 
 #guard effectRefused (.prune (.seq (.require .unit .unit) (.var .sigma))) "a prune over effects"
-#guard effectRefused (.prune (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0)))
-    "an effect in an empty orElse arm"
+#guard effectRefused (.prune (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0))) "a prune over effects"
+#guard
+  let env : Env := { op := { kind := "" }, xs := [[("$0", 1)]], p := Option.none, ctx := { channel := "prop" } }
+  let c : Claim := { name := "copy", terms := [[("x", 1)]] }
+  let e := Expr.prune (.actingClaim c (.cons "x" (.input 0) .nil) [] [0] false)
+  match (eval env e).run {}, ((e.specialize env {} []).run ([], [])).run.run' {} with
+  | .ok ([], eff), .error m => eff.emits == [("prop_grown", [("$0", 1)])] && m == "a prune over effects"
+  | _, _ => false
 #guard effectRefused (.orElse (.require .unit (.input 0)) (.prune (.cat .unit (.input 0))))
     "an effect in an empty orElse arm"
 #guard effectRefused (.ite (.absent (.emit "shared" .unit)) (.prune (.cat .unit (.input 0))) .none)

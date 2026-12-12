@@ -545,11 +545,10 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
   | .times b r => return .times (← b.specialize env own tainted) r
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
+    -- Selecting only kept terms can erase a run that emitted all its results to another channel.
+    if b.has Expr.effect then liftM (throw "a prune over effects" : RuleM Unit)
     let b ← b.specialize env own tainted
     if !b.tainted tainted then return .prune b
-    -- over unknowns: the terms `prune` keeps, selected (`pruneKept`), each evaluating `b` once more
-    if b.has fun | .emit .. | .require .. | .regime .. => true | _ => false then
-      liftM (throw "a prune over effects" : RuleM Unit)
     let ts ← eval env b
     return (pruneKept ts).foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
