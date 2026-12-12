@@ -9,6 +9,7 @@ mapped `.olean`s, disk cache entries) are page cache the tree's readers share: `
 unused hold them.
 """
 import heapq
+import itertools
 import json
 import math
 import os
@@ -57,10 +58,19 @@ PER_TEST = frozenset({
 # parameter id (up to its first "-"), and one for the tests without parameters
 BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
 # files whose units each build a run's shared entry (`tests.disk_cache`) that other units read: handed out first, so
-# the entries build in parallel, each charged to its own unit (one not yet started, being queued, behind another unit or
-# alone on a refused worker, can be built uncharged by a reader started before it; holding or charging the other
-# units for it stalls the shards, as a worker's last item waits for another)
+# the entries build in parallel, each charged to its own unit
 FIRST = frozenset({"tests/test_rulecheck_differential_corpus.py"})
+# the units reading those entries (their tests request conftest's `rulecheck_corpus`): held back until every `FIRST`
+# unit has started, so none builds one outside its own row
+READERS = frozenset({
+    "tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners",
+    "tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
+    "tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
+    "tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
+    "tests/test_rulecheck_differential_attributes_core.py::test_the_queries_reach_every_kind_channel_and_reading",
+    "tests/test_rulecheck_differential_attributes_helpers_d.py",
+    "tests/test_rulecheck_differential_attributes_mutation.py",
+})
 
 
 def file_of(nodeid):
@@ -115,19 +125,31 @@ class Budgeted(LoadFileScheduling):
     """Hand out the units longest first, each when its worker's last item is pending and only while every worker's
     projected peak fits ``budget`` (`held` from its live `tree_gib`: its latest unit start or end report; a unit beside
     no other worker always fits). A refused worker waits on its last item (xdist runs an item once the next one or a
-    shutdown arrives); when every worker waits and none is shutting down, the one holding the most is shut down."""
+    shutdown arrives); when every worker waits and none is shutting down, one is shut down: one whose only unit is a
+    `FIRST` one not started (its shutdown starts it), else the one holding the most. `READERS` wait for every `FIRST`
+    unit to start."""
 
     def __init__(self, config, log=None, *, budget, times, memory):
         super().__init__(config, log)
         self.budget, self.times, self.memory = budget, times, memory
         self.row, self.weights, self.increases = rows(memory), None, []
-        self.live, self.refused = {}, set()
+        self.live, self.refused, self.started = {}, set(), set()
 
     def pytest_runtest_logreport(self, report):
         node = getattr(report, "node", None)
         for name, value in report.user_properties:
             if name in (START_GIB, END_GIB) and node is not None:
                 self.live[node] = value
+            if name == START_GIB and file_of(unit := self._split_scope(report.nodeid)) in FIRST:
+                self.started.add(unit)
+                if self.weights is not None and not self._unstarted():
+                    self._admit_waiting()       # the readers may go out now
+
+    def _unstarted(self):
+        """The `FIRST` units not started: queued, or assigned with no start report yet."""
+        assigned = (unit for work in self.assigned_work.values() for unit in work)
+        return {unit for unit in itertools.chain(self.workqueue, assigned)
+                if file_of(unit) in FIRST and unit not in self.started}
 
     def _plan(self):
         if self.weights is None:
@@ -159,13 +181,18 @@ class Budgeted(LoadFileScheduling):
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
-        scope = next((unit for unit in self.workqueue if self.row(unit)[0] <= limit), None)
+        unstarted = self._unstarted()
+        scope = next((unit for unit in self.workqueue
+                      if self.row(unit)[0] <= limit and not (unstarted and unit in READERS)), None)
         if scope is None:
             self.refused.add(node)
             waiting = [other for other in self.assigned_work if not other.shutting_down]
             draining = any(other.shutting_down for other in self.assigned_work)    # its removal re-offers the rest
             if not draining and self.refused.issuperset(waiting):
-                max(waiting, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
+                stranded = [other for other in waiting if len(work := self.assigned_work[other]) == 1 and
+                            next(iter(work)) in unstarted]
+                most = max(waiting, key=lambda other: self.live.get(other, self.memory["fresh"]))
+                (stranded or [most])[0].shutdown()
             return False
         self.refused.discard(node)
         self.workqueue.move_to_end(scope, last=False)
@@ -254,8 +281,9 @@ def projected_run(times, memory, workers, budget):
     seconds, row = weights(times, units), rows(memory)
     live, ran, busy, ends = {node: memory["fresh"] for node in nodes}, {node: 0 for node in nodes}, set(), []
 
-    def report(node, name):
-        scheduler.pytest_runtest_logreport(SimpleNamespace(node=node, user_properties=[(name, live[node])]))
+    def report(node, name, item):
+        properties = [(name, live[node])]
+        scheduler.pytest_runtest_logreport(SimpleNamespace(node=node, nodeid=items[item], user_properties=properties))
 
     def progress(node):
         """Start what ``node`` can run now; whether anything happened."""
@@ -263,7 +291,7 @@ def projected_run(times, memory, workers, budget):
             unit, index = items[node.sent[ran[node]]].split(ITEM)
             if index == "0":
                 decisions.append((clock[0], node.index, unit))
-                report(node, START_GIB)
+                report(node, START_GIB, node.sent[ran[node]])
             busy.add(node)
             heapq.heappush(ends, (clock[0] + seconds[unit] / times["seconds"][unit][1], node.index))
             return True
@@ -287,7 +315,7 @@ def projected_run(times, memory, workers, budget):
         ran[node] += 1
         if int(position) + 1 == times["seconds"][unit][1]:
             live[node] += row(unit)[1]
-            report(node, END_GIB)
+            report(node, END_GIB, item)
         scheduler.mark_test_complete(node, item)
         settle()
     if scheduler.workqueue or scheduler.assigned_work:

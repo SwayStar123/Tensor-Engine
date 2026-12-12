@@ -12,8 +12,8 @@ from _pytest.reports import TestReport
 
 from tests import schedule
 from tests.child_process import cores
-from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, REFERENCE_GIB, ROOT, SUITE_SECONDS, WORKERS,
-                            projected_run, read, unit_of, weights)
+from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, READERS, REFERENCE_GIB, ROOT, SUITE_SECONDS,
+                            WORKERS, projected_run, read, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
@@ -89,6 +89,14 @@ def test_every_collected_unit_has_a_time_and_a_memory_row(request):
     units = {unit_of(item.nodeid) for item in request.session.items}
     times, memory = read(FILE_TIMES)["seconds"], read(FILE_MEMORY)["units"]
     assert not {unit: (unit in times, unit in memory) for unit in units if unit not in times or unit not in memory}
+
+
+
+def test_the_readers_are_the_units_requesting_the_corpus(request):
+    """`READERS`, held back by the scheduler, are exactly the collected units with an item requesting the corpus."""
+    items = request.session.items
+    reading = {unit_of(item.nodeid) for item in items if "rulecheck_corpus" in item.fixturenames}
+    assert reading == READERS & {unit_of(item.nodeid) for item in items}
 
 
 SHORT_LIVED = """
@@ -341,3 +349,32 @@ def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units(
     memory = {"fresh": 0.5, "units": {unit: [0.1, 0.0] for unit in times["seconds"]}}
     _, decisions = projected_run(times, memory, 1, 10.0)
     assert [unit for _, _, unit in decisions if unit] == [shard, "tests/test_longer.py", "tests/test_long.py"]
+
+
+def _replay(units, workers, budget, monkeypatch, readers=()):
+    """Each unit's start in the replay of ``units`` (key: (seconds, increase, retained); an int key a `FIRST` shard)."""
+    name = {key: f"{next(iter(FIRST))}::test_shard[{key}]" if isinstance(key, int) else f"tests/test_{key}.py"
+            for key in units}
+    monkeypatch.setattr(schedule, "READERS", frozenset(name[key] for key in readers))
+    times = {"seconds": {name[key]: [seconds, 1] for key, (seconds, *_) in units.items()}}
+    memory = {"fresh": 0.5, "units": {name[key]: list(row) for key, (_, *row) in units.items()}}
+    _, decisions = projected_run(times, memory, workers, budget)
+    starts = {unit: time for time, _, unit in decisions if unit}
+    return {key: starts[name[key]] for key in units}
+
+
+def test_a_reader_waits_until_every_unit_building_an_entry_it_reads_has_started(monkeypatch):
+    """`READERS`: a reader is not handed out while a shard has not started (here alone on its worker, whose last item
+    waits for another), so it never builds one outside its own row; the other units still go."""
+    units = {0: (1.0, 0.5, 0.0), 1: (4.0, 0.5, 0.0), "u0": (2.0, 1.0, 0.0), "u1": (8.0, 1.0, 0.0),
+             "u2": (3.0, 2.0, 0.0), "u3": (1.0, 2.0, 0.0)}
+    starts = _replay(units, 4, 4.0, monkeypatch, readers=["u1"])
+    assert starts["u1"] >= max(starts[0], starts[1]) and min(starts[key] for key in ("u0", "u2", "u3")) < starts["u1"]
+
+
+def test_a_stuck_run_shuts_down_the_worker_whose_unstarted_shard_holds_the_readers_back(monkeypatch):
+    """With only a reader queued and a shard alone unstarted on its worker, every worker waits; shutting down that
+    worker (not the one holding the most) starts the shard and frees the reader."""
+    units = {0: (4.0, 2.0, -0.2), 1: (3.0, 2.0, 0.0), "reader": (1.0, 0.1, 0.0), "big": (0.5, 0.2, 0.0)}
+    starts = _replay(units, 2, 3.5, monkeypatch, readers=["reader"])
+    assert starts[1] == 4.0 and starts["reader"] >= starts[1]
