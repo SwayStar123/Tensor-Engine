@@ -365,6 +365,7 @@ def test_only_gaussian_entries_acquire_an_activation_law():
     assert same.atom == shifted.atom == out.atom
     assert shifted.norm(2) == pytest.approx((2 * sc.chi_mean(1) + sc.chi_mean(2)) / 4, rel=1e-13)
     assert NON_GAUSSIAN_ACT not in context.stated
+    assert apply(relu, sc.Stat(1.)).activation is None     # moments alone are not a Gaussian source
     dropped = apply(graph.dropout(a, 0.5), gaussian)
     after = apply(relu, dropped)
     assert after.activation is None and NON_GAUSSIAN_ACT in context.stated
@@ -386,7 +387,8 @@ def test_only_gaussian_entries_acquire_an_activation_law():
         scaled = apply(scale, apply(gain, masked))
         normalised = apply(norm, scaled)
         assert masked.activation == (None if p else out.activation)
-        assert scaled.activation == normalised.activation == masked.activation
+        assert scaled.activation == (None if p else ActivationLaw("relu", 1., 6.))
+        assert normalised.activation == (None if p else ActivationLaw("relu", 1., 6 * (2 / math.sqrt(58))))
         assert scaled.abs == pytest.approx(6 * out.abs)
         assert normalised.abs == pytest.approx(12 * out.abs / math.sqrt(40 + 18 / (1 - p)))
         assert normalised.kurt == pytest.approx(6 / (1 - p))
