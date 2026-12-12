@@ -661,7 +661,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""
-        from .. import torch_ops
         p, x = op.param, op.inputs[0]
         over = op.attrs.get("support_over")
         transpose = bool(op.attrs.get("transpose"))
@@ -678,13 +677,16 @@ class Linear(BaseValue, InitRows, MatrixUse):
                                                       for j in range(len(labels))))
         read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
+            def convolve(xs, w_, ctx):
+                from .. import torch_ops
+                return torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx))
+
             patches = term.Window((term.B, *read[:-1], term.P, read[-1]),
                                   term.Input((term.B, *read[:-1], term.P), 0), read[-1], lambda ctx: spatial(op, ctx),
                                   covers(op))
             y = term.ein((term.B, *other, term.P), patches, w, name="forward",
                          grads=("input gradient", "weight gradient"))
-            return term.Defn(term.co("mul", y, term.Fac()),
-                             lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
+            return term.Defn(term.co("mul", y, term.Fac()), convolve)
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(read)]))
         lookup = is_lookup_input(x)
         ins, outs = term.laid_out(x, prefix + read), term.laid_out(op.output, prefix + other)
