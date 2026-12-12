@@ -141,16 +141,21 @@ def vardim_borel_no_uniform_exponent_identity : Prop :=
       ¬ Upper (oneRow c (powerTest b)) (box 1) (fun _ => BorelTails.center (oneRow c (powerTest b)) (fun _ => 1))
         (fun x => x ^ β) 1
 
-/-- With shared innovations on the full width lattice, for each gate min(|x|,1) and 1 + tanh(x)/2 some fixed Borel indicator almost surely fails to track its population centre.
+/-- With shared innovations on the full width lattice, for each gate min(|x|,1) and 1 + tanh(x)/2 some fixed Borel indicator almost surely fails to track its population centre. For some c,C > 0, almost surely for every sufficiently large m there is a profile with min n = m and c m log m ≤ log(max n) ≤ C m log m where the absolute deviation is at least 3/4.
     Used by: No rule consumes this claim. -/
 def vardim_borel_shared_lattice_failure_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
   ∀ (f : ℝ → ℝ) (_hf : f = clippedGate ∨ f = tanhGate),
     ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
-      ∀ᵐ E ∂Forward.sharedLaw 2,
-        ¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
+      ∃ c > (0 : ℝ), ∃ C > (0 : ℝ), ∀ᵐ E ∂Forward.sharedLaw 2,
+        (¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
           false (indicatorTest A)) (profileAtTop Bool)
-          (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))
+          (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))) ∧
+        ∀ᶠ m : ℕ in atTop, ∃ n : Bool → ℕ, minDim n = m ∧
+          c * m * Real.log m ≤ Real.log (Forward.outerWidth n) ∧
+          Real.log (Forward.outerWidth n) ≤ C * m * Real.log m ∧
+          3 / 4 ≤ |empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
+            false (indicatorTest A) - (sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)|
 
 /-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. For integer labels only, take D as an upper budget (1 to D MatMuls). With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. Forward only: β = min(1, 2/b) for D = 1 and min(1, 1/q, 2/b) for D ≥ 2. Omit 2/b if b = 0. In each class, for every a > 0 some program and ε,k > 0 give probability ≥ k exp(-a n^β) of absolute deviation ≥ ε from the unit-ratio centre for all sufficiently large tested widths n.
     Used by: No rule consumes this claim. -/

@@ -322,17 +322,24 @@ VARDIM_BOREL_SHARED_LATTICE_FAILURE = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "With shared innovations on the full width lattice, for each gate min(|x|,1) and 1 + tanh(x)/2 some "
-        "fixed Borel indicator almost surely fails to track its population centre."
+        "fixed Borel indicator almost surely fails to track its population centre. For some c,C > 0, almost "
+        "surely for every sufficiently large m there is a profile with min n = m and "
+        "c m log m ≤ log(max n) ≤ C m log m where the absolute deviation is at least 3/4."
     ),
     terms=(),
     lean_identity="""
 open VardimReal VardimReal.BorelTails in
 ∀ (f : ℝ → ℝ) (_hf : f = clippedGate ∨ f = tanhGate),
   ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
-    ∀ᵐ E ∂Forward.sharedLaw 2,
-      ¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
+    ∃ c > (0 : ℝ), ∃ C > (0 : ℝ), ∀ᵐ E ∂Forward.sharedLaw 2,
+      (¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
         false (indicatorTest A)) (profileAtTop Bool)
-        (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))
+        (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))) ∧
+      ∀ᶠ m : ℕ in atTop, ∃ n : Bool → ℕ, minDim n = m ∧
+        c * m * Real.log m ≤ Real.log (Forward.outerWidth n) ∧
+        Real.log (Forward.outerWidth n) ≤ C * m * Real.log m ∧
+        3 / 4 ≤ |empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
+          false (indicatorTest A) - (sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)|
 """,
 )
 

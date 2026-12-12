@@ -252,22 +252,6 @@ lemma block_aspect :
   · nlinarith
   · nlinarith [mul_le_mul_of_nonneg_left hl hp.le, mul_le_mul_of_nonneg_right hm' hlm]
 
-/-- Block failures force failure of the whole-lattice convergence filter (not a balanced-box claim). -/
-lemma block_failures_not_tendsto (f : ℝ → ℝ) (A : Set ℝ) (E : ℕ → Fin 2 → ℝ)
-    (h : ∀ᶠ m in atTop, ∃ a : Fin (blockSize m),
-      3 / 4 ≤ |empiricalAverage (sharedSpec f) (pairProfile (blockSize m + a.val) m)
-        (Forward.sharedHistory (sharedSpec f) (pairProfile (blockSize m + a.val) m) E) false (indicatorTest A) -
-        (sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)|) :
-    ¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
-      false (indicatorTest A)) (profileAtTop Bool)
-      (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A))) := by
-  intro hc
-  obtain ⟨M, hM⟩ := tendsto_profileAtTop_iff.1 hc (3/4) (by norm_num)
-  obtain ⟨_, _, _, _, hA⟩ := block_aspect
-  obtain ⟨m, hm, ha, hwidth⟩ := ((eventually_ge_atTop M).and (h.and hA)).exists
-  obtain ⟨a, ha⟩ := ha
-  exact not_lt_of_ge ha (hM _ ((hwidth a).1.symm ▸ hm))
-
 /-- The all-saturated Gaussian probability is strictly less than one. -/
 lemma clipped_saturation_lt_one : gaussianReal 0 1 {x | 1 ≤ |x|} < 1 := by
   have he : {x : ℝ | 1 ≤ |x|} = (Set.Ioo (-1 : ℝ) 1)ᶜ := by
@@ -283,10 +267,15 @@ lemma clipped_saturation_lt_one : gaussianReal 0 1 {x | 1 ≤ |x|} < 1 := by
 /-- Both shared-innovation counterexamples give failure on the entire unbalanced profile lattice. -/
 theorem vardim_borel_shared_lattice_failure (f : ℝ → ℝ) (hf : f = clippedGate ∨ f = tanhGate) :
     ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
-      ∀ᵐ E ∂Forward.sharedLaw 2,
-        ¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
+      ∃ c > (0 : ℝ), ∃ C > (0 : ℝ), ∀ᵐ E ∂Forward.sharedLaw 2,
+        (¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
           false (indicatorTest A)) (profileAtTop Bool)
-          (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A))) := by
+          (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))) ∧
+        ∀ᶠ m : ℕ in atTop, ∃ n : Bool → ℕ, minDim n = m ∧
+          c * m * Real.log m ≤ Real.log (Forward.outerWidth n) ∧
+          Real.log (Forward.outerWidth n) ≤ C * m * Real.log m ∧
+          3 / 4 ≤ |empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
+            false (indicatorTest A) - (sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)| := by
   obtain ⟨_, _, hLip, hb, _⟩ := shared_instance f hf
   have hm := hLip.continuous.measurable
   have he : ∃ q : ℝ≥0∞, q < 1 ∧ ∀ m ≥ 2,
@@ -297,9 +286,29 @@ theorem vardim_borel_shared_lattice_failure (f : ℝ → ℝ) (hf : f = clippedG
         exact ((ae_iff.1 (tanh_block_distinct m hm)).le).trans zero_le⟩
   obtain ⟨q, hq, hsep⟩ := he
   obtain ⟨A, hA, hmass, hgood⟩ := extract_marking f hm q hq hsep
-  refine ⟨A, hA, hmass, ?_⟩
+  obtain ⟨c, hc, C, hC, hwidth⟩ := block_aspect
+  refine ⟨A, hA, hmass, c, hc, C, hC, ?_⟩
   filter_upwards [hgood] with E hE
-  exact block_failures_not_tendsto f A E (perfect_blocks_deviate f hm hb A hA hmass E hE)
+  have h := perfect_blocks_deviate f hm hb A hA hmass E hE
+  constructor
+  · intro ht
+    obtain ⟨M, hM⟩ := tendsto_profileAtTop_iff.1 ht (3/4) (by norm_num)
+    obtain ⟨m, hm, ⟨a, ha⟩, hw⟩ := ((eventually_ge_atTop M).and (h.and hwidth)).exists
+    exact ha.not_gt (hM _ ((hw a).1.symm ▸ hm))
+  filter_upwards [h, hwidth] with m hm hw
+  obtain ⟨a, ha⟩ := hm
+  let n := pairProfile (blockSize m + a.val) m
+  have hmin : minDim n = m := (hw a).1
+  have hmax : Forward.outerWidth n = blockSize m + a.val := by
+    refine le_antisymm (Finset.sup_le fun i _ => ?_) (Forward.le_outerWidth n true)
+    cases i
+    · exact hmin.ge.trans (Forward.minDim_le n true)
+    · exact le_rfl
+  refine ⟨n, hmin, ?_, ?_, ha⟩
+  · rw [hmax, Nat.cast_add]
+    exact (hw a).2.1
+  · rw [hmax, Nat.cast_add]
+    exact (hw a).2.2
 
 #print axioms vardim_borel_shared_lattice_failure
 

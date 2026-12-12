@@ -1365,7 +1365,7 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
     name="vardim_shared_innovations_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72's shared-innovation coupling (answer not in the repository): for moment-free forward programs with "
+        "P72's shared-innovation coupling: for moment-free forward programs with "
         "constant initial vectors and Borel controlled gates (TP1's class [L:479]), each continuous at almost every "
         "point of the limit law of the rows it reads (L_k ξ, ξ ~ N(0, I), L_k = `refFactor`), every profile n reads "
         "the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling "
