@@ -37,6 +37,24 @@ def test_the_root_mean_is_exact_at_its_degenerate_cases(ma, mb, s, exact):
     assert _root_mean(ma, mb, s) == pytest.approx(exact, rel=1e-14)
 
 
+@pytest.mark.parametrize("start,end,std", [(1., 1., None), (0., 1., None), (0., 0., 1.)])
+def test_lerp_at_zero_weight_or_zero_power(start, end, std):
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    a, b = [graph.input(name, width, encoding="dense") for name in ("a", "b")]
+    op = graph.lerp(a, b, "interp", "w").producer
+    ctx = SimpleNamespace(init_scale=lambda op: std, multiplier=lambda op: 1., init_op=None, base_std={}, unit=True)
+    sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
+    rule = PRIMITIVES["lerp"]
+    y = rule.predict(op, [(start, 0.), (end, 0.)], ctx)
+    assert y == (start, 0.)
+    step = rule.first_step(op, [Stat(start), Stat(end)], y, sc)
+    assert math.isfinite(step.kurt)
+    left, right = step.backward(Stat(1.))
+    assert (left.rms, right.rms) == pytest.approx((math.hypot(1., std or 0.), std or 0.))
+    assert math.isfinite(right.kurt)
+
+
 def test_the_certified_root_mean_meets_its_degenerate_limits():
     """A tiny mb or tiny s sits within the enclosure's tolerance of the closed limit."""
     assert _root_mean(1.0, 1e-9, 0.5) == pytest.approx(_root_mean(1.0, 0.0, 0.5), rel=2e-4)

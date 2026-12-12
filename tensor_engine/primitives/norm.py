@@ -815,6 +815,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         init_gain = 0.0 if init_gain is None else init_gain
         mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
                                        if parameter_map is not None else (init_gain, 1.0))
+        signed_gain = op.attrs.get("constant_gain", 1.0) * mapped_gain
         mapped_gain = abs(mapped_gain)
         # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
         # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
@@ -878,17 +879,20 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
-        kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
+        def moments(scale):
+            if kind == "rms" and not gaussian:
+                return x.entry_moments(scale / math.sqrt(ms + eps))
+            return dict(kurt=3 * dof / (dof + 2) if gaussian else x.kurt)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
+            xhat = Stat(math.sqrt(r), x.rho, **moments(1.0), rho_across=x.rho_across,
                         uses=x.uses, positions=x.positions, along=along)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
-        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
+        return StepRule(backward, gradient=None if op.param is None else gradient, **moments(signed_gain), inherit=True,
                         row=dims if settled else None, structured=True, along=along)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind):

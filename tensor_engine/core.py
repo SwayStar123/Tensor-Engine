@@ -1,7 +1,7 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
-into a shared library (`tools/build_core.py`) and called through ctypes. The ops `Proofs/Core` proves sound, on parsed
-requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not). For `moment` alone,
-`MomentApi.run_ok_iff` also covers token parsing and the reply. Text dispatch and Python decoding remain unproved.
+into a shared library (`tools/build_core.py`) and called through ctypes. `proved` lists theorems for properties of
+typed replies. For `moment` alone, `MomentApi.run_ok_iff` also covers token parsing and the reply. Text dispatch
+and Python decoding remain unproved. The certificate checker's LP layer is proved, its rule replay is not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
@@ -120,7 +120,7 @@ def ask(text: str) -> str:
 
 @lru_cache(maxsize=None)
 def proved() -> dict[str, tuple[str, ...]]:
-    """Each op the core proves sound, its soundness theorems (`Core/Api.lean`'s `proved`); none without the core."""
+    """Only the listed theorems' conclusions are guaranteed, not every property of an op. Empty without the core."""
     if _LIB is None:
         return {}
     return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}
@@ -224,6 +224,9 @@ def clear_cache() -> None:
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
     _sign_reply.cache_clear()
+    clock_reading.__wrapped__.cache_clear()
+    encode_filter.cache_clear()
+    _filter_report.cache_clear()
 
 
 @lru_cache(maxsize=1 << 12)
@@ -432,6 +435,186 @@ def lineage(write: bool, size: Mono, term: str, fixed: int = 0) -> dict[str, str
     return failures
 
 
+@dataclass(frozen=True)
+class FilterReport:
+    """Orders in the parameter's units. A string in place of a result is its refusal."""
+    total: tuple[str, Mono] | str
+    ratio: Mono | str
+    nonneg: bool | None
+    carried: bool | str
+    moves: tuple[bool | None, ...]
+
+
+def _crossing(tokens) -> str:
+    return f"orders {read_mono(tokens)} and {read_mono(tokens)} cross at batch K^{next(tokens)} (K = steps)"
+
+
+@verified(lambda clock: ("unavailable", UNAVAILABLE.name))
+@lru_cache(maxsize=256)
+def clock_reading(clock: Mono) -> tuple[str, Mono | str]:
+    """The gap's class and the order of max(gap, 1/steps), or why it has none."""
+    tokens = iter(ask(f"time.clock {_mono(clock)}").split())
+    kind = next(tokens)
+    if kind == "growing":
+        return kind, f"clock {clock}: a gap must not grow along the run's path (batch and steps >= 1)"
+    if kind in ("crossing", "batch"):
+        return kind, _crossing(tokens)
+    return kind, read_mono(tokens)
+
+
+def _poly(p: dict) -> str:
+    return " ".join([str(len(p)), *(f"{i} {j} {_fraction(a)}" for (i, j), a in p.items())])
+
+
+def _gaps(x) -> str:
+    return f"{_poly(x.num)} {_poly(x.den)}"
+
+
+def filter_reply(tokens, clocks) -> FilterReport | str:
+    def result(read):
+        match next(tokens):
+            case "ok":
+                return read()
+            case "crossing":
+                return _crossing(tokens)
+            case "growing":
+                i = int(next(tokens))
+                return f"gap 1 - beta{i} grows on clock {clocks[i - 1]}"
+            case "pole":
+                return "a denominator vanishes or its sign is unknown"
+            case "ratio":
+                return f"tail ratio {next(tokens)} is not certified in (0, 1) near beta = 1"
+            case "cancels":
+                return f"terms at order {read_mono(tokens)} may cancel or vanish"
+            case "empty":
+                return "the sum vanishes identically"
+            case tag:
+                raise CoreError(f"time.filter: unexpected reply {tag!r}")
+
+    def flag():
+        value = next(tokens)
+        return None if value == "_" else _truth(value)
+
+    def ratio():
+        v = read_mono(tokens)
+        return v if _truth(next(tokens)) else f"the squared-weight ratio {v} grows on some ray"
+
+    def report():
+        total = result(lambda: (next(tokens), read_mono(tokens)))
+        return FilterReport(total, result(ratio), flag(), result(lambda: _truth(next(tokens))),
+                            tuple(flag() for _ in range(int(next(tokens)))))
+
+    return result(report)
+
+
+def _base_gaps(betas) -> str:
+    return " ".join(_fraction(1 - Fraction(b)) for b in betas)
+
+
+@lru_cache(maxsize=1024)
+def encode_filter(filt) -> str:
+    from .symbolic_betas import as_gaps
+    tails = [(as_gaps(c), as_gaps(r)) for c, r in filt.tails]
+    heads = [as_gaps(tap) + sum(c * r ** k for c, r in tails) if k else as_gaps(tap)
+             for k, tap in enumerate(filt.taps)]
+    return " ".join([str(len(heads)), *map(_gaps, heads), str(len(tails)),
+                     *(f"{_gaps(c)} {_gaps(r)}" for c, r in tails)])
+
+
+@verified(lambda clocks, betas, filt: UNAVAILABLE.name)
+def filter_report(clocks: tuple[Mono, Mono], betas, filt) -> FilterReport | str:
+    """Read the symbolic filter over a whole run. Its geometric tails first contribute at lag one."""
+    return _filter_report(clocks, None if betas is None else tuple(betas), filt)
+
+
+@lru_cache(maxsize=4096)
+def _filter_report(clocks, betas, filt):
+    if betas is not None and (len(betas) != 2 or not all(0 <= b < 1 for b in betas)):
+        return f"base betas {betas} are not in [0, 1)"
+    from .symbolic_betas import NotEvaluated
+    try:
+        encoded = encode_filter(filt)
+    except NotEvaluated as reason:
+        return f"not evaluated at symbolic betas ({reason})"
+    text = " ".join(["time.filter", *map(_mono, clocks), _optional(betas, _base_gaps), encoded])
+    tokens = iter(ask(text).split())
+    answer = filter_reply(tokens, clocks)
+    if next(tokens, None) is not None:
+        raise CoreError("time.filter: trailing reply")
+    return answer
+
+
+def _number(x) -> str:
+    return _fraction(Fraction(x))
+
+
+def _demand(scale) -> str:
+    ranges = [f"{_name(a)} {_number(lo)} {_number(hi)}" for a, lo, hi in scale.axis_ranges]
+    return " ".join([_mono(scale.mean_gradient), _optional(scale.mean_noise_ratio, _number), str(len(ranges)), *ranges])
+
+
+def read_names(tokens) -> str:
+    return ", ".join(_unname(next(tokens)) for _ in range(int(next(tokens))))
+
+
+def _time_reply(text):
+    if not available():
+        raise DerivationError(f"training scales are decided {NOT_BUILT}")
+    return iter(ask(text).split())
+
+
+def clip_binds(bounded: bool, rms: Mono | None) -> bool:
+    return _truth(next(_time_reply(f"time.clip {int(bounded)} {_optional(rms, _mono)}")))
+
+
+def dominant(scale, noise: Mono, axis: Mono):
+    from .claims.core import log_computed
+    from .claims.schedules import SDE_MOMENT_CANDIDATE
+    log_computed((SDE_MOMENT_CANDIDATE.name,))
+    return _time_reply(f"time.dominant {_demand(scale)} {_mono(noise)} {_mono(axis)}")
+
+
+def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, parameter, zero_init, output, filters,
+             dominant_eps, stationary, entries, gaussian, window, sums):
+    """The schedule instruction stream's reply, including the premises in order (Core/TimeProgramApi.lean)."""
+    from .calculus import StepForm
+    from .claims.core import log_computed
+    from .claims.schedules import PROGRAM_FORMS
+
+    def pair(values):
+        return " ".join(_number(v) for v in values)
+
+    def flags(*values):
+        return " ".join("_" if v is None else str(int(v)) for v in values)
+
+    def grade(g):
+        return pair((g.first, g.second))
+
+    t = data.transform
+    damped = [g for quantity in data.damping or () for g in quantity.grades]
+    skew = (scale.rho3, scale.eps_bias)
+    text = " ".join([
+        "time.schedule", _demand(scale), _mono(scale.token_noise), _mono(scale.displacement), _mono(batch),
+        _mono(tokens), _mono(exposure.scale), _optional(unit, _mono), str(data.memory_class),
+        _mono(clocks.first), _mono(clocks.second),
+        _optional(betas, _base_gaps), *filters,
+        flags(t.separate_damping, data.second_moment_bias_corrected, eps == 0,
+              data.bias_corrected, t.executable, data.second_moment_sized, t.step_form is StepForm.ADAM,
+              eps is not None and eps > 0, data.uncorrected_damped_moment),
+        grade(output.grade) if output.homogeneous else "_", str(len(damped)), *map(grade, damped),
+        flags(dominant_eps), stationary or "_", _optional(scale.stationary_mean_response, _mono),
+        _optional(scale.integrated_covariance, _mono),
+        flags(data.centred_response, None if data.monotonicity is None else data.monotonicity.monotone,
+              entries, gaussian, window, scale.regime_change, t.weight_relative,
+              None if t.clip_premise is None else t.gradient_free_step),
+        _optional(scale.duration_exponent, _fraction), _optional(parameter, _mono),
+        flags(zero_init, bool(data.centring_claims), data.entrywise), _fraction(exposure.constant),
+        "_" if None in skew else pair(skew), _optional(sums, pair),
+    ])
+    log_computed(c.name for c in PROGRAM_FORMS)
+    return _time_reply(text)
+
+
 def _step(d: TimeStep) -> str:
     return " ".join([_fraction(d.degree), _optional(d.damped, _fraction), str(int(d.matched)), _scale(d.mu),
                      _scale(d.sized), _optional(d.eps, _scale)])
@@ -504,6 +687,23 @@ def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
     return bool(first), tuple(Fraction(n, d) for n, d in zip(numbers[::2], numbers[1::2]))
 
 
+@verified(lambda *args: None)
+@lru_cache(maxsize=1 << 14)
+def lag_ends(a: float, c: float, r: float, coefficients: tuple[float, ...], steps: int, lo: float, hi: float
+             ) -> tuple[tuple[Fraction, Fraction], ...] | None:
+    """Low, high and stationary lift over [lo, hi], or no certificate (`Core.Lag.check_sound`)."""
+    def rationals(xs):
+        return " ".join(_fraction(Fraction(x)) for x in xs)
+
+    answer = ask(f"lag {rationals((a, c, r))} {steps} {len(coefficients)} {rationals(coefficients)} "
+                 f"{rationals((lo, hi))}")
+    if answer == "_":
+        return None
+    precision, *ends = map(int, answer.split())
+    return tuple((Fraction(l, 1 << precision), Fraction(h, 1 << precision))
+                 for l, h in zip(ends[::2], ends[1::2], strict=True))
+
+
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
     op, *rest = text.split()
     tokens = iter(rest)
@@ -526,7 +726,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ",
-                            "lineage ", "lineage.energy ", "exclusion ")):
+                            "lineage ", "lineage.energy ", "exclusion ", "lag ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

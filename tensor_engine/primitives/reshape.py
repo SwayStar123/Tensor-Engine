@@ -167,8 +167,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def axis_links(self, op):
         """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
-        keeping its end axes of identical extent) reads the recorded layout, or, unrecorded, the canonical (batch,
-        position, *dims) only where that keeps every distinct feature (an unrecorded conv output executes otherwise).
+        keeping its end axes of identical extent) reads the recorded layout. A permutation needs only placement.
+        With neither, try canonical (batch, position, *dims) only where that keeps every distinct feature.
         The feature reshape regroups the trailing len(dims) axes (refused if a recorded layout does not end in them);
         a ``physical_identity`` view relates two row-major views of one storage."""
         x, y = op.inputs[0], op.output
@@ -184,6 +184,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
         if x.physical_layout is not None:
             return self._executed_links(op, tuple(x.physical_layout))
+        if "order" in op.attrs and x.placement is not None:
+            return self._executed_links(op, x.placement)
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
             raise UnlinkedAxes(f"{why}cannot tell its repeated dims apart")
@@ -295,7 +297,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
         attrs = {} if order is None else {"order": tuple(order)}
-        return graph._op(Reshape.kind, (x,), dims, name, **attrs)
+        output = graph._op(Reshape.kind, (x,), dims, name, **attrs)
+        if x.placement is not None and "order" in attrs and len(attrs["order"]) == len(x.placement):
+            output.placement = tuple(x.placement[k] for k in attrs["order"])
+        return output
 
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
@@ -612,7 +617,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         from dataclasses import replace
 
         from ..along import INDEPENDENT, structured
-        from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
+        from ..step_constants import GAUSSIAN_ROWS, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
@@ -635,9 +640,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
-            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            along=None if structured(source.along) else source.along,
-                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
+            return replace(source.pass_entries(), backward=backward,
+                           along=None if structured(source.along) else source.along,
+                           row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
@@ -658,8 +663,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         def backward(g):
             # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
             return (restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions),)
-        return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
-                        positions=len(selected), rms=source.rms * math.sqrt(scale))
+        part = source.select_entries(selected)
+        return replace(part.pass_entries(), backward=backward, inherit=False, uses=out_uses,
+                       positions=len(selected), rms=part.rms)
 
     def _kept_features(self, op, sc) -> np.ndarray | None:
         """Which input features (row-major) a selection keeps, as `run` selects them; None: every one, in order."""

@@ -15,6 +15,18 @@ divergence: solve the feedback including copy parts, omit the input gradient unt
 Full V4 Adam, one capped run each from c18843591 and with O14: 255 → 224 CPU s, forward and copy sweeps
 113 → 90. Only update outputs feed back: 1939 → 1108 deviation passes. Neither run hit an iteration limit.
 
+## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
+
+`TrainingScale.duration_exponent` fixes the tokens power of lr · gain / Δ. The engine used the filter's raw gain
+wherever the output or its damping read the first moment, also where the step does not transmit it: a step of grade p
+in the filtered first moment carries gain^p (sign, an exact polar factor, or a normalised momentum under a co-scaled
+eps: p = 0, nothing). On a heavy-ball polar step the two readings of one run disagreed by the gain (exact polar
+against Newton-Schulz with eps, same executed moments: matched powers -1 and 0). Now the emitted lr uses p · gain
+(`schedule_lr`); grade-1 steps (SGD, Adam, AdamW, hybrid Adam) are unchanged. In the same change: a damped first
+moment is sized at the step-scale filter's RMS, as the step is (declared responses on H^(1/4), H^(1/2) clocks and
+hybrid transforms damping their momentum; before, the mean was read); a run-long tail that may carry the filter's sum
+at some batch refuses (it passed where its order only tied in K); eps = 0 cannot be a dominant eps. Differential:
+723,912 schedules over 30 transforms against the previous code, every changed group derived by hand.
 ## 2026-12-12 — The fixed-grid attention test's moved eps reading matches execution
 
 `test_fixed_grid_queries_attend_fixed_gathered_keys` executed with the engine's Adam parameterization (widths 16-256,

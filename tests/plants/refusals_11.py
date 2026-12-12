@@ -27,7 +27,7 @@ from tensor_engine.errors import DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine import lag_enclosure
-from tensor_engine.lag_enclosure import LagLift, odd_polynomial_energy
+from tensor_engine.lag_enclosure import LagLift, OddEnergy
 from tensor_engine.linear_filter import Filter
 from tensor_engine.lipschitz_growth import _affine, _NotDerived, _recurrence
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
@@ -132,9 +132,10 @@ def _lift(transform, uses=2 ** 20):
 
 
 def _meet(case: str):
-    """Muon's R = 16 n against 64 n^2, or a lift whose energy vanishes at u = 0 (A = u^2: d log L / d log q
-    unbounded), one whose range below q = 2^-40 is unbounded, a cell budget of two, or a shrinking R with no end."""
-    lift = {"vanishing energy": LagLift(Filter.ema(0.9), lambda u: odd_polynomial_energy((0.0, 1.0), 1, u)),
+    """Muon's R = 16 n against 64 n^2, or an unbounded log slope or range, a cell budget of two, or a shrinking R
+    with no end."""
+    lift = {"unbounded slope": SimpleNamespace(constant=False, settled=lambda q: (1.0, 1.0),
+                                                enclose=Orthogonal().lag_lift.enclose, lipschitz=lambda q: math.inf),
             "unbounded range": SimpleNamespace(constant=False, settled=lambda q: (1.0, math.inf))}.get(case,
                                                                                                Orthogonal().lag_lift)
     with mock.patch.object(lag_enclosure, "_CELLS", 2 if case == "cell budget" else lag_enclosure._CELLS):
@@ -183,8 +184,11 @@ HELPERS = {
                                                    (RuntimeError, IndexError)),
     "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
+    "tensor_engine.lag_enclosure:LagLift._secant": guards(
+        LagLift._secant, (Orthogonal().lag_lift, 0, 2 ** -40),
+        [(LagLift(Filter.ema(0.9), OddEnergy((0.0, 1.0), 1)), 0, 2 ** -40)], DerivationError),
     "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), {
-        ("vanishing energy",): DerivationError, ("unbounded range",): DerivationError,
+        ("unbounded slope",): DerivationError, ("unbounded range",): DerivationError,
         ("cell budget",): DerivationError, ("shrinking",): ValueError}) + (
         Plant(lambda: _tangent(6400), lambda: _tangent(6399), lambda found: not any(m.isolated for m in found),
               lambda found: all(m.isolated for m in found)),),

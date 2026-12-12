@@ -14,7 +14,7 @@ open Rate Programs
 open Limits (PseudoLipschitz)
 
 /-- BP-like programs with Gaussian input G-vars have the centred Gaussian limit, in every rate ideal and a.s. -/
-theorem bplike_inputs {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
+theorem bplike_inputs (s : ℕ) {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
     (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (ro : Fin d → Bool) (K : ℕ)
     (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) (hS : S.PosSemidef)
     (hμ : ∀ i, ro i = true → μ i = 0) (hro : ∀ i j, ro i ≠ ro j → S i j = 0) (hBP : Programs.IV.BPLikeV tr φ ro K) :
@@ -31,7 +31,7 @@ theorem bplike_inputs {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ 
         ∫ ξ, φ s (fun c => Z ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c)) *
           φ t (fun c => Z ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) ∂ν
       else 0) ∧
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ),
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I s → ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ),
       Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
         I (fun n => Programs.IV.ivLaw M n μ S {q | ε ≤ |avg n q f - ∫ ξ, f (Z ξ) ∂ν|})) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
@@ -42,7 +42,8 @@ theorem bplike_inputs {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ 
   intro Z ν avg
   have hE := IV.bplike_enc mat tr φ hμ (IV.sqrt_block ro hro) hBP
   have hz := IV.zV_eq_zBP mat tr σ φ hφ hE
-  have hC := iv_master_complete mat tr σ μ S K (IV.jointPLV_liftV φ hφ) IV.jointPLV_zeroV
+  have hC {I : (ℕ → ENNReal) → Prop} {r : ℕ} (hI : RateIdeal I r) :=
+    (iv_master_complete mat tr σ μ S K hI (IV.jointPLV_liftV φ hφ) IV.jointPLV_zeroV).1
   have hsym : ∀ i j, CFC.sqrt S j i = CFC.sqrt S i j := fun i j => by
     simpa using (Matrix.nonneg_iff_posSemidef.1 (CFC.sqrt_nonneg S)).isHermitian.apply i j
   refine ⟨IV.zBP_affine mat tr σ φ μ (CFC.sqrt S) K, fun i j => ?_, IV.cov_cross mat tr σ φ hφ,
@@ -51,11 +52,10 @@ theorem bplike_inputs {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ 
     conv_rhs => rw [← CFC.sqrt_mul_sqrt_self S hS.nonneg]
     rw [Matrix.mul_apply]
     exact Finset.sum_congr rfl fun l _ => by rw [hsym l j]
-  · obtain ⟨C, hC', hb⟩ := hC.1 f L p hf ε hε
-    have h := hI.of_le_div_pow (fun n => prob_le_one) hC' hb
+  · have h := hC hI f L p hf ε hε
     simp only [hz] at h
     exact h
-  · have h := ae_tendsto_of_invSq (hC.1 f L p hf) P q hq hlaw
+  · have h := ae_tendsto_of_invSq (hC rateIdeal_invSqRate f L p hf) P q hq hlaw
     simp only [hz] at h
     exact h
 

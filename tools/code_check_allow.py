@@ -150,7 +150,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/lipschitz.py', 'Certificate.explain', 'values[s] == math.inf', 1, INF),
     Site('float-equality', 'tensor_engine/norm_ball.py', 'NormBall.exponent', "self.p == float('inf')", 1, INF),
     Site('float-equality', 'tensor_engine/norm_ball.py', 'ball_effects', "ball.p == float('inf')", 1, INF),
-    Site('float-equality', 'tensor_engine/primitives/act.py', 'Act.first_step', 'at_zero == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/bias.py', 'Bias.first_step', 'std == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/bias.py', 'Bias.predict', 'std == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.constants',

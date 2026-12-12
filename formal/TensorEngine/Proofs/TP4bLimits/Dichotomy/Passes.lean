@@ -1534,7 +1534,7 @@ private theorem prescribed_secant_moment_tail (hi : p.InitStable) (hg : p.InitFa
   have he : 0 < e := by
     dsimp [e]
     positivity
-  refine ⟨e, he, Rate.rateIdeal_summableRate.ofReal_inv_sq (fun _ => prob_le_one) (C := C * 3^q) ?_⟩
+  refine ⟨e, he, Rate.rateIdeal_summableRate.ofReal_inv_pow (fun _ => prob_le_one) (C := C * 3^q) ?_⟩
   intro n hn
   let μ := primitiveLaw H (d+1) n
   have hp : (0 : ℝ) < n := Nat.cast_pos.mpr hn
