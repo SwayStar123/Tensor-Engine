@@ -324,6 +324,8 @@ class ParamResult:
     # where its stream blocks' layers read it differently, the representative layer's gradient, then each differing
     # earliest layer's (`earliest_layer`): ``grad`` is their largest, its eps reads them all
     layer_grads: tuple[Mono | Envelope, ...] = ()
+    # The gradient lower bound without each conditional index-read premise, where weaker.
+    eps_support: tuple[tuple[Stated, Scale | None], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1547,10 +1549,8 @@ def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
 
 
 def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict,
-                  seen: dict) -> dict[str, Mono | None]:
-    """By parameter whose gradient ``full`` an `unproven_edges` edge moves, its gradient through the others alone
-    (None: none)."""
-    edges = unproven_edges(graph)
+                  seen: dict, edges: frozenset) -> dict[str, Scale | None]:
+    """Where withholding ``edges`` changes a gradient's lower bound, the bound through the other edges alone."""
     if not edges:
         return {}
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
@@ -1559,6 +1559,36 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
                        scratch, seen)
     proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
     return {name: proven.get(name) for name, g in full.items() if proven.get(name) != g}
+
+
+def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
+    """Live index-map reads whose certainty rests on the same premise."""
+    def find():
+        _, reads = position_reads(graph)
+        groups = defaultdict(set)
+        for op in graph.ops:
+            for i, m in enumerate(primitives.of(op).index_map(op).inputs):
+                edge = id(op), i
+                if m.key_support is not None and reads[edge].some:
+                    groups[m.key_support[1]].add(edge)
+        return {premise: frozenset(edges) for premise, edges in groups.items()}
+    return rule_memo.once(("conditional index reads", graph), graph, find)
+
+
+def _eps_support(graph, acts, scales, ctx, symmetry, seen, nominal, proven, edges) -> dict:
+    """The lower support lost if a read premise isn't assumed, without changing the nominal derivation."""
+    groups = _conditional_read_edges(graph)
+    result = defaultdict(list)
+    if groups:
+        baseline = {name: proven.get(name, grad) for name, grad in nominal.items()}
+        for premise, conditional in groups.items():
+            with unlogged():       # a counterfactual is not a rule the derivation computed from
+                without = _proven_grads(graph, acts, scales, ctx, symmetry, baseline, seen, edges | conditional)
+            for name, bound in without.items():
+                grad = baseline[name]
+                if grad is not None and (bound is None or above_somewhere(grad, bound)):
+                    result[name].append((premise, bound))
+    return result
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
@@ -4051,6 +4081,11 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
+            premises = tuple(p for at in (d, other) if name in at.params for p, bound in at.params[name].eps_support
+                             if bound is None or above_somewhere(size, bound))
+            if premises:
+                d.stated = tuple(dict.fromkeys(d.stated + premises))
+                d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + premises))
             if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
@@ -8397,7 +8432,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     for key, found in _param_crossovers(graph, ctx).items():
         crossovers[key] = _union(crossovers.get(key, ()), found)
-    proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
+    uncertain = unproven_edges(graph)
+    proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen, uncertain)
+    support = _eps_support(graph, acts, scales, ctx, symmetry, seen, param_grads, proven, uncertain)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
@@ -8424,7 +8461,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         params[name] = (ParamResult(param, s.sigma, None, None, geometry[name], structure) if name in free
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], geometry[name], structure,
                                          unproven=name in proven, proven_grad=proven.get(name),
-                                         layer_grads=layers.get(name, ())))
+                                         layer_grads=layers.get(name, ()), eps_support=tuple(support.get(name, ()))))
     grown = _grown_maps(graph, assumptions, change)
     ctx.issues.extend(_grown_operator_issues(grown, assumptions))
 

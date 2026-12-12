@@ -370,7 +370,8 @@ class GraphModel(torch.nn.Module):
                 y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
-            if make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed:
+            if (make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed
+                    and op not in self._fact_producers):
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
@@ -392,6 +393,13 @@ class GraphModel(torch.nn.Module):
         self._walk(run, state, own)
         return out
 
+    @cached_property
+    def _fact_producers(self) -> frozenset[Op]:
+        """The ops a rule reads by value (`Primitive.fact_producers`): unit scaling gives them no constant."""
+        assumptions = (resolve_assumptions(self.graph, Assumptions()) if self.derivation is None
+                       else self.derivation.assumptions)
+        return frozenset(producer for op in self.graph.ops for producer in of(op).fact_producers(op, assumptions))
+
     def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:
         """``op``'s output's coefficients on the own-row sources' outputs (`own_rows`) from its inputs' (``own``). An op
         with no own rule drops them: its output is even in the own key (c = 0), or reaches no own-row use (whose paths
@@ -408,7 +416,8 @@ class GraphModel(torch.nn.Module):
 
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
         """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer) by its
-        predicted init RMS, correlations across positions included, so it starts at unit scale. A derived own-row use
+        predicted init RMS, correlations across positions included, so it starts at unit scale; a producer a rule reads
+        by value (`Primitive.fact_producers`) keeps its range instead. A derived own-row use
         (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS with the axes its derived
         multiplier carries held at the base: its constant does not repeat what that multiplier already scales (the
         width; not a depth the multiplier does not carry, which the constant then absorbs)."""

@@ -20,9 +20,9 @@ theorem transformer_adam_gradient_identity_holds : transformer_adam_gradient_ide
 
 theorem transformer_adam_spec_identity_holds : transformer_adam_spec_identity := by
   intro c
-  exact ⟨Programs.Transformer.tfNet_wf, fun hc => Programs.Transformer.tfNet_reg hc,
-    fun n k => Programs.Transformer.mlr_gauge n k, fun n k => Programs.Transformer.meps_gauge n k,
-    fun n v => Programs.Transformer.vlr_gauge n v, fun n v => Programs.Transformer.veps_gauge n v⟩
+  exact ⟨Programs.Transformer.tfF_netWf, fun hc => Programs.Transformer.tfF_netReg hc,
+    fun n k => Programs.Transformer.tfF_mlr_gauge n k, fun n k => Programs.Transformer.tfF_meps_gauge n k,
+    fun n v => Programs.Transformer.tfF_vlr_gauge n v, fun n v => Programs.Transformer.tfF_veps_gauge n v⟩
 
 theorem transformer_adam_limit_program_identity_holds : transformer_adam_limit_program_identity := by
   intro c hc T
