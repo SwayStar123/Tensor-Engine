@@ -672,7 +672,9 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
     layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
     if logit_rms != 0:
         refuse("the joint law of the normalised Gram and the softmax of logits read through it has no closed form or "
-               "certified enclosure derived (results/pro_prompts/P471)")
+               "certified enclosure derived: its exact reduction to softmax moments under a chi-product scale "
+               "(results/pro_answers/P471, refereed) lacks a certified evaluation at these sizes "
+               "(results/pro_prompts/P475)")
 
     a, b = covariance_moments(widths)
     energy = paired = 0.0

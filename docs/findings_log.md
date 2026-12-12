@@ -39,6 +39,16 @@ Residual variance of order 1/L on top of the initial stream makes inverse RMS ga
 Scaling residual outputs by 0.1 flattened that RMS (2.01 → 2.00) and brought all five intervals over the
 predictions. This supports a finite-depth effect, not a change of power. The readings assume negligible
 norm floors.
+## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
+
+Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch
+(#519). P180's referees (E^0) answered E -> infinity at a fixed batch, under one token per expert and step; P470's
+(E^-1/2) the dense regime its grid is in: both right. In the replica goldens 208 coefficient rows move, all experts
+powers of DeepSeek-V4.1's and Kimi K3's routed and router parameters (their stated lists were stale besides); the demos'
+Llama does not. GQA's ε was wrong at cd51f3cb64's parent and right at it (the case derived at both). The LoRA A rows' ε
+moved with the adapter lr (bisected to #484). Mamba-2's B/C sum over heads was read coherent because an einsum's permute
+could not tell its axes apart: it needs which axis is which, never how long (6f4ec5b8d). Checking certified reads
+against executed gradients then found some with an exactly zero gradient on master (todo, P470).
 
 ## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
 

@@ -85,7 +85,7 @@ lemma limit_row_integrable {a : ℕ} (ha : a ≤ e.K) (hA : ClassALoc e.limit) (
     ⟨((continuous_const.add continuous_norm).pow q).measurable, 1, q, zero_le_one, fun u => by
       rw [abs_of_nonneg (by positivity), one_mul]⟩
   obtain ⟨hm, C, r, _, hb⟩ := pb_comp_pb hPB hQ
-  exact integrable_of_bound hm hb
+  exact integrable_stdPi_of_growth hm.aestronglyMeasurable hb
 
 /-- Apply the mixed split to the unscaled input map. -/
 lemma driven_raw_input_close (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center)

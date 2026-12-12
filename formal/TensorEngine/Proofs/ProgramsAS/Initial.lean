@@ -31,26 +31,27 @@ variable (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ ψ : (
 
 /-- **TP4 Thm 7.4 with Gaussian initial vectors, no rank hypothesis**: φ, ψ jointly pseudo-Lipschitz in
     (moments, v, g); pseudo-Lipschitz tests of (v_j, g_j), jointly pseudo-Lipschitz tests of (moments, v_j, g_j) and
-    the moments have bad events O(n⁻²). -/
-theorem iv_master_complete (hφ : IV.JointPLV φ) (hψ : IV.JointPLV ψ) :
+    the moments have bad events in any rate ideal. -/
+theorem iv_master_complete {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    (hφ : IV.JointPLV φ) (hψ : IV.JointPLV ψ) :
     (∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
-      CvI InvSqRate (fun n => IV.ivLaw M n μ S)
+      CvI I (fun n => IV.ivLaw M n μ S)
         (fun n q => (∑ j, f (Fin.append (q.1 j) (IV.gvarsV mat tr σ φ ψ n q.1 K q.2 j))) / n)
         (∫ ξ, f (IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(stdPi (d + K)))) ∧
     (∀ (h : (Fin K → ℝ) → (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ),
       PseudoLipschitz (fun w : Fin (K + (d + K)) → ℝ =>
         h (fun b => w (Fin.castAdd (d + K) b)) fun c => w (Fin.natAdd K c)) L p →
-      CvI InvSqRate (fun n => IV.ivLaw M n μ S)
+      CvI I (fun n => IV.ivLaw M n μ S)
         (fun n q => (∑ j, h (fun c : Fin K => IV.momV ψ q.1 (IV.gvarsV mat tr σ φ ψ n q.1 K q.2) c)
           (Fin.append (q.1 j) (IV.gvarsV mat tr σ φ ψ n q.1 K q.2 j))) / n)
         (∫ ξ, h (fun c : Fin K => IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K c)
           (IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(stdPi (d + K)))) ∧
-    ∀ b ≤ K, CvI InvSqRate (fun n => IV.ivLaw M n μ S)
+    ∀ b ≤ K, CvI I (fun n => IV.ivLaw M n μ S)
       (fun n q => IV.momV ψ q.1 (IV.gvarsV mat tr σ φ ψ n q.1 K q.2) b)
       (IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K b) := by
   have hφE := IV.jointPL_encPhi μ (CFC.sqrt S) hφ
   have hψE := IV.jointPL_encPsi μ (CFC.sqrt S) hψ
-  have hC := master_complete_of_momBdd (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) _ _ hφE hψE (d + K)
+  have hC := master_complete_of_momBdd (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) _ _ hI hφE hψE (d + K)
     (NoRank.netsor_moment_mom_bdd_jointPL _ _ _ _ _ hφE hψE (d + K))
   have hφm := IV.measurable_of_jointPLV hφ
   have hψm := IV.measurable_of_jointPLV hψ

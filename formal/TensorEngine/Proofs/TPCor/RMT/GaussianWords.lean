@@ -6,7 +6,7 @@ import Mathlib.Probability.Moments.SubGaussian
 import TensorEngine.Proofs.DepthRay.DriftHalf
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.Programs.Measurable.Moments
-import TensorEngine.Proofs.Programs.Training.LocPoly
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import TensorEngine.Proofs.Programs.Univ.Cavity.Defs
 import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.DistMoment
@@ -103,7 +103,7 @@ private lemma entryPoly_memLp {q : ℕ} (p : EntryPoly q) :
     MemLp (fun x => MvPolynomial.eval x p) 2 (Programs.stdPi q) := by
   obtain ⟨hc, hp⟩ := entryPoly_regular p
   obtain ⟨C, hC, d, hd⟩ := hp.exists_nonneg
-  exact Programs.Training.memLp_of_pow_bound hc.continuous.measurable.aestronglyMeasurable hC d hd
+  exact Programs.GenX.NonSmooth.memLp_two_of_bound hc.continuous.measurable (C := C) (p := d) hd
 
 /-- Reindexing the raw triples puts the independent entries in the standard Gaussian chart. -/
 private def entryChart (M n : ℕ) :=
@@ -1580,7 +1580,7 @@ theorem deterministic_planarAS (X : SquareDraw P M) (B : (n : ℕ) → Fin D →
         (ENNReal.ofReal_toReal (measure_ne_top _ _)).symm
       _ ≤ ENNReal.ofReal ((C / ε ^ 2) / (n + 1 : ℝ) ^ 2) := ENNReal.ofReal_le_ofReal hreal
       _ = _ := by
-        simpa only [Nat.cast_succ] using Rate.ofReal_div_sq (C / ε ^ 2) (Nat.succ_ne_zero n)
+        simpa only [Nat.cast_succ] using Rate.ofReal_div_pow (C / ε ^ 2) (Nat.succ_ne_zero n) 2
   have hcenter := ProgramsAS.ae_tendsto_of_summable (X := F) (c := 0)
     (fun ε hε => by simpa only [sub_zero] using htail ε hε)
     P X.raw (fun n => (X.law n).measurable) (fun n => (X.law n).map_eq)

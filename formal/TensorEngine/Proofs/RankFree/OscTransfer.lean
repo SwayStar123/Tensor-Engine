@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.RankFree.BadRows
+import TensorEngine.Proofs.StableDegree.Transfer
 
 open MeasureTheory Finset Filter Topology
 open scoped ENNReal Classical

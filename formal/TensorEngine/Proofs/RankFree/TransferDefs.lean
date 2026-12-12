@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.NoRank.Zdot
-import TensorEngine.Proofs.Programs.Rate.Fast
 import TensorEngine.Proofs.RankFree.Continuity
 
 open MeasureTheory Finset
