@@ -98,7 +98,7 @@ def entry(y, op, tails, rule):
             return restricted(tail, frozenset(op.output.dims) - {axis.dim})
         case t.Fold(step=t.Input() as step) if step is not y.stream:
             return tails[step.index]
-    # A loaded table's RMS controls no entrywise maximum.
-    if "buffer" in op.attrs or not rule.keeps_entries(op):
+    # Neither a loaded table nor a draw shared across slots is a fixed bounded coefficient.
+    if "buffer" in op.attrs or any(isinstance(n, t.Draw) for n in t.walk(y)) or not rule.keeps_entries(op):
         return None
     return scaled_tail(op, heavier(op, *tails))

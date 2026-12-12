@@ -148,8 +148,8 @@ def capture(op, out, laws, scales) -> Population:
                 return read(y.args[0])
             if isinstance(y.ix, t.Radix) and fan_product(y.args[0]):
                 return read(y.args[0])
-            if movement.copies(y) is not None:
-                return read(y.args[0])
+            if copies := movement.repeated_axes(y):
+                return read(copies[0])
             if isinstance(y.ix, t.Cat):
                 xs = [read(a) for a in y.args]
                 if None not in xs:
