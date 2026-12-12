@@ -147,3 +147,19 @@ def test_fixed_spatial_axes_need_no_scaling_accumulation():
     pooled = g.spatial_pool(x, "avg", {"kind": "adaptive_avg", "output_size": (1, 1)})
     assert of(pooled.producer).forward_sums(pooled.producer) == ()
     assert of(pooled.producer).count_dims(pooled.producer) == ()
+
+
+def test_stacking_entries_never_adds_a_depth_accumulation():
+    from tensor_engine import Graph, Mono
+    from tensor_engine.graph import DENSE
+
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding=DENSE)
+    depth = Mono.of(depth=1)
+    stack = g.depth_stack(x, "stack", depth)
+    push = g.depth_push(stack, x, "push")
+    for tensor in (stack, push):
+        assert of(tensor.producer).forward_sums(tensor.producer) == ()
+    stream = g.stream(x, "stream", depth)
+    writes, = of(stream.producer).forward_sums(stream.producer)
+    assert writes.length == depth
