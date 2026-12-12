@@ -5,6 +5,7 @@
    Gaussian column from the earlier directions). `gsDir_mom_bdd`: the directions' moments are bounded when the
    inputs' moments and the inverse pivots are. -/
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.General.X.Step
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.StableDegree.Moments.Det
 
@@ -266,28 +267,11 @@ lemma tight_dot_atom (s t : ℕ) :
   · rw [← ENNReal.ofReal_ofNat 2, ← ENNReal.ofReal_mul (by norm_num)]
     exact ENNReal.ofReal_le_ofReal hRε
 
-lemma resGen_succ {k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) :
-    GenX.resGen mat tr X (k + 1) E = fun i => Fin.snoc (α := fun _ => ℝ) (GenX.resGen mat tr X k (initCol E) i)
-      (GenX.newCoord mat tr X (GenX.resGen mat tr X k (initCol E))
-        (GenX.colOf (GenX.ansS mat tr X (k + 1) E)) i) := by
-  have h : GenX.ansS mat tr X (k + 1) E = fun i => Fin.snoc (α := fun _ => ℝ)
-      (GenX.ansS mat tr X k (initCol E) i)
-      (GenX.ansStepS mat tr X (GenX.Fprog mat tr X k (GenX.ansS mat tr X k (initCol E))) (lastCol E) i) := rfl
-  unfold GenX.resGen
-  conv_lhs => rw [h]
-  rw [GenX.Fprog_snoc]
-  rfl
-
-lemma xin_resGen_succ {k a : ℕ} (ha : a ≤ k) (E : Fin n → Fin (k + 1) → ℝ) :
-    GenX.xin X (GenX.resGen mat tr X (k + 1) E) a = GenX.xin X (GenX.resGen mat tr X k (initCol E)) a := by
-  rw [resGen_succ]
-  exact GenX.xin_snoc X _ _ ha
-
 lemma gsDir_resGen_succ {k t : ℕ} (ht : t ≤ k) (E : Fin n → Fin (k + 1) → ℝ) :
     gsDir (cls mat tr) (GenX.xin X (GenX.resGen mat tr X (k + 1) E)) t
       = gsDir (cls mat tr) (GenX.xin X (GenX.resGen mat tr X k (initCol E))) t :=
   (gs_congr (cls mat tr) (x := GenX.xin X (GenX.resGen mat tr X (k + 1) E))
-    (x' := GenX.xin X (GenX.resGen mat tr X k (initCol E))) t fun _ ha => xin_resGen_succ mat tr (ha.trans ht) E).1
+    (x' := GenX.xin X (GenX.resGen mat tr X k (initCol E))) t fun _ ha => GenX.xin_resGen_succ mat tr (ha.trans ht) E).1
 
 /-- Column s of the resampled answers is the step-s answer of the stage-(s+1) prefix of E. -/
 lemma colOf_ansS {s m : ℕ} (hs : s + 1 ≤ m) (E : Fin n → Fin m → ℝ) :
@@ -295,22 +279,10 @@ lemma colOf_ansS {s m : ℕ} (hs : s + 1 ≤ m) (E : Fin n → Fin m → ℝ) :
       (GenX.resGen mat tr X s (initCol (firstCols hs E))) (lastCol (firstCols hs E)) := by
   induction m, hs using Nat.le_induction with
   | base =>
-      funext i
-      have h : GenX.ansS mat tr X (s + 1) E i = Fin.snoc (α := fun _ => ℝ) (GenX.ansS mat tr X s (initCol E) i)
-          (GenX.ansStepS mat tr X (GenX.Fprog mat tr X s (GenX.ansS mat tr X s (initCol E))) (lastCol E) i) := rfl
-      simp only [GenX.colOf, dite_eq_left (Nat.lt_succ_self s)]
-      rw [h]
-      exact Fin.snoc_last _ _
+      rw [GenX.ansS_succ, GenX.colOf_snoc_last]
+      rfl
   | succ m hs ih =>
-      have h : GenX.colOf (GenX.ansS mat tr X (m + 1) E) s = GenX.colOf (GenX.ansS mat tr X m (initCol E)) s := by
-        funext i
-        have h' : GenX.ansS mat tr X (m + 1) E i = Fin.snoc (α := fun _ => ℝ) (GenX.ansS mat tr X m (initCol E) i)
-            (GenX.ansStepS mat tr X (GenX.Fprog mat tr X m (GenX.ansS mat tr X m (initCol E))) (lastCol E) i) := rfl
-        have hsm : s < m := hs
-        simp only [GenX.colOf, dite_eq_left hsm, dite_eq_left (Nat.lt_succ_of_lt hsm)]
-        rw [h']
-        exact Fin.snoc_castSucc (α := fun _ => ℝ) _ _ (⟨s, hsm⟩ : Fin m)
-      rw [h]
+      rw [GenX.ansS_succ, GenX.colOf_snoc_lt _ _ hs]
       exact ih (initCol E)
 
 lemma pow_div_le (x : ℝ) (n r : ℕ) : x ^ (2 * r) / n ≤ (x ^ 2) ^ r := by
@@ -414,7 +386,7 @@ theorem gvar_mom_bdd {K k : ℕ} (hk : k < K) (r : ℕ)
     have hcol : (fun i => GenX.resGen mat tr X (k + 1) E i (Fin.last k)) = GenX.newCoord mat tr X
         (GenX.resGen mat tr X k (initCol E)) (GenX.colOf (GenX.ansS mat tr X (k + 1) E)) := by
       funext i
-      rw [resGen_succ]
+      rw [GenX.resGen_succ]
       exact Fin.snoc_last _ _
     rw [hcol]
     refine (mom_newCoord_le mat tr X hn _ _ hr).trans (le_of_eq ?_)
@@ -425,7 +397,7 @@ theorem gvar_mom_bdd {K k : ℕ} (hk : k < K) (r : ℕ)
           ip (GenX.colOf (GenX.ansS mat tr X (k + 1) E) t) (GenX.colOf (GenX.ansS mat tr X (k + 1) E) t) ^ r *
             mom (2 * r) (gsDir (cls mat tr) (GenX.xin X (GenX.resGen mat tr X (k + 1) E)) t) else 0 :=
       sum_congr rfl fun t ht => by rw [gsDir_resGen_succ mat tr (mem_range.1 ht).le E]
-    rw [hB, xin_resGen_succ mat tr (le_refl k) E]
+    rw [hB, GenX.xin_resGen_succ mat tr (le_refl k) E]
   · refine ((tight_const _).mul (hxE.pow (fun n E => ip_self_nonneg _) r)
       (fun n E => pow_nonneg (ip_self_nonneg _) r)).mul
       ((Tight.sum _ fun s hs => hans s (Nat.lt_succ_iff.1 (mem_range.1 hs))).add (Tight.sum _ hBt)) ?_

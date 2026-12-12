@@ -33,6 +33,42 @@ lemma cholRec_eq_zero_of_ne (Γ : ℕ → ℕ → ℝ) {k s : ℕ} (hm : mat s �
   · exact absurd rfl hm
   · exact cholRec_gt mat Γ h
 
+/-- `cholRec` depends on the class map only through which instructions share a class. -/
+lemma cholRec_classmap {N N' : ℕ} (c : ℕ → Fin N) (c' : ℕ → Fin N') (hc : ∀ s t, c s = c t ↔ c' s = c' t)
+    (Γ : ℕ → ℕ → ℝ) : ∀ k s, cholRec c Γ k s = cholRec c' Γ k s := by
+  intro k
+  induction k using Nat.strong_induction_on with
+  | _ k ihk =>
+  intro s
+  induction s using Nat.strong_induction_on with
+  | _ s ihs =>
+  rcases lt_trichotomy s k with h | rfl | h
+  · by_cases hm : c s = c k
+    · rw [cholRec_lt_same c Γ h hm, cholRec_lt_same c' Γ h ((hc s k).1 hm), ihk s h s]
+      congr 2
+      refine Finset.sum_congr rfl fun t _ => ?_
+      by_cases ht : c t = c k
+      · rw [if_pos ht, if_pos ((hc t k).1 ht), ihk s h t, ihs t t.isLt]
+      · rw [if_neg ht, if_neg (fun h' => ht ((hc t k).2 h'))]
+    · rw [cholRec_lt_ne c Γ h hm, cholRec_lt_ne c' Γ h (fun h' => hm ((hc s k).2 h'))]
+  · rw [cholRec_diag, cholRec_diag]
+    congr 2
+    refine Finset.sum_congr rfl fun t _ => ?_
+    by_cases ht : c t = c s
+    · rw [if_pos ht, if_pos ((hc t s).1 ht), ihs t t.isLt]
+    · rw [if_neg ht, if_neg (fun h' => ht ((hc t s).2 h'))]
+  · rw [cholRec_gt c Γ h, cholRec_gt c' Γ h]
+
+variable {N : ℕ} {c : ℕ → Fin N} {Γ : ℕ → ℕ → ℝ} in
+/-- A zero pivot zeroes its column. -/
+lemma cholRec_of_pivot_zero {s : ℕ} (h0 : cholRec c Γ s s = 0) (a : ℕ) : cholRec c Γ a s = 0 := by
+  rcases lt_trichotomy s a with h | rfl | h
+  · by_cases hm : c s = c a
+    · rw [cholRec_lt_same c Γ h hm, h0, div_zero]
+    · exact cholRec_lt_ne c Γ h hm
+  · exact h0
+  · exact cholRec_gt c Γ h
+
 theorem measurable_cholRec {Ω : Type*} [MeasurableSpace Ω] {Γ : Ω → ℕ → ℕ → ℝ}
     (hΓ : ∀ a b, Measurable fun ω => Γ ω a b) : ∀ k s, Measurable fun ω => cholRec mat (Γ ω) k s := by
   intro k

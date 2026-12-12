@@ -22,15 +22,6 @@ section Chol
 
 variable {N : ℕ} {c : ℕ → Fin N} {Γ : ℕ → ℕ → ℝ}
 
-/-- A zero pivot zeroes its column. -/
-lemma cholRec_of_pivot_zero {s : ℕ} (h0 : cholRec c Γ s s = 0) (a : ℕ) : cholRec c Γ a s = 0 := by
-  rcases lt_trichotomy s a with h | rfl | h
-  · by_cases hm : c s = c a
-    · rw [cholRec_lt_same c Γ h hm, h0, div_zero]
-    · exact cholRec_lt_ne c Γ h hm
-  · exact h0
-  · exact cholRec_gt c Γ h
-
 /-- A lower-triangular system in a Cholesky factor vanishes on its nonzero pivots. -/
 lemma cholRec_tri_zero {k : ℕ} {w : Fin N} {γ : ℕ → ℝ}
     (h : ∀ t < k, c t = w → cholRec c Γ t t ≠ 0 → ∑ u ∈ range (t + 1), cholRec c Γ t u * γ u = 0) :
