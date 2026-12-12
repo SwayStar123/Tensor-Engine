@@ -28,7 +28,8 @@ lemma cvP_rowAvgUp (u : Fin (k - 1)) {g : (Fin 3 → ℝ) → ℝ} (hg : MemLp g
 lemma cvP_rowAvgBot {g : (Fin (d + 1) → ℝ) → ℝ} (hg : MemLp g 2 (stdPi (d + 1))) :
     CvP (rowsLaw k d) (fun n Q => (∑ j, g (Q.1 j)) / n) (∫ x, g x ∂(stdPi (d + 1))) :=
   (CvP.pi_mean _ hg).transport (μ' := rowsLaw k d) (f := fun _ Q => Q.1) (fun _ => measurable_fst) fun n => by
-    rw [rowsLaw, Measure.map_fst_prod, measure_univ, one_smul, Programs.weightLaw_eq_pi]
+    rw [rowsLaw, Measure.map_fst_prod, measure_univ, one_smul]
+    rfl
 
 /-- A random function may be replaced by its limit inside a row average, `Ψ θ f x` being Lipschitz in `f` near `Fl`
     (for the weighted sup norm, closeness at most one). -/
