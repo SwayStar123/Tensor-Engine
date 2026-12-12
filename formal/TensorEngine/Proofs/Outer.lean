@@ -141,13 +141,6 @@ theorem nexort_vector_partials_identity_holds : nexort_vector_partials_identity 
 theorem nexort_vector_partials_random_identity_holds : nexort_vector_partials_random_identity :=
   @Programs.OuterNG.nexort_vector_partials_random
 
-theorem nexort_vector_wasserstein_nongaussian_identity_holds : nexort_vector_wasserstein_nongaussian_identity :=
-  @Programs.OuterNG.nexort_vector_wasserstein_nongaussian
-
-theorem nexort_vector_wasserstein_nongaussian_witness_identity_holds :
-    nexort_vector_wasserstein_nongaussian_witness_identity :=
-  Programs.OuterNG.nexort_vector_wasserstein_nongaussian_witness
-
 theorem transcript_theorem_B_identity_holds : transcript_theorem_B_identity := by
   intro M V d P K hs E c hnd p δ hp hδ
   exact Programs.OuterNG.Transcript.theorem_B (K := K) P hs E c hnd (p := p) (δ := δ) hp hδ
