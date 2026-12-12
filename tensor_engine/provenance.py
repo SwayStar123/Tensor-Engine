@@ -2375,7 +2375,7 @@ def coherent_at_init(graph: Graph, every: bool = False) -> dict[str, tuple[str, 
 def reads_copies_coherent(graph: Graph, c: CopySum, assumptions) -> bool:
     """Whether resolved ``assumptions`` read the sum over copies ``c`` coherent at init: an expand's
     `Assumptions.init_coherent` entry names every summed dim of it; a parameter use's broadcast mean is read at init; a
-    use's members' sum, derived alone (``coherent_members``, `grouped.BROADCAST_BACKWARD`), where identical or bounded."""
+    use's members' sum, derived alone (``coherent_members``, `member.BROADCAST_BACKWARD`), where identical or bounded."""
     if c.members:
         return c.identical or c.bound is not None
     if sum_kind(graph, c) == "expand":

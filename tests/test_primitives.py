@@ -713,7 +713,7 @@ def test_backward_regimes_do_not_depend_on_the_tensor_scales(monkeypatch, graph)
 
 def test_random_backward_independence_follows_a_grouped_broadcast_backward():
     """A broadcast group's input gradient sums its members' W_g^T dy_g: one stacked random backward
-    (`grouped.BROADCAST_BACKWARD`), whatever the group's axis."""
+    (`member.BROADCAST_BACKWARD`), whatever the group's axis."""
     from tensor_engine import Graph
     g = Graph()
     d_in, n, experts, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out")
