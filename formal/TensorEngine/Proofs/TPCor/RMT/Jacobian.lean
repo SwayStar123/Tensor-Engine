@@ -339,7 +339,7 @@ private lemma pre_test_rate {φ f : ℝ → ℝ} (hφ : Measurable φ) {x : Fin 
     refine (integrable_norm_rpow_iff hm.aestronglyMeasurable (by norm_num) (by norm_num)).1 ?_
     have hp : (4 : ENNReal).toReal = ((4 : ℕ) : ℝ) := by norm_num
     simpa only [hp, Real.rpow_natCast, Real.norm_eq_abs, he] using hint
-  have htail := VardimReal.Forward.iid_average_tail_even ν f (s := 2) (by norm_num) hm
+  have htail := Rate.iid_average_tail_even ν f (s := 2) (by norm_num)
     (by convert hL using 1 <;> norm_num) (half_pos hε) hmpos
   rw [show 4 * ((2 : ℕ) : ℝ) = 8 by norm_num] at htail
   have hsub : B m ⊆ {y : Fin m → ℝ | ε / 2 ≤ |(∑ i, f (y i)) / m - G v|} := by

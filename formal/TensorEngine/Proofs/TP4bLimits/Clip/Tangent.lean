@@ -2,6 +2,7 @@ import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.MeasureTheory.Integral.Prod
 import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.GrownMap.Core
+import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.TP4bLimits.Clip.Rules
 
 open MeasureTheory ProbabilityTheory Filter Topology
