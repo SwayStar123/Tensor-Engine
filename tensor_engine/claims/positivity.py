@@ -736,7 +736,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
-                                   "Positivity.correlated_lower", "Positivity.sum_lower", "Positivity.dominance_lower",
+                                   "Positivity.correlated_lower", "Positivity.dominance_lower",
                                    "Positivity.dominance_lower_vec", "L2.sq_integral_le",
                                    "Positivity.gaussian_layer_moments", "Positivity.glu_inner",
                                    "normalized_residual_forward_lower_flip",
@@ -1096,6 +1096,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
         'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
+    # coherent over some summed dims, CLT over the growing rest
+    **{('linear', 'forward', source, index, 'factor+gain+sigma+x0'):
+       'upper_only: the coherent slice means it sums over the CLT dims are not shown pairwise non-negatively correlated'
+       for source, index in (('linear_init_coherent', 0), ('equicorrelated_sum', 0), ('equicorrelated_sum', 1))},
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
     # a lookup's fan-in of one (linear_lookup: a one-hot x = e_J through W, W + dW and a rank-one dW, exactly); a
     # one-hot graph input has no change and no gradient consumer, so the lookup covers no term reading one

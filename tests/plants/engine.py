@@ -16,7 +16,7 @@ from torch.utils.checkpoint import checkpoint
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
 from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
@@ -143,21 +143,12 @@ def _two_copies():
 
 
 def _two_summed():
-    """A linear map summing over two growing dims (a, b): its rules read its init coherence along both alike."""
+    """A linear map summing over two growing dims (a, b)."""
     g = Graph()
     a, b = g.dim("a", width=1), g.dim("b", width=1)
     y = g.linear(g.input("x", (a, b), encoding="dense"), g.dim("out"), "W")
     g.loss(y)
     return g, y
-
-
-def _two_contracted():
-    """A contraction summing over two growing dims (a, b): its rules read the coherent size it is named along."""
-    g = Graph()
-    a, b = g.dim("a", width=1), g.dim("b", width=1)
-    s = g.contract(g.input("x", (a, b), encoding="dense"), g.input("y", (a, b), encoding="dense"), (a, b), "s")
-    g.loss(s)
-    return g, s
 
 
 def routed_group() -> tuple:
@@ -374,7 +365,8 @@ def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight"
                                               {V: Fraction(1)}, (("grad[weight]",), lambda label, point: point[0]))
         corrupt(certificate, solve._gradient_evaluators.get())
         rule = SimpleNamespace(mu=Mono.of(width=mu), grad=Mono.of(width=grad))
-        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": "sampled"})
+        verdict = Verdict(Checked.SAMPLED, (coupled,), "certified point")
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": verdict})
         return check(derivation, (certificate,))
     finally:
         solve._gradient_evaluators.reset(token)
@@ -465,12 +457,8 @@ SOLVE = {
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
         for fault in COHERENT_FAULTS) + (
-        Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
-              lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError),
-        Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
-              lambda: _coherent(_two_contracted, lambda g, y: (y, ("a",))), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
-              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
+              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError),),
     "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
                                                         lambda: _routed_members(_unrouted_group())),
     "tensor_engine.solve:_check_copy_sums": (

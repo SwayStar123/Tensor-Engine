@@ -87,6 +87,9 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
+    "test_interval_upper.py::test_model_b_the_upper_reading_bounds_the_executed_gradient",
+    "test_interval_upper.py::test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient",
+    "test_interval_upper.py::test_model_d_a_critical_lr_cancels_the_norm_input_where_every_reading_is_generic",
     "test_coverage_misses.py::test_the_zoo_llama_misses_its_grouped_query_score_change_along_width",
     "test_coverage_misses.py::test_vitmoe_misses_three_classes_own_steps_along_depth",
     "test_demos_seeds.py::test_seed_designs_block_is_current",
@@ -174,7 +177,13 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[pool-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[route-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[score_bias-forward-up]",
+    "test_constants.py::test_act_corr_at_large_scale_approaches_the_sign_kernel",
+    "test_constants.py::test_act_corr_at_zero_correlation_is_the_one_dimensional_rule",
+    "test_constants.py::test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints",
+    "test_constants.py::test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms",
+    "test_constants.py::test_act_corr_matches_independent_adaptive_quadrature_at_large_scale",
     "test_constants.py::test_gaussian_mean_vector_matches_isserlis[covariance3]",
+    "test_constants.py::test_tanh_value_correlation_matches_independent_scaled_reference",
     "test_copies.py::test_positive_epsilon_keeps_the_certified_init_gate_gradients",
     "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",
     "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[growing_slot-adam]",
@@ -206,6 +215,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontend.py::test_gpt_depth_from_plain_residual_code",
     "test_frontend.py::test_param_groups_cover_every_block_of_a_deeper_model",
     "test_frontend.py::test_shape_assert_uses_export_fallback_and_matches_fx_graph",
+    "test_gauss_quad.py::test_hermite_coefficients_contain_their_references",
+    "test_gauss_quad.py::test_uncorrelated_entries_keep_exactly_zero_covariance_through_an_activation",
+    "test_gauss_quad.py::test_mehler_enclosure_contains_the_reference",
     # the same reading of V4's fused mHC block (replica classes, MLP body) is fast under every optimizer in
     # test_mhc_depth.py::test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer;
     # the replica's attention / MoE bodies stay fast only in the Muon replica's case
@@ -1374,3 +1386,20 @@ def release_freed_memory():
     grows over its files: after a module the live objects are the same, but the heap keeps ~3x as many pages."""
     if sys.platform == "linux" and platform.libc_ver()[0] == "glibc":
         ctypes.CDLL("libc.so.6").malloc_trim(0)
+
+
+@pytest.fixture(autouse=True)
+def markers_restored():
+    """The `multiplier` markers' process-global values (`Traced.set_multipliers`) as a test found them after it."""
+    from tensor_engine import frontend
+    saved = dict(frontend._MULTIPLIERS)
+    yield
+    frontend._MULTIPLIERS.clear()
+    frontend._MULTIPLIERS.update(saved)
+
+
+@pytest.fixture
+def isolated_markers(markers_restored):
+    """The marker values empty for a test."""
+    from tensor_engine import frontend
+    frontend._MULTIPLIERS.clear()

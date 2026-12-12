@@ -478,8 +478,10 @@ formal/TensorEngine/Axioms/VardimUniform.lean
 formal/TensorEngine/Axioms/VardimZdot.lean
 formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
+formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
+formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Gauss.lean
@@ -487,12 +489,17 @@ formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
+formal/TensorEngine/Core/Parity.lean
+formal/TensorEngine/Core/ParityApi.lean
 formal/TensorEngine/Core/Program.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
+formal/TensorEngine/Core/ScaleApi.lean
+formal/TensorEngine/Core/Separable.lean
+formal/TensorEngine/Core/SeparableApi.lean
 formal/TensorEngine/Core/Sha256.lean
 formal/TensorEngine/Core/Structure.lean
 formal/TensorEngine/Core/Support.lean
@@ -501,6 +508,7 @@ formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
+formal/TensorEngine/Core/Verdict.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
@@ -719,6 +727,12 @@ formal/TensorEngine/Proofs/AdamNet/ContRows.lean
 formal/TensorEngine/Proofs/AdamNet/Defs.lean
 formal/TensorEngine/Proofs/AdamNet/Exec.lean
 formal/TensorEngine/Proofs/AdamNet/ExecEq.lean
+formal/TensorEngine/Proofs/AdamNet/Fwd.lean
+formal/TensorEngine/Proofs/AdamNet/FwdGrad.lean
+formal/TensorEngine/Proofs/AdamNet/FwdKink.lean
+formal/TensorEngine/Proofs/AdamNet/FwdParity.lean
+formal/TensorEngine/Proofs/AdamNet/FwdReg.lean
+formal/TensorEngine/Proofs/AdamNet/FwdTags.lean
 formal/TensorEngine/Proofs/AdamNet/Ideal.lean
 formal/TensorEngine/Proofs/AdamNet/Limit.lean
 formal/TensorEngine/Proofs/AdamNet/Meas.lean
@@ -1228,6 +1242,7 @@ formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
+formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
 formal/TensorEngine/Proofs/Core/Elementary.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
@@ -1235,6 +1250,7 @@ formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
+formal/TensorEngine/Proofs/Core/Parity.lean
 formal/TensorEngine/Proofs/Core/Program.lean
 formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
@@ -1243,10 +1259,13 @@ formal/TensorEngine/Proofs/Core/ReadsJoin.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
+formal/TensorEngine/Proofs/Core/Separable.lean
+formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
+formal/TensorEngine/Proofs/Core/Verdict.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
@@ -1318,8 +1337,18 @@ formal/TensorEngine/Proofs/GateLevel/Looks.lean
 formal/TensorEngine/Proofs/GateLevel/SignReach.lean
 formal/TensorEngine/Proofs/GateLevel/SignTail.lean
 formal/TensorEngine/Proofs/GateLevel/TwoCone.lean
+formal/TensorEngine/Proofs/GaussMoments.lean
 formal/TensorEngine/Proofs/GaussPi.lean
 formal/TensorEngine/Proofs/Gaussian.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Adaptive.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/AdaptiveKernel.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Blocks.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/GaussianSlice.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Innovations.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Marked.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Matrix.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Sandwich.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Witness.lean
 formal/TensorEngine/Proofs/Gaussian/Basic.lean
 formal/TensorEngine/Proofs/Gaussian/Defs.lean
 formal/TensorEngine/Proofs/Gelu/Cdf.lean
@@ -1327,6 +1356,7 @@ formal/TensorEngine/Proofs/Gelu/CdfSeries.lean
 formal/TensorEngine/Proofs/Gelu/Elementwise.lean
 formal/TensorEngine/Proofs/Gelu/Gaussian.lean
 formal/TensorEngine/Proofs/Gelu/Pointwise.lean
+formal/TensorEngine/Proofs/Gram.lean
 formal/TensorEngine/Proofs/GrownMap.lean
 formal/TensorEngine/Proofs/GrownMap/Core.lean
 formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean
@@ -3064,11 +3094,13 @@ formal/TensorEngine/Proofs/TrainingNoAtom/SGD.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/Sharp.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/State.lean
 formal/TensorEngine/Proofs/Transformer/Cfg.lean
-formal/TensorEngine/Proofs/Transformer/ExecBwd.lean
 formal/TensorEngine/Proofs/Transformer/ExecEq.lean
 formal/TensorEngine/Proofs/Transformer/ExecFwd.lean
 formal/TensorEngine/Proofs/Transformer/FeatureLearning.lean
 formal/TensorEngine/Proofs/Transformer/FeatureLearningVec.lean
+formal/TensorEngine/Proofs/Transformer/Fwd.lean
+formal/TensorEngine/Proofs/Transformer/FwdDiff.lean
+formal/TensorEngine/Proofs/Transformer/Gradient.lean
 formal/TensorEngine/Proofs/Transformer/Init.lean
 formal/TensorEngine/Proofs/Transformer/InitBwd.lean
 formal/TensorEngine/Proofs/Transformer/InitGram.lean
@@ -3079,7 +3111,6 @@ formal/TensorEngine/Proofs/Transformer/Net.lean
 formal/TensorEngine/Proofs/Transformer/QK.lean
 formal/TensorEngine/Proofs/Transformer/QKLaw.lean
 formal/TensorEngine/Proofs/Transformer/ScaleLr.lean
-formal/TensorEngine/Proofs/Transformer/Spec.lean
 formal/TensorEngine/Proofs/Transformer/Statement.lean
 formal/TensorEngine/Proofs/Transformer/Tags.lean
 formal/TensorEngine/Proofs/Transformer/Witness.lean
@@ -3462,6 +3493,7 @@ tensor_engine/_scalar.py
 tensor_engine/_version.py
 tensor_engine/absorption.py
 tensor_engine/activations.py
+tensor_engine/affine_lineage.py
 tensor_engine/along.py
 tensor_engine/assumptions.py
 tensor_engine/backward_scale.py
@@ -3653,6 +3685,7 @@ tensor_engine/intervals.py
 tensor_engine/jets.py
 tensor_engine/kernel_regularity.py
 tensor_engine/kinks.py
+tensor_engine/lag_enclosure.py
 tensor_engine/latent.py
 tensor_engine/lineage.py
 tensor_engine/linear_filter.py
@@ -3761,6 +3794,7 @@ tensor_engine/scalar_maps.py
 tensor_engine/score_clip.py
 tensor_engine/sde.py
 tensor_engine/seeded.py
+tensor_engine/separable.py
 tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
 tensor_engine/softmax_moments.py
@@ -3906,6 +3940,7 @@ tests/plants/kinks.py
 tests/plants/memo.py
 tests/plants/objectives.py
 tests/plants/observed.py
+tests/plants/premise_violations.py
 tests/plants/refusals_0.py
 tests/plants/refusals_1.py
 tests/plants/refusals_10.py
@@ -3928,6 +3963,7 @@ tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/route_gradient.py
+tests/plants/scan_gaps.py
 tests/plants/scripts.py
 tests/plants/setup.py
 tests/plants/softmax_change.py
@@ -3953,11 +3989,13 @@ tests/relu_sign_recursion.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
+tests/scan_gaps.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
 tests/softmax_change_audit.py
 tests/step_constants_cases.py
+tests/summed_objective.py
 tests/sweep_context.py
 tests/synthetic_worker.py
 tests/test_absint_deps.py
@@ -3976,6 +4014,7 @@ tests/test_assumption_reach.py
 tests/test_assumptions.py
 tests/test_attained_step.py
 tests/test_attend_gate.py
+tests/test_attend_init_moments.py
 tests/test_attention_block_grid.py
 tests/test_attention_coherence.py
 tests/test_attention_mask_signals.py
@@ -4293,6 +4332,7 @@ tests/test_init.py
 tests/test_init_coherence.py
 tests/test_init_law.py
 tests/test_input_set.py
+tests/test_interval_upper.py
 tests/test_intervals.py
 tests/test_kernel_regularity.py
 tests/test_keymask_diagonal.py
@@ -4368,6 +4408,7 @@ tests/test_normalized_stream_depth.py
 tests/test_normalized_stream_transport.py
 tests/test_null_blocks.py
 tests/test_numeric_constants.py
+tests/test_o17_soundness.py
 tests/test_objectives.py
 tests/test_observed.py
 tests/test_onset_step_breakit.py
@@ -4538,6 +4579,7 @@ tests/test_stream_reaches_compose.py
 tests/test_stream_sweeps.py
 tests/test_streammix.py
 tests/test_structural.py
+tests/test_structural_premise_violations.py
 tests/test_symbolic_betas.py
 tests/test_tangent.py
 tests/test_test_select.py
@@ -4592,6 +4634,7 @@ tests/test_violations.py
 tests/test_weight_decay.py
 tests/test_working_precision.py
 tests/test_xarch_smoke.py
+tests/test_zero_limit_loss.py
 tests/tp_checks.py
 tests/tp_helpers.py
 tests/tp_models.py

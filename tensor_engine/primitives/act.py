@@ -467,10 +467,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def backward_zero(self, op, z, pz):
         return [False], None                # phi'(c) at a known value c, zero included: `flat_at`
 
-    def flat_at(self, op, values):
+    def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())]
+        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
@@ -606,16 +606,17 @@ def _input_correlation(along):
 
 def _forward_along(along, correlation, h, mean):
     """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+    derived for a nonzero one); correlated ones take the Mehler map of their correlation, less its value at 0 (the
+    squared mean, read from the same map: uncorrelated entries keep covariance exactly 0)."""
     if along is None:
         return None
     if along.cov is None:
         return Along() if along.mean else Along(mean)
     if correlation is _UNDERIVED:
         return None
-    second = h(correlation)
+    second, squared = h(correlation), h(0.0)
     np.fill_diagonal(second, 1.0)
-    return Along(mean, second - mean ** 2)
+    return Along(math.copysign(math.sqrt(squared), mean), second - squared)
 
 
 def _derivative_along(hd, correlation, g):

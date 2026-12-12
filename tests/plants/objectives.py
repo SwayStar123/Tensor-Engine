@@ -7,8 +7,10 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
-from tensor_engine.objectives import CROSS_ENTROPY, Objective, _count, reduction_at_shape, batch_scale, law, seed
-from tensor_engine.sde import _objective_batch
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, reduction_at_shape, batch_scale, law, seed, seed_attained
+from tensor_engine.sde import sums_batch
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.solve import _at_other_scale, reading_attained, unattained_readings
 from tests.plants import Plant, guards
 
 
@@ -21,6 +23,29 @@ def _head(objective: Objective, second: Objective | None = None) -> Graph:
     if second is not None:
         g.loss(g.linear(h, classes, "W_aux"), second)
     return g
+
+
+def _gated(objective: Objective):
+    """x -> readout R -> a gate alpha over fixed outputs, the loss under ``objective``: under a regression at target 0
+    the seed vanishes with the init output (P452 T5 Ex Z), under cross-entropy it is attained."""
+    g = Graph()
+    d, out = g.dim("d", width=1), g.dim("out")
+    g.loss(g.gain(g.linear(g.input("x", d, "dense"), out, "R"), "alpha", (out,)), objective)
+    return derive_for(g, ADAM)
+
+
+def _normed(entries: int):
+    """x -> embed -> a LayerNorm over a fixed ``entries`` -> a readout to two classes, cross-entropy: two entries have
+    no tangent, so embed's gradient is an upper bound by structure (P452 T5 B2)."""
+    g = Graph()
+    d = g.dim("d", base_size=entries)
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed")
+    g.loss(g.linear(g.norm(h, "ln", kind="layer"), g.dim("classes", base_size=2), "head"), CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def _attained(d, name):
+    return reading_attained(name, unattained_readings(d, _at_other_scale(d)))
 
 
 def _read(reader, objective: Objective, *args):
@@ -53,6 +78,14 @@ WIDE = Mono.of(width=1)
 
 PLANTS = {
     "tensor_engine.objectives:_ce_count": guards(_ce_seed, (2,), [(1,)], DerivationError),
+    "tensor_engine.objectives:seed_attained": Plant(lambda: _read(seed_attained, MSE),
+                                                     lambda: _read(seed_attained, CROSS_ENTROPY)),
+    "tensor_engine.solve:reading_attained": (
+        Plant(lambda: _attained(_gated(MSE), "alpha"), lambda: _attained(_gated(CROSS_ENTROPY), "alpha")),
+        Plant(lambda: _attained(_normed(2), "embed"), lambda: _attained(_normed(3), "embed")),
+        # by order alone: the qk-norm gains' attained path is below an unattained one's order, the stream's is not
+        Plant(lambda: _attained(derive_for(deep_transformer(), ADAM), "q_norm"),
+              lambda: _attained(derive_for(deep_transformer(), ADAM), "ln_attn"))),
     "tensor_engine.objectives:Objective.__post_init__": guards(
         Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),
@@ -63,8 +96,8 @@ PLANTS = {
                                                 [(Objective("cross_entropy", "sum", "mean"),)]),
     "tensor_engine.objectives:batch_scale": guards(lambda o: _read(batch_scale, o, 4), (CROSS_ENTROPY,),
                                                    [(Objective("cross_entropy", "sum", "mean"),)]),
-    "tensor_engine.sde:_objective_batch": guards(
-        lambda *objectives: _objective_batch(_head(*objectives)), (CROSS_ENTROPY, CROSS_ENTROPY),
+    "tensor_engine.sde:sums_batch": guards(
+        lambda *objectives: sums_batch(_head(*objectives)), (CROSS_ENTROPY, CROSS_ENTROPY),
         [(UNDECLARED,), (CROSS_ENTROPY, Objective("cross_entropy", "sum", "mean", "sum"))], DerivationError),
     "tensor_engine.assumptions:DataLaw.mse_targets": Plant(lambda: DataLaw().mse_targets(),
                                                           lambda: DataLaw(gaussian_target_rms=1.0).mse_targets(),

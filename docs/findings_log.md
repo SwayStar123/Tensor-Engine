@@ -3,6 +3,80 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — Unit scaling divided the delta rule's gates off their facts; rope and contract carry rho; attend misses two dependences
+
+K3's KDA head-norm input read 1e24 to 1e34 (predicted 0.93) under the unit gauge at T = 64, every seed and width; μP
+(Adam, Muon, Dual) through `GraphModel` and the traced module reads 0.08 to 0.10 against 0.082, so no release
+coefficient is at stake. Cause: `act` has a unit constant, so the unit gauge divided sigmoid's β (RMS 0.54) and the
+bounded decay (RMS 0.27, range (0, 1]) to RMS 1: the decay reached ~3.7 and the scan grew geometrically, while the
+delta rule's facts (β in [0, 1], the decay's contraction certificate) read the unscaled values and `predict`'s
+second-moment recursion (i.i.d. gates) stayed below 1. Now a rule records the producers it reads a value fact through
+(`base.upstream_fact`, `read_through`); `Primitive.fact_producers` collects them from the op's forward sums and issues
+and unit scaling leaves them unscaled. Probed (`soundness.check_fact_producers`: blanking an unrecorded producer's facts
+must leave the rules; planted on the delta rule). After: 0.141 / 0.154 / 0.150 against 0.140 (3 seeds). Unit constants change for the delta rule's
+gates under the unit gauge only.
+
+Rope and contract predicted rho 0 (findings 2026-12-11 below). A copy two positions share keeps each plane's energy
+and turns by the angle difference, so rope carries rho times the mean cosine over position pairs and planes (ratio
+0.656 / 0.629 / 0.652 against 0.656 at T = 32, head_dim 16); two query rows read one key, so contract carries the
+queries' rho (ratio 0.996 / 0.914 / 0.910 against 1). `tests/test_attend_init_moments.py` (10 seeds, vocab 4).
+Attend's output rho is still under-predicted (0.43 against 0.31): attend's rule.
+
+Two open (no fix yet; their failing tests wait on a follow-up branch, todo 'Attend's init moment: two dependences'):
+- Keys and values of one normed rank-16 latent (K3's MLA): attend's pre-scale RMS runs ~20% above (ms 0.18 against
+  0.13 at widths x1 to x8, three seeds; 1.15 to 1.21 under the unit gauge). Σp² · ms(v) matches 0.12 and values of
+  another sequence meet the prediction, so the excess is a value's direction tilting its own score: ms(o) / ms(v) =
+  S2 + σ²(1 − S2 − 6 S3 + 6 Q) / r for a Gaussian rank-r source (Stein; Monte Carlo 0.169 to 0.176 from measured
+  weights). Provenance records shared operands only over a growing count (a growing sequence refuses), so at K3's
+  fixed sequence attend predicts as if independent.
+- Attending ids' own values: predicted RMS 3.2 / 2.4 / 1.3 / 0.7% above at vocab 4 / 8 / 32 / 256 (T = 8, 200 seeds; 5.1% at
+  vocab 4, T = 32).
+  Repeated ids tie keys, so a row's scores are correlated (rho 1 / vocab) and E Σp² falls below the row law's
+  i.i.d. value (0.414 against 0.453 at vocab 4; a tied-key Monte Carlo gives 0.418). The row law reads only the
+  scores' RMS.
+
+## 2026-12-10 — `EPS_DAMPED_ONSET` is an allowlist: a regression's vanishing seed damps an eps sized at its reading
+
+x (dense, width n) -> R (readout, init n^-1) -> scalar gate alpha -> MSE at target 0, Adam, beta1 = 0, 64 seeds, widths
+64 .. 8192, eps(ratio 1) the held-out median first gradient (`tests/test_zero_limit_loss.py`): alpha's first update /
+lr has width slope -0.404 (band 0.070) against the derived 0; random targets of scale 10: +0.002 (band 0.068). The
+seed f_0 = n^-1/2 xi makes alpha's gradient n^-1 against its reading n^-1/2, where eps is sized (P452 T5 Ex Z). Master
+stated neither `UNIT_LOSS_GRADIENT` nor `EPS_DAMPED_ONSET`; #670's B2 states the first, which is the cause (the
+readings are exact given it), but "damps no step" stood. Following the transient referee
+(`pro-answers:results/audits/transient_irrelevance_referee.md` §1.2, H6), `EPS_DAMPED_ONSET` is now stated wherever
+a reading is not certified attained (`solve.EpsReading.upper`, per reading: the parameter's or slice's gradient
+attained at both scales, the seed by its law, over more than one class or visible key), the Ex Z gate, a two-entry
+LayerNorm and an order-refined qk-norm gain its planted faults. Attainment rests on the premises the derivation
+states; the cases they do not name are open (`docs/todo.md`, attainment step).
+
+## 2026-12-10 — The interval read's premise splits; corners reach forward changes and earliest layers
+
+Reviews of #670 and referees. Change rules and a block's own earliest-layer reads take the corner read; only the
+inputs a rule falls in are boxed. A state is refused through boxes only where every issue rests on them, and those
+boxes alone are dropped under `NORMALISER_ATTAINED`, naming the refusal. The box premise splits into init-order
+attainment (`NORMALISER_INIT_ATTAINED`, certified as Cor 3b N1 from the init rows, N2 for a renormalised output) and
+no cancellation at ties (`NORMALISER_NO_CANCELLATION`, Model D); a box read also states `BOX_CORNER_PEAK` (Lemma 0
+needs max-plus form). Premises reach every parameter reading what the box moves. Release models (falling inputs;
+dropped): Llama 17, none; V4.1 28, 4 (`pool`, `wkv_global`, both `wkv`); K3 (Adam, Muon) 14, 3 (`route`, `route_1`,
+`wkv_a`); no coefficient changed. P452 T5: a regression's seed states `UNIT_LOSS_GRADIENT` (Ex Z),
+`EPS_DAMPED_ONSET` where the init gradient is unattained by structure (Thm 1), `INIT_KINK_DENSITY` (Prop 5). Onset
+referee B (Thm O10.1): a falling step's cap holds only under matched memory (`Transform.matched_memory`); without it
+the step reads (i), its window's largest gradient over eps, which over-steps behind a normaliser (default Shampoo2,
+`every` = 10, is unsettled there); β₂ = 0 < β₁ is refused at execution. Its eps is sized at its training gradient
+(unsettled where none). A cap read above its gradient, or a step read at an earlier, larger gradient, is an upper
+reading (`Orders.upper`): nothing is sized or attained at what it moves. Open: in `docs/todo.md` (attainment step).
+## 2026-12-10 — A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c
+
+Oracle test of the tropical-ket calculus (pro-answers `RESULT.md` §4 F1, F2), derived by hand twice (lead, blind Opus;
+agreeing), executed through `GraphModel` (float64), 3 disjoint blocks of 256 draws, bootstrap bands:
+- Tied W^T W h, f ~ fx, d ~ width, slope along fx: master -1/2; calculus 0 (exact ms = s^4 f (f + d + 1): -0.062
+  at these sizes); executed -0.059, -0.064, -0.062. Untied U W h: -0.502, -0.502, -0.499 (both -1/2).
+- W x_c . U x_c over a fixed h, contracted over (c, b), growth along width: master 0; calculus 1/2 (0.481 at these
+  sizes); executed 0.465, 0.449, 0.424. Over an independent x'_c: +0.016, -0.019, +0.017 (both 0).
+A linear use's sum is coherent where its input is odd neither in the weight nor in the sources each term reads apart
+(the rest conditioned on): W h's odd upstream source no longer hides the mean f s^2 h; (W h)(V h) stays CLT. The own row
+an upstream use carries is one term s k x. A weight stays copies along a carried axis unless its summed side h grows
+at least as fast; h between fixed and c is over-stated (1/2 against 1/2 - h/2, listed). Derivation goldens unchanged.
 ## 2026-12-11 — Blind wave P470: 2857 of 2982 compared cells agree; the open losses are ε at coherent sums
 
 14 new cases (SWA, GQA along r, Mamba-2, nGPT stream, DeepSeek MoE, KDA, GDN, CNN, ViT, ResNet, Kimi K3) against
@@ -168,6 +242,38 @@ T1b's joint convergence) is not formalised, so a K_S = ∅ from C2 still rests o
 certifies CX0 (without the - 1 it is refused); the D2 zero at an even phi is certified, the x y^2 - x^2 y zero inside
 one character is not (C2 is incomplete, as P450 says).
 
+## 2026-12-09 — P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate
+
+P450 (refereed, `pro-answers:results/pro_answers/P450.md` §2, §5) refutes P448 §8.4 / §8.5 as worded. K_S is the set
+of steps at which (LA) holds, decided per step by a structural-zero pass on each sum's support per region; it is no
+threshold (CE-3a, Program G). Mean sums under sign / Lion / Adam have k_S ≥ 3; sign-type scalar gates and logits are 2 in law only. k_S = ∞
+needs a listed certificate, never a zero jet (one-way off 𝒟; Adam's t log(1/t)) or "no symmetry found" (the D2 Stein zero).
+
+## 2026-12-09 — The two-bracket upper reading was unsound, now the interval recurrence
+
+P448 (`docs/research/p448_trained_alignment/README.md` §3), executed on the shipped path (`GraphModel`,
+`EngineOptimizer`, widths 2^6-2^12, 10 seeds, slope ± SE; `tests/test_interval_upper.py`). Model C (a norm behind
+`M u_t` and a trained gain, SGD): the true step-2 gradient of M has slope +0.483 ± 0.020 while both brackets read n^0
+and the SGD peak was n^0, an n^1/2 over-step. Model B: the aligned reading gave n^-1/2 from step 2 (truth n^0). Model D:
+at the critical base lr 1/128 the penalty's step cancels the norm input's init part (rms x1 slope -0.493 ± 0.009, the
+norm's step-2 gradient -0.005 ± 0.011 against the n^-1/2 read); at half it the generic orders hold. A one-source depth
+read's query has an exactly zero gradient (SGD and Adam).
+
+The aligned recurrence now reads every backward rule at the corners of each input's box [init order, upper order]
+(`solve._box`, P448 Theorem 1) and takes the largest: Model B reads n^0, Model C's peak n^1/2. The inputs a rule falls
+in are found by a probe on the rule (`solve._falls`). Wherever training has changed such an input, `NORMALISER_INPUT`
+is stated on the parameters upstream: Cor 3b (N1) would certify a change strictly below the init order, but only with
+that order attained, which nothing derives (the break-it pass: x = h - h + n^-1/2 Z u and x = relu(-relu(W u)) +
+n^-1/2 Z u under-read Z's gradient by n^1/2, slopes -0.475 ± 0.035 and -0.416 ± 0.095 against n^-1, as on the parent
+commit; their covering premises reach only `Derivation.stated`, not Z's). Where the corners reach no finite state
+(Kimi K3's and DeepSeek-V4.1's depth stacks: a source's init order through the keys' norm compounds over the stack's
+fixed point) the inputs are read at their upper order under `NORMALISER_ATTAINED` (Cor 3b (N3)), as where the input is
+zero at init. Release models: no sigma, mu, eps, peak or gradient order changes; the premise is stated on 37/39
+(dense Llama), 81/83 (V4.1), 58/60 (K3) parameters. Momentum and damped-Adam steps read the largest gradient so far. A
+depth read of a stack no push writes (no partial) gives its query no gradient (`DepthRead.flat_at`). Open: fuzz 34's
+`read3` sees one source only at its first block (a push follows it), a per-block zero this graph-level rule does not
+read; init-order attainment (for N1) and (N2) pinned inputs; the earliest layer's reads and forward change rules get no
+box; the Lean port of the corner read.
 ## 2026-12-09 — Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if
 
 An op line now binds the tensors its rules read past its inputs (`reads=`, `rules.operands`: attend's scores, a

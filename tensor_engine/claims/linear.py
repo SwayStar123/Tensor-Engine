@@ -61,7 +61,8 @@ LINEAR_INIT_COHERENT = Claim(
              "`provenance.init_coherence`). The reading is the largest entry (the input token's logit), at the own "
              "component's scale `solve._own_scales` derives, beside the remainder's CLT sum (`linear_init_forward`, "
              "`solve._forward`); where no own rule derives it, at the input's full scale, an overestimate "
-             "`solve.evaluate` reports"),
+             "`solve.evaluate` reports. Coherent along only some summed dims, each slice over them reads this at n = the coherent dims' size "
+             "and the slices add as a CLT sum over the rest where the rest grows (`rulelang.COHERENT_SIZE`)"),
     statement=("A random linear map at init whose input contains the weights' own row, as executed (`Ops.linear`: "
                "y_i = (sum_j W_ij x_j) * k with the fused factor k). Model: x_j = c W_ij + z_j, the row's own "
                "component with a deterministic coefficient c plus a remainder z. Hypotheses (exactly what the proof "
@@ -395,10 +396,7 @@ CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LIN
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
 # weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)
-EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent",
-                                   # vector independence implies the pairwise product independence the proofs use;
-                                   # the pairwise form of `linear_init_forward` (used by Proofs/Steps.lean)
-                                   "indepFun_pair_products", "linear_init_forward_pairwise")
+EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

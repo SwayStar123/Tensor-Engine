@@ -10,8 +10,8 @@ from itertools import product
 import numpy as np
 import pytest
 
-from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo,
-                           separable, solve, vanish)
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
+                           rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
@@ -28,12 +28,15 @@ STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
 @requires_lean
 def test_soundness_rests_on_the_standard_axioms_only():
-    module = FORMAL / "TensorEngine" / "Proofs" / "Core" / "Axioms.lean"
-    done = lake("env", "lean", str(module.relative_to(FORMAL)))
-    assert done.returncode == 0, done.stdout + done.stderr
-    printed = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
-    expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
-    assert sorted(name.rsplit(".", 1)[-1] for name in printed) == sorted(n.rsplit(".", 1)[-1] for n in expected)
+    printed = {}
+    for name in ("Axioms", "CertAxioms"):
+        module = FORMAL / "TensorEngine" / "Proofs" / "Core" / f"{name}.lean"
+        done = lake("env", "lean", str(module.relative_to(FORMAL)))
+        assert done.returncode == 0, done.stdout + done.stderr
+        own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
+        expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
+        assert sorted(n.rsplit(".", 1)[-1] for n in own) == sorted(n.rsplit(".", 1)[-1] for n in expected), name
+        printed |= own
     assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
     proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
@@ -114,8 +117,8 @@ def test_count_expressions_outside_the_class_reach_the_core():
     differ."""
     seq = ("input", "x", 1)
     pool = ("pool", seq, 2, 2, 0, 1, False)
-    assert index_maps._at_least(pool, 1) is False
-    assert index_maps._at_least(("mul", True, seq), 1) is True       # a bool constant in the class
+    assert index_maps.at_least(pool, 1) is False
+    assert index_maps.at_least(("mul", True, seq), 1) is True       # a bool constant in the class
     e = index_maps._Encoder()
     starts, stops = e.expr(("slice", seq, seq, None, None)), e.expr(("slice", seq, None, seq, None))
     assert starts != stops and "False" not in e.expr(pool)
@@ -141,11 +144,11 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, no use is
-    token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
+    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, a parity unknown, no
+    use is token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
-        "zero_set", "separable", "structure", "update_rank",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
+        "zero_set", "parities", "separable", "structure", "update_rank",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -168,10 +171,11 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.ALL, im.TOP) == im.TOP
     assert im.join(im.NONE, im.ALL) == im.ALL
     assert im.join(im.ALL, im.NONE) == im.ALL
-    assert not im._at_least(1, 1)
+    assert not im.at_least(1, 1)
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
+    assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(transformer(), "W_up1") is False
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}

@@ -1,8 +1,8 @@
-/- A certified Gaussian expectation: an enclosure of E g(Z), Z ~ N(0, 1), for slot k of a program at var = Z, every
-   parameter in a box. The checker multiplies by the density itself; per dyadic cell it takes the midpoint and the
-   flat rule (`Core/Cell.lean`), intersected when both apply, and beyond the end points a Chernoff bound from a growth
-   bound |g(z)| ≤ M e^{μ|z|} it computes from the program (exp from an affine bound of its argument). Soundness:
-   `Proofs/Core/Gauss.lean` (`expect_sound`). Lean core only. -/
+/- Certified Gaussian expectations: enclosures of E g(Z), Z ~ N(0, 1), for several slots g of a program at var = Z,
+   every parameter in a box, the program run once per cell. The checker multiplies by the density itself; per dyadic
+   cell it takes the midpoint and the flat rule (`Core/Cell.lean`), intersected when both apply, and beyond the end
+   points a Chernoff bound from a growth bound |g(z)| ≤ M e^{μ|z|} it computes from the program (exp from an affine
+   bound of its argument). Soundness: `Proofs/Core/Gauss.lean` (`expectMany_sound`). Lean core only. -/
 import TensorEngine.Core.Cell
 
 namespace TensorEngine.Core.Interval
@@ -16,37 +16,38 @@ def pdf : List Instr := [.var, .sq 0, .rat (-1 / 2), .mul 1 2, .exp 3, .param 0,
 /-- The common part of two enclosures of one number. -/
 def Ival.meet (I J : Ival) : Ival := ⟨max I.lo J.lo, min I.hi J.hi⟩
 
-/-- Slot k times the density, over X. -/
-def densAt (box : List Ival) (p : List Instr) (k : Nat) (X : Ival) : Option Ival :=
-  match (ivalOps box X).outs p [k], (ivalOps [pdfC] X).outs pdf [6] with
-  | some [A], some [B] => some (A.mul B)
+/-- Slots ks times the density, over X. -/
+def densAt (box : List Ival) (p : List Instr) (ks : List Nat) (X : Ival) : Option (List Ival) :=
+  match (ivalOps box X).outs p ks, (ivalOps [pdfC] X).outs pdf [6] with
+  | some As, some [B] => some (As.map (·.mul B))
   | _, _ => none
 
-/-- The jet of slot k times the density, over X. -/
-def densJet (box : List Ival) (p : List Instr) (k : Nat) (X : Ival) : Option IJ :=
-  match (jetIOps box X).outs p [k], (jetIOps [pdfC] X).outs pdf [6] with
-  | some [A], some [B] => some ((jetIOps box X).mul A B)
+/-- The jets of slots ks times the density, over X. -/
+def densJet (box : List Ival) (p : List Instr) (ks : List Nat) (X : Ival) : Option (List IJ) :=
+  match (jetIOps box X).outs p ks, (jetIOps [pdfC] X).outs pdf [6] with
+  | some As, some [B] => some (As.map ((jetIOps box X).mul · B))
   | _, _ => none
 
-/-- An enclosure of ∫ g φ over [a, b]·2^−G: the flat rule (from the jet's value enclosure when there is one) and
-    the midpoint rule, intersected when both apply. -/
-def cellInt (G : Nat) (box : List Ival) (p : List Instr) (k : Nat) (a b : Int) : Option Ival :=
+/-- Enclosures of ∫ g φ over [a, b]·2^−G for the slots ks: the flat rule (from the jet's value enclosure when there
+    is one) and the midpoint rule, intersected when both apply. -/
+def cellInt (G : Nat) (box : List Ival) (p : List Instr) (ks : List Nat) (a b : Int) : Option (List Ival) :=
   let X : Ival := ⟨a * Ival.pow2 (P - G), b * Ival.pow2 (P - G)⟩
   let m := (a + b) * Ival.pow2 (P - G - 1)
-  match densJet box p k X with
-  | some C =>
-    match densAt box p k ⟨m, m⟩ with
-    | some V => some ((flatOf G (b - a) C.v).meet (midOf G (b - a) V C))
-    | none => some (flatOf G (b - a) C.v)
-  | none => (densAt box p k X).map (flatOf G (b - a))
+  match densJet box p ks X with
+  | some Cs =>
+    match densAt box p ks ⟨m, m⟩ with
+    | some Vs => some (List.zipWith (fun C V => (flatOf G (b - a) C.v).meet (midOf G (b - a) V C)) Cs Vs)
+    | none => some (Cs.map fun C => flatOf G (b - a) C.v)
+  | none => (densAt box p ks X).map (·.map (flatOf G (b - a)))
 
-/-- `acc` plus the cell enclosures over the consecutive points a, pts. -/
-def cellsInt (G : Nat) (box : List Ival) (p : List Instr) (k : Nat) : Ival → Int → List Int → Except String Ival
-  | acc, _, [] => .ok acc
-  | acc, a, b :: pts =>
+/-- `accs` (one per slot of ks) plus the cell enclosures over the consecutive points a, pts. -/
+def cellsInt (G : Nat) (box : List Ival) (p : List Instr) (ks : List Nat) :
+    List Ival → Int → List Int → Except String (List Ival)
+  | accs, _, [] => .ok accs
+  | accs, a, b :: pts =>
     if a < b then
-      match cellInt G box p k a b with
-      | some I => cellsInt G box p k (acc.add I) b pts
+      match cellInt G box p ks a b with
+      | some Is => cellsInt G box p ks (List.zipWith Ival.add accs Is) b pts
       | none => .error s!"no enclosure on the cell [{a}, {b}]·2^-{G}"
     else .error "the points are not strictly increasing"
 
@@ -128,20 +129,29 @@ def tailUp (G M mu : Nat) (n : Int) : Option Nat :=
     some (mulUp M (Ival.exp (Ival.sub (Ival.mul ⟨mu, mu⟩ B) (Ival.mul IJ.half (Ival.sq B)))).hi.toNat)
   else none
 
-/-- An enclosure of E g(Z), g = slot k of p, over the cells [n_i, n_(i+1)]·2^−G of `pts` (straddling 0) and the
-    two tails beyond them, the growth bound's scale c the nearer end. -/
-def expect (p : List Instr) (k : Nat) (box : List Ival) (G : Nat) (pts : List Int) : Except String Ival :=
+/-- The two tails' bound beyond a·2^−G and z·2^−G from a slot's growth bound. -/
+def tailsOf (G : Nat) (a z : Int) : Grow → Except String Nat
+  | ⟨some (M, mu), _, _⟩ =>
+    match tailUp G M mu (-a), tailUp G M mu z with
+    | some l, some r => .ok (l + r)
+    | _, _ => .error "an end point is inside the growth bound's Chernoff range"
+  | _ => .error "no growth bound for the integrand"
+
+/-- An enclosure of E g(Z) for each slot g of ks, over the cells [n_i, n_(i+1)]·2^−G of `pts` (straddling 0) and
+    the two tails beyond them, the growth bound's scale c the nearer end; the program runs once per cell. -/
+def expectMany (p : List Instr) (ks : List Nat) (box : List Ival) (G : Nat) (pts : List Int) :
+    Except String (List Ival) :=
   if P ≤ G then .error s!"the grid exponent must be below {P}" else
   match pts with
   | a :: b :: rest =>
     let z := rest.getLastD b
     if a < 0 ∧ 0 < z then
-      match (growOps box (varGrow G (min (-a) z).toNat)).outs p [k] with
-      | some [⟨some (M, mu), _, _⟩] =>
-        match tailUp G M mu (-a), tailUp G M mu z with
-        | some l, some r => (cellsInt G box p k Ival.zero a (b :: rest)).map fun S => ⟨S.lo - (l + r), S.hi + (l + r)⟩
-        | _, _ => .error "an end point is inside the growth bound's Chernoff range"
-      | _ => .error "no growth bound for the integrand"
+      match (growOps box (varGrow G (min (-a) z).toNat)).outs p ks with
+      | some Gs => do
+        let ts ← Gs.mapM (tailsOf G a z)
+        let Ss ← cellsInt G box p ks (ks.map fun _ => Ival.zero) a (b :: rest)
+        pure (List.zipWith (fun (S : Ival) (t : Nat) => ⟨S.lo - t, S.hi + t⟩) Ss ts)
+      | none => .error "no growth bound for the integrand"
     else .error "the points must straddle 0"
   | _ => .error "at least two points"
 

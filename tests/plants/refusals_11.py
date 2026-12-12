@@ -18,7 +18,7 @@ from tensor_engine import (ADAM, SGD, Mono, derive_for, exponents, fixpoint, lip
 from tensor_engine import _parametric_affine as PA
 from tensor_engine.assumptions import Assumptions, GradientScale
 from tensor_engine.calculus import (Chain, DecayRadius, Elementwise, Identity, Kronecker, Orthogonal, _lifted_crossings,
-                                    _MissingLagResponse)
+                                    _NoLagLift)
 from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regimes_read
 from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
@@ -26,7 +26,10 @@ from tensor_engine.decay_reading import DecayRun
 from tensor_engine.errors import DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
 from tensor_engine.graph import Graph
+from tensor_engine import lag_enclosure
+from tensor_engine.lag_enclosure import LagLift, odd_polynomial_energy
 from tensor_engine.latent import LATENT_QUADRATURE
+from tensor_engine.linear_filter import Filter
 from tensor_engine.lipschitz_growth import _affine, _NotDerived, _recurrence
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.parameterization import MultiplierFree, _rendered
@@ -38,10 +41,12 @@ from tensor_engine.sde import BaseHyperparameters
 from tensor_engine.step_constants import Stat
 from tensor_engine.symbolic_betas import _divide
 from tensor_engine.torch_model import MissingBaseDepth, Shape
+from tensor_engine.update_norms import SignOrthogonal
 from tensor_engine.tp import series
 from tensor_engine.tp.series import Families, Origin, Saturated, Series, base_points
 from tensor_engine.use_kernels import Uses
 from tensor_engine import validate as V
+from tests import scan_gaps
 from tests.plants import Plant, calls, guards, raiser
 from tests.plants.engine import product, vjp
 from tests.test_batch_duration import ranged
@@ -117,13 +122,42 @@ def _read_under(inputs: int, index: int | None):
         return read_under(LATENT_QUADRATURE, over=N)
 
 
-COUNTS = (BaseCount("uses", "uses", Mono.of(width=1), 2 ** 20),
-          BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12))
+FAN = BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12)
 
 
-def _lift(transform):
-    """Uncached: a cached call runs no lift."""
-    return _lifted_crossings.__wrapped__("width", Fraction(5, 4), COUNTS, transform, 1)
+def _lift(transform, uses=2 ** 20):
+    """Uncached (a cached call runs no lift), R = ``uses`` n against `FAN`."""
+    counts = (BaseCount("uses", "uses", Mono.of(width=1), uses), FAN)
+    return _lifted_crossings.__wrapped__("width", Fraction(5, 4), counts, transform, 1)
+
+
+def _meet(case: str):
+    """Muon's R = 16 n against 64 n^2, or a lift whose energy vanishes at u = 0 (A = u^2: d log L / d log q
+    unbounded), one whose range below q = 2^-40 is unbounded, a cell budget of two, or a shrinking R with no end."""
+    lift = {"vanishing energy": LagLift(Filter.ema(0.9), lambda u: odd_polynomial_energy((0.0, 1.0), 1, u)),
+            "unbounded range": SimpleNamespace(constant=False, settled=lambda q: (1.0, math.inf))}.get(case,
+                                                                                               Orthogonal().lag_lift)
+    with mock.patch.object(lag_enclosure, "_CELLS", 2 if case == "cell budget" else lag_enclosure._CELLS):
+        return lag_enclosure.meetings(lift, True, 16, Fraction(-1 if case == "shrinking" else 1), 64, Fraction(2), None)
+
+
+def _tangent(fan):
+    """`scan_gaps`' lifted R = n against fan n^2: two meetings at 6399, a double root at 6400."""
+    return lag_enclosure.meetings(scan_gaps.Lifted.lag_lift, True, Fraction(1), Fraction(1), Fraction(fan),
+                                  Fraction(2), None)
+
+
+def _tangent_crossings(fan):
+    counts = (BaseCount("uses", "uses", Mono.of(width=1), 1), BaseCount("fan", "fan", Mono.of(width=2), fan))
+    return _lifted_crossings.__wrapped__("width", Fraction(1), counts, scan_gaps.Lifted(), 1)
+
+
+def _tied(fan):
+    """`scan_gaps`' lifted R = n, a fan n of R's exponent and a cap 10000: R ties the fan's meeting with the cap at
+    nextafter(8000, 0), not at 7000."""
+    n = Mono.of(width=1)
+    counts = (BaseCount("uses", "uses", n, 1), BaseCount("fan_in", "fan", n, fan), BaseCount("cap", "cap", ONE, 10000))
+    return _lifted_crossings.__wrapped__("width", Fraction(0), counts, scan_gaps.Lifted(), 1)
 
 
 def _pure_context(attribute: str):
@@ -149,8 +183,19 @@ HELPERS = {
                                                    (RuntimeError, IndexError)),
     "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
-    "tensor_engine.calculus:_lifted_crossings.<locals>.lift": guards(_lift, (Orthogonal(),), [(Identity(),)],
-                                                                     _MissingLagResponse),
+    "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), {
+        ("vanishing energy",): DerivationError, ("unbounded range",): DerivationError,
+        ("cell budget",): DerivationError, ("shrinking",): ValueError}) + (
+        Plant(lambda: _tangent(6400), lambda: _tangent(6399), lambda found: not any(m.isolated for m in found),
+              lambda found: all(m.isolated for m in found)),),
+    "tensor_engine.calculus:_lifted_crossings": guards(
+        _lift, (Orthogonal(),), {(Identity(),): _NoLagLift, (SignOrthogonal(momentum=0),): _NoLagLift,
+                                 (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), math.inf): DerivationError,
+                                 (Orthogonal(), 1e300): DerivationError}) + guards(
+        _tangent_crossings, (6399,), [(6400,)], DerivationError) + (
+        Plant(lambda: _tied(Fraction(math.nextafter(8000, 0))), lambda: _tied(7000),
+              lambda found: any(constant is None for _, constant in found),
+              lambda found: all(constant is not None for _, constant in found)),),
     "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],
                                                                        RuntimeError),
     "tensor_engine.torch_model:Shape.base_blocks": guards(SHAPE.base_blocks, ("h",), [("missing",)],
@@ -399,8 +444,8 @@ def _flipped(real):
     """`_blocks` whose stream starts never repeat: one more block, every tensor's zero flag flipped."""
     def blocks(graph, pzero, every_step=False):
         found = real(graph, pzero, every_step)
-        zero, copies = found[-1]
-        return [*found, ({t: not z for t, z in zero.items()}, copies)]
+        zero, copies = found.states[-1]
+        return found._replace(states=(*found.states, ({t: not z for t, z in zero.items()}, copies)))
     return blocks
 
 

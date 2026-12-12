@@ -356,15 +356,16 @@ class Decision(Choice):
 @dataclass(frozen=True)
 class Decided:
     """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
-    derivation, bound or failure)."""
+    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray."""
     name: str
     outcome: Decision
     reason: str
+    ray: str | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
-        if not self.name or not self.reason:
-            raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
+        if not self.name or not self.reason or (self.ray is not None and not isinstance(self.ray, str)):
+            raise ValueError(f"decided obligation {self.name!r}: a name and a reason, with an optional ray label")
 
 
 EXCHANGE_EXECUTION_ARITHMETIC = Stated(
@@ -880,6 +881,49 @@ SGD_PEAK = Stated(
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
     "where the readings rest on a premise (`provenance.gradient_premises`): if it fails, another step may set the peak")
 
+NORMALISER_INIT_ATTAINED = Stated(
+    "normaliser input init order attained",
+    "the interval recurrence (`onset.Orders.interval_inputs`, P448 Theorem 1) reads a rule that falls in an input (a "
+    "normaliser dividing by it) at the input's init order too, taking the largest result: a lower bound on the input "
+    "only where that order is attained at init. Stated where the init attainment rows (`Derivation.attained_forward`) "
+    "do not show it")
+
+NORMALISER_INIT_ROWS = Stated(
+    "normaliser input init order attained by its rows",
+    "the interval read's lower bound at an input's init order (P448 Cor 3b (N1)): the init attainment rows "
+    "(`Derivation.attained_forward`) show that order attained, and training's change is strictly below it. Rests on "
+    "those rows' own premises (`Derivation.stated`: e.g. that correlated operands do not cancel), which an exactly "
+    "cancelling sum such as h - h breaks")
+
+INIT_KINK_DENSITY = Stated(
+    "init kinks at bounded density",
+    "the interval recurrence reads a kink's response to its input's step-1 change as for a bounded input density at "
+    "the kink; where the input is not an affine function of one Gaussian tensor (`scalar_maps.scalar_map_of`; a sum of "
+    "two is flagged too, its density bounded), its density there may be singular (a product unit's, log-singular; a "
+    "power's, kappa > 0) and a shift with a zero limit moves the kink's mean response by a log or an exponent more "
+    "(P452 Prop 5)")
+
+BOX_CORNER_PEAK = Stated(
+    "boxed rule peaks at a corner",
+    "the interval recurrence reads a rule over an input's [init order, upper order] box at the box's corners: the "
+    "largest value over the box for a max-plus rule (P448 Lemma 0), not shown for a rule with a min envelope or "
+    "damping min, which may peak inside (P448 section 3, candidate a); the centre probe (`solve._boxed`) checks one "
+    "point")
+
+NORMALISER_NO_CANCELLATION = Stated(
+    "normaliser input not cancelled, generic constants",
+    "where training's change of an input a rule falls in is not shown strictly below its init order (a tie, above it "
+    "or not comparable), the change cancels the init part only at isolated constants, as a critical lr multiplier "
+    "does (P448 Model D): the interval read's lower bound holds for generic constants. Below it strictly, with the "
+    "init order attained, Cor 3b (N1) certifies the bound")
+
+NORMALISER_ATTAINED = Stated(
+    "normaliser input attained",
+    "a rule falls in an input training has changed that nothing bounds below (exactly zero at init, a block's own "
+    "tensor at its earliest layer, or a box through which a stream's fixed point diverges): the recurrence reads it at "
+    "its upper order, an upper bound on the result only if the change is attained at that order (P448 Cor 3b (N3), "
+    "`onset.Orders.interval_inputs`)")
+
 # decided, never stated (`Derivation.decided`): the steps before a peak-sized step is attained (`solve._peak_onset`)
 PEAK_STEP_ONSET = Stated(
     "gradient-linear step onset",
@@ -911,11 +955,14 @@ EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
     "a step's eps is sized at the smallest gradient of its run (both gradient scales; where eps is per entry its row "
     "slices', also at each step of the split graph; each step of the onset recurrence: `solve.size_eps`), so it damps "
-    "no step; stated where it may still damp one: a reading is refused, not settled or exactly zero, a falling step "
-    "keeps eps at its sizing gradient (`calculus.FALLING_STEP`), a concat's column blocks it reads are not read, or a "
-    "step still damped lowers another's gradient below its eps. There the derived update is reached only once the "
-    "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
-    "Tensor Programs limit)")
+    "no step where those readings are the exact scales (P452 T5 Thm 1: the exact scale decides); stated wherever that "
+    "is not certified: a reading not attained (`solve.EpsReading.upper`: a parameter's at either scale, a slice's in "
+    "the split evaluation, the seed by its law, an earliest layer's or a placed reads' lower bound not refined; a "
+    "regression's seed vanishes at a target meeting the init output's limit, Ex Z), refused, not settled, "
+    "exactly zero, a falling step's below its size (`calculus.FALLING_STEP`), a concat's column "
+    "blocks it reads are not read, or a step still damped lowers another's gradient below its eps. There the derived "
+    "update is reached only once the gradient grows back, which is not derived (a closed loop of damped steps stays "
+    "damped at every fixed step in the Tensor Programs limit)")
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
@@ -949,7 +996,10 @@ ONSET_EPS_SCHEDULE = Stated(
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per entry",
-    "the loss's derivative per entry, before the reduction `Graph.loss` declares, has RMS Theta(1)")
+    "the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for "
+    "a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), "
+    "whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero "
+    "limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
 
 SPREAD_CE_TARGETS = Stated(
     "spread cross-entropy targets",
@@ -1643,7 +1693,9 @@ LIMITING_MEMBER_TAIL = Stated(
     "between two builds of the same counts over the same steps, else only where both lie there, each with the steps "
     "its trainer executes (floor or ceil of D / B; undeclared, a moved D / B with no declared rule, or a change of the "
     "tokens per step off the batch with one build's declared: refused). Coupled L2's operand g + lambda W is live on unselected members, with no law in c: it transfers only "
-    "between builds of the same counts.")
+    "between builds of the same counts. The batch and duration schedule's minibatch statistics at the member's count "
+    "(normal approximation, every step selecting it) rest on the same condition as a stated premise only: no check or "
+    "transfer refusal reads it for them.")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
@@ -2275,11 +2327,9 @@ BOUNDED_RADIAL_SHARE = Stated(
 
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
-    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
-    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
-    "shrinks the second by eps / (ms + eps)), so the input gradient is u over the centred input's divisor (exact in "
-    "exponent); a consumer summing or averaging the output over the "
-    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
+    "The centred input keeps a nonvanishing share of its RMS, so its RMS gives the divisor's order. "
+    "The gain-weighted cotangent keeps a nonvanishing share outside the constant and radial directions "
+    "(centring removes the first; eps / (ms + eps) attenuates the second).")
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",

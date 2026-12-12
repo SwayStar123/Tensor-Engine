@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import replace
+from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
 from unittest import mock
@@ -25,12 +26,15 @@ from tensor_engine.compounding import Base, GroupExponents
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
 from tensor_engine.exponents import Envelope
-from tensor_engine.formats import FP16
+from tensor_engine.formats import E4M3, FP16
 from tensor_engine.frontend import ParameterMap, trace
 from tensor_engine.gradient_spectrum import spread_exponent
 from tensor_engine.graph import Count, Dim, Graph, IdMap, Reduction, _unreserved, count_value, parameter_axes
 from tensor_engine.init_law import InitLaw
+from tensor_engine.intervals import I, divide
+from tensor_engine.lag_enclosure import _range, _total
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.newton_schulz import newton_schulz_energy
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.param_geometry import param_geometry
@@ -60,6 +64,9 @@ from tests.plants.refusals_3 import context
 from tests.test_delta_rule_gate_laws import BASE as GATE_BASE, RATIO, T, graph as gated
 
 WIDE = Mono.of(width=1)
+
+_ARC = stagnation.SchedulePiece(0, 1, 1, 0)
+_ARC_AFTER_GAP = stagnation.SchedulePiece(0.5, 1, 0, 0)     # leaves (0.4, 0.5) uncovered
 
 
 # ---- the graph's declarations -----------------------------------------------------------------------------------
@@ -241,12 +248,33 @@ def _gram(inputs, layer, derivatives=None):
                              derivatives=derivatives)
 
 
+def _constant_tie(ambiguous: bool):
+    rms = float(FP16.min_subnormal / 16)
+    peak = 8 if ambiguous else 4
+    arc = stagnation.SchedulePiece(0, 1, 1, 1)
+    return stagnation.schedule_tail(FP16, rms, peak, stagnation.StepLaw.CONSTANT, 0.5, (arc,))
+
+
+def _mass_rounding(ambiguous: bool):
+    fmt, rms = FP16, 1.0
+    points = sorted({x for _, halves in stagnation._cells(fmt, rms) for x in halves})
+    step = points[len(points) // 2]
+    level = stagnation.unchanged_fraction(fmt, rms, lambda x: float(x > step)) if ambiguous else 0.5
+    return stagnation._constant_cutoff(fmt, rms, level)
+
+
+def _lag_sum(*values):
+    row = np.asarray(values)
+    return _total((row, row))
+
+
 NUMERICS = {
     "tensor_engine.constants:_derivative_corr": guards(_derivative_corr, ("gelu", 1.0),
                                                        [("relu", 0.0), ("gelu", 1.0, 0.5, True)], DerivationError),
     "tensor_engine.constants:_correlation": (
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
-        *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError)),
+        *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError),
+        *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError)),
     "tensor_engine.constants:_derivative": guards(_declared_derivative, ("relu",), [("relu", True)], DerivationError),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
@@ -279,6 +307,24 @@ NUMERICS = {
     "tensor_engine.precision.stagnation:stagnation": guards(
         lambda rms: stagnation.stagnation(_mlp_adam(), ADAM, FP16, stagnation.StepLaw.CONSTANT, 0.5,
                                           {"W_h1": (rms, 1e-3)}, {"width": 64}), (0.125,), [(0.0,)]),
+    "tensor_engine.precision.stagnation:SchedulePiece.__post_init__": guards(
+        stagnation.SchedulePiece, (0, 1, 1, 0), [(0, 0, 1, 0), (0, 1, -1, 0), (0, math.inf, 1, 0),
+                                                 (0, 1, 1, 0, "inverse sqrt")]),
+    "tensor_engine.precision.stagnation:schedule_tail": (
+        *guards(lambda peak, shape: stagnation.schedule_tail(E4M3, 1, peak, stagnation.StepLaw.GAUSSIAN, 0.5, shape),
+                (1, (_ARC,)), [(0, (_ARC,)), (1, ()), (1, (stagnation.SchedulePiece(0, 0.4, 1, 0), _ARC_AFTER_GAP))]),
+        *guards(_constant_tie, (False,), [(True,)], DerivationError)),
+    "tensor_engine.precision.stagnation:unchanged_fraction": guards(
+        lambda rms: stagnation.unchanged_fraction(E4M3, rms, lambda x: 1.0), (1.0,), [(0.0,), (math.inf,)]),
+    "tensor_engine.lag_enclosure:_total": guards(_lag_sum, (1.0, 2.0),
+                                                [(1e308, 1e308), (math.inf, -math.inf)], DerivationError),
+    "tensor_engine.precision.stagnation:_constant_cutoff": guards(
+        stagnation._constant_cutoff, (FP16, 1, 0.5), [(FP16, 1, 2), (E4M3, 400, 0.99)]),
+    "tensor_engine.precision.stagnation:_constant_cutoff.<locals>.below": guards(
+        _mass_rounding, (False,), [(True,)], DerivationError),
+    "tensor_engine.lag_enclosure:_no_nan": guards(_lag_sum, (0.0, 1.0), [(0.0, math.nan)], DerivationError),
+    "tensor_engine.lag_enclosure:_range": guards(_range, (newton_schulz_energy, 1.0), [(newton_schulz_energy, 4.0)]),
+    "tensor_engine.intervals:divide": guards(divide, (I.of(1), I.of(2)), [(I.of(1), I(Decimal(-1), Decimal(1)))]),
     "tensor_engine.precision.stagnation:stays": guards(stagnation.stays, (FP16, 1, 0), [(FP16, Fraction(1, 3), 0)]),
     "tensor_engine.gradient_spectrum:spread_exponent": guards(spread_exponent, (1,), [(-1,)]),
     "tensor_engine.init_law:matrices": guards(_matrices, (False,), [(True,)], DerivationError),

@@ -5,7 +5,7 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 
 """
 from tensor_engine.errors import DerivationError
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, seed_attained
 from tensor_engine.primitives.attend import attend_moments
 from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, SPREAD_POOLING, Decision
 from tensor_engine.claims import CONVEX_COMBINATION_DIAMETER
@@ -1313,6 +1313,15 @@ def test_the_selector_loss_seed_uses_the_visible_count(window):
         assert "under the cross-entropy reading" in failure.reason and "seq" in failure.reason and "1/keys" in failure.reason
     else:
         assert AUXILIARY_SELECTOR_OBJECTIVE in d.stated and not failures
+
+
+@pytest.mark.parametrize("seq,window,top1", [(T, None, False), (T, 2, False), (T, 1, False), (T, None, True),
+                                              (Mono(), None, False)])
+def test_a_key_reading_seed_is_attained_exactly_where_the_selector_premise_holds(seq, window, top1):
+    """`seed_attained` reads a key-reading cross-entropy's classes as its visible keys, as the selector premise does."""
+    g, _ = _selector_boundary_graph(seq=seq, window=window, objective_top1=top1)
+    (t,) = [t for t in g.loss_inputs if t not in g.return_inputs]
+    assert seed_attained(g, t) is (AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).stated)
 
 
 @pytest.mark.parametrize("window,top1,name", [(1, False, "index_window"), (None, True, "index_top1")])

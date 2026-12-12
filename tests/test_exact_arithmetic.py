@@ -261,7 +261,7 @@ def test_an_unknown_input_value_is_not_a_saddle():
     from tensor_engine.primitives import of
     g = _shifted("relu", (-1.0,), zero_init=False)
     (act,) = [op for op in g.ops if op.kind == "act"]
-    assert of(act).flat_at(act, [None]) == [False]
+    assert of(act).flat_at(act, [None], g) == ([False], False)
     assert onset(g).update == {"embed": 1, "first": 1, "last": 1}
 
 
