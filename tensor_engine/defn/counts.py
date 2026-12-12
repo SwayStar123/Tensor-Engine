@@ -60,9 +60,26 @@ def _lookup(op, t, operand, lab):
     return _pick(operand, lab)
 
 
-def _fixed_coordinate(op, nodes, lab):
-    """Literal window taps, or a spatial coordinate fixed by its recorded physical placement."""
-    if lab.dim is not None or lab.count is not None:
+def _masked_average(t, nodes):
+    """Both the sum of valid entries and the number of such entries belong to the same average."""
+    for node in nodes:
+        if not isinstance(node, term.Co) or node.fn != "div" or t not in node.args:
+            continue
+        num, den = node.args
+        if not (isinstance(num, term.Red) and isinstance(den, term.Red)
+                and num.how == den.how == "sum" and num.over == den.over):
+            continue
+        if isinstance(num.arg, term.Co) and num.arg.fn == "where":
+            mask, _, fill = num.arg.args
+            if (mask is den.arg and isinstance(mask, term.Pred) and isinstance(fill, term.Const)
+                    and not fill.labels and fill.value == 0):
+                return True
+    return False
+
+
+def _fixed_coordinate(op, nodes, t, lab):
+    """Literal window taps, or an average over a physically fixed position axis."""
+    if lab.dim is not None or lab.count not in (None, ONE):
         return False
     if lab.sort != term.POSITION:
         return any(isinstance(a, term.Move) and isinstance(a.ix, term.Aff) and a.ix.tap == lab
@@ -75,7 +92,17 @@ def _fixed_coordinate(op, nodes, lab):
         axis = layout[a.labels.index(lab)]
         if not isinstance(axis, int) and axis != ONE:
             return False
-    return bool(sources)
+    return bool(sources) and _masked_average(t, nodes)
+
+
+def additive_axes(op, nodes, t):
+    """The axes that actually contribute a sum, excluding single picks and fixed spatial windows."""
+    if not (isinstance(t, term.Ein) or isinstance(t, term.Red) and t.how in ("mean", "sum")):
+        return ()
+    labels = contractions.summed(t)
+    if len(labels) == 1 and any(_lookup(op, t, a, labels[0]) for a in t.operands):
+        return ()
+    return () if all(_fixed_coordinate(op, nodes, t, lab) for lab in labels) else labels
 
 
 def _terms(lab, masks):
@@ -148,12 +175,7 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
         elif isinstance(t, term.Fold):
             if contractions.fold_sum(t):
                 yield t, ForwardSum(_display(op, t, "depth", [t.count]), t.count, False, None)
-        elif isinstance(t, term.Ein) or isinstance(t, term.Red) and t.how in ("mean", "sum"):
-            labels = contractions.summed(t)
-            if not labels or len(labels) == 1 and any(_lookup(op, t, a, labels[0]) for a in t.operands):
-                continue
-            if all(_fixed_coordinate(op, nodes, lab) for lab in labels):
-                continue
+        elif labels := additive_axes(op, nodes, t):
             yield t, total(t, labels)
 
 

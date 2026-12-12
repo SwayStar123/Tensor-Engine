@@ -146,3 +146,4 @@ def test_fixed_spatial_axes_need_no_scaling_accumulation():
     x.layout = ("batch", d, Mono(), Mono())
     pooled = g.spatial_pool(x, "avg", {"kind": "adaptive_avg", "output_size": (1, 1)})
     assert of(pooled.producer).forward_sums(pooled.producer) == ()
+    assert of(pooled.producer).count_dims(pooled.producer) == ()
