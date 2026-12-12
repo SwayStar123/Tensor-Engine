@@ -34,6 +34,4 @@ theorem vardim_borel_rank_box (P₀ : Program C M 0) {R : ℝ} (hR : 1 ≤ R)
     (fun n => minimumRatios n.1) h1 (balanced_geometry (C := C) R).1 (balanced_geometry (C := C) R).2.1
     he hz (moment_free_box_test c P₀ hm hg)⟩
 
-#print axioms vardim_borel_rank_box
-
 end TensorEngine.BorelFeedback.VarDim

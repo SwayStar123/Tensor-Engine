@@ -14,6 +14,7 @@ import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 import TensorEngine.Proofs.BorelFeedback.Cutoff
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
+import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeRank
 open MeasureTheory
 open Filter
 open scoped Topology
@@ -405,5 +406,17 @@ def vardim_class_factor_identity : Prop :=
     (∀ dead b t (x y : BorelFeedback.Row k) c, P.mask c x = P.mask c y →
       P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) x) (BorelFeedback.pick (P.deadAt p dead k) x)) =
       P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) y) (BorelFeedback.pick (P.deadAt p dead k) y)))
+
+/-- On a balanced width box, moment-free programs with Borel polynomially bounded gates avoid class null sets and preserve almost-sure linear identities uniformly at all inverse-power orders. Every fixed Borel feature vector has stable empirical Gram kernel and rank, without a feature moment hypothesis (P446 Theorem 2.3).
+    Used by: Rank stability of Borel rectangular matrix programs; no engine rule reads it. -/
+def vardim_borel_rank_box_identity : Prop :=
+  open Programs.Measurable BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (c : C)
+      (P₀ : BorelFeedback.VarDim.Program C M 0) {R : ℝ}, 1 ≤ R →
+    (∀ k < K, Measurable (fun u => P₀.gate k u 0)) →
+    (∀ k < K, PolyBounded (fun u => P₀.gate k u 0)) →
+    ZeroStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
+    RelationsStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
+    GramStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c)
 
 end TensorEngine
