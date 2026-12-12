@@ -1147,15 +1147,14 @@ def test_a_kept_or_narrowed_restriction_whose_op_moves_keys_is_refuted_at_its_he
 
 
 @pytest.mark.parametrize("graph, kind, old", [
-    ("window over blocks", "keymask", lambda m: ("shows_every_row", lambda op: op.attrs["mode"] == "window"
-                                                 and m._own_pairs(op.inputs[0]))),
-    ("queries joined", "concat", lambda m: ("union_restrictions", lambda parts, hidden, along_keys:
-                                            union_restrictions(parts, hidden, True)))])
+    ("window over blocks", "keymask", lambda m, r: (m.Keymask, "pair_restriction", _plant(replace(r, empty=False)))),
+    ("queries joined", "concat", lambda m, r: (m, "union_restrictions", lambda parts, hidden, along_keys:
+                                               union_restrictions(parts, hidden, True)))])
 def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind, old):
     """A window over a blocks mask and a queries join inherit empty rows; the old derivations, refuted, did not."""
     import importlib
     module = importlib.import_module(f"tensor_engine.primitives.{kind}")
     (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.op.output.name in ("masked", "joined")]
     assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
-    monkeypatch.setattr(module, *old(module))
+    monkeypatch.setattr(*old(module, visible_keys(site.op.output)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)

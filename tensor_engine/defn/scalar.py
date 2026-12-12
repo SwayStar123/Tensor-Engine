@@ -203,14 +203,20 @@ def _measure(request, nodes, step):
         if isinstance(t, term.Red) and t.how == "max":
             # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
             data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
+            labels = next(n.labels for n in nodes if isinstance(n, term.Input))
+            # A row probe may omit the trailing feature axes, never the query or key.
+            pad = max(0, len(labels) - data[0].ndim) if any(l.sort == term.KEY for l in labels) else 0
+            data[0] = data[0].reshape(*data[0].shape, *((1,) * pad))
             interp = _Interpreter(step.op, data, None, step.ctx)
             for x in nodes:
                 if isinstance(x, term.Input):
                     interp.value(x)
             maxima = interp.value(t)
-            layout = _spread(data[0], next(n.labels for n in nodes if isinstance(n, term.Input)))
+            layout = _spread(data[0], labels)
             axes = [(next((l for l in t.labels if l.extent == lab), lab), n) for lab, n in layout.axes]
             rows = _aligned(maxima, axes)
+            if pad:
+                rows = rows.reshape(rows.shape[:-pad])
             return _rows(request, rows, rows, False)
         if isinstance(t, term.Sel) and not t.finite:
             # The selector may see a bias. Measure the unmodified entries it selects.
