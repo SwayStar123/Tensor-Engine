@@ -250,13 +250,21 @@ def cross_shared(a: Template, b: Template, uses: float) -> float:
     return float(uses * (a.weights @ bt).trace() / (a.trace * b.trace)) if min(a.trace, b.trace) > 0 else 1.0
 
 
+def resolved_spectrum(values) -> np.ndarray:
+    """Zero unresolved covariance eigenvalues before counting directions or taking square roots."""
+    w = np.asarray(values, dtype=float)
+    cutoff = len(w) * np.finfo(float).eps * np.max(np.abs(w), initial=0)
+    return np.where(w > cutoff, w, 0)
+
+
 def colour_root(cov: np.ndarray) -> np.ndarray:
     """Covariance factor on resolved support only. Taking square roots before removing numerical
     nulls would amplify O(eps) residual eigenvalues into O(sqrt(eps)) singular directions."""
     if np.all(cov == cov[0, 0]):
         return np.full((len(cov), 1), np.sqrt(max(0.0, cov[0, 0])))
     w, v = np.linalg.eigh((cov + cov.T) / 2)
-    live = w > len(w) * np.finfo(float).eps * np.max(np.abs(w))
+    w = resolved_spectrum(w)
+    live = w > 0
     return v[:, live] * np.sqrt(w[live])
 
 

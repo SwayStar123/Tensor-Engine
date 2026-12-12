@@ -70,7 +70,7 @@ from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .step_spectrum import SpectralLaw
 from .use_kernels import (Coherence, Template, Uses, coherence, colour_root, cross_shared, dense, draw, equicorrelated, indicator_uses,
-                          mean_offdiagonal, project)
+                          mean_offdiagonal, project, resolved_spectrum)
 from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
@@ -1029,7 +1029,7 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     s = None if stat is None else stat.spectrum
     if s is None or len(s) != n:
         return np.ones(n)
-    s = np.clip(np.asarray(s, dtype=float), 0.0, None)
+    s = resolved_spectrum(s)
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
@@ -1080,7 +1080,7 @@ def _independent(law: GradientLaw) -> bool:
 def _coordinate_law(law: GradientLaw):
     """Spectral steps may rotate to a covariance eigenbasis. Coordinate steps need the actual axes."""
     for stat in (law.delta, law.x):
-        if stat is not None and stat.spectrum is not None and np.ptp(stat.spectrum) > 0:
+        if stat is not None and stat.spectrum is not None and np.ptp(resolved_spectrum(stat.spectrum)) > 0:
             raise FirstStepRefused("coordinate step with a covariance spectrum but no eigenvectors")
 
 
@@ -1330,9 +1330,10 @@ def stein_shared(law: GradientLaw, spectrum: SpectralLaw, f: Callable, df: Calla
     applied to its loss gradient (the derivative of the step with respect to the backward signal of use u), so the uses'
     coherent change of the logits weights each pair by x_q^T D x_u instead of the entrywise steps' x_q . x_u. An orthogonalising
     map has a small divergence along the gradient's strong singular directions (D ~ f / s there), so a direction all uses
-    share is suppressed. Computed on the product's draw; None where the uses' correlations are not drawn
-    (the law's own R applies). Also returns the template S_D M projected on the
-    uses' block form (`use_kernels.project`), for the overlap with other parameters' coherent changes."""
+    share is suppressed. Dense multi-use coherence reads the joint product even when gain and size use the
+    Gaussian limit. The template projects S_D M onto the uses' block form (`use_kernels.project`) for overlap
+    with other steps. Without dense multi-use coherence, at zero energy or nonpositive trace, return None
+    (the law's own ratio and template apply)."""
     coh = law.coherence
     if coh is None or law.x is None or not spectrum.frob or law.uses == 1:
         return None, None

@@ -221,7 +221,7 @@ def test_zipf_lookup_preserves_live_count_and_energy():
     assert sc.spectral_response(law, 0).fro ** 2 == pytest.approx(np.count_nonzero(selected))
 
 
-@pytest.mark.parametrize("case", ["shared", "graft", "actual", "clip", "tokens", "inverse", "probe"])
+@pytest.mark.parametrize("case", ["shared", "graft", "actual", "clip", "tokens", "inverse", "probe", "support"])
 def test_spectral_admission_counterexamples(case):
     import math
     import numpy as np
@@ -253,6 +253,16 @@ def test_spectral_admission_counterexamples(case):
     elif case == "inverse":
         with pytest.raises(FirstStepRefused, match="negative spectral power"):
             sc.spectral_response(replace(law, columns=sc.uniform_token_columns(4, 4, d), uses=4), -0.75)
+    elif case == "support":
+        # Two independent groups of identical coordinates: eigensolver noise is not extra rank.
+        cov = np.kron(np.eye(2), np.ones((5, 5)))
+        w = np.maximum(0, np.linalg.eigvalsh(cov)[::-1])
+        w[2] = max(w[2], np.finfo(float).eps)  # exercise a positive residual even on exact-zero builds
+        signal = sc.Stat(1, spectrum=w)
+        wide = replace(law, rows=10, delta=signal, columns=(sc.Column(16, 1, 1),), uses=16)
+        assert sc.spectral_response(wide, 0).fro ** 2 == pytest.approx(2)
+        with pytest.raises(FirstStepRefused, match="negative spectral power"):
+            sc.spectral_response(replace(law, rows=10, delta=signal), -0.75)
     elif case == "probe":
         with pytest.raises(FirstStepRefused, match="eigenvectors"):
             Elementwise(moment="rows").first_step(replace(law, delta=sc.Stat(1, spectrum=[2, 0])), DEFAULT_BETAS)
