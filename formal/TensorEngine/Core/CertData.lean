@@ -79,7 +79,7 @@ structure Cert where
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
-  updated : List String := []             -- the parameters whose update the core shows attained (`attainedUpdates`)
+  updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
@@ -248,6 +248,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
 structure Regime where
   input : Option Nat
   gain : Rat
+  what : String
 
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, the
     claims its taken branches read, whether every replay it ran stays in `Expr.substFrag`, whether every claim its
@@ -376,11 +377,12 @@ def incomplete (c : Cert) (k : Nat) : Option String := do
   let left := ((changeVars c k).zip g.ins).find? fun (d, t) => d.isNone && (varOf c ("D" ++ channel) t).isSome
   left.map fun (_, t) => s!"call {k} leaves out the change of {t} in channel {channel}"
 
-/-- Call `k` runs its parameter's update live (`mu` set) where the core does not show it attained (`updated`): in an
-    attained-change row, it reads the update as attained, which `solve.unattained_gradients` decides. -/
-def liveUpdate (c : Cert) (k : Nat) : Bool :=
-  (c.calls[k]?).any fun call => Protocol.str call.fields "mu" "_" != "_" &&
-    (c.ops[call.op]?).all fun g => g.param.all (!c.updated.contains ·)
+/-- The selected gradient path for a live update, empty if the call reads none. -/
+def updatePath (c : Cert) (k : Nat) : Option (List String) := do
+  let call ← c.calls[k]?
+  if Protocol.str call.fields "mu" "_" == "_" then return []
+  let g ← c.ops[call.op]?
+  c.updated.lookup (← g.param)
 
 /-- Why a live update the core does not show attained is refused in an attained-change row in the strict check. -/
 def attainedUpdate : String :=

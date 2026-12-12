@@ -15,6 +15,13 @@ def statedMember (c : Cert) (name : String) : Bool :=
 
 def nonLazyPremise (g : GOp) : String := memberName "non_lazy" g.out
 
+/-- Unqualified failure is structural. A projected failure applies only to the listed axes or rays. -/
+def failedHere (c : Cert) (g : GOp) : Bool :=
+  (c.decided.lookup (nonLazyPremise g)).any fun how =>
+    how == "failed" || how.startsWith "failed:" &&
+      ((how.dropPrefix "failed:").toString.splitOn "|").any fun w =>
+        !w.isEmpty && (Protocol.parseMono w).toOption.all (· == c.weights)
+
 /-- A forward scale variable term `t` reads with a negative coefficient. -/
 def negativeF (c : Cert) (t : Exp) : Option Nat :=
   t.findSome? fun (k, q) => match k.toList with
@@ -40,11 +47,17 @@ def lazyRows (c : Cert) (g : GOp) (l : Lazy) : List (Option (List (List Row))) :
   l.forward.map fun f => l.own.mapM fun (a, b) =>
     (if a == b then [a] else [a, b]).mapM fun o => termRow c.axis ((f.sub g.budget).sub o) []
 
+/-- Each update used by an own term must have an attained gradient path. -/
+def ownPaths (c : Cert) (l : Lazy) : Option (List String) :=
+  let vars := l.own.flatMap fun (a, b) => unknowns a ++ unknowns b
+  vars.eraseDups.flatMapM fun i => match c.vars[i]? with
+    | some ("mu", p) => c.updated.lookup p
+    | _ => some []
+
 /-- Why op `g` is not shown covered by the non-laziness desideratum (`none`: it is). -/
 def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Rejection :=
   let gap := fun reason => some (Rejection.mk "desideratum coverage"
     s!"the core does not show the desideratum covers {g.out}: {reason}")
-  let operands := l.own.flatMap fun p => [p.1, p.2]
   let unread := l.calls.find? fun k => match rs.getD k (.error (.other "")) with
     | .ok rp => !rp.attained
     | .error _ => true
@@ -55,8 +68,7 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Reject
   else if l.reruns.any (·.dropped) then gap "its own change drops a part"
   else if l.reruns.any (!·.attained) then gap "a rerun at its inputs' exact scales is not shown attained"
   -- An assumed update does not establish that the engine imposed a lower bound.
-  else if (operands.flatMap unknowns).any
-      (fun i => (c.vars[i]?).any fun (k, o) => k == "mu" && !c.updated.contains o) then
+  else if (ownPaths c l).isNone then
     some ⟨"update attained",
       s!"{g.out}'s own change reads its update as attained (solve.unattained_gradients finds the weak ones): no \
       core fact checker"⟩
@@ -110,6 +122,6 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   let claims := (read.flatMap (·.claims)).eraseDups
   if let some e := unstated c (restsOn c j claims) then throw e
   let premises := (restsOn c j claims).map (·.2) ++ read.flatMap (·.premises)
-  pure (claims, premise :: premises, read.all (·.frag))
+  pure (claims, premise :: premises ++ (ownPaths c l).getD [], read.all (·.frag))
 
 end TensorEngine.Core.Cert

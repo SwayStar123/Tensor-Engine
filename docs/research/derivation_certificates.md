@@ -48,18 +48,23 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 
 ## Desiderata
 
-The engine states each open member separately. A failure is a `FAILED` decision, not a premise. The checker
+The engine states each open member separately. A failure is a `FAILED` decision, not a premise.
+For non-laziness, unqualified `failed` means structural failure (an absorbed change) on every solve.
+Otherwise the same `decided` line in every solve binds `failed:` followed by the failing projections'
+rate vectors separated by `|` (`lazy_along`); only a matching vector is refused. These lines are trusted. The checker
 reports the member premises a solve uses with every certified step (`named_reported`), not all those stated.
 
 * Non-lazy (`Desired`): each op outside a stream needs a complete change alternative for each forward term.
   A covered op's rows are imposed, even when missed. Coverage requires own change and attained calls and
   updates (`uncovered`, `Generated/Readings.lean`). At other ops, met rows are imposed; a miss or a row not
   rebuilt (including inherited-only and carried changes) needs `non-lazy tensor at <output>`. Listed LP rows
-  still need coverage, a single alternative and that tensor's premise.
+  still need coverage, a single alternative and that tensor's premise. An empty set of alternatives
+  is allowed only with no change terms and no failure on this solve (`LazyMember`).
 * Nondegenerate (`nondegenerate_met`): every op must have a recipe forward call and every such call must replay.
   For each regime read, saturating or not, the gain plus the attained forward exponent must be nonnegative
   (unit graph input, parameter sigma, or a recursively computed scale without a divisor attainment premise).
-  Otherwise the exact read needs `nondegenerate read at <escaped operand> at <output>`. A witness reports the
+  Otherwise the exact read needs `nondegenerate read at <operand> (<slot>, <role>) at <output>`.
+  The operand and role are escaped; the slot is `input i` or `parameter`. A witness reports the
   premises of the forward scales it uses. No assumed change is counted as a forward witness.
 
 ## Pins
@@ -170,7 +175,9 @@ zero and no zero reaches the inputs, even through carries (`independent_draw`). 
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
-each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule
+each attained (`updateAttained_sound`). Each attained-change or covered non-lazy row using the update
+reports the selected path's premises; recipe dependencies are reported solve-wide. An edge or use is
+attained where its backward or `param_activation` rule
 replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims where a decided fact picks the
 branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted. Other decided facts have no core
 checker yet (a contraction's share in an upper-bound row);

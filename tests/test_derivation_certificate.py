@@ -19,6 +19,7 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
@@ -225,12 +226,12 @@ def test_a_regime_needs_its_own_premise_only_without_an_attained_forward_witness
     t = graph.norm(a, "n", gain=False) if kind == "norm" else graph.softmax(a, "n", keys=Mono(), queries=Mono())
     graph.loss(graph.linear(t, d, "b"))
     _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM, Assumptions(desiderata=("nondegenerate",))))
-    member = assumptions.nondegenerate_read("a", "n").name
+    member = assumptions.nondegenerate_read("a", "n", 0, "input").name
     accept = frozenset({"kind M", "init coherence"})
     known = _members(e, accept, drop=(member,))
     assert known.reads and all(member not in ps for _, ps in known.reads.values())
     # A divisor premise suffices for the norm's upper rows, never its regime.
-    other = (attained_divisors("a").name, assumptions.nondegenerate_read("a", "other").name)
+    other = (attained_divisors("a").name, assumptions.nondegenerate_read("a", "n", 0, "other").name)
     missing = _members(e, accept, zero=True, drop=(member,), add=other)
     assert not missing.reads and any(f"needs {member}," in w for w in missing.verdicts.values())
     stated = _members(e, accept, zero=True, add=(*other, member))
@@ -247,6 +248,82 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
     assert known.reads and all(member in ps for _, ps in known.reads.values())
     missing = _members(es[0], accept, drop=(member,))
     assert not missing.reads and any("inherited change only" in w and member in w for w in missing.verdicts.values())
+
+
+@needs_core
+@pytest.mark.parametrize("kind", ["sink", "delta"])
+def test_regime_witnesses_distinguish_operands_with_the_same_name(kind):
+    g = Graph()
+    d, w = g.dim("d"), g.dim("w", width=1)
+    if kind == "sink":
+        a = g.act(g.input("inp", w), "identity", "a")
+        y = g.sink_softmax(a, "p", sink="a", keys=Mono(), queries=Mono())
+    else:
+        a = g.linear(g.input("x", d), w, "a")
+        y = g.delta_rule(g.input("q", w), a, g.input("v", w), a, None, "o", memory=Mono())
+    g.loss(g.bias(g.linear(y, d, "b"), "out"), MSE)
+    derivation, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
+    r, s = derivation.reads
+    assert r.tensor == s.tensor and r.input_index != s.input_index
+    names = {assumptions.nondegenerate_read(t.tensor, t.op, t.input_index, t.what).name for t in (r, s)}
+    if kind == "sink":
+        assert r.parameter != s.parameter and names <= {item.name for item in derivation.stated}
+    else:
+        assert r.gain != s.gain and r.what != s.what
+    # Hold both forward witnesses unavailable and vary the bound premises one at a time.
+    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    add = (*names, attained_divisors("a").name)
+    report = _members(e, accept, zero=True, add=add)
+    assert report.reads and all(names <= set(ps) for _, ps in report.reads.values())
+    for missing in names:
+        report = _members(e, accept, zero=True, drop=names, add=set(add) - {missing})
+        assert not report.reads and any(f"needs {missing}," in w for w in report.verdicts.values())
+
+
+@needs_core
+def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
+    """Only a key bias moves the logits; softmax absorbs the entire shift."""
+    from tensor_engine.rulecheck_fields import token
+
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q = g.linear(a, (heads, head_dim), "W_q")
+    k = g.bias(g.linear(a, (heads, head_dim), "W_k"), "b_k", zero_init=False)
+    g.freeze("embed", "W_k", "W_q")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    g.loss(g.linear(o, vocab, "unembed"), CROSS_ENTROPY)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("non_lazy",))))
+    member = assumptions.non_lazy_tensor("probs").name
+    line = f"decided {token(member)} failed"
+    assert d.delta["probs"] is None and line in e.text.splitlines()
+    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    report, = certificate.check([e], accept)
+    assert not report.reads and any(f"{member} failed" in w for w in report.verdicts.values())
+    # A failure limited to a different projection is not a structural failure.
+    lines = e.text.replace(line, f"{line}{token(':depth:1')}").splitlines()
+    assert plants._checked(lines, accept, rebound=True, of=lambda: e).reads
+
+
+@needs_core
+def test_an_attained_update_reports_the_selected_gradient_path():
+    from tensor_engine.rulecheck_fields import token
+
+    g = Graph()
+    d, w = g.dim("d"), g.dim("w", width=1)
+    a = g.linear(g.linear(g.input("x", d), w, "embed"), w, "a")
+    gate = g.act(a, "bounded_decay", "gate")
+    g.loss(g.bias(g.linear(gate, d, "b"), "out"), MSE)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+    premise = "attained gate gradient"
+    report, = certificate.check([e])
+    assert report.reads and all(premise in ps for _, ps in report.reads.values())
+    lines = [line for line in e.text.splitlines() if line != f"stated {token(premise)}"]
+    refused = plants._checked(lines, frozenset(), rebound=True, of=lambda: e)
+    assert not refused.reads and any("no attained gradient path" in w for w in refused.verdicts.values())
+    assert any("no attained gradient path" in w for w in refused.rejected.values())
 
 
 def test_the_cores_divisor_premise_is_the_engines():

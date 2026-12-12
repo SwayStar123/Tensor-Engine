@@ -924,8 +924,7 @@ class _LPContext(_Channels):
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
-        self.parameter: str | None = None
-        self.reads: list[tuple[Tensor | str, str, bool, Mono]] = []   # (a tensor, or the op's parameter's name, ...)
+        self.reads: list[tuple[int | None, str, bool, Mono]] = []
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
         self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
@@ -946,13 +945,10 @@ class _LPContext(_Channels):
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
         if self.operands is None:           # the rule re-read at exact or earlier scales (`build`)
             return
-        if input_index is None:
-            self.reads.append((self.parameter, what, saturates, gain))
-            return
-        if not 0 <= input_index < len(self.operands):
+        if input_index is not None and not 0 <= input_index < len(self.operands):
             raise EngineBug(
                 f"a rule reads its {what} from input {input_index}, but the op has {len(self.operands)} inputs")
-        self.reads.append((self.operands[input_index], what, saturates, gain))
+        self.reads.append((input_index, what, saturates, gain))
 
     def require_le(self, expr, bound: Mono, why: str) -> None:
         if not self.checking:
@@ -1137,7 +1133,7 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
     each term's role."""
     name = op.param.name if op.param else None
     ctx = _LPContext(a, known)
-    ctx.operands, ctx.parameter = op.inputs, name
+    ctx.operands = op.inputs
     param = None if concrete is None else ParamScales(
         *(Affine.var(Var(kind, name)) if getattr(concrete, kind) is not None else None
           for kind in ("sigma", "mu", "grown")))
@@ -1691,6 +1687,9 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     """State each open member on the derivation and the rules its family moved. Failures are not premises.
     Without gaps, keep all members open: the attained reading still relies on absorption being complete."""
+    def member(r):
+        return nondegenerate_read(r.tensor, r.op, r.input_index, r.what)
+
     regimes = d.regimes()
     reads = [r for r in d.reads if r.enforced]
     for family in d.assumptions.desiderata:
@@ -1703,9 +1702,9 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
                     t = op.output.name
                     failed[non_lazy_tensor(t).name] = f"{t} (absorbs every change)"
         else:
-            members = [nondegenerate_read(r.tensor, r.op) for r in reads]
-            opened = [nondegenerate_read(r.tensor, r.op) for r in reads if regimes[r] == "unknown"]
-            failed = {nondegenerate_read(r.tensor, r.op).name: f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
+            members = [member(r) for r in reads]
+            opened = [member(r) for r in reads if regimes[r] == "unknown"]
+            failed = {member(r).name: f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
         items = tuple(dict.fromkeys(s for s in (opened if opened or failed else members) if s.name not in failed))
         d.stated += items
         for name in d.bound.get(family, ()):
@@ -1921,7 +1920,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         ctx.divided.update(op.inputs[read.input_index].name for read in primitives.of(op).regime_reads(op)
                            if read.divisor and read.input_index is not None)
         xs = [fwd[t] for t in rules.operands(op)]
-        ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
+        ctx.operands, ctx.reads = op.inputs, []
         with claims_used() as used:      # reset however the op's rules end
             ctx.used_known = False
             read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
@@ -2023,9 +2022,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             streamed.add(out)
         if not whole:
             partial[out] = dict(NO_CHANGE)
-        required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
+        required = {(read.input_index, read.what)
                     for read in primitives.of(op).regime_reads(op) if read.desideratum}
-        for t, what, saturates, gain in dict.fromkeys(ctx.reads):
+        for index, what, saturates, gain in dict.fromkeys(ctx.reads):
+            t = name if index is None else op.inputs[index]
             if isinstance(t, str):        # the op's own parameter: its init scale and its update
                 sigma, mu, grown = live[t].sigma, live[t].mu, live[t].grown
                 # a pretrained frozen zero-init parameter's init is the grown size its pretraining updates gave it,
@@ -2035,7 +2035,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 change_scale = [] if mu is None else typed([mu], weak)
                 why = f"parameter {t} is Theta(1) in training (read by {out.name})"
                 read = Read(out.name, op.kind, t, what, saturates, gain, lower(forward_scale, why),
-                            lower(change_scale, why), True, desideratum=(t, what) in required)
+                            lower(change_scale, why), index, desideratum=(index, what) in required)
                 reads.append(read)
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
@@ -2044,7 +2044,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            if init_zero[t] and not change_terms_of.get(t) and saturates and (t, what) not in required:
+            if init_zero[t] and not change_terms_of.get(t) and saturates and (index, what) not in required:
                 continue          # zero at every step and every size (a `zero` op's output): no ray where it vanishes
             forward_scale = forward_typed[t]
             # an absorbed change is not read; one the op may absorb part of is not known attained (`absorption`)
@@ -2053,7 +2053,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                                              for term in terms]
             why = f"{t.name} is Theta(1) in training (read by {out.name})"
             read = Read(out.name, op.kind, t.name, what, saturates, gain, lower(forward_scale, why),
-                        None if t.name in absorbed else lower(change_scale, why), desideratum=(t, what) in required,
+                        None if t.name in absorbed else lower(change_scale, why), index,
+                        desideratum=(index, what) in required,
                         change_seen=not absorbed.get(t.name), change_open=bool(change_scale) and t.name in absorbed)
             reads.append(read)
             witness = lower(forward_scale + change_scale, why)
@@ -2065,7 +2066,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 t = read.ratio_of
                 reads.append(Read(out.name, op.kind, t.name, read.what, read.saturates, read.gain,
                                   lower(forward_typed[t], f"{t.name}'s init over trained scale (read by {out.name})"),
-                                  None, ratio=True, diagnostic=read.diagnostic))
+                                  None, None, ratio=True, diagnostic=read.diagnostic))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
         # the inputs' exact scales an attained change reads: none for one exactly zero at init (`init_zero`: a zero
         # op's output, a zero-init writer's), whose exact form is only a bound

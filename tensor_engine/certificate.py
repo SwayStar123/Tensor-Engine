@@ -23,8 +23,9 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import core, primitives, rules, solve
-from .assumptions import Assumptions, Decision, ExactRank
+from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .desiderata import lazy_along
 from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
@@ -234,6 +235,25 @@ def _given(d, axis: str, index: dict) -> list[str]:
     return [f"given {i} {given[v]}" for v, i in index.items() if v in given]
 
 
+def _decisions(d, lexes):
+    """Bind the same failure scopes throughout the chain. Absorption is structural, not a ray comparison."""
+    failed = {item.name for item in d.decided if item.outcome is Decision.FAILED}
+    scoped = {non_lazy_tensor(t).name: [] for t in d.lazy()} if failed else {}
+    if scoped:
+        for lex in lexes:
+            rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
+            for t in lazy_along(d, rates):
+                if (name := non_lazy_tensor(t).name) in scoped:
+                    scoped[name].append(mono(Mono.from_dict(rates)))
+    for item in d.decided:
+        if item.outcome is not Decision.FAILED:
+            yield item.name, _deciders(item.reason)
+        elif item.name in scoped:
+            yield item.name, "failed:" + "|".join(scoped[item.name])
+        else:
+            yield item.name, "failed"
+
+
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
     box = {}
@@ -244,8 +264,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     graph = derivation.graph
     _, zeros = zero_at_init(graph, zero_init_params(derivation))
     stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
-    decided = [(d.name, "failed" if d.outcome is Decision.FAILED else _deciders(d.reason))
-               for d in derivation.decided]
+    decided = list(_decisions(derivation, lexes))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
     for k, lex in enumerate(lexes):

@@ -186,7 +186,7 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
   pure ((runs.flatMap (·.1)).eraseDups, runs.flatMap (·.2))
 
 /-- What the non-laziness desideratum reads of op `j` (`ex`: the exact scales). -/
-def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Checked Lazy := do
+def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Checked Lazy := do
   let xs := (← inputExacts ex g).mapM id
   -- every call of the op at its inputs' forward variables (those at other points are the reruns' to rebuild)
   let calls := (List.range c.calls.length).filter fun k => (c.calls[k]?).any fun call => call.op == j &&
@@ -218,15 +218,23 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
     throw (why.prefixed s!"call {k} ")
   let (own, reruns) ← changeTerms c rs j g ["shared", "local"] xs true
   if forward.isEmpty then throw (Rejection.other s!"{g.out} has no forward term")
-  if own.isEmpty then
-    if reruns.any (·.dropped) then
-      throw (Rejection.mk "desideratum coverage" s!"the non-lazy desideratum covers {g.out} only through dropped terms")
-    let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none false
-    if !inherited.isEmpty || c.ops.any (·.stream.isSome) then
-      throw (Rejection.mk "desideratum coverage"
-        s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried \
-          terms): not rebuilt by the checker")
   pure { forward := forward.eraseDups, own, calls, reruns := exactRuns.map (·.2) ++ reruns }
+
+/-- No own change and no dropped, inherited or potentially carried change. -/
+def noChange (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (l : Lazy) : Checked Unit := do
+  if l.reruns.any (·.dropped) then
+    throw (Rejection.mk "desideratum coverage" s!"the non-lazy desideratum covers {g.out} only through dropped terms")
+  let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none false
+  if !inherited.isEmpty || c.ops.any (·.stream.isSome) then
+    throw (Rejection.mk "desideratum coverage"
+      s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried terms)")
+  pure ()
+
+def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Checked Lazy := do
+  if failedHere c g then throw (Rejection.mk "recipe row" s!"{nonLazyPremise g} failed on this solve")
+  let l ← lazyData c rs ex j g
+  if l.own.isEmpty then noChange c rs j g l
+  pure l
 
 /-- The op outputs shown covered by the non-laziness desideratum, where the derivation enables it. -/
 def covered (c : Cert) (rs : List Replay) : List String :=
@@ -243,7 +251,7 @@ def lazyAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (
   | .ok l =>
     let why := uncovered c rs g l
     let rows := (lazyRows c g l).flatMap (lazyChoice c g why)
-    if why.isNone then { rows } else fallback c (nonLazyPremise g) rows
+    if why.isNone then { rows, assumed := (ownPaths c l).getD [] } else fallback c (nonLazyPremise g) rows
 
 /-- Desiderata the derivation enables, one decision per member. -/
 def assessments (c : Cert) (rs : List Replay) : List Assessment :=

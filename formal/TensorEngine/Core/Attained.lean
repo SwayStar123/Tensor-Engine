@@ -88,7 +88,7 @@ def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | .require e b =>
     let y := usedExpr env lets b
     { y with absent := true, kept := Used.keep (usedExpr env lets e).kept y.kept }
-  | .regime a b _ => ((usedExpr env lets a).join (usedExpr env lets b) true).sent
+  | .regime a b _ _ => ((usedExpr env lets a).join (usedExpr env lets b) true).sent
   | .emit _ b => (usedExpr env lets b).sent
   | .seq a b => (usedExpr env lets a).join (usedExpr env lets b) false
   | .claim c args _ | .actingClaim c args _ _ _ => { (usedArgs env lets args).reading [c.name] with absent := false }
@@ -210,15 +210,13 @@ def witnesses (c : Cert) (g : GOp) (direction : String) (taken : List Expr) (use
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every branch (`usedExpr` of `e`). -/
 def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Option Nat) (env : Env) (e : Expr) :
-    Bool :=
-  let attained := fun (cs : List String) => cs.all fun claim => (attainedAt c g direction claim slot).isSome
-  match ((e.specialize env own []).run ([], [])).run.run' {} with
-  | .ok (.ok (taken, chosen, condClaims)) =>
-    taken.linear [] && (((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty) &&
-      if (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·) then
-        (usedExpr env [] taken).all.any fun cs => attained (branchClaims condClaims ++ cs)
-      else (usedExpr env [] e).all.any attained
-  | _ => false
+    Option (List String) := do
+  let .ok (.ok (taken, chosen, condClaims)) := ((e.specialize env own []).run ([], [])).run.run' {} | none
+  guard (taken.linear [] && ((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty)
+  let claims ← if (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·) then
+      (usedExpr env [] taken).all.map (branchClaims condClaims ++ ·)
+    else (usedExpr env [] e).all
+  claims.eraseDups.flatMapM fun claim => attainedAt c g direction claim slot
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable. An edge is attained where the op sends a gradient
@@ -227,7 +225,7 @@ def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Op
     not evaluate is not attained. -/
 def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
   let base : Gradient.Node :=
-    { ins := g.ins, out := g.out, loss := g.loss, pass := g.ins.map (fun _ => false), attains := false,
+    { ins := g.ins, out := g.out, loss := g.loss, pass := [], attains := none,
       param := g.param }
   let built : Except String Gradient.Node := do
     let (_, f, own) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).mapError Rejection.text
@@ -240,19 +238,24 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
       { sigma := unit "sigma", mu := unit "mu" }
     let factor := g.factor.map fun _ => Exp.one
     let env : Env := { op, xs, g := some Exp.one, p, ctx := { assumptions := a, factor } }
-    let edge := fun (i : Nat) => i < xs.length && !g.csum && g.sends.getD i false &&
-      (Gen.backwardRules op.kind).any fun rs => match rs.backward with
-        | .each e => attainedRun c g own "backward" (some i) { env with item := some i } e
-        | .inputs es => (es[i]?).any (attainedRun c g own "backward" (some i) env)
-    let use := g.live && !g.osum && (Gen.paramActivationRules op.kind).any fun rs =>
-      rs.paramActivation.any (attainedRun c g own "param_activation" Option.none
-        { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } })
+    let edge := fun (i : Nat) => do
+      guard (i < xs.length && !g.csum && g.sends.getD i false)
+      let rs ← Gen.backwardRules op.kind
+      match rs.backward with
+      | .each e => attainedRun c g own "backward" (some i) { env with item := some i } e
+      | .inputs es => attainedRun c g own "backward" (some i) env (← es[i]?)
+    let use := do
+      guard (g.live && !g.osum)
+      let rs ← Gen.paramActivationRules op.kind
+      attainedRun c g own "param_activation" Option.none
+        { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } }
+        (← rs.paramActivation)
     pure { base with pass := (List.range g.ins.length).map edge, attains := use }
   built.toOption.getD base
 
 /-- The parameters whose update the core shows attained (`Gradient.updateAttained`). -/
-def attainedUpdates (c : Cert) : List String :=
+def attainedUpdates (c : Cert) : List (String × List String) :=
   let ns := (List.range c.ops.length).zipWith (gradNode c) c.ops
-  ((ns.filterMap (·.param)).eraseDups).filter (Gradient.updateAttained ns)
+  (ns.filterMap (·.param)).eraseDups.filterMap fun p => (Gradient.updateAttained ns p).map (p, ·)
 
 end TensorEngine.Core.Cert

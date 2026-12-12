@@ -58,7 +58,8 @@ def by_reading() -> tuple[tuple[str, str], ...]:
     from ..assumptions import attained_divisors, floor_branch, floor_reading, non_lazy_tensor, nondegenerate_read
     floors = tuple((floor_reading(bound), floor_branch("op", bound, "").family) for bound in (False, True))
     return (*floors, ("divisor", attained_divisors("op").family),
-            ("non_lazy", non_lazy_tensor("op").family), ("nondegenerate", nondegenerate_read("x", "op").family))
+            ("non_lazy", non_lazy_tensor("op").family),
+            ("nondegenerate", nondegenerate_read("x", "op", 0, "input").family))
 
 
 def computed() -> list[tuple[str, int]]:

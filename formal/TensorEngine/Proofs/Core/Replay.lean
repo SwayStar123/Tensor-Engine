@@ -692,7 +692,7 @@ theorem eval_commutes (env : Env) (hf : env.Fixed) : âˆ€ e : Expr, e.substFrag â
   | .fail what, _ => by
     simp only [eval]
     exact Commutes.throw _
-  | .regime operand gain saturates, h => by
+  | .regime operand gain saturates _, h => by
     simp only [Expr.substFrag, Bool.and_eq_true] at h
     simp only [eval]
     refine Commutes.bind (eval_commutes env hf operand h.1) fun os => Commutes.bind (Commutes.oneTerm os) fun o => ?_

@@ -2504,11 +2504,12 @@ class SpectralProbe:
 DESIDERATA = ("non_lazy", "nondegenerate")
 
 
-def nondegenerate_read(tensor: str, op: str) -> Stated:
-    """Escape the first name so two distinct reads cannot have the same instance."""
+def nondegenerate_read(tensor: str, op: str, index: int | None, what: str) -> Stated:
+    """A read is identified by its slot and role, not just its tensor's name."""
     from .rulecheck_fields import token
-    return per_op("nondegenerate read", f"{token(tensor)} at {op}",
-                  f"{tensor} has trained scale Theta(1) after the gain at {op}; not derived here.", ())
+    slot = "parameter" if index is None else f"input {index}"
+    return per_op("nondegenerate read", f"{token(tensor)} ({slot}, {token(what)}) at {op}",
+                  f"{tensor} ({slot}, {what}) has trained scale Theta(1) after the gain at {op}; not derived here.", ())
 
 
 def non_lazy_tensor(tensor: str) -> Stated:

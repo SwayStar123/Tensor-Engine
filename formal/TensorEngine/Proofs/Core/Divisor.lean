@@ -401,7 +401,7 @@ private theorem termRow_deduct {a : String} {t : Exp} (i : ℕ) (h : termRow a t
 private theorem forward_demand {j i : ℕ} {g : GOp} {ps : List (Row × Row)} {p : Row × Row}
     (ht : forwardTerms c rs j g = .ok ps) (hp : p ∈ ps) :
     ∃ k ∈ recipeCalls c "F" j "forward", ∃ what rp,
-      .ok ⟨what, rp, some i, deduct p.1 i, deduct p.2 i⟩ ∈ demands lower c rs i "F" k := by
+      .ok ⟨what, rp, some i, deduct p.1 i, deduct p.2 i, []⟩ ∈ demands lower c rs i "F" k := by
   simp only [forwardTerms, bind, Except.bind] at ht
   split at ht
   · cases ht
@@ -427,7 +427,7 @@ private theorem forward_demand {j i : ℕ} {g : GOp} {ps : List (Row × Row)} {p
   simp only [operandRows, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hs
   obtain ⟨l, hl, g, hg, rfl⟩ := hs
   refine ⟨k, hk, s!"a term of call {k} bounding variable {i}", rp, ?_⟩
-  simp only [demands, hn, Bool.false_and, Bool.false_eq_true,
+  simp only [demands, hn, Option.isNone_some, Bool.and_false, Bool.false_eq_true,
     ite_false, hr]
   refine List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, ?_⟩)
   have h1 : termRow c.axis a.1 [(i, -1)] = some (deduct l i) := termRow_deduct i hl

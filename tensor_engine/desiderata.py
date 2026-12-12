@@ -32,12 +32,16 @@ class Read:
     # rests on, not what it is (one per op, input and role)
     forward: Lowered | None = field(compare=False, repr=False)
     change: Lowered | None = field(compare=False, repr=False)
-    parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
+    input_index: int | None     # None for the parameter or a diagnostic ratio
     ratio: bool = False         # the read is the tensor's init scale over its trained scale (``gain`` applied)
     diagnostic: bool = False    # report separately from derivation failures
     desideratum: bool = False   # not saturating, yet a nondegeneracy desideratum (`RegimeRead.desideratum`)
     change_seen: bool = True    # False: the op ignores all of the input's change (`absorption`)
     change_open: bool = False   # the op may ignore part of the input's change: not known attained, still read
+
+    @property
+    def parameter(self) -> bool:
+        return self.input_index is None and not self.ratio
 
     @property
     def attained(self) -> bool:
@@ -404,30 +408,30 @@ def _held(entries, point) -> bool:
     return desideratum_level([row for _, row in entries], point) >= 0
 
 
+def lazy_along(d, weights: dict[str, Fraction], exempt=()):
+    """Names violating non-laziness along this solve's ray, before any family-wide aggregation."""
+    from .roles import stream_maps
+    from .solve import _own_budget
+    maps = stream_maps(d.graph)
+    for t in d._learning():
+        if t.name in exempt:
+            continue
+        total, own = d.delta[t.name], d.own[t.name]
+        if total is None:
+            continue
+        natural = min(d.forward[t.name].at(weights), Fraction(0))
+        if total.at(weights) < natural or (own is not None and (own + _own_budget(t.producer, maps)).at(weights) < natural):
+            yield t.name
+
+
 def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> tuple[str, ...]:
     """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
     (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
-    from . import roles
-    from .solve import _in_stream, _own_budget
-    maps = roles.stream_maps(d.graph)
-
-    def at(m: Mono) -> Fraction:
-        return m.at(weights)
-
     def lazy() -> bool:
-        for t in d.graph.tensors.values():
-            if t.producer is None or _in_stream(t.producer) or t.name in exempt:
-                continue
-            total, own = d.delta[t.name], d.own[t.name]
-            if total is None:
-                continue
-            natural = min(at(d.forward[t.name]), Fraction(0))
-            if at(total) < natural or (own is not None and at(own + _own_budget(t.producer, maps)) < natural):
-                return True
-        return False
+        return next(lazy_along(d, weights, exempt), None) is not None
 
     def degenerate() -> bool:       # an open read (`Read.change_open`) with no attained alternative violates nothing
-        return any((s := r.attained_scale(d)) is not None and at(s) < 0 for r in reads if r.enforced)
+        return any((s := r.attained_scale(d)) is not None and s.at(weights) < 0 for r in reads if r.enforced)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

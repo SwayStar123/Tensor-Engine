@@ -114,7 +114,7 @@ def _listed(d, family: str) -> tuple[set[str], set[str]]:
     """Each open member has a premise. A failure is decided, never stated."""
     opened = {s.name.removeprefix(f"{family} at ") for s in d.stated if s.family == family}
     if family == "nondegenerate read":
-        opened = {f"{untoken(t)} (read by {op})" for t, op in (item.split(" at ", 1) for item in opened)}
+        opened = {f"{untoken(t.split()[0])} (read by {op})" for t, op in (item.split(" at ", 1) for item in opened)}
     failed = {n: o.reason for n, o in _decisions(d).items()
               if n.startswith(f"{family} at ") and o.outcome is Decision.FAILED}
     assert not failed.keys() & {s.name for s in d.stated}
@@ -191,7 +191,7 @@ def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assu
     assert _listed(d, "nondegenerate read")[1] == degenerate
     assert _listed(d, "non-lazy tensor")[1] == lazy
     names = {f"non-lazy tensor at {t}" for t in lazy} | {
-        f"nondegenerate read at {r.tensor} at {r.op}" for r in d.degenerate()}
+        solve.nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name for r in d.degenerate()}
     assert _decisions(d).keys() == names
     assert all(o.outcome is Decision.FAILED for o in _decisions(d).values())
     assessed = reach.assess(d, [], "grid:" + label, {})
@@ -246,7 +246,7 @@ def test_a_failed_nondegenerate_read_is_measured_degenerate():
     d = derive_for(graph(), ADAM, init={"W_in": Mono.of(width=F(-1, 2))})
     assert {o.name: o.reason for o in d.decided
             if o.outcome is Decision.FAILED and o.name in _decisions(d)} == {
-        "nondegenerate read at W_in at h0": "W_in (read by h0)"}
+        "nondegenerate read at W_in (input 0, input) at h0": "W_in (read by h0)"}
     checks = _width_checks(graph(), d, ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1)
     assert ("delta", "W_in") not in checks and checks["forward", "W_in"].measured < -(0.5 - SIZES)
 
@@ -291,7 +291,7 @@ def test_a_shift_the_softmax_ignores_moves_no_attention(optimizer):
     assert d.delta["probs"] is None
     assert {o.name: (o.outcome, o.reason) for o in _decisions(d).values()} == {
         "non-lazy tensor at probs": (Decision.FAILED, "probs (absorbs every change)"),
-        "nondegenerate read at scores at probs": (Decision.FAILED, "scores (read by probs)")}
+        "nondegenerate read at scores (input 0, input) at probs": (Decision.FAILED, "scores (read by probs)")}
     found = _relative_changes(optimizer, False, ratios)
     assert max(found["probs"]) < FLOAT32_ROUNDING < 10 * FLOAT32_ROUNDING < min(found["scores"]), found
     slope = np.polyfit(np.log(ratios), np.log(found["forward scores"]), 1)[0]

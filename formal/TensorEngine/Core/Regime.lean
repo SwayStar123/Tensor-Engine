@@ -19,12 +19,12 @@ def operand (env : Env) : Expr → Except String (Option Nat)
 
 /-- The reads in the specialized expression. Refuse an untracked context rather than lose a read. -/
 def regimeReads (axis : String) (env : Env) : Expr → Except String (List Regime)
-  | .regime x gain _ => do
+  | .regime x gain _ what => do
     if gain.has regime then throw "nested regime gain"
     let [t] ← (eval env gain).run' {} | throw "a regime gain is not one term"
     let some r := termRow axis t [] | throw s!"a regime gain is not along {axis}"
     if !r.form.isEmpty then throw "a regime gain reads an unknown"
-    pure [⟨← operand env x, -r.bound⟩]
+    pure [⟨← operand env x, -r.bound, what⟩]
   | .seq a b | .sum a b | .cat a b => return (← regimeReads axis env a) ++ (← regimeReads axis env b)
   | .letE n a b => do
     let some inner := binding env n a | throw "a regime binding does not evaluate"
@@ -59,8 +59,9 @@ def Regime.tensor (g : GOp) (r : Regime) : Option String :=
   | some i => g.ins[i]?
   | none => g.param
 
-def regimePremise (g : GOp) (t : String) : String :=
-  memberName "nondegenerate" s!"{Protocol.pctEncode t} at {g.out}"
+def regimePremise (g : GOp) (r : Regime) (t : String) : String :=
+  let slot := r.input.elim "parameter" fun i => s!"input {i}"
+  memberName "nondegenerate" s!"{Protocol.pctEncode t} ({slot}, {Protocol.pctEncode r.what}) at {g.out}"
 
 def regimeScale (c : Cert) (ss : Scales) (r : Regime) (t : String) : Option Rat :=
   if r.input.isNone then (varOf c "sigma" t).map c.lp.at
@@ -73,7 +74,7 @@ def regimeAssessment (c : Cert) (ss : Scales) (g : GOp) (r : Regime) : Assessmen
   | some t =>
     if (regimeScale c ss r t).any (fun q => 0 ≤ q + r.gain) then
       { roots := if r.input.isSome then [t] else [] }
-    else fallback c (regimePremise g t)
+    else fallback c (regimePremise g r t)
       [.error ⟨"desideratum coverage", s!"no attained forward witness for {t} at {g.out} with gain {r.gain}"⟩]
 
 def regimeCalls (c : Cert) (rs : List Replay) (ss : Scales) (j : Nat) (g : GOp) : List Assessment :=

@@ -78,15 +78,18 @@ def Nondegenerate (c : Cert) (rs : List Replay) : Prop :=
   ∀ j g, c.ops[j]? = some g → recipeCalls c "F" j "forward" ≠ [] ∧
     ∀ k ∈ recipeCalls c "F" j "forward", ∃ rp, rs.getD k (.error (.other s!"no call {k}")) = .ok rp ∧
       ∀ r ∈ rp.regimes, ∃ t, r.tensor g = some t ∧
-        ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g t))
+        ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))
 
-/-- Every reconstructed non-lazy disjunction contributes a complete alternative, unless the op
-    is not shown covered and its own premise is named. An unrebuilt member also needs its premise. -/
+/-- A failed member cannot pass, even with no alternatives. An empty choice set is legitimate
+    only for an op with no change: no own terms and no dropped, inherited or carried change. -/
 def LazyMember (c : Cert) (rs : List Replay) (rows : List Row) (j : Nat) (g : GOp) : Prop :=
+  failedHere c g = false ∧
   match lazyOf c rs (exacts c) j g with
   | .error _ => Named c rs (nonLazyPremise g)
   | .ok l => (uncovered c rs g l ≠ none ∧ Named c rs (nonLazyPremise g)) ∨
-    ∀ a ∈ lazyRows c g l, ∃ alts, a = some alts ∧ (alts ≠ [] → ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows)
+    ∀ a ∈ lazyRows c g l, ∃ alts, a = some alts ∧
+      ((alts = [] ∧ l.own = [] ∧ noChange c rs j g l = .ok ()) ∨
+        ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows)
 
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
   "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
@@ -158,7 +161,7 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
     (hm : regimeAssessment c (scales c (witnessed c rs)) g r ∈ assessments c rs)
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) :
     ∃ t, r.tensor g = some t ∧
-      ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g t)) := by
+      ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t)) := by
   unfold regimeAssessment at hm
   split at hm
   · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
@@ -248,6 +251,31 @@ private theorem complete_choice {c : Cert} {g : GOp} {why : Option Rejection}
         cases he
         exact hmem
 
+private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {l : Lazy}
+    (h : lazyOf c rs (exacts c) j g = .ok l) :
+    failedHere c g = false ∧ (l.own = [] → noChange c rs j g l = .ok ()) := by
+  cases hf : failedHere c g with
+  | true => simp [lazyOf, hf, throw, bind, Except.bind] at h
+  | false =>
+    refine ⟨rfl, ?_⟩
+    cases hd : lazyData c rs (exacts c) j g with
+    | error => simp [lazyOf, hf, hd, bind, Except.bind] at h
+    | ok data =>
+      by_cases ho : data.own = []
+      · cases hc : noChange c rs j g data <;>
+          simp [lazyOf, hf, hd, ho, hc, bind, Except.bind, pure, Except.pure] at h
+        subst l
+        exact fun _ => hc
+      · simp [lazyOf, hf, hd, ho, bind, Except.bind, pure, Except.pure] at h
+        subst l
+        exact fun he => (ho he).elim
+
+private theorem empty_own {c : Cert} {g : GOp} {l : Lazy} (ha : some [] ∈ lazyRows c g l) : l.own = [] := by
+  obtain ⟨_, _, he⟩ := List.mem_map.mp ha
+  cases h : l.own with
+  | nil => rfl
+  | cons => simp [h, List.mapM_cons, Option.bind_eq_some_iff] at he
+
 private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List Row} {j : Nat} {g : GOp}
     (hm : lazyAssessment c rs (exacts c) j g ∈ assessments c rs)
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : LazyMember c rs rows j g := by
@@ -256,8 +284,11 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
   cases h : lazyOf c rs (exacts c) j g with
   | error =>
     simp only [h] at hm
-    exact fallback_error hm (valid _ hm)
+    have hn := fallback_error hm (valid _ hm)
+    exact ⟨by simp [failedHere, Option.isNone_iff_eq_none.mp hn.2.1], hn⟩
   | ok l =>
+    obtain ⟨hf, hc⟩ := lazyOf_valid h
+    refine ⟨hf, ?_⟩
     simp only [h] at hm
     have raw : (uncovered c rs g l ≠ none ∧ Named c rs (nonLazyPremise g)) ∨
         Imposes rows ((lazyRows c g l).flatMap (lazyChoice c g (uncovered c rs g l))) := by
@@ -265,7 +296,14 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
       · exact Or.inr (valid _ hm)
       · rename_i hsome
         exact (fallback_sound hm (valid _ hm)).imp_left fun hn => ⟨by simpa using hsome, hn⟩
-    exact raw.imp_right fun h a ha => complete_choice fun e he => h e (List.mem_flatMap.mpr ⟨a, ha, he⟩)
+    refine raw.imp_right fun h a ha => ?_
+    obtain ⟨alts, rfl, choose⟩ := complete_choice fun e he => h e (List.mem_flatMap.mpr ⟨a, ha, he⟩)
+    refine ⟨alts, rfl, ?_⟩
+    by_cases empty : alts = []
+    · subst alts
+      have ho := empty_own ha
+      exact Or.inl ⟨rfl, ho, hc ho⟩
+    · exact Or.inr (choose empty)
 
 private theorem lazy_mem {c : Cert} {rs : List Replay} {j : Nat} {g : GOp}
     (hn : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|") (hg : c.ops[j]? = some g)
