@@ -4,7 +4,8 @@ A filter h's history of t lags at q = 1 / R (R directions per lag) lifts the fir
 L_t(q) = sum_{k<t} v_k A(q v_k) / A(q), v_k = h_k^2 / sum_{j<t} h_j^2, A(u) = p(sqrt u)^2 / u for p the map of one
 normalised singular value (L_1 = 1). For a constant or geometric filter L_t has a closed form in 1 / (1 - eps_t), the
 tail weight eps_t; `_pieces` splits t >= 1 into monotone ranges, so sup_t and inf_t are read at range ends or at t =
-infinity. Vectors run on numpy float intervals (one ulp outward per operation, each sum correctly rounded then
+infinity. At small q the core instead bounds both ends over every history at once (`Lag.check_sound`).
+Vectors run on numpy float intervals (one ulp outward per operation, each sum correctly rounded then
 widened), scalars on `intervals` (Decimal). The enclosures hold in real arithmetic for the filter's and p's float64
 coefficients as given, not at the executed precision.
 """
@@ -21,7 +22,7 @@ from typing import Callable, NamedTuple
 
 import numpy as np
 
-from . import certified
+from . import certified, core
 from .errors import DerivationError
 from .intervals import INF, ONE, ZERO, I, divide, exp, exp_bounds, ln_bounds
 from .linear_filter import Filter
@@ -33,7 +34,7 @@ _NODES = 1 << 12        # the step ranges `_pieces` splits before it refuses
 _BINS = 8               # energy bins per octave, starting at u = 2
 _ENERGY_OCTAVES = 65     # below the last octave, enclose down to zero in one box
 _SPLIT = 64             # boxes per `_ranges` bin
-_SETTLED = 2.0 ** -40   # past this q a meeting is bounded by A's range over (0, q] (`meetings`)
+_SETTLED = 2.0 ** -40   # use the secant certificate on boxes up to here (also the ray tail in `meetings`)
 _BOX = 2.0 ** -7        # the log-q width below which a cell's own enclosure is read (`meetings`)
 _WIDTH = 2.0 ** -40     # a meeting's log-ratio box is not refined below this relative width
 _CELLS = 1 << 15        # the cells `meetings` bisects before it refuses
@@ -121,25 +122,31 @@ def _horner(coefficients, z):
     return f, df
 
 
-def odd_polynomial_energy(coefficients: tuple[float, ...], steps: int, u):
-    """(A, dA/du) at ``u`` for p the ``steps``-fold s -> s f(s^2), f(z) = sum_j c_j z^j: A(u) = (p(s) / s)^2 at s^2 = u
-    is prod_i f(z_i)^2 over z_0 = u, z_(i+1) = z_i f(z_i)^2. f and z f^2 are also enclosed in mean-value form about the
-    midpoint (natural extension alone overestimates by the dependency on z)."""
-    ones = np.ones_like(u[0])
-    z, dz, a, da = u, (ones, ones), (ones, ones), (0 * ones, 0 * ones)
-    for _ in range(steps):
-        mid = (z[0] + z[1]) / 2
-        offset = _sub(z, (mid, mid))
-        f_mid = _horner(coefficients, (mid, mid))[0]
-        f, df = _horner(coefficients, z)
-        f = _meet(f, _add(f_mid, _mul(df, offset)))
-        f2 = _square(f)
-        twice = _mul((2 * ones, 2 * ones), _mul(f, df))         # d(f^2)/dz
-        slope = _add(f2, _mul(z, twice))                        # d(z f^2)/dz
-        z_next = _meet(_mul(z, f2), _add(_mul((mid, mid), _square(f_mid)), _mul(slope, offset)))
-        da, a, dz, z = (_add(_mul(da, f2), _mul(_mul(a, twice), dz)), _mul(a, f2), _mul(slope, dz),
-                        (np.maximum(z_next[0], 0.0), z_next[1]))
-    return _finite(a), _finite(da)
+@dataclass(frozen=True)
+class OddEnergy:
+    """One polynomial descriptor for the float search and the core's secant certificate."""
+    coefficients: tuple[float, ...]
+    steps: int
+
+    def __call__(self, u):
+        """(A, dA/du) for iterated s -> s f(s²), f(z) = sum_j c_j z^j. A(u) is prod_i f(z_i)² over
+        z_0 = u, z_(i+1) = z_i f(z_i)². Also enclose f and z f² in mean-value form about the midpoint."""
+        coefficients, steps = self.coefficients, self.steps
+        ones = np.ones_like(u[0])
+        z, dz, a, da = u, (ones, ones), (ones, ones), (0 * ones, 0 * ones)
+        for _ in range(steps):
+            mid = (z[0] + z[1]) / 2
+            offset = _sub(z, (mid, mid))
+            f_mid = _horner(coefficients, (mid, mid))[0]
+            f, df = _horner(coefficients, z)
+            f = _meet(f, _add(f_mid, _mul(df, offset)))
+            f2 = _square(f)
+            twice = _mul((2 * ones, 2 * ones), _mul(f, df))         # d(f^2)/dz
+            slope = _add(f2, _mul(z, twice))                        # d(z f^2)/dz
+            z_next = _meet(_mul(z, f2), _add(_mul((mid, mid), _square(f_mid)), _mul(slope, offset)))
+            da, a, dz, z = (_add(_mul(da, f2), _mul(_mul(a, twice), dz)), _mul(a, f2), _mul(slope, dz),
+                            (np.maximum(z_next[0], 0.0), z_next[1]))
+        return _finite(a), _finite(da)
 
 
 @functools.lru_cache(maxsize=8)
@@ -194,14 +201,19 @@ def _powers(x, n: int):
     return lo[:n], hi[:n]
 
 
-@functools.lru_cache(maxsize=64)
-def _lags(filt: Filter) -> _Lags:
-    """The weights of a geometric filter, from its float coefficients as exact rationals; refused for any other filter
-    and past `_LAGS` lags."""
+def _geometric(filt: Filter) -> tuple[float, float, float]:
     if len(filt.taps) != 1 or len(filt.tails) != 1 or filt.taps[0] == 0:
         raise DerivationError(f"filter {filt}: the lag lift is derived for a nonzero first step and one geometric "
                               "tail (EMA, heavy ball or Nesterov momentum) only")
     (a,), ((c, r),) = filt.taps, filt.tails
+    return a, c, r
+
+
+@functools.lru_cache(maxsize=64)
+def _lags(filt: Filter) -> _Lags:
+    """The weights of a geometric filter, from its float coefficients as exact rationals; refused for any other filter
+    and past `_LAGS` lags."""
+    a, c, r = _geometric(filt)
     rho = Fraction(r) ** 2
     tail = Fraction(c) ** 2 * rho / (1 - rho)           # sum_(k>=1) h_k^2
     w0, e1 = Fraction(a) ** 2 / (Fraction(a) ** 2 + tail), tail / (Fraction(a) ** 2 + tail)
@@ -428,7 +440,7 @@ class LagLift:
     (`_lags`), in real arithmetic on the filter's and the energy's float coefficients as given (`linear_filter` rounds
     the filter's once from the declared momentum), not at the executed precision."""
     filt: Filter
-    energy: Callable | None
+    energy: OddEnergy | None
     single_direction: bool = False
 
     @property
@@ -438,8 +450,22 @@ class LagLift:
 
     def enclose(self, q_lo: float, q_hi: float) -> Lift:
         """The lift and its log slopes over 0 <= q_lo <= q_hi <= 1."""
-        return Lift((1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0)) if self.constant else _enclose(
-            self, q_lo, q_hi)
+        if self.constant:
+            return Lift((1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0))
+        if q_hi > _SETTLED:
+            return _enclose(self, q_lo, q_hi)
+        low, high, stationary = self._secant(q_lo, q_hi)
+        bound = self.lipschitz(q_hi)
+        return Lift(low, high, (-bound, bound), (-bound, bound), stationary)
+
+    def _secant(self, lo: float, hi: float):
+        """One q cell and the entire lag tail, with no lag budget."""
+        a, c, r = _geometric(self.filt)
+        ends = core.lag_ends(a, c, r, self.energy.coefficients, self.energy.steps, lo, hi)
+        if ends is None:
+            reason = "spectral energy not certified positive" if core.available() else core.UNAVAILABLE.name
+            raise DerivationError(f"no lag lift enclosure over [{lo}, {hi}]: {reason}")
+        return tuple((_point(l)[0], _point(h)[1]) for l, h in ends)
 
     def lipschitz(self, q: float) -> float:
         """A bound on |d log L_t / d log q| at every t over (0, q] (q <= 2): it is E[eta(q v)] - eta(q), eta =
@@ -450,11 +476,11 @@ class LagLift:
         return float(_sub((hi, hi), (lo, lo))[1])
 
     def settled(self, q: float) -> tuple[float, float]:
-        """Bounds on every L_t over (0, q]: L_t is a mean of A over (0, q] divided by A(q)."""
+        """Outer bounds for every history on the unbounded search tail."""
         if self.constant:
             return 1.0, 1.0
-        lo, hi = _range(self.energy, q)[3:5]
-        return float(_div((lo, lo), (hi, hi))[0]), float(_div((hi, hi), (lo, lo))[1])
+        low, high, _ = self._secant(0, q)
+        return low[0], high[1]
 
 
 @functools.lru_cache(maxsize=1 << 15)

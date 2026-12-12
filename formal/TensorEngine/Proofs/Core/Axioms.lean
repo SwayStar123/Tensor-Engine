@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.Lag
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
@@ -15,6 +16,8 @@ import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
+
+#print axioms TensorEngine.Core.Lag.check_sound
 
 namespace TensorEngine.Core.Scale
 

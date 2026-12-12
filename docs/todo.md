@@ -259,8 +259,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (c) Scalar constants: the derivative maps of the smooth activations without a closed kernel (tanh, silu, ...) still
     take a 2-D correlation quadrature (their value maps read `act_corr_bound`); `gamma_root` 7 % high (exact via the
     Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
-    (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined; the
-    lifted-crossing rank decision (`lag_enclosure`, read by `RankReading.crossovers_at`) is Python: port to the core.
+    (d) Port the remaining lag lift (larger q, slopes, meeting isolation and rank selection) to the core.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,

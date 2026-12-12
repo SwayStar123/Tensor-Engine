@@ -27,7 +27,7 @@ from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .damped import consumed
 from .grades import Expression, Formed, Polynomial
-from .lag_enclosure import odd_polynomial_energy
+from .lag_enclosure import OddEnergy
 from .working_precision import working_dtype
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
@@ -69,9 +69,7 @@ def newton_schulz_polynomial(s, steps: int = NEWTON_SCHULZ_STEPS):
     return s
 
 
-def newton_schulz_energy(u):
-    """`newton_schulz_polynomial`'s spectral energy (`lag_enclosure.odd_polynomial_energy`)."""
-    return odd_polynomial_energy(NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, u)
+newton_schulz_energy = OddEnergy(NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS)
 
 
 def polar(g):
@@ -237,7 +235,7 @@ class OrthogonaliserRules:
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
     unit_operator_bound: bool = False  # ||O(G)||_op <= 1 for every G, without rank or spectrum premises
-    lag_energy: Callable | None = None  # u -> (A, dA/du), A(u) = p(sqrt u)^2 / u on float intervals (`LagLift`)
+    lag_energy: OddEnergy | None = None  # u -> (A, dA/du), A(u) = p(sqrt u)^2 / u on float intervals (`LagLift`)
 
 
 class Orthogonaliser(Choice):

@@ -243,8 +243,10 @@ CALCULUS = {
                                               lambda: gap_order(Mono.of(batch=1, tokens=-1)), raises=ValueError),
     "tensor_engine.calculus:group_transform": guards(
         group_transform, ({"direction": "sgd"},), (({"transform": Identity(), "direction": "adam"},), ({},))),
+    "tensor_engine.lag_enclosure:_geometric": guards(lag_enclosure._geometric, (Filter.ema(0.95),),
+                                                     [(Filter((0.0, 1.0)),)], DerivationError),
     "tensor_engine.lag_enclosure:_lags": guards(lag_enclosure._lags.__wrapped__, (Filter.ema(0.95),),
-                                                [(Filter((0.0, 1.0)),), (Filter.ema(1 - 1e-9),)], DerivationError),
+                                                [(Filter.ema(1 - 1e-9),)], DerivationError),
     "tensor_engine.lag_enclosure:_pieces": guards(_pieces, (1 << 12,), [(1,)], DerivationError),
     "tensor_engine.lag_enclosure:_mean": guards(
         lambda y: lag_enclosure._mean(lag_enclosure._means(Orthogonal().lag_lift), (y, y)),

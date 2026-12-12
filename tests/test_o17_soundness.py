@@ -20,7 +20,7 @@ from tensor_engine.crossover import BaseCount
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import E4M3, E5M2, Format
-from tensor_engine.lag_enclosure import Lift, LagLift, float_bound, odd_polynomial_energy
+from tensor_engine.lag_enclosure import Lift, LagLift, float_bound, OddEnergy
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_energy
 from tensor_engine.precision.stagnation import SchedulePiece, StepLaw, _largest_ratio, schedule_tail, unchanged_fraction
@@ -93,7 +93,7 @@ class _Run(NamedTuple):
 
 
 def _energy_runs(u: float) -> tuple[_Run, _Run]:
-    """A and dA/du with their bounds, by `odd_polynomial_energy`'s natural extension at a point (its mean-value meets
+    """A and dA/du with their bounds, by `OddEnergy`'s natural extension at a point (its mean-value meets
     only narrow it), operation by operation; `_horner` included."""
     exact = lambda x: _Run(_mp(x), mp.mpf(0))
     z, dz, a, da = exact(u), exact(1), exact(1), exact(0)
@@ -135,7 +135,7 @@ def _lifts(filt, q, square, steps=2048):
 def test_the_lift_ends_enclose_the_extreme_partial_lifts(filt):
     """A falling, a rising (w_0 < w_1: no structural shortcut) and a sign-alternating geometric filter, on
     p(s) = s (1 + s^2): each end within the width rounding allows of the 60-digit extreme partial lift."""
-    lift = LagLift(filt, lambda u: odd_polynomial_energy((1.0, 1.0), 1, u))
+    lift = LagLift(filt, OddEnergy((1.0, 1.0), 1))
     q = Fraction(1, 3)
     ends = lift.enclose(float(q), float(q))
     width = _width_bound(lift, float(q))
@@ -146,7 +146,7 @@ def test_the_lift_ends_enclose_the_extreme_partial_lifts(filt):
 
 
 def test_an_undecided_tail_starting_at_one_encloses_later_lifts():
-    lift = LagLift(Filter.geometric(1, 1, 2 ** -21), lambda u: odd_polynomial_energy((1.0, 1.0), 1, u))
+    lift = LagLift(Filter.geometric(1, 1, 2 ** -21), OddEnergy((1.0, 1.0), 1))
     ends = lift.enclose(0, 1)
     assert scan_gaps.check_lift_two(ends, Fraction(1, 2), Fraction(1, 2 ** 21))
     assert ends.low[0] < 1 <= ends.low[1] and ends.low_slope[0] < 0 <= ends.low_slope[1]
