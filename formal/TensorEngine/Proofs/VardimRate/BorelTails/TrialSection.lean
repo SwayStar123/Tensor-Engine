@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.TruncatedMGF
-import TensorEngine.Proofs.VardimRate.BorelTails.TrialMoment
+import TensorEngine.Proofs.VardimRate.BorelTails.TrialTilt
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal
@@ -10,45 +9,6 @@ namespace TensorEngine.VardimReal.BorelTails
 
 variable {Ω : Type} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
   {c β M t : ℝ} {m : ℕ}
-
-/-- Integrating the tilt only over the no-spike event avoids a conditional truncation bias. -/
-private lemma trial_tilt (hc : 0 < c) (hβ : 0 < β) (hβ₁ : β ≤ 1) (hM : 0 < M)
-    (ht : 0 ≤ t) (ht' : t ≤ c*M^(β-1)) {X : Ω → ℝ} (hm : Measurable X)
-    (hi : Integrable X μ) (hz : ∫ x, X x ∂μ = 0)
-    (hw : Integrable (fun x => trialWeight c β (X x)) μ) :
-    let F := {x | |X x| ≤ M}.indicator (fun x => Real.exp (t*X x))
-    Integrable F μ ∧ (∫ x, F x ∂μ) ≤ 1 + t^2 * ∫ x, trialWeight c β (X x) ∂μ := by
-  let S := {x | |X x| ≤ M}
-  let F := S.indicator (fun x => Real.exp (t*X x))
-  let G := fun x => 1 + t*X x + t^2*trialWeight c β (X x)
-  have hg : Integrable G μ :=
-    ((integrable_const 1).fun_add (hi.const_mul _)).fun_add (hw.const_mul _)
-  have hpos (x) : 0 ≤ F x := Set.indicator_nonneg (fun _ _ => (Real.exp_pos _).le) x
-  have hle (x) : F x ≤ G x := by
-    by_cases hx : x ∈ S
-    · have h := BetaStar.truncate_mul_abs_le X hM (show 0 < 2*c by positivity) hβ hβ₁
-        (show t ≤ 2*c/2*M^(β-1) by linarith) x
-      rw [BetaStar.truncate, Set.indicator_of_mem hx, show 2*c/2 = c by ring] at h
-      rw [show F x = Real.exp (t*X x) from Set.indicator_of_mem hx _]
-      refine (BetaStar.exp_quadratic _).trans ?_
-      unfold G trialWeight
-      rw [abs_mul, abs_of_nonneg ht]
-      linarith [mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 h) (sq_nonneg (t*X x)),
-        mul_nonneg (sq_nonneg (t*X x)) (Real.exp_pos (t*|X x|)).le]
-    · rw [show F x = 0 from Set.indicator_of_notMem hx _]
-      have h := Real.one_le_exp_iff.2 (by positivity : 0 ≤ c * |X x|^β)
-      unfold G trialWeight
-      linarith [mul_le_mul_of_nonneg_left h (sq_nonneg (t*X x)),sq_nonneg (1/2+t*X x)]
-  have hiF : Integrable F μ := hg.mono'
-    (((hm.const_mul t).exp.indicator (measurableSet_le (continuous_abs.measurable.comp hm) measurable_const)).aestronglyMeasurable)
-    (ae_of_all _ fun x => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (hpos _)]
-      exact hle x)
-  refine ⟨hiF, (integral_mono hiF hg hle).trans_eq ?_⟩
-  unfold G
-  rw [integral_add ((integrable_const _).fun_add (hi.const_mul t)) (hw.const_mul _),
-    integral_add (integrable_const _) (hi.const_mul _), integral_const_mul, integral_const_mul, hz]
-  simp
 
 /-- Conditional row envelope, retaining its individual moment costs until integrating over the past. -/
 def trialCost (M c β t : ℝ) (U : Fin m → ℝ) : ℝ :=
@@ -77,8 +37,7 @@ lemma trial_section (μ : Measure Ω) [IsProbabilityMeasure μ]
   have hd : 0 < D := by
     unfold D
     positivity
-  let S := fun i => {x | |X i x| ≤ M}
-  let F := fun i => (S i).indicator (fun x => Real.exp (t*X i x))
+  let F := fun i x => trialFactor M t (X i x)
   let E := ⋃ i, {y : Fin m → Ω | M < |X i (y i)|}
   have hE : P E ≤ ENNReal.ofReal ((∑ i, U i) / D) := by
     refine (measure_iUnion_fintype_le P _).trans ?_
@@ -98,7 +57,7 @@ lemma trial_section (μ : Measure Ω) [IsProbabilityMeasure μ]
       (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow hM.le hx.le hβ.le) hc.le))
       (Real.exp_pos _).le (sq_nonneg _)
   have hF (i) := trial_tilt hc hβ hβ₁ hM ht ht' (hm i) (hi i).1 (hi i).2.1 (hi i).2.2.1
-  have hf (i x) : 0 ≤ F i x := Set.indicator_nonneg (fun _ _ => (Real.exp_pos _).le) x
+  have hf (i x) : 0 ≤ F i x := trialFactor_nonneg _ _ _
   have hG : Integrable (fun y : Fin m → Ω => ∏ i, F i (y i)) P :=
     Integrable.fintype_prod (μ := fun _ => μ) (f := F) fun i => (hF i).1
   have hg : P {y | Real.exp (t*M) ≤ ∏ i, F i (y i)} ≤
@@ -117,8 +76,8 @@ lemma trial_section (μ : Measure Ω) [IsProbabilityMeasure μ]
     · exact Or.inl he
     right
     have heq (i) : F i (y i) = Real.exp (t*X i (y i)) :=
-      Set.indicator_of_mem (show y i ∈ S i from show |X i (y i)| ≤ M from
-        le_of_not_gt fun h => he (Set.mem_iUnion.2 ⟨i,h⟩)) _
+      ite_eq_left (show |X i (y i)| ≤ M from
+        le_of_not_gt fun h => he (Set.mem_iUnion.2 ⟨i,h⟩))
     simp only [Set.mem_ofPred, heq, ← Real.exp_sum, ← mul_sum]
     exact Real.exp_le_exp.2 (mul_le_mul_of_nonneg_left hy ht)
   refine (measure_mono hs).trans ((measure_union_le _ _).trans ((add_le_add hE hg).trans ?_))
