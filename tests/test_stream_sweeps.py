@@ -233,15 +233,14 @@ def test_a_real_graph_s_streams_are_derived_to_diverge(monkeypatch):
                   axes=replica.trace_axes, objective=CROSS_ENTROPY).graph.along({"width": 1}, axis="width")
     sp = {name: ParamScales(None if p.zero_init else -p.fan_in / 2, ONE) for name, p in graph.params.items()}
     factors = {op.output.name: ONE for op in graph.free_scales}
-    reasons = []
     for passes in (4, 3):
         monkeypatch.setattr(solve, "SOLVE_AFTER", passes)
         d = solve.evaluate(graph, sp, factors=factors, unsettled=True)
-        reasons.append(d.unsettled[0].split(" (s: ")[0])      # the floor and iterate follow the plain passes
-    assert reasons[0] == reasons[1]
-    assert reasons[0].startswith("residual stream changes diverge (derived): s[dec.stream prop_grown] = "
-                                 "s[dec.stream prop_grown] n (after substituting ")
-    assert "s[enc.stream prop_grown]) has no finite least solution" in reasons[0]
+        assert d.unsettled[0].startswith("joint changes and copy deviations diverge (derived):")
+        error = d.unsettled[0].error
+        assert error.path == ("changes", "dec.stream", "prop_grown")
+        target = "s[changes dec.stream prop_grown]"
+        assert error.witness.edges == ((target, target, 1),)
 
 
 def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
@@ -459,7 +458,7 @@ def test_gain_cycles_are_decided_without_a_sweep_cap(kind):
             branch = graph.dropout(h) if kind == "noise" else graph.scale(h, ONE, f"id{i}")
         graph.loss(graph.residual(h, branch, f"res{i}", scale=ONE if kind == "joint" else GROWTH), CROSS_ENTROPY)
     d = solve.evaluate(graph, scales, Assumptions(propagation=Propagation(), grown_starts=()), unsettled=True)
-    label = {"noise": "residual streams' noise", "deviation": "copy deviations along j",
+    label = {"noise": "residual streams' noise", "deviation": "joint changes and copy deviations",
              "joint": "joint changes and copy deviations", "gradient": "residual stream gradients"}[kind]
     assert not d.settled and d.unsettled[0].startswith(f"{label} diverge (derived):")
     assert "width=1" in d.unsettled[0]
@@ -476,14 +475,26 @@ def test_deviation_feedback_capped_after_many_equal_increments():
 
 
 def test_copy_products_can_be_extracted_from_a_noncopy_mhc_start(monkeypatch):
-    from tensor_engine import ADAM, derive_for
+    from tensor_engine import copies
     from tensor_engine.primitives.hyper_residual import conformance_graph
 
-    d = derive_for(conformance_graph(copied=False), ADAM, init_independent_of=("depth",))
-    assert d.settled
+    g = conformance_graph(copied=False, scale=n(depth=-1))
+    # Register a copy axis, keeping the stream's dense, non-copy input (its deviation has an init part).
+    g.expand(g.input("extra", g.dims["d"], encoding="dense"), (g.dims["n"], g.dims["d"]), "expanded", new=(0,))
+    (flow,) = copies.flows(g)
+    a = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    scales = {}
+    for name, p in g.params.items():
+        step = -p.fan_in - n(depth=1)
+        scales[name] = ParamScales(None if p.zero_init else -p.fan_in, step, step)
+    ctx, fwd, change, _ = solve._sweep_changes(g, scales, a, {}, None, {})
+    assert ctx.settled
+    updates = {name: scales[name].mu for name in flow.per_copy}
+    plain = copies.deviations(g, flow, fwd, change, scales, updates, ctx)
     monkeypatch.setattr(solve, "SOLVE_AFTER", 0)
-    extracted = solve.evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
-    assert extracted.streams == d.streams and extracted.deviation == d.deviation
+    extracted = copies.deviations(g, flow, fwd, change, scales, updates, ctx)
+    assert ctx.settled and extracted == plain
+    assert extracted[g.tensors["res"]] == (ONE, ONE)
 
 
 def test_a_falling_copy_part_cannot_leave_its_earlier_writes_in_the_stream():
@@ -512,3 +523,43 @@ def test_a_falling_copy_part_cannot_leave_its_earlier_writes_in_the_stream():
     refused = at(GROWTH)
     assert not refused.settled and isinstance(refused.unsettled[0].error, solve.Unsolved)
     assert "not certified monotone" in refused.unsettled[0]
+
+
+def test_a_jump_with_deviations_held_is_not_a_joint_refusal(monkeypatch):
+    """y=max(y,min(max(0,y)+w,L),d) jumps at w=0 with d absent; d=L removes the jump."""
+    from types import SimpleNamespace
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    t = graph.scale(graph.input("x", d, encoding="dense"), ONE, "copy")
+    key = t, "axis"
+    flow = SimpleNamespace(axis="axis", tensors={t.name})
+    cap = n(depth=1)
+
+    def write(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, held):
+        prev = streams.get("s", {}).get("y")
+        value = mono_max([ONE] if prev is None else [ONE, prev])
+        updated = mono_max([value, (value + GROWTH).min(cap), deviations[key] or ONE])
+        ctx = SweepContext(unsettled=[], issues=[], certified_map=True, weak_params=set(), unattained=set())
+        return ctx, {}, {}, {"s": {"y": updated}}
+
+    def dev(graph, flows, fwd, change, scales, ctx, **kwargs):
+        ctx.deviation_parts = {key: (cap, None)}
+        return {key: cap}
+
+    monkeypatch.setattr(solve.copies, "flows", lambda graph: [flow])
+    monkeypatch.setattr(solve, "_pass", write)
+    monkeypatch.setattr(solve, "_trained_deviations", dev)
+    ctx, _, _, streams = solve._swept(graph, {}, Assumptions(), {})
+    assert ctx.settled and streams == {"s": {"y": cap}}
+
+
+def test_joint_divergence_keeps_its_box_retry():
+    def step(state):
+        current = state["changes"]["s"]
+        value = ONE if current is None else mono_max([ONE, current + GROWTH])
+        ctx = SweepContext(unsettled=[], issues=[], certified_map=True, box_issues={}, boxed={"s": {"raised"}})
+        return ctx, {"changes": {"s": value}, "copies": {}}
+
+    ctx, _ = solve._feedback(step, {"changes": {"s": None}, "copies": {}}, "joint", joint=True)
+    refused = solve._refused(ctx, ctx.unsettled)
+    assert isinstance(refused, solve.BoxDiverges) and refused.tensors == {"raised"}

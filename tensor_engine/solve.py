@@ -107,7 +107,7 @@ from .checks import Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex, SearchExhausted)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
-                        equations, free, freed, is_envelope, is_mono, message, mono_max, mono_min, normal, ray_label,
+                        equations, free, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label,
                         representation, search_steps_remaining, swept, sweeping, unswept, vanishes_where_grows)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
@@ -8259,8 +8259,8 @@ def _joint_map(mapped, axes, base, shift, prefix):
         for p, value in after.items():
             if value is None:
                 continue
-            terms = [g for g in representation(out[p]) if not any(absent & m.axes for m in g)] if p in out else []
-            if not terms or not value.le(substituted(normal(terms), values)):
+            terms = [g for g in representation(mapped[p]) if not any(absent & m.axes for m in g)] if p in out else []
+            if not terms or not value.le(substituted(Envelope(tuple(terms)), {shift: ONE, **values})):
                 raise Unsolved(f"joint feedback at {p} does not justify its prefix from absence")
         previous = after
     return out
