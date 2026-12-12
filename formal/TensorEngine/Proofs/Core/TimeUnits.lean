@@ -49,7 +49,7 @@ theorem wf_unitShift (hf : f.wf = true) : (unitShift E f).wf = true := by
   simpa [unitShift, wf, List.all_eq_true] using hf
 
 /-- In `sde.schedule`, computing step noise from the shifted token noise and batch agrees with shifting
-    the resulting power law. The global batch factor of `sde._summed` does not enter this arithmetic. -/
+    the power law before applying the gradient unit and global batch factor of `sde.seen_scale`. -/
 theorem unitShift_ops (hb : "batch" ∈ A) (hd : "tokens" ∈ A) (hf : f.wf = true) (hg : g.wf = true)
     (k : Rat) :
     sval A w (unitShift E (Scale.max f g)) = sval A w (Scale.max (unitShift E f) (unitShift E g)) ∧
