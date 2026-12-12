@@ -1205,18 +1205,19 @@ class Primitive:
             fold = defn.out
             if fold.name and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
                 return (Dim(SUMMED, fold.count),)
-        from ..defn.layout import reduced_counts
-        if defn is not None and (counts := reduced_counts(defn.out)):
-            return counts
+        if defn is not None:
+            from ..defn.layout import mixture_axis
+            if (axis := mixture_axis(defn.out)) is not None:
+                return (Dim(AVERAGED, axis.terms),)
         averaged = self.dependence(op).averaged
         if averaged is not None:
             return (Dim(AVERAGED, averaged),)
-        defn = self.defn(op)
         if defn is None:
             return ()
         # A reduction's explicit features already have dims. Name its implicit axes once.
-        axes = {lab for t in term.walk(defn.out) if isinstance(t, term.Red) and t.name
-                for lab in t.over if lab.sort in (term.BATCH, term.POSITION, term.KEY) and lab.count is not None}
+        axes = {lab for t in term.walk(defn.out) if isinstance(t, (term.Red, term.Ein)) and t.name
+                for lab in contractions.summed(t)
+                if lab.sort in (term.BATCH, term.POSITION, term.KEY) and lab.count is not None}
         return (Dim(SUMMED, sum((lab.count for lab in axes), ONE)),) if axes else ()
 
     def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:

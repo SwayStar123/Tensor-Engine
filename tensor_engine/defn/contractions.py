@@ -6,8 +6,7 @@ from . import term
 
 
 def contracts(t: term.Term) -> bool:
-    return isinstance(t, (term.Red, term.Rec)) or (
-        isinstance(t, term.Ein) and any(l not in t.labels for a in t.args for l in a.labels))
+    return isinstance(t, (term.Red, term.Rec)) or isinstance(t, term.Ein) and bool(summed(t))
 
 
 def output_layout(op, defn: term.Defn):
@@ -64,3 +63,10 @@ def tap_counts(defn: term.Defn):
                         and any(isinstance(w, term.Param) and tap in w.labels for w in t.args)):
                     k = a.ix.kernel
                     yield BaseCount("taps", f"taps {k.name}", k.size, k.base_size)
+
+
+def summed(t):
+    """The axes bound by a reduction or contraction."""
+    if isinstance(t, term.Red):
+        return t.over
+    return tuple(dict.fromkeys(lab for a in t.args for lab in a.labels if lab not in t.labels))
