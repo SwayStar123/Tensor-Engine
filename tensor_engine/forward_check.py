@@ -28,7 +28,6 @@ from .errors import FrontendError
 NUMBER = "<number>"     # the slot of a literal number in an operation's form
 # a constant the tracer stores on the traced module (FX's tensor constants, `frontend.EXPORT_CONSTANT`)
 GENERATED_CONSTANT = re.compile(r"(_tensor_constant|_tensor_engine_export_constant_)\d+")
-TRACER_MARKS = frozenset({"_is_torch_compile"})     # what Dynamo writes on a module it traces, whatever its values
 REMEDY = ("the coefficients are for the traced function: build the target with the forward the traced builds ran (e.g. "
           "a gain or size policy fixed across proxy and target), or trace and tune a proxy in the target's regime")
 

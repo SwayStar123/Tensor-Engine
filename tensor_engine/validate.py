@@ -104,10 +104,10 @@ from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_para
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .forward_check import GENERATED_CONSTANT, TRACER_MARKS, qualified
-from .frontend import (_MULTIPLIERS, _canonical, _fingerprint, _forward_state, _global_generators, _setup_state,
-                       _state_of, _symbolic_trace, canonical_graph, child_path, node_block, original_parameter_name,
-                       stack_member, stack_stream, stream_inputs, trace)
+from .forward_check import GENERATED_CONSTANT, qualified
+from .frontend import (_MULTIPLIERS, _canonical, _deep_copy, _fingerprint, _forward_state, _global_generators,
+                       _setup_state, _state_of, _symbolic_trace, canonical_graph, child_path, node_block,
+                       original_parameter_name, stack_member, stack_stream, stream_inputs, trace)
 from .fused_reference import module_call, module_parameters, reference
 from .fx_ops import VARYING_READS, storages
 
@@ -3310,14 +3310,22 @@ def _past_crossovers(d: Derivation, rules: Mapping) -> tuple[Derivation, dict]:
             {name: replace(rule, past_crossover=()) for name, rule in rules.items()})
 
 
+@dataclass
+class _Carried:
+    """A carrier's build and graphs, its trace's key (`_Carrier.graphs`) and the state its trace left."""
+    key: tuple
+    after: tuple
+    model: torch.nn.Module
+    graph: torch.fx.GraphModule
+    train_graph: torch.fx.GraphModule
+
+
 class _Carrier:
     """A measured size's traced build, run in place of a later seed's fresh build with that build's parameters and
-    buffers loaded, its canonical graphs re-used. The run is the fresh build's own where the fresh build's state
-    (`frontend._forward_state` and its setup objects) and inputs' signature (`_input_signature`) are the carrier's at
-    its trace; that trace drew no random number, decided no rewrite on a value an input or parameter computes
-    (`fx_ops.decided_on`) and changed no state but by storing its constants and marks (`GENERATED_CONSTANT`,
-    `TRACER_MARKS`); and the loaded carrier's state is the one its trace left: a trace is then the same function of
-    that state and signature (as `Traced.check_forward` takes it to be)."""
+    buffers loaded, its canonical graphs re-used. The run is the fresh build's own where the trace is the same function
+    of what the key holds (as `Traced.check_forward` takes it to be): it drew no random number, decided no rewrite on
+    an input's or parameter's value (`fx_ops.decided_on`), stored no constant computed from a parameter's
+    (`_parameter_free`) and changed no state but its constants and the tracer's marks."""
 
     def __init__(self, traced, base_structure: Mapping):
         self.traced, self.base_structure, self.held = traced, base_structure, None
@@ -3327,67 +3335,101 @@ class _Carrier:
         each graph's nodes checked to be the traced build's (`_corresponds`)."""
         traced = self.traced
         traced.hold_modes(model.eval())     # as each trace leaves it
-        key = (_built_state(model), _input_signature(inputs))
-        if self.held is not None and key == self.held[0] and self._loaded(model):
-            return self.held[2:]
+        key = (_built_state(model), _input_signature(inputs), _trace_globals())
+        if self.held is not None and key == self.held.key and self._loaded(model):
+            return self.held.model, self.held.graph, self.held.train_graph
         drawn, names = _generators(), {*vars(model), *model._buffers}
+        free = key[0][0] is not None and key[1] is not None and _parameter_free(model, inputs, traced.use_export)
         graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]    # its record runs: unheld
         traced.hold_modes(model.train())    # a forward reading ``self.training`` traces per mode
         train_graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
         traced.hold_modes(model.eval())
         for built, mode in ((graph, "eval"), (train_graph, "training")):
             _corresponds(_node_layout(built, traced.stack_outside)[1], self.base_structure, f"{what}, {mode} mode")
-        stored = {*vars(model), *model._buffers} - names
-        reusable = (key[0][0] is not None and drawn == _generators()
+        stored = frozenset({*vars(model), *model._buffers} - names)
+        reusable = (free and drawn == _generators()
                     and not any(VARYING_READS in built.meta for built in (graph, train_graph))
-                    and all(GENERATED_CONSTANT.fullmatch(name) or name in TRACER_MARKS for name in stored)
-                    and _state_without(model, stored) == key[0])
-        self.held = (key, _built_state(model), model, graph, train_graph) if reusable else None
+                    and all(GENERATED_CONSTANT.fullmatch(name) or name in _tracer_marks(traced.use_export)
+                            for name in stored)
+                    and (_forward_state(model, stored), _setup_state(model)) == key[0])
+        self.held = _Carried(key, _built_state(model), model, graph, train_graph) if reusable else None
         return model, graph, train_graph
 
     def _loaded(self, model) -> bool:
-        """Load ``model``'s parameters and buffers into the carrier (which holds them and its trace's constants), its
-        gradients cleared: whether its state is then the one its trace left."""
-        carrier = self.held[2]
+        """Load ``model``'s parameters and buffers into the carrier (which also holds its trace's constants), gradients
+        cleared: whether its state is then the one its trace left."""
+        carrier = self.held.model
         with torch.no_grad():
             for named in ("named_parameters", "named_buffers"):
                 own = dict(getattr(carrier, named)(remove_duplicate=False))
-                for name, tensor in getattr(model, named)(remove_duplicate=False):
+                fresh = dict(getattr(model, named)(remove_duplicate=False))
+                if not fresh.keys() <= own.keys():
+                    return False
+                for name, tensor in fresh.items():
                     own[name].copy_(tensor)
                     own[name].grad = None
-        return _built_state(carrier) == self.held[1]
+        return _built_state(carrier) == self.held.after
 
 
 def _built_state(model) -> tuple:
     return _forward_state(model), _setup_state(model)
 
 
-def _state_without(model, names: set) -> tuple:
-    """``model``'s `_built_state` with its own attributes and buffers ``names`` set aside."""
-    held = {name: vars(model).pop(name) for name in names & vars(model).keys()}
-    buffers = {name: model._buffers.pop(name) for name in names & model._buffers.keys()}
+def _parameter_free(model, inputs: tuple, use_export: bool) -> Passed:
+    """Whether tracing ``model`` stores no constant computed from its parameters' entries (which the key leaves out):
+    traced again on a copy holding them, and the inputs, on the meta device, no constant it stores is there (a trace
+    failing so: not shown)."""
+    memo = {id(p): torch.nn.Parameter(p.detach().to("meta"), p.requires_grad) for p in model.parameters()}
+    copy = _deep_copy(model, memo)
+    names = {*vars(copy), *copy._buffers}
     try:
-        return _built_state(model)
-    finally:
-        vars(model).update(held)
-        model._buffers.update(buffers)
+        _symbolic_trace(copy, torch.utils._pytree.tree_map(lambda x: x.to("meta") if isinstance(x, torch.Tensor)
+                                                           else x, inputs), use_export=use_export)
+    except FrontendError:
+        return False
+    return not any(isinstance(value, torch.Tensor) and value.is_meta
+                   for name in {*vars(copy), *copy._buffers} - names
+                   for value in [vars(copy).get(name, copy._buffers.get(name))])
 
 
-def _input_signature(inputs: tuple) -> tuple:
-    """What a trace may read of ``inputs`` but their entries: their structure and other values, and each tensor's
-    dtype, shape, layout, strides, offset, device, grad flag and which storage it shares with which."""
-    leaves, spec = torch.utils._pytree.tree_flatten(list(inputs))
-    shared: dict = {}
-    return str(spec), tuple(
-        (x.dtype, tuple(x.shape), x.layout, x.stride() if x.layout == torch.strided else None,
-         x.storage_offset() if x.layout == torch.strided else None, str(x.device), x.requires_grad,
-         shared.setdefault(frozenset(storages(x)), len(shared))) if isinstance(x, torch.Tensor) else _state_of(x)
-        for x in leaves)
+class _Plain(torch.nn.Module):
+    def forward(self, x):
+        return x * 2
+
+
+@cache
+def _tracer_marks(use_export: bool) -> frozenset:
+    """The attributes a trace (`frontend._symbolic_trace`) writes on a module whatever it computes: those a plain one
+    gains (on the traced module itself, not its children)."""
+    model = _Plain()
+    names = {*vars(model), *model._buffers}
+    _symbolic_trace(model, (torch.ones(2),), use_export=use_export)
+    return frozenset({*vars(model), *model._buffers} - names)
+
+
+def _trace_globals() -> tuple:
+    """The process state a trace may bake in: the `multiplier` markers' values, the default dtype, autocast and grad
+    modes."""
+    return (_state_of(dict(_MULTIPLIERS)), torch.get_default_dtype(), torch.is_grad_enabled(),
+            torch.is_inference_mode_enabled(), torch.is_autocast_enabled("cpu"), torch.is_autocast_enabled("cuda"))
 
 
 def _generators() -> bytes:
     """The global generators a traced forward may draw from (`frontend._global_generators`, and CUDA's)."""
     return _fingerprint([get() for get, _ in _global_generators()] + list(_rng_state()[1]))
+
+
+def _input_signature(inputs: tuple) -> tuple | None:
+    """What a trace may read of ``inputs`` but their entries: their structure, and each tensor's type, dtype, shape,
+    strides, offset, device, grad, conjugate and negative bits, and which storage it shares with which. None (no
+    signature) for a non-tensor input or a tensor that is not a dense, unquantized one."""
+    leaves, spec = torch.utils._pytree.tree_flatten(list(inputs))
+    if not all(isinstance(x, torch.Tensor) and x.layout == torch.strided and not x.is_quantized for x in leaves):
+        return None
+    shared: dict = {}
+    return str(spec), tuple((type(x), x.dtype, tuple(x.shape), x.stride(), x.storage_offset(), str(x.device),
+                             x.requires_grad, x.is_conj(), x.is_neg(),
+                             shared.setdefault(frozenset(storages(x)), len(shared))) for x in leaves)
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str, ratios,

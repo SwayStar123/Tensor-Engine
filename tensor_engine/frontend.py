@@ -961,7 +961,10 @@ class Traced:
         builder consumes continuing the probes' power laws on the target folded to one block per stack
         (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
         the scale changes, not when only a global its forward reads does, nor for another model of a passed state and
-        scale (`passed`; hooks and parameter sharing checked on each). ``scale`` names every traced axis."""
+        scale (`passed`; hooks and parameter sharing checked on each). ``scale`` names every traced axis.
+
+        `passed` rests on the check reading no parameter value: the builder reads module settings, literals, grad flags
+        and sharing, and a fold's records only to match a fixed table (`_rotary_candidates`: a buffer's or literal's)."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
@@ -1016,10 +1019,7 @@ class Traced:
         """Build the probes again with each distinct fold of the target appended (`_fold`: fold k runs each stack's
         k-th block, or its last), so that every reading of the builder is checked at the target's scale
         (`_Builder.law`). A fold whose blocks hold an earlier fold's literals and state (`_forward_state`) is skipped.
-        Parameters are the target's, constant-initialised ones at the trace's constant as setup gives them. `passed`
-        rests on the builder reading no random-init parameter entry: its readings (`Reads`) are module settings,
-        literal arguments and parameters' grad flags and sharing, and the folds' records only where a fixed table is
-        matched (`_rotary_candidates`: a buffer's or literal's)."""
+        Parameters are the target's, constant-initialised ones at the trace's constant as setup gives them."""
         probes = self.forward.probes
         nodes = list(gm.graph.nodes)
         digests = {block: (tuple((type(v).__qualname__, v) for k in indices for v in target[k].numbers),
@@ -2657,10 +2657,13 @@ def _setup_writes(model: nn.Module) -> list[tuple[str, str, float]]:
             if getattr(model.get_submodule(path), name) == value]
 
 
-def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
-    """Bytes equal for equal buffers and parameter dtypes, shapes, layouts, grad flags and sharing (values aside)."""
+def _state_digest(model: nn.Module, contents: list | None = None, skip: frozenset = frozenset()) -> bytes:
+    """Bytes equal for equal buffers (but ``skip``) and parameter dtypes, shapes, layouts, grad flags and sharing
+    (values aside)."""
     digest = hashlib.sha256()
     for name, buffer in model.named_buffers(remove_duplicate=False):
+        if name in skip:
+            continue
         digest.update(repr((name, buffer.dtype, tuple(buffer.shape), _entries(buffer, contents))).encode())
     parameters = {original_parameter_name(name): (parameter.dtype, tuple(parameter.shape), parameter.requires_grad,
                                                   str(parameter.device), tuple(parameter.stride()),
@@ -2693,14 +2696,15 @@ def _refuse_hooks(model: nn.Module) -> None:
         raise FrontendError("global module hooks run code the trace does not see; register them after setup")
 
 
-def _forward_state(model: nn.Module) -> bytes | None:
+def _forward_state(model: nn.Module, skip: frozenset = frozenset()) -> bytes | None:
     """A digest of ``model``'s forward-relevant state: each module's class (user classes' methods by code, constants and
     closure, and class attributes; library code by name, `_library`), attributes, the globals its methods read, and
     every tensor's entries and layout (device, stride, offset; parameters' entries aside), without setup's own
     multipliers (`_isolated`). None when a tensor is on the meta device: its entries cannot be verified. A state this
-    cannot encode stably reads as changed; one it cannot read at all (`_hidden_bytes`) is refused."""
+    cannot encode stably reads as changed; one it cannot read at all (`_hidden_bytes`) is refused. ``skip``: the
+    model's own attributes and buffers left out."""
     contents = []
-    structure = _state(model, contents)
+    structure = _state(model, contents, skip=skip)
     if None in contents or any(p.device.type == "meta" for p in model.parameters()):
         return None
     return hashlib.sha256(structure + repr(contents).encode()).digest()
@@ -2719,7 +2723,8 @@ def _setup_state(model: nn.Module) -> tuple:
     return _state_of(found)
 
 
-def _state(model: nn.Module, contents: list | None, memo: dict | None = None) -> bytes:
+def _state(model: nn.Module, contents: list | None, memo: dict | None = None,
+           skip: frozenset = frozenset()) -> bytes:
     digest, memo = hashlib.sha256(), {} if memo is None else memo
     for path, module in model.named_modules(remove_duplicate=False):    # encoded below: met again, only their index
         if "parametrizations" not in path.split("."):
@@ -2730,7 +2735,7 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
         if "parametrizations" in path.split("."):
             continue
         state = {key: written.get((path, key), value) for key, value in vars(module).items()   # setup's writes: traced
-                 if key not in _MODULE_REGISTRIES and not is_setup(value)}
+                 if key not in _MODULE_REGISTRIES and not is_setup(value) and (path or key not in skip)}
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
             state[hooks] = [hook for hook in state[hooks].values() if not is_setup(hook)]
         foreign = {name: [encode(step) for step in chain if not is_setup(step)]
@@ -2741,7 +2746,7 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
         methods = [(qualified(cls), _class_members(cls))       # each class's own: `super()` reads it
                    for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]]
         digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
-    digest.update(_state_digest(model, contents))
+    digest.update(_state_digest(model, contents, skip))
     return digest.digest()
 
 

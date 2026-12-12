@@ -513,7 +513,7 @@ class ShiftedMLP(BiaslessMLP):
 
     def __init__(self, width):
         super().__init__(width)
-        self.shift = torch.linspace(-1, 1, 8)
+        self.shift = torch.tensor(0.5)
 
     def forward(self, x):
         return self.down(torch.relu(self.up(x))) + self.shift
@@ -538,10 +538,11 @@ def _fresh(case, seed) -> tuple:
                                  {"width": case.width}, "cpu", "gaussian")
 
 
-def _carried(case, seed, edit=lambda model: None) -> tuple:
-    """(the fresh build, the build measured, its eval graph, the inputs) of seed ``seed`` through the case's carrier."""
+def _carried(case, seed, edit=lambda model, inputs: inputs) -> tuple:
+    """(the fresh build, the build measured, its eval graph, the inputs) of seed ``seed`` through the case's carrier,
+    the build and its inputs first given to ``edit``."""
     fresh, inputs = _fresh(case, seed)
-    edit(fresh)
+    inputs = edit(fresh, inputs)
     return (fresh, *case.carrier.graphs(fresh, inputs, f"seed {seed}")[:2], inputs)
 
 
@@ -555,23 +556,28 @@ def _run(graph, traced, inputs) -> list:
             *((name, p.grad) for name, p in graph.named_parameters())]
 
 
+def _as_fresh(case, seed, graph, inputs, edit=lambda model, inputs: inputs) -> bool:
+    """Whether ``graph`` on ``inputs`` runs to the bit as seed ``seed``'s fresh build's own trace (``edit`` given)."""
+    alone, own_inputs = _fresh(case, seed)
+    own_inputs = edit(alone, own_inputs)
+    case.carrier.traced.hold_modes(alone.eval())
+    found = _run(graph, case.carrier.traced, inputs)
+    expected = _run(canonical_graph(alone, own_inputs, use_export=case.carrier.traced.use_export)[0],
+                    case.carrier.traced, own_inputs)
+    return [entry[0] for entry in found] == [entry[0] for entry in expected] and all(
+        (x is None and y is None) or torch.equal(x, y) for a, b in zip(found, expected) for x, y in zip(a[1:], b[1:]))
+
+
 @pytest.mark.parametrize("build, use_export", [(NormedMLP, False), (ShiftedMLP, True)], ids=["batch_norm", "export"])
 def test_a_carried_seed_runs_as_its_fresh_trace(build, use_export):
     """`validate._Carrier`: a later seed runs on the first seed's build and graphs with its own parameters and buffers
-    loaded over a step and a training pass (moved weights and running statistics, gradients left), every node value
-    and gradient and every parameter gradient equal to the bit to its fresh build's own trace's; under torch.export the
-    carrier also holds the constant buffers its trace stored."""
+    loaded over a step and a training pass (moved weights and running statistics, gradients left), as its fresh build's
+    own trace to the bit; under torch.export the carrier also holds the constant buffer its trace stored."""
     case = _carrier(build, use_export=use_export)
     for seed in (0, 1):
         fresh, model, graph, inputs = _carried(case, seed)
         assert (model is fresh) == (seed == 0)
-        alone, own_inputs = _fresh(case, seed)
-        found = _run(graph, case.carrier.traced, inputs)
-        case.carrier.traced.hold_modes(alone.eval())
-        expected = _run(canonical_graph(alone, own_inputs, use_export=use_export)[0], case.carrier.traced, own_inputs)
-        assert [entry[0] for entry in found] == [entry[0] for entry in expected]
-        assert all((x is None and y is None) or torch.equal(x, y)
-                   for a, b in zip(found, expected) for x, y in zip(a[1:], b[1:]))
+        assert _as_fresh(case, seed, graph, inputs)
         torch.optim.SGD(model.parameters(), lr=0.1).step()
         model.train()(*inputs)
         case.carrier.traced.hold_modes(model.eval())     # as a measured seed leaves it
@@ -597,31 +603,66 @@ def test_a_carrier_is_not_reused_for_another_state_or_a_trace_that_draws_or_writ
     case = _carrier({"dropout": TrainingDropout, "side effect": CountingMLP}.get(planted, BiaslessMLP))
     _carried(case, 0)
     assert (case.carrier.held is None) == (planted != "attribute")
-    edit = (lambda model: setattr(model, "gain", 2.0)) if planted == "attribute" else lambda model: None
-    fresh, model = _carried(case, 1, edit)[:2]
+    gained = lambda model, inputs: setattr(model, "gain", 2.0) or inputs  # noqa: E731
+    fresh, model = _carried(case, 1, gained if planted == "attribute" else lambda model, inputs: inputs)[:2]
     assert model is fresh
-    if planted == "attribute":      # the changed build carries on
-        fresh, model = _carried(case, 2, edit)[:2]
-        assert model is not fresh
+    if planted == "attribute":      # the changed build carries the next changed seed; an unchanged one is traced again
+        assert [fresh is not model for fresh, model, *_ in (_carried(case, 2, gained), _carried(case, 3),
+                                                            _carried(case, 4))] == [True, False, True]
 
 
-def test_a_carrier_is_reused_only_for_inputs_of_its_signature():
-    """An example drawing its input's layout per seed (contiguous or a transpose's view): a seed is carried only at the
-    carrier's traced inputs' signature (planted: other strides, which a trace may read), and some seed is (clean)."""
-    from tensor_engine.validate import _input_signature
+class ParameterConstant(nn.Module):
+    """A forward reaching a parameter's entries other than by attribute: FX stores the value it computes as a constant."""
 
-    def example(model):
-        x = torch.randn(16, 8)
-        return (x.t() if torch.randint(2, ()) else x.t().contiguous(),)
+    def __init__(self, width=16):
+        super().__init__()
+        self.lin = nn.Linear(width, width, bias=False)
 
-    case = _carrier(BiaslessMLP, example)
-    carried = []
-    for seed in range(8):
-        held = case.carrier.held
-        fresh, model, _, inputs = _carried(case, seed)
-        carried.append(model is not fresh)
-        assert (model is not fresh) == (held is not None and held[0][1] == _input_signature(inputs))
-    assert True in carried and False in carried[1:]
+    def forward(self, x):
+        return self.lin(x) + list(self.parameters())[0].abs().sum()
+
+
+def test_a_trace_storing_a_parameter_computed_constant_is_not_carried():
+    """Planted: the trace stores seed 0's value, which a later seed's fresh trace computes anew (`_parameter_free`);
+    clean: the same forward through its attribute (`ParameterRead`) is carried, as its fresh trace to the bit."""
+    from tensor_engine import validate
+    held = SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: model)
+    for cls in (ParameterConstant, ParameterRead):
+        carrier = validate._Carrier(held, _node_layout(canonical_graph(cls(), (torch.randn(3, 16),))[0], {})[1])
+        for seed in (0, 1):
+            torch.manual_seed(seed)
+            fresh, inputs = cls(), (torch.randn(3, 16),)
+            model, graph, _ = carrier.graphs(fresh, inputs, f"seed {seed}")
+            torch.manual_seed(seed)
+            assert torch.equal(graph(*inputs), canonical_graph(cls(), inputs)[0](*inputs))
+        assert (model is fresh) == (cls is ParameterConstant)
+
+
+class ParameterRead(ParameterConstant):
+    def forward(self, x):
+        return self.lin(x) + self.lin.weight.abs().sum()
+
+
+class CastMLP(BiaslessMLP):
+    """Two inputs, cast to the weights' dtype: builds that trace alike for each input's dtype, grad flag and aliasing."""
+
+    def forward(self, x, y):
+        return self.down(torch.relu(self.up(x.float()) + self.up(y.float())))
+
+
+@pytest.mark.parametrize("variant", ["same", "dtype", "requires_grad", "aliased", "strided"])
+def test_a_carrier_is_reused_only_for_inputs_of_its_signature(variant):
+    """Seed 1's inputs changed after seed 0 set the carrier up: carried only unchanged (clean), traced for itself at
+    another dtype, grad flag, aliasing or layout (planted: a trace may read each), and as its fresh trace either way."""
+    edit = {"same": lambda x, y: (x, y), "dtype": lambda x, y: (x.double(), y),
+            "requires_grad": lambda x, y: (x.requires_grad_(), y), "aliased": lambda x, y: (x, x),
+            "strided": lambda x, y: (x.t().contiguous().t(), y)}[variant]
+    pair = lambda model: (torch.randn(8, 16), torch.randn(8, 16))  # noqa: E731
+    case = _carrier(CastMLP, pair, (("x", "BF"), ("y", "BF")))
+    _carried(case, 0)
+    fresh, model, graph, inputs = _carried(case, 1, lambda model, inputs: edit(*inputs))
+    assert (model is fresh) == (variant != "same")
+    assert _as_fresh(case, 1, graph, inputs, lambda model, inputs: edit(*inputs))
 
 
 def test_a_top_k_dispatch_decided_on_its_scores_is_not_carried():
@@ -643,17 +684,18 @@ class _Decided(nn.Module):
         self.register_buffer("table", torch.ones(4))
 
     def forward(self, x):
-        return self.lin(x) + x.sum() + x.size(0) + self.table.sum()
+        return self.lin(x) + x.sum() + x.size(0) + self.table
 
 
 def test_a_rewrite_deciding_on_an_input_or_parameter_value_is_noted():
     """`fx_ops.decided_on` notes a value an input or a module's parameters compute (planted: what a carried graph may
-    not rest on), not a shape read or a stored buffer's (clean: a carrier's state holds them)."""
+    not rest on), not a shape read or a buffer the graph loads (clean: a carrier's state holds its entries)."""
     from tensor_engine.fx_ops import VARYING_READS, decided_on
     gm = torch.fx.symbolic_trace(_Decided())
     nodes = {node.name: node for node in gm.graph.nodes}
+    assert nodes["table"].op == "get_attr" and nodes["table"].target in dict(gm.named_buffers())
     record = dict.fromkeys(nodes)
-    for name in ("lin", "sum_1", "size", "_tensor_constant0"):      # the buffer's sum, a stored constant
+    for name in ("lin", "sum_1", "size", "table"):
         decided_on(nodes[name], record)
     assert gm.meta[VARYING_READS] == {"lin", "sum_1"}
 
