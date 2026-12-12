@@ -23,15 +23,19 @@ structure ObservableControl (K : ℝ) (r : ℕ) (F : P.Params → (Fin P.T → �
   difference : ∀ θ ψ, θ.Bounded K → ψ.Bounded K → ∀ z,
     |F θ z - F ψ z| ≤ lip*θ.gap ψ*(1+‖z‖^r)
 
+theorem rowWeight_enlarge (e : ℕ) (z : Fin P.T → ℝ) :
+    1+‖z‖^e ≤ 2*(1+‖z‖)^e := by
+  have h₁ : 1 ≤ (1+‖z‖)^e := one_le_pow₀ (by simp)
+  have h₂ := pow_le_pow_left₀ (norm_nonneg z) (show ‖z‖ ≤ 1+‖z‖ by linarith) e
+  linarith only [h₁,h₂]
+
 /-- The integrable Gaussian envelopes can be enlarged without changing their degree. -/
 theorem integrable_row_envelope (r : ℕ) :
     Integrable (fun z : Fin P.T → ℝ => 1+‖z‖^r) (Programs.stdPi P.T) := by
   apply Programs.integrable_stdPi_of_growth (C := 2) (r := r) (by fun_prop)
   intro z
-  have hW : 1 ≤ (1+‖z‖)^r := one_le_pow₀ (by simp)
-  have hp := pow_le_pow_left₀ (norm_nonneg z) (show ‖z‖ ≤ 1+‖z‖ by linarith) r
   rw [abs_of_nonneg (by positivity)]
-  linarith only [hW,hp]
+  exact P.rowWeight_enlarge r z
 
 /-- Lipschitz continuity of the Gaussian mean uses the same parameter gap as the sample mean. -/
 theorem observable_mean_lip {K : ℝ} {r : ℕ} {F : P.Params → (Fin P.T → ℝ) → ℝ}
@@ -61,12 +65,6 @@ theorem rowWeight_compare (e r : ℕ) (her : e ≤ r) (z : Fin P.T → ℝ) :
     rw [mul_pow]
     exact mul_le_mul_of_nonneg_left ((pow_le_pow_right₀ h her).trans
       (le_add_of_nonneg_left zero_le_one)) (by positivity)
-
-theorem rowWeight_enlarge (e : ℕ) (z : Fin P.T → ℝ) :
-    1+‖z‖^e ≤ 2*(1+‖z‖)^e := by
-  have h₁ : 1 ≤ (1+‖z‖)^e := one_le_pow₀ (by simp)
-  have h₂ := pow_le_pow_left₀ (norm_nonneg z) (show ‖z‖ ≤ 1+‖z‖ by linarith) e
-  linarith only [h₁,h₂]
 
 /-- Masking a class row only decreases its envelope. -/
 def ObservableControl.masked {K : ℝ} {r : ℕ} {F : P.Params → (Fin P.T → ℝ) → ℝ}

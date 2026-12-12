@@ -20,7 +20,7 @@ theorem netsor_initial_vectors : netsor_initial_vectors_identity := by
     IV.zV_init mat tr σ φ ψ μ (CFC.sqrt S) K, IV.zV_congr mat tr σ φ ψ μ (CFC.sqrt S) K, fun hφ hψ => ?_⟩
   · rw [IV.map_encSplit, IV.ivLaw]
     simp only [IV.ivRow_eq]
-  have hC := iv_master_complete mat tr σ μ S K hφ hψ
+  have hC := iv_master_complete mat tr σ μ S K Rate.rateIdeal_invSqRate hφ hψ
   refine ⟨⟨?_, ?_, ?_⟩, fun P q hq hlaw => ⟨?_, ?_, ?_⟩⟩
   · exact hC.1
   · exact hC.2.1
@@ -33,6 +33,6 @@ theorem netsor_initial_vectors : netsor_initial_vectors_identity := by
 /-- **TP2's BP-like master theorem with Gaussian input G-vars**, and TP1's transpose-free case. -/
 theorem netsor_bplike_inputs : netsor_bplike_inputs_identity := by
   refine ⟨fun tr φ K htr => IV.bplikeV_of_tr_false tr φ htr, ?_⟩
-  exact fun mat tr σ φ μ S ro K hφ hS hμ hro hBP => bplike_inputs mat tr σ φ μ S ro K hφ hS hμ hro hBP
+  exact fun mat tr σ φ μ S ro K hφ hS hμ hro hBP => bplike_inputs 2 mat tr σ φ μ S ro K hφ hS hμ hro hBP
 
 end TensorEngine.ProgramsAS

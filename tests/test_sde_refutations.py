@@ -12,9 +12,9 @@ import torch
 from scipy import integrate, special, stats
 
 from tensor_engine import LION
-from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
+from tensor_engine.calculus import H, Elementwise, MemoryClocks, transform_rule_data
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FIXED_MEMORY_RESPONSE,
-                               OPTIMUM_TRANSFER, H, HYBRID_LIMIT, Innovations, TrainingScale, Undetermined, schedule)
+                               OPTIMUM_TRANSFER, HYBRID_LIMIT, Innovations, TrainingScale, Undetermined, schedule)
 
 FIXED_ADAM = Elementwise(memory_class="fixed")
 WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))

@@ -40,7 +40,7 @@ theorem transfer_prefix (mode : Mode) (S : Set ℕ) (h : P.Mixed S)
       congrFun (congrFun (GenX.gvarsT_restrictD P.mat P.tr P.input (Nat.le_succ k) W) i) j
     have hfrozen (i : Fin n) (j : Fin k) : P.frozenRows (k + 1) n W i j.castSucc =
         P.frozenRows k n W i j :=
-      congrFun (congrFun (GenX.gvarsT_restrictD P.mat P.tr (Measurable.rowX 1 (P.frozen K))
+      congrFun (congrFun (GenX.gvarsT_restrictD P.mat P.tr (rowX 1 (P.frozen K))
         (Nat.le_succ k) W) i) j
     simp only [D, avg, Stab.ms, Fin.sum_univ_castSucc, hrow, hfrozen, sum_add_distrib, add_div,
       add_sub_cancel_left]

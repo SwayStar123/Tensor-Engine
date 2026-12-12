@@ -1,4 +1,5 @@
 /- Proofs of the SignFlip claims (`tensor_engine/claims/sign_flip.py`). -/
+import Mathlib.Probability.Independence.Integration
 import TensorEngine.Generated.SignFlip
 import TensorEngine.Proofs.AdamPositions.Witness
 
