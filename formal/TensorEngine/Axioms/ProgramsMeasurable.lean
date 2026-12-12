@@ -51,6 +51,8 @@ namespace TensorEngine
 #print axioms vardim_convention_i_directed_identity_holds
 #print axioms vardim_feedback_ratio_modes_identity_holds
 #print axioms vardim_rank_box_identity_holds
+#print axioms vardim_controlled_forward_identity_holds
+#print axioms vardim_directed_feedback_identity_holds
 #print axioms Programs.IV.zdot_witness
 #print axioms BorelFeedback.counterexample_c1
 #print axioms BorelFeedback.counterexample_c1b

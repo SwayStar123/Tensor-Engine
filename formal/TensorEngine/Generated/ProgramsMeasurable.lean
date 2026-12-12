@@ -25,6 +25,8 @@ import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates
 import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity
+import TensorEngine.Proofs.BorelFeedback.VarDim.Controlled
+import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
 open MeasureTheory
 open Filter
 open scoped Topology
@@ -597,5 +599,40 @@ def vardim_rank_box_identity : Prop :=
       BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1))
         (fun n => P.rankEvent (P.balanced a) .source n K) ∧
       RankBoxCorollaries P c f (R := R) (fun n => P.rankEvent (P.balanced a) .source n K)
+
+/-- Forward programs with controlled exact feedback have centred Gaussian populations, uniform tails at every minimum-width power and almost-sure tracking on polynomial lattices.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_controlled_forward_identity : Prop :=
+  open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      (h : CtrlHyp P c f unitScales) (hf : ∀ k < K, P.tr k = false),
+      (∀ k ≤ K, IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
+        ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧
+      P.Tails ⊤ .source K c f (fun _ => unitScales) (allDraws M) ∧
+      LatticeAS.{u} P c f .source Set.univ (fun _ => unitScales)
+
+/-- Input normalization permits directed ratio boxes, uniform distinct-row products, mode upgrades, reorderings and controlled one-orientation feedback.
+    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+def vardim_directed_feedback_identity : Prop :=
+  open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+      {R : ℝ} (hR : 1 ≤ R),
+      (∀ g : Edge C → ℝ, (∀ e, 0 ≤ g e) → DirectedLocal P c f (P.steinEdges K) g) ∧
+      let E := P.steinEdges K
+      (∀ _h : ∀ g ∈ gammaBox E R, ExactHyp P (P.edgeScales g) K c f ∨ HybridHyp P (P.edgeScales g) K c f,
+        DirectedBoxRate P c f E R ∧
+        BoxAS.{u} P .input c f (directedBox E R) (P.edgeScales ∘ edgeRatios E) (allDraws M) ∧
+        LatticeAS.{u} P c f .input (directedBox E R) (P.edgeScales ∘ edgeRatios E) ∧
+        (∀ n : ℕ → PosProfile C, (∀ j, n j ∈ directedBox E R) → Tendsto (fun j => minDim (n j).1) atTop atTop →
+          InProbability P .input c f n (fun j => P.edgeScales (edgeRatios E (n j)))) ∧
+        ClassExchangeable P .input K ∧ DirectedModes.{u} P c f E R) ∧
+      (∀ {ι : Type*} [Fintype ι] (A : ι → Reordered P c f),
+        (∀ i g, g ∈ gammaBox ((A i).program.steinEdges K) R →
+          ExactHyp (A i).program ((A i).program.edgeScales g) K c (A i).test ∨
+          HybridHyp (A i).program ((A i).program.edgeScales g) K c (A i).test) →
+        ReorderingConclusion P c f A R) ∧
+      ((∀ g ∈ gammaBox E R, ConstantHyp P (P.edgeScales g) K) → DirectedRigidity (K := K) P c R) ∧
+      (OneOrientation P K → CtrlHyp P c f unitScales →
+        P.Tails ⊤ .input K c f (fun _ => unitScales) (allDraws M))
 
 end TensorEngine

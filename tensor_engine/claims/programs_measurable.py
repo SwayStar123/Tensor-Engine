@@ -41,7 +41,9 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.Companion",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes",
-                                 "TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity")
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.Controlled",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.Directed")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
 AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
@@ -1019,6 +1021,51 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
 """,
 )
 
+VARDIM_CONTROLLED_FORWARD = Claim(
+    name="vardim_controlled_forward",
+    used_by="Variable-width Gaussian matrix programs with feedback; no rule consumes this claim",
+    statement="Forward programs with controlled exact feedback have centred Gaussian populations, uniform tails at every minimum-width power and almost-sure tracking on polynomial lattices.",
+    terms=(),
+    lean_identity="""
+open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+    (h : CtrlHyp P c f unitScales) (hf : ∀ k < K, P.tr k = false),
+    (∀ k ≤ K, IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
+      ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧
+    P.Tails ⊤ .source K c f (fun _ => unitScales) (allDraws M) ∧
+    LatticeAS.{u} P c f .source Set.univ (fun _ => unitScales)
+""",
+)
+
+VARDIM_DIRECTED_FEEDBACK = Claim(
+    name="vardim_directed_feedback",
+    used_by="Variable-width Gaussian matrix programs with feedback; no rule consumes this claim",
+    statement="Input normalization permits directed ratio boxes, uniform distinct-row products, mode upgrades, reorderings and controlled one-orientation feedback.",
+    terms=(),
+    lean_identity="""
+open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+    {R : ℝ} (hR : 1 ≤ R),
+    (∀ g : Edge C → ℝ, (∀ e, 0 ≤ g e) → DirectedLocal P c f (P.steinEdges K) g) ∧
+    let E := P.steinEdges K
+    (∀ _h : ∀ g ∈ gammaBox E R, ExactHyp P (P.edgeScales g) K c f ∨ HybridHyp P (P.edgeScales g) K c f,
+      DirectedBoxRate P c f E R ∧
+      BoxAS.{u} P .input c f (directedBox E R) (P.edgeScales ∘ edgeRatios E) (allDraws M) ∧
+      LatticeAS.{u} P c f .input (directedBox E R) (P.edgeScales ∘ edgeRatios E) ∧
+      (∀ n : ℕ → PosProfile C, (∀ j, n j ∈ directedBox E R) → Tendsto (fun j => minDim (n j).1) atTop atTop →
+        InProbability P .input c f n (fun j => P.edgeScales (edgeRatios E (n j)))) ∧
+      ClassExchangeable P .input K ∧ DirectedModes.{u} P c f E R) ∧
+    (∀ {ι : Type*} [Fintype ι] (A : ι → Reordered P c f),
+      (∀ i g, g ∈ gammaBox ((A i).program.steinEdges K) R →
+        ExactHyp (A i).program ((A i).program.edgeScales g) K c (A i).test ∨
+        HybridHyp (A i).program ((A i).program.edgeScales g) K c (A i).test) →
+      ReorderingConclusion P c f A R) ∧
+    ((∀ g ∈ gammaBox E R, ConstantHyp P (P.edgeScales g) K) → DirectedRigidity (K := K) P c R) ∧
+    (OneOrientation P K → CtrlHyp P c f unitScales →
+      P.Tails ⊤ .input K c f (fun _ => unitScales) (allDraws M))
+""",
+)
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
           NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
@@ -1050,6 +1097,8 @@ CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEAS
           VARDIM_INITIAL_SCALARS,
           VARDIM_CONVENTION_I_DIRECTED,
           VARDIM_FEEDBACK_RATIO_MODES,
-          VARDIM_RANK_BOX)
+          VARDIM_RANK_BOX,
+          VARDIM_CONTROLLED_FORWARD,
+          VARDIM_DIRECTED_FEEDBACK)
 
 __all__ = claim_exports(globals())

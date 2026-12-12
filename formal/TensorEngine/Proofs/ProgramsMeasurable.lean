@@ -204,4 +204,10 @@ theorem vardim_feedback_ratio_modes_identity_holds : vardim_feedback_ratio_modes
 theorem vardim_rank_box_identity_holds : vardim_rank_box_identity :=
   @BorelFeedback.VarDim.vardim_rank_box
 
+theorem vardim_controlled_forward_identity_holds : vardim_controlled_forward_identity :=
+  @BorelFeedback.VarDim.vardim_controlled_forward
+
+theorem vardim_directed_feedback_identity_holds : vardim_directed_feedback_identity :=
+  @BorelFeedback.VarDim.vardim_directed_feedback
+
 end TensorEngine
