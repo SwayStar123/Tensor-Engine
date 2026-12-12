@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.LineageRows
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
@@ -24,6 +25,10 @@ namespace TensorEngine.Core
 #print axioms signLog_sound
 
 end TensorEngine.Core
+#print axioms TensorEngine.Core.Lineage.energy_sound
+#print axioms TensorEngine.Core.Lineage.refute_sound
+#print axioms TensorEngine.Core.Lineage.Example.inhabited
+#print axioms TensorEngine.Core.Lineage.Example.fixed_inhabited
 
 namespace TensorEngine.Core.Scale
 

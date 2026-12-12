@@ -1324,7 +1324,8 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
         if producer is not None and of(producer).renormalises_output(producer):
             found.append(floor_attained("output", t).remainder)
         else:
-            rows = derivation.forward.get(t) == derivation.attained_forward.get(t) == x0
+            rows = (t not in derivation.refusal_only_attainment and
+                    derivation.forward.get(t) == derivation.attained_forward.get(t) == x0)
             strict = isinstance(change, Mono) and isinstance(x0, Mono) and change.strictly_below(x0)
             found.extend([NORMALISER_INIT_ROWS, *forward_premises(derivation, t)] if rows and strict else
                          [s for s, missing in ((NORMALISER_INIT_ATTAINED, not rows),

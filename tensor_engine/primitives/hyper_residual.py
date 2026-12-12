@@ -202,6 +202,16 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
                          mixing_bound=bound.stated, doubly_stochastic=bound.doubly_stochastic)
 
+    def keeps_energy(self, op, start, recurrence):
+        """A centred, uncorrelated start has a strictly positive copy-mean with positive probability.
+        Mixing uniformly over sources preserves positivity there, as does a nonnegative write."""
+        from . import of
+        _, mixing, write, branch = op.inputs
+        return (op.attrs["copy_axis"] in start.centred and "base_factor" not in op.attrs
+                and mixing.producer is not None and of(mixing.producer).noncancelling(mixing.producer)
+                and all(0 in copies[mixing.name] for _, copies in recurrence.states)
+                and all(entry_floor(t) in (POSITIVE, NONNEGATIVE) for t in (write, branch)))
+
     def keeps_stream_moment(self, op, base):
         """The stream's mean over its copy axis where the mixing is exactly doubly stochastic (its producer's
         `MixingBound.doubly_stochastic`): mean(Y) = mean(X) + s c_bar b, and at init the branch is odd in a fresh draw

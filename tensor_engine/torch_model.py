@@ -37,7 +37,7 @@ from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, Status, require_rule_init, rule_for
 from . import roles
 from . import torch_ops as ops
-from .own_rows import OwnNumbers, OwnRow, own_rows
+from .own_rows import OwnNumbers, OwnRow, own_rows, unit_rescales
 from .primitives import of
 from .primitives.base import Moments, weight_std
 from .primitives.route import Run
@@ -225,7 +225,15 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, refuted=self._refuted)
+
+    def _refuted(self, op: Op, premise: str) -> bool | None:
+        key = op.output.name, premise
+        if self.derivation is not None:
+            return key in self.derivation.refuted_premises
+        if not self.rules or any(rule.refuted_premises is None for rule in self.rules.values()):
+            return None
+        return any(key in rule.refuted_premises for rule in self.rules.values())
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -369,8 +377,7 @@ class GraphModel(torch.nn.Module):
                 y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
-            if (make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed
-                    and op not in self._fact_producers):
+            if make_unit and y[0] > 0 and not fixed and unit_rescales(op, self.own_rows, self._fact_producers):
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}

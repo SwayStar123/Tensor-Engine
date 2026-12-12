@@ -2606,6 +2606,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`signLog_sound`) decides Σ q ln r exactly, ties included, for every comparison `certified` made (`sign_of_log`,
   `product_is_one` and their helpers deleted; 14x faster cold); `unit-shift` (`sval_unitShift`) is the one op reading a
   routed parameter's batch and tokens. Without the core these comparisons refuse. Release rules unchanged (182).
+- **Init lineage (2026-12-12, O8).** `Lineage.refute_sound` covers leading copies, dominant offsets through
+  homogeneous maps and shifted rows. A failed mean law alone withholds constants, not exponents.
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.

@@ -461,6 +461,8 @@ formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Gradient.lean
+formal/TensorEngine/Core/Lineage.lean
+formal/TensorEngine/Core/LineageApi.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
@@ -1237,6 +1239,8 @@ formal/TensorEngine/Proofs/Core/Erf.lean
 formal/TensorEngine/Proofs/Core/Floor.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Gradient.lean
+formal/TensorEngine/Proofs/Core/Lineage.lean
+formal/TensorEngine/Proofs/Core/LineageRows.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean

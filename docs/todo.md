@@ -196,9 +196,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
-    - Structure-visible premise violations (O27 done, c2c6387ba3) still open: a uniform shift of same-scale centred
-      rows refutes `LAYER_NORM_UNCORRELATED`; non-affine mean-carrying maps (ReLU of a dominant offset) are not read;
-      the lineage and ray checks are Python (refusal-only): port to the core.
+    - Structure-visible premise violations: further mean maps, joint fixed-row certificates, partially tied
+      leading faces and shared lineage DAGs beyond the expansion budget.
     - A linear sum coherent along every growing summed dim reads `linear_init_coherent` as a lower bound, but a
       fixed summed dim its slices vary along (the slices' coefficients c_r) is outside the claim's single c: the
       slice means' sum is not shown non-cancelling.

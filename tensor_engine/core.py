@@ -380,6 +380,45 @@ def _optional(value, write: Callable) -> str:
     return "_" if value is None else write(value)
 
 
+def lineage_source(key: int, coord: int, scale: Scale, orth: bool, white: bool = False) -> str:
+    return f"s {key} {coord} {_scale(scale)} {int(orth)} {int(white)}"
+
+
+def lineage_opaque(key: int, coord: int) -> str:
+    return f"u {key} {coord}"
+
+
+@verified(lambda term, live: False)
+def lineage_energy(term: str, live: Collection[int]) -> bool:
+    """A nonzero multiple of one certified source after collecting all identical terms."""
+    keys = " ".join(map(str, live))
+    return _truth(ask(f"lineage.energy {len(live)} {keys} {term}"))
+
+
+def lineage_mul(c: Fraction, power: Mono, term: str) -> str:
+    return f"* {_fraction(c)} {_mono(power)} {term}"
+
+
+def lineage_add(left: str, right: str) -> str:
+    return f"+ {left} {right}"
+
+
+def lineage_bend(branch: str, term: str) -> str:
+    return f"b {branch} {term}"
+
+
+@verified(lambda write, size, term, fixed=0: {})
+def lineage(write: bool, size: Mono, term: str, fixed: int = 0) -> dict[str, str | None]:
+    """Every refuted init premise and its witness ray; no refutation without the core."""
+    from .exponents import ray_label
+    tokens = iter(ask(f"lineage {int(write)} {_mono(size)} {fixed} {term}").split())
+    failures = {}
+    for name in tokens:
+        ray = read_mono(tokens)._powers
+        failures[name] = ray_label(dict(ray)) if ray else None
+    return failures
+
+
 def _step(d: TimeStep) -> str:
     return " ".join([_fraction(d.degree), _optional(d.damped, _fraction), str(int(d.matched)), _scale(d.mu),
                      _scale(d.sized), _optional(d.eps, _scale)])
@@ -473,7 +512,8 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ")):
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ",
+                            "lineage ", "lineage.energy ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

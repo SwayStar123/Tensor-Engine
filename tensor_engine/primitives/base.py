@@ -736,7 +736,7 @@ class Primitive:
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
-        """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
+        """Premises and decisions at the solved scales; a refutation replaces that use's premise."""
         return ()
 
     def contraction_certificate(self, op: Op):
@@ -1099,7 +1099,7 @@ class Primitive:
         Top: no exact scalar multiple is known."""
         return None
 
-    def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
+    def premise_scale_inputs(self, op: Op) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
         Top: no extra attainment is requested."""
         return ()
@@ -1115,6 +1115,11 @@ class Primitive:
         (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
         of its one input where it is not smooth, else (); None otherwise.
         Top: not read as a scalar map."""
+        return None
+
+    def half_line_term(self, op: Op) -> str | None:
+        """A positively homogeneous scalar map in the half-line calculus (Core/Moment).
+        Top: no homogeneous branches known; the map ends the lineage."""
         return None
 
     def kinked(self, op: Op) -> bool:
@@ -1843,6 +1848,10 @@ class KeepsStreamMoment:
         (and, over ``base.mean_over``, its mean's) is at least the input's, so the stream keeps its start's as a lower
         bound (`Stream.base_value`); None: not derived."""
         raise NotImplementedError(f"{type(self).__name__} inherits keeps_stream_moment without its rule")
+
+    def keeps_energy(self, op: Op, start: "Base", recurrence) -> bool:
+        """A single update repeated alone keeps positive energy from a positive start (not a scale bound)."""
+        return False
 
     def premised_retention(self, op: Op, base: "Base") -> "Retention | None":
         """Where it does not keep the moment (`keeps_stream_moment`): the share of it one block keeps under a premise
