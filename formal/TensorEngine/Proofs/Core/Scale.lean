@@ -200,7 +200,7 @@ theorem search_none {F : List Exp} {Hs : List (List Exp)} {rows : List Exp}
     · rw [ite_eq_right hpruned] at h
       intro ⟨hrows, hgroups⟩
       obtain ⟨a, ha, hbelow⟩ := hgroups H (by simp)
-      have hkeep : a ∈ H.filter (fun h => !F.any (Exp.le · h)) := by
+      have hkeep : a ∈ searchOptions F H := by
         refine List.mem_filter.mpr ⟨ha, ?_⟩
         simp only [Bool.not_eq_true', Bool.eq_false_iff]
         intro hany

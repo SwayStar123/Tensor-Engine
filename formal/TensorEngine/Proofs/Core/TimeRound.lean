@@ -433,8 +433,19 @@ theorem round_roundTrip {table : List (String × Param)} {ts us vs ts' us' vs' :
     (ht : params.run ts = .ok (table, ts')) (hr : (orders (table.map Prod.fst)).run us = .ok (r, us'))
     (hx : (state (table.map Prod.fst)).run vs = .ok (x, vs'))
     (he : round (fun n => (table.lookup n).getD default) (table.map Prod.fst) k r up x = .ok y) :
-    roundTrip (table.map Prod.fst) y = if fits (table.map Prod.fst) y then .ok y else .error countError := by
+    let names := table.map Prod.fst
+    roundTrip names y = (if fits names y then .ok y else .error countError) ∧
+    ∀ pre text, emit names y = .ok text →
+      (state names).run ((tokens (pre ++ " " ++ text)).drop (tokens pre).length) = .ok (y, []) := by
   obtain ⟨hn, hp⟩ := Post.params_valid.ok ht
-  exact roundTrip_eq hn (valid_round hp (Post.orders_valid.ok hr) (Post.state_valid.ok hx) he)
+  have hy := valid_round hp (Post.orders_valid.ok hr) (Post.state_valid.ok hx) he
+  refine ⟨roundTrip_eq hn hy, fun pre text hout => ?_⟩
+  unfold emit at hout
+  split at hout
+  · rename_i hfit
+    cases hout
+    rw [tokens_append, List.drop_left]
+    exact parse_showState hn hy hfit
+  · contradiction
 
 end TensorEngine.Core.Time

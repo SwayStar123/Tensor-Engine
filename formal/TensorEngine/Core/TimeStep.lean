@@ -39,19 +39,23 @@ private def cheap (s : Scale) : Scale :=
   let groups := s.map fun g => thin (fun m rest => rest.any (Exp.le · m)) g.eraseDups []
   thin (fun g rest => rest.any (groupLe g ·)) groups.eraseDups []
 
-/-- Cap the LP calls per comparison: one proposal per node in `Scale.search`, at most one child per
-    monomial of the next group. Saturate the full-tree bound just beyond the budget. -/
+/-- One LP proposal per search node. Count the tree remaining after each left group's
+    componentwise exclusions, saturating past the budget. -/
 def within (budget : Nat) (x y : Scale) : Bool :=
-  x.length * y.foldr (fun g size => min (budget + 1) (1 + g.length * size)) 1 ≤ budget
+  x.length ≤ budget && x.foldl (fun cost F =>
+    if cost > budget then cost else
+    cost + y.foldr (fun H size => min (budget + 1) (1 + (Scale.searchOptions F H).length * size)) 1) 0 ≤ budget
 
 def quickLe (budget : Nat) (x y : Scale) : Bool :=
   x.wf && y.wf && (x.all (fun g => y.any (groupLe g ·)) || within budget x y && holds (Scale.le x y))
+
+private def mixed (s : Scale) : Bool := s.length > 1 && s.any (fun g => g.length > 1)
 
 /-- Propose a pure min or max from the pieces above or below the envelope, then remove redundant terms
     even inside groups. A term can be redundant against the whole envelope but essential to its own group. -/
 private def proposeCompact (budget : Nat) (s : Scale) : Scale := Id.run do
   let mut t := s
-  if t.length > 1 && t.any (fun g => g.length > 1) then
+  if mixed t then
     let ms := t.flatten.eraseDups
     let above := ms.filter fun m => quickLe budget t [[m]]
     if !above.isEmpty && quickLe budget [above] t then
@@ -67,12 +71,13 @@ def reduceTo (budget : Nat) (s t : Scale) : Scale :=
   if t.flatten.length < s.flatten.length && t.flatten.all (· ∈ s.flatten) &&
       quickLe budget t s && quickLe budget s t then t else s
 
-/-- At most 4n + 4 comparisons: two per piece for the pure forms, two for the envelopes,
-    n term and at most n group deletions, then both directions of equality. -/
+/-- A pure min or max tries at most n deletions and checks equality both ways. A mixed form
+    tries both pure forms (2n + 2), up to n term and n group deletions and the two final checks. -/
 def compact (s : Scale) : Scale :=
   if s matches [[_]] then s else
   let t := reduceTo 0 s (cheap s)
-  let budget := 512 / (4 * t.flatten.length + 4)
+  let n := t.flatten.length
+  let budget := 512 / (if mixed t then 4 * n + 4 else n + 2)
   if budget = 0 then t else reduceTo budget t (proposeCompact budget t)
 
 /-- Keep the new reading recognisably covered, even when a comparison is undecided (`join_idem`). -/
