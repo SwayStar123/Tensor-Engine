@@ -3,14 +3,14 @@ and the core's term reads (`Core/Term.lean`) on the under-reads its statement re
 import pytest
 
 from tensor_engine import derive
-from tensor_engine.defn import counts, term
+from tensor_engine.defn import term
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import gradient_formed
 from tests.derivation_grid import GRAPHS
 
 
-def sum_names(defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str, bool]]:
+def sum_names(op, defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str, bool]]:
     """`Primitive.sum_rule`'s structure: the sums its term names, each with whether it is a forward one; a gradient's
     only where it reaches an input whose gradient is formed (``formed(index)``) or a trained parameter."""
     nodes = term.walk(defn.out)
@@ -20,7 +20,7 @@ def sum_names(defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str, bo
         if isinstance(t, term.Rec):
             live |= {id(s): reaches(a) for s, a in zip(t.at, t.args)}
             live[id(t.state)] = any(map(reaches, t.args))
-    names = {(s.what, True) for s in counts.forward_sums(defn)}
+    names = {(s.what, True) for s in of(op).forward_sums(op)}
     for t in nodes:
         if isinstance(t, term.Rec):
             names |= {(t.grad, False)} if t.grad and any(map(reaches, t.args)) else set()
@@ -53,7 +53,7 @@ def test_term_names_the_sum_rule_sums(graph):
     for op in ops:
         p = of(op)
         trained = op.param is not None and op.param.trainable
-        named = sum_names(p.defn(op), lambda i: gradient_formed(op, d, i), trained)
+        named = sum_names(op, p.defn(op), lambda i: gradient_formed(op, d, i), trained)
         assert {(a.what, a.forward) for a in p.accumulations(op, d)} == named, f"{graph} {op.output.name}"
 
 

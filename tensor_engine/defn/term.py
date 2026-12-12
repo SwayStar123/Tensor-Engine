@@ -161,6 +161,7 @@ class Sel(Term):
     along: Label = None
     k: Mono = None
     executed_k: Callable = None     # ctx -> k
+    every: bool = False             # k is every entry at every size (not just in exponent)
 
     @property
     def operands(self):

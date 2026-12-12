@@ -19,7 +19,7 @@ from ..checks import Record
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
+from ..graph import SUMMED, Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
@@ -475,6 +475,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return rescaled(op, {PARAM: 1})
         return rescaled(op, {0: 0, PARAM: 1},
                         stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
+
+    def count_dims(self, op):
+        counts = tuple(e.scale for e in op.attrs["over"].extents if isinstance(e, Count))
+        return (Dim(SUMMED, sum(counts, ONE)),) if counts else ()
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean

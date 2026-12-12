@@ -434,7 +434,8 @@ class Route(Primitive):
         s = term.Input(term.laid_out(scores, (n,)), 0)
         biased = s if not op.attrs["selection_bias"] else term.co(
             "add", s, term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)))
-        weights = term.co("mul", s, term.Sel(s.labels, biased, n, op.attrs["top"], lambda ctx: executed_k(op, ctx)))
+        weights = term.co("mul", s, term.Sel(s.labels, biased, n, op.attrs["top"], lambda ctx: executed_k(op, ctx),
+                                                 op.attrs["selects_all"]))
         if op.attrs["normalize"]:
             total = term.red("sum", (n,), weights, "normaliser")
             weights = term.co("div", weights, term.co("add", total, term.Const((), lambda ctx: op.attrs["eps"])),

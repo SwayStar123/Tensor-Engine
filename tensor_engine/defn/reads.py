@@ -122,7 +122,7 @@ def reads(op: Op, defn: term.Defn) -> Reads:
     return Reads(IndexMap(tuple(maps), None if rows == "_" else int(rows)), tuple(local), tuple(consumed))
 
 
-def axis_links(op: Op, defn: term.Defn) -> list[list]:
+def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
     """The slots each label names: the output's and inputs' feature axes, the parameter's."""
     groups: dict[term.Label, list] = {}
     for k, lab in enumerate(feature_labels(op.output, defn.out.labels)):
@@ -135,4 +135,9 @@ def axis_links(op: Op, defn: term.Defn) -> list[list]:
             for lab, slot in zip(t.labels, t.slots):
                 if slot is not None:
                     groups.setdefault(lab, []).append(("param", *slot))
-    return [g for g in groups.values() if len(g) > 1]
+    return groups
+
+
+def axis_links(op: Op, defn: term.Defn) -> list[list]:
+    """The slots one label names, where it names more than one."""
+    return [g for g in slots(op, defn).values() if len(g) > 1]
