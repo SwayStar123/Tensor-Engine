@@ -74,7 +74,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts,
                primitives, rule_memo, rules)
-from .core import UNAVAILABLE, available as core_available
+from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -6150,7 +6150,7 @@ def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction]
 
     def grows(m: Mono) -> bool:
         terms = [(Fraction(rates[a]), power) for a, power in m.powers if a in rates and rates[a] != 1]
-        return bool(terms) and certified.sign_of_log(terms) > 0
+        return bool(terms) and sign_of_product(terms) > 0
 
     return tuple(limit for limit in limits if any(all(grows(m) for m in g) for g in _monomial_groups(limit.growth)))
 

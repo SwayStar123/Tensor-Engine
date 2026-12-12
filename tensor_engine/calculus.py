@@ -1886,8 +1886,8 @@ def _meets(a: BaseCount, b: BaseCount, axis: str) -> list[certified.Term]:
 
 
 def _compare(p: list[certified.Term], q: list[certified.Term]) -> int:
-    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`certified.sign_of_log`)."""
-    return certified.sign_of_log([*p, *((x, -g) for x, g in q)])
+    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`core.sign_of_product`)."""
+    return core.sign_of_product([*p, *((x, -g) for x, g in q)])
 
 
 def _meeting(a: BaseCount, b: BaseCount, axis: str, up: bool | None = None) -> float:

@@ -148,6 +148,12 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.witness(y, x)
         core.scale_max(x, y)
     core.unit_shift(Mono.of(batch=1), scales[1])
+    # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
+    a = (1 << 5633) + 1
+    for k in (0, -1):
+        left, right = (a ** 3 + k) ** 2, a ** 6
+        assert core.sign_of_product([(Fraction(a ** 3 + k), Fraction(2, 3)),
+                                     (Fraction(a ** 2), Fraction(-1))]) == (left > right) - (left < right)
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()

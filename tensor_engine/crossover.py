@@ -15,7 +15,7 @@ from functools import cache
 
 import numpy as np
 
-from . import certified
+from . import certified, core
 from .assumptions import PREMISE_CHECKS, Stated
 from .errors import DerivationError
 from .exponents import Mono
@@ -142,7 +142,7 @@ class Crossover:
         for a "below" one), stays on the conservative side of the exact ratio by up to two roundings. None where a
         saturated (inf) crossover meets a factor below 1: its magnitude is lost, so the product may be finite."""
         if self.crossover == math.inf:
-            return None if certified.sign_of_log([(base, exponent)]) < 0 else math.inf
+            return None if core.sign_of_product([(base, exponent)]) < 0 else math.inf
         if self.crossover == 0:
             return 0.0
         return certified.bound([(Fraction(self.crossover), Fraction(1)), (base, exponent)], self.holds == "above")

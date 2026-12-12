@@ -1441,7 +1441,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         except core.CoreError as error:
             raise DerivationError(f"orders: the verified core refused the onset recurrence at step {k}: {error}") from None
         if after is core.UNKNOWN:
-            raise DerivationError("orders: the onset recurrence is stepped in the verified core, which is not built")
+            raise DerivationError(f"orders: the onset recurrence is stepped {core.NOT_BUILT}")
         update, update_early = copy(after.update, 0), copy(after.update, 1)
         moved_upper = _upper_reads(graph, {p for p, _ in after.inflated}, trained)
         out.upper.append({"grad": upper["grad"], "tensor_grad": upper["tensor_grad"], "delta": moved_upper["delta"],
