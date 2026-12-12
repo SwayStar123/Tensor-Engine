@@ -392,13 +392,29 @@ def _instruction(t, visit):
     require(False, t, "a value and finite-change bound outside a supported arithmetic instruction")
 
 
+def _peer_source(t):
+    """Only a bounded number of copies can use the unscaled pointwise pullback."""
+    while isinstance(t, term.Move) and isinstance(t.ix, term.Bc) and t.ix.axis == t.ix.extent:
+        axis = t.ix.axis
+        require(axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
+        match t.args:
+            case (term.Move(ix=term.Drop(axis=slot), args=(source,)) as dropped,) if (
+                    slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION)
+                    and axis in t.labels and dropped.labels == tuple(l for l in t.labels if l != axis)
+                    and source.labels == tuple(slot if l == axis else l for l in t.labels)):
+                t = source
+            case _:
+                break
+    return t
+
+
 def read(t: term.Term) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known = {}
 
     def visit(node):
         if node not in known:
-            cell = _instruction(node, visit)
+            cell = _instruction(node, lambda x: visit(_peer_source(x)))
             known[node] = cell if cell.node is node else replace(cell, original=node)
         return known[node]
     return visit(t)
@@ -424,8 +440,14 @@ def instantiate(op, out, declared, *, requested=None):
         if requested is not None:
             require(requested.transfer is None, out, "the declared hand rule, not an instruction transfer")
         return declared
+    from . import pointwise
     from .correspondence import labelled
-    require(all(map(labelled, term.walk(out))), out, "a claim for these labelled axes")
+    nodes = term.walk(out)
+    require(all(map(labelled, nodes)), out, "a claim for these labelled axes")
+    if any(isinstance(t, term.Move) and isinstance(t.ix, term.Bc) for t in nodes):
+        for axes in pointwise.broadcasts(term.Defn(out)).values():
+            require(pointwise.copies(op, None, axes) == ONE, out,
+                    "a copy-gradient law for a growing or unplaced peer broadcast")
     cell = read(out)
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
