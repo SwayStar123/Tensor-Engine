@@ -80,8 +80,8 @@ lemma slotSites_top (hno : net.NoAtom T Of) {a' : Tag} {t : ℕ} (hja : net.slot
     (hK : net.slot a' t < net.K T) :
     net.SlotSites (KkA net T Of ha (net.slot a' t)) (fun a' b => net.N.rk b < net.N.rk a') a' t := by
   have ht := Net.le_of_slot_lt_K hK
-  have hprev : ∀ r < t, ∀ p e', net.SiteNA T Of r p e' → net.SiteAt (KkA net T Of ha (net.slot a' t)) (fun _ => 1) r p
-      e' :=
+  have hprev : ∀ r < t, ∀ p e', net.SiteNA T Of r p e' →
+      net.SiteAt (KkA net T Of ha (net.slot a' t)) (fun _ => 1) r p e' :=
     fun r hr p e' hp => siteAt_top ha hja hp fun u u' z z' hu hz =>
       Net.reR_congr_all hu hz (fun v => Net.vslot_lt_slot v a' t) r
         (fun b r' hr' => Net.slot_lt_slot_step (lt_of_le_of_lt hr' hr) a' b) e'
@@ -124,8 +124,7 @@ lemma pwA_phiR {j : ℕ} (hja : j ≤ a) (hjK : j < net.K T) : PwA net T Of ha j
       obtain rfl := Net.slot_of_lab hl
       exact slotSites_top hwf ha hno hja hjK
 
-/-- The moment summand of a slot j ≤ a below the horizon is piecewise at the stage-a point, as the events below j.
-    -/
+/-- The moment summand of a slot j ≤ a below the horizon is piecewise at the stage-a point. -/
 lemma pwA_psiR {j : ℕ} (hja : j ≤ a) (hjK : j < net.K T) : PwA net T Of ha j fun u z => net.psiR u z j :=
   Net.psiR_slot (pwClass _ _ (net.zLt Of j)) (pwA_ev hwf hreg hO hno ha hja) hreg
     (Pa := fun a' b => net.N.rk b < net.N.rk a') (fun _ _ _ hb hc => lt_trans hc hb) hwf j fun a' t hl => by
@@ -183,8 +182,8 @@ lemma genPWAt_psiCut (Ev : (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ) :
 
 include hwf hreg hO hno
 
-/-- **The frozen ideal program is piecewise up to its horizon** under no kink atom (its moments at the horizon
-    cut to 0, which no limit reads). -/
+/-- **The frozen ideal program is piecewise up to its horizon** under no kink atom (its moments at and past the
+    horizon cut to 0, which no limit reads). -/
 theorem progPW :
     ProgPW (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (psiCut (net.idealPsi Of) (net.K T)) (net.K T) where
   phi0 := (pw0_prog hreg hO).phi0

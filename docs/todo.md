@@ -41,9 +41,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
-    (Transformer), the Transformer on the generated net. X1: the limit theorems take piecewise kernels under
-    `NoAtom`; stepped witnesses (relu') come with the routing PRs. Open: G1 (transport,
-    on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B).
+    (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
+    (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
+    relu' `NoAtom` witnesses).
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in

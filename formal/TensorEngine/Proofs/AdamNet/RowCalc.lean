@@ -36,8 +36,8 @@ lemma RowClass.eval (hC : RowClass C Kk) {bdd : Vec → Prop} {P : Tag → Prop}
     {μ : (ℕ → ℝ) → Tag → ℝ} {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hρ : ∀ b, P b → C fun u z => ρ u z b)
     (hμ : ∀ b, C fun _ z => μ z b) (hω : ∀ v, C fun u z => ω u z v) :
     ∀ e : RE Tag Vec, e.RegPW bdd → e.Reads P →
-      e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) → C fun u z => e.eval (ρ u z) (μ z) (ω u
-          z) := by
+      e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) →
+      C fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
   intro e
   induction e with
   | row a => exact fun _ hr _ => hρ a hr

@@ -31,13 +31,15 @@ _IR = ("An AdamNet (`Programs.AdamNet.Net`): instructions over a finite tag type
        "(W e/√n or Wᵀ e/√n), a named row or a moment ⟨e, e'⟩_n of row expressions; every group takes one step of "
        + _ADAM + " per t, the matrix gradient being Σ_p l_p ⊗ r_p/(n√n) and a vector parameter's Σ_p l_p ⊙ r_p/n, "
        "with matrix lr η/√n, eps ε/(n√n) and vector lr η, eps ε/n (`Net.run`). ")
-_REG_BODY = ("0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bias correction divides by 0 and the update is 0, "
+_REG_MAPS = ("0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bias correction divides by 0 and the update is 0, "
              "outside the shipped range), every group epsilon positive and every map of every row expression regular "
-             "(Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings); the lrs are arbitrary")
-_REG = "`Net.Reg`: " + _REG_BODY
-_REG_PW = ("`Net.RegPW` (" + _REG_BODY + ", except that a `bmul` kernel may be piecewise with unit steps, e.g. relu') "
-           "and `Net.NoAtom T (Ostar T)` (along the limit rows of `Ostar`, the argument of every kernel of the net's "
-           "instructions and gradients at steps ≤ T has no atom at the kernel's kinks)")
+             "(Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings)")
+_LRS = "; the lrs are arbitrary"
+_REG = "`Net.Reg`: " + _REG_MAPS + _LRS
+_REG_PW = ("`Net.RegPW` (" + _REG_MAPS + ", except that a `bmul` kernel may be piecewise with unit steps, e.g. relu'"
+           + _LRS + ") and `Net.NoAtom T (Ostar T)` (along the limit rows of `Ostar`, for every step 1[κ > 0] of "
+           "every `bmul` kernel of the net's instructions and gradients at steps ≤ T, κ(argument) = 0 has "
+           "probability 0)")
 _LAW = "the program's arrays iid N(0, 1), n → ∞"
 
 ADAM_NET_EXEC_EQ = Claim(
