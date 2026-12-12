@@ -43,6 +43,8 @@ namespace TensorEngine.Core.Axes
 #print axioms reshape_sorts
 #print axioms reshape_ext
 #print axioms prodO_filter
+#print axioms filter_length_le
+#print axioms inferredOut_val
 #print axioms mkOuts_val
 #print axioms litProd_spec
 #print axioms outExt_eval

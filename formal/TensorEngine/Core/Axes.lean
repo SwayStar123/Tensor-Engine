@@ -210,11 +210,25 @@ def leP (builds : List (String → Int)) (as : List Atom) (os : List Out) : Bool
 def geP (builds : List (String → Int)) (as : List Atom) (os : List Out) : Bool :=
   builds.all fun ρ => decide (prodO ρ os ≤ prodA ρ as)
 
-/-- The outputs with their values; at most one `.lit (-1)`, inferred. Needs a build, all values positive, and the
-    inferred one an exact quotient. -/
+/-- The product of literal extents (`none` if one is not a positive literal). -/
+def litProd : List Ext → Option Nat
+  | [] => some 1
+  | .lit z :: es => if 0 < z then (litProd es).map (z.toNat * ·) else none
+  | _ => none
+
+/-- The inferred output (`.lit (-1)`), its value `q` at a build: a literal where it is one literal at every build and
+    the other outputs are not all literals (so `outExt` has no quotient by a literal to give it). -/
+def inferredOut (builds : List (String → Int)) (q : Val) (others : List Ext) : Out :=
+  match builds, litProd others with
+  | ρ :: _, none => if builds.all (q · == q ρ) then ⟨.lit (q ρ), (Ext.lit (q ρ)).eval⟩ else ⟨.lit (-1), q⟩
+  | _, _ => ⟨.lit (-1), q⟩
+
+/-- The outputs with their values; at most one `.lit (-1)`, inferred (`inferredOut`). Needs a build, all values
+    positive, and the inferred one an exact quotient. -/
 def mkOuts (builds : List (String → Int)) (ins : List Atom) (outs : List Ext) : Option (List Out) :=
   let known : Val := fun ρ => ((outs.filter (· != .lit (-1))).map (·.eval ρ)).foldr (· * ·) 1
-  let os : List Out := outs.map fun e => if e == .lit (-1) then ⟨e, fun ρ => prodA ρ ins / known ρ⟩ else ⟨e, e.eval⟩
+  let inferred := inferredOut builds (fun ρ => prodA ρ ins / known ρ) (outs.filter (· != .lit (-1)))
+  let os : List Out := outs.map fun e => if e == .lit (-1) then inferred else ⟨e, e.eval⟩
   if (outs.filter (· == .lit (-1))).length ≤ 1 && !builds.isEmpty
       && builds.all (fun ρ => ins.all (0 < ·.ext.eval ρ) && os.all (0 < ·.val ρ) && prodA ρ ins % known ρ == 0) then
     some os
@@ -254,11 +268,6 @@ def segments (builds : List (String → Int)) :
       let (ca', ins') ← take1 ti ca ins
       let (co', outs') ← take1 to co outs
       segments builds fuel ca' co' ins' outs'
-
-def litProd : List Ext → Option Nat
-  | [] => some 1
-  | .lit z :: es => if 0 < z then (litProd es).map (z.toNat * ·) else none
-  | _ => none
 
 /-- The extent of an output of segment `(as, os)`: itself, or for an inferred `.lit (-1)`, the segment's product (a
     merge) or its product over the other outputs' literals (a split or carry; exact by the per-build certificate). -/

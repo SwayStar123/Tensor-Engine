@@ -343,6 +343,25 @@ theorem prodO_filter (ρ : String → Int) (p : Out → Bool) :
 theorem map_ext_of {outs : List Ext} (f : Ext → Out) (hf : ∀ e, (f e).ext = e) : (outs.map f).map (·.ext) = outs := by
   simp [List.map_map, Function.comp_def, hf]
 
+theorem filter_length_le {α : Type} {p q : α → Bool} (h : ∀ a, p a = true → q a = true) :
+    ∀ l : List α, (l.filter p).length ≤ (l.filter q).length
+  | [] => Nat.le_refl _
+  | a :: l => by
+    have ih := filter_length_le h l
+    cases hp : p a <;> cases hq : q a <;> simp [hp, hq] <;> try omega
+    exact absurd (h a hp) (by simp [hq])
+
+/-- An inferred output resolved to a literal has that literal's value. -/
+theorem inferredOut_val {builds : List (String → Int)} {q : Val} {others : List Ext}
+    (h : (inferredOut builds q others).ext ≠ .lit (-1)) :
+    (inferredOut builds q others).val = (inferredOut builds q others).ext.eval := by
+  unfold inferredOut at *
+  split
+  · split
+    · rfl
+    · simp_all
+  · simp_all
+
 theorem mkOuts_val {builds : List (String → Int)} {ins : List Atom} {outs : List Ext} {os : List Out}
     (h : mkOuts builds ins outs = some os) :
     (∀ o ∈ os, o.ext ≠ .lit (-1) → o.val = o.ext.eval) ∧ (os.filter (·.ext == .lit (-1))).length ≤ 1 := by
@@ -356,17 +375,15 @@ theorem mkOuts_val {builds : List (String → Int)} {ins : List Atom} {outs : Li
     · intro o ho hne
       obtain ⟨e, -, rfl⟩ := List.mem_map.mp ho
       by_cases he : e == Ext.lit (-1)
-      · simp [he] at hne
-        exact absurd (by simpa using he) hne
+      · simp only [he, ↓reduceIte] at hne ⊢
+        exact inferredOut_val hne
       · simp [he]
-    · have hlen : ∀ l : List Out, (l.filter (·.ext == Ext.lit (-1))).length
-          = ((l.map (·.ext)).filter (· == Ext.lit (-1))).length := fun l => by
-        rw [List.filter_map]
-        simp [Function.comp_def]
-      rw [hlen, map_ext_of]
-      · exact hc.1.1
-      · intro e
-        split <;> rfl
+    · refine Nat.le_trans ?_ hc.1.1
+      rw [List.filter_map, List.length_map]
+      refine filter_length_le (fun e he' => ?_) outs
+      by_cases he : e == Ext.lit (-1)
+      · exact he
+      · simp only [Function.comp_def, he, Bool.false_eq_true, ↓reduceIte] at he'
   · cases h
 
 theorem litProd_spec (ρ : String → Int) : ∀ (l : List Ext) (n : Nat), litProd l = some n →
