@@ -18,189 +18,232 @@ noncomputable section
 
 namespace TensorEngine.Programs.Transformer
 
-open AdamNet InProb
+open AdamNet InProb GenX
 
 variable {c : Cfg}
 
-/-- The step-0 limit rows of the left (right) gradient factors of vector parameter v at zero lr. -/
-abbrev facL (c : Cfg) (T : ℕ) (v : Vec c.L c.d c.O) :=
-  (tfNet (c.scaleLr 0)).rowsAt T ((tfNet (c.scaleLr 0)).Ostar T) 0 ((tfNet (c.scaleLr 0)).vgrad v).l
+local notation "φ" => FNet.fw (tfZ c)
 
-abbrev facR (c : Cfg) (T : ℕ) (v : Vec c.L c.d c.O) :=
-  (tfNet (c.scaleLr 0)).rowsAt T ((tfNet (c.scaleLr 0)).Ostar T) 0 ((tfNet (c.scaleLr 0)).vgrad v).r
+/-- The zero-lr network is the network scaled by 0. -/
+lemma net_zero : (tfF c).net.scaleLr 0 = (tfZ c).net := (FNet.net_scaleLr _ _).symm
 
-/-- ℓ_q(o) = ℓ_q'(f_q)_o at the zero-lr limit outputs. -/
-abbrev dl0 (c : Cfg) (T : ℕ) (o : Fin c.O) (q : Fin c.S) : ℝ :=
-  (c.scaleLr 0).dl q (fun j => ms0 (c.scaleLr 0) T (.f q j)) o
+/-- A positive zero-lr direction (second moment of Σ_d −lr_d adS₁(G_d) row_(rs d), G_d the step-0 gradient of vs d)
+    gives a positive limit own update for all small η > 0. -/
+lemma eventually_vown_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec c.L c.d c.O)
+    (rs : Fin D → RE (tfF c).GTag (Vec c.L c.d c.O)) (hrs : ∀ d, (rs d).Reg (tfF c).net.Bdd)
+    (hpos : 0 < ∫ ξ, (∑ d, -(tfF c).net.vlr (vs d) * adS₁ ((tfF c).net.acfg ((tfF c).net.veps (vs d)))
+      ((tfZ c).net.vOuterR ((tfZ c).net.uStar T ((tfZ c).net.Ostar T) ξ) ((tfZ c).net.zStar T ((tfZ c).net.Ostar T) ξ)
+        (vs d) 0) * row0 c T (rs d) ξ) ^ 2 ∂(stdPi ((tfZ c).net.K T))) :
+    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ((tfF c).net.scaleLr η).vownStar T vs rs t := by
+  refine Net.eventually_vownStar_pos (tfF_netReg hw.reg) tfF_netWf ht vs hrs ?_
+  rw [Net.vownDir_zero (tfF_netReg hw.reg) tfF_netWf hw.β₁ ht, net_zero]
+  exact hpos
 
-lemma ownLim_embed_scaleLr (η : ℝ) (T t : ℕ) (q : Fin c.S) :
-    ownLim (c.scaleLr η) T t .embed q = ((tfNet c).scaleLr η).vownStar T (fun a : Fin c.d => Vec.emb a)
-      (fun a => RE.cst (c.x q a)) t := by
-  show (tfNet (c.scaleLr η)).vownStar T _ _ t = _
-  rw [tfNet_scaleLr]
-  rfl
+/-- The same for the mean update: a nonzero zero-lr mean direction gives a nonzero limit mean own update. -/
+lemma eventually_vownMean_ne (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec c.L c.d c.O)
+    (rs : Fin D → RE (tfF c).GTag (Vec c.L c.d c.O)) (hrs : ∀ d, (rs d).Reg (tfF c).net.Bdd)
+    (hne : ∫ ξ, ∑ d, -(tfF c).net.vlr (vs d) * adS₁ ((tfF c).net.acfg ((tfF c).net.veps (vs d)))
+      ((tfZ c).net.vOuterR ((tfZ c).net.uStar T ((tfZ c).net.Ostar T) ξ) ((tfZ c).net.zStar T ((tfZ c).net.Ostar T) ξ)
+        (vs d) 0) * row0 c T (rs d) ξ ∂(stdPi ((tfZ c).net.K T)) ≠ 0) :
+    ∀ᶠ η in 𝓝[>] (0 : ℝ), ((tfF c).net.scaleLr η).vownMean T vs rs t ≠ 0 := by
+  refine Net.eventually_vownMean_ne (tfF_netReg hw.reg) tfF_netWf ht vs hrs ?_
+  rw [Net.vownDirMean_zero (tfF_netReg hw.reg) tfF_netWf hw.β₁ ht, net_zero]
+  exact hne
+
+/-! ### The embedding -/
+
+lemma vOuterR_emb (T : ℕ) (a : Fin c.d) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    (tfZ c).net.vOuterR ((tfZ c).net.uStar T ((tfZ c).net.Ostar T) ξ) ((tfZ c).net.zStar T ((tfZ c).net.Ostar T) ξ)
+      (.emb a) 0 = ∑ q, c.x q a * row0 c T (.row (.inl (.ad (.x 0 q)))) ξ := by
+  refine (sum_gv_emb (fun L R => row0 c T L ξ * row0 c T R ξ) a).trans (sum_congr rfl fun q _ => ?_)
+  simp [row0, Net.reR_bmul, Net.reR_cst]
+
+lemma l2Vec_const {T : ℕ} (hr : (tfZ c).net.Reg) (hO : (tfZ c).net.OuterPL ((tfZ c).net.Ostar T)) (b : Fin c.S → ℝ) :
+    L2Vec (stdPi ((tfZ c).net.K T)) fun (_ : Fin ((tfZ c).net.K T) → ℝ) (q : Fin c.S) => b q := by
+  have := Net.l2Vec_rows (T := T) hr hO 0 (f := fun q => (RE.cst (b q) : GRE c)) (fun _ => trivial)
+  convert this using 2
+  ext q
+  simp [Net.reR_cst]
 
 lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
-    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t .embed q := by
-  have hr0 := tfNet_reg (hw.reg.scaleLr 0)
+    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .embed q := by
+  have hr0 := tfZ_netReg hw.reg
   have hO := Net.outerPL_star T hr0
   obtain ⟨a, hgp⟩ := (witness_gramPos hw T).2.2.1
-  have hL := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad (.emb a) q).1)
-  have hR := fun a => Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad (.emb a) q).2)
-  have hG := integral_sq_pos_of_gram_const_right hL
-    (R := (tfNet (c.scaleLr 0)).rowsAt T ((tfNet (c.scaleLr 0)).Ostar T) 0 ((tfNet (c.scaleLr 0)).vgrad (.emb a)).r)
-    (b := fun q => c.x q a) (fun ξ q => Net.reR_cst _ _ _ _ _) hgp
-  have hreg := tfNet_reg hw.reg
-  obtain ⟨p, hp⟩ := exists_sq_pos_diag (D := c.d) (R := fun a' => (tfNet (c.scaleLr 0)).rowsAt T
-    ((tfNet (c.scaleLr 0)).Ostar T) 0 ((tfNet (c.scaleLr 0)).vgrad (.emb a')).r)
-    (Net.stepReg_acfg hreg hw.β₁ (hreg.veps (.emb a))) hL.meas hR (w := -c.lr .embed)
-    (neg_ne_zero.2 (hw.lr _).ne') ⟨a, not_ae_zero_of_integral_sq_pos hG⟩
-  have hpos : 0 < (tfNet c).vownDir T (fun a : Fin c.d => Vec.emb a) (fun a => RE.cst (c.x p a)) t 0 := by
-    rw [Net.vownDir_zero hreg tfNet_wf hw.β₁ ht, ← tfNet_scaleLr c 0]
-    exact hp
-  filter_upwards [Net.eventually_vownStar_pos hreg tfNet_wf ht _ (rs := fun a => RE.cst (c.x p a))
+  have hP := (GramPos.iff_pairs (fun f _ => sum_gv_emb f a)).1 hgp
+  have hLp : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) =>
+      row0 c T (.bmul (fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 q)))) : GRE c) ξ :=
+    Net.l2Vec_rows (T := T) hr0 hO 0 (f := fun q => (.bmul (fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0
+      q)))) : GRE c))
+      fun q => ⟨⟨|c.x q a|, fun _ => le_rfl⟩, ⟨0, le_rfl, fun x y => by simp⟩, trivial, trivial⟩
+  have hL : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (.row (.inl (.ad (.x 0 q)))) ξ :=
+    Net.l2Vec_rows (T := T) hr0 hO 0 (fun _ => trivial)
+  have hG := integral_sq_pos_of_gram_const_right hLp (R := fun ξ (_ : Fin c.S) => row0 c T (RE.cst 1) ξ)
+    (b := fun _ => 1) (fun ξ q => by simp [row0, Net.reR_cst]) hP
+  have hreg := tfF_netReg hw.reg
+  have hGne : ¬ ∀ᵐ ξ ∂(stdPi ((tfZ c).net.K T)), ∑ q, row0 c T (.row (.inl (.ad (.x 0 q)))) ξ * c.x q a = 0 := by
+    intro hae
+    refine not_ae_zero_of_integral_sq_pos hG (hae.mono fun ξ h => ?_)
+    simp only [row0, Net.reR_bmul, Net.reR_cst, mul_one] at h ⊢
+    simpa only [mul_comm] using h
+  obtain ⟨p, hp⟩ := exists_sq_pos_diag (D := c.d) (L := fun ξ q => row0 c T (.row (.inl (.ad (.x 0 q)))) ξ)
+    (R := fun a' _ q => c.x q a') (Net.stepReg_acfg hreg hw.β₁ (hreg.veps (.emb a))) hL.meas
+    (fun a' => l2Vec_const hr0 hO _) (w := -c.lr .embed) (neg_ne_zero.2 (hw.lr _).ne') ⟨a, hGne⟩
+  have hpos : 0 < ∫ ξ, (∑ d, -(tfF c).net.vlr (Vec.emb d) * adS₁ ((tfF c).net.acfg ((tfF c).net.veps (Vec.emb d)))
+      ((tfZ c).net.vOuterR ((tfZ c).net.uStar T ((tfZ c).net.Ostar T) ξ) ((tfZ c).net.zStar T ((tfZ c).net.Ostar T) ξ)
+        (Vec.emb d) 0) * row0 c T (RE.cst (c.x p d)) ξ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) := by
+    refine lt_of_lt_of_eq hp (integral_congr_ae (Eventually.of_forall fun ξ => congrArg (· ^ 2)
+      (sum_congr rfl fun d _ => ?_)))
+    rw [vOuterR_emb]
+    simp only [mul_comm (c.x _ d)]
+    simp only [row0, Net.reR_cst]
+    rfl
+  filter_upwards [eventually_vown_pos hw ht (fun a : Fin c.d => Vec.emb a) (fun a => RE.cst (c.x p a))
     (fun _ => trivial) hpos] with η hη
-  refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLim_nonneg (c := c.scaleLr η) T t .embed q) (mem_univ p))
-  rw [ownLim_embed_scaleLr]
-  exact hη
+  exact lt_of_lt_of_le hη (single_le_sum (fun q _ => ownLimOf_nonneg _ T t .embed q) (mem_univ p))
 
-lemma ownLim_readout_scaleLr (η : ℝ) (T t : ℕ) (q : Fin c.S) :
-    ownLim (c.scaleLr η) T t .readout q = (∑ o, ((tfNet c).scaleLr η).vownMean T (fun _ : Fin 1 => Vec.rd o)
-      (fun _ => RE.row (Tag.z q)) t ^ 2) / c.O := by
-  show (∑ o, (tfNet (c.scaleLr η)).vownMean T _ _ t ^ 2) / ((c.scaleLr η).O : ℝ) = _
-  rw [tfNet_scaleLr]
-  rfl
+/-! ### The readout -/
+
+lemma row0_rdL (hc : Reg c) (T : ℕ) (o : Fin c.O) (q : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    row0 c T (.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .inl (.ad (.f q o))) (.row (φ (.z q)))) ξ =
+      c.dl q (fun j => ms0 c T (φ (.f q j))) o * row0 c T (.row (φ (.z q))) ξ := by
+  rw [row0, Net.reR_scl, ← row0, ← ms0_ad_f T hc]
+  simp only [Net.momR_zStar (FNet.ins_ad_mom (F := tfZ c) (a := .f q o) rfl)]
+
+lemma vOuterR_rd (hc : Reg c) (T : ℕ) (o : Fin c.O) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    (tfZ c).net.vOuterR ((tfZ c).net.uStar T ((tfZ c).net.Ostar T) ξ) ((tfZ c).net.zStar T ((tfZ c).net.Ostar T) ξ)
+      (.rd o) 0 = ∑ q, c.dl q (fun j => ms0 c T (φ (.f q j))) o * row0 c T (.row (φ (.z q))) ξ := by
+  refine (sum_gv_rd (fun L R => row0 c T L ξ * row0 c T R ξ) o).trans (sum_congr rfl fun q _ => ?_)
+  rw [row0_rdL hc]
+  simp [row0, Net.reR_cst]
 
 lemma eventually_readout_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
-    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t .readout q := by
-  have hr0 := tfNet_reg (hw.reg.scaleLr 0)
+    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .readout q := by
+  have hr0 := tfZ_netReg hw.reg
   have hO := Net.outerPL_star T hr0
-  obtain ⟨o, hgp⟩ : ∃ o : Fin c.O, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.rd o)).l
-      ((tfNet (c.scaleLr 0)).vgrad (.rd o)).r := (witness_gramPos hw T).2.2.2.2
-  have hR : L2Vec _ (facR c T (.rd o)) := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad (.rd o) q).2)
-  have hℓ : ∀ ξ q, facL c T (.rd o) ξ q = dl0 c T o q := fun ξ q => by
-    show row0 (c.scaleLr 0) T (.scl (fun u => (c.scaleLr 0).dl q u o) (Tag.f q) (.cst 1)) ξ = _
-    simp only [row0, Net.reR_scl, Net.reR_cst, mul_one]
-    exact congrArg (fun u => (c.scaleLr 0).dl q u o) (funext fun j => momR_f T q j ξ)
-  have hG := integral_sq_pos_of_gram_const_left hR hℓ hgp
-  simp_rw [hℓ] at hG
-  have hreg := tfNet_reg hw.reg
-  obtain ⟨p, hp⟩ : ∃ p : Fin c.S, ∫ ξ, adS₁ ((tfNet c).acfg ((tfNet c).veps (.rd o)))
-      (∑ q, dl0 c T o q * facR c T (.rd o) ξ q) * facR c T (.rd o) ξ p ∂(stdPi ((tfNet (c.scaleLr 0)).K T)) ≠ 0 :=
-    exists_integral_ne_zero (R := facR c T (.rd o)) (Net.stepReg_acfg hreg hw.β₁ (hreg.veps (.rd o))) hR
-      (not_ae_zero_of_integral_sq_pos hG)
-  have hV : ∀ ξ, (tfNet (c.scaleLr 0)).vOuterR ((tfNet (c.scaleLr 0)).uStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ)
-      ((tfNet (c.scaleLr 0)).zStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ) (.rd o) 0 =
-      ∑ q, dl0 c T o q * facR c T (.rd o) ξ q := fun ξ =>
-    sum_congr rfl fun q _ => by
-      rw [← hℓ ξ q]
-      rfl
-  have key : ∫ ξ, ∑ _d : Fin 1, -(tfNet c).vlr (.rd o) * adS₁ ((tfNet c).acfg ((tfNet c).veps (.rd o)))
-      ((tfNet (c.scaleLr 0)).vOuterR ((tfNet (c.scaleLr 0)).uStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ)
-        ((tfNet (c.scaleLr 0)).zStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ) (.rd o) 0) *
-      (tfNet (c.scaleLr 0)).reR ((tfNet (c.scaleLr 0)).uStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ)
-        ((tfNet (c.scaleLr 0)).zStar T ((tfNet (c.scaleLr 0)).Ostar T) ξ) 0 (RE.row (Tag.z p))
-      ∂(stdPi ((tfNet (c.scaleLr 0)).K T)) ≠ 0 := by
-    simp only [Fin.sum_univ_one, hV, mul_assoc]
-    rw [integral_const_mul]
-    exact mul_ne_zero (neg_ne_zero.2 (hw.lr _).ne') hp
-  have hne : (tfNet c).vownDirMean T (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (Tag.z p)) t 0 ≠ 0 := by
-    rw [Net.vownDirMean_zero hreg tfNet_wf hw.β₁ ht, ← tfNet_scaleLr c 0]
-    exact key
-  filter_upwards [Net.eventually_vownMean_ne hreg tfNet_wf ht (fun _ : Fin 1 => Vec.rd o)
-    (rs := fun _ => RE.row (Tag.z p)) (fun _ => trivial) hne] with η hη
-  refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLim_nonneg (c := c.scaleLr η) T t .readout q) (mem_univ p))
-  rw [ownLim_readout_scaleLr]
-  exact div_pos (lt_of_lt_of_le (sq_pos_of_ne_zero hη) (single_le_sum (f := fun o' => ((tfNet c).scaleLr η).vownMean T
-    (fun _ : Fin 1 => Vec.rd o') (fun _ => RE.row (Tag.z p)) t ^ 2) (fun o' _ => sq_nonneg _) (mem_univ o)))
+  obtain ⟨o, hgp⟩ := (witness_gramPos hw T).2.2.2.2
+  have hP := (GramPos.iff_pairs (fun f _ => sum_gv_rd f o)).1 hgp
+  have hLp : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) =>
+      row0 c T (.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .inl (.ad (.f q o))) (.row (φ (.z q))) : GRE c) ξ :=
+    Net.l2Vec_rows (T := T) hr0 hO 0 (f := fun q => (.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .inl (.ad (.f q o)))
+      (.row (φ (.z q))) : GRE c)) fun q => ⟨(plx_coord 0).pl, trivial⟩
+  have hR : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (.row (φ (.z q)) : GRE c) ξ :=
+    Net.l2Vec_rows (T := T) hr0 hO 0 (fun _ => trivial)
+  have hG := integral_sq_pos_of_gram_const_right hLp (R := fun ξ (_ : Fin c.S) => row0 c T (RE.cst 1) ξ)
+    (b := fun _ => 1) (fun ξ q => by simp [row0, Net.reR_cst]) hP
+  have hreg := tfF_netReg hw.reg
+  have hGne : ¬ ∀ᵐ ξ ∂(stdPi ((tfZ c).net.K T)),
+      ∑ q, c.dl q (fun j => ms0 c T (φ (.f q j))) o * row0 c T (.row (φ (.z q))) ξ = 0 := by
+    intro hae
+    refine not_ae_zero_of_integral_sq_pos hG (hae.mono fun ξ h => ?_)
+    simpa [row0_rdL hw.reg, row0, Net.reR_cst] using h
+  obtain ⟨p, hp⟩ := exists_integral_ne_zero (Net.stepReg_acfg hreg hw.β₁ (hreg.veps (.rd o))) hR hGne
+  have hne := eventually_vownMean_ne hw ht (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (φ (.z p)))
+    (fun _ => trivial) (by
+      simp only [Fin.sum_univ_one, vOuterR_rd hw.reg, mul_assoc]
+      rw [integral_const_mul]
+      exact mul_ne_zero (neg_ne_zero.2 (hw.lr _).ne') hp)
+  filter_upwards [hne] with η hη
+  refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLimOf_nonneg _ T t .readout q) (mem_univ p))
+  exact div_pos (lt_of_lt_of_le (sq_pos_of_ne_zero hη) (single_le_sum (f := fun o' => ((tfF c).net.scaleLr η).vownMean T
+    (fun _ : Fin 1 => Vec.rd o') (fun _ => RE.row (φ (.z p))) t ^ 2) (fun o' _ => sq_nonneg _) (mem_univ o)))
     (Nat.cast_pos.2 (Fin.pos o))
-
 
 /-! ### The gains -/
 
+/-- The normalised stream row of a gain's gradient. -/
+abbrev nrmRE (c : Cfg) (ms x : FTag c.L c.H c.S c.O) : GRE c :=
+  .scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => FNet.fw (tfZ c) ms) (.row (FNet.fw (tfZ c) x))
+
+/-- **A gain whose step-0 gradient Σ_p L_p R_p is not a.e. zero at zero lr** has, at some position p, a positive
+    limit own update for all small η > 0 (`exists_sq_pos_diag`, `AdamNet/VecPos.lean`). -/
+lemma exists_eventually_gain_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (v : Vec c.L c.d c.O)
+    {Lr Rr : Fin c.S → GRE c}
+    (hs : ∀ f : GRE c → GRE c → ℝ, ∑ i, f (((tfZ c).net.vgrad v).l i) (((tfZ c).net.vgrad v).r i) = ∑ p, f (Lr p) (Rr
+      p))
+    (hLr : ∀ p, (Lr p).Reg (tfZ c).net.Bdd) (hRr : ∀ p, (Rr p).Reg (tfZ c).net.Bdd)
+    (hG : ¬ ∀ᵐ ξ ∂(stdPi ((tfZ c).net.K T)), ∑ q, row0 c T (Lr q) ξ * row0 c T (Rr q) ξ = 0) :
+    ∃ p, ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ((tfF c).net.scaleLr η).vownStar T (fun _ : Fin 1 => v) (fun _ => Rr p) t := by
+  have hr0 := tfZ_netReg hw.reg
+  have hO := Net.outerPL_star T hr0
+  have hL : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (Lr q) ξ :=
+    Net.l2Vec_rows (T := T) hr0 hO 0 hLr
+  have hR : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (Rr q) ξ :=
+    Net.l2Vec_rows (T := T) hr0 hO 0 hRr
+  have hreg := tfF_netReg hw.reg
+  obtain ⟨p, hp⟩ := exists_sq_pos_diag (D := 1) (R := fun _ ξ q => row0 c T (Rr q) ξ)
+    (L := fun ξ q => row0 c T (Lr q) ξ) (Net.stepReg_acfg hreg hw.β₁ (hreg.veps v)) hL.meas (fun _ => hR)
+    (w := -c.lr (Vec.group c v)) (neg_ne_zero.2 (hw.lr _).ne') ⟨0, hG⟩
+  refine ⟨p, eventually_vown_pos hw ht (fun _ : Fin 1 => v) (fun _ => Rr p) (fun _ => hRr p) ?_⟩
+  refine lt_of_lt_of_eq hp (integral_congr_ae (Eventually.of_forall fun ξ => congrArg (· ^ 2)
+    (sum_congr rfl fun d _ => ?_)))
+  rw [show (tfZ c).net.vOuterR ((tfZ c).net.uStar T ((tfZ c).net.Ostar T) ξ)
+      ((tfZ c).net.zStar T ((tfZ c).net.Ostar T) ξ) v 0 = ∑ q, row0 c T (Lr q) ξ * row0 c T (Rr q) ξ from
+    hs (fun L R => row0 c T L ξ * row0 c T R ξ)]
+  rfl
+
 /-- The coordinate of the zero-lr Gaussian row holding the init of readout row o. -/
-abbrev rdIdx (c : Cfg) (T : ℕ) (o : Fin c.O) : Fin ((tfNet (c.scaleLr 0)).K T) :=
-  ⟨(tfNet (c.scaleLr 0)).vslot (.rd o), Net.vslot_lt_K T _⟩
+abbrev rdIdx (c : Cfg) (T : ℕ) (o : Fin c.O) : Fin ((tfZ c).net.K T) :=
+  ⟨(tfZ c).net.vslot (.rd o), Net.vslot_lt_K T _⟩
 
 /-- **The final gain's step-0 gradient G = Σ_p dz_p ẑ_p is not a.e. zero** (some ℓ_p'(f_p)_o ≠ 0): with
     dz_p = Σ_o ℓ_po ξ_(R_o) and ẑ_p independent of every ξ_(R_o), G moves linearly with ξ_(R_o) with slope
     Σ_p ℓ_po ẑ_p, whose second moment is positive by Gram(x_L) ⪰ I. -/
 lemma gF_not_ae_zero (T : ℕ) (hw : Witness c) :
-    ¬ ∀ᵐ ξ ∂(stdPi ((tfNet (c.scaleLr 0)).K T)), ∑ q : Fin c.S, facL c T .gF ξ q * facR c T .gF ξ q = 0 := by
-  obtain ⟨hc0, hz0, o, p₀, hℓ0, -⟩ := hw.zeroLr T
+    ¬ ∀ᵐ ξ ∂(stdPi ((tfZ c).net.K T)), ∑ q : Fin c.S, row0 c T (.row (.inl (.ad (.z q)))) ξ *
+      row0 c T (.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msx (Fin.last c.L) q))
+        (.row (φ (.x (Fin.last c.L) q)))) ξ = 0 := by
+  obtain ⟨o, p₀, hℓ0, -⟩ := hw.top T
   have hjinj : ∀ o', rdIdx c T o' = rdIdx c T o ↔ o' = o := fun o' => by
     simp only [Fin.mk.injEq]
     exact ⟨fun h => Vec.rd.inj ((Fintype.equivFin _).injective (Fin.ext h)), fun h => by rw [h]⟩
-  refine sum_not_ae_zero T hc0 (fl := fun q => .row (.dz q))
-    (fr := fun q => nrm c.εN (.msx (Fin.last c.L) q) (.row (.x (Fin.last c.L) q))) (fun _ => trivial)
-    (fun _ => ⟨pl_sN hc0.εN, trivial⟩) (rdIdx c T o) (w := fun q => dl0 c T o q) (fun q ζ x => ?_)
-    (fun q ζ x => row0_update_rd T hz0 o (by simp [nrm, RE.Reads, Tag.Back]) (by simp [nrm, RE.ReadsV]) ζ x) ?_
-  · have e : ∀ o', xiV (c.scaleLr 0) T (.rd o') (Function.update ζ (rdIdx c T o) x) =
-        xiV (c.scaleLr 0) T (.rd o') ζ + if o' = o then x - ζ (rdIdx c T o) else 0 := fun o' => by
+  refine sum_not_ae_zero T hw.reg (fl := fun q => .row (.inl (.ad (.z q))))
+    (fr := fun q => .scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msx (Fin.last c.L) q))
+      (.row (φ (.x (Fin.last c.L) q)))) (fun _ => trivial) (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩) (rdIdx c T o)
+    (w := fun q => c.dl q (fun j => ms0 c T (φ (.f q j))) o) (fun q ζ x => ?_)
+    (fun q ζ x => row0_update_rd T o (by simp [RE.Reads, GBack]) (by simp [RE.ReadsV]) ζ x) ?_
+  · have e : ∀ o', xiV c T (.rd o') (Function.update ζ (rdIdx c T o) x) =
+        xiV c T (.rd o') ζ + if o' = o then x - ζ (rdIdx c T o) else 0 := fun o' => by
       by_cases ho : o' = o
       · subst ho
         simp
       · simp [Function.update_of_ne (fun h => ho ((hjinj o').1 h)), ho]
-    rw [row0_dz, row0_dz]
-    simp_rw [e, mul_add, sum_add_distrib, mul_ite, mul_zero, sum_ite_eq' univ o]
+    rw [row0_ad_z, row0_ad_z]
+    simp_rw [ms0_ad_f T hw.reg, e, mul_add, sum_add_distrib, mul_ite, mul_zero, sum_ite_eq' univ o]
     simp
-  · refine (pos_of_gram T (fun w => gram_x T hc0 hz0 hw.tokens (Fin.last c.L) w)
-      (fun q => sN_pos hc0.εN (ms0 (c.scaleLr 0) T (.msx (Fin.last c.L) q))) p₀ (w := fun q => dl0 c T o q)
-      hℓ0).trans_eq (integral_congr_ae (Filter.Eventually.of_forall fun ζ => congrArg (· ^ 2)
-        (sum_congr rfl fun q _ => ?_)))
-    rw [row0_nrm (c := c.scaleLr 0) T (ms := .msx (Fin.last c.L) q) rfl]
-    rfl
-
-/-- **A gain whose step-0 gradient Σ_p L_p R_p is not a.e. zero at zero lr** has, at some position p, a positive limit
-    own update for all small η > 0 (`exists_sq_pos_diag`, `AdamNet/Cont.lean`). -/
-lemma exists_eventually_gain_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (v : Vec c.L c.d c.O)
-    (hrs : ∀ p, (((tfNet (c.scaleLr 0)).vgrad v).r p).Reg (tfNet c).Bdd)
-    (hG : ¬ ∀ᵐ ξ ∂(stdPi ((tfNet (c.scaleLr 0)).K T)), ∑ q, facL c T v ξ q * facR c T v ξ q = 0) :
-    ∃ p, ∀ᶠ η in 𝓝[>] (0 : ℝ),
-      0 < ((tfNet c).scaleLr η).vownStar T (fun _ : Fin 1 => v) (fun _ => ((tfNet (c.scaleLr 0)).vgrad v).r p) t := by
-  have hr0 := tfNet_reg (hw.reg.scaleLr 0)
-  have hO := Net.outerPL_star T hr0
-  have hL : L2Vec _ (facL c T v) := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad v q).1)
-  have hR : L2Vec _ (facR c T v) := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad v q).2)
-  have hreg := tfNet_reg hw.reg
-  obtain ⟨p, hp⟩ := exists_sq_pos_diag (D := 1) (R := fun _ => facR c T v) (Net.stepReg_acfg hreg hw.β₁ (hreg.veps v))
-    hL.meas (fun _ => hR) (w := -c.lr (Vec.group c v)) (neg_ne_zero.2 (hw.lr _).ne') ⟨0, hG⟩
-  have hpos : 0 < (tfNet c).vownDir T (fun _ : Fin 1 => v) (fun _ => ((tfNet (c.scaleLr 0)).vgrad v).r p) t 0 := by
-    rw [Net.vownDir_zero hreg tfNet_wf hw.β₁ ht (fun _ : Fin 1 => v) (fun _ => ((tfNet (c.scaleLr 0)).vgrad v).r p),
-      ← tfNet_scaleLr c 0]
-    exact hp
-  exact ⟨p, Net.eventually_vownStar_pos hreg tfNet_wf ht _ (fun _ => hrs p) hpos⟩
+  · refine (pos_of_gram T (fun w => gram_x T hw.reg hw.tokens (Fin.last c.L) w)
+      (fun q => sN_pos hw.reg.εN (ms0 c T (φ (.msx (Fin.last c.L) q)))) p₀ (w := fun q => c.dl q
+        (fun j => ms0 c T (φ (.f q j))) o) hℓ0).trans_eq (integral_congr_ae (Eventually.of_forall fun ζ =>
+      congrArg (· ^ 2) (sum_congr rfl fun q _ => ?_)))
+    rw [row0_nrm T (ms := .msx (Fin.last c.L) q) rfl]
 
 lemma eventually_gainF_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
-    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t .gainF q := by
-  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht .gF (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩)
-    (gF_not_ae_zero T hw)
+    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .gainF q := by
+  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht .gF (Lr := fun q => .row (.inl (.ad (.z q)))) (Rr := fun q =>
+    nrmRE c (.msx (Fin.last c.L) q) (.x (Fin.last c.L) q))
+    sum_gv_gF (fun _ => trivial)
+    (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩) (gF_not_ae_zero T hw)
   filter_upwards [hp] with η hη
-  refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLim_nonneg (c := c.scaleLr η) T t .gainF q) (mem_univ p))
-  show 0 < (tfNet (c.scaleLr η)).vownStar T _ _ t
-  rw [tfNet_scaleLr]
-  exact hη
+  exact lt_of_lt_of_le hη (single_le_sum (fun q _ => ownLimOf_nonneg _ T t .gainF q) (mem_univ p))
 
 lemma eventually_gainA_pos (hw : Witness c) (hH : 0 < c.H) {T t : ℕ} (ht : t + 1 ≤ T) (l : Fin c.L) :
-    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t (.gainA l) q := by
-  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht (.gA l) (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩)
-    ((witness_initPos_bwd T hw).2.2.1 hH l)
+    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t (.gainA l) q := by
+  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht (.gA l) (Lr := fun q => .row (.inl (.ad (.a l q)))) (Rr := fun q
+    => nrmRE c (.msx l.castSucc q) (.x l.castSucc q))
+    (sum_gv_gA · l) (fun _ => trivial)
+    (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩) (fun h => (witness_initPos_bwd T hw).2.2.1 hH l
+      (h.mono fun ξ hξ => (sum_gv_gA (fun L R => row0 c T L ξ * row0 c T R ξ) l).trans hξ))
   filter_upwards [hp] with η hη
-  refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLim_nonneg (c := c.scaleLr η) T t (.gainA l) q)
-    (mem_univ p))
-  show 0 < (tfNet (c.scaleLr η)).vownStar T _ _ t
-  rw [tfNet_scaleLr]
-  exact hη
+  exact lt_of_lt_of_le hη (single_le_sum (fun q _ => ownLimOf_nonneg _ T t (.gainA l) q) (mem_univ p))
 
 lemma eventually_gainM_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (l : Fin c.L) :
-    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t (.gainM l) q := by
-  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht (.gM l) (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩)
-    ((witness_initPos_bwd T hw).2.2.2 l)
+    ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t (.gainM l) q := by
+  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht (.gM l) (Lr := fun q => .row (.inl (.ad (.b l q)))) (Rr := fun q
+    => nrmRE c (.msy l q) (.y l q))
+    (sum_gv_gM · l) (fun _ => trivial)
+    (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩) (fun h => (witness_initPos_bwd T hw).2.2.2 l
+      (h.mono fun ξ hξ => (sum_gv_gM (fun L R => row0 c T L ξ * row0 c T R ξ) l).trans hξ))
   filter_upwards [hp] with η hη
-  refine lt_of_lt_of_le ?_ (single_le_sum (fun q _ => ownLim_nonneg (c := c.scaleLr η) T t (.gainM l) q)
-    (mem_univ p))
-  show 0 < (tfNet (c.scaleLr η)).vownStar T _ _ t
-  rw [tfNet_scaleLr]
-  exact hη
+  exact lt_of_lt_of_le hη (single_le_sum (fun q _ => ownLimOf_nonneg _ T t (.gainM l) q) (mem_univ p))
 
 end TensorEngine.Programs.Transformer

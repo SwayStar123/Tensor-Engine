@@ -23,12 +23,14 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from urllib.parse import quote, unquote
 
-from . import core, rules, solve
+from . import core, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank
 from .claims import solver_certificates as sc
 from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
+from .onset import gradient_reach
+from .primitives.base import backward_cuts, sign_symmetric_draw
 from .roles import stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token
 
@@ -98,15 +100,29 @@ def _deciders(reason: str) -> str:
     return ", ".join(dict.fromkeys(re.findall(r"`([^`]+)`", reason))) or reason
 
 
+def _param_sums(op) -> bool:
+    """Every coordinate ``op`` sums over has a parameter axis (`rules.summed_links`), and it sums over no count."""
+    return (all(any(end[0] == "param" for end in ends) for ends in rules.summed_links(op))
+            and not primitives.of(op).count_dims(op))
+
+
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
     """The graph IR the certificate binds (`Core/CertData.lean`'s `op` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
     declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
     own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter is mapped
-    (`Graph.fixed_inits`) and whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), then
+    (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
+    its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
+    core's init-coherence decision, `Core/Coherence.lean`), and what the core's update-attainment decision reads
+    (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
+    (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
+    own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
     each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
+    gradients, live_uses = gradient_reach(graph)
+    inputs, own = solve.copy_cut_sites(graph, a)
+    losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
@@ -117,7 +133,15 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]
                 "stream": "-" if stream is None else token(stream), "factor": factor,
                 "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
-                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0"}
+                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
+                "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
+                "psum": "1" if op.param is not None and _param_sums(op) else "0",
+                "loss": "1" if op.output.name in losses else "0",
+                "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
+                                  for stopped in backward_cuts(op)[0]) or "-",
+                "csum": "1" if op.output.name in inputs else "0",
+                "osum": "1" if op.output.name in own else "0",
+                "live": "1" if op.output.name in live_uses else "0"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
