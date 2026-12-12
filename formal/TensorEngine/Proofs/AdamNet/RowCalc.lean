@@ -288,6 +288,12 @@ theorem vpar_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) :
   · exact reR_c hC hev hlr hreg r (P := fun _ => True) (fun _ _ _ _ => trivial) hw (hS r hr).1 (hreg.vgrad v p).2
       (RE.reads_true _) ((hS r hr).2.2 v p).2
 
+/-- A row expression at step r is in the class, given the kernel sites of the steps up to r. -/
+lemma reR_all (hlr : C fun _ z => lr z) (hreg : net.RegPW) {r : ℕ} (hS : net.PrevSites Kk lr (r + 1)) {e : RE Tag Vec}
+    (he : e.RegPW net.Bdd) (hse : e.Sites (net.SiteAt Kk lr r)) : C fun u z => (net.scaleLr (lr z)).reR u z r e :=
+  reR_c hC hev hlr hreg r (P := fun _ => True) (fun _ _ _ _ => trivial)
+    (vpar_c hC hev hlr hreg r (hS.mono (Nat.le_succ r))) (hS r (Nat.lt_succ_self r)).1 he (RE.reads_true e) hse
+
 /-- The outer row of a use at step t is in the class, given its input row. -/
 theorem soRow_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) (k : Mat) (tr : Bool) {e : RE Tag Vec} (t : ℕ)
     (hS : net.PrevSites Kk lr t) (hin : C fun u z => (net.scaleLr (lr z)).reR u z t e)
@@ -458,46 +464,72 @@ end PL
 
 section Close
 
-variable {M K : ℕ} {A Z A' Z' : Rows M} {U Zs : (Fin K → ℝ) → ℕ → ℝ}
+variable {M K : ℕ} {A Z A' Z' : Rows M} {U Zs : (Fin K → ℝ) → ℕ → ℝ} {C : RowFn → Prop} {Kk : PExpr 1 → RowFn → Prop}
+
+/-- The row class in which the rows (A, Z) are compared with the rows (A', Z') obeying the LLN for it, events
+    included: a kernel `p` of a close member q is close when `Kk p q`. -/
+structure CloseCls (C : RowFn → Prop) (Kk : PExpr 1 → RowFn → Prop) (A Z A' Z' : Rows M)
+    (U Zs : (Fin K → ℝ) → ℕ → ℝ) : Prop where
+  cls : RowClass C Kk
+  ev : ∀ e, C fun _ z => z e
+  lln : RowsLLN C A' Z' U Zs
+  expr : ∀ {q : RowFn} {p : PExpr 1}, RowClose A Z A' Z' q → C q → p.LipWF → Kk p q →
+    RowClose A Z A' Z' fun u z => p.eval ![q u z]
+
+/-- Pseudo-Lipschitz row functionals: the closeness class when the kernels are Lipschitz. -/
+def CloseCls.pl (hL : RowsLLN GenPL A' Z' U Zs) :
+    CloseCls GenPL (fun p _ => Lip fun x => p.eval ![x]) A Z A' Z' U Zs where
+  cls := genPLClass
+  ev := genPL_ev
+  lln := hL
+  expr {q p} hq _ _ hk := rowClose_comp (g := fun x => p.eval ![x]) hq hk
 
 private lemma rowClose_mul_comm {q r : RowFn} (h : RowClose A Z A' Z' fun u z => q u z * r u z) :
     RowClose A Z A' Z' fun u z => r u z * q u z := by
   simpa only [mul_comm] using h
 
 /-- **A row expression of close rows, moments and vector parameters is close** (the rows and moments it reads in P;
-    the moments are close random scalars, the vector parameters of `vmul` bounded). -/
-lemma close_eval (hL : RowsLLN GenPL A' Z' U Zs) {bdd : Vec → Prop} {P : Tag → Prop}
+    the moments are close random scalars, the vector parameters of `vmul` bounded), given the kernel sites. -/
+lemma close_eval (hK : CloseCls C Kk A Z A' Z' U Zs) {bdd : Vec → Prop} {P : Tag → Prop}
     {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ} {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
-    (hρ : ∀ b, P b → RowClose A Z A' Z' fun u z => ρ u z b) (hρP : ∀ b, GenPL fun u z => ρ u z b)
-    (hμP : ∀ b, GenPL fun _ z => μ z b)
+    (hρ : ∀ b, P b → RowClose A Z A' Z' fun u z => ρ u z b) (hρP : ∀ b, C fun u z => ρ u z b)
+    (hμP : ∀ b, C fun _ z => μ z b)
     (hμ : ∀ b, P b → ∃ α α' : RV M, SCl α α' ∧ (∀ n Ws i, μ (Z n Ws i) b = α n Ws) ∧
       ∀ n Ws i, μ (Z' n Ws i) b = α' n Ws)
-    (hω : ∀ v, RowClose A Z A' Z' fun u z => ω u z v) (hωP : ∀ v, GenPL fun u z => ω u z v)
+    (hω : ∀ v, RowClose A Z A' Z' fun u z => ω u z v) (hωP : ∀ v, C fun u z => ω u z v)
     (hωB : ∀ v, bdd v → ∃ B, ∀ u z, |ω u z v| ≤ B) :
-    ∀ e : RE Tag Vec, e.Reg bdd → e.Reads P → RowClose A Z A' Z' fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
+    ∀ e : RE Tag Vec, e.RegPW bdd → e.Reads P →
+      e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) →
+      RowClose A Z A' Z' fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
+  have hcP := fun (e : RE Tag Vec) he hs => hK.cls.eval (bdd := bdd) (P := fun _ => True) (fun b _ => hρP b) hμP hωP e he
+    (RE.reads_true e) hs
   intro e
   induction e with
-  | row a => exact fun _ hr => hρ a hr
-  | vpar v => exact fun _ _ => hω v
-  | cst c => exact fun _ _ => rowClose_const c
-  | sum es ih => exact fun he hr => rowClose_sum fun i => ih i (he i) (hr i)
+  | row a => exact fun _ hr _ => hρ a hr
+  | vpar v => exact fun _ _ _ => hω v
+  | cst c => exact fun _ _ _ => rowClose_const c
+  | sum es ih => exact fun he hr hs => rowClose_sum fun i => ih i (he i) (hr i) (hs i)
   | scl σ ms e ih =>
-      intro he hr
+      intro he hr hs
       obtain ⟨L, p, hσ⟩ := he.1
       choose α α' hα hE hI using fun j => hμ (ms j) (hr.1 j)
-      exact hL.rowClose_mul_scl (ih he.2 hr.2) (genPL_eval hρP hμP hωP e he.2) (SCl.vec_pl hα hσ)
-        (σ := fun z => σ fun j => μ z (ms j)) (fun n Ws i => by simp only [hE]) fun n Ws i => by simp only [hI]
-  | lip g e ih => exact fun he hr => rowClose_comp (ih he.2 hr) he.1
+      exact hK.lln.rowClose_mul_scl (ih he.2 hr.2 hs) (hcP e he.2 hs)
+        (SCl.vec_pl hα hσ) (σ := fun z => σ fun j => μ z (ms j)) (fun n Ws i => by simp only [hE])
+        fun n Ws i => by simp only [hI]
+  | lip g e ih => exact fun he hr hs => rowClose_comp (ih he.2 hr hs) he.1
   | bmul p e e' ih ih' =>
-      intro he hr
+      intro he hr hs
       obtain ⟨B, hB⟩ := he.1
-      exact rowClose_mul_comm (hL.rowClose_mul_bdd (ih' he.2.2.2.2 hr.2)
-        (rowClose_comp (g := fun x => p.eval ![x]) (ih he.2.2.2.1 hr.1) (RE.ker_lip he.2.1 he.2.2.1))
-        (genPL_eval hρP hμP hωP e' he.2.2.2.2) ((abs_nonneg _).trans (hB 0)) fun u z => hB _)
+      exact rowClose_mul_comm (hK.lln.rowClose_mul_bdd (ih' he.2.2.2 hr.2 hs.2.2)
+        (hK.expr (ih he.2.2.1 hr.1 hs.2.1) (hcP e he.2.2.1 hs.2.1)
+          he.2.1 hs.1)
+        (hcP e' he.2.2.2 hs.2.2) ((abs_nonneg _).trans (hB 0))
+        fun u z => hB _)
   | vmul v e ih =>
-      intro he hr
+      intro he hr hs
       obtain ⟨B, hB⟩ := hωB v he.1
-      exact rowClose_mul_comm (hL.rowClose_mul_bdd (ih he.2 hr) (hω v) (genPL_eval hρP hμP hωP e he.2)
+      exact rowClose_mul_comm (hK.lln.rowClose_mul_bdd (ih he.2 hr hs) (hω v)
+        (hcP e he.2 hs)
         ((abs_nonneg _).trans (hB (fun _ => 0) (fun _ => 0))) fun u z => hB u z)
 
 variable [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec}
@@ -505,16 +537,18 @@ variable [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec}
 namespace Net
 
 /-- The rows of a coordinate are close once the matrix-use outputs, the moments and the vector parameters they read
-    are. -/
-lemma close_rowVal (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Zs) (t : ℕ) {r : ℕ}
-    {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
-    (hfbP : ∀ b, GenPL fun u z => fb u z b) (hwP : ∀ v, GenPL fun u z => w u z v)
+    are, given the kernel sites. -/
+lemma close_rowVal (hK : CloseCls C Kk A Z A' Z' U Zs) (hreg : net.RegPW) (hwf : net.WF) (t : ℕ) {r : ℕ}
+    {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
+    (hfbP : ∀ b, C fun u z => fb u z b) (hμP : ∀ b, C fun _ z => μ z b) (hwP : ∀ v, C fun u z => w u z v)
     (hwB : ∀ v, net.Bdd v → ∃ B, ∀ u z, |w u z v| ≤ B)
+    (hs : ∀ a e, net.ins a = .row e → e.Sites fun p e' => Kk p fun u z => e'.eval
+      (fun c => if net.N.rk c < net.N.rk a then net.rowVal (fb u z) (μ z) (w u z) c else 0) (μ z) (w u z))
     (hfb : ∀ b, net.N.rk b < r → RowClose A Z A' Z' fun u z => fb u z b)
-    (hmom : ∀ b, net.N.rk b < r → ∃ α α' : RV M, SCl α α' ∧ (∀ n Ws i, net.momR (Z n Ws i) t b = α n Ws) ∧
-      ∀ n Ws i, net.momR (Z' n Ws i) t b = α' n Ws)
+    (hmom : ∀ b, net.N.rk b < r → ∃ α α' : RV M, SCl α α' ∧ (∀ n Ws i, μ (Z n Ws i) b = α n Ws) ∧
+      ∀ n Ws i, μ (Z' n Ws i) b = α' n Ws)
     (hw : ∀ v, RowClose A Z A' Z' fun u z => w u z v) :
-    ∀ a, net.N.rk a < r → RowClose A Z A' Z' fun u z => net.rowVal (fb u z) (net.momR z t) (w u z) a := by
+    ∀ a, net.N.rk a < r → RowClose A Z A' Z' fun u z => net.rowVal (fb u z) (μ z) (w u z) a := by
   intro a
   induction h : net.N.rk a using Nat.strong_induction_on generalizing a with
   | _ k ih =>
@@ -529,17 +563,18 @@ lemma close_rowVal (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Z
     have he := hreg.ins a
     have hR := hwf a
     rw [hI] at he hR
-    refine close_eval (bdd := net.Bdd) (P := fun b => net.N.rk b < net.N.rk a) hL
-      (ρ := fun u z b => if _h : net.N.rk b < net.N.rk a then net.rowVal (fb u z) (net.momR z t) (w u z) b else 0)
-      (μ := fun z => net.momR z t) (fun b hb => ?_) (fun b => ?_) (genPL_momR t)
-      (fun b hb => hmom b (hb.trans ha)) hw hwP hwB e he hR
+    refine close_eval (bdd := net.Bdd) (P := fun b => net.N.rk b < net.N.rk a) hK
+      (ρ := fun u z b => if _h : net.N.rk b < net.N.rk a then net.rowVal (fb u z) (μ z) (w u z) b else 0)
+      (μ := μ) (fun b hb => ?_) (fun b => ?_) hμP (fun b hb => hmom b (hb.trans ha)) hw hwP hwB e he hR
+      (hs a e hI)
     · simp only [hb, ↓reduceDIte]
       exact ih _ (h ▸ hb) b rfl (hb.trans ha)
     · by_cases hb : net.N.rk b < net.N.rk a
       · simp only [hb, ↓reduceDIte]
-        exact genPL_rowVal hreg t hfbP hwP b
+        exact Net.rowVal_c hK.cls hreg (P := fun _ => True) (fun _ _ _ _ => trivial) hfbP hμP hwP
+          (fun a e _ hI => hs a e hI) b trivial
       · simp only [hb, ↓reduceDIte]
-        exact genPL_const 0
+        exact hK.cls.const 0
   · simp only [rowVal_of_mom hI]
     exact rowClose_const 0
 

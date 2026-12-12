@@ -213,7 +213,7 @@ variable (hreg : net.Reg) (hwf : net.WF) (hη : Tendsto η atTop (𝓝 η₀)) (
 include hη hΛ hΛ₀ in
 lemma SC_sfbR (hreg : net.Reg) {B : ℕ} (h : net.SGood T η η₀ B) {b : Tag} {t : ℕ} (hb : net.slot b t < B) :
     net.SC T η η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).fbR u z t b :=
-  close_sfbR (rowsLLN_frz hreg) (lrScl hη hΛ hΛ₀) t b (h.col _ hb) (h.ev _ hb)
+  close_sfbR (CloseCls.pl (rowsLLN_frz hreg)) (lrScl hη hΛ hΛ₀) t b (h.col _ hb) (h.ev _ hb)
 
 lemma SC_initR {B : ℕ} (h : net.SGood T η η₀ B) {v : Vec} (hv : net.vslot v < B) :
     net.SC T η η₀ fun u _ => net.initR u v := by
@@ -230,8 +230,9 @@ lemma SC_sreR_of {B : ℕ} (h : net.SGood T η η₀ B) (hB : B ≤ net.K T) {t 
     (hw : ∀ v, net.SC T η η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).vparR u z v t) {e : RE Tag Vec}
     (he : e.Reg net.Bdd) (hr : e.Reads fun b => net.N.rk b < ρ) :
     net.SC T η η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).reR u z t e :=
-  close_sreR hreg (rowsLLN_frz hreg) genPL_rdLr hwf (abs_rdLr ((abs_nonneg _).trans hΛ₀)) t
-    (fun b hb => SC_sfbR hη hΛ hΛ₀ hreg h (hfb b hb)) (fun b hb => h.scl_momR hwf hB (hfb b hb)) hw he hr
+  close_sreR (CloseCls.pl (rowsLLN_frz hreg)) hreg.pw genPL_rdLr hwf (abs_rdLr ((abs_nonneg _).trans hΛ₀)) t
+    (hreg.pl_sites _ (t + 1)) (fun b hb => SC_sfbR hη hΛ hΛ₀ hreg h (hfb b hb))
+    (fun b hb => h.scl_momR hwf hB (hfb b hb)) hw he.pw hr (RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') e he)
 
 /-- The vector parameters at step t are close, given the slots of the steps below t and the inits. -/
 lemma SC_svparR {B : ℕ} (h : net.SGood T η η₀ B) (hB : B ≤ net.K T) {t : ℕ}
@@ -242,7 +243,8 @@ lemma SC_svparR {B : ℕ} (h : net.SGood T η η₀ B) (hB : B ≤ net.K T) {t :
   obtain ⟨ρ, hρ⟩ := net.exists_rank_bound
   have hw : ∀ r < t, ∀ v', net.SC T η η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).vparR u z v' r :=
     fun r hr v' => ih r hr (fun b r' hr' => ht b r' (hr'.trans hr)) v'
-  exact close_svparR hreg (rowsLLN_frz hreg) genPL_rdLr (lrScl hη hΛ hΛ₀) v t (SC_initR h (hv v))
+  exact close_svparR (CloseCls.pl (rowsLLN_frz hreg)) hreg.pw genPL_rdLr (lrScl hη hΛ hΛ₀) v t (hreg.pl_sites _ t)
+    (SC_initR h (hv v))
     fun r hr p => ⟨SC_sreR_of hreg hwf hη hΛ hΛ₀ h hB (fun b _ => ht b r hr) (hw r hr) (hreg.vgrad v p).1
       (RE.reads_of_all hρ _),
       SC_sreR_of hreg hwf hη hΛ hΛ₀ h hB (fun b _ => ht b r hr) (hw r hr) (hreg.vgrad v p).2
@@ -561,8 +563,10 @@ theorem vdir_seq {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs
       net.vdirQ vs rs t c u z := fun c hc u z => by
     rw [rdLr_putLr hc, vdirQ_putLr' u z ht]
   have h := (rowsLLN_frz (T := T) (η₀ := η₀) hreg).avg_transfer
-    (q := fun _ u z => net.vdirQ vs rs t (net.rdLr T Λ z) u z) (fun _ => genPL_svdirQ hreg genPL_rdLr vs hrs t)
-    (fun _ => close_svdirQ hreg (rowsLLN_frz hreg) genPL_rdLr vs hrs t
+    (q := fun _ u z => net.vdirQ vs rs t (net.rdLr T Λ z) u z) (fun _ => svdirQ_c genPLClass genPL_ev genPL_rdLr hreg.pw vs (fun d => (hrs d).pw) t (hreg.pl_sites _ (t + 2))
+      fun d => RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hrs d))
+    (fun _ => close_svdirQ (CloseCls.pl (rowsLLN_frz hreg)) hreg.pw genPL_rdLr vs (fun d => (hrs d).pw) t
+      (hreg.pl_sites _ (t + 2)) (fun d => RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hrs d))
       (fun r hr d p => ⟨hre r (by omega) (hreg.vgrad _ p).1, hre r (by omega) (hreg.vgrad _ p).2⟩)
       fun d => hre (t + 1) le_rfl (hrs d)) hf
   simpa only [hbr _ (hΛ _), hbr _ hΛ₀] using h

@@ -113,6 +113,7 @@ structure RowClass (C : RowFn → Prop) (Kk : PExpr 1 → RowFn → Prop) : Prop
   vec : ∀ {t : ℕ} {Q : Fin t → RowFn}, (∀ r, C (Q r)) → ∀ {ψ : (Fin t → ℝ) → ℝ} {L : ℝ} {p : ℕ},
     PseudoLipschitz ψ L p → C fun u z => ψ fun r => Q r u z
   expr : ∀ {q : RowFn} {p : PExpr 1}, C q → p.WF → Kk p q → C fun u z => p.eval ![q u z]
+  reg : ∀ {p : PExpr 1} (q : RowFn), p.LipWF → p.StepFree → Kk p q
 
 /-! ### The piecewise class at a point of the limit rows -/
 
@@ -149,6 +150,7 @@ theorem pwClass (μ : Measure Ω) (pt : Ω → Fin (a + a) → ℝ) (Ev : (ℕ �
       (Ev (rowV v) (momV v))) fun i => hQ _).congr fun v => Fintype.sum_equiv (Fintype.equivFin ι).symm _ _ fun _ => rfl
   vec {_} {_} hQ {_} {_} {_} hψ := PW.comp ⟨_, _, hψ⟩ hQ
   expr hq hp hk := PW.expr hp hq hk
+  reg _ _ hs := PExpr.noKinkAtom_of_stepFree _ _ _ hs
 
 end Pw
 
@@ -162,5 +164,6 @@ theorem genPLClass : RowClass GenPL fun p _ => Lip fun x => p.eval ![x] where
   fsum {_} _ _ hQ := GenPL.fsum _ fun i _ => hQ i
   vec {_} {_} hQ {_} {_} {_} hψ := GenPL.vec hQ hψ
   expr hq _ hk := genPL_comp hq hk
+  reg _ h hs := RE.ker_lip h hs
 
 end TensorEngine.Programs.AdamNet
