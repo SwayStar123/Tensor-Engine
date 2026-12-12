@@ -161,7 +161,7 @@ def test_the_frozen_record_holds_every_field_the_model_section_reads(monkeypatch
         def get(self, name):
             if tracked(name):
                 caller = sys._getframe(1).f_code
-                copying = caller.co_filename == dataclasses.__file__ and caller.co_name == "_replace"
+                copying = caller.co_filename == dataclasses.__file__ and caller.co_name in ("replace", "_replace")
                 if not copying and caller not in own:
                     reads[cls].add(name)
             return real(self, name)
