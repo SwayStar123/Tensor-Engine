@@ -9,31 +9,35 @@ cached per process, by the scales as written (equal scales written differently a
 call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
 line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
-Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
-at import): it proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
+Without the library (decided once at import) a core call refuses or uses its conservative fallback (`verified`).
+A fallback proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
 rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import operator
 import os
 import sys
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
 
 from .assumptions import Stated, Structure
-from .exponents import Mono, Scale, _exact, normal, representation
+from .errors import DerivationError
+from .exponents import Mono, Scale, _exact, is_mono, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
     sys.platform, "libtecore.so")
 
+NOT_BUILT = "in the verified core, which is not built"
 UNAVAILABLE = Stated("verified core unavailable",
-                     "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
-                     "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
+                     "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
+                     "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
 class CoreError(Exception):
@@ -138,8 +142,21 @@ def _unname(token: str) -> str:
     return out.decode()
 
 
+def _integer(n: int) -> str:
+    return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
+
+
+def _parts(q: Fraction) -> tuple[int, int]:
+    """Normalize before formatting or hashing: Fraction can store non-native integers."""
+    return operator.index(q.numerator), operator.index(q.denominator)
+
+
+def _fraction(q: Fraction) -> str:
+    return " ".join(map(_integer, _parts(q)))
+
+
 def _mono(m: Mono) -> str:
-    return " ".join([str(len(m._powers)), *(f"{_name(a)} {p.numerator} {p.denominator}" for a, p in m._powers)])
+    return " ".join([str(len(m._powers)), *(f"{_name(a)} {_fraction(p)}" for a, p in m._powers)])
 
 
 def encode(groups) -> str:
@@ -148,7 +165,7 @@ def encode(groups) -> str:
 
 
 def read_mono(tokens) -> Mono:
-    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens)), int(next(tokens)))
+    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens), 0), int(next(tokens), 0))
                            for _ in range(int(next(tokens)))})
 
 
@@ -177,7 +194,7 @@ _READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 
 @lru_cache(maxsize=1 << 16)
 def _reply(op: str, fx, fy) -> str:
-    """The core's answer text to ``op`` on two scales' groups; a refusal raises and is not cached."""
+    """Scale op reply before normalisation; a refusal raises and is not cached."""
     return ask(f"{op} {encode(fx)} {encode(fy)}")
 
 
@@ -193,6 +210,23 @@ def _answer(op: str, fx, fy):
 def clear_cache() -> None:
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
+    _sign_reply.cache_clear()
+
+
+@lru_cache(maxsize=1 << 12)
+def _sign_reply(numbers: tuple[int, ...]) -> int:
+    return int(ask(f"sign-log {len(numbers) // 4} {' '.join(map(_integer, numbers))}"))
+
+
+def sign_of_product(terms: Iterable[tuple[Fraction, Fraction]]) -> int:
+    """Sign of prod r^q - 1 for positive r (`signLog_sound`); DerivationError without the core.
+    ValueError if undecided, past 256 terms or with a cleared exponent of more than 4097 bits."""
+    if not available():
+        raise DerivationError(REQUIRED)
+    try:
+        return _sign_reply(tuple(n for r, q in terms for x in (r, q) for n in _parts(x)))
+    except CoreError as error:
+        raise ValueError(str(error)) from error
 
 
 def _unknown(x: Scale, y: Scale) -> Unknown:
@@ -230,6 +264,19 @@ def scale_max(x: Scale, y: Scale) -> Scale:
 @verified(_exact_sum)
 def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
+
+
+def unit_shift(x: Mono, e: Mono) -> Mono:
+    """A shrinking exposure can revive terms dropped from a normalized envelope. Shift only monomials."""
+    if not is_mono(x) or not is_mono(e):
+        raise TypeError("changing data units requires monomials")
+    if e == Mono():
+        return x
+    if not available():
+        raise DerivationError(REQUIRED)
+    answer = ask(f"unit-shift {_mono(e)} 1 1 {_mono(x)}")
+    ((shifted,),) = read_groups(iter(answer.split()))
+    return shifted
 
 
 @lru_cache(maxsize=None)
@@ -333,10 +380,6 @@ def _optional(value, write: Callable) -> str:
     return "_" if value is None else write(value)
 
 
-def _fraction(q: Fraction) -> str:
-    return f"{q.numerator} {q.denominator}"
-
-
 def _step(d: TimeStep) -> str:
     return " ".join([_fraction(d.degree), _optional(d.damped, _fraction), str(int(d.matched)), _scale(d.mu),
                      _scale(d.sized), _optional(d.eps, _scale)])
@@ -430,7 +473,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
