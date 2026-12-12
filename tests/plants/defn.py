@@ -4,7 +4,7 @@ from __future__ import annotations
 from tensor_engine.defn import counts, reads, term
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE
-from tensor_engine.graph import DENSE, Graph
+from tensor_engine.graph import Count, DENSE, Graph, Reduction
 from tensor_engine.primitives import of
 from tests.plants import guards
 
@@ -17,6 +17,31 @@ def _laid_out(order: str):
     x = g.input("x", (dims["g"], dims["d"]), encoding=DENSE)
     x.layout = ("batch", g.seq, *(dims[c] for c in order))
     return term.laid_out(x, term.features(x.dims))
+
+
+def _norm_axes(case):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding=DENSE)
+    over = (d,)
+    if case == "suffix":
+        x.layout = ("batch", d, g.seq)
+    if case in ("position", "unplaced"):
+        x.layout = None
+        rank = 2 if case == "position" else 4
+        over = Reduction.of(g, (Count(g.seq),), "norm", ((1,), rank))
+    op = g.norm(x, "norm", over=over).producer
+    if case == "gain":
+        op.attrs["channel_axis"] = 1
+    return of(op).defn(op)
+
+
+def _duplicate_axis(repeated):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", (d, d), encoding=DENSE)
+    labels = term.features(x.dims)
+    return term.laid_out(x, labels[:1] * 2 if repeated else labels)
 
 
 def _forward_sums(summed: str):
@@ -76,7 +101,13 @@ def _linear(rank: int):
 PLANTS = {"tensor_engine.defn.term:walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
           "tensor_engine.defn.reads:_encode.<locals>.node": guards(_direction, (False,), [(True,)],
                                                                    raises=DerivationError),
-          "tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
+          "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
+          "tensor_engine.defn.term:laid_out": guards(_duplicate_axis, (False,), [(True,)]),
+          "tensor_engine.primitives.norm:_reduction_layout": guards(_norm_axes, ("clean",), [("unplaced",)],
+                                                                    DerivationError),
+          "tensor_engine.primitives.norm:_labels": guards(_norm_axes, ("clean",), [("suffix",), ("position",)],
+                                                          DerivationError),
+          "tensor_engine.primitives.norm:Norm.defn": guards(_norm_axes, ("clean",), [("gain",)], DerivationError),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
           "tensor_engine.defn.counts:inventory.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
           "tensor_engine.defn.counts:_display": guards(_unnamed, (False, False), [(True, True), (True, False)],
