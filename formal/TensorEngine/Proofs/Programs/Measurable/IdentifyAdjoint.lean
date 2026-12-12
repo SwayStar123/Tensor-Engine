@@ -11,7 +11,7 @@ noncomputable section
 namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
-open TensorEngine.Programs.GenX (restrRow measurable_restrRow oppClass_eq_of_cls opp_of_opp eg_fin)
+open TensorEngine.Programs.GenX (restrRow measurable_restrRow eg_fin)
 
 /-- E[ξ_s G(ξ_<k)] = 0 for s ≥ k. -/
 lemma integral_coord_mul_restrRow {k K : ℕ} (h : k ≤ K) (s : Fin K) (hs : k ≤ s) {G : (Fin k → ℝ) → ℝ}
