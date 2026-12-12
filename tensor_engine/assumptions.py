@@ -813,6 +813,7 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "outputs), which this premise takes to hold. Identical copies are derived coherent, K^2 s^2 (the Cauchy-Schwarz "
     "bound, attained), and do not rest on it; separated ones no readout reads are read coherent, a stated upper bound "
     "(an expand's), or with their mean (a broadcast parameter's).",
+    # These gradient readings need the premise only for a growing sum (Under.over, claims.core.read_under).
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise",
                  "grouped_member_sum"),
 )
@@ -2508,28 +2509,19 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-def desideratum_outcomes(open_members, failed) -> str:
-    """"open: ...; failed: ...": members not shown to hold (`solve._decide_desiderata`), and members the derived point
-    violates."""
-    return " ".join(f"{label}: {'; '.join(sorted(members))}." for label, members in
-                    (("open", open_members), ("failed", failed)) if members)
+
+def nondegenerate_read(tensor: str, op: str, index: int | None, what: str) -> Stated:
+    """A read is identified by its slot and role, not just its tensor's name."""
+    from .rulecheck_fields import token
+    slot = "parameter" if index is None else f"input {index}"
+    return per_op("nondegenerate read", f"{token(tensor)} ({slot}, {token(what)}) at {op}",
+                  f"{tensor} ({slot}, {what}) has trained scale Theta(1) after the gain at {op}; not derived here.", ())
 
 
-def nondegenerate_reads(open_reads, failed) -> Stated:
-    """Enforced reads not shown nondegenerate (open: `solve._decide_desiderata`) or found vanishing (failed)."""
-    return Stated(
-        "nondegenerate reads",
-        f"{desideratum_outcomes(open_reads, failed)} Each input an op reads against an O(1) scale of its own "
-        "(`rules._regime`: an activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1), "
-        "so the op is not linearised in training; not derived here.")
-
-
-def non_lazy_tensors(open_names, failed) -> Stated:
-    """Tensors not shown non-lazy (open: `solve._decide_desiderata`) or `Derivation.lazy` (failed)."""
-    return Stated(
-        "non-lazy tensors",
-        f"{desideratum_outcomes(open_names, failed)} Each changes under its own parameters' updates at least as much "
-        "as its init scale (the layer is not linear in its parameters); not derived here.")
+def non_lazy_tensor(tensor: str) -> Stated:
+    return per_op("non-lazy tensor", tensor,
+                  f"{tensor} changes under its own parameters' updates at least as much as its budget requires; "
+                  "not derived here.", ())
 
 
 @dataclass(frozen=True)

@@ -289,6 +289,11 @@ def _decided(raw) -> tuple:
     return tuple(Decided(**d) for d in raw)
 
 
+def _premises(names) -> tuple:
+    from tensor_engine.assumptions import Stated
+    return tuple(Stated(name, "") for name in names)
+
+
 def _verification(raw):
     from tensor_engine.verification import Level, Verification
     return None if raw is None else {c: Verification(Level(level)) for c, level in raw.items()}
@@ -321,6 +326,8 @@ RULE_RECORD = {
     "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
                                for d in found], _decided),
     "past_crossover": (_none_json, tuple),
+    "memory_class": (_same, _same),
+    "assumes": (lambda premises: [s.name for s in premises], _premises),       # names only
     "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
                      _verification),
 }

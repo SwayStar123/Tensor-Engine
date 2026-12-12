@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.ModeGeometry
-import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 import TensorEngine.Proofs.BorelFeedback.FirstColumn
+import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal
@@ -120,11 +119,13 @@ private lemma prefix_osc_integrands :
       simp only [positivePart_eq_max]
       simpa only [Fin.append_left, Fin.append_right] using
         packed_pseudoLipschitz_osc_before standing_prefixWitness (by decide : 1 ≤ 3)
-          (pl_one_add (TensorEngine.Programs.PseudoLipschitz.mul' (pl_max_coord (Fin.natAdd 1 (0 : Fin 1))) (Blocks.pl_coord (Fin.castAdd 1 (0 : Fin 1)))))
+          (pl_one_add (TensorEngine.Programs.PseudoLipschitz.mul' (pl_max_coord (Fin.natAdd 1 (0 : Fin 1)))
+            (Blocks.pl_coord (Fin.castAdd 1 (0 : Fin 1)))))
     · change prefixWitness.osc (fun x : Row 2 × Row 1 => (1 + x.2 0) * x.1 1)
       simpa only [Fin.append_left, Fin.append_right] using
         packed_pseudoLipschitz_osc_before standing_prefixWitness (by decide : 2 ≤ 3)
-          (TensorEngine.Programs.PseudoLipschitz.mul' (pl_one_add (Blocks.pl_coord (Fin.natAdd 2 (0 : Fin 1)))) (Blocks.pl_coord (Fin.castAdd 1 (1 : Fin 2))))
+          (TensorEngine.Programs.PseudoLipschitz.mul' (pl_one_add (Blocks.pl_coord (Fin.natAdd 2 (0 : Fin 1))))
+            (Blocks.pl_coord (Fin.castAdd 1 (1 : Fin 2))))
   · change prefixWitness.osc (fun x : Row 1 × Row 1 => x.1 0)
     simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before standing_prefixWitness
       (by decide : 1 ≤ 3) (Blocks.pl_coord (Fin.castAdd 1 (0 : Fin 1)))
