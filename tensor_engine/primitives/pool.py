@@ -144,14 +144,6 @@ class Pool(BaseValue, Primitive):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
         return None if one_slot(op) and i != 0 else 1
 
-    def output_layout(self, op):
-        # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
-        x = op.inputs[0]
-        layout = x.physical_layout
-        if layout is None or len(layout) != 2 + len(x.dims) or layout[0] != "batch" or layout[2:] != x.dims:
-            return None
-        return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
-
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))

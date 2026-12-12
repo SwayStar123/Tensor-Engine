@@ -83,9 +83,12 @@ from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
+    import torch
+    from ..assumptions import NotDerived
+    from ..crossover import BaseCount
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
-    from ..graph import CountExpr, Dim, Graph, Op, Tensor
+    from ..graph import CountExpr, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -545,6 +548,10 @@ class Primitive:
             layouts = [tensor.physical_layout for tensor in op.inputs]
             if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
                 return layouts[0]
+        if op.inputs and op.inputs[0].physical_layout is not None:
+            from ..defn.layout import reduced_layout
+            if (defn := self.defn(op)) is not None:
+                return reduced_layout(op, defn.out)
         return None
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
@@ -1170,6 +1177,9 @@ class Primitive:
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
+        from ..defn.layout import reduced_counts
+        if (defn := self.defn(op)) is not None and (counts := reduced_counts(defn.out)):
+            return counts
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
 

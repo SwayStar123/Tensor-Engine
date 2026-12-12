@@ -42,7 +42,7 @@ from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import AVERAGED, Dim, Graph, Tensor
+from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
@@ -201,9 +201,6 @@ class DepthRead(Primitive):
     builders = ("depth_read",)
 
     sums = Sums.DECLARED
-
-    def count_dims(self, op):
-        return (Dim(AVERAGED, semantics.quantity(SOURCES, op)),)
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable

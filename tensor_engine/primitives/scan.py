@@ -5,7 +5,7 @@ from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
-from ..graph import SUMMED, Dim
+from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
 from ..defn.layout import physical_labels
@@ -51,7 +51,6 @@ class Scan(Primitive):
         return False
 
     builders = ("scan",)
-    layout_preserving = True
     carries_copies = True                   # every slice of the other axes is scanned alike
 
     def copy_flow(self, op, copies, shared):
@@ -112,9 +111,6 @@ class Scan(Primitive):
 
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises)
-
-    def count_dims(self, op):
-        return (Dim(SUMMED, ONE),) if op.attrs["fn"] == "sum" and op.attrs["over"] is None else ()
 
     def own_gains(self, op):
         return own_first("it mixes the entries along its axis, which hold other rows")

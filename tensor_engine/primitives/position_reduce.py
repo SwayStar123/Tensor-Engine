@@ -9,7 +9,7 @@ from ..assumptions import Stated
 from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
-from ..graph import SUMMED, Dim, count_value
+from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..defn import term
 from ..defn.layout import physical_labels
@@ -66,18 +66,6 @@ class PositionReduce(Primitive):
             2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
         return RELEASED if hidden == ZERO and over_keys else None
 
-    def output_layout(self, op):
-        layout = list(op.inputs[0].physical_layout)
-        axes = sorted((axis % len(layout) for axis in op.attrs["reduce_axes"]), reverse=True)
-        for axis in axes:
-            if op.attrs["operation"] == "table":
-                layout[axis] = len(op.attrs["table"])
-            elif op.attrs["keepdim"]:
-                layout[axis] = 1        # an exact extent, not an axis growing like the sequence
-            else:
-                layout.pop(axis)
-        return tuple(layout)
-
     @staticmethod
     def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation: Operation = "mean",
                         table=None):
@@ -132,9 +120,6 @@ class PositionReduce(Primitive):
 
     def dependence(self, op):
         return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
-
-    def count_dims(self, op):
-        return (Dim(SUMMED, op.attrs["size"]),)     # the reduced positions, its summed coordinates
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
@@ -204,9 +189,11 @@ class PositionReduce(Primitive):
         else:
             out = term.red(how, over, x, "reduction")
             if attrs["keepdim"]:
-                for lab in over:
-                    kept = tuple(a for a in labels if a in out.labels or a == lab)
-                    out = term.move(kept, term.Bc(lab, 1), out)
+                for i, lab in enumerate(labels):
+                    if lab in over:
+                        axis = term.Label(lab.name + "/one", lab.sort, extent=1)
+                        kept = (*out.labels[:i], axis, *out.labels[i:])
+                        out = term.move(kept, term.Bc(axis, 1), out)
             if how == "mean":
                 out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios)))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
