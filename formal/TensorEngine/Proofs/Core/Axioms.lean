@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.ReadsMask
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
@@ -142,6 +143,7 @@ namespace TensorEngine.Core.Reads
 #print axioms floorCmp_atLeast
 #print axioms floorCmp_values
 #print axioms atLeastAt_sound
+#print axioms maskLag_sound
 #print axioms join_sound
 #print axioms combine_sound
 #print axioms seedAt_sound

@@ -13,6 +13,7 @@
    Ops: `reads.pull <ev> <F> <k> <input>… <span> <k> <dim>… <read>` answers `<k> <read>…` (`pullAt`);
    `reads.pullev <k> <input>… <span> <k> <dim>… <read>` answers the reads and the thresholds `<k> (<k> <id>… <F>)…`
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
+   `reads.mask <queries> <keys> <count> <ratio>` answers the lag or `_` (`maskLag`);
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`). -/
 import TensorEngine.Core.Reads
 import TensorEngine.Core.Protocol
@@ -166,6 +167,12 @@ def op : Parser String := do
   | "reads.seedev" =>
       let (f, ts) := seedEventually (← floor)
       pure (showFlat f ++ " " ++ showThresholds ts)
+  | "reads.mask" =>
+      let q ← span
+      let keys ← cexpr
+      let count ← cexpr
+      let lag := maskLag q keys count (← optInt)
+      pure ((lag.map toString).getD "_")
   | "reads.atleast" => do
       let F ← nat
       let e ← cexpr

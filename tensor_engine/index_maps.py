@@ -556,6 +556,14 @@ def at_least(extent, c: int) -> bool:
     return _ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
 
 
+@core.verified(lambda queries, keys, count, ratio: None)
+def mask_lag(queries, keys, count, ratio: int | None) -> int | None:
+    """First row showing a key, or unknown (`maskLag_sound`). No ratio denotes a window showing its diagonal."""
+    e = _Encoder()
+    answer = _ask(f"reads.mask {e.span(queries)} {e.expr(keys)} {e.expr(count)} {_token(ratio)}")
+    return None if answer == "_" else int(answer)
+
+
 # ----- what the loss reads (backward) ---------------------------------------------------------------------------------
 def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
     """Per input of ``op``, what its `Primitive.index_map` reads of it for the output's ``out``, at every length."""

@@ -151,8 +151,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, a parity unknown, no
     use is token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
-        "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
+        "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments",
     }
     pairs = list(product(_scales()[4:], repeat=2))
@@ -177,6 +177,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.NONE, im.ALL) == im.ALL
     assert im.join(im.ALL, im.NONE) == im.ALL
     assert not im.at_least(1, 1)
+    assert im.mask_lag(4, 2, 1, 2) is None
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
