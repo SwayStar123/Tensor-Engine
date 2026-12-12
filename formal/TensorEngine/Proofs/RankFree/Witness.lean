@@ -30,16 +30,16 @@ private lemma feedback_gatePL (p : ℕ) : feedbackWitness.gatePL p := by
   intro k hk
   interval_cases k
   · exact localPL_const 1 _
-  · simpa only [feedbackWitness, Nat.reduceEq, if_false, if_true] using
+  · simpa [feedbackWitness] using
       localPL_add_eg (k := 1) (p := p) 1 0 (fun l => feedbackWitness.star 1 l) true
-  · simpa only [feedbackWitness, Nat.reduceEq, if_false, zero_add] using
+  · simpa [feedbackWitness] using
       localPL_add_eg (k := 2) (p := p) 0 1 (fun l => feedbackWitness.star 2 l) false
 
 private lemma feedback_scalarPL (p : ℕ) : feedbackWitness.scalarPL p := by
   intro l hl
   have e : l = 0 := by omega
   subst l
-  simpa only [feedbackWitness, zero_add] using
+  simpa [feedbackWitness] using
     localPL_add_eg (k := 1) (p := p) 0 0 (fun l : Fin 0 => feedbackWitness.star 1 l) false
 
 private lemma feedback_mixed : feedbackWitness.Mixed Set.univ := by
@@ -58,7 +58,10 @@ lemma answer_moment_bound_instance :
     (μ := feedbackWitness.law 3) (f := u) (by simpa only [hmarg] using hu.aestronglyMeasurable)
   change (∫ v, u (GenX.restrRow (show 1 ≤ 3 by decide) v) ∂feedbackWitness.law 3) = 1
   rw [← he, hmarg, ← feedbackWitness.law_frozen_prefix (show 1 ≤ 3 by decide)]
-  rw [Measurable.integral_limLaw_one hmeas (by norm_num [feedbackWitness.frozen_gate_eq 3 0 (by decide), feedbackWitness]) hu]
+  have hφ : feedbackWitness.frozen 3 0 = fun _ => 1 := by
+    rw [feedbackWitness.frozen_gate_eq 3 0 (by decide)]
+    rfl
+  rw [Measurable.integral_limLaw_one hmeas (by simp [hφ]) hu]
   simp [u, integral_sq_gaussianReal_zero]
 
 lemma linear_rank_free_rate_instance :
@@ -67,14 +70,16 @@ lemma linear_rank_free_rate_instance :
   have h := pl_program_hcont feedbackWitness 0 (feedback_gatePL 0) (feedback_scalarPL 0)
   have hm := frozen_stats feedbackWitness le_rfl (frozen_poly feedbackWitness _ feedback_mixed)
   have hPL : LocalPL 1 witnessTest (fun l => feedbackWitness.star 3 l) := by
-    simpa only [witnessTest, zero_add, eg, dite_eq_left (show (2 : ℕ) < 3 by decide)] using
+    change LocalPL 1 (fun w : Row 3 × Row (count 1 feedbackWitness.stage 3) => w.1 2)
+      (fun l => feedbackWitness.star 3 l)
+    simpa [eg] using
       localPL_add_eg (k := 3) (p := 1) 0 2 (fun l => feedbackWitness.star 3 l) false
   refine ⟨h.1, ?_, local_pl_hcont hm.moments hPL⟩
   intro l hl
   have he : l = 0 := by omega
   subst l
   have hs := h.2 0 (by decide)
-  change HCont 1 (fun (u, _) : Row 1 × Row 0 => eg u 0) _ _ at hs
+  change HCont 1 (fun w : Row 1 × Row 0 => eg w.1 0) _ _ at hs
   exact hs.mono_degree (by decide)
 
 lemma all_degree_reduction_instance :
@@ -92,13 +97,13 @@ private lemma inexact_mixed : inexactWitness.Mixed Set.univ := by
     interval_cases k
     · exact localPL_const 1 _
     · exact localPL_mul_eg 1 0 0 _
-    · simpa only [inexactWitness, feedbackWitness, Nat.reduceEq, if_false, zero_add] using
+    · simpa [inexactWitness, feedbackWitness] using
         localPL_add_eg (k := 2) (p := 1) 0 1 (fun l => inexactWitness.star 2 l) false
   have hs : inexactWitness.scalarPL 1 := by
     intro l hl
     have e : l = 0 := by omega
     subst l
-    simpa only [inexactWitness, feedbackWitness, zero_add] using
+    simpa [inexactWitness, feedbackWitness] using
       localPL_add_eg (k := 1) (p := 1) 0 0 (fun l : Fin 0 => inexactWitness.star 1 l) false
   have hc := pl_program_hcont inexactWitness 1 hg hs
   exact all_degree_program_mixed inexactWitness ⟨_, hc.1⟩ ⟨_, hc.2⟩
@@ -177,7 +182,7 @@ lemma inexact_witness_test :
   have hM := frozen_stats inexactWitness le_rfl (frozen_poly inexactWitness _ inexact_mixed)
   have hP : LocalPL 0 (fun v : Row 3 × Row (count 1 inexactWitness.stage 3) => v.1 2)
       (fun l => inexactWitness.star 3 l) := by
-    simpa only [zero_add, eg, dite_eq_left (show (2 : ℕ) < 3 by decide)] using
+    simpa [eg] using
       localPL_add_eg (k := 3) (p := 0) 0 2 (fun l => inexactWitness.star 3 l) false
   exact all_degree_admissible Nat.one_pos (local_pl_hcont hM.moments hP)
 
@@ -203,9 +208,9 @@ lemma local_joint_pl_degree_one_instance :
     intro k hk
     interval_cases k
     · exact localPL_const 1 _
-    · simpa only [quadraticMomentWitness, feedbackWitness, Nat.reduceEq, if_false, if_true] using
+    · simpa [quadraticMomentWitness, feedbackWitness] using
         localPL_add_eg (k := 1) (p := 1) 1 0 (fun l => quadraticMomentWitness.star 1 l) true
-    · simpa only [quadraticMomentWitness, feedbackWitness, Nat.reduceEq, if_false, zero_add] using
+    · simpa [quadraticMomentWitness, feedbackWitness] using
         localPL_add_eg (k := 2) (p := 1) 0 1 (fun l => quadraticMomentWitness.star 2 l) false
   refine ⟨hg, ?_, ?_⟩
   · intro l hl
@@ -219,7 +224,7 @@ lemma local_joint_pl_degree_one_instance :
     obtain ⟨_, ρ, hρ, C, hC, hg⟩ := hg'
     let a : Row 0 := fun l => quadraticMomentWitness.star 1 l
     let u : Row 1 := fun _ => 3 * C + 1
-    have h₀ : ‖a - a‖ ≤ ρ := by simpa using hρ.le
+    have h₀ : ‖a - a‖ ≤ ρ := by rw [sub_self, norm_zero]; exact hρ.le
     have hh := hg u 0 a a h₀ h₀
     have hx : 0 < 3 * C + 1 := by positivity
     have he : ‖u‖ = 3 * C + 1 := by simp [u, pi_norm_const', abs_of_pos hx]
@@ -288,8 +293,18 @@ lemma exact_opposite_rate_instance :
     rw [hL11]
     norm_num
   have hp0 : P.pivot 0 = 1 := by
-    simp [Program.pivot, Program.law, Measurable.limLaw, Measurable.qStar,
-      Measurable.resStar, Measurable.retained, inp, φ, P, hφ0]
+    have hz : Measurable.retained P.mat P.tr 1 φ (P.law 0) (c 0) = ∅ := by
+      apply Finset.eq_empty_iff_forall_notMem.2
+      intro j hj
+      exact (Nat.not_lt_zero j) (Measurable.mem_retained_iff.1 hj).1
+    change Measurable.qStar P.mat P.tr 1 φ (P.law 0) = 1
+    have hr (u : Row 0) : Measurable.resStar P.mat P.tr 1 φ (P.law 0) u = 1 := by
+      unfold Measurable.resStar
+      rw [show Measurable.retained P.mat P.tr 1 φ (P.law 0) (cls P.mat P.tr 0) = ∅ from hz]
+      simp [inp, hφ0]
+    unfold Measurable.qStar
+    simp_rw [hr]
+    simp [Program.law, Measurable.limLaw]
   have he : P.exactInput 1 := by
     refine ⟨1, zero_lt_one, fun _ a => 1 + eg a 0, fun _ => measurable_const.add (Measurable.measurable_eg _ _), ?_⟩
     intro u a _
