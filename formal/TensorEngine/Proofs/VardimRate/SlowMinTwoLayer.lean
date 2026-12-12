@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.VardimRate.SlowMin
 
@@ -69,7 +70,7 @@ private theorem twoLayer_energy (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
       simp only [Ops.relu_real]
       fun_prop
     rw [← integral_map hm₀.measurable.aemeasurable hc.aestronglyMeasurable, hm₀.map_eq]
-    simpa only [NNReal.coe_one, one_mul] using gaussian_relu_sq 1
+    simpa only [NNReal.coe_one, one_mul] using Core.Moment.relu_second 1
   have hcross : (S.stage ρ 1).cross S 1 = 0 := by
     funext j
     simp [Stage.cross, Spec.reverse, S, slowMinTwoSpec]

@@ -16,7 +16,7 @@ open AdamNet InProb
 variable {c : Cfg}
 
 /-- The network's step-0 → 1 own update of a matrix is `own1` at its input row. -/
-lemma ms_own_one {T : ℕ} (m : Mat c.L c.H) (p : Fin c.S) {n : ℕ} (Ws : Idx ((tfNet c).nMat T) n → ℝ) :
+lemma ms_own_one {T : ℕ} (m : Mat c.L c.H) (p : Fin c.S) {n : ℕ} (Ws : Idx ((tfF c).net.nMat T) n → ℝ) :
     Stab.ms ((runW c T Ws 0).own (runW c T Ws 1) (.mat m) p) = Stab.ms (own1 c T m (matInRE m p) Ws) :=
   own_mat_eq Ws 0 m p
 
@@ -24,8 +24,8 @@ lemma ms_own_one {T : ℕ} (m : Mat c.L c.H) (p : Fin c.S) {n : ℕ} (Ws : Idx (
 theorem transformer_adam_qk_step1_law : QKStep1Statement := by
   intro c hc l h
   have h1 := transformer_adam_qk_step1 hc (le_refl 1) l h
-  have hown : ∀ m : Mat c.L c.H, (∀ p, matInRE m p = .row (.a l p)) →
-      ToConst (M := (tfNet c).nMat 1) (fun _ Ws => ∑ p, Stab.ms (own1 c 1 m (.row (.a l p)) Ws)) 0 →
+  have hown : ∀ m : Mat c.L c.H, (∀ p, matInRE m p = .row ((tfF c).fw (.a l p))) →
+      ToConst (M := (tfF c).net.nMat 1) (fun _ Ws => ∑ p, Stab.ms (own1 c 1 m (.row ((tfF c).fw (.a l p))) Ws)) 0 →
       CvP (law c) (ownMs c (.mat m) 0) 0 := fun m hm hz =>
     cvP_of_toConst c 1 (Φ := fun n Ws => ∑ p, Stab.ms ((runW c 1 Ws 0).own (runW c 1 Ws 1) (.mat m) p))
       (fun n => Finset.measurable_sum _ fun p _ => measurable_own hc (.mat m) p n (T := 1) (t := 0))

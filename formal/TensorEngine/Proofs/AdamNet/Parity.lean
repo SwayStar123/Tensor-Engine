@@ -150,6 +150,12 @@ lemma GPar.odd {g : ℝ → ℝ} (hg : ∀ x, g (-x) = -g x) (q : SignType) : GP
   · rw [h.1, SignType.coe_one, one_mul]
     exact PRel.even _
 
+/-- Scaling by a constant keeps every class. -/
+lemma GPar.smul (r : ℝ) (q : SignType) : GPar (fun z => r * z) q q := GPar.odd (fun x => by ring) q
+
+/-- Case split of a hypothesis `(¬P → Q) → R`, a simp lemma for the tame-cotangent conditions. -/
+lemma imp_not_imp (P Q R : Prop) : ((¬P → Q) → R) ↔ (P → R) ∧ (Q → R) := by tauto
+
 /-! ### Classes of row expressions -/
 
 variable {Tag Mat Vec : Type}
@@ -405,6 +411,23 @@ variable (net) (T : ℕ) (fm : Mat → Bool) (fv : Vec → Bool) (ρ : ℕ → T
 /-- The own factors of matrix k's uses (left for forward, right for transposed) have class s at every step r < t. -/
 def OwnPar (k : Mat) (tr : Bool) (t : ℕ) (s : SignType) : Prop :=
   ∀ r < t, ∀ p, (if tr then (net.mgrad k).r p else (net.mgrad k).l p).HasPar (ρ r) (ρv r) s
+
+omit [Fintype Vec] [Fintype Mat] in
+/-- No factor is an own factor before step 0. -/
+@[simp] lemma ownPar_zero (k : Mat) (tr : Bool) (s : SignType) : net.OwnPar ρ ρv k tr 0 s :=
+  fun r hr => absurd hr (Nat.not_lt_zero r)
+
+omit [Fintype Mat] in
+/-- The slots of step 0 are the first ones, and below them there is no later step. -/
+lemma step_zero {net : Net Tag Mat Vec} {a : Tag} {t : ℕ}
+    (h : net.slot a t < Fintype.card Vec + Fintype.card Tag) : t = 0 :=
+  Nat.le_zero.1 (step_le (net := net) (T := 0) (a := a) (t := t) (by unfold K; omega))
+
+omit [Fintype Mat] in
+lemma slot_zero_lt (a : Tag) : net.slot a 0 < Fintype.card Vec + Fintype.card Tag := by
+  have := net.N.lt_card a
+  unfold Net.slot
+  omega
 
 /-- A use of matrix k on e at step t has class s: its input has a class q with flipSign(fm k) q refining to s, and its
     event is zero (zero own factors) or even (even own factors, s = 1). -/

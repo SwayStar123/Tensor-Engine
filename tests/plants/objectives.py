@@ -8,7 +8,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, at_shape, batch_scale, law, seed_attained
-from tensor_engine.sde import _objective_batch
+from tensor_engine.sde import sums_batch
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.solve import _at_other_scale, reading_attained, unattained_readings
 from tests.plants import Plant, guards
@@ -88,8 +88,8 @@ PLANTS = {
                                                 [(Objective("cross_entropy", "sum", "mean"),)]),
     "tensor_engine.objectives:batch_scale": guards(lambda o: _read(batch_scale, o, 4), (CROSS_ENTROPY,),
                                                    [(Objective("cross_entropy", "sum", "mean"),)]),
-    "tensor_engine.sde:_objective_batch": guards(
-        lambda *objectives: _objective_batch(_head(*objectives)), (CROSS_ENTROPY, CROSS_ENTROPY),
+    "tensor_engine.sde:sums_batch": guards(
+        lambda *objectives: sums_batch(_head(*objectives)), (CROSS_ENTROPY, CROSS_ENTROPY),
         [(UNDECLARED,), (CROSS_ENTROPY, Objective("cross_entropy", "sum", "mean", "sum"))], DerivationError),
     "tensor_engine.assumptions:DataLaw.mse_targets": Plant(lambda: DataLaw().mse_targets(),
                                                           lambda: DataLaw(gaussian_target_rms=1.0).mse_targets(),
