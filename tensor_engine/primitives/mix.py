@@ -34,9 +34,9 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, at_least, broadcast_extent, extents
-from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive,
+from .base import (first_order, ALL, SCALE, BaseValue, Dependence, OwnGains, Primitive,
                    attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, conditional_mean)
+                   passes, product_sum, rescaled)
 from .base import coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -206,19 +206,6 @@ class Mix(BaseValue, Primitive):
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)
-
-    def base_value(self, op, bases, graph):
-        """One sum y = sum_i w_i x_i over n terms whose weights have a constant mean c given the values at init
-        (`conditional_mean`): E[y | x] = c n mean_i x_i, so E y^2 >= c^2 n^2 E (mean_i x_i)^2: at least |c| n times the
-        values' base where it bounds their mean over the summed dims (``Base.mean_over``); else not derived."""
-        w, x = op.inputs
-        over, base = op.attrs["over"], bases[1]
-        if (op.attrs["targets"] or op.attrs.get("keys") is not None or base is None
-                or base.side not in (EXACT, AT_LEAST) or not set(over) <= base.mean_over
-                or any(d.base_size is None for d in over)):
-            return None
-        c = conditional_mean(w, x)
-        return None if not c else Base(abs(c) * math.prod(d.base_size for d in over) * base.value, AT_LEAST)
 
     def invariance(self, op, out, copies):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights

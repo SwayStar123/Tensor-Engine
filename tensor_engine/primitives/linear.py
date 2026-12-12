@@ -19,9 +19,9 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
-from .base import (EXACT, PARAM, POSITION, Accumulation, Base, BaseValue, Dependence,
+from .base import (PARAM, POSITION, Accumulation, BaseValue, Dependence,
                    InitRows, Primitive, declared_positions, derived_factor,
-                   fresh_use, linked_slots, passes, rescaled, sign_symmetric_draw, use_positions, weight_gradient)
+                   linked_slots, passes, rescaled, use_positions, weight_gradient)
 from .route import support_stated
 from ..errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -537,62 +537,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
         return (executes_plain_linear(op) and is_lookup_input(op.inputs[0]) and len(op.inputs[0].dims) == 1
                 and len(summed_side(op)) == 1 and not op.attrs.get("batched"))
 
-    def init_rows(self, op, over, rows):
-        """A random draw W its input x is independent of, each entry of the row reading its own slice of W along every
-        dim of ``over``: given x the row's entries are independent, of one variance proportional to |x|^2 over the
-        summed side and of bounded kurtosis (`init_law.ENTRY_KURTOSIS`; an orthogonal draw's are a sphere's), so their
-        mean square is at least half that variance with probability -> 1 as ``over`` grows (Chebyshev) and with a
-        positive one at any size (Paley-Zygmund). |x|^2 is 1 for a lookup of a table with no padding row, else x's
-        own row floor."""
-        facts, y = rows.facts, op.output
-        if not measurable.independent_of_weight(facts, op) or any(
-                op.param.name not in facts.sliced_along(y, k, spread=True)
-                for k in range(len(y.dims) - len(over), len(y.dims))):
-            return None
-        if selects_rows(op):
-            embedding = op.attrs.get("embedding")
-            read = None if embedding is not None and embedding.get("padding_idx") is not None else measurable.EVERY
-        else:
-            read = rows.of(op.inputs[0], summed_side(op))
-        concentrates = measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME
-        return measurable.weakest(read, concentrates)
-
-    def base_value(self, op, bases, graph):
-        """Its input's, a selected column's 1 (`base_gain`): a fresh use (`fresh_use`) of a zero-mean draw at its base
-        gain, summed without a kernel's padded edges; centred and uncorrelated over its output dims (independent
-        zero-mean rows); not through a value-changing map (`Op.value_mapped`). A tied use reads entries drawn at its
-        initialising use's gain (`Param.init_use`): under a unit gauge its multiplier restores its own, else the ratio
-        of the two scales it, so only an equal one is gauge-free (otherwise None, as for a convolutional one's)."""
-        fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
-                 and not op.value_mapped)
-        found = Base(1.0, EXACT) if selects_rows(op) else bases[0]
-        init = op.param.init_use or op
-        plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
-        drawn = init is op or plain and _same_gain(init, op)
-        if not (fresh and drawn) or found is None:
-            return None
-        # a copy axis it passes through, mapped alike (mean_k W x_k = W mean_k x_k): not its parameter's own dims, whose
-        # rows are independent draws
-        kept = found.mean_over & set(op.output.dims) - set(op.param.shape)
-        return found._replace(centred=frozenset(fan_dims(op)[1]), mean_over=kept)
-
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
-
-
-def _gain(op) -> float | None:
-    """`Linear.base_gain` from its dims' declared base sizes (None: one not declared)."""
-    sizes = [d.base_size for d in summed_side(op)]
-    return 1.0 if selects_rows(op) else None if None in sizes else math.prod(sizes) ** -0.5
-
-
-def _same_gain(a, b) -> bool:
-    """Whether two uses of one weight read it at one base gain: summed alike over the same dims (whatever their base
-    sizes), or at equal declared gains."""
-    same = sorted(d.name for d in summed_side(a)) == sorted(d.name for d in summed_side(b))
-    gain = _gain(a)
-    return selects_rows(a) == selects_rows(b) and same or gain is not None and gain == _gain(b)
 
 
 def selects_rows(op) -> bool:

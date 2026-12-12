@@ -18,11 +18,11 @@ from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
+from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
                    floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
-                   stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
+                   stream_depth_sums, undeclared, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 
@@ -280,19 +280,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             return refute_premise(op, d, UNCORRELATED_WRITES, reason)
         return floor_read(op, d, readers) if _normalized(op) else ()
 
-    def init_rows(self, op, over, rows):
-        """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
-        step c: the interpolated row h = (1 - c) x + c b has |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|)
-        and E |h|^2 = (1 - c)^2 E |x|^2 + c^2 E |b|^2 for a fresh write b (`measurable.Rows.fresh`), so the stream's
-        and the write's floors together are its own, which the renormalisation keeps (as `Norm.init_rows`)."""
-        x, b = op.inputs
-        d = rows.d
-        if not _normalized(op):
-            return rows.summed([(x, d.forward[x.name]), (b, d.forward[b.name] + derived_factor(op, d))], over)
-        if over != op.output.dims or unknown_value(op) is not None:
-            return None
-        return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
-
     def keeps_stream_moment(self, op, base):
         """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2, and so for any
         fixed mean of both (``mean_over``); centred where both terms are (the write's cross terms vanish)."""
@@ -300,13 +287,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if write is None or base.side not in (EXACT, AT_LEAST):
             return None
         return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
-
-    def base_value(self, op, bases, graph):
-        """Its stream input's, kept (`keeps_stream_moment`)."""
-        return None if bases[0] is None else self.keeps_stream_moment(op, bases[0])
-
-    def floor_rows(self, op):
-        return op.output.dims if _normalized(op) else None
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):
@@ -323,28 +303,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the
         # conservative side, which drops invariances), a zero branch over a nonzero stream does not
         return _normalized(op) and z[0]
-
-    def eps_moment(self, op, ins, bases):
-        """The interpolated row h = (1 - c) x + c b's moment, of order at least the smaller input's at every step c:
-        |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|) and min_c (1 - c)^2 X + c^2 B = X B / (X + B) >=
-        min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`), at least their per-axis minimum as the axis
-        grows. Its base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
-        from ..torch_ops import NORMALIZED_EPS
-        if not _normalized(op):
-            return None
-        least = Mono.from_dict({axis: min(x.get(axis) for x in ins) for axis in ins[0].axes | ins[1].axes})
-        return least * 2, NORMALIZED_EPS, UNIT
-
-    def eps_statistic(self, op, xs, w, ctx):
-        """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""
-        if not _normalized(op):
-            return None
-        if w is None:
-            raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
-                                              "executor does not read")
-        from ..torch_ops import NORMALIZED_EPS, interpolated
-        h = interpolated(xs[0].double(), xs[1].double(), w.double(), ctx.factor(op))
-        return h.pow(2).mean(tuple(range(-len(op.output.dims), 0)), keepdim=True), NORMALIZED_EPS, 0.0
 
     def renormalises_output(self, op):
         return _normalized(op)

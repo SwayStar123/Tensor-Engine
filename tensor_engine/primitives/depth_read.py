@@ -50,7 +50,7 @@ from ..rulelang import semantics
 from . import linear
 from ..defn import matrix
 from ..defn import term
-from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
+from .base import (first_order, Dependence, Primitive, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
@@ -269,15 +269,6 @@ class DepthRead(Primitive):
     def post_solve_premises(self, op, d, readers):
         """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
         return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
-
-    def eps_moment(self, op, ins, bases):
-        """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
-        stream at every depth): the rule reads the keys at unit, the eps-free branch."""
-        return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
-
-    def eps_statistic(self, op, xs, w, ctx):
-        values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)
-        return values.pow(2).mean(tuple(range(3, values.dim())), keepdim=True), KEY_EPS, 0.0     # as `source_keys`
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,

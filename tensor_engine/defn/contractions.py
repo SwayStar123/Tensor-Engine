@@ -93,6 +93,27 @@ def normalized(t):
     return None
 
 
+def window(weights, values):
+    """The same block of entries supplies values and exponential weights, optionally overlapping."""
+    parts = normalized(weights)
+    if parts is None or parts[1].sort != term.ENTRIES or parts[2] is not None:
+        return None
+    logits, axis, _ = parts
+    if isinstance(values, term.Move) and isinstance(values.ix, term.Cat):
+        if not isinstance(logits, term.Move) or logits.ix != values.ix:
+            return None
+        overlap = True
+    else:
+        overlap = False
+    windows = [m for x in (values, logits) for m in term.walk(x) if isinstance(m, term.Move)
+               and isinstance(m.ix, term.Aff) and m.ix.tap is not None]
+    if len(windows) == 2 and windows[0].ix == windows[1].ix:
+        frame = windows[0].ix
+        if frame.stride == frame.kernel and (overlap or axis == frame.tap):
+            return frame, overlap
+    return None
+
+
 def scaled_sum(out):
     """A sum with the fused multiplier and optional base-count conversion, restoring singleton axes."""
     match out:

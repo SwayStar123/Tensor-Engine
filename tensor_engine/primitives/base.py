@@ -706,10 +706,8 @@ class Primitive(TapeLowering):
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
-        from ..defn import laws, queries
-        if (r := laws.radial(term_for(self, op).out)) and self.floored(op):
-            return queries.eps_moment(r, op, ins, bases)
-        return None
+        from ..defn import rows
+        return rows.epsilon(term_for(self, op).out, op, ins, bases, self.floored)
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
@@ -718,7 +716,8 @@ class Primitive(TapeLowering):
         0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
         then raises `errors.UnsupportedMeasurementError`.
         Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
-        return None
+        from ..defn import rows
+        return rows.measure(term_for(self, op).out, op, xs, w, ctx)
 
     def tangential_fraction(self, op: Op, use) -> tuple | None:
         """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
@@ -2057,7 +2056,7 @@ class BaseValue:
         multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`, in
         ``graph`` where given); None: its rule does not give it."""
         from ..defn import queries
-        return queries.base_value(term_for(self, op).out, op, bases, self.floored)
+        return queries.base_value(term_for(self, op).out, op, bases, graph, self)
 
 
 class KeepsStreamMoment:
@@ -2124,7 +2123,8 @@ class FloorRows:
 
     def floor_rows(self, op: Op) -> tuple | None:
         """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits floor_rows without its rule")
+        from ..defn import rows
+        return rows.floor(term_for(self, op).out)
 
 
 class InitRows:
@@ -2133,7 +2133,8 @@ class InitRows:
     def init_rows(self, op: Op, over: tuple, rows) -> str | None:
         """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
         None: none derived), from its inputs' (``rows.of``)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits init_rows without its rule")
+        from ..defn.rows import level
+        return level(term_for(self, op).out, op, over, rows)
 
 
 class RowMultiple:
@@ -2142,7 +2143,8 @@ class RowMultiple:
     def row_multiple(self, op: Op, over: tuple) -> bool:
         """Whether each row of its output over the trailing dims ``over`` is that row of its input 0 times one nonzero
         number (which may read the row)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits row_multiple without its rule")
+        from ..defn import rows
+        return rows.multiple(term_for(self, op).out, op, over)
 
 
 class Base(NamedTuple):

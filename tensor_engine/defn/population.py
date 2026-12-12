@@ -180,7 +180,7 @@ def capture(op, out, laws, scales):
                 return read(y.arg).average()
             if contractions.mixture_axis(y) and isinstance(y.arg, t.Co):
                 weights, values = y.arg.args
-                if contractions.normalized(weights):
+                if contractions.window(weights, values):
                     sources = {i.index for i in t.walk(values) if isinstance(i, t.Input)}
                     if len(sources) == 1:
                         return leaf(sources.pop()).average(scales.assumptions.capture_joint_law)

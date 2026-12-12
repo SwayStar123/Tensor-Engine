@@ -23,7 +23,7 @@ from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
 from .base import (ANY, FEATURES, PARAM, POSITION, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_bound, floor_read, passes, rescaled, unknown_value)
+                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_bound, floor_read, passes, rescaled)
 
 
 # the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
@@ -281,22 +281,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
         return floor_read(op, d, readers) if self.floored(op) else ()
 
-    def row_multiple(self, op, over):
-        """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
-        the same on every entry: y = c x / D."""
-        reduction = op.attrs["over"]
-        known = op.param is None or (unknown_value(op) is None and not op.param.zero_init)
-        return (op.attrs["norm_kind"] != "layer" and reduction.axes is None and reduction.groups == 1
-                and reduction.extents == over and known and op.attrs.get("constant_gain", 1.0) != 0)
-
-    def init_rows(self, op, over, rows):
-        # its row's moment is c^2 A(m), A(m) = m / D^2 increasing with A(t m) >= t A(m) for t <= 1 and E A <= A(E m)
-        # (concave): m >= t E m gives A(m) >= t E A, the input's floor
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
-
-    def floor_rows(self, op):
-        return op.attrs["over"].extents
-
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs['norm_kind']}_norm_backward":
             return frozenset() if backward_entries(op, graph) else frozenset({0})
@@ -408,24 +392,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 or executed != over.extents):
             return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
         return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
-
-    def eps_statistic(self, op, xs, w, ctx):
-        import torch
-
-        from ..torch_ops import per_group
-        reduction = op.attrs["over"]
-
-        def per_statistic(t, reduce):       # one entry per statistic
-            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
-        x, kind, eps, floor = xs[0].double(), op.attrs["norm_kind"], _eps(op), 0.0
-        if kind == "layer":
-            # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
-            # that squared, a statistic is indistinguishable from a constant row's zero
-            size = per_statistic(x.abs(), lambda g, axes: g.amax(axes, keepdim=True))
-            floor = (x.numel() // size.numel() * torch.finfo(xs[0].dtype).eps / 2 * size) ** 2
-            x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
-        moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
-        return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
     def tangential_fraction(self, op, use):
         if op.attrs["norm_kind"] == "layer":

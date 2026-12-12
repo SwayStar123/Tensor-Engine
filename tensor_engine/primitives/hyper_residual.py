@@ -244,17 +244,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         stream, mixing, write, branch = op.inputs
         return cls._bounds_mean(op, base) and centred_write(branch, stream, mixing, write) is not None
 
-    def base_value(self, op, bases, graph):
-        """Its stream input's, kept (`keeps_stream_moment`); where a share is kept (`premised_retention`), as kept
-        where the input rests on that share's premise: its stream's covers every block's (`Stream.base_value`)."""
-        base = bases[0]
-        kept = None if base is None else self.keeps_stream_moment(op, base)
-        if kept is not None or base is None:
-            return kept
-        share = self.premised_retention(op, base)
-        covered = share is not None and any((p.check, p.source) == (share.check, share.source) for p in base.premises)
-        return share.kept if covered else None
-
     def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 

@@ -32,9 +32,6 @@ class StopGradient(BaseValue, Primitive):
     carries_copies = True                   # the identity forward
     affine = True
 
-    def base_value(self, op, bases, graph):
-        return bases[0]                     # the identity forward
-
     builders = ("stop_gradient",)
 
     def defn(self, op):

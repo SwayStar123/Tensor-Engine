@@ -127,7 +127,7 @@ def opaque(moments):
 @dataclass(frozen=True)
 class Radial:
     """An input divided by its own root statistic, possibly after removing its group mean."""
-    source: t.Input
+    source: t.Term
     square: t.Red
     centred: bool
     floor: t.Const | float
@@ -183,9 +183,15 @@ class Radial:
 
 
 def radial(y) -> Radial | None:
+    r = statistic(y)
+    return r if r and isinstance(r.source, t.Input) else None
+
+
+def statistic(y) -> Radial | None:
+    """The numerator may itself be computed, as in a sum projected back to a sphere."""
     from . import normalise
     parts = normalise.parts(y)
-    if parts is None or not normalise.matches(None, parts):
+    if parts is None:
         return None
     source, kind, square, gain, constant, floor, _ = parts
     gains = tuple(g for g in (gain, constant) if g is not None)
@@ -232,6 +238,19 @@ class Projection:
     out: tuple
     lookup: bool
     window: bool
+
+    def same_gain(self, other):
+        """Two uses have the same gain by construction or by the declared base sizes."""
+        from collections import Counter
+
+        def gain(m):
+            sizes = [d.base_size for d in m.fan]
+            return 1 if m.lookup else None if None in sizes else math.prod(sizes) ** -0.5
+
+        if self.lookup == other.lookup and Counter(self.fan) == Counter(other.fan):
+            return True
+        k = gain(self)
+        return k is not None and k == gain(other)
 
     def apply(self, op, x, ctx):
         rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))

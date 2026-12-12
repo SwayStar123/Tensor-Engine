@@ -119,16 +119,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         return multiplied_ceiling(_multiplier_sign(op), floors[0], ceilings[0])
 
-    def row_multiple(self, op, over):
-        # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and known_scale(op)
-
-    def init_rows(self, op, over, rows):
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
-
-    def base_value(self, op, bases, graph):
-        return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
-
     def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive), a zero one narrows it; -inf only a
         # positive one (a negative or zero one makes +inf or NaN); a buffer's entries are not recorded

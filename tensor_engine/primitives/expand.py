@@ -37,17 +37,6 @@ class Expand(BaseValue, Gather, Primitive):
 
     builders = ("expand",)
 
-    def base_value(self, op, bases, graph):
-        """Its input's: every entry is copied equally often (the copies correlated); along a new axis of copies their
-        mean is the input itself. A dim the output holds twice names no one axis: no mean over it."""
-        if bases[0] is None:
-            return None
-        x, out = op.inputs[0].dims, op.output.dims
-        pairs = [(d, i) for d, i in zip(out, op.attrs["sources"]) if out.count(d) == 1]
-        new = {d for d, i in pairs if i is None and d not in x}
-        kept = {d for d, i in pairs if i is not None and d == x[i] and d in bases[0].mean_over}    # carried, not repeated
-        return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
-
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""
         g = d.grad.get(op.output.name)

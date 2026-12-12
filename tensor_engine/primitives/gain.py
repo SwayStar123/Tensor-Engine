@@ -6,7 +6,7 @@ from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (first_order, NARROWED, PARAM, POSITION, ZERO, BaseValue, Dependence, OwnGains,
                    Primitive, constant_start, init_value, passes, per_entry_support, rescaled,
-                   unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
+                   use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
 
@@ -81,13 +81,6 @@ class Gain(BaseValue, Primitive):
 
     def parameter_multiplied_inputs(self, op):
         return (0,)
-
-    def base_value(self, op, bases, graph):
-        """Its input's at a unit start; a drawn gain varies along its own dims, so no mean over them is kept."""
-        if not unit_start(op) or bases[0] is None:
-            return None
-        drawn = unknown_value(op) is not None
-        return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w

@@ -481,8 +481,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('numeric-in-derivation', 'tensor_engine/primitives/dependence.py', 'copies', 'torch.randperm', 1, REACHED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/keymask.py', 'Visibility.mask', 'np.random.default_rng', 1,
          REACHED),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.eps_statistic', 'import torch', 1,
-         MISPLACED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.tangential_fraction', 'import torch', 1,
          MISPLACED),
     Site('ruff-F401', 'tensor_engine/claims/gaussian.py', '<module>', '`.core.F` imported but unused', 1, UNUSED),

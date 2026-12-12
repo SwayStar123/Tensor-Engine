@@ -223,12 +223,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def odd_slots(self, op):
         return (0,)                         # moves, selects or pads entries: -x maps to minus the same map
 
-    def base_value(self, op, bases, graph):
-        """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
-        if bases[0] is None or {"select", "slice", "position_index", "physical_index"} & set(op.attrs):
-            return None
-        return bases[0]._replace(centred=frozenset(), mean_over=frozenset())      # a regroup may merge a copy axis
-
     def vanishing_order(self, op, orders, n):
         """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
         derived."""
@@ -323,10 +317,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()
-
-    def init_rows(self, op, over, rows):
-        x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
-        return rows.of(x, x.dims) if not op.attrs and over == op.output.dims else None
 
     def keeps_entries(self, op):
         return not _unspecified(op) and super().keeps_entries(op)

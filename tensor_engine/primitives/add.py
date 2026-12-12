@@ -7,9 +7,9 @@ from .. import provenance
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, AT_LEAST, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, mix, own_sum, passes, released_zeros_stated, rescaled, union_restrictions,
-                   visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
+from .base import (first_order, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, equal, mix, own_sum, passes, released_zeros_stated, rescaled, union_restrictions,
+                   visible_keys, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
 def _expression(a, b):
@@ -25,22 +25,6 @@ class Add(BaseValue, InitRows, Primitive):
     equivariant = True
     affine = True
     sums_operands = True
-
-    def base_value(self, op, bases, graph):
-        """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
-        write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
-        if len(op.inputs) != 2:
-            return None
-        for i, base in enumerate(bases):
-            other = op.inputs[1 - i]
-            if base is None or other.dims != op.output.dims:
-                continue
-            if zero_write(other):
-                return base
-            write = centred_write(other, op.inputs[i])
-            if write is not None and base.side in (EXACT, AT_LEAST):
-                return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
-        return None
 
     builders = ("add",)
 
@@ -106,9 +90,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
-
-    def init_rows(self, op, over, rows):
-        return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
 
     def constants(self, op, step):
         return step.constants[0] + step.constants[1]
