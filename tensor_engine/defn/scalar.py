@@ -77,7 +77,7 @@ def _encode(op, nodes, floors, ceilings, ctx):
             return "loop"
         if isinstance(t, term.Slot):
             return "alias" if t in slots else "state"
-        if isinstance(t, term.Window):
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.fill == 0:
             return "patch"
         return "?"
 
