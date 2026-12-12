@@ -1036,9 +1036,10 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 DRAWN_STEP = Stated(
     "drawn first step",
     "one fixed-seed gradient (`_gradient_draw`), no uniform error rate. Spectral and block reads draw for "
-    "population terms, finite dense products (including Stein projections), coloured Gaussian laws, random "
+    "population terms, finite dense products, coloured Gaussian laws, random "
     "lookups (multinomial counts then Gaussian signals; sign gain conditional on the same counts for "
     "own-norm rescaling with exchangeable signals), and joint reads before nonlinear rescaling. "
+    "Dense multi-use Stein projections draw the joint product even when gain and size use the Gaussian limit. "
     "A centred single pair has exact spectrum. Covariance modes within dimension times machine epsilon of "
     "the largest are treated as zero before colouring. Matrix draws also cover multi-use factoring and "
     "Newton-Schulz of Sign(G), balancing not reduced to signs, post-moments and sign agreement without a "
@@ -1333,9 +1334,14 @@ def stein_shared(law: GradientLaw, spectrum: SpectralLaw, f: Callable, df: Calla
     (the law's own R applies). Also returns the template S_D M projected on the
     uses' block form (`use_kernels.project`), for the overlap with other parameters' coherent changes."""
     coh = law.coherence
-    if spectrum.pair is None or coh is None:
+    if coh is None or law.x is None or not spectrum.frob or law.uses == 1:
         return None, None
-    g, b = spectrum.pair
+    if spectrum.pair is None:
+        # The one-point Gaussian law has no joint reading with X. Keep the product for this ratio only.
+        a, b = _gradient_draw(law, np.random.default_rng(0))
+        g = a @ b.T
+    else:
+        g, b = spectrum.pair
     v, c = spectral_divergence(g, f, df, normalised, divided_difference)
     xv = v.T @ b
     s_d = xv.T @ (c[:, None] * xv)

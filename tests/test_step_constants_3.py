@@ -155,7 +155,7 @@ def test_lookup_colour_and_population_are_not_iid():
     coloured = sc._lookup_colour(replace(lookup, coherence=coherence(u, signal, 1)))
     np.testing.assert_array_equal(coloured, signal.within)
     context.stated.clear()
-    sc.spectral_response(replace(_law(256, 8, 4), context=context, coherence=coherence(u, u, 64)), 0)
+    sc.spectral_response(replace(_law(256, 8, 4), context=context), 0)
     assert sc.GAUSSIAN_STEP in context.stated and sc.DRAWN_STEP not in context.stated
 
 
@@ -277,3 +277,41 @@ def test_odd_rank_inverse_moment():
 
     law = sc.GradientLaw(3, (sc.Column(4, 1, 1),), 1 / math.sqrt(12), sc.Stat(1), 4)
     assert sc.spectral_response(law, -0.5).fro ** 2 == pytest.approx((128 + 64 * math.sqrt(2)) / 21)
+
+
+def test_many_white_uses_keep_the_joint_stein_reading():
+    from dataclasses import replace
+    import numpy as np
+    from tensor_engine import step_constants as sc
+    from tensor_engine.use_kernels import Uses, coherence
+    from tests.step_constants_cases import _law
+
+    u = Uses(np.eye(1), 0)
+    law = _law(129, 16, 16)
+    for response in (sc.muon_spectrum_response, lambda g: sc.spectral_response(g, 0)):
+        context = sc.StepContext(None, 1, 1, tracked=frozenset())
+        marginal = response(law)
+        joint = response(replace(law, context=context, coherence=coherence(u, u, 129, inputs=16)))
+        assert (joint.gain, joint.fro) == pytest.approx((marginal.gain, marginal.fro))
+        assert joint.shared is not None and joint.template is not None
+        assert sc.GAUSSIAN_STEP in context.stated and sc.DRAWN_STEP in context.stated
+
+
+def test_entry_post_moment_rescales_with_the_same_occupancy():
+    """For the identity inner the signs agree exactly. Given the hit counts, each live column's
+    absolute Gaussian mean is sqrt(2 hits / pi), and the step norm counts those same live columns."""
+    import math
+    import numpy as np
+    from tensor_engine import step_constants as sc
+    from tensor_engine.calculus import Identity
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+    from tensor_engine.update_norms import PostSecondMoment, UnitRMS
+
+    d = sc.Stat(1)
+    law = sc.GradientLaw(8, sc.uniform_token_columns(200, 64, d), 1, d, 64)
+    transform = UnitRMS(PostSecondMoment(Identity(memory_class="fixed"), "entry"), 1, "actual")
+    step = transform.first_step(law, DEFAULT_BETAS)
+    hits = np.random.default_rng(0).multinomial(64, [1 / 200] * 200)
+    gain = law.rows * np.sqrt(2 * hits / math.pi).sum() * math.sqrt(law.cols / np.count_nonzero(hits))
+    assert step.gain == pytest.approx(gain)
+    assert step.fro == pytest.approx(math.sqrt(law.numel))
