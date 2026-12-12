@@ -6150,10 +6150,19 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
                 sums = primitives.of(op).forward_sums(op)
             except UndeclaredSums:
                 continue
+            unknown = ()
+            if not core_available() and (defn := primitives.of(op).defn(op)) is not None:
+                from .defn import term
+                # No normaliser proof: an exponential may require fixed sums on any of its inputs.
+                if any(isinstance(t, term.Co) and t.fn == "exp" for t in term.walk(defn.out)):
+                    unknown = op.inputs
             for count in sums:
+                logits = unknown if count.axes else ()
                 if count.fixed_sums_of is not None:
+                    logits = (count.fixed_sums_of,)
+                for x in logits:
                     found.extend(limit for limit, _, _ in _sum_ray_limits(
-                        count.fixed_sums_of, count.length, op.output.name, count.what, op.kind))
+                        x, count.length, op.output.name, count.what, op.kind))
         unique = {(limit.output, limit.growth): limit for limit in reversed(found)}
         return tuple(reversed(unique.values()))
     return rule_memo.once(("growth limits", graph), graph, limits)
