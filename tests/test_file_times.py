@@ -377,7 +377,8 @@ def test_a_reader_waits_until_every_unit_building_an_entry_it_reads_has_started(
 
 
 def test_a_reader_goes_to_the_worker_holding_every_unstarted_shard(monkeypatch):
-    """There it runs after them, so the last worker takes it rather than being shut down with the reader queued."""
+    """There it runs after them, so the last worker takes it rather than being shut down with the reader queued (its
+    increase is held while it waits there: the price of never stranding a reader)."""
     starts = _replay({0: (1.0, 0.5, 0.0), "reader": (1.0, 0.1, 0.0)}, 1, 4.0, monkeypatch, readers=["reader"])
     assert starts["reader"] >= starts[0]
 

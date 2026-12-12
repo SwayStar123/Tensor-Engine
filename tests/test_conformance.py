@@ -37,8 +37,8 @@ from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
-from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, compare,
-                                    conformance, engine_slope, expect, expected_quantities, fired, gate, held_reading,
+from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, conformance,
+                                    engine_slope, expect, expected_quantities, fired, gate, held_reading,
                                     mean_loss, measure, measure_first_step, measured, off, powered_seeds,
                                     stale)
 from tensor_engine.frontend import trace
@@ -85,7 +85,8 @@ from tests.test_exchange import points
 from tests.test_lineage import _coherent, _correlated, _mla
 from tests.test_lipschitz import TOL as LIPSCHITZ_TOL, made, survey
 from tests.test_recurrence import _ids_graph, _kda_graph
-from tests.test_routing import LEVEL as GRANULARITY_LEVEL, _row
+from tests.test_routing import INIT as GRANULARITY_INIT, LEVEL as GRANULARITY_LEVEL, _row
+from tests.test_routing import _measured as _granularity_measured
 from tests.tp_models import attention_graph, unit
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -2967,7 +2968,6 @@ def test_primitive_bounds_hold():
 
 # Granularity (fine-grained experts: N and k grow, each expert's hidden width shrinks) along the routed down projection
 # of a member-private hidden, at the init reading (`GRANULARITY_INIT`).
-GRANULARITY_INIT = Assumptions(gradient_scale="init")       # a first step measured at init
 
 
 @pytest.mark.parametrize("power, gaps, a", [(2.0, [0.5], 0.4), (-2.0, [-0.5], 0.4), (2.0, [0.5, 1.0], 1.0)],
@@ -2990,24 +2990,6 @@ def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
     band = bands.proportion(draws, GRANULARITY_LEVEL, tests=2)
     assert abs(rates[0.0][0] - GRANULARITY_LEVEL) <= band, rates
     assert abs(1 - rates[a][0] - GRANULARITY_LEVEL) <= band and rates[a][1] <= GRANULARITY_LEVEL, rates
-
-
-class _Measured(dict):
-    """`measure`'s per-ratio data with the floored divisors' evidence of its runs (`Executed`), which a reread of the
-    same measurement under another derivation (`_row`) carries."""
-    def __init__(self, data, executed):
-        super().__init__(data)
-        self.executed = executed
-
-
-def _granularity_measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int,
-                          assumptions=GRANULARITY_INIT):
-    """The derivation (by default at the init reading), its checks along ``axis`` and the per-seed RMS ({ratio: {key:
-    [seeds]}})."""
-    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
-                                       assumptions=assumptions)
-    checks = compare(d.graph, d, axis, ratios, data, rules, executed=executed)
-    return d, _Measured(data, executed), {(c.quantity, c.name): c for c in checks}
 
 
 def _judged(check, derivation, axis: str, ratios, data):

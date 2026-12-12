@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import copy
-import dataclasses
 import io
 import itertools
 import json
@@ -2811,21 +2810,6 @@ def _band(check, seeds: int, ratios) -> float:
 def _scores_frozen(graph):
     graph.freeze("embed", "ln", "W_router")
     return graph
-
-
-GRANULARITY = dict(ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16)
-
-
-TWO_GAP = {("delta", "moe"), ("delta", "res"), ("delta", "routed")}    # `test_granularity_conformance`
-
-
-def _subexpressions(expr):
-    """``expr`` and every rule-language expression below it."""
-    yield expr
-    if dataclasses.is_dataclass(expr):
-        for field in dataclasses.fields(expr):
-            for child in (value if isinstance(value := getattr(expr, field.name), tuple) else (value,)):
-                yield from _subexpressions(child)
 
 
 def test_aligned_routed_product_is_stated_where_the_product_is_read():

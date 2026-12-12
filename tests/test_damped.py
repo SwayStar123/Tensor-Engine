@@ -317,11 +317,6 @@ def test_no_merged_mean_is_read_as_zero(graph):
         assert {r.open_mean for r in readings[name]} == {counts[pool].scale}, name
 
 
-# blocks of 8 to 128 positions over 32 x 128: past the small blocks' transient, the logits' map's mean visible
-SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1, 4, 16), seq=128, batch=32,
-                seeds=14)
-
-
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
     """`solve.unattained_reasons`: the parameters only bounded above (`Derivation.unattained_grads`) name the claims
     whose unattained readings (`attainment.Unattained`: a `Claim.unattained` claim, an UPPER claim's upper-only term)
