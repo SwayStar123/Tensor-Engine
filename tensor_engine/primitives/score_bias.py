@@ -37,7 +37,7 @@ class ScoreBias(AddedParameter):
         index = op.attrs["index_table"]
         query, key = term.P, term.Label("k", term.KEY)
         features = term.features(op.inputs[0].dims)
-        scores = term.Input((term.B, query, key, *features), 0)
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
         rows, *dims = op.param.out_dims
         row = term.feature(rows, "#row")
         suffix = features[len(features) - len(dims):]

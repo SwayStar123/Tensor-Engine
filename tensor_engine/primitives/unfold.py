@@ -124,7 +124,7 @@ class Unfold(Gather, Primitive):
         x = op.inputs[0]
         tap = term.feature(op.output.dims[-1], ":tap")
         if config["kind"] == "tensor":
-            layout = movement.placement(x)
+            layout = term.placement(x)
             labels = movement.axes(layout) if layout is not None else movement.at(config["dimension"])
             axis = labels[config["dimension"]]
             window = term.Label("window", term.POSITION)

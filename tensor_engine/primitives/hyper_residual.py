@@ -436,7 +436,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         source = term.feature(n, "/source", attr=("copy_axis", 0))
         target = term.feature(n, "/target", extent=source)
         features = term.features(dims)
-        lead = (term.B, term.P)
+        lead = term.leading(op.inputs[0])
         stream = term.Input((*lead, source, *features), 0)
         mixing = term.Input((*lead, source, target), 1)
         write = term.Input((*lead, target), 2)

@@ -442,10 +442,11 @@ class Pool(BaseValue, Primitive):
         blocks = term.Label("blocks", term.POSITION)
         slot = term.Label("slot", term.ENTRIES, count=block.size, extent=block)
         windows = term.Aff(term.P, blocks, slot, stride=block, kernel=block)
-        labels = (term.B, blocks, slot, *dims)
-        v, z = (term.move(labels, windows, term.Input((term.B, term.P, *dims), i)) for i in range(2))
+        lead = term.leading(op.inputs[0])
+        labels = (term.B, blocks, slot, *lead[2:], *dims)
+        v, z = (term.move(labels, windows, term.Input((*lead, *dims), i)) for i in range(2))
         if op.param is not None:
-            bias = term.Param((slot, *dims), tuple(("out_dims", k) for k in range(len(dims) + 1)))
+            bias = term.Param(labels[-len(dims) - 1:], tuple(("out_dims", k) for k in range(len(dims) + 1)))
             z = term.co("add", z, bias)
         if overlap:
             channel = term.feature(op.output.dims[-1], "/half")

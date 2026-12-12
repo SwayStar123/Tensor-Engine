@@ -8,8 +8,8 @@ def inputs(op) -> tuple[term.Input, ...]:
     features = term.features(x.dims)
     channel = op.attrs.get("channel_axis")
     labels = term.laid_out(x, features)
-    if x.physical_layout is None and channel == 1:
-        labels = (term.B, *features, term.P)
+    if x.physical_layout is None and x.placement is None and channel == 1:
+        labels = (term.B, *features, term.UNPLACED)
     return tuple(term.Input(labels, i) for i in range(len(op.inputs)))
 
 
@@ -19,7 +19,8 @@ def weight(op) -> term.Param:
     features = term.features(x.dims)
     channel = op.attrs.get("channel_axis")
     # A logical singleton position need not have an executed axis (a batch of vectors).
-    if channel is not None and x.physical_layout is not None and (x.physical_layout[channel],) == op.param.out_dims:
+    layout = x.placement or x.physical_layout
+    if channel is not None and layout is not None and (layout[channel],) == op.param.out_dims:
         labels = (term.laid_out(x, features)[channel],)
     else:
         axes = parameter_axes(x.dims, op.param.out_dims, op.output.name)
