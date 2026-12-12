@@ -103,7 +103,8 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
         assert isinstance(reason, Undetermined) and "in [-1, 0]" in reason.reason
         tokens = exposure.seen(D)
         own = "D" if tokens == D else f"({tokens})"
-        assert f"~ {r.lr + r.gain - tokens * MATCHED} {own}^gamma_D" in reason.reason     # the derived batch power
+        effective = r.lr + r.gain * TRANSFORMS[label].output.grade.first
+        assert f"~ {effective - tokens * MATCHED} {own}^gamma_D" in reason.reason
         matched = matched_horizon(reason)
         assert asserted_duration_exponent(MATCHED, matched) in r.assumes      # the premise names the same horizon
         for field in WITH_LR + AGAINST_LR:

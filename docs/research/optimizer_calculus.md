@@ -68,6 +68,10 @@ concentrated states at scale b (Adam's sqrt(v): p_a = 1, p_b = −1) has
 
   m = A + γ + (p_a − 1)(b + γ + v/2) + p_b·b,  Γ = 2[p_a(b + γ + v/2) + p_b·b] − v,  2m − Γ = 2(A − b) = h.
 
+Thus the DC gain contributes p_a γ to m and Γ/2. The asserted duration power applies to
+lr × gain^p_a / Δ, not the raw first-moment amplitude. Co-scaling a norm damping leaves p_a = 0 for
+a normalised step, just as for its undamped counterpart.
+
 Adam: m = A − b, α drops out; sign: lr = h^((1+α)/2). Γ is exact for p_a = 1 (DC gain, any taps). For nonlinear T,
 Mehler (Gaussian R, one temporal filter, ρ_j ∈ [0, 1]): ρ_j^{k0}‖J_{k0}T‖² ≤ Cov(T(R_0), T(R_j)) ≤ ρ_j Var T, k0 the
 lowest nonzero chaos; with geometric ρ_j, Σρ_j^k ≍ Σρ_j/k, so any non-constant T has the filter's α. J_1T ≠ 0 is the

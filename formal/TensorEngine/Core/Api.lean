@@ -7,7 +7,7 @@
    `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
    the clock class, averaging order and filter report (`time.clock`, `time.filter`): `Core/TimeFilterApi.lean`;
-   the schedule and moment dominance (`time.schedule`, `time.dominant`): `Core/TimeProgramApi.lean`;
+   the schedule, dominance and clip (`time.schedule`, `time.dominant`, `time.clip`): `Core/TimeProgramApi.lean`;
    the product comparison (`sign-log`): `Core/SignLogApi.lean`;
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
