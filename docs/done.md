@@ -2595,3 +2595,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **Ray domains (O30).** `Core.Exclusion` checks rational witnesses or Gordan duals on projected cones,
   signed rays and skipped-diagonal scope; without the core, growth ignores cancellation.
+- **Joint-ray midpoint.** A diagonal exclusion no longer waives a traded init’s refusal; `Core.Difference` checks
+  whether any signed joint direction remains, including on an exclusion boundary.

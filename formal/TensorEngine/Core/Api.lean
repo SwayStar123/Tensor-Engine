@@ -34,7 +34,8 @@ def proved : List (String × List String) :=
   let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
-   ("exclusion", ["misses", "meets", "point_iff", "hits_iff", "covers_iff", "mixed_iff"].map ("TensorEngine.Core.Exclusion." ++ ·)),
+   ("exclusion", ["misses", "meets", "point_iff", "hits_iff", "covers_iff", "mixed_iff",
+                  "remaining_false", "remaining_true"].map ("TensorEngine.Core.Exclusion." ++ ·)),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),

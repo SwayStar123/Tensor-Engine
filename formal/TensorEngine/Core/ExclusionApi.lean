@@ -1,4 +1,4 @@
-import TensorEngine.Core.Exclusion
+import TensorEngine.Core.Difference
 import TensorEngine.Core.ScaleCodec
 
 namespace TensorEngine.Core.ExclusionApi
@@ -13,14 +13,23 @@ private def domain : Parser Scale := do
   if !s.wf then throw "a malformed exclusion"
   pure s
 
+private def cone : Parser Cone := do
+  let c ← repeatP (do pure (← name, ← mono)) (← nat)
+  if (keys c).eraseDups.length != c.length then throw "a repeated cone generator"
+  pure c
+
 def run : Parser String := do
   let _ ← token
   let answer ← match ← token with
     | "cone" => do
       let s ← domain
-      let c ← repeatP (do pure (← name, ← mono)) (← nat)
-      if (keys c).eraseDups.length != c.length then throw "a repeated cone generator"
+      let c ← cone
       StateT.lift ((intersect s c).map fun w => w.elim "none" showMono)
+    | "remaining" => do
+      let d ← domain
+      let e ← domain
+      let c ← cone
+      StateT.lift ((remaining c d e e.length).map toString)
     | "point" => do pure (toString (point (← domain) (← mono)))
     | "signs" => do
       let groups ← repeatP (do repeatP rat (← nat)) (← nat)

@@ -5292,7 +5292,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
         if a.propagation not in cheap:
             # The final pass reads only the uncoupled result's propagation, even after a restart.
             cheap[a.propagation] = _ShareStep.from_derivation(
-                _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+                _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False, limits=limits))
         return cheap[a.propagation]
 
     def implied(d: Derivation | _ShareStep) -> Propagation:      # the held retry revisits the cheap steps
@@ -5526,7 +5526,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         with _recording_solves():
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
+                                pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False, limits=limits)
         starts = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
         if starts != assumptions.grown_starts:      # read at the start's change from the next solve on
             assumptions = replace(assumptions, grown_starts=starts)
@@ -5534,7 +5534,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             with _recording_solves():
                 if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
                                                                fixed, grown, frozenset(), pinned_factors=pinned_factors,
-                                                               hold_inits=hold_inits, every_level=False)):
+                                                               hold_inits=hold_inits, every_level=False, limits=limits)):
                     streams = frozenset()     # op order already attains every stream's maximal change: same optimum
             # the coupled rules may move a stream's start: its trained reads are re-read from them until they settle
             exchanged = sum(map(len, _exchanged_levels().values()))
@@ -6497,13 +6497,19 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         except (Infeasible, Unbounded) as error:
             raise DerivationError(f"{what} leaves no solution: {_reason(error)}") from error
 
-    diagonal = dict.fromkeys(axes, Fraction(1))
-    # A possible exclusion cannot waive the midpoint check.
-    on_rays = set() if hold_inits or ray_domain.violations(limits, diagonal).excluded is True else floating(diagonal)
-    if joint := sorted({v.owner for v in choices.moved} & on_rays):
+    # Floating depends only on support: each crossing has a pair of axes witnessing it.
+    # An excluded diagonal need not exhaust the signed directions moving that pair.
+    moved_owners = {v.owner for v in choices.moved}
+    joint = set()
+    if moved_owners and not hold_inits:
+        for a, b in itertools.combinations(axes, 2):
+            traded = moved_owners & floating(dict.fromkeys((a, b), Fraction(1)))
+            if traded and ray_domain.joint_remaining(limits, a, b, init_independent_of) is not False:
+                joint.update(traded)
+    if joint:
         # the midpoint is a mean of per-axis exponents: an init solved on joint rays, and the lr sized at it, has none
         raise DerivationError(
-            f"joint-ray midpoint not derived: {', '.join(joint)} trade exactly and are taken at the mean of their "
+            f"joint-ray midpoint not derived: {', '.join(sorted(joint))} trade exactly and are taken at the mean of their "
             f"per-axis rules, but along ({', '.join(axes)}) a size grows on one axis and shrinks on another, where "
             "their inits are no per-axis products; trace along axes whose sizes all grow")
     if choices.exchanges:

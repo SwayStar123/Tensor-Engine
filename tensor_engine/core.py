@@ -34,7 +34,8 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's; ray restrictions "
-                     "ignore cancellation and potentially excluded cones get no atlas")
+                     "ignore cancellation and potentially excluded cones get no atlas; rules derived without the core "
+                     "may keep per-axis products where the core would find a coupling")
 
 
 class CoreError(Exception):

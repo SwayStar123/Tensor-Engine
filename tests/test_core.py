@@ -224,19 +224,49 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN
 
 
-def test_an_unknown_exclusion_cannot_waive_the_joint_ray_midpoint_check(monkeypatch):
+@pytest.mark.parametrize("fan", [-1, 0], ids=["cancels", "excluded"])
+def test_one_diagonal_cannot_waive_the_joint_ray_midpoint_check(monkeypatch, fan):
     from tensor_engine import DerivationError, trace
     from tests.frontend_cases_heads import Scores, example
     from tests.softmax_change_audit import joint_router
 
     graph = trace(Scores, example, None, {"x": "BTF"}, axes={"width": (32, 64), "heads": (2, 4)}).graph
-    joint_router(-1, graph=graph, axis="heads")
-    # The second loss's fan-in width / heads cancels on the diagonal: the q/k exchange still needs a joint rule.
+    joint_router(fan, graph=graph, axis="heads")
+    # For fan=0 even a *decided* hit at 1:1 leaves the signed build (width ×4, heads ×½).
+    limits = solve._growth_limits(graph)
+    assert ray_domain.violations(limits, {"width": 1, "heads": 1}).excluded is (fan == 0)
+    assert ray_domain.violations(limits, {"width": 4, "heads": 0.5}, build=True).excluded is False
     with pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
         derive_for(graph, ADAM)
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.warns(CoreUnavailableWarning), pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
         derive_for(graph, ADAM)
+
+
+def test_only_covering_every_joint_direction_waives_the_midpoint_check(monkeypatch):
+    from tensor_engine import DerivationError, trace
+    from tensor_engine.exponents import Envelope
+    from tests.frontend_cases_heads import Scores, example
+
+    graph = trace(Scores, example, None, {"x": "BTF"}, axes={"width": (32, 64), "heads": (2, 4)}).graph
+    w, h = Mono.of(width=1), Mono.of(heads=1)
+    quadrants = tuple(product((w, -w), (h, -h)))
+
+    def declare(groups):
+        # Supply only the external domain declaration; solve the real q/k trade.
+        limits = (ray_domain.RayLimit("scores", Envelope(groups), "outside the stated domain"),)
+        monkeypatch.setattr(solve, "_growth_limits", lambda g: limits)
+
+    # A single admitted wall w=2h remains in the positive quadrant. Strict inequalities alone would miss it.
+    declare((*quadrants[1:], (w, h, w - h * 2), (w, h, h * 2 - w)))
+    with pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
+        derive_for(graph, ADAM)
+
+    declare(quadrants)
+    d = derive_for(graph, ADAM)
+    assert solve.EXCHANGE_MIDPOINT in {item.name for item in d.stated}
+    assert d.ray_refusal({"width": 1}) is None and d.ray_refusal({"heads": 1}) is None
+    assert d.ray_refusal({"width": 2, "heads": -1}) is not None
 
 
 def _time_params():

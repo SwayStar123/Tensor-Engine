@@ -88,13 +88,39 @@ def empty(growth: Scale) -> bool:
     groups = representation(growth)
     if not core.available():
         return not _possible(groups, None, 0)
-    basis = {f"{sign}:{a}": Mono.from_dict({a: sign}) for a in growth.axes for sign in (-1, 1)}
-    return _intersect(groups, basis) is None
+    return _intersect(groups, _signed_basis(growth.axes)) is None
+
+
+def _signed_basis(axes) -> dict[str, Mono]:
+    return {f"{sign}:{a}": Mono.from_dict({a: sign}) for a in axes for sign in (-1, 1)}
+
+
+def _cone(basis) -> str:
+    generators = " ".join(f"{core._name(a)} {core._mono(m)}" for a, m in basis.items())
+    return f"{len(basis)} {generators}"
+
+
+def joint_remaining(limits: tuple[RayLimit, ...], a: str, b: str, fixed: Collection[str]) -> bool | core.Unknown:
+    """Any admitted signed direction moving both coordinates, with the fixed ones zero?"""
+    if a in fixed or b in fixed:
+        return False
+    if not limits:
+        return True
+    if not core.available():
+        return core.UNKNOWN
+    required = tuple((Mono.from_dict({a: i}), Mono.from_dict({b: j})) for i in (-1, 1) for j in (-1, 1))
+
+    def restrict(m: Mono) -> Mono:
+        return Mono(tuple((k, v) for k, v in m.powers if k not in fixed))
+
+    blocked = tuple(dict.fromkeys(tuple(map(restrict, g)) for limit in limits for g in limit.groups))
+    axes = {a, b} | {k for g in blocked for m in g for k in m.axes}
+    query = f"remaining {core.encode(required)} {core.encode(blocked)} {_cone(_signed_basis(axes))}"
+    return core._truth(core.exclusion(query))
 
 
 def _intersect(groups, basis) -> dict[str, Fraction] | None:
-    generators = " ".join(f"{core._name(a)} {core._mono(m)}" for a, m in basis.items())
-    reply = core.exclusion(f"cone {core.encode(groups)} {len(basis)} {generators}")
+    reply = core.exclusion(f"cone {core.encode(groups)} {_cone(basis)}")
     found = core._ray(reply)
     return None if found is None else dict(found)
 
