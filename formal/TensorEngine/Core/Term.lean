@@ -753,7 +753,10 @@ def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
     let spatial := es.any fun e => match e with
       | .apply _ (.radix ins outs) _ => (ins ++ outs).all fun l => (labelOf t l).sort == .position
       | _ => false
-    let batchMove := ls.any fun l => (labelOf t l).sort == .batch && r.ctx.get l == .top
+    let batchMove := ls.any fun l => (labelOf t l).sort == .batch && r.ctx.get l == .top &&
+      match lookup r.indices l with
+      | [.apply _ (.roll w (.lit 0) true) (.output j)] => w != j || (labelOf t w).sort != .batch
+      | _ => true
     let rel := if batchMove then Rel.top else if spatial || (reordered && base == .identity) then Rel.regroup else
       if block.isSome then Rel.block else if second.isSome && own then .identity else
       if regroup && direct.isNone then .window true else direct.getD
