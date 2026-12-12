@@ -37,7 +37,7 @@ from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
-from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, Executed, _classes, _inputs, _ratios, compare,
+from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, compare,
                                     conformance, engine_slope, expect, expected_quantities, fired, gate, held_reading,
                                     mean_loss, measure, measure_first_step, measured, off, powered_seeds,
                                     stale)
@@ -67,13 +67,11 @@ from experiments.models import kimi
 from experiments.precision_emulation import recursive_sum
 from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
 from experiments.reporting import slope
-from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.formats import FP16
 from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.precision.accumulation import accumulation_errors
-from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import correlated_operands
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -87,6 +85,7 @@ from tests.test_exchange import points
 from tests.test_lineage import _coherent, _correlated, _mla
 from tests.test_lipschitz import TOL as LIPSCHITZ_TOL, made, survey
 from tests.test_recurrence import _ids_graph, _kda_graph
+from tests.test_routing import LEVEL as GRANULARITY_LEVEL, _row
 from tests.tp_models import attention_graph, unit
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -2744,7 +2743,6 @@ def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(
         np.testing.assert_array_equal(profile, np.repeat([4.0, 0.0], [16, 48]))
 
 
-
 def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
     """GPT-2's fused c_attn: nn.Linear with a bias, chunked in two, one chunk read out (the bias carries the profile)."""
     from tensor_engine.step_constants import step_constants
@@ -2972,18 +2970,6 @@ def test_primitive_bounds_hold():
 GRANULARITY_INIT = Assumptions(gradient_scale="init")       # a first step measured at init
 
 
-def _granularity_checks_bound() -> int:
-    """The most statistical checks one test of this kind makes: a slope margin and a law's F on each forward and change
-    row of the largest graph measured (`moe_block`), each Bonferroni share of the family's rate (`GRANULARITY_LEVEL`)."""
-    graph = moe_block("sqrt_softplus", shared_act="softplus")
-    return 2 * sum(quantity in ("forward", "delta") for quantity, _ in expected_quantities(graph))
-
-
-# each statistical check's false-alarm rate under its null: gate 1a.1's whole rate (`claims.SPENT_LEVEL`'s two shares)
-# over the most checks one test makes (Bonferroni)
-GRANULARITY_LEVEL = float(SPENT_LEVEL.value("fail") + SPENT_LEVEL.value("pass")) / _granularity_checks_bound()
-
-
 @pytest.mark.parametrize("power, gaps, a", [(2.0, [0.5], 0.4), (-2.0, [-0.5], 0.4), (2.0, [0.5, 1.0], 1.0)],
                          ids=["lowers", "raises", "joint"])
 def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
@@ -3022,16 +3008,6 @@ def _granularity_measured(graph, optimizer, axis: str, ratios, base: dict, *, se
                                        assumptions=assumptions)
     checks = compare(d.graph, d, axis, ratios, data, rules, executed=executed)
     return d, _Measured(data, executed), {(c.quantity, c.name): c for c in checks}
-
-
-def _row(graph, derivation, axis: str, ratios, data, key):
-    """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
-    batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
-    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios},
-                       executed=Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True,
-                                         on_branch=data.executed.on_branch, above_eps=data.executed.above_eps,
-                                         off_branch=data.executed.off_branch))
-    return check
 
 
 def _judged(check, derivation, axis: str, ratios, data):
