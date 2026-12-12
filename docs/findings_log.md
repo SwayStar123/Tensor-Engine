@@ -637,6 +637,23 @@ misses by 2.6-8.9 SE, and the count that fits is a post-hoc approximation. The l
   c_norm's end), enc.0 kv_norm at 4.2e6x; with every premise confirmed no rule refuses at x8, x16, x32. The release
   harness confirms none, so `build` still refuses a width target there.
 
+## 2026-12-02 — A batch sum's global B was read at an expert's exposed batch
+
+The original schedule read a batch sum's global B at B E on the mean alone, losing the matched family.
+`seen_scale` (#737) applies the global B after exposure on both mean and noise, shared by the schedule and
+step moment. #519 converts both to the static gradient's units before matching. The global B still shifts
+SGD lr by B^-1 and Adam eps by B for dense and exposed parameters alike.
+
+## 2026-12-02 — DeepSeek-V4.1's router eps slopes sit below the experts' -1/2 (open)
+
+The experts-axis release rerun at #519's code clears the 16 routed eps / damped misses with no new failure (each
+measured slope unchanged; engine 0 -> -1/2). The 6 expert eps rows read -0.499 to -0.510 (se 0.004-0.005). The two
+router rows read -0.589 (dec) and -0.607 (enc) against -1/2 (se 0.010), and the enc router's damped row -0.581
+(se 0.014). All three pass inside the existing finite-size band (`SMALL_SIZES` = 0.25). No band was widened.
+- The MoE toy's router step-1 slope agrees: -0.536 [-0.583, -0.490]; its experts' read -0.52.
+- The exposure law is not the cause: it moves experts and routers alike, and the experts' rows match.
+- The cause of the finite-range offset remains open. These passing rows need no `known_misses` entry.
+
 ## 2026-12-01 — A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser
 
 Two blind derivations and an external one (Codex) agree (todo O31). The rows behind a read's normaliser see
@@ -921,6 +938,33 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
 - **A builder that ignores its first argument** (the same model at every width) is not detected.
+
+## 2026-11-30 — A routed parameter's schedule double-counted its exposure in gradient units
+
+`sde.schedule` derives a routed parameter per selected token (batch B E, tokens D E: per-step RMS sigma (B E)^-1/2), but
+the static rule's gradient already sums its B E terms over B, independently (`weight_gradient`: sigma E^1/2 B^-1/2).
+Composing the two counted E^-1/2 twice: the emitted Adam eps came out flat in N (E = k/N) while sqrt(v) falls as
+N^-1/2, and SGD lr and decay were off by the dual E^1/2. Release check (#513): 16 eps / damped misses on DeepSeek-V4.1's
+routed w_gate / w_up / w_down / router along experts (engine 0, measured -0.48 to -0.61).
+- Theory: step 1 and steady noise-dominated training both give sqrt(v) ~ E^1/2 B^-1/2, as does the iso-horizon mean
+  E A(D E). For fixed displacement and token noise, the matched schedule in the rule's units is dense at (B, D).
+- `seen_scale` converts A and sigma before deriving the response and matching duration. Declared responses already
+  have global rule units. `precision.range` and `compounding` use the same conversion (`step_root_moment`).
+- An unmatched duration power or a varying displacement or noise can still move lr. For example, Delta ~ D^-1/2
+  contributes E^-1/2 even at matched duration.
+- The conversion is gated on the trained weight gradient (`exposure_unit_errors`). A coherent sum of selected
+  terms (P_eff below uses k/N, E[g^2] ~ sigma^2 (E + P E^2) / B) blocks a derived response. A declared response
+  still determines lr, decay and diffusion. Co-scaled eps and step RMS need the conversion when their gradient
+  degree is nonzero. DeepSeek-V4.1's 8 routed uses read the routed P_eff (uses = positions), the
+  independent branch at every count.
+- Open evidence against late-training transfer (MoE toy, 10 seeds): late in a 2000-step run sqrt(v) falls faster
+  than N^-1/2 (w_up -0.92, w_down -0.74; step 1 -0.52), so eps / sqrt(v) still grows as about N^0.42 and N^0.24.
+  - Not learned imbalance: a frozen router gives the same slopes.
+  - Not a coherent mean: the gate reads independent, and the late mean / RMS (0.09) is flat in N. A centred
+    covariance between a sequence's selected tokens is untested as the cause.
+  - Likely an N-dependent trajectory: the unrouted embedding's sqrt(v) also falls late, N^-0.29 (frozen: -0.33).
+  - The schedule states sigma fixed along the scaled axes.
+- Supersedes the 2026-10-22 reading "only the moments and hence lr, eps and weight decay move".
 
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
