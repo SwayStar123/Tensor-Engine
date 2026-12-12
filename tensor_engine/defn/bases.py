@@ -8,7 +8,7 @@ from ..crossover import BaseCount
 from ..exponents import ONE
 from ..graph import Dim, _Unfixed, count_value
 from . import counts, diff
-from .contractions import fold_sum, summed, tap_counts
+from .contractions import fold_sum, stream_horizon, summed, tap_counts
 from .term import FEATURE, KEY, Co, Ein, Fold, Rec, Red, Sel, walk
 
 
@@ -35,7 +35,7 @@ def label_count(graph, name, labels, groups=1, what=""):
 def base_counts(op, graph, defn):
     out = defn.out
     nodes = walk(out)
-    if isinstance(out, Fold) and fold_sum(out) and out.step is not out.stream:
+    if isinstance(out, Fold) and out.step is not out.stream and (fold_sum(out) or stream_horizon(out)):
         start = graph.stream_of(op.output).name
         yield BaseCount("depth", f"blocks of stream {start}", out.count, graph.base_depths.get(start))
     yield from tap_counts(defn)

@@ -141,9 +141,7 @@ def _display(op, t, fallback, sizes, bounded=False):
     """A display name neither declares nor discharges an accumulation law."""
     from ..primitives import of
     if not bounded and any(not n.le(ONE) for n in sizes) and of(op).sums is Sums.NONE:
-        # A stream marker records the depth of writes accumulated at its updates.
-        if not isinstance(t, term.Fold) or t.step is not t.stream and t.stream in term.walk(t.step):
-            raise DerivationError(f"{op.kind}: a growing {fallback} needs an accumulation law")
+        raise DerivationError(f"{op.kind}: a growing {fallback} needs an accumulation law")
     return t.name or fallback
 
 

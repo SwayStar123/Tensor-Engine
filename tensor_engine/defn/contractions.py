@@ -10,15 +10,21 @@ def contracts(t: term.Term) -> bool:
 
 
 def fold_sum(fold: term.Fold) -> bool:
-    """Starting a singleton stack and appending entries move data without summing writes."""
+    """A repeated write adds to the incoming state or its transport, possibly before normalising."""
+    from .structure import projection
     step = fold.step
-    if isinstance(step, term.Move):
-        ix = step.ix
-        if isinstance(ix, term.Bc) and step is fold.stream and ix.axis.sort == term.ENTRIES and ix.extent == 1:
-            return False
-        if isinstance(ix, term.Cat) and fold.stream in step.args:
-            return False
-    return True
+    if step is fold.stream:
+        return False
+    if square := projection(step):
+        step = square.arg.args[0]
+    return (isinstance(step, term.Co) and step.fn in ("add", "sub")
+            and any(fold.stream in term.walk(a) for a in step.args))
+
+
+def stream_horizon(fold: term.Fold) -> bool:
+    """A stream input denotes the state at a typical layer, even at its start or after a separate map."""
+    return isinstance(fold.stream, term.Input) and (
+        fold.step is fold.stream or fold.stream not in term.walk(fold.step))
 
 
 def tap_counts(defn: term.Defn):

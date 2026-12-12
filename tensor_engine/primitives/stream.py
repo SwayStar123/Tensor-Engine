@@ -60,7 +60,7 @@ def _largest_bound(rhos: tuple, blocks: int) -> float | None:
 
 
 def _expression(x, depth=None):
-    return term.Fold(x.labels, x, x, depth, "depth")
+    return term.Fold(x.labels, x, x, depth)
 
 
 class Stream(InitRows, BaseValue, Primitive):
