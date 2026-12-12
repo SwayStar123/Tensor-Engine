@@ -5,22 +5,22 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, replace
 
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
+from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import (BOUNDED_LOGITS, Law, averaged, factor_scale, join, join_scaled, leading_indices,
                        renormalized, shifted)
-from ..exponents import ONE, mono_max
+from ..exponents import ONE, Scale, mono_max
 from ..primitives.base import term_for
 from . import contractions, fold, movement, normalise, pointwise, scan, selection, structure, term as t
 from .key_sum import over_keys
-from .laws import Law as TensorLaw
+from .laws import Law as TensorLaw, fan_product
 
 
 @dataclass(frozen=True)
 class Population:
     law: Law
     inputs: tuple[int, ...]
-    scale: object = None
-    stated: tuple = ()
+    scale: Scale | None = None
+    stated: tuple[Stated, ...] = ()
     write: Population | None = None
 
     def average(self, joint=None):
@@ -138,7 +138,7 @@ def _fold(node, read, op, scales):
     return None
 
 
-def capture(op, out, laws, scales):
+def capture(op, out, laws, scales) -> Population:
     """The trained population law. A missing transfer cannot establish a mean, frame or diffuse law."""
     def leaf(i):
         power = scales.get(op.inputs[i].name) if scales is not None else None
@@ -162,7 +162,7 @@ def capture(op, out, laws, scales):
                 return None if movement.selects_positions(y) else read(y.args[0])
             if isinstance(y.ix, t.Mod) and isinstance(y.ix.extent, tuple) and y.ix.extent[0] == "broadcast":
                 return read(y.args[0])
-            if isinstance(y.ix, t.Radix) and structure.matrix(y):
+            if isinstance(y.ix, t.Radix) and fan_product(y.args[0]):
                 return read(y.args[0])
             if movement.copies(y) is not None:
                 return read(y.args[0])
@@ -209,7 +209,7 @@ def capture(op, out, laws, scales):
                 return _sum(xs) if y.fn == "add" else _product(op, xs, scales)
             if y.fn == "add":
                 a, b = pointwise.implicit(y).args
-                if isinstance(b, (t.Const, t.Buf, t.Param)) or isinstance(b, t.Move) and isinstance(b.args[0], t.Param):
+                if isinstance(b, (t.Const, t.Buf)) or structure.shift(y) and not isinstance(b, t.Ein):
                     x = read(a)
                     return replace(x, law=shifted(x.law)) if x else None
                 if isinstance(b, t.Co) and b.fn == "mul" and isinstance(b.args[0], t.Param):
@@ -246,13 +246,12 @@ def _contract(y, read):
         return None
     a, b = y.args
     if isinstance(b, t.Param):
-        if isinstance(a, t.Input):
-            return read(a)
-        if isinstance(a, t.Move) and movement.window(a):
+        fan = fan_product(y)
+        if fan or movement.window(a):
             sources = [x for x in t.walk(a) if isinstance(x, t.Input)]
             if len(sources) == 1:
                 x = read(sources[0])
-                return x if structure.matrix(y) else x.average()
+                return x if fan else x.average()
     if isinstance(a, t.Input) and isinstance(b, t.Input):
         if over_keys(y, a, b):
             return read(b).average()
