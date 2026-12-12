@@ -132,7 +132,7 @@ theorem eval_saturate_operand (env : Env) (a b : Expr) (xs : List Exp) (s s' : E
       cases h
     · obtain ⟨rfl, rfl⟩ := oneTerm_run ho
       rw [run_bind_ok ho] at h
-      rcases hb : (eval env b).run s1 with e | ⟨ys, s3⟩
+      rcases hb : (eval env b).run s2 with e | ⟨ys, s3⟩
       · rw [run_bind_error hb] at h
         cases h
       · rw [run_bind_ok hb] at h
@@ -148,8 +148,8 @@ theorem eval_saturate_operand (env : Env) (a b : Expr) (xs : List Exp) (s s' : E
           · refine ⟨x, by rw [← h1]; simp [hxy], Or.inl ⟨[x], ?_, rfl⟩⟩
             show (fun p => p.1) <$> (eval env.atExact a).run s = _
             rw [ha]; rfl
-          · refine ⟨y, by rw [← h1]; simp [hxy], Or.inr ⟨[y], _, ?_, rfl⟩⟩
-            show (fun p => p.1) <$> (eval env b).run _ = _
+          · refine ⟨y, by rw [← h1]; simp [hxy], Or.inr ⟨[y], s2, ?_, rfl⟩⟩
+            show (fun p => p.1) <$> (eval env b).run s2 = _
             rw [hb]; rfl
 
 /-- An inexact saturation names its read in a non-monotone position and covers it in a monotone one. -/
