@@ -43,6 +43,7 @@ structure Lazy where
   own : List (Exp × Exp)
   calls : List Nat
   reruns : List Replayed
+  exactPremises : List String
 
 /-- Each forward term needs one own term. Both arms of its minimum must suffice. -/
 def lazyRows (c : Cert) (g : GOp) (l : Lazy) : List (Option (List (List Row))) :=
@@ -124,6 +125,6 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   let claims := (read.flatMap (·.claims)).eraseDups
   if let some e := unstated c (restsOn c j claims) then throw e
   let premises := (restsOn c j claims).map (·.2) ++ read.flatMap (·.premises)
-  pure (claims, premise :: premises ++ (ownPaths c l).getD [], read.all (·.frag))
+  pure (claims, premise :: premises ++ l.exactPremises ++ (ownPaths c l).getD [], read.all (·.frag))
 
 end TensorEngine.Core.Cert

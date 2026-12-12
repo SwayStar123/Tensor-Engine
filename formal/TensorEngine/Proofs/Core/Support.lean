@@ -444,7 +444,7 @@ lemma has_poly {st : State} {vals : (ℕ → ℤ) → List R} (hinv : Inv st val
   | cons t p ih => simp only [List.foldr_cons, mem_union]; rintro (h | h) <;> simp_all [polySupport]
 
 omit [CommRing R] [Algebra ℚ R] in
-lemma mapM_ok {ε α β : Type} {f : α → Except ε β} :
+lemma mapM_ok {α β ε : Type} {f : α → Except ε β} :
     ∀ {l : List α} {bs : List β}, l.mapM f = .ok bs → List.Forall₂ (fun a b => f a = .ok b) l bs
   | [], bs, h => by
     simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at h

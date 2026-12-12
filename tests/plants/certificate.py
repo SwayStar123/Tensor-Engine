@@ -417,8 +417,9 @@ def _divisor(zero=False, crop=False, omit=False):
     lines = [line.replace("zero=0", f"zero={int(zero)}", 1) if line.startswith("op 0 ") else line
              for line in emitted.text.splitlines() if not line.startswith("decided ")
              and not (omit and line == "stated attained%20divisors%20at%20z")]
+    # A zero or crop has no exact witness for the norm's independent non-lazy obligation.
     lines.extend("stated " + quote(p) for p in ("random forward independence", "unbuilt change independence",
-                                               "vanishing Z-dot", "attained divisors at b"))
+                                               "vanishing Z-dot", "attained divisors at b", "non-lazy tensor at n"))
     return _checked(lines, frozenset({"kind M", "init coherence"}), rebound=True, of=lambda: emitted)
 
 

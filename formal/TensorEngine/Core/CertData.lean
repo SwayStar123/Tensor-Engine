@@ -245,7 +245,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
                 coherent := c.coreCoherent call.op, floorPremised := c.floorPremised g f })
 
 /-- A regime read at an ordinary operand (none: the op's parameter). -/
-structure Regime where
+structure RegimeRead where
   input : Option Nat
   gain : Rat
   what : String
@@ -263,7 +263,7 @@ structure Replayed where
   frag : Bool
   attained : Bool
   premises : List String                 -- premises of the selected attainment witnesses
-  regimes : List Regime
+  regimes : List RegimeRead
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
   dropped : Bool := false

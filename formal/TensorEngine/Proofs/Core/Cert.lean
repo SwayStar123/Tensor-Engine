@@ -68,17 +68,24 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
 def Named (c : Cert) (rs : List Replay) (name : String) : Prop :=
   name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ solvePremises c rs
 
-def ForwardAt (c : Cert) (rs : List Replay) (r : Regime) (t : String) (q : ℚ) : Prop :=
+def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : ℚ) : Prop :=
   if r.input.isNone then ∃ i, varOf c "sigma" t = some i ∧ q = c.lp.at i
   else if produced c t then ScaleAt c (witnessed c rs) t q else q = 0
 
-/-- Each recipe forward call exists and replays. Every read reaches its threshold at x* or is named. -/
-def Nondegenerate (c : Cert) (rs : List Replay) : Prop :=
+/-- Exact operands contribute their row and its premises. Only without one may the point or a premise suffice. -/
+def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp : Replayed) (r : RegimeRead) : Prop :=
+  ∃ t, r.tensor g = some t ∧
+    ((∃ x ps row, regimeExact c (exacts c) rp r t = .ok (some (x, ps)) ∧ nondegenerateRow c r x = some row ∧
+        row ∈ rows ∧ ∀ p ∈ ps, p ∈ solvePremises c rs) ∨
+      (regimeExact c (exacts c) rp r t = .ok none ∧
+        ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))))
+
+/-- Each op has a forward call. Every recipe call for its regime reads replays and accounts for every member. -/
+def Nondegenerate (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
   "nondegenerate" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
   ∀ j g, c.ops[j]? = some g → recipeCalls c "F" j "forward" ≠ [] ∧
-    ∀ k ∈ recipeCalls c "F" j "forward", ∃ rp, rs.getD k (.error (.other s!"no call {k}")) = .ok rp ∧
-      ∀ r ∈ rp.regimes, ∃ t, r.tensor g = some t ∧
-        ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))
+    ∀ k ∈ regimeCalls c j g, ∃ rp, rs.getD k (.error (.other s!"no call {k}")) = .ok rp ∧
+      ∀ r ∈ rp.regimes, RegimeMember c rs rows g rp r
 
 /-- A failed member cannot pass, even with no alternatives. An empty choice set is legitimate
     only for an op with no change: no own terms and no dropped, inherited or carried change. -/
@@ -99,8 +106,8 @@ def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
       ∀ alts, some alts ∈ lazyRows c g l → alts ≠ [] → ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows
 
 /-- No missing families in the strict check. A what-if can bypass only the families it accepts. -/
-def Rebuilt (c : Cert) (rs : List Replay) : Prop :=
-  (c.whatIf = [] → Nondegenerate c rs) ∧
+def Rebuilt (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
+  (c.whatIf = [] → Nondegenerate c rs rows) ∧
   (∀ m, Except.error m ∈ desideratumEntries c rs → c.accepts m.family = true) ∧
     (∀ g ∈ c.ops, refusedOp c g = none) ∧
       ∀ (i : Nat) (kind o : String), c.vars[i]? = some (kind, o) →
@@ -129,9 +136,10 @@ private def Imposes (rows : List Row) (es : List Entry) : Prop :=
   ∀ e ∈ es, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
 private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es : List Entry} {rows : List Row}
-    (hm : fallback c name es ∈ assessments c rs)
-    (h : Imposes rows (fallback c name es).rows) : Named c rs name ∨ Imposes rows es := by
+    {used : List String} (hm : fallback c name es used ∈ assessments c rs)
+    (h : Imposes rows (fallback c name es used).rows) : Named c rs name ∨ Imposes rows es := by
   unfold fallback at hm h
+  dsimp only at hm h
   split at hm
   · rename_i ht
     have hs := (Bool.and_eq_true _ _).mp ht |>.2
@@ -139,7 +147,7 @@ private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es
     refine Or.inl ⟨hs.1, hs.2, ?_⟩
     unfold solvePremises
     exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨_, hm, List.mem_singleton_self _⟩)))
+      (List.mem_flatMap.mpr ⟨_, hm, List.mem_cons_self ..⟩)))
   · rename_i hf
     rw [ite_eq_right hf] at h
     right
@@ -157,57 +165,71 @@ private theorem fallback_error {c : Cert} {rs : List Replay} {name : String} {e 
   · obtain ⟨_, _, he, _⟩ := hi _ (List.mem_singleton_self _)
     cases he
 
-private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime} {rows : List Row}
-    (hm : regimeAssessment c (scales c (witnessed c rs)) g r ∈ assessments c rs)
-    (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) :
-    ∃ t, r.tensor g = some t ∧
-      ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t)) := by
+private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : RegimeRead} {rp : Replayed}
+    {rows : List Row} (hm : regimeAssessment c (exacts c) (scales c (witnessed c rs)) g rp r ∈ assessments c rs)
+    (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : RegimeMember c rs rows g rp r := by
   unfold regimeAssessment at hm
   split at hm
   · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
     cases he
   · rename_i t ht
     refine ⟨t, ht, ?_⟩
+    dsimp only at hm
     split at hm
-    · rename_i h
-      simp only [Option.any_eq_true, decide_eq_true_eq] at h
-      obtain ⟨q, hq, hg⟩ := h
-      refine Or.inl ⟨q, ?_, hg⟩
-      unfold regimeScale at hq
-      unfold ForwardAt
-      split at hq
-      · rename_i hp
-        obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp hq
-        rw [ite_eq_left hp]
-        exact ⟨i, hi, rfl⟩
-      · rename_i hp
-        rw [ite_eq_right hp]
+    · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
+      cases he
+    · rename_i x ps hex
+      split at hm
+      · rename_i row hr
+        obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
+        cases he
+        refine Or.inl ⟨x, ps, row, hex, hr, hrow, fun p hp => ?_⟩
+        unfold solvePremises
+        exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_flatMap.mpr ⟨_, hm, hp⟩)))
+      · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
+        cases he
+    · rename_i hex
+      refine Or.inr ⟨hex, ?_⟩
+      split at hm
+      · rename_i h
+        simp only [Option.any_eq_true, decide_eq_true_eq] at h
+        obtain ⟨q, hq, hg⟩ := h
+        refine Or.inl ⟨q, ?_, hg⟩
+        unfold regimeScale at hq
+        unfold ForwardAt
         split at hq
-        · rename_i hprod
-          rw [ite_eq_left hprod]
-          obtain ⟨v, hv, he⟩ := Option.bind_eq_some_iff.mp hq
-          cases v with
-          | error => cases he
-          | ok =>
-            cases he
-            exact scales_sound hv
-        · rename_i hprod
-          rw [ite_eq_right hprod]
-          exact (Option.some.inj hq).symm
-    · exact Or.inr (fallback_error hm (valid _ hm))
+        · rename_i hp
+          obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp hq
+          rw [ite_eq_left hp]
+          exact ⟨i, hi, rfl⟩
+        · rename_i hp
+          rw [ite_eq_right hp]
+          split at hq
+          · rename_i hprod
+            rw [ite_eq_left hprod]
+            obtain ⟨v, hv, he⟩ := Option.bind_eq_some_iff.mp hq
+            cases v with
+            | error => cases he
+            | ok =>
+              cases he
+              exact scales_sound hv
+          · rename_i hprod
+            rw [ite_eq_right hprod]
+            exact (Option.some.inj hq).symm
+      · exact Or.inr (fallback_error hm (valid _ hm))
 
 private theorem nondegenerate_of_valid {c : Cert} {rs : List Replay} {rows : List Row}
-    (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : Nondegenerate c rs := by
+    (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : Nondegenerate c rs rows := by
   intro enabled j g hg
-  have mem : ∀ a ∈ regimeCalls c rs (scales c (witnessed c rs)) j g, a ∈ assessments c rs := by
+  have mem : ∀ a ∈ nondegenerateRows c rs (exacts c) (scales c (witnessed c rs)) j g, a ∈ assessments c rs := by
     intro a ha
     refine List.mem_flatMap.mpr ⟨"nondegenerate", enabled, ?_⟩
     have hj := (List.getElem?_eq_some_iff.mp hg).1
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩
     rw [hg]
     exact ha
-  unfold regimeCalls at mem
-  dsimp only at mem
+  unfold nondegenerateRows at mem
   split at mem
   · obtain ⟨_, _, he, _⟩ := valid _ (mem _ (List.mem_singleton_self _)) _ (List.mem_singleton_self _)
     cases he
@@ -334,7 +356,7 @@ theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × 
 /-- Every entry `ok` and held in `rows`: the recipe's rows are all in `rows`, and what it refuses is absent. -/
 theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
     (h : ∀ e ∈ entries c rs, ∃ w r, e = .ok (w, r) ∧ (w, r) ∈ rows) :
-    Imposed c rs (rows.map (·.2)) ∧ Desired c rs (rows.map (·.2)) ∧ Rebuilt c rs := by
+    Imposed c rs (rows.map (·.2)) ∧ Desired c rs (rows.map (·.2)) ∧ Rebuilt c rs (rows.map (·.2)) := by
   have held : ∀ e ∈ entries c rs, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) := fun e he => by
     obtain ⟨w, r, rfl, hr⟩ := h e he
     exact ⟨w, r, rfl, List.mem_map.mpr ⟨(w, r), hr, rfl⟩⟩
@@ -415,9 +437,10 @@ theorem unmet_none (c : Cert) (h : unmet c = none) : ∃ rows, required c (repla
     exact_mod_cast (by simpa using hle)
 
 theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = []) :
-    Nondegenerate c (replays c) := by
-  obtain ⟨rows, hreq, _⟩ := unmet_none c h
-  exact (imposed c (replays c) rows (required_ok c (replays c) rows hreq)).2.2.1 strict
+    ∃ rows, required c (replays c) = .ok rows ∧ Nondegenerate c (replays c) (rows.map (·.2)) ∧
+      Feasible (rows.map (·.2)) (fun i => ((c.lp.at i : ℚ) : ℝ)) := by
+  obtain ⟨rows, hreq, hf⟩ := unmet_none c h
+  exact ⟨rows, hreq, (imposed c (replays c) rows (required_ok c (replays c) rows hreq)).2.2.1 strict, hf⟩
 
 theorem named_reported {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (k : Nat) :
     name ∈ (readsOf c rs (solvePremises c rs) k).2.1 :=
@@ -433,7 +456,7 @@ def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
     let lp := sub c (masked c.lp.rows (errors c)) k
     (∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order) ∧
     ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
-      Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) ∧
+      Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) (rows.map (·.2)) ∧
       LexMax (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
       LexMax lp.rows pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
       ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨

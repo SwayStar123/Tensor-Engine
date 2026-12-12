@@ -217,25 +217,46 @@ def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):
 
 
 @needs_core
-@pytest.mark.parametrize("kind", ["norm", "softmax"])
-def test_a_regime_needs_its_own_premise_only_without_an_attained_forward_witness(kind):
+def test_a_regime_needs_its_own_premise_only_without_an_attained_forward_witness():
     graph = Graph()
     d, w = graph.dim("d"), graph.dim("w", width=1)
     a = graph.linear(graph.input("x", d), w, "a")
-    t = graph.norm(a, "n", gain=False) if kind == "norm" else graph.softmax(a, "n", keys=Mono(), queries=Mono())
+    t = graph.softmax(a, "n", keys=Mono(), queries=Mono())
     graph.loss(graph.linear(t, d, "b"))
     _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM, Assumptions(desiderata=("nondegenerate",))))
     member = assumptions.nondegenerate_read("a", "n", 0, "input").name
     accept = frozenset({"kind M", "init coherence"})
     known = _members(e, accept, drop=(member,))
     assert known.reads and all(member not in ps for _, ps in known.reads.values())
-    # A divisor premise suffices for the norm's upper rows, never its regime.
+    # Neither a divisor premise nor another role witnesses this read.
     other = (attained_divisors("a").name, assumptions.nondegenerate_read("a", "n", 0, "other").name)
     missing = _members(e, accept, zero=True, drop=(member,), add=other)
     assert not missing.reads and any(f"needs {member}," in w for w in missing.verdicts.values())
     stated = _members(e, accept, zero=True, add=(*other, member))
     assert stated.reads and all(member in ps and other[1] not in ps for _, ps in stated.reads.values())
     assert not _members(e, accept, zero=True, add=(*other, member), failed=(member,)).reads
+
+
+@needs_core
+@pytest.mark.parametrize("crop", [True, False])
+def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
+    g = Graph()
+    d, w = g.dim("d", base_size=4), g.dim("w", width=1)
+    a = g.linear(g.input("x", d, encoding="dense"), w, "a")
+    z = g.spatial_transform(a, "z", ("pad", (-1, 0), 0)) if crop else g.position_reduce(a, "z", keepdim=True)
+    g.loss(g.linear(g.softmax(z, "n", keys=Mono(), queries=Mono()), d, "b"))
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
+    member = assumptions.nondegenerate_read("z", "n", 0, "input").name
+    accept = certificate.DECIDED | {"kind M"}
+    missing = _members(e, accept, drop=(member,))
+    assert not missing.reads and any(f"needs {member}," in w for w in missing.verdicts.values())
+    sums = {p for c, p in rests.pairs() if c == "equicorrelated_sum"}
+    report = _members(e, accept, add=(*sums, member))
+    required = {member} if crop else sums | {"unbuilt change independence"}
+    assert report.reads and all(required <= set(ps) and (member in ps) == crop for _, ps in report.reads.values())
+    if crop:
+        lazy = _members(plants._norm(True), accept)
+        assert not lazy.reads and any("needs non-lazy tensor at n," in w for w in lazy.verdicts.values())
 
 
 @needs_core
@@ -478,6 +499,61 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         assert core_ <= engine, core_ - engine
         if model == "mlp":
             assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out"}
+
+
+@cache
+def _tanh():
+    return certificate.emit(lambda: derive_for(M.mlp(act="tanh", biases=False), ADAM))[1][0]
+
+
+@cache
+def _stack():
+    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1][0]
+
+
+def _rejections(report) -> set[str]:
+    return {verdict for verdict in report.verdicts.values() if verdict != "certified"}
+
+
+@needs_core
+def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
+    """A split producer loses tanh's witness. A norm's scale-free read of a stream is not enforced."""
+    e = _tanh()
+    member = assumptions.nondegenerate_read("W_h1", "h1", 0, "input").name
+    known = _members(e, certificate.DECIDED, drop=(member,))
+    assert known.reads and all("unbuilt change independence" in ps for _, ps in known.reads.values())
+    producer = next(line for line in e.text.splitlines() if line.startswith("op ") and " pname=W_h1 " in line)
+    # A stated member cannot rescue a missed exact row.
+    smaller = replace(e, text=e.text.replace(producer, producer.replace(" factor=1 ", " factor=width:-1 ")))
+    missed = _members(smaller, certificate.DECIDED, add=(member,))
+    assert any("violates a row the recipe imposes (the nondegenerate read of W_h1 at h1)" in v
+               for v in _rejections(missed))
+    split = replace(e, text=e.text.replace(producer, producer.replace(" split=0 ", " split=1 ")))
+    missing = _members(split, certificate.DECIDED, drop=(member,))
+    assert not missing.reads and any(f"needs {member}," in v for v in _rejections(missing))
+    assert not any("nondegenerate" in v for v in _rejections(plants._checked(_stack().text.split("\n"), of=_stack)))
+
+
+@needs_core
+def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error():
+    """Only rebuild nondegenerate rows. The producer's forward call sets an op field, a model error even there."""
+    lines = [re.sub(r" ds=\S+", " ds=nondegenerate", line) if line.startswith("assume ") else line
+             for line in _tanh().text.split("\n")]
+    producer = next(line.split()[1] for line in lines if line.startswith("op ") and " pname=W_h1 " in line)
+    call = next(i for i, line in enumerate(lines) if line.startswith(f"call {producer} forward "))
+    lines[call] += " kind=linear"
+    report = plants._checked(lines, certificate.DECIDED | {"desideratum coverage"}, rebound=True, of=_tanh)
+    assert any("nondegenerate" in v and "sets kind" in v and report.blockers[k] == ("other", False)
+               for k, v in report.verdicts.items())
+
+
+@needs_core
+def test_attends_prune_over_unknowns_replays():
+    """The forward rows replay even where an unknown decides which attention term to prune."""
+    e = plants._attention()
+    sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
+    report = _members(e, certificate.DECIDED, add=sums)
+    assert _forward_row(e, "attn") not in report.rejected
 
 
 def _context(assumptions: Assumptions, channel: str):

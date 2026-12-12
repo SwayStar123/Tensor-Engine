@@ -61,12 +61,18 @@ reports the member premises a solve uses with every certified step (`named_repor
   rebuilt (including inherited-only and carried changes) needs `non-lazy tensor at <output>`. Listed LP rows
   still need coverage, a single alternative and that tensor's premise. An empty set of alternatives
   is allowed only with no change terms and no failure on this solve (`LazyMember`).
-* Nondegenerate (`nondegenerate_met`): every op must have a recipe forward call and every such call must replay.
-  For each regime read, saturating or not, the gain plus the attained forward exponent must be nonnegative
-  (unit graph input, parameter sigma, or a recursively computed scale without a divisor attainment premise).
-  Otherwise the exact read needs `nondegenerate read at <operand> (<slot>, <role>) at <output>`.
-  The operand and role are escaped; the slot is `input i` or `parameter`. A witness reports the
-  premises of the forward scales it uses. No assumed change is counted as a forward witness.
+* Nondegenerate (`nondegenerate_met`): every op has a recipe forward call. `regimeReads` takes the saturating
+  reads and `Generated.desideratumReads` from the specialized rules, resolving named slots before substitution.
+  For a forward read with an exact attained operand, impose `operand + gain ≥ 0` even when missed. Otherwise
+  (including delta reads), the attained scale at `x*` must meet that threshold or the read must have its own
+  premise, `nondegenerate read at <operand> (<slot>, <role>) at <output>`. The operand and role are escaped;
+  the slot is `input i` or `parameter`. No assumed change counts as a forward witness.
+
+Both desiderata substitute an exact scale only for a single forward term at exact inputs. The rerun must be
+attained, including its direct routes, with every claim and witness premise checked and reported transitively.
+The point check uses `scales` on attained calls only. Neither route may rely on a divisor attainment premise.
+Trusted: the rule's regime reads are alike on reruns, the readings' attainment bits, and the engine's lowering
+of own terms (raw terms give a weaker disjunction).
 
 ## Pins
 
@@ -86,8 +92,9 @@ given or a product (`Report.justified`).
 ## Rows
 
 **Replay** binds calls to ops and checks the unknown slots, channels, symbolic branches and decided reads. It
-collects claims, including those read through gain helpers. Only comparisons of unknowns trigger the symbolic
-branch refusal, not model errors while choosing a branch. For a saturation at the result, through `cat`, `let` bodies
+collects claims, including those read through gain helpers. Explicit comparison and prune guards trigger the
+symbolic-branch refusal, not model errors during specialization. For a saturation at the result,
+through `cat`, `let` bodies
 and taken `ite` branches, `projectMin` runs both operands in model order. `pairedTerms` fuses the left and right
 projections, preserving effects. Ordinary terms give equal operands. A norm thus contributes `min(g + dx - x, g)`
 even in a lower replay.
@@ -116,6 +123,11 @@ arms of its minimum must meet the bound and both rows enter the rebuild. Unresol
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
 | `none tag reason` | masked |
 
+Where no unknown decides a comparison, `pruneKept_drops` shows each dropped term is below another by a
+difference free of unknowns. Otherwise a single rule whose entire result is the prune keeps all terms
+(`prune_result`: same maximum and effects on concrete rays). A nested prune has no such fallback.
+Agreement with `rules._prune` is trusted.
+
 ## Proved (`Proofs/Core`)
 
 `Replay.lean`: `projectMin_eval` recovers the model's symbolic `Exp.le` choice. With comparison at a real point
@@ -133,11 +145,6 @@ the cap relaxation (`relax_implied`), recursive maximum (`scales_sound`) and min
 of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`: replay commutes with substituting a point
 of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to it is not proved, and the report says per
 coefficient whether its rows' replays stay in the fragment.
-
-Pruning (`Proofs/Core/Prune.lean`): only at the result, through sums, unions, sequence results and let bodies,
-may pruning compare unknowns. `prune_exact` proves equal maxima at every point if each dropped term is below
-a kept one by constants. Otherwise replay keeps all terms there (`unpruned_max`: unchanged effects and maximum
-where the pruning order holds). A term selector cannot use this argument. Symbolic `maxOf` stays refused.
 
 Outside the substitution lemma: `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
 `propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report.

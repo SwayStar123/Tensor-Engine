@@ -51,24 +51,6 @@ def Cases.tainted (bound : List String) : Cases → Bool
   | .cons _ e rest => e.tainted bound || rest.tainted bound
 end
 
-/-- The terms removed by pruning are below kept ones by constants alone. -/
-def pruneExact (env : Env) (b : Expr) : Bool :=
-  ((eval env b).run' {}).toOption.any fun xs =>
-    let ys := prune xs
-    xs.all fun x => ys.any fun y => (x.sub y).all fun (k, q) => !k.startsWith "$" && decide (q ≤ 0)
-
-def binding (env : Env) (n : String) (v : Expr) : Option Env :=
-  ((eval env v).run' {}).toOption.map fun xs => { env with bound := (n, xs) :: env.bound }
-
-/-- Drop inexact prunings only where the terms arrive unchanged or summed. -/
-def Expr.unpruned (env : Env) : Expr → Expr
-  | .sum a b => .sum (a.unpruned env) (b.unpruned env)
-  | .cat a b => .cat (a.unpruned env) (b.unpruned env)
-  | .seq a b => .seq a (b.unpruned env)
-  | .letE n a b => .letE n a (b.unpruned ((binding env n a).getD env))
-  | .prune b => if pruneExact env b then .prune b else b
-  | e => e
-
 mutual
 /-- No comparison in `e` (any branch) reads a value that may hold an unknown. -/
 def Expr.linear (bound : List String) : Expr → Bool
@@ -111,16 +93,6 @@ def Cond.linear (bound : List String) : Cond → Bool
   | .not c => c.linear bound
   | .and a b | .or a b => a.linear bound && b.linear bound
 end
-
-/-- Only in maximum-preserving result positions may an exact prune read unknowns.
-    In particular a term selection or a let value uses the ordinary guard. -/
-def Expr.linearResult (env : Env) (bound : List String) : Expr → Bool
-  | .sum a b | .cat a b => a.linearResult env bound && b.linearResult env bound
-  | .seq a b => a.linear bound && b.linearResult env bound
-  | .letE n a b => a.linear bound && (binding env n a).any fun inner =>
-    b.linearResult inner (if a.tainted bound then n :: bound else bound)
-  | .prune b => (!b.tainted bound || pruneExact env b) && b.linear bound
-  | e => e.linear bound
 
 /-- A gain's claim depends on the environment in which the rule evaluates it. -/
 inductive ClaimRead
@@ -490,6 +462,22 @@ def Cond.has (p : Expr → Bool) : Cond → Bool
   | _ => false
 end
 
+/-- `a ≤ b` componentwise (`prune`'s comparison). -/
+def Exp.below (a b : Exp) : Bool := Exp.one.le (b.sub a)
+
+/-- `b - a` reads no unknown: on every ray `b - a` is that exponent, whatever the unknowns' values. -/
+def Exp.knownGap (a b : Exp) : Bool := (b.sub a).all fun (k, q) => q == 0 || !k.startsWith "$"
+
+/-- The indices `prune` keeps of `ts` where no unknown decides a comparison: each pair's difference reads no unknown,
+    or neither is below the other (none: an unknown decides one). There `prune` keeps what `rules._prune` keeps: a
+    dropped term is below another by a difference reading no unknown (`pruneKept_drops`). -/
+def pruneKept (ts : List Exp) : Option (List Nat) :=
+  let idx := ts.zipIdx
+  if idx.all fun (t, i) => idx.all fun (u, j) => i == j || t.knownGap u || (!t.below u && !u.below t) then
+    some (idx.filterMap fun (t, i) =>
+      if idx.any fun (u, j) => j != i && t.below u && (decide (j < i) || !u.below t) then none else some i)
+  else none
+
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
     `orElse`'s empty first operand's). Only the comparison guards throw in `ExceptT`; model errors stay in `RuleM`. -/
 abbrev SpecM := StateT (List String × List (Env × ClaimRead)) (ExceptT String RuleM)
@@ -555,7 +543,16 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
   | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
   | .times b r => return .times (← b.specialize env own tainted) r
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
-  | .prune b => return .prune (← b.specialize env own tainted)
+  | .prune b => do
+    let b ← b.specialize env own tainted
+    if !b.tainted tainted then return .prune b
+    -- over unknowns: the terms `prune` keeps, selected (`pruneKept`), each evaluating `b` once more
+    if b.has fun | .emit .. | .require .. | .regime .. => true | _ => false then
+      liftM (throw "a prune over effects" : RuleM Unit)
+    let ts ← eval env b
+    -- Leave an unresolved prune for `linear` to refuse unless replay consumes the result as a maximum.
+    let some kept := pruneKept ts | return .prune b
+    return kept.foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w
   | .emit ch b => return .emit ch (← b.specialize env own tainted)
