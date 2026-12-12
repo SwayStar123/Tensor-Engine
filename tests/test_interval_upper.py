@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize, provenance, rule_memo
+from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize
 from tensor_engine import onset as onset_module
 from tensor_engine import solve as solve_module
 from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY,
@@ -27,7 +27,7 @@ from tensor_engine.calculus import Kronecker, check_betas
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
-from tensor_engine.onset import _step_order, interval_params, onset, orders, peak_gradients, zero_params
+from tensor_engine.onset import interval_params, onset, orders, peak_gradients, zero_params
 from tensor_engine.provenance import NONCANCELLING
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import BoxDiverges, InvalidState, _boxed, _refused, evaluate, state
@@ -35,6 +35,7 @@ from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _mean, _objective, mean_loss
 from tests.slope_null import Mean
+from tests.step_order import step_order
 from tests.test_centred_norm_backward import fixed_norm_graph
 from tests.tp_models import SHAMPOO2_EVERY_STEP, attention_graph
 
@@ -229,31 +230,6 @@ def test_no_premise_where_no_rule_falls_in_a_changed_input(frozen):
     assert not any(orders(d, SGD).interval_inputs.values()) and interval_params(d, SGD) == {}
 
 
-def test_each_copy_steps_at_the_largest_of_its_own_gradients_so_far(monkeypatch):
-    """`_recurrence` hands `_step_order` each copy's own history: the largest gradient it read at earlier steps."""
-    calls = []
-    real = onset_module._step_order
-
-    def recording(optimizer, param, geometry, mu, g, sized_by, eps_at, history=None):
-        calls.append((param.name, g, history))
-        return real(optimizer, param, geometry, mu, g, sized_by, eps_at, history)
-    e = model_c(gain=True)
-    peak = peak_gradients(e, SGD)
-    monkeypatch.setattr(onset_module, "_step_order", recording)
-    with rule_memo.scope(), provenance.scoped(provenance.zero_set(e)):
-        onset_module._recurrence(e, SGD, True, lambda: onset_module._start(e, None), peak, aligned=True)
-    trained = len([p for p, r in e.params.items() if r.mu is not None])
-    steps = [calls[i:i + 2 * trained] for i in range(0, len(calls), 2 * trained)]
-    for copy in (slice(0, trained), slice(trained, 2 * trained)):
-        seen: dict = {}
-        for step in steps:
-            for name, g, history in step[copy]:
-                assert history == seen.get(name)
-                if g is not None:
-                    seen[name] = g if name not in seen else seen[name].max(g)
-    assert any(history is not None for _, _, history in calls)
-
-
 def test_a_norms_step_change_is_read_through_its_inputs_box():
     """The forward change rules read the box too: Model C's norm, M stepped by n^-5/2, changes by n^-1/2 with x at its
     upper order n^-1, by n^0 with x's lower bound n^-3 (R5: u_dN <= min(0, u_dx - l_x)); the fall is recorded."""
@@ -310,7 +286,7 @@ def test_a_momentum_step_reads_the_largest_gradient_so_far():
     r = model_c(gain=True).params["M"]
 
     def step(g, history):
-        return _step_order(SGD, r.param, r.geometry, r.mu, g, n(0), None, history)
+        return step_order(SGD, r.param, r.geometry, r.mu, g, n(0), None, history)
     assert step(n(-1), n(0)) == step(n(0), None) == r.mu
     assert step(n(-1), None) == r.mu + n(-1) and step(n(-1), n(-2)) == r.mu + n(-1)
 
@@ -327,7 +303,7 @@ def test_a_falling_step_reads_at_its_cap_whatever_its_gradient():
     cap = r.mu + n(-1) * degree
 
     def step(optimizer, g, history=None):
-        return _step_order(optimizer, r.param, r.geometry, r.mu, g, n(0), eps, history)
+        return step_order(optimizer, r.param, r.geometry, r.mu, g, n(0), eps, history)
     assert step(SHAMPOO2_EVERY_STEP, n(0)) == step(SHAMPOO2_EVERY_STEP, n(-1)) == cap
     assert step(SHAMPOO2_EVERY_STEP, n(0), n(1)) == cap
     assert not step(SHAMPOO2_EVERY_STEP, n(-1)).le(r.mu + n(0) * degree)     # the upper reading alone reads it lower
@@ -376,7 +352,7 @@ def test_an_executed_falling_step_stays_under_its_cap_only_with_matched_memory(e
 
 def test_a_cap_read_above_its_gradient_is_an_upper_reading_downstream():
     """A falling step read at its cap while its gradient sits off eps's size (W_q's step 1: init gradient n^-3/2,
-    eps at the training n^-1) is an upper reading (`onset._step_attained`): the gradients its change reaches are
+    eps at the training n^-1) is an upper reading (`Core/TimeStep.lean` `stepAttained`): the gradients its change reaches are
     upper readings next step (`Orders.upper`), no attainment step rests on them (`Orders.first`), and their eps
     states `EPS_DAMPED_ONSET`."""
     d = derive_for(attention_graph(scale_heads=False), SHAMPOO2_EVERY_STEP)

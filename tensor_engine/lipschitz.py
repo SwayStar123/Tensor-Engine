@@ -309,16 +309,24 @@ def layout_of(tensor) -> tuple | None:
     return None if inner is None else of(op).layout_map(op, inner)
 
 
-def feature_axes(tensor) -> tuple[int, ...]:
-    """The executed axes of a tensor's features, counted from the end: where its layout (`layout_of`) places its
-    dims, the trailing ones by default."""
-    from .graph import Dim
+def feature_entries(tensor) -> tuple[int, ...]:
+    """The executed axes holding a tensor's features (`physical_layout.holds_features`: a packed one once), counted from
+    the end: where its layout (`layout_of`) places its dims, the trailing ones by default."""
+    from .physical_layout import expanded, holds_features
     layout = layout_of(tensor)
     if layout is None:
         return trailing(tensor)
-    axes = tuple(i - len(layout) for i, d in enumerate(layout) if isinstance(d, Dim))
-    if len(axes) != len(tensor.dims):
+    held = [entry for entry in layout if holds_features(entry)]
+    if len(expanded(held)) != len(tensor.dims):
         raise ValueError(f"{tensor.name}: layout {layout} does not place its {len(tensor.dims)} feature dims")
+    return tuple(i - len(layout) for i, entry in enumerate(layout) if holds_features(entry))
+
+
+def feature_axes(tensor) -> tuple[int, ...]:
+    """The executed axis of each of a tensor's feature dims, counted from the end (`feature_entries`, none packed)."""
+    axes = feature_entries(tensor)
+    if len(axes) != len(tensor.dims):
+        raise ValueError(f"{tensor.name}: layout {layout_of(tensor)} packs feature dims into one axis")
     return axes
 
 
