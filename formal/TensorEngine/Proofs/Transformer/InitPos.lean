@@ -125,16 +125,19 @@ abbrev GramPosP (fl fr : Fin c.S → GRE c) : Prop :=
     ∫ ξ, row0 c T (fr p) ξ * row0 c T (fr q) ξ ∂(stdPi ((tfF c).net.K T))
 
 omit c in
-/-- The criterion on the pairs of g is the criterion on its nonzero pairs. -/
-lemma GramPos.of_pairs {c : Cfg} {T : ℕ} {g : Outer (tfF c).GTag (Vec c.L c.d c.O)} {Lr Rr : Fin c.S → GRE c}
-    (hs : PairsAre g Lr Rr) (h : GramPosP T Lr Rr) : GramPos T g := by
-  refine lt_of_lt_of_eq h ?_
-  symm
-  refine (hs (fun L R => ∑ j, (∫ ξ, row0 c T L ξ * row0 c T (g.l j) ξ ∂(stdPi ((tfF c).net.K T))) *
-    ∫ ξ, row0 c T R ξ * row0 c T (g.r j) ξ ∂(stdPi ((tfF c).net.K T))) fun r => by simp [row0, Net.reR_cst]).trans ?_
-  refine sum_congr rfl fun p _ => ?_
-  exact hs (fun L R => (∫ ξ, row0 c T (Lr p) ξ * row0 c T L ξ ∂(stdPi ((tfF c).net.K T))) *
-    ∫ ξ, row0 c T (Rr p) ξ * row0 c T R ξ ∂(stdPi ((tfF c).net.K T))) fun r => by simp [row0, Net.reR_cst]
+/-- The criterion on g is the criterion on its nonzero pairs. -/
+lemma GramPos.iff_pairs {c : Cfg} {T : ℕ} {g : Outer (tfF c).GTag (Vec c.L c.d c.O)} {Lr Rr : Fin c.S → GRE c}
+    (hs : PairsAre g Lr Rr) : GramPos T g ↔ GramPosP T Lr Rr := by
+  have e : ∑ i, ∑ j, (∫ ξ, row0 c T (g.l i) ξ * row0 c T (g.l j) ξ ∂(stdPi ((tfF c).net.K T))) *
+      ∫ ξ, row0 c T (g.r i) ξ * row0 c T (g.r j) ξ ∂(stdPi ((tfF c).net.K T)) =
+      ∑ p, ∑ q, (∫ ξ, row0 c T (Lr p) ξ * row0 c T (Lr q) ξ ∂(stdPi ((tfF c).net.K T))) *
+        ∫ ξ, row0 c T (Rr p) ξ * row0 c T (Rr q) ξ ∂(stdPi ((tfF c).net.K T)) := by
+    refine (hs (fun L R => ∑ j, (∫ ξ, row0 c T L ξ * row0 c T (g.l j) ξ ∂(stdPi ((tfF c).net.K T))) *
+      ∫ ξ, row0 c T R ξ * row0 c T (g.r j) ξ ∂(stdPi ((tfF c).net.K T))) fun r => by simp [row0, Net.reR_cst]).trans ?_
+    refine sum_congr rfl fun p _ => ?_
+    exact hs (fun L R => (∫ ξ, row0 c T (Lr p) ξ * row0 c T L ξ ∂(stdPi ((tfF c).net.K T))) *
+      ∫ ξ, row0 c T (Rr p) ξ * row0 c T R ξ ∂(stdPi ((tfF c).net.K T))) fun r => by simp [row0, Net.reR_cst]
+  exact ⟨fun h => lt_of_lt_of_eq h e, fun h => lt_of_lt_of_eq h e.symm⟩
 
 include hc
 
