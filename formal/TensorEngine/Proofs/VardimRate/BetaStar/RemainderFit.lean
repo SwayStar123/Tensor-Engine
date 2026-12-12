@@ -1,4 +1,5 @@
 -- owner: S-G9
+import TensorEngine.Proofs.VardimRate.BetaStar.ApproxEquations
 import TensorEngine.Proofs.VardimRate.BetaStar.RowStein
 import TensorEngine.Proofs.VardimRate.BetaStar.GoodProbability
 import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
@@ -11,16 +12,6 @@ noncomputable section
 namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
-
-/-- Equations (2.18)–(2.19), including the full Gram blocks and all live terminal moments. -/
-def ApproxEquations (ρ : C → ℝ) (θ : P.Params) (δ : ℝ) : Prop :=
-  (∀ t, ∀ r ∈ insert t (P.same t), ∀ s ∈ insert t (P.same t),
-    |(∑ i ∈ insert t (P.same t), (if i ≤ r then θ.a r i else 0) *
-        (if i ≤ s then θ.a s i else 0)) -
-      P.spec.hatScale ρ t * P.rowMean (P.spec.inputClass t)
-        (fun z => P.rowH θ z r * P.rowH θ z s)| ≤ δ) ∧
-  (∀ j : Fin P.T, P.keptMoment j →
-    |θ.mu j - P.rowMean (P.spec.momentClass j) (fun z => P.rowMoment θ z j)| ≤ δ)
 
 /-- Prefix ball control, with earlier but not current coefficients restricted. -/
 def PrefixBound (θ : P.Params) (t : ℕ) (K : ℝ) : Prop :=

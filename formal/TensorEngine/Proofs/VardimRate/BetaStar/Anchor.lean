@@ -1,5 +1,6 @@
 -- owner: S-G9
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
+import TensorEngine.Proofs.VardimRate.BetaStar.NormalEquations
 import TensorEngine.Proofs.VardimRate.BetaStar.Remainder
 
 open MeasureTheory ProbabilityTheory Finset
@@ -25,18 +26,6 @@ theorem profile_ratios (n : C → ℕ) (R : ℝ) (hn : Balanced n R (minDim n)) 
   · obtain ⟨c, _, hc⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty n
     change minDim n = n c at hc
     exact ⟨c, by rw [VardimRate.minimumRatios, ← hc, div_self hν.ne']⟩
-
-/-- The row correction term in the paper's opposite-orientation basis. -/
-def zdot (θ : P.Params) (t : Fin P.T) (z : Fin P.T → ℝ) : ℝ :=
-  ∑ r ∈ P.opposite t, θ.gamma t r * P.rowH θ z r
-
-/-- Exact opposite-orientation normal equations (2.16). -/
-theorem zdot_normal (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
-    (θ : P.Params) (hs : P.Stein ρ θ) (hg : P.ApproxEquations ρ θ 0)
-    (t : Fin P.T) (r : Fin P.T) (hr : r ∈ P.opposite t) :
-    P.rowMean (P.spec.inputClass r) (fun z => P.rowH θ z r * P.zdot θ t z) =
-      (P.spec.aspect ρ t)⁻¹ * P.rowMean (P.spec.inputClass t) (fun z => P.hats θ z r * P.rowH θ z t) := by
-  sorry
 
 /-- Lemma 6a: the exact equations recover the complete Gaussian stage and the frozen scalars. -/
 theorem exact_stage (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
