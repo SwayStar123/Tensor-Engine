@@ -10,7 +10,7 @@ namespace TensorEngine.VardimReal.BorelTails
 variable {Ω Γ : Type} [MeasurableSpace Ω] [MeasurableSpace Γ]
   {c β M t : ℝ} {m : ℕ}
 
-private lemma integrate_cost (μ : Measure Ω) [IsProbabilityMeasure μ]
+lemma integrate_cost (μ : Measure Ω) [IsProbabilityMeasure μ]
     (V : Ω → ℝ) (hv : Integrable V μ) (M c β t : ℝ) (m : ℕ) :
     let P := Measure.pi fun _ : Fin m => μ
     let C := fun x : Fin m → Ω => trialCost M c β t (fun i => V (x i))
