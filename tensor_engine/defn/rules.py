@@ -172,6 +172,14 @@ def read(t: term.Term | dict[str, term.Term]) -> Reading:
             from .normalise import matches, normalise
             if all(matches(k, arm) for k, arm in t.items()):
                 return normalise(_point(X))
+        case term.Co(fn="mul", args=(term.Ein(args=(a, term.Param() as w)) as product, term.Fac())):
+            from .matrix import contracts, contraction
+            if contracts(a, w, product.labels):
+                match a:
+                    case term.Input(index=0) as x:
+                        return contraction(_point(x))
+                    case term.Move(ix=term.Aff(tap=term.Label()), args=(term.Input(index=0) as x,)):
+                        return contraction(_point(x))
         case term.Ein(args=(term.Input(index=0) as p, term.Input(index=1) as v)):
             from .key_sum import key_sum, over_keys
             if over_keys(t, p, v):

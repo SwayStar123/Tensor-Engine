@@ -1431,7 +1431,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
 # a score bias runs the bias's rules (`primitives.score_bias`): its terms attain alike
 ATTAINS.update({("score_bias", *key[1:]): how for key, how in list(ATTAINS.items()) if key[0] == "bias"})
 
-# a routed linear use's change terms sent to the other change channel (`primitives.linear.SPLIT_DELTA`): the same terms.
+# a routed linear use's change terms sent to the other change channel (`defn.matrix.SPLIT_DELTA`): the same terms.
 # A sign update's fluctuation goes to "local" on a member-private input (a grouped use's), else stays with the coherent
 # parts in "shared"
 _UPDATES = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_update_action", 0),

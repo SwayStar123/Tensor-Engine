@@ -226,7 +226,7 @@ def arms(rs: RuleSet) -> dict[tuple, tuple]:
 
 
 def named_parts(rs: RuleSet) -> list[tuple[str, str, Expr]]:
-    """The composite expressions of ``rs`` its primitive or term compiler names (e.g. `primitives.linear.FAN_IN`), as Lean
+    """The composite expressions of ``rs`` its primitive or term compiler names (e.g. `defn.matrix.FAN_IN`), as Lean
     definitions (``linearFanIn``, with the Python name); a part of another module's is that module's."""
     from ..primitives import PRIMITIVES
     module = next(sys.modules[type(p).__module__] for p in PRIMITIVES.values()

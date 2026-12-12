@@ -1109,7 +1109,7 @@ def _tail(op: Op, graph: Graph, coupled: bool) -> SelectionTail:
 
 def member_values(op: Op) -> bool:
     """Whether a route's values are a `private_rows` use carrying its selection (so its change splits,
-    `primitives.linear.SPLIT_DELTA`): its local change is then uncorrelated across the members
+    `defn.matrix.SPLIT_DELTA`): its local change is then uncorrelated across the members
     (UNCORRELATED_OWN_CHANGES)."""
     producer, over = op.inputs[1].producer, op.inputs[0].dims[0]
     return producer is not None and producer.attrs.get("support_over") == over and private_rows(producer, over)

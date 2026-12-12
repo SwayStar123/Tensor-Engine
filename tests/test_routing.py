@@ -64,7 +64,7 @@ from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset, validate
 from tensor_engine.onset import DegenerateInit
-from tensor_engine.primitives.linear import POSITIONS
+from tensor_engine.defn.matrix import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, Run, SelectionTail,
                                             eps_selections, row_keeping_use, moe_block, rebase_routes, route,
                                             router_use_splits, selection_crossovers, support_stated)
@@ -87,7 +87,7 @@ F_ = Fraction
 
 
 def _positions(op):
-    """P_eff the use's weight gradient sums over (`primitives.linear.POSITIONS`)."""
+    """P_eff the use's weight gradient sums over (`defn.matrix.POSITIONS`)."""
     return semantics.quantity(POSITIONS, op)
 
 
