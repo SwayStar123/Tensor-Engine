@@ -5,17 +5,16 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import provenance, rules
+from .. import provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
-from ..defn import term
+from ..defn import rules as exponents, term
 from ..objectives import CROSS_ENTROPY
-from ..rulelang import Var, linear_reduction
-from .base import (NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Tail, bounded, derived_factor, feature_sum_axis, independent_along, restricted,
-                   scaled_tail, NONPOSITIVE)
+from ..rulelang import Var
+from .base import (NONNEGATIVE, POSITIVE, Accumulation, Dependence, Primitive,
+                   derived_factor, feature_sum_axis, NONPOSITIVE)
 from .base import PhysicalSumAxis, forward_accumulation
 
 
@@ -49,17 +48,10 @@ OPERATIONS = get_args(Operation)
 
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
-    unit_constant = False
     claims = ("EQUICORRELATED_SUM",)
     builders = ("feature_reduce",)
     output_factor = True
-    assumes = (ALIGNED_CHANGES,)
-    # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
-    rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
-
-    def own_stated(self, op, assumptions=None):
-        coherent = assumptions is None or rules.init_coherent(op, assumptions)
-        return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.FEATURE))
 
     def _layout_slots(self, op):
         x = op.inputs[0]
@@ -122,25 +114,6 @@ class FeatureReduce(Primitive):
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=ordered, keepdim=keepdim)
 
-    def entry_tail(self, op, tails):
-        # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one,
-        # given their producer's inputs, entries independent along its growing dims (`Tail.along`) have centred parts
-        # summing to a sub-Gaussian of proxy the sum of theirs (Hoeffding, at every size) and conditional means
-        # adding coherently into a sub-Gaussian function of those inputs (`assumptions.subgaussian_input`'s
-        # induction): the sum's proxy scales with its mean square. Entries not derived independent along them
-        # (bounded data, a random parameter shared across them, a join of operands sharing a random source: `heavier`)
-        # give none. A mean (multiplier O(1/count)) of bounded entries stays bounded; a freed multiplier keeps no
-        # bound. Each output slice sums disjoint input slices: independent along the rest
-        over = op.attrs["over"]
-        if tails[0] is not None and tails[0].law == NORMALISED:
-            return None                     # a mean-square bound per group, not per summed entry
-        kept = restricted(tails[0], frozenset(op.output.dims) - frozenset(over))
-        if not provenance.count_grows(total_size(over)):
-            return scaled_tail(op, kept)
-        if bounded(kept) and op.factor is not None and op.factor.le(-total_size(over)):
-            return kept
-        return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
-
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
 
@@ -200,14 +173,13 @@ class FeatureReduce(Primitive):
                 kept = (*y.labels[:i], one, *y.labels[i:])
                 y = term.move(kept, term.Bc(one, 1), y)
 
-        def scale(ctx):
-            return per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
+        scale = term.CountRatio(total_size(over), over) if op.attrs["operation"] == "mean" else None
 
         def execute(xs, w, ctx):
             total = xs[0].sum(axes, keepdim=op.attrs["keepdim"])
-            return total * ctx.factor(op) * scale(ctx)
+            return total * ctx.factor(op) * (scale(ctx) if scale is not None else 1.)
         y = term.co("mul", y, term.Fac())
-        if op.attrs["operation"] == "mean":
+        if scale is not None:
             y = term.co("mul", y, term.Const((), scale))
         return term.Defn(y, execute)
 

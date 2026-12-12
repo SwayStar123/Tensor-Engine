@@ -1166,3 +1166,24 @@ def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, ki
     assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
     monkeypatch.setattr(*old(module, visible_keys(site.op.output)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)
+
+
+@pytest.mark.parametrize("name", ["reductions", "feature_reduce_axes", "grouped_conv", "sink_empty", "head_selection"])
+def test_reads_probe_the_executed_axes(name):
+    """The first position remains one axis; packed and permuted features keep their own coordinates."""
+    from tensor_engine.primitives import KINDS
+    from tests.defn_corpus import corpus, graph
+    from tests.lipschitz_harness import build
+
+    make, base, inputs = corpus(KINDS)[name]
+    g = graph(make)
+    own = {key: d.base_size for key, d in g.dims.items() if d.base_size is not None}
+    model = build(g, base=own if base is None else base)
+    model.tape = []
+    torch.manual_seed(1)
+    model(None, inputs=inputs(model))
+    executed = soundness.sites(model, model.tape)
+    assert executed
+    for site in executed:
+        assert not soundness.check_index_map(site)
+        assert not soundness.check_local_along(site)

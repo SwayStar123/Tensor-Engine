@@ -134,7 +134,11 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
     let measured := if env.measured == some st.size then env.statistic else none
     if nonempty && (how == "mean" || how == "sum") then
       reduce get i axes (how == "mean") localOnly groups measured
-    else { top with dominated := x.dominated }
+    else
+      -- A missing support witness costs the sign and divisor guard, not the statistic or its epsilon.
+      let form := if how == "mean" || how == "sum" then
+        (reduce get i axes false false groups none).form else .other
+      { top with form, floor := x.floor, dominated := x.dominated }
   | .ein =>
     let acc := node.args.foldl (fun a b => product st.size b a (get b)) { range := { sign := positive } }
     { acc with form := .other }

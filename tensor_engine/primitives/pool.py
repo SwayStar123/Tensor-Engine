@@ -30,19 +30,17 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 import dataclasses
 import math
-import sys
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
+from ..assumptions import (PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
                            TRAINED_GAIN_READING,
-                           Coherence, JointLaw)
-from ..capture import Law, averaged
+                           Coherence)
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..defn import term
-from .base import (AT_LEAST, EXACT, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
+from .base import (Accumulation, BaseValue, Dependence, Primitive,
                    backward_coherence, sign_symmetric_draw, weight_gradient, weight_std, use_positions, unmasked)
 from .base import forward_accumulation
 
@@ -82,13 +80,16 @@ def _fresh_map(t: Tensor):
     """``t``'s producer where it is one untied use of a zero-mean random draw (`sign_symmetric_draw`) read through no
     value-changing map, summing its whole input as a plain dense linear map (so each output entry is that draw's row
     dotted with an input row, independent of the input and of every other parameter); else None."""
-    from .linear import executes_plain_linear, summed_side
-    from ..param_geometry import is_lookup_input
+    from ..defn.laws import projected
+    from . import of
+    from .base import term_for
     op = t.producer
-    if op is None or not executes_plain_linear(op) or op.param.tied or op.value_mapped or not sign_symmetric_draw(op):
+    if op is None or op.param is None or op.param.tied or op.value_mapped or not sign_symmetric_draw(op):
         return None
-    x = op.inputs[0]
-    return op if not is_lookup_input(x) and set(summed_side(op)) == set(x.dims) else None
+    m = projected(op, term_for(of(op), op).out)
+    if not m or m.window or m.lookup or op.param.group_dims or "embedding" in op.attrs:
+        return None
+    return op if m.fan == op.inputs[0].dims else None
 
 
 def _overlap(x, both, channel, fill):
@@ -104,8 +105,6 @@ def _overlap(x, both, channel, fill):
 
 class Pool(BaseValue, Primitive):
     kind = "pool"
-    unit_constant = False
-
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
@@ -114,31 +113,6 @@ class Pool(BaseValue, Primitive):
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
-
-    def base_value(self, op, bases, graph):
-        """One slot a block (n = 1): its values'. Else, where the values and the logits are fresh maps of one input
-        (`_shared_fresh_maps`) and no bias moves the logits at init, claims.POOLED_BASE_LOWER at values and logits of
-        RMS `LOGIT_SHARE` times their base values', `PREMISED` on the executed output keeping it (`Premise`): the bound is
-        a population moment over the maps' Gaussian draws, not linear in the logit map's constant. A logit floor or
-        a bound that underflows (zero or subnormal) places nothing: None."""
-        block = op.attrs["block"].base_size
-        if block is None:
-            return None
-        n = block * (2 if op.attrs["overlap"] else 1)
-        if n == 1:
-            return bases[0]
-        maps, (v, z) = _shared_fresh_maps(op), bases[:2]
-        if (maps is None or None in (v, z) or {v.side, z.side} - {EXACT, AT_LEAST} or z.value <= 0 or op.value_mapped
-                or op.param is not None and not (op.param.zero_init and op.param.pretrained is None)):
-            return None
-        factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in maps)
-        floor = LOGIT_SHARE * z.value
-        if floor < sys.float_info.min:
-            return None
-        low = factor_v / factor_z * tail_mean(floor, math.log(n)) / math.sqrt(n)
-        if not sys.float_info.min <= low < math.inf:
-            return None
-        return Base(low, PREMISED, low, premises=frozenset({Premise(POOL_OUTPUT_CHECK, op.output.name, low)}))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -163,17 +137,6 @@ class Pool(BaseValue, Primitive):
                                  zero_init=zero_init)
         uses = graph._parameter_uses(logits, logits.dims, name=param.name) if param is not None else None
         return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap, uses=uses)
-
-    def capture_law(self, op, laws, scales):
-        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[0])
-
-    def capture_inputs(self, op, laws, scales):
-        return (0,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the

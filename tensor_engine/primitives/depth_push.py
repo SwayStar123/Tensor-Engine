@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from .. import rules, rulelang
 from ..assumptions import Stated
-from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
@@ -43,7 +42,6 @@ UNCORRELATED = Stated(
 class DepthPush(Gather, Primitive):
     kind = "depth_push"
     assumes = ()
-    unit_constant = False
     stream_role = "update"
 
     builders = ("depth_push",)
@@ -66,18 +64,6 @@ class DepthPush(Gather, Primitive):
             raise ValueError(f"{name}: depth_push needs a depth stack (graph.depth_stack), not {stack.name}")
         graph._same(stack, entry)
         return graph._op(DepthPush.kind, (stack, entry), stack.dims, name, depth=stack_depth(stack))
-
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
-
-    def capture_write_scale(self, op, scales):
-        return scales[op.inputs[1].name]
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (1,)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

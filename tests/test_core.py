@@ -209,7 +209,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "clock_reading", "filter_report", "reads", "normalizers", "scalar",
+        "half_line_moments", "clock_reading", "filter_report", "reads", "normalizers", "scalar", "covers_members",
         "signs", "scaling", "shape", "odd", "copies", "identical", "shifts", "symmetric", "inherit", "coordinate",
     }
     pairs = list(product(_scales()[4:], repeat=2))
@@ -260,6 +260,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
+    assert not defn_reads.covers_members(op, of(op).defn(op), 0, op.inputs[0].dims[0])
     assert of(op).odd_slots(op) == () and not of(op).affine(op)
     assert of(op).flip_parity(op, [{"source": -1}], None) == {"source": 0}
     assert not of(op).equivariant_at(op, "d") and not of(op).copy_axes(op)

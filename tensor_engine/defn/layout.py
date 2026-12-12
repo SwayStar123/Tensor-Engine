@@ -95,12 +95,15 @@ def _contract(op, defn: term.Defn):
     return tuple(out)
 
 
+def source_layout(op, index=0):
+    """A layout verified at a unary use, otherwise the operand's. An empty shape records no axes."""
+    shape = op.attrs.get("input_shape") if len(op.inputs) == 1 else None
+    return shape or op.inputs[index].physical_layout
+
+
 def source_axes(op, source):
-    """Bind the input labels to their storage axes, including a layout verified at a unary use."""
-    layout = op.attrs.get("input_shape") if len(op.inputs) == 1 else None
-    if not layout:
-        layout = op.inputs[source.index].physical_layout
-    return _source(source.labels, layout)
+    """Bind the input labels to their storage axes."""
+    return _source(source.labels, source_layout(op, source.index))
 
 
 def _source(labels, layout):

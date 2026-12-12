@@ -45,12 +45,10 @@ from types import MappingProxyType
 from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, ROUTE_CROSSING,
+                           ROUTE_CROSSING,
                            ROUTED_SELECTION, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
-                           NotDerived, Stated, Structure)
-from ..capture import Law, averaged
+                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, NotDerived, Stated, Structure)
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
@@ -359,7 +357,6 @@ def _expression(normalize, n, s, values, out, *, bias=None, count=None, eps=None
 
 class Route(Primitive):
     kind = "route"
-    unit_constant = False
     output_factor = True
 
     def defn(self, op):
@@ -371,7 +368,7 @@ class Route(Primitive):
         v = term.Input(term.laid_out(values, (n, *d)), 1)
         bias = term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)) if op.attrs["selection_bias"] else None
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
-                          count=_selection_count(op),
+                          count=selection_count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         def execute(xs, w, ctx):
@@ -524,17 +521,6 @@ class Route(Primitive):
         exact = op.attrs["normalize"] and not op.attrs["eps"]
         return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
                 + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
-
-    def capture_law(self, op, laws, scales):
-        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[1])
-
-    def capture_inputs(self, op, laws, scales):
-        return (1,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
@@ -1008,14 +994,14 @@ def members_sum(weights, values):
     return (weights.reshape(*weights.shape, *([1] * (values.dim() - weights.dim()))) * values).sum(lead)
 
 
-def _selection_count(op):
+def selection_count(op):
     return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
 
 
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    count = _selection_count(op)
+    count = selection_count(op)
     k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:

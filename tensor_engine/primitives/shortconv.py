@@ -23,7 +23,6 @@ from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
-from ..capture import averaged
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
@@ -83,7 +82,6 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 class ShortConv(Primitive):
     kind = "shortconv"
     assumes = ()
-    unit_constant = False
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
@@ -110,9 +108,6 @@ class ShortConv(Primitive):
         p = graph._param(name, x.dims + (kernel,), zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=name)
         return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel, uses=uses)
-
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[0])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet("shortconv", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),

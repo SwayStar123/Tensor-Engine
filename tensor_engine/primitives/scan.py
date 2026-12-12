@@ -9,8 +9,8 @@ from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import (NORMALISED, Dependence, Primitive, bounded, coupled_examples,
-                   own_first, restricted)
+from .base import (Dependence, Primitive, coupled_examples,
+                   own_first)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -42,11 +42,11 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
-    unit_constant = False
     builders = ("scan",)
 
     assumes = (PREFIX_PRODUCT_ROWS,)
     rule_set = RULE_SET
+
 
     @staticmethod
     def scan(graph, x, name, fn, axis):
@@ -70,15 +70,6 @@ class Scan(Primitive):
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
-
-    def entry_tail(self, op, tails):
-        # over a fixed extent K a prefix sum is at most K times its largest term (||sum||_psi2 <= sum of the terms'),
-        # a prefix product of factors bounded by M at most max(1, M)^K (of sub-Gaussian ones it is not sub-Gaussian);
-        # each slice along another dim is scanned alone, a scanned feature dim mixes its coordinates
-        tail = tails[0]
-        if tail is None or tail.law == NORMALISED or op.attrs["fn"] == "prod" and not bounded(tail):
-            return None
-        return restricted(tail, frozenset(op.output.dims) - {op.attrs["over"]})
 
     def own_stated(self, op, assumptions=None):
         return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)

@@ -233,6 +233,16 @@ class Red(Term):
 
 
 @dataclass(frozen=True)
+class CountRatio:
+    """Relative growth divided by the current extent of zero or more feature axes."""
+    growth: Mono
+    axes: tuple[Dim, ...] = ()
+
+    def __call__(self, ctx):
+        return self.growth.value(ctx.ratios) / (ctx.numel(self.axes) if self.axes else 1)
+
+
+@dataclass(frozen=True)
 class ScaledCount:
     """A count specified by a reference value and a scaling monomial rather than a graph dimension."""
     size: Mono

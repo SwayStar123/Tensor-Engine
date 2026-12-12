@@ -5,7 +5,6 @@ from __future__ import annotations
 from .. import lineage, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
                            Stated)
-from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
@@ -102,7 +101,6 @@ def coefficient_gradient(operand, factor):
 
 class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     kind = "hyper_residual"
-    unit_constant = False
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
@@ -240,17 +238,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         stream, mixing, write, branch = op.inputs
         return cls._bounds_mean(op, base) and centred_write(branch, stream, mixing, write) is not None
 
-    def base_value(self, op, bases, graph):
-        """Its stream input's, kept (`keeps_stream_moment`); where a share is kept (`premised_retention`), as kept
-        where the input rests on that share's premise: its stream's covers every block's (`Stream.base_value`)."""
-        base = bases[0]
-        kept = None if base is None else self.keeps_stream_moment(op, base)
-        if kept is not None or base is None:
-            return kept
-        share = self.premised_retention(op, base)
-        covered = share is not None and any((p.check, p.source) == (share.check, share.source) for p in base.premises)
-        return share.kept if covered else None
-
     def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 
@@ -294,21 +281,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         if op.attrs["defect"] is None and 0 in copies[0]:
             operands[1] = ALL
         return operands
-
-    def capture_law(self, op, laws, scales):
-        exponents = [scales[op.inputs[0].name],
-                     factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]]
-        return join_scaled([laws[0], laws[3]], exponents)  # mixing and write are weights
-
-    def capture_write_scale(self, op, scales):
-        return factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]
-
-    def capture_inputs(self, op, laws, scales):
-        exponents = [scales[op.inputs[0].name], self.capture_write_scale(op, scales)]
-        return tuple((0, 3)[i] for i in leading_indices(exponents))
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (3,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def depth_share(self, op, derivation):

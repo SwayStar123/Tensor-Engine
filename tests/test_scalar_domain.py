@@ -196,3 +196,40 @@ def test_overlapping_or_empty_reduction_support_is_not_positive_evidence():
 def test_a_mixed_restriction_cannot_erase_a_possible_mask():
     assert core.request("scalar.pass 2 0 0 0 kept 1 1 1 kept") == "ok mix 1 2"
     assert core.request("scalar.pass 2 0 0 0 _ 1 1 1 kept") == "ok lost 1"
+
+
+def test_a_batch_statistic_states_its_floor_on_both_sides():
+    from tensor_engine import derive
+    from tensor_engine.assumptions import floor_attained
+    from tensor_engine.graph import Count, Reduction
+    from tensor_engine.objectives import MSE
+
+    g = Graph()
+    d = g.dim("d", base_size=3, width=1)
+    x = g.linear(g.input("x", g.dim("in", base_size=4), encoding="dense"), d, "embed")
+    over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"),), "batch", ((0,), 3))
+    n = g.norm(x, "n", gain=False, over=over, kind="layer", eps=1.)
+    g.loss(g.linear(n, g.dim("out", base_size=2), "head"), MSE)
+    assert of(n.producer).eps_dominated(n.producer, [True])
+    stated = {a.name for a in derive(g).stated}
+    assert "floored divisor floor-bound branch at n" in stated
+    for side in ("output", "gradient"):
+        premise = floor_attained(side, "n")
+        assert {premise.name, premise.remainder.name} <= stated
+
+
+@pytest.mark.parametrize("eps", [0., 1., 3.])
+def test_a_possibly_empty_statistic_keeps_the_floor_but_not_the_divisor_guard(eps):
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=3), encoding="dense")
+    pooled = g.pool(x, x, g.dim("block", base_size=4), "pool", bias=False)
+    length = Count(Mono.of(position=1), ("floordiv", None, 4))
+    over = Reduction.of(g, (length,), "positions", ((1,), 3))
+    op = g.norm(pooled, "n", gain=False, over=over, kind="layer", eps=eps).producer
+    p = of(op)
+    assert not p.divisor_nonzero(op, [True])
+    assert p.floored(op) is (eps > 0)
+    moment = p.eps_moment(op, [Mono()], [None])
+    assert (None if moment is None else moment[1]) == (eps or None)

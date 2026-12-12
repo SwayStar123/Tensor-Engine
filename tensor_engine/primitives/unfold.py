@@ -20,7 +20,6 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 class Unfold(Gather, Primitive):
     kind = "unfold"
     assumes = ()
-    unit_constant = False
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
 

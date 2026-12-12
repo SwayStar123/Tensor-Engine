@@ -886,3 +886,16 @@ def test_detached_or_unseeded_paths_cannot_certify_a_dense_adjoint():
                 term.recurrence((x,), (term.B,), x.labels, ONE, step, "memory")):
         m, = term_reads(op, term.Defn(out)).index_map.inputs
         assert m.detached or m.unsure or m.kind == "top"
+
+
+def test_a_key_row_needs_a_key_before_it_certifies_any_operand():
+    from tests.defn_corpus import empty_pool
+
+    g = empty_pool()
+    pool, contract, weights, attend = g.ops
+    first = exactly(frozenset({0}))
+    for op in (contract, weights, attend):
+        for read in pulled(g, op, first):
+            assert not read.some and read.must == frozenset()
+    assert certified_from(g) == pool.attrs["block"].base_size
+    assert _reads_at(g, frozenset(), 4)[0][contract.inputs[0]].some

@@ -45,7 +45,6 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
-    unit_constant = False
     def defn(self, op):
         dims = term.features(op.param.out_dims)
         sink = term.Param(dims, tuple(("out_dims", k) for k in range(len(dims))))

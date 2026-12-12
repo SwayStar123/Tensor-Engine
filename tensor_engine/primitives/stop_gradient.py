@@ -27,11 +27,6 @@ class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
-    unit_constant = False
-
-    def base_value(self, op, bases, graph):
-        return bases[0]                     # the identity forward
-
     builders = ("stop_gradient",)
 
     def defn(self, op):
@@ -44,14 +39,8 @@ class StopGradient(BaseValue, Primitive):
         """``x`` itself, through which no gradient flows (torch's ``x.detach()``)."""
         return graph._op(StopGradient.kind, (x,), x.dims, name or f"stop_gradient({x.name})")
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
-
-    def channel_law(self, op, inner):
-        return inner()
 
     def overlap_carry(self, op, i):
         return Carry(Role.SAME)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+from ..exponents import ONE
 from ..graph import Dim
 from . import term
 
@@ -99,22 +100,51 @@ def normalized(t):
     return None
 
 
+def window(weights, values):
+    """The same block of entries supplies values and exponential weights, optionally overlapping."""
+    parts = normalized(weights)
+    if parts is None or parts[1].sort != term.ENTRIES or parts[2] is not None:
+        return None
+    logits, axis, _ = parts
+    if isinstance(values, term.Move) and isinstance(values.ix, term.Cat):
+        if not isinstance(logits, term.Move) or logits.ix != values.ix:
+            return None
+        overlap = True
+    else:
+        overlap = False
+    windows = [m for x in (values, logits) for m in term.walk(x) if isinstance(m, term.Move)
+               and isinstance(m.ix, term.Aff) and m.ix.tap is not None]
+    if len(windows) == 2 and windows[0].ix == windows[1].ix:
+        frame = windows[0].ix
+        if frame.stride == frame.kernel and (overlap or axis == frame.tap):
+            return frame, overlap
+    return None
+
+
 def scaled_sum(out):
     """A sum with the fused multiplier and optional base-count conversion, restoring singleton axes."""
     match out:
-        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())), term.Const(labels=()))):
-            mean = True
-        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Const(labels=()))), term.Fac())):
-            mean = True
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())),
+                                    term.Const(labels=(), value=term.CountRatio() as ratio))):
+            pass
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(
+                x, term.Const(labels=(), value=term.CountRatio() as ratio))), term.Fac())):
+            pass
         case term.Co(fn="mul", args=(x, term.Fac())):
-            mean = False
+            ratio = None
         case _:
             return None
     kept = isinstance(x, term.Move)
     while isinstance(x, term.Move) and isinstance(x.ix, term.Bc) and x.ix.extent == 1:
         x = x.args[0]
     if isinstance(x, term.Red) and isinstance(x.arg, term.Input):
-        return x, kept, mean
+        if ratio is not None:
+            axes = tuple(l.dim for l in x.over) if x.how == "sum" else ()
+            if (x.how not in ("sum", "mean") or ratio.axes != axes
+                    or any(l.dim is None and l.count is None for l in x.over)
+                    or sum((l.terms for l in x.over), ONE) != ratio.growth):
+                return None
+        return x, kept, ratio is not None
     return None
 
 
@@ -125,26 +155,40 @@ def pairwise(dot):
             and any(l.sort == term.POSITION and l not in b.labels for l in dot.labels))
 
 
+def grouped_row(out):
+    """The diagonal of an exponential row restricted by equality in one common table."""
+    match out:
+        case term.Ein(args=(weights, term.Pred(pred=("=", pos, target)))):
+            parts = normalized(weights)
+            if parts is None:
+                return None
+            z, axis, sink = parts
+            if (axis != pos or axis.sort != term.POSITION or not isinstance(target, term.Label)
+                    or target.sort != term.POSITION or target.extent != pos or sink is not None):
+                return None
+            match z:
+                case term.Co(fn="where", args=(term.Pred(pred=(
+                        "=", ("table", ids, i), ("table", other, j))), x,
+                        term.Const(labels=(), value=hidden))):
+                    if (ids == other and i == pos and j == target and pos in x.labels and target not in x.labels
+                            and x.labels == out.labels and isinstance(hidden, float) and math.isinf(hidden)
+                            and hidden < 0):
+                        return axis, z, ids
+            return None
+    return None
+
+
 def row(out):
     """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
-    t = out
-    match out:
-        case term.Ein(args=(weights, term.Pred(pred=("=", _, _)))):
-            t = weights
-    parts = normalized(t)
+    if group := grouped_row(out):
+        axis, z, _ = group
+        return (axis, z, None) if isinstance(z.args[1], term.Input) else None
+    parts = normalized(out)
     if parts is None:
         return None
     z, axis, sink = parts
     if sink is not None and not isinstance(sink, term.Param):
         return None
-    if t is not out:
-        if axis.sort != term.POSITION or not isinstance(z, term.Co) or z.fn != "where":
-            return None
-        shown, x, hidden = z.args
-        if not (isinstance(shown, term.Pred) and isinstance(hidden, term.Const) and math.isinf(hidden.value)
-                and hidden.value < 0
-                and isinstance(x, term.Input) and out.labels == x.labels and out.args[1].pred[1] == axis):
-            return None
     return axis, z, sink
 
 

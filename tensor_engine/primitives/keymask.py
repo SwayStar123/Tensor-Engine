@@ -126,7 +126,6 @@ def _selected(op, scores, key, count, block):
 
 class Keymask(Primitive):
     kind = "keymask"
-    unit_constant = False
     def defn(self, op):
         query = term.position(op.attrs["queries"])
         key = term.Label("k", term.KEY, count=op.attrs["keys"])
@@ -198,11 +197,6 @@ class Keymask(Primitive):
 
     builders = ("keymask",)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
-    def capture_inputs(self, op, laws, scales):
-        return (0,)
 
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,
