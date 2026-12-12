@@ -19,7 +19,7 @@ from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
-from tensor_engine.sde import TrainingScale, horizon_bound_record
+from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, filter_record, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
@@ -76,7 +76,8 @@ def _clocked(rule_change: dict | None = None, **change):
     """Groups of W_h1 whose rule carries the moving-beta horizon bound decided at betas (0.9, 0.85) and eps 1e-8 (its
     clocks 1 - beta = batch / tokens)."""
     graph, rule = _ranged(HORIZON)
-    rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),), **(rule_change or {}))
+    bound = {"decided": (horizon_bound_record((0.9, 0.85)),)}
+    rule = replace(rule, **(bound | (rule_change or {})))
     call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
             "optimizer": HORIZON, "graph": graph} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
@@ -97,6 +98,9 @@ GROUP_FAULTS = {
     "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
+    "hybrid with zero eps": ({"assumes": (HYBRID_LIMIT,)}, {"base_eps": 0.0}, ValueError),
+    "unbound zero beta": ({"decided": ()}, {"base_betas": (0.0, 0.9)}, ValueError),
+    "filter at another base": ({"decided": (filter_record((0.5, 0.9)),)}, {}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
     "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {}, DerivationError),
