@@ -31,7 +31,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
 from ..index_maps import IndexMap, Map
-from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes,
+from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes,
                    weights_logits)
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
@@ -76,6 +76,12 @@ class Dropout(Primitive):
 
     def axis_links(self, op):
         return same_axes(op, [0])
+
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
+
+    def entry_ceiling(self, op, floors, ceilings):
+        return ceilings[0]
 
     assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
 
