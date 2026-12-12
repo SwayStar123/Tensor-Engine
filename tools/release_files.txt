@@ -3675,7 +3675,6 @@ tensor_engine/jets.py
 tensor_engine/kernel_regularity.py
 tensor_engine/kinks.py
 tensor_engine/lag_enclosure.py
-tensor_engine/latent.py
 tensor_engine/lineage.py
 tensor_engine/linear_filter.py
 tensor_engine/linting.py
@@ -3786,6 +3785,7 @@ tensor_engine/seeded.py
 tensor_engine/separable.py
 tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
+tensor_engine/softmax_mehler.py
 tensor_engine/softmax_moments.py
 tensor_engine/solve.py
 tensor_engine/soundness.py
@@ -4215,10 +4215,9 @@ tests/test_finite_width_executed.py
 tests/test_first_step_alignment.py
 tests/test_first_step_changes.py
 tests/test_first_step_concat_slice.py
+tests/test_first_step_lerp_offset.py
 tests/test_first_step_mhc.py
 tests/test_first_step_mhc_at_mean.py
-tests/test_first_step_mhc_latent.py
-tests/test_first_step_mhc_shared.py
 tests/test_first_step_norm_statistic.py
 tests/test_first_step_pool.py
 tests/test_first_step_reading.py
@@ -4536,9 +4535,10 @@ tests/test_shared_mean.py
 tests/test_sharing.py
 tests/test_sign_flip.py
 tests/test_sign_response.py
-tests/test_sinkhorn_quadrature.py
+tests/test_sinkhorn_first_step.py
 tests/test_soap_premises.py
 tests/test_soap_spread.py
+tests/test_softmax_mehler.py
 tests/test_softmax_moments.py
 tests/test_solve_lp.py
 tests/test_soundness.py
