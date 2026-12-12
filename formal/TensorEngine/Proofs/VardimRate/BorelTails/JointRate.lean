@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.ClipTail
+import TensorEngine.Proofs.VardimRate.BorelTails.Prefix
 import TensorEngine.Proofs.VardimRate.BorelTails.TrialAverage
 
 open Filter MeasureTheory

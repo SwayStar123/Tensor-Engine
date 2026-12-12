@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.Measurable.SeedCont
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Analysis.Real.Sqrt
 
 open Filter Finset Topology
 noncomputable section

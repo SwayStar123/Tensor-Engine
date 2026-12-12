@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.Programs.Plumbing
-import TensorEngine.Proofs.VardimRate.BorelTails.WeightedBudget
 import TensorEngine.Proofs.VardimRate.BorelTails.TrialMoment
+import TensorEngine.Proofs.VardimRate.BorelTails.WeightedBudget
 
 open Filter MeasureTheory
 open scoped ENNReal Topology
