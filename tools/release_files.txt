@@ -2341,7 +2341,11 @@ formal/TensorEngine/Proofs/RankFree/RowTransfer.lean
 formal/TensorEngine/Proofs/RankFree/ScalarTransfer.lean
 formal/TensorEngine/Proofs/RankFree/SinglePivot.lean
 formal/TensorEngine/Proofs/RankFree/SinglePivotDefs.lean
+formal/TensorEngine/Proofs/RankFree/SpikeMoment.lean
+formal/TensorEngine/Proofs/RankFree/SpikePairing.lean
+formal/TensorEngine/Proofs/RankFree/SpikePlateau.lean
 formal/TensorEngine/Proofs/RankFree/SpikeReadout.lean
+formal/TensorEngine/Proofs/RankFree/SpikeRegularity.lean
 formal/TensorEngine/Proofs/RankFree/SpikeReplay.lean
 formal/TensorEngine/Proofs/RankFree/SpikeSeparation.lean
 formal/TensorEngine/Proofs/RankFree/SpikeTails.lean

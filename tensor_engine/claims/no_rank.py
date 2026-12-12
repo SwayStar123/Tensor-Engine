@@ -39,7 +39,8 @@ AXIOM_IMPORTS = (
     "TensorEngine.Proofs.RankFree.CodedNamedWitness",
     "TensorEngine.Proofs.RankFree.PivotWitness",
     "TensorEngine.Proofs.RankFree.SpikeSeparation",
-    "TensorEngine.Proofs.RankFree.ThresholdSource",
+    "TensorEngine.Proofs.RankFree.SpikeWitness",
+    "TensorEngine.Proofs.RankFree.ThresholdWitness",
     "TensorEngine.Proofs.RankFree.UnreadPivotWitness",
     "TensorEngine.Proofs.RankFree.Witness",
 )
@@ -70,7 +71,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.RankFree.extra_bounded_test_fails",
     "Programs.RankFree.diagonal_witness",
     "Programs.RankFree.threshold_witness",
-    "Programs.RankFree.threshold_source_witness",
     "Programs.RankFree.coded_witness",
     "Programs.RankFree.coded_named_witness",
 )

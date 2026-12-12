@@ -1,9 +1,8 @@
 import TensorEngine.Proofs.RankFree.Admission
 import TensorEngine.Proofs.RankFree.LocalPL
-import TensorEngine.Proofs.RankFree.SpikeWitness
+import TensorEngine.Proofs.RankFree.SpikeMoment
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.RankFree.ThresholdWitness
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.NetLaw.Lemmas
 import TensorEngine.Proofs.Blocks.Iid
@@ -220,7 +219,7 @@ lemma diagonal_witness_identities :
     change (if eg u 1 = eg u 0 then 0 else movingGate (eg u 0) (eg θ 0)) = 0
     rw [ite_eq_left hu]
 
-/-- The empirical diagonal is missed almost surely, so the transposed spike has the law from 3.2. -/
+/-- The empirical diagonal is missed almost surely, so the transposed spike has the moving-gate law. -/
 lemma diagonal_spike_law (n : ℕ) :
     (matsLaw 1 n).map (fun W => mom 4 (GenX.colOf (diagonalWitness.rows 4 n W) 3)) =
       (matsLaw 2 n).map (fun W => avg fun i => |(spikeProgram false (1 / 4)).rows 3 n W i 2| ^ (4 : ℝ)) := by

@@ -7,7 +7,8 @@ import TensorEngine.Proofs.RankFree.CodedWitness
 import TensorEngine.Proofs.RankFree.CodedNamedWitness
 import TensorEngine.Proofs.RankFree.PivotWitness
 import TensorEngine.Proofs.RankFree.SpikeSeparation
-import TensorEngine.Proofs.RankFree.ThresholdSource
+import TensorEngine.Proofs.RankFree.SpikeWitness
+import TensorEngine.Proofs.RankFree.ThresholdWitness
 import TensorEngine.Proofs.RankFree.UnreadPivotWitness
 import TensorEngine.Proofs.RankFree.Witness
 
@@ -61,7 +62,6 @@ namespace TensorEngine
 #print axioms Programs.RankFree.extra_bounded_test_fails
 #print axioms Programs.RankFree.diagonal_witness
 #print axioms Programs.RankFree.threshold_witness
-#print axioms Programs.RankFree.threshold_source_witness
 #print axioms Programs.RankFree.coded_witness
 #print axioms Programs.RankFree.coded_named_witness
 

@@ -24,6 +24,15 @@ def thresholdWitness : Program 2 4 1 where
     else if 0 < eg u 2 - eg u 1 + (eg u 1) ^ 7 then 1 else 0
   scalar := fun _ => .inl fun (u, _) => eg u 0
 
+lemma ramp_difference (a b x y : ℝ) :
+    |(1 + max (|a| - |x|) 0) - (1 + max (|b| - |y|) 0)| ≤ |a - b| + |x - y| := by
+  rw [add_sub_add_left_eq_sub]
+  refine (abs_max_sub_max_le_abs _ _ _).trans ?_
+  have h : (|a| - |x|) - (|b| - |y|) = (|a| - |b|) - (|x| - |y|) := by ring
+  rw [h]
+  exact (abs_sub _ _).trans (add_le_add (abs_abs_sub_abs_le_abs_sub _ _)
+    (abs_abs_sub_abs_le_abs_sub _ _))
+
 private lemma unit_repeat_step {M k t : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool)
     (φ : (a : ℕ) → Row a → ℝ) (ν : Measure (Row k)) [IsProbabilityMeasure ν]
     (ht : t < k) (hcls : cls mat tr t = cls mat tr k)
@@ -271,26 +280,20 @@ lemma threshold_regular :
             linarith
           simp [hu, hv', D, hgate]
         · simp [hu, hv', hd₀]
+  have hh (u v : Row 2) (a b : Row (count 1 P.stage 2)) :
+      |P.φ 2 (u, a) - P.φ 2 (v, b)| ≤ ‖u - v‖ + ‖a - b‖ := by
+    rw [add_comm]
+    exact (ramp_difference (eg a 0) (eg b 0) (eg u 1) (eg v 1)).trans
+      (add_le_add (abs_eg_sub_le_norm a b 0) (abs_eg_sub_le_norm u v 1))
   have hmidPL : LocalPL 0 (P.φ 2) (fun l => P.star 2 l) := by
-    change LocalPL 0 (fun w : Row 2 × Row (count 1 P.stage 2) => 1 + max (|eg w.2 0| - |eg w.1 1|) 0) _
-    have hm₁ : Measurable (fun w : Row 2 × Row (count 1 P.stage 2) => eg w.2 0) :=
-      (Measurable.measurable_eg _ _).comp measurable_snd
-    have hm₂ : Measurable (fun w : Row 2 × Row (count 1 P.stage 2) => eg w.1 1) :=
-      (Measurable.measurable_eg _ _).comp measurable_fst
-    refine ⟨measurable_const.add ((hm₁.abs.sub hm₂.abs).max measurable_const), 1,
-      zero_lt_one, 1, zero_le_one, fun u v a b _ _ => ?_⟩
-    rw [add_sub_add_left_eq_sub]
-    have hh := abs_max_sub_max_le_abs (|eg a 0| - |eg u 1|) (|eg b 0| - |eg v 1|) 0
-    have he : (|eg a 0| - |eg u 1|) - (|eg b 0| - |eg v 1|) =
-      (|eg a 0| - |eg b 0|) - (|eg u 1| - |eg v 1|) := by ring
-    rw [he] at hh
-    have ha := (abs_abs_sub_abs_le_abs_sub (eg a 0) (eg b 0)).trans (abs_eg_sub_le_norm a b 0)
-    have hb := (abs_abs_sub_abs_le_abs_sub (eg u 1) (eg v 1)).trans (abs_eg_sub_le_norm u v 1)
-    have hi := hh.trans ((show _ ≤ |(|eg a 0| - |eg b 0|)| + |(|eg u 1| - |eg v 1|)| by
-      simpa only [sub_zero, zero_sub, abs_neg] using
-        abs_sub_le (|eg a 0| - |eg b 0|) 0 (|eg u 1| - |eg v 1|)).trans (add_le_add ha hb))
-    simp only [pow_zero, one_mul]
-    linarith [norm_nonneg (u - v), norm_nonneg (a - b)]
+    refine ⟨?_, 1, zero_lt_one, 1, zero_le_one, fun u v a b _ _ => ?_⟩
+    · have h₁ : Measurable (fun w : Row 2 × Row (count 1 P.stage 2) => eg w.2 0) :=
+        (Measurable.measurable_eg _ _).comp measurable_snd
+      have h₂ : Measurable (fun w : Row 2 × Row (count 1 P.stage 2) => eg w.1 1) :=
+        (Measurable.measurable_eg _ _).comp measurable_fst
+      exact measurable_const.add ((h₁.abs.sub h₂.abs).max measurable_const)
+    · simp only [pow_zero, one_mul]
+      exact (hh u v a b).trans (by linarith [norm_nonneg (u - v), norm_nonneg (a - b)])
   have hmid : HCont 0 (P.φ 2) (P.law 2) (fun l => P.star 2 l) := by
     refine ⟨hmidPL.1, ⟨1, zero_lt_one, 2, by norm_num, ?_⟩, ?_⟩
     · intro u a ha
@@ -301,21 +304,7 @@ lemma threshold_regular :
       have ht : max (|eg a 0| - |eg u 1|) 0 ≤ 1 :=
         max_le (by linarith [abs_nonneg (eg u 1)]) zero_le_one
       linarith
-    · have hh (u v : Row 2) (a b : Row (count 1 P.stage 2)) :
-          |P.φ 2 (u, a) - P.φ 2 (v, b)| ≤ ‖u - v‖ + ‖a - b‖ := by
-        -- Same elementary Lipschitz bound as in hmidPL, with no cube restriction.
-        change |1 + max (|eg a 0| - |eg u 1|) 0 - (1 + max (|eg b 0| - |eg v 1|) 0)| ≤ _
-        rw [add_sub_add_left_eq_sub]
-        have he : (|eg a 0| - |eg u 1|) - (|eg b 0| - |eg v 1|) =
-            (|eg a 0| - |eg b 0|) - (|eg u 1| - |eg v 1|) := by ring
-        exact (abs_max_sub_max_le_abs _ _ _).trans (by
-          rw [he]
-          refine (show _ ≤ |(|eg a 0| - |eg b 0|)| + |(|eg u 1| - |eg v 1|)| by
-            simpa only [sub_zero, zero_sub, abs_neg] using
-              abs_sub_le (|eg a 0| - |eg b 0|) 0 (|eg u 1| - |eg v 1|)).trans (by
-            linarith [(abs_abs_sub_abs_le_abs_sub (eg a 0) (eg b 0)).trans (abs_eg_sub_le_norm a b 0),
-              (abs_abs_sub_abs_le_abs_sub (eg u 1) (eg v 1)).trans (abs_eg_sub_le_norm u v 1)]))
-      apply oscillation_of_modulus (fun r => 2 * r)
+    · apply oscillation_of_modulus (fun r => 2 * r)
       · intro r hr
         constructor <;> linarith [hr.1, hr.2]
       · fun_prop

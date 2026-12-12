@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.RankFree.ThresholdSource
 import TensorEngine.Proofs.RankFree.ThresholdSeed
 import TensorEngine.Proofs.RankFree.ThresholdTails
 
@@ -114,9 +115,11 @@ lemma threshold_growth :
     rw [hinv]
     exact not_lt.mp (fun h => hj ⟨i,h⟩)
   have hl : s n^1002 ≤ thresholdFraction {i | |E i 0| < s n^1001/2} := by
-    simpa only [hitFraction, Set.indicator_apply, thresholdFraction, A, col, Set.mem_Ioo, Set.mem_setOf_eq, abs_lt, and_comm] using he₀
+    simpa only [hitFraction, Set.indicator_apply, thresholdFraction, A, col, Set.mem_Ioo,
+      Set.mem_setOf_eq, abs_lt, and_comm] using he₀
   have hh : thresholdFraction {i | |E i 0| < s n^999} ≤ s n^998 := by
-    simpa only [hitFraction, Set.indicator_apply, thresholdFraction, H, col, Set.mem_Ioo, Set.mem_setOf_eq, abs_lt, and_comm] using he₁
+    simpa only [hitFraction, Set.indicator_apply, thresholdFraction, H, col, Set.mem_Ioo,
+      Set.mem_setOf_eq, abs_lt, and_comm] using he₁
   have hr : s n^217 ≤ thresholdFraction {i | 0 < E i 0 ∧ E i 0 ≤ s n^216 ∧ E i 1 ≤ -1} := by
     refine he₂.trans (avg_le_avg fun i => ?_)
     let T : Set (Fin n) := {i | 0 < E i 0 ∧ E i 0 ≤ s n^216 ∧ E i 1 ≤ -1}
@@ -146,14 +149,30 @@ lemma threshold_divergence (h : Rate.ProbRate fun n => matsLaw 2 n {W |
   filter_upwards [hp.eventually (eventually_ge_atTop B)] with n hn
   exact measure_mono fun W hW => hW.trans hn
 
+/-- A globally Lipschitz zero pivot and a bounded atom-free piecewise gate can still give divergent moments. -/
 lemma threshold_witness :
     thresholdWitness.gateCont (fun _ => 0) ∧ thresholdWitness.scalarCont (fun _ => 1) ∧
-      thresholdWitness.pivot 2 = 0 ∧
-      LocalPL 0 (thresholdWitness.φ 2) (fun l => thresholdWitness.star 2 l) ∧
-      (∀ᵐ u ∂thresholdWitness.law 3, eg u 2 - eg u 1 + (eg u 1) ^ 7 ≠ 0) ∧
-      ∀ B : ℝ, Rate.ProbRate fun n => matsLaw 2 n {W |
-        mom 4 (GenX.colOf (thresholdWitness.rows 4 n W) 3) ≤ B} :=
+    thresholdWitness.pivot 2 = 0 ∧ LipschitzWith 2 (thresholdWitness.φ 2) ∧
+    Limits.PseudoLipschitz thresholdRampExpr.eval 2 0 ∧ thresholdRampExpr.WF ∧
+    thresholdRampExpr.NoKinkAtom (thresholdWitness.law 2)
+      (fun u => Fin.append (fun l : Fin 1 => thresholdWitness.star 2 l) u) ∧
+      (∀ (u : Row 2) (θ : Row 1), thresholdRampExpr.eval (Fin.append θ u) = thresholdWitness.φ 2 (u, θ)) ∧
+    thresholdTransposeExpr.WF ∧
+      (∀ (u : Row 3) (θ : Row 1), thresholdTransposeExpr.eval (Fin.append θ u) = thresholdWitness.φ 3 (u, θ)) ∧
+    thresholdTransposeExpr.NoKinkAtom (thresholdWitness.law 3)
+      (fun u => Fin.append (fun l : Fin 1 => thresholdWitness.star 3 l) u) ∧
+    (∀ (u : Row 3) (θ : Row 1), |thresholdWitness.φ 3 (u, θ)| ≤ 1) ∧
+    ∀ B : ℝ, Rate.ProbRate fun n => matsLaw 2 n {W |
+      mom 4 (GenX.colOf (thresholdWitness.rows 4 n W) 3) ≤ B} := by
   let h := threshold_regular
-  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2, threshold_divergence threshold_growth⟩
+  refine ⟨h.1, h.2.1, h.2.2.1, threshold_pivot_lipschitz, thresholdRampExpr_pl, thresholdRampExpr_wf, ?_,
+    thresholdRampExpr_eval,
+    thresholdTransposeExpr_wf, thresholdTransposeExpr_eval, thresholdTransposeExpr_noKinkAtom, ?_,
+    threshold_divergence threshold_growth⟩
+  · intro j
+    fin_cases j <;> trivial
+  intro u θ
+  change |if 0 < eg u 2 - eg u 1 + (eg u 1)^7 then (1 : ℝ) else 0| ≤ 1
+  split_ifs <;> norm_num
 
 end TensorEngine.Programs.RankFree

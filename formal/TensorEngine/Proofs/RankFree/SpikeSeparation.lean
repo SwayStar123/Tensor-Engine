@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.RankFree.SpikeWitness
+import TensorEngine.Proofs.RankFree.SpikePairing
+import TensorEngine.Proofs.RankFree.Degree
 import TensorEngine.Proofs.RankFree.AdmissionDefs
 import TensorEngine.Proofs.RankFree.ThresholdTails
 import TensorEngine.Proofs.NetLaw.Lemmas
@@ -11,7 +12,6 @@ noncomputable section
 namespace TensorEngine.Programs.RankFree
 
 open StableDeg (mom)
-open private movingGate_plateau_band plateau_variance from TensorEngine.Proofs.RankFree.SpikeWitness
 
 private abbrev separatingProgram := spikeProgram false 1
 
@@ -47,36 +47,18 @@ private lemma separating_inputs {n : ℕ} (W : Draw 2 n) :
   change movingGate (P.rows 1 n W i 0) (P.emp (P.rows 1 n W) 0) = _
   rw [hemp, hrows]
 
-private lemma separating_flat_zero : separatingProgram.dirFlat 0 := by
-  intro r hr
-  refine ⟨1, Rate.FastRate.mono (fun n hn => ?_) Rate.FastRate.zero⟩
-  have he : {W : Draw 2 n | 1 < mom (2*r) (gsDir (cls separatingProgram.mat separatingProgram.tr)
-      (GenX.xin separatingProgram.input (separatingProgram.rows 3 n W)) 0)} = ∅ := by
-    apply Set.eq_empty_iff_forall_notMem.mpr
-    intro W hW
-    let P := separatingProgram
-    let x := GenX.xin P.input (P.rows 3 n W)
-    have hx : x 0 = fun _ => 1 := (separating_inputs W).1
-    have hd := (replay_dir_zero (cls P.mat P.tr) x (by omega : n ≠ 0) hx).2
-    have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast (show n ≠ 0 by omega)
-    change 1 < mom (2*r) (gsDir (cls P.mat P.tr) x 0) at hW
-    rw [hd] at hW
-    simp [mom, nsmul_eq_mul, hn'] at hW
-  change matsLaw 2 n {W : Draw 2 n | 1 < mom (2*r) (gsDir (cls separatingProgram.mat separatingProgram.tr)
-    (GenX.xin separatingProgram.input (separatingProgram.rows 3 n W)) 0)} ≤ 0
-  rw [he, measure_empty]
-
 private lemma separating_single_pivot : separatingProgram.SinglePivot Set.univ 1 2 := by
   refine ⟨?_, ?_, ?_, Set.mem_univ _, ?_, ?_, ?_, ?_⟩
   · exact ⟨by decide, by decide⟩
   · intro j hj _
     have he : j = 0 := by omega
-    exact he ▸ separating_flat_zero
+    exact he ▸ dirFlat_zero_of_ones separatingProgram fun _ W => (separating_inputs W).1
   · intro j hj hj'
     omega
   · refine ⟨1, zero_lt_one, 1, zero_le_one, 0, fun u a _ => ?_⟩
     change |movingGate (eg u 0) (eg a 0)| ≤ _
-    simpa only [pow_zero, mul_one, abs_of_nonneg (movingGate_bounds _ _).1] using (movingGate_bounds (eg u 0) (eg a 0)).2
+    simpa only [pow_zero, mul_one, abs_of_nonneg (movingGate_bounds _ _).1] using
+      (movingGate_bounds (eg u 0) (eg a 0)).2
   · intro j hj hj'
     omega
   · intro j l hj hj' hEdge
@@ -107,7 +89,8 @@ private lemma centered_plateau_moment {n : ℕ} {s : ℝ} (hs : 0 < s) (hs₁ : 
   obtain ⟨hvar₀,hvar₁⟩ := plateau_variance w hw hhalf
   change _ ≤ ip v v at hvar₀
   change ip v v ≤ _ at hvar₁
-  have hπ : 0 < π := Real.sqrt_pos.2 ((div_pos (hp 1001) (by norm_num)).trans_le (div_le_div_of_nonneg_right hL (by norm_num) |>.trans hvar₀))
+  have hπ : 0 < π := Real.sqrt_pos.2 ((div_pos (hp 1001) (by norm_num)).trans_le
+    ((div_le_div_of_nonneg_right hL (by norm_num)).trans hvar₀))
   have hπ₁ : π ≤ s^499 := by
     apply le_of_pow_le_pow_left₀ (by decide : (2 : ℕ) ≠ 0) (hp _).le
     rw [show π^2 = ip v v from Real.sq_sqrt (ip_self_nonneg _), ← pow_mul]
@@ -148,7 +131,9 @@ private lemma separating_flat_tail (B : ℝ) :
   let H (n : ℕ) : Set (Row n) := {v | (n : ℝ)^(-1/2+δ) < avg (w v) ∨
       (avg fun i => if w v i = 1 then (1 : ℝ) else 0) < (n : ℝ)^(-1/2-δ)}
   have hH (n : ℕ) : MeasurableSet (H n) := by
-    have ha : Measurable (avg (n := n)) := by unfold avg; fun_prop
+    have ha : Measurable (avg (n := n)) := by
+      unfold avg
+      fun_prop
     have hw (i : Fin n) : Measurable (fun v : Row n => w v i) :=
       movingGate_measurable.comp ((measurable_pi_apply i).prodMk ha)
     apply MeasurableSet.union
@@ -208,8 +193,10 @@ private lemma separating_flat_tail (B : ℝ) :
 
 /-- Single-pivot admission can hold even when an opposite direction is not flat. -/
 lemma single_pivot_not_flat_instance :
-    separatingProgram.SinglePivot Set.univ 1 2 ∧ ¬ separatingProgram.dirFlat 1 := by
-  refine ⟨separating_single_pivot, fun h => ?_⟩
+    let P := spikeProgram false 1
+    P.Mixed Set.univ ∧ P.SinglePivot Set.univ 1 2 ∧ ¬ P.dirFlat 1 := by
+  obtain ⟨hg, hs⟩ := spike_linear_hypotheses (γ := 1) zero_lt_one le_rfl
+  refine ⟨all_degree_program_mixed separatingProgram ⟨_, hg⟩ ⟨_, hs⟩, separating_single_pivot, fun h => ?_⟩
   obtain ⟨B, hB⟩ := h 2 (by decide)
   have hrate := Rate.rateIdeal_probRate.add (separating_flat_tail B) (Rate.rateIdeal_invSqRate.null hB.invSqRate)
   have hh := hrate.eventually (Iio_mem_nhds (by norm_num : (0 : ℝ≥0∞) < 1))
