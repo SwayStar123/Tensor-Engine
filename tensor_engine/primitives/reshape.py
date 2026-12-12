@@ -11,13 +11,13 @@ import numpy as np
 from ..defn import movement, reads, term
 from .. import coordinates, lineage, rulelang
 from ..capture import Law
-from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
+from ..errors import UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..index_maps import IndexMap, Map
-from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..lipschitz import UNIT_BOUND, Bound, const, feature_axes, trailing
 from ..overlap import Carry, Role
-from ..physical_layout import PhysicalLayout, expanded, factors
+from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
@@ -479,29 +479,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def lipschitz_layouts(self, op):
-        return True                    # reads its layouts
-
-    def lipschitz(self, op, xs, weight, ctx):
-        x = xs[0]
-        n_in, n_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
-        touched = _touched(op, n_in, n_out)
-        order = op.attrs.get("order")
-        if x.norm == "keys_l1" and order is not None and any(
-                order[i] != i for i in range(len(order)) if i - len(order) not in feature_axes(op.output)):
-            touched = None                            # the key axis may move: its row sums are not kept
-        if touched is None:
-            # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
-            # largest is kept
-            return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
-        same = (n_in.value, n_in.scale) == (n_out.value, n_out.scale)
-        if same and (touched.value, touched.scale) == (UNIT_BOUND.value, UNIT_BOUND.scale):
-            return scaled(x)                          # a slot's entries regrouped
-        # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
-        k = (touched * n_in / n_out) ** 0.5
-        return OpBound(("rms",), (k,), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
-                       also={"max": x.size_in("max")})
-
     def defn(self, op):
         def execute(xs, w, ctx):
             if op.attrs.get("physical_identity"):
@@ -653,41 +630,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             raise self._unsupported(op, f"keeps {np.count_nonzero(kept)} features for an output of "
                                         f"{sc.ctx.numel(op.output.dims)}")
         return kept.reshape(-1)
-
-    def limit_masked(self, op):
-        return True
-
-    def limit(self, op, model, xs, layer, name):
-        from ..tp.tape import regroup
-        layouts = [t.physical_layout for t in (op.inputs[0], op.output)]
-        if any(layout is not None and any(len(factors(axis)) > 1 for axis in layout) for layout in layouts):
-            if xs[0].mask is not None:
-                raise LimitRefusal(f"{name}: a masked tensor through a packed physical layout has no limit rule")
-            source, target = (PhysicalLayout(t, model) for t in (op.inputs[0], op.output))
-            return model.linear_map(op, xs[0], lambda value: target.tape(self.run(op, [source.physical(value)], None,
-                                                                                    model.ctx)), name)
-        fn = model.fn(op)
-        if op.inputs[0].physical_layout is None and xs[0].pairwise:
-            if "physical_index" in op.attrs:
-                raise LimitRefusal(f"{name}: a pairwise tensor's physical index requires a physical layout")
-            if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):
-                raise LimitRefusal(f"{name}: moving pairwise position axes requires a physical layout")
-            selected = op.attrs.get("position_index")      # an integer index removes its axis
-            removed = {selected[0] % len(xs[0].axes)} if selected and _is_integer(selected[1]) else set()
-            axes = (*(a for i, a in enumerate(("B", "P", "K")) if i not in removed), *op.output.dims)
-            model_axes = ("B", "P", "K", *op.inputs[0].dims)
-            out = model.fixed_map(xs[0], fn, axes, name, expected_axes=model_axes,
-                                  segments=regroup(op, model.layout.base))
-            if out.shape[:3 - len(removed)] != tuple(n for i, n in enumerate(xs[0].shape[:3]) if i not in removed):
-                raise LimitRefusal(f"{name}: a physical_shape must keep the leading (B, P, K) axes")
-        else:
-            out = model.linear_map(op, xs[0], fn, name)
-        if xs[0].mask is not None:
-            out.mask = fn(xs[0].mask)
-        return out
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef
 
 
 def _feature_axis(x, axis: int) -> int | None:

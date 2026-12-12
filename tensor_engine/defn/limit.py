@@ -10,13 +10,13 @@ from ..tp.claim_bridge import sum_power
 from ..tp.select import TIED, refuse_untracked, topk_mask
 from ..tp.series import Scalar, Series, WINDOW
 from ..tp.tape import Node
-from . import contractions, fold, laws, rec, scan, selection, structure
+from . import contractions, fold, laws, movement, rec, scan, selection, structure
 from .mask import Inverted
 from .term import (ENTRIES, FEATURE, KEY, Aff, Bc, Buf, Cat, Co, Const, Draw, Ein, Fac, Fold, Input, Move, Param,
                    Pred, Rec, Red, Sel, Stop, walk)
 
 
-def masked(out):
+def masked(op, out):
     """Only these maps propagate or consume the extended-real score mask."""
     match out:
         case Stop() | Move(ix=Cat()) | Co(fn="where"):
@@ -25,7 +25,11 @@ def masked(out):
             return True
         case Co(fn="mul", args=(Input() | Co(fn="mul" | "div", args=(Input(), _)), Fac())):
             return True
-    return contractions.row(out) is not None
+    if movement.physical(op, out):
+        return False
+    if isinstance(out, Input):
+        return movement.view(op, out) or "sources" in op.attrs
+    return movement.view(op, out) or movement.copies(out) is not None or contractions.row(out) is not None
 
 
 def _sum_scale(op, model, reduction):
@@ -38,6 +42,17 @@ def _sum_scale(op, model, reduction):
 
 def fluctuation(out, op, model, layer, exponent, coef):
     """Transport a scalar init RMS only along a known linear path."""
+    reduction = contractions.scaled_sum(out)
+    positions = reduction and any(l.sort != FEATURE for l in reduction[0].over)
+    match out:
+        case Co(fn="mul", args=(Ein(args=(Const(), Input())), Fac())):
+            positions = True
+    if movement.physical(op, out) or positions:
+        window = "sliding-window " if movement.window(out) else ""
+        label = "spatial-transform" if "transform" in op.attrs else op.kind
+        raise LimitRefusal(f"{op.output.name}: {label} fluctuation requires {window}position covariance statistics")
+    if movement.view(op, out):
+        return exponent, coef
     match out:
         case Fold(step=Input(index=0)) | Co(fn="add", args=(Input(), Param() | Move(ix=Aff()) | Ein(args=(Pred(), Param())))):
             return exponent, coef
@@ -51,28 +66,33 @@ def fluctuation(out, op, model, layer, exponent, coef):
         case Co(fn="mul", args=(Co(fn="mul" | "div", args=(Input(), _)), Fac())):
             raise LimitRefusal(f"scale {op.output.name}: a scalar fluctuation RMS does not specify its "
                                "joint law with the fixed table")
-    if reduction := contractions.scaled_sum(out):
-        if all(l.sort == FEATURE for l in reduction[0].over):
-            model.read_independent(op.output.name)
-            over, count, s = _sum_scale(op, model, reduction)
-            power = sum_power(sum(map(model.layout.grows, over)), zero_mean=True)
-            return exponent + power + s.exp, coef * math.sqrt(count) * abs(s.coef)
+    if reduction:
+        model.read_independent(op.output.name)
+        over, count, s = _sum_scale(op, model, reduction)
+        power = sum_power(sum(map(model.layout.grows, over)), zero_mean=True)
+        return exponent + power + s.exp, coef * math.sqrt(count) * abs(s.coef)
     return None
 
 
 def lower(out, op, model, xs, layer, name):
+    if movement.physical(op, out):
+        return _physical(out, op, model, xs[0], name)
     if fold.matches(True, out):
         # Apply the fused projection to the unnormalised write.
         h = _expression(out.step.args[0], op, model, xs, layer)
         zero, n = torch.zeros((), dtype=model.dtype), len(op.output.dims)
         return model.smooth(lambda a: torch_ops.normalized_residual(a, a, zero, n_over=n), op,
                             h, model.act_axes(op.output), name)
+    if isinstance(out, Fold) and isinstance(out.step, Input):
+        return xs[out.step.index]
     if isinstance(out, Fold):
         out = out.step
     if radial := laws.radial(out):
         return _radial(radial, op, model, xs, layer, name)
-    if isinstance(out, Input):
-        return xs[out.index]
+    if movement.view(op, out):
+        return _view(op, model, xs, name)
+    if (pairs := movement.copies(out)) is not None:
+        return _copies(pairs, op, model, xs[0], name)
     tape = model.tape
     if structure.activation(out) or contractions.balancing(out):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
@@ -507,4 +527,98 @@ def _radial(radial, op, model, xs, layer, name):
             channel = op.attrs.get("channel_axis")
             return torch_ops.gain(a, w if channel is None else torch_ops.channel_gain(w, channel, a.dim()))
         out = model.tape.bilinear(gain, out, model.param(op, layer), axes, name=name)
+    return out
+
+
+
+def _copies(pairs, op, model, x, name):
+    """Fixed repetitions sum on the array. Only growing copies of fixed features need a backward moment."""
+    grows = model.layout.grows
+    dims_in = op.inputs[0].dims
+    copies = tuple(d for d, src in pairs if src is None or (grows(d) and not grows(src)))
+    repeats = tuple((frozenset({src.name}), frozenset({d.name})) for d, src in pairs
+                    if src is not None and grows(d) and grows(src) and d.name != src.name)
+    fn = model.fn(op)
+    if op.inputs[0].physical_layout is None and x.pairwise:
+        axes, expected = ("B", "P", "K", *op.output.dims), ("B", "P", "K", *dims_in)
+    else:
+        axes, expected = model.map_axes(op, x, name), None
+    out = model.fixed_map(x, fn, axes, name, sums=copies, expected_axes=expected, segments=repeats)
+    if x.mask is not None:
+        out.mask = fn(x.mask)
+    return out
+
+
+
+def _physical(out, op, model, x, name):
+    from ..physical_layout import PhysicalLayout
+    from ..primitives.spatial_pool import _max_pool_winners
+    from ..primitives.unfold import _require_layouts
+
+    if movement.window(out):
+        _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout, refusal=LimitRefusal)
+    else:
+        model.validate_axes(x, op.inputs[0], op, name)
+    shape = op.attrs.get("input_shape") or op.inputs[0].physical_layout
+    source = PhysicalLayout(op.inputs[0], model, shape, op.attrs.get("input_sizes", ()))
+    target = PhysicalLayout(op.output, model)
+    fn = model.fn(op)
+
+    def convert(value):
+        return target.tape(fn(source.physical(value)))
+
+    if movement.window(out):
+        return model.linear_map(op, x, convert, name)
+    if isinstance(out, Red) and out.how == "max":
+        config = dict(op.attrs["spatial_pool"])
+        kind = config.pop("kind")
+        refuse_untracked(x, model.refuse, name)
+        winners, shape, selection, ties = _max_pool_winners(x.value, source.physical, x.shape, config,
+                                                            kind == "adaptive_max")
+        if ties:
+            model.refuse(f"{name}: {TIED} at {ties} windows")
+
+        def pool(value):
+            return target.tape(source.physical(value).flatten(2).gather(-1, winners).reshape(shape))
+
+        return model.fixed_map(x, pool, model.act_axes(op.output), name, selection=selection, data=(x,))
+    if isinstance(out, Co) and out.fn == "div":
+        return model.fixed_map(x, convert, model.act_axes(op.output), name)
+    # A pad is affine: separate the filled entries so they occur only at order zero.
+    constant = convert(x.zeros(model.tape.dtype))
+    node = model.fixed_map(x, lambda value: convert(value) - constant, model.act_axes(op.output), name)
+    if bool(constant.any()):
+        return model.tape.add(node, Node.leaf(Series.of(constant), node.axes, node.shape), name)
+    return node
+
+
+def _view(op, model, xs, name):
+    from ..physical_layout import PhysicalLayout, factors
+    from ..primitives.reshape import _is_integer
+    from ..tp.tape import regroup
+    layouts = [t.physical_layout for t in (op.inputs[0], op.output)]
+    if any(layout is not None and any(len(factors(axis)) > 1 for axis in layout) for layout in layouts):
+        if xs[0].mask is not None:
+            raise LimitRefusal(f"{name}: a masked tensor through a packed physical layout has no limit rule")
+        source, target = (PhysicalLayout(t, model) for t in (op.inputs[0], op.output))
+        fn = model.fn(op)
+        return model.linear_map(op, xs[0], lambda value: target.tape(fn(source.physical(value))), name)
+    fn = model.fn(op)
+    if op.inputs[0].physical_layout is None and xs[0].pairwise:
+        if "physical_index" in op.attrs:
+            raise LimitRefusal(f"{name}: a pairwise tensor's physical index requires a physical layout")
+        if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):
+            raise LimitRefusal(f"{name}: moving pairwise position axes requires a physical layout")
+        selected = op.attrs.get("position_index")      # an integer index removes its axis
+        removed = {selected[0] % len(xs[0].axes)} if selected and _is_integer(selected[1]) else set()
+        axes = (*(a for i, a in enumerate(("B", "P", "K")) if i not in removed), *op.output.dims)
+        model_axes = ("B", "P", "K", *op.inputs[0].dims)
+        out = model.fixed_map(xs[0], fn, axes, name, expected_axes=model_axes,
+                              segments=regroup(op, model.layout.base))
+        if out.shape[:3 - len(removed)] != tuple(n for i, n in enumerate(xs[0].shape[:3]) if i not in removed):
+            raise LimitRefusal(f"{name}: a physical_shape must keep the leading (B, P, K) axes")
+    else:
+        out = model.linear_map(op, xs[0], fn, name)
+    if xs[0].mask is not None:
+        out.mask = fn(xs[0].mask)
     return out

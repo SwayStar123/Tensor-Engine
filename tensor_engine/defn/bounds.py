@@ -4,14 +4,16 @@ from dataclasses import replace
 
 from ..lipschitz import (UNIT_BOUND, OpBound, const, extent, factor, feature_axes, key_count, largest, layout_of,
                          least, no_rule, normaliser, scaled, spread, trailing)
-from . import contractions, fold, laws, rec, scan, selection, structure
+from . import contractions, fold, laws, movement, rec, scan, selection, structure
 from .mask import Inverted
-from .term import (ENTRIES, FEATURE, KEY, Aff, Bc, Buf, Cat, Co, Const, Draw, Ein, Fac, Fold, Input, Move, Param,
+from .term import (ENTRIES, FEATURE, KEY, POSITION, Mod, Aff, Bc, Buf, Cat, Co, Const, Draw, Ein, Fac, Fold, Input, Move, Param,
                    Pred, Rec, Red, Sel, Stop, walk)
 
 
-def layouts(out):
+def layouts(op, out):
     """Pointwise maps, or rules which check the physical axes themselves."""
+    if movement.physical(op, out) or movement.view(op, out):
+        return True
     if isinstance(out, Fold):
         return isinstance(out.step, Input) or fold.matches(False, out)
     match out:
@@ -60,6 +62,12 @@ def rms(out, op, xs, w, ctx):
 
 
 def bound(out, op, xs, weight, ctx):
+    if movement.physical(op, out):
+        return _physical(out, op, xs[0])
+    if movement.view(op, out):
+        return _view(op, xs, ctx)
+    if movement.copies(out) is not None:
+        return _copies(op, xs[0], ctx)
     if act := structure.activation(out):
         return _activation(act, op, xs[0], ctx)
     if radial := laws.radial(out):
@@ -93,7 +101,13 @@ def bound(out, op, xs, weight, ctx):
             return _reduce(red, mean, op, xs, ctx)
         return _positions(red, op, xs)
     if fold.matches(None, out):
-        return _residual(out, op, xs, weight, ctx)
+        square = structure.projection(out.step)
+        if not square:
+            return _combination(out.step, xs, weight, factor(ctx, op), "rms")
+        # Normalisation is a projection, not two independent factors.
+        move = _combination(square.arg.args[0], xs, weight, factor(ctx, op), "rms")
+        slope = normaliser(op, out.step.args[1].args[0].args[1].resolve(ctx))
+        return OpBound(move.reads, tuple(k * slope for k in move.inputs), UNIT_BOUND, weight=move.weight * slope)
     if isinstance(out, Fold):
         out = out.step
     match out:
@@ -116,10 +130,7 @@ def bound(out, op, xs, weight, ctx):
             p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
             return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
         case Co(fn="mul", args=(Input(), Param())):
-            (x,) = xs
-            norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
-            return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
-                           also={"max": weight * x.size_in("max")})
+            return _combination(out, xs, weight)
         case Co(fn="mul", args=(Input(), Input())):
             # |ab - a'b'| <= |a - a'| |b| + |a'| |b - b'| entrywise: each RMS change times the other's largest entry
             a, b = xs
@@ -138,8 +149,8 @@ def bound(out, op, xs, weight, ctx):
         case Co(fn="mul", args=(Input() | Co(fn="mul" | "div", args=(Input(), _)), Fac())):
             return _scale(out.args[0], op, xs, ctx)
         case Co(fn="add", args=(Input(), Input())):
-            norm = xs[0].norm if xs[0].norm == xs[1].norm and xs[0].norm != "l1" else "rms"     # the triangle inequality
-            return OpBound((norm, norm), (const(1.0), const(1.0)), xs[0].size_in(norm) + xs[1].size_in(norm), norm, keys=xs[0].keys)
+            norm = xs[0].norm if xs[0].norm == xs[1].norm and xs[0].norm != "l1" else "rms"
+            return replace(_combination(out, xs, weight, norm=norm), keys=xs[0].keys)
         case Co(fn="add", args=(Input(), Param() | Move(ix=Aff()))):
             axis, layout = op.attrs.get("channel_axis"), layout_of(op.inputs[0])
             added = trailing(op.inputs[0]) if axis is None else (
@@ -156,7 +167,7 @@ def bound(out, op, xs, weight, ctx):
         case Co(fn="add", args=(Input(), Buf() | Const())):
             return _shift(op, xs, ctx)
         case Co(fn="add", args=(Input() as a, Co(fn="mul", args=(Param(), Co(fn="sub", args=(Input(), b)))))) if a is b:
-            return _lerp(xs, weight)
+            return _combination(out, xs, weight)
         case Co(fn="add", args=(Ein(), Co(fn="mul", args=(Fac(), Co(fn="mul"))))):
             return _outer_write(xs, factor(ctx, op))
         case Ein(args=(Move(ix=Aff()), Param())):
@@ -339,15 +350,40 @@ def _outer_write(xs, c):
                    also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
 
 
-def _lerp(xs, weight):
-    # y - y' = (1 - w)(a - a') + w (b - b') + (w - w')(b' - a') entrywise, with |w| <= W (its largest entry)
-    a, b = xs
-    norm = "max" if a.norm == b.norm == "max" else "rms"
+def _combination(out, xs, weight, scale=UNIT_BOUND, norm=None):
+    """Triangle and product rules for sums of inputs multiplied by scalar factors and learned diagonal maps.
 
-    def size(n):
-        return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
-    return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
-                   weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
+    Each path contributes its absolute gain and its sensitivity to the weight in max norm. Collect repeated
+    inputs before applying their radii, e.g. x + w (y - x) reads x with gain 1 + |w|.
+    """
+    if norm is None:
+        norm = "max" if all(x.norm == "max" for x in xs) else "rms"
+    gains, slopes = [const(0.)] * len(xs), [const(0.)] * len(xs)
+
+    def visit(t, gain, slope):
+        match t:
+            case Input(index=i):
+                gains[i] += gain
+                slopes[i] += slope
+            case Co(fn="add" | "sub", args=(a, b)):
+                visit(a, gain, slope)
+                visit(b, gain, slope)
+            case Co(fn="mul", args=(a, Fac()) | (Fac(), a)):
+                visit(a, gain * scale, slope * scale)
+            case Co(fn="mul", args=(a, Param()) | (Param(), a)):
+                visit(a, gain * weight, slope * weight + gain)
+            case Co(fn="mul", args=(Co(fn="mul", args=(Fac(), Param())), a)):
+                visit(a, gain * scale * weight, (slope * weight + gain) * scale)
+            case _:
+                raise NotImplementedError("not a diagonal linear combination")
+
+    def total(terms, n):
+        return sum(k * x.size_in(n) for k, x in zip(terms, xs))
+
+    visit(out, UNIT_BOUND, const(0.))
+    return OpBound((norm,) * len(xs), tuple(gains), total(gains, norm), norm,
+                   weight=None if weight is None else total(slopes, norm),
+                   also={} if weight is None else {"max": total(gains, "max")})
 
 
 def _shift(op, xs, ctx):
@@ -416,18 +452,6 @@ def _pool(op, xs, weight, ctx):
                    weight=None if weight is None else slots * top, also={"max": top})
 
 
-def _residual(out, op, xs, weight, ctx):
-    x, b = (t.size_in("rms") for t in xs)
-    k = factor(ctx, op)
-    if not structure.projection(out.step):
-        return OpBound(("rms", "rms"), (const(1.0), k), x + k * b)
-    # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
-    # whose output has RMS at most 1
-    renorm = normaliser(op, out.step.args[1].args[0].args[1].resolve(ctx))
-    return OpBound(("rms", "rms"), ((1 + k * weight) * renorm, k * weight * renorm), const(1.0),
-                   weight=k * (x + b) * renorm)
-
-
 def _selected(out, op, xs, ctx):
     sel = next(t for t in walk(out) if isinstance(t, Sel))
     members = extent(ctx, (sel.along.dim,))
@@ -461,3 +485,77 @@ def _positions(red, op, xs):
     norm = "max" if x.norm == "keys_l1" else x.norm
     also = {n: x.size_in(n) for n in ("rms", "max") if n != norm}
     return OpBound((norm,), (const(1.0),), x.size_in(norm), norm, keys=x.keys, also=also)
+
+
+
+def _copies(op, x, ctx):
+    # Equal multiplicity keeps RMS, max and key sums. Only the l1 norm counts the copies.
+    copies = extent(ctx, op.output.dims) / extent(ctx, op.inputs[0].dims)
+    k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
+    return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
+                   also={n: k[n] * b for n, b in x.also.items()})
+
+
+def _physical(out, op, x):
+    if window := movement.window(out):
+        source = op.inputs[0]
+        fx = feature_axes(source)
+        if isinstance(window.kernel, tuple):
+            expected = (-3, -2) if fx == (-3,) and window.tap in out.labels else None
+        else:
+            positions = source.physical_layout is not None and window.axis.sort == POSITION
+            expected = (*(f - 1 for f in fx), -1) if positions else None
+        if expected is None or feature_axes(op.output) != expected:
+            return no_rule(op, "no bound derived: no layout places its windows' (feature, tap) axes")
+        # A window gathers K slots of C channels (or zeros), with squared norm at most K C RMS(x)^2.
+        norm = x.norm if x.norm in ("rms", "max") else "rms"
+        return OpBound((norm,), (const(1.),), x.size_in(norm), norm, also={"max": x.size_in("max")})
+    if isinstance(out, Move) and isinstance(out.ix, Mod):
+        return scaled(x)
+    shape = op.attrs["input_shape"]
+    placed = shape and feature_axes(op.inputs[0]) == (1 - len(shape),)
+    if isinstance(out, Red) or isinstance(out, Co) and out.fn == "div":
+        if not placed:
+            return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
+        total = out if isinstance(out, Red) else out.args[0]
+        window = x.numel if isinstance(total.arg, Co) else const(math.prod(l.extent for l in total.over))
+        if total.how == "max":
+            # The sum of per-channel maxima of squares is bounded by both C and the window size times max slot energy.
+            spread = least(window, x.numel) ** 0.5
+            return OpBound(("rms",), (spread,), least(spread * x.size_in("rms"), x.size_in("max")),
+                           also={"max": x.size_in("max")})
+        divisor = out.args[1]
+        return scaled(x, window / divisor.value if isinstance(divisor, Const) else 1.)
+    if not placed:
+        return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
+    pads = [t.ix for t in walk(out) if isinstance(t, Move) and isinstance(t.ix, Aff)]
+    if any(ix.axis.sort != POSITION for ix in pads):
+        return no_rule(op, "no bound derived: it pads the channel axis")
+    # Each slot is copied or filled with one constant.
+    v = max((abs(ix.fill) for ix in pads if ix.fill and (ix.lo > 0 or ix.hi > 0)), default=0.)
+    norm = x.norm if x.norm in ("rms", "max") else "rms"
+    return OpBound((norm,), (const(1.),), largest(x.size_in(norm), v), norm,
+                   also={"max": largest(x.size_in("max"), v)})
+
+
+
+def _view(op, xs, ctx):
+    from ..primitives.reshape import _touched
+    x = xs[0]
+    n_in, n_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
+    touched = _touched(op, n_in, n_out)
+    order = op.attrs.get("order")
+    if x.norm == "keys_l1" and order is not None and any(
+            order[i] != i for i in range(len(order)) if i - len(order) not in feature_axes(op.output)):
+        touched = None                            # the key axis may move: its row sums are not kept
+    if touched is None:
+        # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
+        # largest is kept
+        return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
+    same = (n_in.value, n_in.scale) == (n_out.value, n_out.scale)
+    if same and (touched.value, touched.scale) == (UNIT_BOUND.value, UNIT_BOUND.scale):
+        return scaled(x)                          # a slot's entries regrouped
+    # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
+    k = (touched * n_in / n_out) ** 0.5
+    return OpBound(("rms",), (k,), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
+                   also={"max": x.size_in("max")})

@@ -904,7 +904,7 @@ class LimitModel:
         carries_noncanonical = any(tensor.physical_layout is not None
                                    and node.axes != ("B", "P", *tensor.dims)
                                    for tensor, node in zip(op.inputs, xs))
-        if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
+        if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform(op):
             raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
                                f"{op.output.name!r} is unverified")
         if any(x.mask is not None for x in xs) and not primitive.limit_masked(op):

@@ -72,7 +72,7 @@ NOT_CHECKS = {
     for name in ("execute", "limit_rule", "first_step", "momentum_filter")} | {
     f"tensor_engine.primitives.position_reduce:PositionReduce.{name}": "unplantable: the primitive refuses "
                                                                         "unconditionally, so no clean case returns"
-    for name in ("predict", "limit_fluctuation")}
+    for name in ("predict",)}
 
 
 # ----- calculus -------------------------------------------------------------------------------------------------------

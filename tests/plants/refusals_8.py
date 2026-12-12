@@ -968,7 +968,6 @@ PRIMITIVE = {
 }
 
 NOT_CHECKS = {f"tensor_engine.primitives.{key}": "unplantable: it refuses unconditionally, so no clean case returns"
-              for key in ("scan:Scan.predict", "spatial_transform:SpatialTransform.predict",
-                          "spatial_transform:SpatialTransform.limit_fluctuation")}
+              for key in ("scan:Scan.predict", "spatial_transform:SpatialTransform.predict")}
 
 PLANTS = GRAPH | NUMERICS | LIMIT | ROUTE | PARAMETRIC | PRIMITIVE

@@ -526,9 +526,6 @@ class Primitive:
     assumes: tuple[Stated, ...]             # what its rules assume that is not a modelling choice
     builders: tuple[str, ...]               # its static methods installed as `Graph` methods (`install`)
     rule_set: Any                           # its theory rules written in the rule language (`rulelang.RuleSet`), if any
-    # output has exactly the physical axes shared by every activation input
-    # TP rule validates and converts a physical layout to its tape layout
-    tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
@@ -1688,10 +1685,15 @@ class Primitive:
         from ..defn.limit import lower
         return lower(self.defn(op).out, op, model, xs, layer, name)
 
+    def tp_layout_transform(self, op: Op) -> bool:
+        """Whether the tape converts to and from physical storage itself."""
+        from ..defn.movement import physical
+        return physical(op, self.defn(op).out)
+
     # its `limit` implements extended-real scores via `tp.tape.Node.mask`
-    def limit_masked(self, op):
+    def limit_masked(self, op: Op) -> bool:
         from ..defn.limit import masked
-        return masked(self.defn(op).out)
+        return masked(op, self.defn(op).out)
 
     def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output (an op linear in
@@ -1757,7 +1759,7 @@ class Primitive:
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound.
         Top: no bound off trailing layouts."""
         from ..defn.bounds import layouts
-        return layouts(self.defn(op).out)
+        return layouts(op, self.defn(op).out)
 
     # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
     def netsor(self, op: Op, ctx):

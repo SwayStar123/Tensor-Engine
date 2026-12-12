@@ -7,7 +7,7 @@ from typing import Literal, get_args
 from .. import provenance
 from ..assumptions import Stated
 from ..capture import averaged
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import term
@@ -176,11 +176,6 @@ class PositionReduce(Primitive):
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: position reduction moments require position covariance statistics")
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise LimitRefusal(
-            f"{op.output.name}: position_reduce fluctuation requires position covariance statistics"
-        )
 
 
 def _reduce(op, x, ctx):

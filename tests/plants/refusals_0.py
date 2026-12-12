@@ -61,8 +61,6 @@ from tests.test_tp_limit import dense_tanh_mlp
 NOT_CHECKS = {
     "tensor_engine.primitives.unfold:Unfold.predict": "unplantable clean case: an unconditional refusal (no unfold "
                                                       "moment rule), every call raises",
-    "tensor_engine.primitives.unfold:Unfold.limit_fluctuation": "unplantable clean case: an unconditional refusal (no "
-                                                                "sliding-window fluctuation rule), every call raises",
 }
 
 

@@ -431,7 +431,7 @@ RESHAPE_PLANTS = {
         [({}, (A, B), ("batch", B, A)), ({"order": (0, 1, 2, 3)}, (A, A), None), ({"order": (0, 1, 2)}, (A, B), None),
          ({"physical_index": (2, 0)}, (A, B), None, (B,)),
          ({"order": (0, 1, 2)}, (A, B), None, (A, B), ("batch", "t", "s", A, B))], DerivationError),
-    "tensor_engine.primitives.reshape:Reshape.limit": guards(
+    "tensor_engine.defn.limit:_view": guards(
         lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
          ({}, None, None, False)], LimitRefusal),
@@ -757,6 +757,15 @@ def _scale_op(table: bool):
                            inputs=(SimpleNamespace(dims=(A,), physical_layout=None),))
 
 
+def _fluctuation(table):
+    model = SimpleNamespace(factor=lambda op: series.Scalar(2.0))
+    if table is None:
+        from tests.defn_corpus import reductions
+        op = reductions().tensors["mean"].producer
+        return of(op).limit_fluctuation(op, model, 0, Fraction(0), 1.0)
+    return SCALE.limit_fluctuation(_scale_op(table), model, 0, Fraction(0), 1.0)
+
+
 def _scale_limit(table: bool):
     """`Scale.limit` of masked scores through a table with a zero entry (``table``), else of a plain scale."""
     x = SimpleNamespace(mask=torch.zeros(2), pairwise=False, axes=(), shape=(2,),
@@ -774,8 +783,7 @@ SCALE_PLANTS = {
             ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.limit:_scale": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
     "tensor_engine.defn.limit:fluctuation": guards(
-        lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
-                                              0, Fraction(0), 1.0), (False,), [(True,)], LimitRefusal),
+        _fluctuation, (False,), [(True,), (None,)], LimitRefusal),
     "tensor_engine.primitives.scale:Scale.predict": guards(
         lambda table: SCALE.predict(_scale_op(table), [(1.0, 1.0)], SimpleNamespace(factor=lambda op: 2.0)), (False,),
         [(True,)], FirstStepRefused),
