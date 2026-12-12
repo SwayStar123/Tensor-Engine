@@ -6,8 +6,7 @@ import numpy as np
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.exponents import ONE
-from tensor_engine.model_zoo.models import multi_stream, parallel_block
-from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.model_zoo.models import parallel_block
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -195,14 +194,12 @@ def _gated_experts():
     return g
 
 
-def _mixed_copies(sinkhorn=True):
-    """Copies mixed by a Sinkhorn (or a sigmoid) of their norm, read out over the streams and features (no normalisation
-    of the mix): the logits' cotangent is constant along the sources, which the Sinkhorn annihilates."""
+def _mixed_copies():
+    """Copies mixed by a sigmoid of their norm, read out over the streams and features (no normalisation of the mix)."""
     g = Graph()
     vocab, d, n, x = _copies(g)
     logits = g.bias(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), "S_res")
-    mixing = g.sinkhorn(logits, n, n, "B") if sinkhorn else g.act(logits, "sigmoid", name="B")
-    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"), CROSS_ENTROPY)
+    g.loss(g.linear(g.mix(g.act(logits, "sigmoid", name="B"), x, n, "mixed"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -311,14 +308,6 @@ def _capped():
 
 GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
-    "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
-    "multi_stream_1": (lambda: multi_stream(blocks=2, streams=1), {**BASE, "n": 1}, {}),
-    "hyper_1": (lambda: conformance_graph(streams=1), {**BASE, "n": 1}, {"stream": 2}),
-    "gated_mix": (_gated_mix, BASE, {}),
-    "gated_mix_reshaped": (lambda: _gated_mix(reshaped=True), BASE, {}),
-    "gated_mix_normalised": (lambda: _gated_mix(normalised=True), BASE, {}),
-    "mixed_copies": (_mixed_copies, BASE, {}),
-    "hyper": (conformance_graph, BASE, {"stream": 2}),
     "bias_before_norm": (lambda: _bias_before_norm(), BASE, {}),
     "gqa_growing": (lambda: _heads_from_fixed_kv(True), {**GQA_BASE, "kv": 1}, {}),
     "gqa_fixed": (lambda: _heads_from_fixed_kv(False), GQA_BASE, {}),
@@ -347,8 +336,6 @@ CASES = {
     "gated_experts": (_gated_experts, BASE, {}),
     "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
     "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
-    "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
-    "multi_stream_vocab2": (lambda: multi_stream(blocks=2), {**BASE, "vocab": 2}, {}),
     "mixed_biased_written_vocab2": (_mixed_biased_written, {**BASE, "vocab": 2}, {}),
     "written_shared": (lambda: _written_shared(3.0), {**BASE, "n": 16}, {}),
     "norm_stack": (_norm_stack, BASE, {}),

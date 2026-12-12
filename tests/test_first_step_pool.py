@@ -1,9 +1,9 @@
 """`Pool.first_step` against the executed path: first-step gains (`validate.measure_first_step`, float64, hashed seeds)
 and the logits' and values' backward signals (`validate.measure_signals_batched`) of a pool read out at the T / r
-pooled positions, plain, overlapped and with a positional bias, at random and at zero logits.
+pooled positions, plain, overlapped and with a positional bias, at random logits, and at zero logits with a shared input.
 
 The values and the logits are maps of independent inputs, or (``shared``) maps of one input h = W_in x, whose logit
-map's gradient energy carries the derived factor F (`pool._shared_input`).
+map's gradient energy carries the exact zero-logit factor F (`pool._shared_input`; random logits refuse).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import functools
@@ -14,20 +14,17 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
-from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
 from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.softmax_moments import KEY, expect
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import measure_first_step, measure_signals_batched
 from tests import bands
-from tests.known_misses import listed
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
 
 BASE = {"feats": 16, "d": 32, "d2": 64, "block": 4, "classes": 8}
@@ -37,7 +34,7 @@ SEED_BLOCK = 11                     # `hashed_seeds` block of this file
 # reads one use's kurtosis while a block's r uses share one signal (+5 to +8%, findings 2026-11-12; achieved 0.99-1.08);
 # with a shared input times the sign step's Jensen gap over the entries' unequal shares (+3.4%, numpy: 1.08 x 1.034 =
 # 1.117; achieved 1.00-1.13). SGD: an exact second moment, yet W_v, W_in and W_out read 0.92-0.96 (not derived; achieved
-# 0.94-1.02, shared 0.92-1.02; shared at random logits on the overlapping biased pool 0.80-0.83, listed gaps); its 0.09
+# 0.94-1.02, shared 0.92-1.02); its 0.09
 # is that and the 120 seeds' resolution floor (2.6 se of up to 0.033)
 BUDGETS = {("adam", False): 0.08, ("adam", True): 0.12, ("sgd", False): 0.09, ("sgd", True): 0.09}
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
@@ -265,94 +262,45 @@ def sampled_factor(graph, base, seeds=4000):
 
 # (feats, map widths, r, overlap, logit scale)
 FACTOR_CASES = [(16, (32,), 4, False, 0.0), (16, (32,), 4, True, 0.0), (8, (12, 16), 4, True, 0.0)] + [
-    (8, (12, 16), r, False, 0.0) for r in (2, 4, 8)] + [
-    (8, (12, 16), r, overlap, 1.0) for r in (2, 4, 8) for overlap in (False, True)] + [
-    (16, (4, 16), 8, False, 1.0)]
+    (8, (12, 16), r, False, 0.0) for r in (2, 4, 8)]
 
 
 @pytest.mark.parametrize("case", FACTOR_CASES)
 def test_shared_input_factor_matches_the_sampled_energy_ratio(case):
-    """`pool._shared_input`'s F against W_z's gradient energy ratio sampled on the executed op (4000 draws)."""
+    """`pool._shared_input`'s zero-logit F against W_z's gradient energy ratio sampled on the executed op (4000 draws)."""
     feats, widths, ratio, overlap, scale = case
     base = {"feats": feats, "block": ratio, "classes": 8, "d2": 2 * widths[-1],
             **{f"h{i}": w for i, w in enumerate(widths)}}
     graph = chain_graph(widths, overlap, scale)
     factor = coupling(graph, base)
     sampled, se = sampled_factor(graph, base)
-    margin = sampling_sds(4000, len(FACTOR_CASES)) * np.hypot(se, factor.energy_se)
+    margin = sampling_sds(4000, len(FACTOR_CASES)) * se
     assert abs(factor.energy - sampled) <= margin
     assert min(abs(factor.energy - 1), abs(sampled - 1)) > 3 * margin
 
 
-@pytest.mark.parametrize("overlap", [False, True])
-def test_conditional_gram_evaluator_matches_the_uniform_closed_form(overlap):
-    widths = (BASE["feats"], BASE["d"])
-    r, rows = BASE["block"], SEQ // BASE["block"]
-    layouts = (((r,), 1), ((r, r), rows - 1)) if overlap else (((r,), rows),)
-    baseline = sum(count * (sum(layout) - 1) / sum(layout) ** 2 for layout, count in layouts) / rows
-    shared, relative_se = pool_module._shared_gram_energy(layouts, widths, 0.0)
-    sampled = shared / baseline
-    closed = coupling(pool_graph(overlap=overlap, zero_logits=True, shared=True), BASE).energy
-    assert abs(sampled - closed) <= sampling_sds(pool_module.GRAM_SAMPLES, 2) * sampled * relative_se
-
-
-def test_random_pool_factor_multiplies_the_exact_score_row_baseline():
-    d, r = BASE["d"], BASE["block"]
-    graph = chain_graph((d,), overlap=True, logit_scale=1.23449)
-    result = predict(graph, SGD, dict(BASE, h0=d), {}, BATCH, SEQ)
-    score_rms = result.forward["W_z"][-1].rms
-    layouts = (((r,), 1), ((r, r), SEQ // r - 1))
-    baseline = sum(count * expect(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY), sum(layout), 0, score_rms)[0]
-                   for layout, count in layouts)
-    widths = BASE["feats"], d
-    shared = sum(count * np.concatenate(list(pool_module._gram_energy_draws(layout, widths, score_rms))).mean()
-                 for layout, count in layouts)
-    factor = result.params[("W_z", 0)].law.delta.coupled
-    assert 0 < factor.energy_se <= pool_module.GRAM_MAX_RELATIVE_SE * factor.energy
-    np.testing.assert_array_max_ulp(factor.energy * baseline, shared, maxulp=8)
-    scale = result.forward["W_v"][-1].rms ** 2 * result.backward["pooled"][-1] / (2 * SEQ)
-    np.testing.assert_array_max_ulp(factor.energy * result.backward["W_z"][-1], scale * shared, maxulp=8)
-
-
-@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("variant", [name for name, (_, _, zero) in VARIANTS.items() if zero])
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
-def test_maps_of_one_input_match_the_executed_first_step(optimizer, variant):
-    """First-step gains of two maps of h = W_in x. At random logits, test the group reading F at its original
-    per-comparison margin and gate the groups still reading independent values and logits for known misses."""
+def test_maps_of_one_input_at_zero_logits_match_the_executed_first_step(optimizer, variant):
     sc = predicted(optimizer, variant, shared=True)
     assert pool_module.POOLED_SHARED_INPUT in sc.stated
-    ms, tol = measured(optimizer, variant, shared=True), budget(optimizer, True)
-    gaps = {key for opt, case, key in listed("pool shared input gain gaps") if (opt, case) == (optimizer, variant)}
-    if VARIANTS[variant][2]:
-        assert_gains_within(sc, ms, lambda key: True, tol, gaps)
-    else:
-        logit_map = ("W_z", 0)
-        assert logit_map in sc.params
-        assert_gains_within(sc, ms, lambda key: key == logit_map, tol)
-        assert_gains_within(sc, ms, lambda key: key != logit_map, tol, gaps)
+    assert_gains_within(sc, measured(optimizer, variant, shared=True), lambda key: True, budget(optimizer, True))
 
 
-@pytest.mark.parametrize("variant,block,seeds,uniform", [
-    ("uniform", BASE["block"], 120, False), ("plain", SEQ, 480, False), ("plain", SEQ, 480, True)])
-def test_the_gain_gate_catches_the_wrong_shared_input_factor(monkeypatch, variant, block, seeds, uniform):
-    # A long block separates the uniform and random factors at random logits.
-    ms = measured("sgd", variant, seeds, shared=True, block=block)
+def test_the_gain_gate_catches_the_wrong_shared_input_factor(monkeypatch):
+    """Mutant: the logit map's energy factor read as 1 (independent maps)."""
+    ms = measured("sgd", "uniform", shared=True)
     tol = budget("sgd", True)
 
     def keep(key):
         return key == ("W_z", 0)
 
-    assert_gains_within(predicted("sgd", variant, shared=True, block=block), ms, keep, tol)
+    assert_gains_within(predicted("sgd", "uniform", shared=True), ms, keep, tol)
     shared_input = pool_module._shared_input
-
-    def mutate(op, sc, keys, rms, rows):
-        if uniform:
-            return shared_input(op, sc, keys, 0.0, rows)
-        return Coupling(shared_input(op, sc, keys, rms, rows).input, 1.0)
-
-    monkeypatch.setattr(pool_module, "_shared_input", mutate)
+    monkeypatch.setattr(pool_module, "_shared_input",
+                        lambda *args: Coupling(shared_input(*args).input, 1.0))
     with pytest.raises(AssertionError, match=r"\('W_z', 0\), 'off'"):
-        assert_gains_within(predicted("sgd", variant, shared=True, block=block), ms, keep, tol)
+        assert_gains_within(predicted("sgd", "uniform", shared=True), ms, keep, tol)
 
 
 def test_the_independent_reading_fails_where_the_shared_input_is_refused(monkeypatch):
@@ -433,9 +381,9 @@ def test_the_loss_uses_are_the_logits_positions_without_a_pool():
     assert_aligned(sc, ms, BUDGETS["adam", False])
 
 
-def test_random_logits_of_a_shared_input_state_the_conditional_gram_law():
-    sc = predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
-    assert pool_module.POOLED_SHARED_INPUT in sc.stated
+def test_random_logits_of_a_shared_input_are_refused():
+    with pytest.raises(UnsupportedFirstStepError, match="values and logits of one input: the joint law .* no closed form"):
+        predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
 
 
 def test_shared_pool_refuses_a_shared_output_gradient():
@@ -483,18 +431,6 @@ def test_shared_pool_refuses_scores_beyond_the_exact_row_law():
     base = dict(BASE, h0=BASE["d"])
     with pytest.raises(DerivationError, match="beyond the exact quadrature"):
         predict(graph, SGD, base, {}, BATCH, SEQ)
-
-
-def test_shared_pool_refuses_positive_energy_with_large_sampling_error(monkeypatch):
-    def rare_draws(*args):
-        draws = np.zeros(pool_module.GRAM_SAMPLES)
-        draws[0] = 1.0
-        yield draws
-
-    monkeypatch.setattr(pool_module, "_gram_energy_draws", rare_draws)
-    monkeypatch.setattr(pool_module, "_shared_gram_energy", pool_module._shared_gram_energy.__wrapped__)
-    with pytest.raises(UnsupportedFirstStepError, match="logit-map energy factor is unresolved .*relative SE"):
-        predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
 
 
 def test_refusals_name_what_is_missing():

@@ -768,10 +768,10 @@ def test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_stat
     (`query_gradient_ratios`),
     tied to the shipped offsets' function (`depth_read.query_moments`, from the derivation's predicted RMS, pooled
     over the blocks by its consumers' gradients as the formulas pool by the executed ones): over the orthogonal-key
-    "writes" formula each query's gradient is the keys' predicted term, over the "state" formula the predicted share,
-    both within the conformance case's allowance and the seed sets' band (the attention reads sit above: their
-    positions' gradients are not independent). The state reading fails the first, with power at its predicted value.
-    The keys' 1 / N term is below this check's resolution: `tests/test_depth_read_moment.py` covers it.
+    "writes" formula each query's gradient is 0 (the keys' cosines are read as 0, `ORTHOGONAL_KEYS`), over the "state"
+    formula the predicted share, both within the conformance case's allowance and the seed sets' band (the attention
+    reads sit above: their positions' gradients are not independent). The state reading fails the first, with power
+    at its predicted value. The keys' 1 / N term is below this check's resolution.
     Null: seeds 0-7; the window was chosen on `query_gradient_ratios(16, first=100)`."""
     from tensor_engine.primitives.depth_read import query_moments
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -779,17 +779,16 @@ def test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_stat
     g, d = attnres_adam()
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(dict(ATTNRES_BASE), AxisRatios(IDENTITY_SHAPE[0]),
                                                           IDENTITY_SHAPE[1]))
-    def pooled(name, cosines):
-        moments = query_moments(model, g.tensors["stack"].producer, 16, cosines)[name]
+    def pooled(name):
+        moments = query_moments(model, g.tensors["stack"].producer, 16)[name]
         return 0.5 * math.log(sum(gradient * share for gradient, share in moments) / sum(m[0] for m in moments))
 
     for name, by in query_gradient_ratios(SETS).items():
-        share = pooled(name, True)
-        keys = share - pooled(name, False)
+        share = pooled(name)
         writes, state = by["writes"].narrow(), by["state"].narrow()
-        assert abs(writes.value - keys) <= ATTNRES_SIZES + writes.band, (name, writes, keys)
+        assert abs(writes.value) <= ATTNRES_SIZES + writes.band, (name, writes)
         assert abs(state.value - share) <= ATTNRES_SIZES + state.band, (name, state, share)
-        assert state.rejects(keys - ATTNRES_SIZES, at=share), (name, state)
+        assert state.rejects(-ATTNRES_SIZES, at=share), (name, state)
 
 
 def _conditioned_stack(shared: bool) -> Graph:

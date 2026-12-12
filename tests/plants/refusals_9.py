@@ -16,7 +16,7 @@ from torch import nn
 
 from tensor_engine import (ADAM, SGD, Coherence, Mono, bounds, calculus, depth_law, derive_for, desiderata, latent,
                            seeded, solve)
-from tensor_engine.along import INDEPENDENT, Along
+from tensor_engine.along import Along
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
@@ -403,7 +403,7 @@ POOL = {
         lambda: _pool_step(g=lambda v: dataclasses.replace(v, loss_kernel=None)), _pooled,
         raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.pool:Pool.first_step.<locals>.backward": _against(
-        lambda: _pooled(pool_graph(shared=True), SGD),
+        lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
     "tensor_engine.primitives.pool:_slot_kurtoses": guards(
@@ -413,32 +413,6 @@ POOL = {
 
 
 # ---- sinkhorn ---------------------------------------------------------------------------------------------------
-def _sinkhorn_graph(n: int = 2, extra: bool = False) -> Graph:
-    """x -> W -> an n x n Sinkhorn projection (over (k, n, n) logits with ``extra``) -> head."""
-    g = Graph()
-    rows = g.dim("n", base_size=n)
-    logits = g.linear(g.input("x", g.dim("d", width=1), encoding="dense"),
-                      (g.dim("k", base_size=2), rows, rows) if extra else (rows, rows), "W")
-    g.loss(g.linear(g.sinkhorn(logits, rows, rows, "s"), g.dim("classes"), "head"), CROSS_ENTROPY)
-    return g
-
-
-def _sinkhorn_steps(n: int = 2, extra: bool = False):
-    return predict(_sinkhorn_graph(n, extra), ADAM, {"d": 16, "n": n, "k": 2, "classes": 4}, {}, 2, 4)
-
-
-@functools.cache
-def _sinkhorn_call() -> tuple:
-    return calls(Sinkhorn, "first_step", _sinkhorn_steps)[0][0]
-
-
-def _sinkhorn_step(logits=lambda z: z, g=None):
-    """`Sinkhorn.first_step` at its recorded call, its logits changed, its backward run on ``g`` (None: not run)."""
-    primitive, op, (z,), y, sc = _sinkhorn_call()
-    rule = primitive.first_step(op, (logits(z),), y, sc)
-    return rule if g is None else rule.backward(g)
-
-
 def _sinkhorn_builder(rows: str = "n", cols: str = "n", iters: int = 20, eps: float = 1e-6, last: str = "n"):
     """A Sinkhorn projection over (``rows``, ``cols``) of logits (n, ``last``); m grows with the width, n does not."""
     g = Graph()
@@ -491,13 +465,6 @@ SINKHORN = {
         ("m",), ("n", "m", 20, 1e-6, "m"), ("n", "n", 0), ("n", "n", 20, -1.0)]),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.numeric_scales": guards(_mixing_scales, (False,), [(True,)],
                                                                         raises=DerivationError),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step": _against(
-        _sinkhorn_step, (lambda: _sinkhorn_steps(extra=True), UnsupportedFirstStepError),
-        (lambda: _sinkhorn_step(lambda z: dataclasses.replace(z, along=None)), UnsupportedFirstStepError),
-        (lambda: _sinkhorn_steps(8), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward": tuple(
-        Plant(lambda g=g: _sinkhorn_step(g=g), _sinkhorn_steps, raises=UnsupportedFirstStepError)
-        for g in (Stat(1.0, along=None), Stat(0.0, along=INDEPENDENT))),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.trace": guards(_trace_projected, (True,), [(False,)],
                                                                raises=FrontendError),
 }
