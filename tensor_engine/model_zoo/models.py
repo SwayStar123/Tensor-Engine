@@ -187,7 +187,7 @@ def completep_transformer(branch_scale=None) -> Graph:
 
 
 def attention_block(output: str = "plain", unit: bool = False, grow: str = "heads", seq=None,
-                    own_values: bool = False, vocab=None) -> Graph:
+                    own_values: bool = False, vocab=None, value_encoding: str = "one_hot") -> Graph:
     """One pre-norm attention block over a growing number of positions (``seq``, default the seq axis).
 
     output: "plain" (attention output straight into W_o), "scaled" (times a free multiplier
@@ -195,6 +195,7 @@ def attention_block(output: str = "plain", unit: bool = False, grow: str = "head
     unit: require the tensor entering W_o to be exactly unit scale at init (unit scaling).
     grow: which head dim grows with width, "heads" (fixed head_dim) or "head_dim" (fixed number of heads).
     own_values: the values map tokens of their own (an input independent of the queries' and keys').
+    value_encoding: that input's encoding (`Graph.input`): ids, or dense sign-symmetric features.
     vocab: the vocabulary's growth (default fixed).
     """
     from tensor_engine import Mono
@@ -207,7 +208,7 @@ def attention_block(output: str = "plain", unit: bool = False, grow: str = "head
     h = g.linear(g.input("tokens", vocab), d, "embed")
     a = g.norm(h, "ln")
     q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
-    values = g.norm(g.linear(g.input("value_tokens", vocab), d, "value_embed"), "value_ln") if own_values else a
+    values = g.norm(g.linear(g.input("value_tokens", vocab, encoding=value_encoding), d, "value_embed"), "value_ln") if own_values else a
     v = g.linear(values, (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")

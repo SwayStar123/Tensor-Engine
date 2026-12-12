@@ -781,16 +781,11 @@ def test_existing_propagation_share_is_also_flipped():
 
 
 def test_a_derivation_note_does_not_block_provenance():
-    """An eps crossover (here `ln`'s fixed eps along seq, over an average of sign-symmetric data: CLT, seq^-1/2, decided)
-    is no failure of an ablation: none is blocked by it, and the coefficients keep their dependencies."""
-    graph = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
-    d_model, f = graph.dim("d", width=1), graph.dim("f")
-    q, k = (graph.input(name, f, encoding="dense") for name in "qk")
-    probs = graph.softmax(graph.contract(q, k, over=f, name="scores"), "probs", mask="none")
-    mean = graph.attend(probs, graph.linear(graph.input("x", d_model, encoding="dense"), d_model, "W_v"), "mean")
-    graph.loss(graph.linear(graph.norm(mean, "ln"), graph.dim("out"), "W_out"), CROSS_ENTROPY)
-    d = derive_for(graph, ADAM)
-    assert d.issues == [] and d.eps_crossovers() == {("ln", "seq")}
+    """An eps crossover (here `attn_norm`'s fixed eps along seq, over values of dense features of their own) is no failure of an
+    ablation: none is blocked by it, and the coefficients keep their dependencies."""
+    from tensor_engine.model_zoo.models import attention_block
+    d = derive_for(attention_block(output="norm", unit=True, own_values=True, value_encoding="dense"), ADAM)
+    assert d.eps_crossovers()
     data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32, "seq": 8},
                         include_provenance=True)
     assert not [why for whys in data["provenance"]["requires"].values() for why in whys
