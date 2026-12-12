@@ -137,15 +137,14 @@ def free (kind : String) : Bool := ["sigma", "mu", "grown", "alpha"].contains ki
 
 abbrev Scales := List (String × Checked Rat)
 
-def divisorPremise (out : String) : String := s!"attained divisors at {out}"
-
 /-- Zero at init, including a parameter read at its grown scale. -/
 def zeroInit (c : Cert) (g : GOp) : Bool :=
   g.zero || g.node.param.any fun p => !c.vars.contains ("sigma", p)
 
 /-- Every claim behind the forward scale, plus its own attainment premise where needed. -/
 def forwardRests (c : Cert) (g : GOp) (rp : Replayed) : List (String × String) :=
-  (if !rp.attained || zeroInit c g then [(g.out, divisorPremise g.out)] else []) ++ restsOn c rp.op rp.claims
+  if !rp.attained || zeroInit c g then restsOn c rp.op ("divisor" :: rp.claims)
+  else rp.direct.map (g.out, ·) ++ restsOn c rp.op rp.claims
 
 /-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise. -/
 def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Checked (List (Row × Row)) := do

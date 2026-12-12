@@ -155,10 +155,9 @@ def test_the_emitted_norm_rows_replay():
 
 
 def test_the_cores_divisor_premise_is_the_engines():
-    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Divisor.lean").read_text(encoding="utf-8")
     premise = attained_divisors("x")
     assert premise.name == f"{premise.family} at x"
-    assert f'def divisorPremise (out : String) : String := s!"{premise.family} at {{out}}"' in source
+    assert ("divisor", premise.family) in rests.by_reading()
 
 
 def test_the_cores_noise_channels_are_the_engines():

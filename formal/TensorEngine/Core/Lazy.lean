@@ -47,7 +47,8 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Reject
   else if let some k := unread then gap s!"call {k}'s claim readings are not shown attained"
   else if l.reruns.any (·.dropped) then gap "its own change drops a part"
   else if l.reruns.any (!·.attained) then gap "a rerun at its inputs' exact scales is not shown attained"
-  else if !c.acceptsDecided "update attained" && (operands.flatMap unknowns).any
+  -- An assumed update does not establish that the engine imposed a lower bound.
+  else if (operands.flatMap unknowns).any
       (fun i => (c.vars[i]?).any fun (k, o) => k == "mu" && !c.updated.contains o) then
     some ⟨"update attained",
       s!"{g.out}'s own change reads its update as attained (solve.unattained_gradients finds the weak ones): no \
@@ -100,6 +101,6 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   let read := l.calls.filterMap (fun k => (replays.getD k (.error (.other ""))).toOption) ++ l.reruns
   let claims := (read.flatMap (·.claims)).eraseDups
   if let some e := unstated c (restsOn c j claims) then throw e
-  pure (claims, (restsOn c j claims).map (·.2), read.all (·.frag))
+  pure (claims, (restsOn c j claims).map (·.2) ++ read.flatMap (·.direct), read.all (·.frag))
 
 end TensorEngine.Core.Cert

@@ -45,7 +45,7 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 
 Desideratum coverage (`Cert.uncovered`, `Desired`): an op is covered when outside a stream, with own change
 terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
-reading: `Generated/Readings.lean`), and its own change reads no update unless the attained update is accepted. Each
+reading: `Generated/Readings.lean`), and every update its own change reads is shown attained. Each
 covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
 inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested). The
 nondegenerate desideratum is refused at every logged call taking a `regime` branch or not replaying (its rows come only
@@ -67,7 +67,9 @@ row (`belowOther`). Rejections carry their family separately from the text; name
 
 **Feasibility** instead checks the smaller operand at `x*` after substituting exact divisors in both. `scales` takes
 each output's greatest forward term, recursively reading inputs at their scales. Missing or over-stated readings and
-unstated or decided claim premises fail where needed. A call not shown attained, an exactly zero output or a parameter
+unstated or decided claim premises fail where needed. Direct returns without a claim need an attained `passthrough`
+row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain its input's
+scale. A call not shown attained, an exactly zero output or a parameter
 without a `sigma` variable needs `attained divisors at <output>`. Premises behind divisor reads are reported for every
 certified coefficient in the solve. For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
 arms of its minimum must meet the bound and both rows enter the rebuild. Unresolved divisor inputs are refused.

@@ -2,7 +2,8 @@
    (`attainedAt`; `Core/Cert.lean`'s `replay` reads both), and the nodes of the update-attainment decision
    (`gradNode`, `Core/Gradient.lean`).
 
-   A reading is attained unless `Claim.unattained` is the op's decision, or an UPPER claim has a term
+   Direct forward terms need an attained passthrough row for their role (`directPremises`).
+   A claim reading is attained unless `Claim.unattained` is the op's decision, or an UPPER claim has a term
    without a witness in `positivity.ATTAINS`. A witness matches the kind, direction, variant and result slot,
    names only the operands and is attained (exact, lower or conditional with no structural gate, on a stated
    premise) or shares an attained row's role (`Generated/Readings.lean`; trusted: role and slot fix the value).
@@ -143,16 +144,45 @@ def readingRows (g : GOp) (direction claim variant : String) (slot : Option Nat)
     r.claim == claim && r.variant == variant && r.operands.all (operandNames g).contains &&
     slot.all fun i => r.slot == toString i || "_" ++ r.slot == (operandNames g).getD i ""
 
+/-- The roles of direct terms returned by the specialized rule. A claim's arguments, a discarded
+    effect and an unused binding do not by themselves route terms to the output. -/
+def directRoutes (g : GOp) (lets : List (String × List String)) : Expr → List String
+  | .input i => ["x" ++ (operandNames g).getD i (toString i)]
+  | .unit => ["1"]
+  | .var .grown | .var .mu => ["grown"]  -- the extra delta of a forward call uses mu = grown
+  | .var .sigma => ["sigma"]
+  | .cat a b | .ite _ a b => directRoutes g lets a ++ directRoutes g lets b
+  | .seq _ b | .need b _ | .prune b | .maxOf b | .term b _ _ => directRoutes g lets b
+  | .letE n a b => directRoutes g ((n, directRoutes g lets a) :: lets) b
+  | .ref n => (lets.lookup n).getD []
+  | .sum a b => (directRoutes g lets a).flatMap fun x => (directRoutes g lets b).map fun y =>
+    if x == "1" then y else if y == "1" then x else x ++ "+" ++ y
+  | _ => []
+
+def readingAttained (c : Cert) (r : Generated.Reading) : Bool :=
+  r.attained && (r.premise.isEmpty || c.stated.contains r.premise && (c.decided.lookup r.premise).isNone)
+
+/-- A passthrough has no claim to check. Each taken role needs its own attained row in every
+    applicable variant. Return its premises; `none` needs explicit divisor attainment. -/
+def directPremises (c : Cert) (g : GOp) (taken : List Expr) : Option (List String) := do
+  let roles := (taken.flatMap (directRoutes g [])).eraseDups
+  if roles.isEmpty then return []
+  let vs := variants g
+  guard (!vs.isEmpty)
+  let used ← vs.flatMapM fun v =>
+    let rows := readingRows g "forward" "passthrough" v Option.none
+    roles.mapM fun role => rows.find? fun r => r.role == role && readingAttained c r
+  pure ((used.map (·.premise)).filter (!·.isEmpty))
+
 /-- `claim`'s reading by op `g` in `direction` (at result slot `slot`) is attained under every variant the op may take,
     on stated premises: each term has rows, each attained or of the same role (the same value) as an attained row, so
     the claim's max reaches it. -/
 def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat := Option.none) : Bool :=
-  let stated := fun (p : String) => p.isEmpty || c.stated.contains p && (c.decided.lookup p).isNone
   !Generated.unattainedClaims.contains claim && match Generated.upperClaims.lookup claim with
   | Option.none => true
   | some n => !(variants g).isEmpty && (variants g).all fun v =>
       let rows := readingRows g direction claim v slot
-      let reached := rows.filter fun r => r.attained && stated r.premise
+      let reached := rows.filter (readingAttained c)
       (List.range n).all fun t =>
         let own := rows.filter (·.term == t)
         !own.isEmpty && own.all fun r => reached.any (·.role == r.role)
