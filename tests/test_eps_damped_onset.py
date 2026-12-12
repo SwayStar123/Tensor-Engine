@@ -157,7 +157,7 @@ def test_damping_reads_the_damped_recurrence_where_an_eps_is_above_a_reading():
 def test_an_eps_above_the_earliest_layers_reading_damps_that_copy_alone(monkeypatch):
     """`_damps_nothing` reads each layer's reading (`Orders.layer_grad`): an AttnRes query's eps planted at L^(-3/2)
     n^(-1/2), at or below every representative step reading but above the earliest layer's L^-2 n^(-1/2), damps the
-    earliest copy's Adam step by L^(-1/2) (`_step_order`); that copy grows by its damped step, the representative's by
+    earliest copy's Adam step by L^(-1/2) (`TimeStep.lean` `stepOrder`); that copy grows by its damped step, the representative's by
     its own (`solve.state`'s ``earliest``)."""
     from fractions import Fraction
     from tensor_engine.primitives.depth_read import attnres_graph
