@@ -62,6 +62,8 @@ theorem Emitted.price (h : Emitted i o r x) (hl : o.lr = .ok l) :
   rw [h.fields.lr] at hl
   split at hl
   · contradiction
+  split at hl
+  · contradiction
   rename_i e
   cases hl
   refine ⟨rfl, ?_⟩
@@ -82,7 +84,7 @@ private theorem remove_shift (h : Emitted i o r x) (hl : o.lr = .ok l) :
 theorem schedule_lr (hl : (schedule i).lr = .ok l) :
     ∃ r x, Emitted i (schedule i) r x ∧ UniqueRows i r (l - correction i r x) ∧
       l - correction i r x = x ∧ (regime i r.b ≠ .weak → correction i r x = []) ∧
-      (regime i r.b = .weak → i.duration = some ((l + r.gain - i.delta).get "tokens")) := by
+      (regime i r.b = .weak → i.duration = some ((l + Exp.smul r.g.1 r.gain - i.delta).get "tokens")) := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨l,Or.inl hl⟩
   have e := remove_shift h hl
   refine ⟨r,x,h, e.symm ▸ h.unique,e,?_,?_⟩
@@ -104,7 +106,7 @@ theorem schedule_lr (hl : (schedule i).lr = .ok l) :
 
 theorem schedule_unasserted {u} (hl : (schedule i).lr = .error (.unasserted u)) :
     ∃ r x, Emitted i (schedule i) r x ∧ UniqueRows i r x ∧
-      regime i r.b = .weak ∧ i.duration = none ∧ u = x + r.gain - i.delta := by
+      regime i r.b = .weak ∧ i.duration = none ∧ u = x + Exp.smul r.g.1 r.gain - i.delta := by
   rcases schedule_trace i with ⟨e,he,_,_,h⟩ | ⟨_,_,_,_,_,⟨_,_,h⟩,_⟩ | ⟨r,x,h⟩
   · rw [h] at hl
     cases hl
@@ -112,6 +114,8 @@ theorem schedule_unasserted {u} (hl : (schedule i).lr = .error (.unasserted u)) 
   · rw [h] at hl
     cases hl
   · rw [h.fields.lr] at hl
+    split at hl
+    · cases hl
     split at hl
     · rename_i hu
       cases hl
@@ -132,6 +136,8 @@ theorem schedule_rows (hl : (schedule i).lr = .error .rows) :
     rw [he] at e
     contradiction
   · rw [h.fields.lr] at hl
+    split at hl
+    · cases hl
     split at hl <;> cases hl
 
 /-- Zero initialization selects displacement. Otherwise the certified trained order
@@ -157,6 +163,8 @@ theorem schedule_decay {w} (hd : (schedule i).decay = .ok w) :
       l + w = H + i.delta - t := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨w,.inr (.inr (.inr (.inl hd)))⟩
   rw [h.fields.decay] at hd
+  split at hd
+  · cases hd
   cases ht : trained i with
   | error => rw [ht] at hd
              cases hd
@@ -190,6 +198,8 @@ theorem schedule_coupled {w} (hd : (schedule i).coupled = some (.ok w)) :
   · cases hd
   simp only [Option.map_some,Option.some.injEq] at hd
   split at hd
+  · cases hd
+  split at hd
   · contradiction
   cases hl : (schedule i).lr <;> rw [hl] at hd
   · cases hd
@@ -198,7 +208,7 @@ theorem schedule_coupled {w} (hd : (schedule i).coupled = some (.ok w)) :
 
 theorem schedule_gain {g} (hg : (schedule i).gain = .ok g) :
     ∃ r x, Emitted i (schedule i) r x ∧ g = r.gain ∧
-      (if needsSize i r.g then ∃ bound p, CheckedFilter i true true bound (some p) ∧
+      (if needStep i r then ∃ bound p, CheckedFilter i true true bound (some p) ∧
          ((i.corrected ∧ g = []) ∨ (¬i.corrected ∧ ∃ o, p.total = .ok ⟨o,.pos⟩ ∧ g = i.seen o))
        else g = []) := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨_,.inr (.inl hg)⟩
@@ -221,6 +231,9 @@ theorem schedule_update {u} (hu : (schedule i).update = .ok u) :
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨_,.inr (.inr (.inr (.inr (.inr (.inr (.inl hu))))))⟩
   rw [h.fields.update] at hu
   obtain ⟨l,hl,e⟩ := bind_ok.mp hu
+  dsimp only at e
+  split at e
+  · contradiction
   split at e
   · rename_i he
     cases e
@@ -285,7 +298,7 @@ private theorem least_dedup (xs : List Exp) {e} :
 
 theorem schedule_eps {e} (he : (schedule i).eps = some (.ok e)) :
     ∃ r x, Emitted i (schedule i) r x ∧ i.damping ≠ [] ∧
-      (i.dominant = some true ∧ e = [] ∨
+      (i.dominant = some true ∧ ¬i.zeroEps ∧ e = [] ∨
        i.dominant = some false ∧ ∃ f, Sized i r f ∧ LeastOnRays (sizes i r f) e) := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨_,.inr (.inr (.inl he))⟩
   obtain ⟨hne,hd⟩ := eps_result h he
@@ -293,10 +306,14 @@ theorem schedule_eps {e} (he : (schedule i).eps = some (.ok e)) :
   unfold damping at hd
   split at hd
   · cases hd
-    exact Or.inl ⟨beq_iff_eq.mp (by assumption),rfl⟩
+    obtain ⟨_,_,_,_,_,hs⟩ := h.spec
+    have hh := beq_iff_eq.mp (show (i.dominant == some true) = true by assumption)
+    exact Or.inl ⟨hh,hs.guards.eps hh hne,rfl⟩
   rename_i hdom
   split at hd
-  · contradiction
+  · cases hd
+  split at hd
+  · cases hd
   rename_i hsep
   have hn : i.dominant = some false := by
     obtain ⟨_,_,_,_,_,hs⟩ := h.spec
@@ -333,6 +350,8 @@ theorem schedule_damping {xs} (he : (schedule i).eps = some (.error (.damping xs
   · contradiction
   split at hd
   · cases hd
+  split at hd
+  · cases hd
   rename_i hsep
   unfold candidates at hd
   cases hf : demandSize i r <;> rw [hf] at hd
@@ -359,12 +378,12 @@ theorem schedule_size (h : Emitted i (schedule i) r x) (need : needsSize i r.g) 
       gain i p = .ok r.gain ∧ f = u + r.gain := by
   obtain ⟨a,mom,step,mb,sb,hp⟩ := h.spec
   have hc := hp.stepScale
-  rw [need] at hc
+  simp only [needStep,need,Bool.or_true] at hc
   have hh := hc.shape
   cases step with
   | none => contradiction
   | some p =>
-    rw [hp.size] at hf
+    rw [hp.size,ite_eq_left need] at hf
     obtain ⟨o,u,ho,hle,hd,he⟩ := firstSize_ok (i := i) (p := p) (k := r.gain) hf
     refine ⟨sb,p,o,u,hc,?_,ho,hle,hd,dominant_sound hd,hp.gainEq,he⟩
     intro b
