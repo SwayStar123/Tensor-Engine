@@ -123,9 +123,10 @@ def test_a_traced_batch_sum_scales_the_step_by_the_batch():
     assert sums["sum"]["adam"].eps - sums["mean"]["adam"].eps == Mono.of(batch=1)
 
 
-def test_a_batch_sum_scales_every_step_by_the_global_b_never_by_its_exposure():
-    """A batch-sum objective multiplies every gradient by the global B: every parameter's SGD lr drops by B, an expert,
-    whose schedule reads its exposed batch, too (`sde.seen_scale`: the exposure's unit change first, then B)."""
+def test_a_batch_sum_scales_every_step_by_exactly_the_global_b():
+    """A batch-sum objective multiplies every gradient by the global B, so every parameter's SGD lr drops by B,
+    including an expert whose schedule reads its exposed batch (`sde.seen_scale`: the exposure's unit change first,
+    then B)."""
     from tensor_engine.model_zoo.models import topk_moe
     schedules = {}
     for reduce in ("mean", "sum"):
