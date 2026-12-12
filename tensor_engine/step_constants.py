@@ -757,12 +757,28 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     return multiplier * sigma2 * energy_derivative / rows
 
 
+# the widest certified enclosure (relative: (high - low) / (high + low)) a first-step constant is read at the midpoint
+# of, a policy well inside the 15% model error sign gains are judged by; wider ones refuse
+ENCLOSURE_TOLERANCE = 1e-2
+
+
 def folded_mean(mean: float, sd: float) -> float:
     """E |mean + N(0, sd^2)|."""
     if sd <= 0:
         return abs(mean)
     z = mean / sd
     return sd * math.sqrt(2 / math.pi) * math.exp(-z * z / 2) + mean * math.erf(z / math.sqrt(2))
+
+
+def affine_gaussian_moments(alpha: float, beta: float, sd: float) -> tuple[float, float, float]:
+    """E f^2, E|f|, E f^4 of f = alpha + beta w, w ~ N(0, sd^2)."""
+    var = (beta * sd) ** 2
+    return alpha ** 2 + var, folded_mean(alpha, math.sqrt(var)), alpha ** 4 + 6 * alpha ** 2 * var + 3 * var ** 2
+
+
+def gaussian_moment(k: int, sd: float) -> float:
+    """E w^k, w ~ N(0, sd^2): (k - 1)!! sd^k for even k, else 0."""
+    return 0.0 if k % 2 else math.prod(range(k - 1, 0, -2)) * sd ** k
 
 
 def expected_l1(law: GradientLaw) -> float:

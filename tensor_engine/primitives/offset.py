@@ -15,7 +15,7 @@ from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, same_axes, NONPOSITIVE)
+                   own_first, passes, same_axes, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
 class Offset(ConditionalMean, Primitive):
@@ -184,19 +184,28 @@ class Offset(ConditionalMean, Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
-        from ..step_constants import Stat, StepRule, mix_uses, raised, summand_gradient
+        from ..step_constants import ENCLOSURE_TOLERANCE, Stat, StepRule, folded_mean, mix_uses, raised, summand_gradient
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
         positions = x.positions
         const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses(positions), positions=positions)
         uses = mix_uses(sc, [(x, ms), (const, c * c)]) if ms + c * c > 0 else None
-        # y = x + c for a Gaussian x (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| is the folded normal's,
-        # E y^4 = kurt ms^2 + 6 ms c^2 + c^4 (x symmetric)
-        if ms > 0:
-            abs_mean = (x.rms * math.sqrt(2 / math.pi) * math.exp(-c * c / (2 * ms))
-                        + abs(c) * math.erf(abs(c) / (x.rms * math.sqrt(2))))
-        else:
+        # y = x + c (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| exact under x's carried law, E y^4 =
+        # kurt ms^2 + 6 ms c^2 + c^4 reads x symmetric (its odd moments vanish)
+        if c == 0:
+            abs_mean = x.abs
+        elif ms == 0:
             abs_mean = abs(c)
+        elif x.abs_mean is None and math.isclose(x.kurt, 3.0):
+            abs_mean = folded_mean(c, x.rms)
+        elif entry_floor(op.inputs[0]) if c > 0 else entry_ceiling(op.inputs[0]):    # x on c's side: |x + c| = |x| + |c|
+            abs_mean = x.abs + abs(c)
+        else:   # |x| - |c| <= |x + c| <= |x| + |c| for any law of x
+            low, high = max(0.0, x.abs - abs(c)), x.abs + abs(c)
+            if high - low > ENCLOSURE_TOLERANCE * (high + low):
+                raise FirstStepRefused(f"{op.output.name}: E|x + c| of an input whose law is carried only by its RMS, "
+                                       f"E|x| and kurtosis ({x.kurt:g}) is only enclosed in [{low:.4g}, {high:.4g}]")
+            abs_mean = (low + high) / 2
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
         # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
         parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
