@@ -142,7 +142,7 @@ def test_a_near_identity_check_skipped_by_an_unaligned_grown_sum_is_stated_unche
     init = {"W_b": "zero"} if "W_b" in g.params else None
     derivation = derive_for(g, ADAM, init_independent_of=("depth",), init=init)
     updates = [op.output.name for op in g.ops if primitives.of(op).stream_role == "update"]
-    unchecked = [s.statement.split(":")[0] for s in derivation.stated if s.name == "grown response unchecked"]
+    unchecked = [", ".join(s.at) for s in derivation.stated if s.name == "grown response unchecked"]
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert fired == [] and unchecked == [", ".join(updates)]
 
@@ -176,7 +176,7 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     pushes = [op.output.name for op in g.ops if primitives.of(op).stream_role == "update"]
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert bool(checked) == checks and all(t.le(stream) for t, stream in checked)
-    assert [s.statement.split(":")[0] for s in unchecked] == ([] if checks else [", ".join(pushes)])
+    assert [", ".join(s.at) for s in unchecked] == ([] if checks else [", ".join(pushes)])
     derived = [o.reason.split(":")[0] for o in derivation.decided if o.name == "grown response unchecked"]
     assert derived == ([", ".join(pushes)] if checks else [])
     envs, excess = list(stored), Mono.of(depth="1/2")

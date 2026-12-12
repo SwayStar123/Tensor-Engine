@@ -111,7 +111,8 @@ def _load_stated(item, where: str) -> Stated:
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
                    for key in ("consequence", "special_cases", "references", "at", "reasons"))
-            or not isinstance(item.get("family"), str | None) or type(item.get("convention")) is not bool
+            or "family" not in item or not isinstance(item["family"], str | None)
+            or type(item.get("convention")) is not bool
             or "irreducible" not in item):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
                          "lists consequence, special_cases and references, the lists at and reasons, family (a string "

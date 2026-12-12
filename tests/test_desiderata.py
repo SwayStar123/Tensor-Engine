@@ -1236,9 +1236,8 @@ def _renamed(value, names):
 
 
 def _held_renamed(s, params):
-    """A held-init statement (its parameters, sorted, before the first colon) with its parameters renamed."""
-    names, rest = s.statement.split(": ", 1)
-    return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
+    """A held-init statement (stated at its parameters, sorted) with its parameters renamed."""
+    return dataclasses.replace(s, at=tuple(sorted(params[n] for n in s.at)))
 
 
 def _relisted(s, names, ordered: bool):

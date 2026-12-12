@@ -320,11 +320,11 @@ CENTRED_RESPONSE_LAW = Stated(
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
-    "The clock is a chosen convention, not a model fact: each 1 - beta transfers by its clock's factor r'/r, keeping "
-    "heavy ball's gain 1/(1 - beta) exactly and the memory rate -log beta to within a factor 1/beta (claim "
-    "sde_beta_clock); beta^(r'/r) (not verified) would keep the rate exactly instead. Neither is proved to give the "
-    "same nonlinear limit, at any rate (findings 2026-11-10). The rate follows the clock's exponent while beta stays "
-    "off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
+    "The clock is a chosen convention, not a model fact, stated because it sets the transferred betas: each 1 - beta "
+    "transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly and the memory rate -log "
+    "beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (not verified) would keep the rate exactly "
+    "instead. Neither is proved to give the same nonlinear limit, at any rate (findings 2026-11-10). The rate follows "
+    "the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
     consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(
@@ -355,10 +355,10 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly with "
     "the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent effective "
-    "coefficients: proved on paper only in subclasses (its moving-variance case for a < 1/4; every a < 1 in a further "
-    "derivation on paper, refereed), false for general fast Adam (findings 2026-11-10). At finite K the readout's "
-    "filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the optimal lr "
-    "(measured on sign: findings 2026-11-06).",
+    "coefficients: proved on paper only in subclasses (an analysis on paper of its moving-variance case for a < 1/4; "
+    "every a < 1 in a further derivation on paper, refereed), false for general fast Adam (findings 2026-11-10). At "
+    "finite K the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, "
+    "moves the optimal lr (measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",

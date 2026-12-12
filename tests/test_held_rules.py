@@ -51,7 +51,7 @@ def test_every_verdict_is_stated_for_its_parameters():
     assert [issue.params for issue in issues] == [("merge",), ("split",)]
     merge, split = issues
     assert group in merge and group in split and "init_independent_of" in split and "init_independent_of" not in merge
-    assert held.statement.startswith("W_in, W_out: ")
+    assert held.at == ("W_in", "W_out")
     assert kept.at == ("W_a", "W_b", "merge", "split")
     assert kept.reasons[:2] == ("W_a: alpha[W_a]: coupled in axis groups that do not add up",
                                 "W_b: mu[W_b]: inner, outer coupled but pieces not identified")
@@ -89,7 +89,7 @@ def test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it(held_stack
     rules = parameterize(d, ADAM)
     exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"outer": 32, "inner": 32, "depth_a": 2, "depth_b": 2})
     assert str(issue) in str(exported)
-    assert stated(d, "inits held on joint rays").statement.startswith("a.down, a.up, b.up, embed, head: ")
+    assert stated(d, "inits held on joint rays").at == ("a.down", "a.up", "b.up", "embed", "head")
 
 
 def test_a_crossed_init_held_above_its_joint_bound_is_not_derived(held_stack):
@@ -153,7 +153,7 @@ def test_a_crossed_init_whose_shares_oscillate_is_held_and_stated():
     d = derive_for(moe_block(), SGD)
     held = crossed(d)["W_router"]
     assert "every crossed fan's init: held" in held and "oscillating" in held
-    assert "W_router" not in stated(d, "inits held on joint rays").statement.split(":")[0]
+    assert "W_router" not in stated(d, "inits held on joint rays").at
 
 
 def test_a_crossed_init_held_on_init_independent_rays_is_stated():
@@ -187,7 +187,7 @@ def test_held_inits_name_only_the_inits_not_solved_jointly():
     d = derive_for(hourglass(), ADAM)
     assert not crossed(d)
     assert d.held_inits == ("W_a", "W_b", "W_in", "W_out") and d.floated_inits == ("merge", "split")
-    assert stated(d, "inits held on joint rays").statement.startswith("W_a, W_b, W_in, W_out: ")
+    assert stated(d, "inits held on joint rays").at == ("W_a", "W_b", "W_in", "W_out")
 
 
 @pytest.mark.slow

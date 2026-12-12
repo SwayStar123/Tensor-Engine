@@ -1178,9 +1178,9 @@ def coherent_averages(graph: Graph) -> tuple[str, ...]:
 
 UNDECIDED_SUMS = Stated(
     "undecided init sums",
-    "a growing sum whose init coherence an op's rules read and nothing decides (`provenance.undecided_sums`) is read "
+    "A growing sum whose init coherence an op's rules read and nothing decides (`provenance.undecided_sums`) is read "
     "coherent (LLN), the Cauchy-Schwarz upper bound: a CLT reading needs its terms pairwise orthogonal, which nothing "
-    "derived. Attained only while its terms share a mean of their own size")
+    "derived. Attained only while its terms share a mean of their own size.")
 
 
 def undecided_sums(graph: Graph) -> dict[str, tuple[str, ...]]:

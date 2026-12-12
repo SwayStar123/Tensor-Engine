@@ -79,8 +79,8 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[Not
             continue
         entries = [v for v in (scale.sigma, scale.mu, scale.grown) if v is not None]
         if not entries:
-            stated.append(Stated("norm ball inactive", f"{name}: the table is identically zero, so the radius "
-                                 f"{ball.radius:g} clips nothing"))
+            stated.append(Stated("norm ball inactive", f"The table is identically zero, so the radius {ball.radius:g} "
+                                 "clips nothing.", at=(name,)))
             continue
         norm = mono_max(entries) + param.fan_out * ball.exponent
         binding = [a for a in axes if norm.get(a) > 0]
@@ -95,17 +95,17 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[Not
                                      "updates) can have a sup norm growing like sqrt(log n) along "
                                      f"{', '.join(log_growth)}, so whether the ball binds is not derived", (name,)))
         elif axes and all(norm.get(a) < 0 for a in axes):
-            stated.append(Stated("norm ball inactive", f"{name}: the columns' {ball.p:g}-norm shrinks along every one "
-                                 f"of the graph's scaling axes, so the radius {ball.radius:g} clips nothing at large "
-                                 "sizes; whether it clips at the base sizes (the radius against the tuned base "
-                                 f"constants) is not determined, {untransferred}"))
+            stated.append(Stated("norm ball inactive", f"The columns' {ball.p:g}-norm shrinks along every one of the "
+                                 f"graph's scaling axes, so the radius {ball.radius:g} clips nothing at large sizes; "
+                                 "whether it clips at the base sizes (the radius against the tuned base constants) is "
+                                 f"not determined, {untransferred}.", at=(name,)))
         else:
             shrinking = any(norm.get(a) < 0 for a in axes)
-            stated.append(Stated("norm ball clips at most O(1)", f"{name}: the columns' {ball.p:g}-norm is Theta(1) "
-                                 f"along some of the graph's scaling axes against the radius {ball.radius:g}, so the "
-                                 "ball clips by at most an O(1) factor and the exponents are unchanged; whether it "
-                                 "clips (the radius against the tuned base constants) is not determined"
-                                 + (f", {untransferred}" if shrinking else "")))
+            stated.append(Stated("norm ball clips at most O(1)", f"The columns' {ball.p:g}-norm is Theta(1) along "
+                                 f"some of the graph's scaling axes against the radius {ball.radius:g}, so the ball "
+                                 "clips by at most an O(1) factor and the exponents are unchanged; whether it clips "
+                                 "(the radius against the tuned base constants) is not determined"
+                                 + (f", {untransferred}." if shrinking else "."), at=(name,)))
     return issues, stated
 
 

@@ -512,34 +512,28 @@ def consumer_sum_noncancellation(sums) -> Stated:
                   "coefficients read from it upstream are upper bounds.", at=tuple(sorted(sums)))
 
 
-# why a gradient is only an upper bound (`Derivation.unattained_grads`)
-UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests "
-                      "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
-                      "bound (`provenance.bounded_copy_sums`) or passes a weight that is exactly zero at init, or the "
-                      "attained part's envelope is incomparable with it (read unattained)")
+# why a gradient is only an upper bound (`Derivation.unattained_grads`, by order: `solve._attained_by_order`): its
+# paths rest on `attainment.Unattained`, `provenance.bounded_copy_sums` or a zero-init weight
+UNREACHED_GRADIENT = ("no attained backward path reaches its order: each path of it rests on an unattained claim "
+                      "reading, a sum over copies read coherent as a bound or passes a weight that is exactly zero at "
+                      "init, or the attained part's envelope is incomparable with it (read unattained)")
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
-    """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
-    `solve._attained_by_order`: `UNREACHED_GRADIENT`); ``readers`` maps a parameter to those coefficients. The solve's
-    desiderata read the structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
+    """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`); ``readers`` maps
+    a parameter to those coefficients. The solve's desiderata read the structural attainment
+    (`solve.unattained_gradients`), the reported bounds this one."""
     return Stated(ONE_SIDED,
-                  "For these parameters' gradients no attained backward path reaches its order: each path of it "
-                  "rests on an unattained claim reading, a sum over copies read coherent as a bound or passes a weight "
-                  "that is exactly zero at init, or the attained part's envelope is incomparable with it (read "
-                  "unattained). So they are upper bounds and the coefficients read from them are one-sided: where the "
-                  "gradient is below its bound, a gradient-scaled step and the decay derived from its lr or from the "
-                  "gradient (coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. "
-                  "The solve counts such an update as meeting its desideratum where the graph's structure alone "
-                  "attains it.",
+                  f"For these parameters' gradients {UNREACHED_GRADIENT}. So they are upper bounds and the "
+                  "coefficients read from them are one-sided: where the gradient is below its bound, a gradient-scaled "
+                  "step and the decay derived from its lr or from the gradient (coupled L2) are off by the shortfall "
+                  "and epsilon is larger than the gradient it tracks. The solve counts such an update as meeting its "
+                  "desideratum where the graph's structure alone attains it.",
                   at=tuple(sorted(readers)),
                   reasons=tuple(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items())))
 
 
 def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
-    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`); ``off``: the reads whose scale
-    at the returned point differs from the one held (`frozen_reads.mismatched`). Self-consistent, not proved maximal or
-    start-independent."""
     reads = [f"{label} {name}" for label, names in (("saturation divisor", saturations), ("trained scale", trained))
              for name in sorted(names)]
     return Stated("previous-solve fixed point",
@@ -618,8 +612,6 @@ NESTED_BUILT_SHARE = "nested built share"
 
 
 def nested_share(names, given: bool) -> Stated:
-    """The premise of the built shares below 1 (`solve._derived_propagation`) read by the uses of ``names``; ``given``:
-    shares the assumptions give, not derived. The built sweep reads a share not monotone in the change: not derived."""
     what = ("as Assumptions.propagation gives them, not checked against the shares they imply" if given
             else "as fixed points or bounds of the shares they imply")
     return Stated(NESTED_BUILT_SHARE,
@@ -689,8 +681,6 @@ def structural_depth(axis: str, witness: float | None = None) -> Stated:
 
 
 def declared_positions(positions: Mono) -> Stated:
-    """The P_eff a sign-like update's gain reads (`rules.update_gains`), as declared rather than derived. For jointly
-    Gaussian positions it is the covariance count; in general the gain reads mu^-2 of the sign response."""
     return Stated("declared P_eff",
                   f"A sign-like update reads P_eff = {positions} effective positions in its weight gradient per step, "
                   "as declared or derived from the declared positions (the graph's or the use's positions), not from "
@@ -785,8 +775,8 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
     "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0. Stated "
     "where `backward_scale` does not certify the use (`Derivation.decided` gives the reason). Past the query budget at "
-    "fan_out / fan_in >= 1 it is refuted in general (constructed losses drive the gain to d^-2 or into W0^T's kernel); "
-    "natural training kept it within [0.58, 3.6] (measured, unproved).",
+    "fan_out / fan_in >= 1 it is refuted in general (a construction on paper: constructed losses drive the gain to "
+    "d^-2 or into W0^T's kernel); natural training kept it within [0.58, 3.6] (measured, unproved).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
@@ -967,7 +957,7 @@ NORMALISER_NO_CANCELLATION = Stated(
     "Where training's change of an input a rule falls in is not shown strictly below its init order (a tie, above it "
     "or not comparable), the change cancels the init part only at isolated constants, as a critical lr multiplier does "
     "(a model on paper): the interval read's lower bound holds for generic constants. Below it strictly, with the init "
-    "order attained, a theorem on paper certifies the bound, the init attainment rows showing the order attained.")
+    "order attained, a corollary on paper certifies the bound.")
 
 NORMALISER_ATTAINED = Stated(
     "normaliser input attained",
@@ -1552,10 +1542,10 @@ DECAY_EQUILIBRIUM = Stated(
     "scale-invariant weight (`decay_tangent_momentum`). Not implied by unbiased gradient noise (a sign step's biased "
     "mean, `decay_coherence_certificate` (d)), by W-independent i.i.d. gradients with a nonzero mean (K_a = 1/(1 - a) "
     "for uniform {0, 2} under SGD), by scale invariance under Adam updates (a stationary-buffer orbit, fixed eps > 0 "
-    "included, `decay_adam_tangent_orbit`), or by low update rank or Gaussian init (counterexamples on paper, "
-    "unformalised): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at a = 1 - Theta(1/N)) or "
-    "Theta(1 - a), and K_a depends on the decay itself. A small instantaneous |<W_t,u_t>| / (|W_t| |u_t|) is not the "
-    "criterion; c_eff (expectations) or the signed radius-weighted time average is.",
+    "included, `decay_adam_tangent_orbit`), or by low update rank or Gaussian init (reconciled counterexamples on "
+    "paper, unformalised): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at a = 1 - Theta(1/N)) "
+    "or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous |<W_t,u_t>| / (|W_t| |u_t|) is not "
+    "the criterion; c_eff (expectations) or the signed radius-weighted time average is.",
     consequence=("weight_decay_equilibrium",),
     special_cases=("decay_tangent_momentum",),
 )
@@ -1881,7 +1871,8 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     "simultaneous plain SGD at a fixed rate exponent and fixed T, realizable normalised Grams (PSD, unit diagonal, "
     "rank <= width), losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', and keys ~ width^gamma below a "
     "threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not "
-    "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10).",
+    "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
+    "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\").",
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
                  "sink_softmax_normalisation"),
     special_cases=("softmax_uniform_init",))
@@ -1922,9 +1913,9 @@ KEY_COUNT_SCORE_RATE = Stated(
     "trained: the lr of the parameters the logits are computed from is undetermined along the count in general, since "
     "the logits' change depends on the input Gram and the loss, which per-op exponents do not see; the derived rate "
     "rests on that reading. Aggregate spread alone can hold at any scores for repeated key classes of positive "
-    "frequency (`softmax_repeated_key_spread`); this gives no per-weight lower bound. The rate evidence is attention "
-    "scores, confirmed only for equicorrelated tokens under a linear loss; the other normalisations follow by the same "
-    "structure.")
+    "frequency (`softmax_repeated_key_spread`); this gives no per-weight lower bound. The rate evidence comes from an "
+    "external analysis of attention scores, confirmed only for equicorrelated tokens under a linear loss; the other "
+    "normalisations follow by the same structure.")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",

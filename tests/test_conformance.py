@@ -364,7 +364,7 @@ def test_a_constant_init_weight_is_read_coherent_not_clt():
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     assert rules["b.weight"].init_std == Mono.of(width=-1)
-    assert any(s.name == UNDECIDED_SUMS.name and s.statement.startswith("b.weight along ") for s in d.stated)
+    assert any(s.name == UNDECIDED_SUMS.name and s.at == ("b.weight",) for s in d.stated)
     checks = validate.module_conformance(_ConstantMiddle, example, traced, d, rules, ADAM, ratios=(1, 4, 16),
                                          seeds=MLP_SEEDS, device="cpu")
     (check,) = (c for c in checks["width"] if (c.quantity, c.name) == ("forward", "b.weight"))

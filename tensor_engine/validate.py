@@ -2207,7 +2207,8 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
                    unattained_delta=held.unattained_delta, own=held.own,
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
-                   + tuple(s for s in held.stated if s not in d.stated), reach={},
+                   + tuple(s for s in held.stated if s not in d.stated),
+                   conventions=tuple(dict.fromkeys(d.conventions + held.conventions)), reach={},
                    scales=d.scales if scales is None else scales)
 
 

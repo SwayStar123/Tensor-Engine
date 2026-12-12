@@ -85,6 +85,21 @@ def test_rests_on_raises_on_a_conflicting_duplicate_name():
         reach.rests_on(clash, rules_list)
 
 
+def test_rests_on_merges_a_joint_rule_stated_with_different_owners():
+    """A joint rule (`assumptions.joint_rule`) names every owner and its reason on the derivation, only its own on each
+    rule; those copies are one assumption."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import PER_AXIS_PRODUCT_KEPT
+    from tensor_engine.model_zoo.models import readout_into_stack
+    d = derive_for(readout_into_stack(), SGD)
+    rules = parameterize(d, SGD)
+    stated = (*d.stated, *(item for rule in rules.values() for item in rule.assumes))
+    copies = {s for s in stated if s.name == PER_AXIS_PRODUCT_KEPT.name}
+    assert len({s.reasons for s in copies}) > 1, copies
+    found = reach.rests_on(d, [rules])
+    assert found[PER_AXIS_PRODUCT_KEPT.name][1]
+
+
 def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(reach, "models", lambda golden_only: [f"grid:{label}" for label in LABELS[:2]])
     path = tmp_path / "reach.json"

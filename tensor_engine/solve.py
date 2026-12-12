@@ -2574,8 +2574,11 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             ranked.append([next(rest) if op in group else op for op in members])
         return ranked
 
+    def listed(ops: list[Op]) -> tuple[str, ...]:
+        return tuple(sorted(op.param.name if op.param is not None else op.output.name for op in ops))
+
     def named(ops: list[Op]) -> str:
-        return ", ".join(sorted(op.param.name if op.param is not None else op.output.name for op in ops))
+        return ", ".join(listed(ops))
 
     def params(ops: list[Op]) -> list[str]:
         return [op.param.name for op in ops if op.param is not None]
@@ -2621,10 +2624,10 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             found.exchanges += [row for v, m in mean.items()
                                 for row in ((Affine.var(v) - m, why), (m - Affine.var(v), why))]
             found.moved.update(mean)
-            statement = Stated(EXCHANGE_MIDPOINT, f"{traded}: they trade exactly (a rescaling of the loss) and only "
-                               f"the {how} ranks them; each is taken at the mean of its maximal points over every "
-                               "order of the members that trade ("
-                               f"{', '.join(f'{v} = {m}' for v, m in sorted(mean.items(), key=str))})")
+            taken = ", ".join(f"{v} = {m}" for v, m in sorted(mean.items(), key=str))
+            statement = Stated(EXCHANGE_MIDPOINT, f"They trade exactly (a rescaling of the loss) and only the {how} "
+                               "ranks them; each is taken at the mean of its maximal points over every order of the "
+                               f"members that trade ({taken}).", at=owners)
             found.state(statement, ())
             found.exchanged.append(Exchange(statement, owners, len(points) + 1))
             return
@@ -2641,14 +2644,14 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
         moved, laws = _rescaled(point, values), rescalings(graph)
         rests = laws.rests_on(moved) if moved is not None and laws.spanned(moved) else ()
         only = f" (one exact only under {', '.join(s.name for s in rests)} does)" if rests else ""
-        found.state(Stated(ORDER_SELECTION, f"{named(group)}: the {how} orders them; maximised in the order "
+        found.state(Stated(ORDER_SELECTION, f"The {how} orders them; maximised in the order "
                            f"{', '.join(named([op]) for op in ranking)} they give a point no exact rescaling of the "
-                           f"loss maps to the derived one{only}, and no automorphism of the graph exchanges them"),
-                    params(group))
+                           f"loss maps to the derived one{only}, and no automorphism of the graph exchanges them.",
+                           at=listed(group)), params(group))
 
     def unchecked(ops: list[Op], why: str) -> None:
-        found.state(Stated(ORDER_UNCHECKED, f"{named(ops)}: whether their order decides the rules is not checked "
-                           f"({why})"), params(ops))
+        found.state(Stated(ORDER_UNCHECKED, "Whether their order decides the rules is not checked.", at=listed(ops),
+                           reasons=(why,)), params(ops))
 
     remembered, whole = _exchanged_levels(), found
     for level in graph.canonical_classes():
@@ -5416,9 +5419,9 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
 
 def _held_inits(names) -> Stated:
     """The solved inits ``names`` held on the joint rays (`Derivation.held_inits`)."""
-    return Stated(HELD_INITS, ", ".join(names) + ": where several axes grow together each init keeps the product of its "
-                  "per-axis rules: stable, but its joint maximality is not checked (the joint rays' learning rates and "
-                  "multipliers are solved at those inits)")
+    return Stated(HELD_INITS, "Where several axes grow together each init keeps the product of its per-axis rules: "
+                  "stable, but its joint maximality is not checked (the joint rays' learning rates and multipliers are "
+                  "solved at those inits).", at=tuple(names))
 
 
 def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma: Mono | Envelope, why: str,
@@ -6554,10 +6557,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 scales = [f"{kind} {Mono.from_dict(values[v])} (over the orders {spread[v][0]} to {spread[v][1]})"
                           for kind, v in (("init", Var("sigma", name)), ("update", Var("mu", name))) if v in spread]
                 given.append(f"{name}: {', '.join(scales)}")
-            choices.state(Stated(SYMMETRIC_POINT, f"{', '.join(sorted(names))}: an automorphism of the graph (and of "
-                                 "what the derivation reads beside it) exchanges them, and no rescaling relates their "
-                                 "orders' points; they take equal rules, the lexicographic maximum over the points it "
-                                 f"fixes: {'; '.join(given)}"), [name for name in names if name not in held])
+            choices.state(Stated(SYMMETRIC_POINT, "An automorphism of the graph (and of what the derivation reads "
+                                 "beside it) exchanges them, and no rescaling relates their orders' points; they take "
+                                 "equal rules, the lexicographic maximum over the points it fixes: "
+                                 f"{'; '.join(given)}.",
+                                 at=tuple(sorted(names))), [name for name in names if name not in held])
     derivation.stated += tuple(choices.stated)
     derivation.exchanges = tuple(choices.exchanged)
     for name, items in choices.by_param.items():
@@ -8873,20 +8877,19 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     stated = []
     buffered = [n for n in roles.buffered_writes(graph) if n not in (a.depth_tied or ())]
     if buffered:
-        stated.append(Stated("per-layer buffers differ", f"{', '.join(buffered)}: `Assumptions.depth_tied` leaves out "
-                             "these writes, which differ across blocks only through a per-layer fixed buffer "
-                             "(`GraphModel.fixed_buffer`) the graph does not hold, so the buffers' part is read as a "
-                             "CLT sum (sqrt L; what is identical in every block whatever they hold adds coherently); "
-                             "if their values coincide it adds coherently (L) and this reading under-estimates it"))
-    unproved = [f"{name} ({why})" for name, why in roles.unproved_writes(graph).items()
-                if name not in (a.depth_tied or ())]
+        stated.append(Stated("per-layer buffers differ", "`Assumptions.depth_tied` leaves out these writes, which "
+                             "differ across blocks only through a per-layer fixed buffer (`GraphModel.fixed_buffer`) "
+                             "the graph does not hold, so the buffers' part is read as a CLT sum (sqrt L; what is "
+                             "identical in every block whatever they hold adds coherently); if their values coincide "
+                             "it adds coherently (L) and this reading under-estimates it.", at=tuple(buffered)))
+    unproved = {name: why for name, why in roles.unproved_writes(graph).items() if name not in (a.depth_tied or ())}
     if unproved:
-        stated.append(Stated("writes mean zero over depth", f"{'; '.join(unproved)}: a part of these writes carried "
-                             "through a per-block value, or added at an upper bound of its scale, is read coherently "
-                             "over depth (L, an upper bound); any other "
-                             "part neither identical in every block nor shown mean zero given the earlier blocks (a "
-                             "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
-                             "across blocks would add coherently"))
+        stated.append(Stated("writes mean zero over depth", "A part of these writes carried through a per-block value, "
+                             "or added at an upper bound of its scale, is read coherently over depth (L, an upper "
+                             "bound); any other part neither identical in every block nor shown mean zero given the "
+                             "earlier blocks (a sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a "
+                             "mean it keeps across blocks would add coherently.", at=tuple(unproved),
+                             reasons=tuple(f"{name}: {why}" for name, why in unproved.items())))
     stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
@@ -9146,9 +9149,10 @@ def _undecided_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ..
     """`UNDECIDED_SUMS` for the sums nothing decides (`provenance.undecided_sums`) where the ``init_coherent`` entry is
     the derived one (a supplied entry other than it is the user's reading)."""
     derived, entries = coherent_at_init(graph), _entries(graph, assumptions)
-    labels = [f"{name} along {', '.join(dims)}" for name, dims in undecided_sums(graph).items()
-              if entries.get(graph.tensors[name].source, Counter()) == Counter(derived.get(name, ()))]
-    return (stated_for(UNDECIDED_SUMS, labels),) if labels else ()
+    sums = {name: dims for name, dims in undecided_sums(graph).items()
+            if entries.get(graph.tensors[name].source, Counter()) == Counter(derived.get(name, ()))}
+    return (replace(UNDECIDED_SUMS, at=tuple(sums), reasons=tuple(f"{name} along {', '.join(dims)}"
+                                                                   for name, dims in sums.items())),) if sums else ()
 
 
 def _clt_premises(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
@@ -9253,10 +9257,10 @@ def _built_below_certified(below: tuple) -> Stated:
 def _grown_response_unchecked(updates: list[str]) -> Stated:
     """The stream updates whose change rule sums the blocks' grown-map changes with no near-identity check."""
     return Stated("grown response unchecked",
-                  f"{', '.join(updates)}: the update sums its blocks' grown-map changes over depth with no applied "
-                  "check that each block's action is at most L^-1 of the incoming stream change, so their compounded "
-                  "response is assumed within that reading (a depth stack's uniform mixture compounds a per-entry "
-                  "action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
+                  "The update sums its blocks' grown-map changes over depth with no applied check that each block's "
+                  "action is at most L^-1 of the incoming stream change, so their compounded response is assumed "
+                  "within that reading (a depth stack's uniform mixture compounds a per-entry action a relative to "
+                  "the incoming change as L^(a - 1): bounded only for a <= 1).", at=tuple(updates))
 
 
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:

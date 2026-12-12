@@ -384,7 +384,7 @@ def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart(
     (why,) = d.uncertified_exchanges.values()
     assert list(d.uncertified_exchanges) == [("W_k", "W_q")]
     assert why.endswith("'s step is not covariant with its weight by its declared homogeneity")
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["W_k, W_q"]
+    assert [", ".join(s.at) for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["W_k, W_q"]
     for ratio in (2, 3):
         shape = Shape(BASE, _ratios("width", ratio), {})
         mid = losses(d, parameterize(d, NORMUON), NORMUON, shape)
@@ -407,7 +407,7 @@ def test_clipping_inside_a_graft_keeps_the_statement_and_trains_apart():
     d, others = points(pair("contract"), optimizer)
     assert not d.exchange_certificates
     assert d.uncertified_exchanges == {("U", "W"): REFUSED}
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+    assert [", ".join(s.at) for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 2), {})
     mid = losses(d, parameterize(d, optimizer), optimizer, shape)
     assert min(gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape)) for o in others) > 1e-6
@@ -421,7 +421,7 @@ def test_a_clip_beyond_the_sampled_gradients_keeps_the_statement_by_its_declarat
     d = derive_for(pair("contract"), optimizer)
     assert not d.exchange_certificates
     assert d.uncertified_exchanges == {("U", "W"): REFUSED}
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+    assert [", ".join(s.at) for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
 
 
 def far_clip():
@@ -448,7 +448,7 @@ def test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration(o
     d = derive_for(pair("contract"), optimizer)
     assert not d.exchange_certificates
     assert d.uncertified_exchanges == {("U", "W"): REFUSED}
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+    assert [", ".join(s.at) for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
 
 
 def test_a_far_clip_in_a_grafts_norm_trains_apart_once_it_binds():

@@ -33,8 +33,8 @@ DECAY_BOX = Stated(
 DECAY_EDGE = Stated(
     "decay edge at unit sizes",
     "Each decayed weight's init norm ||W_0|| over its uniform step bound U (an equilibrium step RMS is not one) is 1 "
-    "in base units, so the edge (1 - q) / q <= wd ||W_0|| / U, q = (1 - lr wd)^steps, between the horizon and "
-    "fixed-point readings is (1 - q) / q <= wd.")
+    "in base units, so the decay box's general edge between the horizon and fixed-point readings is (1 - q) / q <= "
+    "wd.")
 
 DECAY_HORIZON = Stated(
     "decay horizon",

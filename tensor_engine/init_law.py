@@ -138,18 +138,18 @@ def base_law(p, r) -> tuple[str, float]:
 def plan_stated(plan) -> tuple[Stated, ...]:
     """What an init plan (`frontend.Traced.init_plan`) assumes of the module's own init, per kind of parameter."""
     def names(kinds):
-        return ", ".join(sorted(name for name, kind, _ in plan if kind in kinds))
+        return tuple(sorted(name for name, kind, _ in plan if kind in kinds))
 
     kept, redrawn = names({"rescaled"}), names({"normal", "uniform", "orthogonal"})
     out = []
     if kept:
-        out.append(Stated("module init kept", f"{kept}: the base init is not read as an i.i.d. zero-mean draw "
-                          "(deterministic, a detected mean, or detected dependence): the module's own tensor is kept, "
-                          "rescaled as a whole to the rule's RMS; only fixed fan-in parameters reach this (the engine's "
-                          "init claims, zero-mean i.i.d. entries, do not cover it)"))
+        out.append(Stated("module init kept", "The base init is not read as an i.i.d. zero-mean draw (deterministic, "
+                          "a detected mean, or detected dependence): the module's own tensor is kept, rescaled as a "
+                          "whole to the rule's RMS; only fixed fan-in parameters reach this (the engine's init claims, "
+                          "zero-mean i.i.d. entries, do not cover it).", at=kept))
     if redrawn:
-        out.append(Stated("module init redrawn", f"{redrawn}: read as zero-mean random draws by the two-seed test (F "
-                          f"test at {ZERO_MEAN_ALPHA:g}, null: i.i.d. zero-mean Gaussian entries); redrawn from the "
-                          "init law at the rule's std, so dependence between the module's entries (e.g. torch's "
-                          "orthogonal_) is not kept"))
+        out.append(Stated("module init redrawn", f"Read as zero-mean random draws by the two-seed test (F test at "
+                          f"{ZERO_MEAN_ALPHA:g}, null: i.i.d. zero-mean Gaussian entries); redrawn from the init law "
+                          "at the rule's std, so dependence between the module's entries (e.g. torch's orthogonal_) is "
+                          "not kept.", at=redrawn))
     return tuple(out)
