@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.RankFree.SpikeReplay
+import TensorEngine.Proofs.RankFree.AdmissionDefs
 import TensorEngine.Proofs.RankFree.PLClamp
 
 open MeasureTheory Filter Topology
@@ -104,5 +106,25 @@ lemma oscillation_of_modulus {k l p : ℕ} {f : Kernel k l} {ν : Measure (Row k
     have ht' : Tendsto (fun r : ℝ => w r * C) (𝓝 (0 : ℝ)) (𝓝 (w 0 * C)) :=
       ht.tendsto.mul tendsto_const_nhds
     simpa only [C, h0, zero_mul] using ht'.mono_left nhdsWithin_le_nhds
+
+/-- A constant unit first input gives a flat direction at every width. -/
+lemma dirFlat_zero_of_ones {M K L : ℕ} (P : Program M K L)
+    (h : ∀ n (W : Draw M n), GenX.xin P.input (P.rows K n W) 0 = fun _ => 1) : P.dirFlat 0 := by
+  intro r hr
+  refine ⟨1, Rate.FastRate.mono (fun n hn => ?_) Rate.FastRate.zero⟩
+  have he : {W : Draw M n | 1 < StableDeg.mom (2 * r) (gsDir (cls P.mat P.tr)
+      (GenX.xin P.input (P.rows K n W)) 0)} = ∅ := by
+    apply Set.eq_empty_iff_forall_notMem.mpr
+    intro W hW
+    let x := GenX.xin P.input (P.rows K n W)
+    have hx : x 0 = fun _ => 1 := h n W
+    have hd := (replay_dir_zero (cls P.mat P.tr) x (by omega : n ≠ 0) hx).2
+    have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast (show n ≠ 0 by omega)
+    change 1 < StableDeg.mom (2 * r) (gsDir (cls P.mat P.tr) x 0) at hW
+    rw [hd] at hW
+    simp [StableDeg.mom, nsmul_eq_mul, hn'] at hW
+  change matsLaw M n {W : Draw M n | 1 < StableDeg.mom (2 * r) (gsDir (cls P.mat P.tr)
+    (GenX.xin P.input (P.rows K n W)) 0)} ≤ 0
+  rw [he, measure_empty]
 
 end TensorEngine.Programs.RankFree
