@@ -6,6 +6,7 @@
    `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the parity (`parity`):
    `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   the product comparison (`sign-log`): `Core/SignLogApi.lean`;
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its
@@ -17,6 +18,7 @@ import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
+import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeApi
@@ -58,6 +60,7 @@ def call (request : String) : String :=
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens
+    | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens
