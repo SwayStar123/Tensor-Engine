@@ -1,9 +1,16 @@
 import Mathlib.Data.Rat.Denumerable
 import TensorEngine.Proofs.Blocks.Witness
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
+import TensorEngine.Proofs.BorelFeedback.GaussianColumn
 import TensorEngine.Proofs.BorelFeedback.Counterexamples
 import TensorEngine.Proofs.BorelFeedback.RankModel
+import TensorEngine.Proofs.BorelFeedback.PopulationRetained
+import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
+import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
+import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.BorelFeedback.Transfer
+import TensorEngine.Proofs.BorelFeedback.GaussianColumn
+import TensorEngine.Proofs.BorelFeedback.Master
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal
@@ -39,10 +46,164 @@ def deadWitness : Program 2 1 where
 /-- Parameter-free observable on the actual metric row space of the witness. -/
 def witnessTest : Row 3 × Row 1 → ℝ := fun x => x.1 2
 
+private lemma standing_exactWitness : Standing exactWitness 3 := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro k _
+    simp only [exactWitness]
+    split_ifs
+    · exact (measurable_const.add ((measurable_pi_apply _).comp measurable_snd)).mul
+        ((measurable_eg k 0).comp measurable_fst)
+    · exact measurable_const
+  · intro k _
+    unfold Program.freeze Program.input
+    simp only [exactWitness]
+    split_ifs
+    · exact (PolyBounded.const _).mul (polyBounded_eg 0)
+    · exact PolyBounded.const 1
+  · intro j
+    change 1 ≤ 3
+    decide
+  · intro j
+    change Measurable (fun x : Row 1 × Row j.val => x.1 0) ∧
+      PolyBounded (fun u : Row 1 => u 0)
+    have hm : Measurable (fun x : Row 1 × Row j.val => x.1 0) :=
+      (measurable_pi_apply _).comp measurable_fst
+    refine ⟨hm, 1, 1, fun u => ?_⟩
+    rw [← Real.norm_eq_abs, pow_one, one_mul]
+    exact (norm_le_pi_norm u (0 : Fin 1)).trans (le_add_of_nonneg_left zero_le_one)
+
+private lemma exactWitness_theta_one : (exactWitness.pop 1).θ = 0 := by
+  funext j
+  rw [population_instruction (P := exactWitness) j (k := 1) rfl]
+  change (∫ u, u 0 ∂(exactWitness.pop 1).law) = _
+  exact first_pop_mean exactWitness rfl
+
+private lemma exactWitness_pivot_zero : 0 < exactWitness.pivot 0 := by
+  rw [pivot_zero_of_const_one exactWitness (fun _ => rfl)]
+  exact one_pos
+
+private lemma exactWitness_same_one : exactWitness.same 1 = {0} := by
+  ext a
+  change a ∈ Programs.Measurable.retained exactWitness.mat exactWitness.tr 1 exactWitness.freeze
+    (exactWitness.pop 1).law (cls exactWitness.mat exactWitness.tr 1) ↔ _
+  rw [mem_retained_population standing_exactWitness (by decide)]
+  simp only [Finset.mem_singleton]
+  constructor
+  · intro h
+    omega
+  · rintro rfl
+    exact ⟨by decide, rfl, exactWitness_pivot_zero⟩
+
+private lemma exactWitness_freeze_zero (u : Row 0) : exactWitness.freeze 0 u = 1 := rfl
+
+private lemma exactWitness_freeze_one (u : Row 1) : exactWitness.freeze 1 u = 1 := rfl
+
+private lemma exactWitness_coef_one : exactWitness.coef 1 0 = 1 := by
+  let Γ := Programs.Measurable.popGram 1 exactWitness.freeze (exactWitness.pop 1).law
+  letI := (probability_moments_pop standing_exactWitness 1 (by decide)).1
+  have h00 : Γ 0 0 = 1 := by
+    simp [Γ, Programs.Measurable.popGram, inp, exactWitness_freeze_zero]
+  have h01 : Γ 0 1 = 1 := by
+    simp [Γ, Programs.Measurable.popGram, inp, exactWitness_freeze_zero, exactWitness_freeze_one]
+  have hDet : IsUnit (Programs.Measurable.gramMat Γ (exactWitness.same 1)).det :=
+    Programs.Measurable.isUnit_det_gramMat_retained
+      (memLp_population_inp standing_exactWitness 1 (by decide)) subset_rfl
+  have hmem : 0 ∈ exactWitness.same 1 := by simp [exactWitness_same_one]
+  have he := Programs.Measurable.sum_mul_solveMat hDet (fun i => Γ i 1) hmem
+  change (∑ j ∈ exactWitness.same 1, Γ 0 j * exactWitness.coef 1 j) = Γ 0 1 at he
+  simpa only [exactWitness_same_one, Finset.sum_singleton, h00, h01, one_mul] using he
+
+private lemma exactWitness_pivot_one : exactWitness.pivot 1 = 0 := by
+  have hr (u : Row 1) :
+      Programs.Measurable.resStar exactWitness.mat exactWitness.tr 1 exactWitness.freeze
+        (exactWitness.pop 1).law u = 0 := by
+    change inp 1 exactWitness.freeze 1 1 u -
+      ∑ j ∈ exactWitness.same 1, exactWitness.coef 1 j * inp 1 exactWitness.freeze 1 j u = 0
+    simp [exactWitness_same_one, exactWitness_coef_one, inp, exactWitness_freeze_zero, exactWitness_freeze_one]
+  simp only [Program.pivot, Programs.Measurable.qStar, hr, zero_pow (by decide : (2:ℕ) ≠ 0), integral_zero]
+
+private lemma exactWitness_pivot_two : 0 < exactWitness.pivot 2 := by
+  have hS : exactWitness.same 2 = ∅ := by
+    ext j
+    change j ∈ Programs.Measurable.retained exactWitness.mat exactWitness.tr 1 exactWitness.freeze
+        (exactWitness.pop 2).law (cls exactWitness.mat exactWitness.tr 2) ↔ j ∈ (∅ : Finset ℕ)
+    rw [Programs.Measurable.mem_retained_iff]
+    constructor
+    · rintro ⟨hj, hc, _⟩
+      interval_cases j
+      · exact ((by decide : cls exactWitness.mat exactWitness.tr 0 ≠ cls exactWitness.mat exactWitness.tr 2) hc).elim
+      · exact ((by decide : cls exactWitness.mat exactWitness.tr 1 ≠ cls exactWitness.mat exactWitness.tr 2) hc).elim
+    · simp
+  have hθ : (exactWitness.pop 2).θ = 0 := by
+    funext j
+    rw [population_scalar_preserved exactWitness j (j := 1) (k := 2) le_rfl (by decide), exactWitness_theta_one]
+  have hF (u : Row 2) : exactWitness.freeze 2 u = u 0 := by
+    unfold Program.freeze
+    rw [hθ]
+    change (1 + (0:ℝ)) * eg u 0 = u 0
+    simp [eg]
+  have hr (u : Row 2) :
+      Programs.Measurable.resStar exactWitness.mat exactWitness.tr 1 exactWitness.freeze
+        (exactWitness.pop 2).law u = u 0 := by
+    change inp 1 exactWitness.freeze 2 2 u -
+      ∑ a ∈ exactWitness.same 2, exactWitness.coef 2 a * inp 1 exactWitness.freeze 2 a u = u 0
+    simp only [hS, Finset.sum_empty, sub_zero, inp, dite_eq_left le_rfl, Pi.one_apply, one_mul, hF]
+    rfl
+  have hν := population_law_restrRow standing_exactWitness (show 1 ≤ 2 by decide) (by decide : 2 ≤ 3)
+  have hm := integral_map (μ := (exactWitness.pop 2).law) (φ := GenX.restrRow (show 1 ≤ 2 by decide))
+    (GenX.measurable_restrRow (show 1 ≤ 2 by decide)).aemeasurable
+    (f := fun u : Row 1 => u 0 ^ 2)
+    (((measurable_pi_apply 0).pow_const 2).aestronglyMeasurable)
+  rw [hν] at hm
+  have hm' : (∫ u : Row 1, u 0 ^ 2 ∂(exactWitness.pop 1).law) =
+      ∫ u : Row 2, u 0 ^ 2 ∂(exactWitness.pop 2).law := hm
+  have hbase : (∫ u : Row 1, u 0 ^ 2 ∂(exactWitness.pop 1).law) = 1 := by
+    rw [first_pop_constant_law exactWitness rfl,
+      Programs.Measurable.integral_limLaw_one (fun _ => measurable_const) (by norm_num)
+        ((measurable_pi_apply 0).pow_const 2)]
+    exact standard_gaussian_square
+  simp only [Program.pivot, Programs.Measurable.qStar, hr, ← hm', hbase]
+  exact one_pos
+
 lemma witness_11a :
     ConstantHyp exactWitness 3 ∧ H1 (exactWitness.pop 3).law (exactWitness.pop 3).θ witnessTest ∧
     0 < exactWitness.pivot 0 ∧ exactWitness.pivot 1 = 0 ∧ 0 < exactWitness.pivot 2 := by
-  sorry
+  refine ⟨⟨standing_exactWitness, ⟨?_, ?_⟩, ?_⟩, ?_, ?_, ?_, ?_⟩
+  · intro k hk
+    interval_cases k
+    · exact h1_const _ _ 1
+    · exact h1_const _ _ 1
+    · have hprob := probability_moments_pop standing_exactWitness 2 (by decide)
+      letI := hprob.1
+      let ν := (exactWitness.pop 2).law
+      let θ := (exactWitness.pop 2).θ
+      have hparam : H1 ν θ (fun x => 1 + x.2 0) := by
+        simpa only [one_mul] using h1_linear (h1_const ν θ 1) (h1_parameter_coord ν θ 0) 1 1
+      have hrow := h1_parameterFree (measurable_eg 2 0) (polyBounded_eg 0) ν θ
+      exact h1_product hprob.2 hparam hrow
+  · intro j
+    change H1 (exactWitness.pop 1).law (exactWitness.pop 1).θ (fun x : Row 1 × Row 1 => x.1 0)
+    refine h1_parameterFree (measurable_pi_apply 0) ⟨1, 1, fun u => ?_⟩ _ _
+    rw [← Real.norm_eq_abs, pow_one, one_mul]
+    exact (norm_le_pi_norm u (0 : Fin 1)).trans (le_add_of_nonneg_left zero_le_one)
+  · intro k hk hz
+    have hk1 : k = 1 := by
+      interval_cases k
+      · exact (exactWitness_pivot_zero.ne' hz).elim
+      · rfl
+      · exact (exactWitness_pivot_two.ne' hz).elim
+    subst k
+    refine ⟨1, zero_lt_one, ∅, MeasurableSet.empty, measure_empty, ?_⟩
+    intro u hu t ht
+    rw [exactWitness_same_one, Finset.sum_singleton, exactWitness_coef_one]
+    change (1 : ℝ) = 1*1
+    norm_num
+  · exact h1_parameterFree (measurable_pi_apply 2) ⟨1, 1, fun u => by
+      rw [← Real.norm_eq_abs, pow_one, one_mul]
+      exact (norm_le_pi_norm u (2 : Fin 3)).trans (le_add_of_nonneg_left zero_le_one)⟩ _ _
+  · exact exactWitness_pivot_zero
+  · exact exactWitness_pivot_one
+  · exact exactWitness_pivot_two
 
 /-- G4's second output genuinely reads the parameter-dependent exact reconstruction. -/
 def g4Test : Row 2 × Row 1 → ℝ := fun x => x.1 1
@@ -108,7 +269,58 @@ def witnessIndicator : Row 3 × Row 1 → ℝ := fun x => if 0 < x.1 0 then 1 el
 lemma witness_14 : GlobalProgram exactWitness 3 ∧ BoundedTest witnessIndicator ∧
     Measurable witnessIndicator ∧
     (StagePolicy.hybrid ∅ (fun k _ => exactWitness.coef k)).Test exactWitness witnessIndicator := by
-  sorry
+  have hmeas : Measurable witnessIndicator :=
+    Measurable.ite (measurableSet_lt measurable_const ((measurable_pi_apply 0).comp measurable_fst))
+      measurable_const measurable_const
+  have hb (x : Row 3 × Row 1) : |witnessIndicator x| ≤ 1 := by
+    unfold witnessIndicator
+    split_ifs <;> norm_num
+  refine ⟨⟨⟨?_, ?_⟩, fun _ => trivial⟩, ⟨1, hb⟩, hmeas, ?_⟩
+  · intro k hk
+    refine ⟨1, 2, fun u t => ?_⟩
+    unfold Program.inputTest Program.input
+    simp only [exactWitness, one_mul]
+    split_ifs
+    · have hv : |t 0| ≤ ‖t‖ := by
+        simpa only [Real.norm_eq_abs] using norm_le_pi_norm t (0 : Fin 1)
+      have hu : |eg u 0| ≤ ‖u‖ := by
+        unfold eg
+        split_ifs
+        · simpa only [Real.norm_eq_abs] using norm_le_pi_norm u _
+        · simp
+      have hvt : |1 + t 0| ≤ 1+‖t‖ :=
+        ((abs_add_le (1 : ℝ) (t 0)).trans_eq (by rw [abs_one])).trans (add_le_add le_rfl hv)
+      rw [abs_mul]
+      calc
+        _ ≤ (1 + ‖t‖) * ‖u‖ := mul_le_mul hvt hu (abs_nonneg _) (by positivity)
+        _ ≤ _ := by nlinarith [mul_nonneg (norm_nonneg t) (norm_nonneg u), norm_nonneg t, norm_nonneg u]
+    · rw [abs_one]
+      exact one_le_pow₀ (by linarith [norm_nonneg u, norm_nonneg t])
+  · intro j
+    change GlobalPoly (fun x : Row 1 × Row 1 => x.1 0)
+    refine ⟨1, 1, fun u t => ?_⟩
+    rw [one_mul, pow_one, ← Real.norm_eq_abs]
+    exact (norm_le_pi_norm u (0 : Fin 1)).trans (by linarith [norm_nonneg t])
+  · change exactWitness.deadOsc ∅ (fun k _ => exactWitness.coef k) witnessIndicator
+    apply (deadOsc_empty_iff exactWitness _ _).2
+    have hp : (0 : Fin 3) ∈ exactWitness.pos 3 := by
+      have h0 := witness_11a.2.2.1
+      simp [Program.pos, h0]
+    let F (u : Row (Fintype.card ↑(exactWitness.pos 3))) : ℝ :=
+      if 0 < picked (exactWitness.pos 3) u 0 then 1 else 0
+    have he :
+        exactWitness.comp (fun k _ => exactWitness.coef k) witnessIndicator = fun x => F x.1 := by
+      funext x
+      simp only [F, witnessIndicator, Program.comp, Program.embed, hp, ite_true, Fin.val_zero]
+    rw [he]
+    have hm : Measurable (fun u : Row (Fintype.card ↑(exactWitness.pos 3)) =>
+        picked (exactWitness.pos 3) u 0) := by
+      unfold picked
+      split_ifs <;> fun_prop
+    refine h1_parameterFree (F := F) (measurable_const.ite (measurableSet_lt measurable_const hm)
+      measurable_const) ⟨1, 0, fun u => ?_⟩ _ _
+    unfold F
+    split_ifs <;> norm_num
 
 lemma witness_15 : Standing exactWitness 3 ∧ 0 < exactWitness.pivot 2 :=
   ⟨witness_11a.1.standing, witness_11a.2.2.2.2⟩
@@ -127,32 +339,6 @@ lemma witness_24 :
     (∀ j, (StagePolicy.hybrid ∅ g4Coef).Test g4 (fun x => witnessGram x j)) ∧
     KernelLifts g4 g4Coef witnessGram witnessLift := by
   sorry
-
-private lemma standing_exactWitness : Standing exactWitness 3 := by
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · intro k _
-    simp only [exactWitness]
-    split_ifs
-    · exact (measurable_const.add ((measurable_pi_apply _).comp measurable_snd)).mul
-        ((measurable_eg k 0).comp measurable_fst)
-    · exact measurable_const
-  · intro k _
-    unfold Program.freeze Program.input
-    simp only [exactWitness]
-    split_ifs
-    · exact (PolyBounded.const _).mul (polyBounded_eg 0)
-    · exact PolyBounded.const 1
-  · intro j
-    change 1 ≤ 3
-    decide
-  · intro j
-    change Measurable (fun x : Row 1 × Row j.val => x.1 0) ∧
-      PolyBounded (fun u : Row 1 => u 0)
-    have hm : Measurable (fun x : Row 1 × Row j.val => x.1 0) :=
-      (measurable_pi_apply _).comp measurable_fst
-    refine ⟨hm, 1, 1, fun u => ?_⟩
-    rw [← Real.norm_eq_abs, pow_one, one_mul]
-    exact (norm_le_pi_norm u (0 : Fin 1)).trans (le_add_of_nonneg_left zero_le_one)
 
 lemma witness_interp : PolyMoments (exactWitness.pop 3).law ∧
     H1 (exactWitness.pop 3).law (exactWitness.pop 3).θ witnessTest := by
@@ -218,11 +404,116 @@ def transferWitness : Sample ℕ 1 1 where
   row n i W := exactWitness.run (n+1) 1 W i
   param n W := exactWitness.evalScalars (exactWitness.run (n+1) 1 W)
 
+private def singletonRow (x : ℝ) : Row 1 := fun _ => x
+
+private lemma measurable_singletonRow : Measurable singletonRow :=
+  measurable_pi_iff.2 fun _ => measurable_id
+
+private lemma first_pop_gaussian_map {M L : ℕ} (P : Program M L) (h0 : P.freeze 0 Fin.elim0 = 1) :
+    (P.pop 1).law = (gaussianReal 0 1).map singletonRow := by
+  ext B hB
+  rw [first_pop_constant_law P h0]
+  let μ := Programs.Measurable.limLaw P.mat P.tr 1 (fun _ _ => 1) 1 1
+  let γ := gaussianReal 0 1
+  haveI : IsProbabilityMeasure μ :=
+    Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
+  haveI : IsProbabilityMeasure (γ.map singletonRow) :=
+    (Measure.isProbabilityMeasure_map_iff measurable_singletonRow.aemeasurable).2 inferInstance
+  have hm : Measurable (B.indicator (fun _ => (1:ℝ))) := measurable_const.indicator hB
+  have he := Programs.Measurable.integral_limLaw_one (mat := P.mat) (tr := P.tr) (σ := 1)
+    (φ := fun _ _ => 1) (fun _ => measurable_const) (by norm_num) hm
+  change (∫ x, B.indicator (fun _ => (1:ℝ)) x ∂μ) =
+    ∫ z, B.indicator (fun _ => (1:ℝ)) (singletonRow z) ∂γ at he
+  rw [integral_indicator_const 1 hB, smul_eq_mul, mul_one,
+    ← integral_map measurable_singletonRow.aemeasurable hm.aestronglyMeasurable,
+    integral_indicator_const 1 hB, smul_eq_mul, mul_one] at he
+  exact (ENNReal.ofReal_toReal (measure_ne_top μ B)).symm.trans
+    ((congrArg ENNReal.ofReal he).trans (ENNReal.ofReal_toReal (measure_ne_top _ _)))
+
+private lemma transferWitness_row_law (n : ℕ) (i : Fin (n+1)) :
+    (transferWitness.P n).map (transferWitness.row n i) = (exactWitness.pop 1).law := by
+  have he : transferWitness.row n i = singletonRow ∘ (fun W => gaussianColumn 0 W i) := by
+    funext W j
+    have hj : j = 0 := Subsingleton.elim _ _
+    subst j
+    exact first_run_const exactWitness (by decide) (fun _ _ => rfl) W i
+  have hm : Measurable (fun W => gaussianColumn (M := 1) 0 W i) :=
+    (measurable_pi_apply i).comp (measurable_gaussianColumn 0)
+  rw [he]
+  change (matsLaw 1 (n+1)).map (singletonRow ∘ (fun W => gaussianColumn 0 W i)) = _
+  rw [← Measure.map_map measurable_singletonRow hm]
+  change ((matsLaw 1 (n+1)).map (fun W => gaussianColumn 0 W i)).map singletonRow =
+    (exactWitness.pop 1).law
+  rw [gaussianColumn_coordinate_law 0 i, first_pop_gaussian_map exactWitness rfl]
+
 lemma witness_transfer :
     TransferReady transferWitness (exactWitness.pop 1).law (exactWitness.pop 1).θ
       atTop (fun n => n+1) (fun _ => Set.univ) (fun _ => Set.univ) ∧
     PolyMoments (exactWitness.pop 1).law ∧
     H1 (exactWitness.pop 1).law (exactWitness.pop 1).θ (fun x => x.1 0 + x.2 0) := by
-  sorry
+  have hs : Standing exactWitness 1 :=
+    ⟨fun k hk => standing_exactWitness.input k (by omega),
+      fun k hk => standing_exactWitness.inputGrowth k (by omega),
+      fun _ => le_rfl, standing_exactWitness.scalar⟩
+  have hconst : ConstantHyp exactWitness 1 := by
+    refine ⟨hs, ⟨?_, ?_⟩, ?_⟩
+    · intro k hk
+      have hk0 : k = 0 := by omega
+      subst k
+      exact h1_const _ _ 1
+    · intro j
+      change H1 (exactWitness.pop 1).law (exactWitness.pop 1).θ (fun x : Row 1 × Row 1 => x.1 0)
+      refine h1_parameterFree (measurable_pi_apply 0) ⟨1, 1, fun u => ?_⟩ _ _
+      rw [← Real.norm_eq_abs, pow_one, one_mul]
+      exact (norm_le_pi_norm u (0 : Fin 1)).trans (le_add_of_nonneg_left zero_le_one)
+    · intro k hk hz
+      have hk0 : k = 0 := by omega
+      subst k
+      exact (exactWitness_pivot_zero.ne' hz).elim
+  have hrow (n : ℕ) (i : Fin (n+1)) : Measurable (transferWitness.row n i) :=
+    (measurable_pi_apply i).comp (measurable_run_before hs (n+1) 1 le_rfl)
+  have hpars (n : ℕ) : Measurable (transferWitness.param n) :=
+    (measurable_evalScalars hs (n+1) 1).comp (measurable_run_before hs (n+1) 1 le_rfl)
+  have hν := probability_moments_pop hs 1 le_rfl
+  letI := hν.1
+  refine ⟨⟨fun n => (inferInstance : IsProbabilityMeasure (matsLaw 1 (n+1))), ⟨hrow,hpars⟩, fun n => ⟨by omega,le_rfl⟩,
+    fun _ => ⟨MeasurableSet.univ,MeasurableSet.univ,Set.Subset.rfl⟩, ?_, ?_, ?_, ?_⟩, hν.2, ?_⟩
+  · intro s
+    exact ⟨0, ENNReal.zero_ne_top, Eventually.of_forall fun _ => by simp⟩
+  · intro n B hB hnull i
+    rw [Set.univ_inter, ← Measure.map_apply (hrow n i) hB]
+    have he := transferWitness_row_law n (show Fin (n+1) from i)
+    exact (congrArg (fun μ : Measure (Row 1) => μ B) he).trans hnull
+  · intro g hg hp η hη s
+    obtain ⟨C,hC,h⟩ := ((borel_feedback_constant.{0} hconst).2 g hg hp).1 η hη s
+    refine ⟨C,hC, Eventually.of_forall fun (z : ℕ) => ?_⟩
+    change matsLaw 1 (z+1) (Set.univ ∩
+        {W | η ≤ |(avg fun i => g (exactWitness.run (z+1) 1 W i)) -
+          ∫ u, g u ∂(exactWitness.pop 1).law|}) ≤ C / ((max 1 (z+1) : ℕ) : ℝ≥0∞)^s
+    rw [Set.univ_inter, max_eq_right (by omega : 1 ≤ z+1)]
+    simpa [Program.stat, Program.center] using h (z+1) (by omega)
+  · intro δ hδ s
+    have hsrate := ((borel_feedback_constant.{0} hconst).2 (fun _ => 0) measurable_const (PolyBounded.const 0)).2.1
+    obtain ⟨C,hC,h⟩ := hsrate δ hδ s
+    refine ⟨C,hC,Eventually.of_forall fun (z : ℕ) => ?_⟩
+    have hz := h (z+1) (by omega)
+    have hsmall :
+        (transferWitness.P z) (Set.univ ∩
+          {w | δ < ‖transferWitness.param z w - (exactWitness.pop 1).θ‖}) ≤
+        matsLaw 1 (z+1) (exactWitness.run (z+1) 1 ⁻¹' (Set.univ ∩
+          {G | δ ≤ ‖exactWitness.evalScalars G - (exactWitness.pop 1).θ‖})) := by
+      apply measure_mono
+      intro W hW
+      refine ⟨Set.mem_univ _, ?_⟩
+      change δ ≤ ‖exactWitness.evalScalars (exactWitness.run (z+1) 1 W) - (exactWitness.pop 1).θ‖
+      exact le_of_lt (show δ < ‖transferWitness.param z W - (exactWitness.pop 1).θ‖ from hW.2)
+    simpa [rateDesign, max_eq_right (by omega : 1 ≤ z+1)] using hsmall.trans hz
+  · simpa only [one_mul] using h1_linear
+      (h1_parameterFree (measurable_pi_apply (0 : Fin 1))
+        ⟨1,1,fun u => by
+          rw [← Real.norm_eq_abs, pow_one, one_mul]
+          exact (norm_le_pi_norm u 0).trans (le_add_of_nonneg_left zero_le_one)⟩
+        (exactWitness.pop 1).law (exactWitness.pop 1).θ)
+      (h1_parameter_coord (exactWitness.pop 1).law (exactWitness.pop 1).θ 0) 1 1
 
 end TensorEngine.BorelFeedback
