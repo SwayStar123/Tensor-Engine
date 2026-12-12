@@ -28,14 +28,16 @@ def spineRegimes : Expr → Option (List (Expr × Expr × Bool))
   | .regime x g s => if x.has regime || g.has regime then Option.none else some [(x, g, s)]
   | e => if e.has regime then Option.none else some []
 
+private def coverage (why : String) : Rejection := ⟨"desideratum coverage", why⟩
+
 /-- The regime reads of a rule expression taken in `env`, each operand and gain one term there. -/
-def regimeReads (env : Env) (e : Expr) : Except String (List RegimeRead) := do
-  let some reads := spineRegimes e | throw "a regime read off its rule's effect spine"
+def regimeReads (env : Env) (e : Expr) : Checked (List RegimeRead) := do
+  let some reads := spineRegimes e | throw (coverage "a regime read off its rule's effect spine")
   reads.mapM fun (x, g, s) => do
     let one := fun (what : String) (y : Expr) => match (eval env y).run' {} with
       | .ok [t] => pure t
-      | .ok ts => throw s!"a regime {what} of {ts.length} terms"
-      | .error e => throw s!"a regime {what}: {e}"
+      | .ok ts => throw (coverage s!"a regime {what} of {ts.length} terms")
+      | .error e => throw (Rejection.other s!"a regime {what}: {e}")
     pure ⟨x, ← one "operand" x, ← one "gain" g, s⟩
 
 /-- `e` over-states a read and emits nothing: a `cat` part `Expr.dropOver` drops. -/
@@ -196,7 +198,7 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
       let kept := inChannels channels rr
       if kept.any (fun (l, b) => (negativeF c l).isSome || (negativeF c b).isSome ||
           (l != b && (unknowns (l ++ b)).any fun v => (c.vars[v]?).any (·.1 == "F"))) then
-        throw (Rejection.mk "desideratum coverage"
+        throw (coverage
           s!"the non-lazy desideratum covers {g.out} through call {k} without exact divisor inputs")
       pure [(kept, if xs.isSome || rr.dropped then [rr] else [])]
   let runs := terms.flatten
@@ -237,10 +239,10 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
   if forward.isEmpty then throw (Rejection.other s!"{g.out} has no forward term")
   if own.isEmpty then
     if reruns.any (·.dropped) then
-      throw (Rejection.mk "desideratum coverage" s!"the non-lazy desideratum covers {g.out} only through dropped terms")
+      throw (coverage s!"the non-lazy desideratum covers {g.out} only through dropped terms")
     let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none false
     if !inherited.isEmpty || c.ops.any (·.stream.isSome) then
-      throw (Rejection.mk "desideratum coverage"
+      throw (coverage
         s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried \
           terms): not rebuilt by the checker")
   pure { forward := forward.eraseDups, own, calls, reruns := exactRuns.map (·.2) ++ reruns }
@@ -275,37 +277,39 @@ def operandKey : Expr → String × Bool
     call rerun at its inputs' exact scales), the engine's forward alternative (`forward_typed` is the exact scale).
     Trusted: an op's reads are alike wherever its rules run (`semantics.regime_reads`). -/
 def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) :
-    Except String (List (String × Row)) := do
+    Checked (List (String × Row)) := do
   let kind := Protocol.str g.fields "kind" ""
-  let some k := (recipeCalls c "F" j "forward").head? | throw "no forward call reads its inputs at their forward scales"
-  let some call := c.calls[k]? | throw s!"no call {k}"
-  let main ← (rs.getD k (.error (.other s!"no call {k}"))).mapError fun e => s!"call {k}: {e}"
+  let some k := (recipeCalls c "F" j "forward").head? |
+    throw (Rejection.other "no forward call reads its inputs at their forward scales")
+  let some call := c.calls[k]? | throw (Rejection.other s!"no call {k}")
+  let main ← (rs.getD k (.error (.other s!"no call {k}"))).mapError (·.prefixed s!"call {k}: ")
   let enforced := fun (r : RegimeRead) =>
     r.saturates || Generated.desideratumReads.contains (kind, (operandKey r.operand).1)
   let declared ← main.regimes
   if !declared.any enforced then return []
-  let inputs ← (inputExacts ex g).mapError Rejection.text
-  let some xs := inputs.mapM id | throw "an input's exact scale is unknown"
-  if g.split then throw "its forward reads are split"
-  let rerun ← (replay c k call (some xs)).mapError fun e => s!"call {k} at its inputs' exact scales: {e}"
+  let inputs ← inputExacts ex g
+  let some xs := inputs.mapM id | throw (coverage "an input's exact scale is unknown")
+  if g.split then throw (Rejection.mk "split reads" "its forward reads are split")
+  let rerun ← (replay c k call (some xs)).mapError (·.prefixed s!"call {k} at its inputs' exact scales: ")
   let reads ← rerun.regimes
   if reads.map (fun r => (r.gain, r.saturates)) != declared.map (fun r => (r.gain, r.saturates)) then
-    throw "its regime reads differ at its inputs' exact scales"
+    throw (coverage "its regime reads differ at its inputs' exact scales")
   (reads.filter enforced).mapM fun r => do
     let (key, witnessed) := operandKey r.operand
-    if !witnessed then throw "a regime read of neither an input nor the parameter's init scale"
+    if !witnessed then throw (coverage "a regime read of neither an input nor the parameter's init scale")
     let some row := termRow c.axis (Exp.one.sub (r.value.add r.gain)) [] |
-      throw "a regime read of a key neither the axis nor an unknown"
+      throw (Rejection.other "a regime read of a key neither the axis nor an unknown")
     pure (s!"the nondegenerate read of {g.out}'s {key}", row)
 
 /-- Op `j`'s nondegenerate rows, or why they are not rebuilt. -/
 def nondegenerateEntries (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : List Entry :=
   let kind := Protocol.str g.fields "kind" ""
-  let refuse := fun (why : String) =>
-    [(.error ⟨"desideratum coverage", s!"the nondegenerate desideratum covers {g.out}'s regime reads: {why}"⟩ : Entry)]
-  if (Gen.deltaRules kind).any (·.delta.has regime) then refuse "its delta rule reads one, not rebuilt by the checker"
+  let refuse := fun (why : Rejection) =>
+    [(.error (why.prefixed s!"the nondegenerate desideratum covers {g.out}'s regime reads: ") : Entry)]
+  if (Gen.deltaRules kind).any (·.delta.has regime) then
+    refuse (coverage "its delta rule reads one, not rebuilt by the checker")
   else match Gen.forwardRules kind with
-    | Option.none => refuse "its forward rule is not in the rule model"
+    | Option.none => refuse (Rejection.other "its forward rule is not in the rule model")
     | some r => if !r.forward.has regime then [] else match nondegenerateRows c rs ex j g with
       | .ok rows => rows.map .ok
       | .error e => refuse e
@@ -321,8 +325,7 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
     else if family == "nondegenerate" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
       | some g => nondegenerateEntries c rs ex j g
       | Option.none => []
-    else [.error ⟨"desideratum coverage",
-      s!"which tensors the {family} desideratum covers: not rebuilt by the checker"⟩]
+    else [.error (coverage s!"which tensors the {family} desideratum covers: not rebuilt by the checker")]
 
 def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none true
 

@@ -547,7 +547,8 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
     let b ← b.specialize env own tainted
     if !b.tainted tainted then return .prune b
     -- over unknowns: the terms `prune` keeps, selected (`pruneKept`), each evaluating `b` once more
-    if b.has fun | .emit .. | .require .. | .regime .. => true | _ => false then throw "a prune over effects"
+    if b.has fun | .emit .. | .require .. | .regime .. => true | _ => false then
+      liftM (throw "a prune over effects" : RuleM Unit)
     let ts ← eval env b
     let some kept := pruneKept ts | throw "a prune compares an unknown"
     return kept.foldr (fun i e => .cat (.term b i (some ts.length)) e) .none

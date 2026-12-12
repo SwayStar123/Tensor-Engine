@@ -374,6 +374,19 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
 
 
 @needs_core
+def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error():
+    """Only rebuild nondegenerate rows. The producer's forward call sets an op field, a model error even there."""
+    lines = [re.sub(r" ds=\S+", " ds=nondegenerate", line) if line.startswith("assume ") else line
+             for line in _tanh().text.split("\n")]
+    producer = next(line.split()[1] for line in lines if line.startswith("op ") and " pname=W_h1 " in line)
+    call = next(i for i, line in enumerate(lines) if line.startswith(f"call {producer} forward "))
+    lines[call] += " kind=linear"
+    report = plants._checked(lines, certificate.DECIDED | {"desideratum coverage"}, rebound=True, of=_tanh)
+    assert any("nondegenerate" in v and "sets kind" in v and report.blockers[k] == ("other", False)
+               for k, v in report.verdicts.items())
+
+
+@needs_core
 def test_attends_prune_over_unknowns_replays():
     """`pruneKept`: attend's prune over its values' unknowns, which no unknown decides at its forward scales, replays
     there (the engine's decisions accepted, which come first); at its inputs' exact scales an unknown decides it."""

@@ -264,7 +264,7 @@ structure Replayed where
   frag : Bool
   attained : Bool
   premises : List String                 -- premises of the selected attainment witnesses
-  regimes : Except String (List RegimeRead)
+  regimes : Checked (List RegimeRead)
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
   dropped : Bool := false
