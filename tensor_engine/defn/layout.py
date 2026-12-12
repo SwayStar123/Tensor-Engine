@@ -95,6 +95,14 @@ def _contract(op, defn: term.Defn):
     return tuple(out)
 
 
+def source_axes(op, source):
+    """Bind the input labels to their storage axes, including a layout verified at a unary use."""
+    layout = op.attrs.get("input_shape") if len(op.inputs) == 1 else None
+    if not layout:
+        layout = op.inputs[source.index].physical_layout
+    return _source(source.labels, layout)
+
+
 def _source(labels, layout):
     if layout is None or len(labels) != len(layout):
         return None
@@ -181,10 +189,7 @@ def _move(op, defn):
     sources = [t for t in nodes if isinstance(t, term.Input)]
     if len(sources) != 1 or any(isinstance(t, (term.Ein, term.Rec, term.Param)) for t in nodes):
         return None
-    layout = op.attrs.get("input_shape")
-    if not layout:
-        layout = op.inputs[0].physical_layout
-    axes = _source(sources[0].labels, layout)
+    axes = source_axes(op, sources[0])
     if axes is None:
         return None
     for t in nodes:
