@@ -61,18 +61,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
   against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
-  for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
-  the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
-  attained, `measurable.independent_where_read`, the propagation share outside a whole gain's upper bound (below 1,
-  none, lower-bound rows): the reason names each decider); a flat row reading
+  for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
+  update attained are the core's, 9 of 355 strict; next: floor bound (205 first blockers) once its floor premise is
+  per op in the table, the premise bugs E1/E2 holding mlp's sigmas, init coherence beyond parameter-side sums,
+  `measurable.independent_where_read`, a contraction's share in an upper-bound row: the reason names each decider);
+  update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
   call). → `research/derivation_certificates.md`
-  - Update attained's checker needs in the core: the broadcast-mean branch (`provenance.broadcast_parameter_means`),
-    `bound_types.typed_run`'s witnesses, the copy sums, and `positivity.ATTAINS`' backward and param_activation rows
-    in `Generated/Readings.lean`.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
@@ -253,8 +251,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
-    (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
-    Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) Certified activation
+    (f) #280's RQMC: exact conditional expectation given the common draw. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
     formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h (tanh at
@@ -1299,7 +1296,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Open questions (not tasks yet)
 
 Decay coherence (2026-11-24): derive whether a group's learned part is a coherent mean step over 1 / (lr wd) steps
-(K_a, `step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
+(K_a, `experiments.step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
 rho_T is the writes' coherence across blocks at the tuning horizon, asserted (`RUN_DEPTH_COHERENCE`), not a weight's
 coherence over its own decay memory.
 
