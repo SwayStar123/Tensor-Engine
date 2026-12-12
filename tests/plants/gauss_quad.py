@@ -47,7 +47,7 @@ def _parities(slot: int):
 
 def _certified(low, high):
     """`constants._certified_correlation` of an enclosure [low, high] in place of tanh's."""
-    with mock.patch.object(gauss_quad, "act_corr_bound", lambda *a, **k: (Fraction(low), Fraction(high))):
+    with mock.patch.object(gauss_quad, "act_corr_bound", lambda *a: (Fraction(low), Fraction(high))):
         return constants._certified_correlation("tanh", 1.0, 0.5)
 
 
@@ -71,17 +71,7 @@ def _doubled_quadrature():
         return constants.act_moment("tanh", 2, 1.0)
 
 
-def _without_derivative_core():
-    with mock.patch.object(gauss_quad.core, "available", lambda: False):
-        return gauss_quad._derivative_program("tanh", Fraction(1))
-
-
 PLANTS = {
-    "tensor_engine.gauss_quad:_derivative_program": (
-        Plant(_without_derivative_core, lambda: gauss_quad._derivative_program("tanh", Fraction(1)),
-              raises=DerivationError, core=True),
-        Plant(lambda: gauss_quad._derivative_program("abs", Fraction(1)),
-              lambda: gauss_quad._derivative_program("silu", Fraction(1)), raises=DerivationError, core=True)),
     "tensor_engine.constants:act_abs": Plant(_wide_absolute, lambda: constants.act_abs("silu"),
                                             raises=DerivationError, core=True),
     "tensor_engine.constants:act_moment_range": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),

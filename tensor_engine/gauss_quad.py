@@ -218,48 +218,21 @@ def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fra
     return low * unit, high * unit
 
 
-def _derivative_program(fn: str, r: Fraction) -> tuple[Program, int]:
-    """The program of fn′(rZ), differentiated before scaling by the core (`differentiate_sound`)."""
-    if not core.available():
-        raise DerivationError(f"no certified derivative: {core.UNAVAILABLE.name}")
-    b = Program()
-    out = _activation(fn, b, b.var())
-    request = " ".join(["diff", str(len(b.instructions)), *b.instructions, str(out), str(r.numerator), str(r.denominator)])
-    try:
-        slot, *b.instructions = core.ask(request).splitlines()
-    except core.CoreError as error:
-        raise DerivationError(f"{fn}: no certified derivative: {error}") from error
-    return b, int(slot)
-
-
-def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, *, derivative: bool = False) -> tuple:
+@lru_cache(maxsize=256)
+def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE) -> tuple:
     """Certified enclosures of E fn(rZ)^2 and of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite
     polynomials), from one program in one core request per refinement, each c_k refined to `TOLERANCE` of its
     Cauchy-Schwarz size sqrt(k! E fn(rZ)^2) (a zero c_k too); c_k = 0 exactly where the core certifies fn(rZ) He_k(Z)
     odd (`parities`; the true coefficient, fn(rZ) being in L2 by the energy slot's certified integrability,
-    `expectMany_sound`). The program reads fn(rZ) / `moment_unit`, scaled back exactly, as `act_moment_bound`,
-    or the derivative of the program at rZ (unscaled; not torch's threshold branch)."""
+    `expectMany_sound`). The program reads fn(rZ) / `moment_unit`, scaled back exactly, as `act_moment_bound`."""
     r = Fraction(abs(input_rms))
-    if derivative:
-        unit = Fraction(1)
-        b, g = _derivative_program(fn, r)
-        z = b.var()
-    else:
-        unit = moment_unit(fn, r)
-        if unit < MIN_RMS:
-            raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(r):g} < 2^-32: the core's "
-                                  "precision is absolute (2^-64)")
-        b = Program()
-        z = b.var()
-        g = b.scaled(1 / unit, _activation(fn, b, b.scaled(r, z)))
-    return _hermite(tuple(b.instructions), g, z, unit, r, degree)
-
-
-@lru_cache(maxsize=256)
-def _hermite(instructions: tuple[str, ...], g: int, z: int, unit: Fraction, r: Fraction, degree: int) -> tuple:
-    """Cache by the actual program (including its scaling), not just the registry key."""
+    unit = moment_unit(fn, r)
+    if unit < MIN_RMS:
+        raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(r):g} < 2^-32: the core's "
+                              "precision is absolute (2^-64)")
     b = Program()
-    b.instructions = list(instructions)
+    z = b.var()
+    g = b.scaled(1 / unit, _activation(fn, b, b.scaled(r, z)))
     products, previous, current = [g], b.rat(1), z
     for k in range(1, degree + 1):
         if k > 1:       # He_k = z He_(k-1) - (k - 1) He_(k-2)
@@ -279,10 +252,8 @@ def _square(c: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
     return (min(lo * lo, hi * hi) if lo * hi > 0 else Fraction(0)), max(lo * lo, hi * hi)
 
 
-def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE, *,
-                   derivative: bool = False) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E fn(x) fn(y) / E fn(x)^2 for x, y ~ N(0, input_rms^2) with correlation ``rho``
-    (``derivative``: replace fn throughout by its program's derivative), by
+def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E fn(x) fn(y) / E fn(x)^2 for x, y ~ N(0, input_rms^2) with correlation ``rho``, by
     Mehler's formula E fn(x) fn(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`): truncated after each
     d <= ``degree``, its tail lies between 0 and rho^(d+1) (E fn(x)^2 - sum_(k <= d) c_k^2 / k!) (Parseval:
     sum_k c_k^2 / k! = E fn(x)^2), within that magnitude of 0 for rho < 0; the tightest of these enclosures. Both
@@ -291,8 +262,7 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE, *,
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
-    (floor, energy), coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree,
-                                                       derivative=derivative)
+    (floor, energy), coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree)
     if floor <= 0:
         raise DerivationError(f"{fn}: E fn(x)^2 is not certified positive at input RMS {input_rms}")
     if rho == 1:

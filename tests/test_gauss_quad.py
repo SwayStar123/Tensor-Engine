@@ -64,17 +64,6 @@ def test_programs_exceed_the_executed_activations_by_at_most_their_stated_excess
     assert np.all(excess <= ACTIVATIONS[fn].program_excess + rounding), float(np.max(excess - rounding))
 
 
-@pytest.mark.parametrize("fn", ["tanh", "silu", "gelu_tanh", "sigmoid", "softplus", "sin", "gelu", "exp"])
-def test_derivative_program_matches_autograd_at_nonunit_rms(fn):
-    """The emitted slot is fn′(rZ), not r fn′(rZ). Stay below torch's softplus threshold."""
-    b, out = gauss_quad._derivative_program(fn, Fraction(3, 2))
-    z = torch.linspace(-3, 3, 101, dtype=torch.float64)
-    x = (1.5 * z).requires_grad_()
-    expected, = torch.autograd.grad(torch_ops.act(x, fn).sum(), x)
-    actual = [_run(b.instructions, float(t), FLOAT)[out] for t in z]
-    np.testing.assert_allclose(actual, expected.detach().numpy(), rtol=1e-12, atol=1e-14)
-
-
 def _reference(fn, p, r):
     """E fn(rZ)^p to 30 digits by mpmath quadrature of the program's real semantics, split at the kinks."""
     b, out = _program(fn)

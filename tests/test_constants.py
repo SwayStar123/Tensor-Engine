@@ -173,7 +173,9 @@ def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
 @pytest.mark.parametrize("derivative", [False, True])
 @pytest.mark.parametrize("rho", [-0.99, 0.99])
 def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints(derivative, rho):
-    """Both certified enclosures contain the reference but are too wide near |rho| = 1, so both maps refuse."""
+    """The value map's certified enclosure holds the reference but is too wide here (Mehler's series converges slowly
+    for tanh(10 x) near |rho| = 1: ~5e-2 > `MOMENT_TOLERANCE` of 1 - h), so the map refuses; its derivative's
+    quadrature matches the reference."""
     from scipy.integrate import quad
 
     r = 10.0
@@ -198,11 +200,13 @@ def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoint
     second = quad(lambda z: g(r * z) ** 2 * density(z), -10, 10, points=[0],
                   epsabs=2e-12, epsrel=2e-12, limit=300)[0]
     mapped = constants.act_corr_map("tanh", r, derivative=derivative)
-    lo, hi = act_corr_bound("tanh", r, rho, derivative=derivative)
-    assert lo - 1e-10 <= cross / second <= hi + 1e-10
-    reason = "sign of the correlation" if derivative and rho < 0 else "certified only to"
-    with pytest.raises(DerivationError, match=reason):
-        mapped(rho)
+    if derivative:
+        assert mapped(rho) == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
+    else:
+        lo, hi = act_corr_bound("tanh", r, rho)
+        assert lo - 1e-10 <= cross / second <= hi + 1e-10
+        with pytest.raises(DerivationError, match="certified only to"):
+            mapped(rho)
 
 
 def test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms():
@@ -236,14 +240,9 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
 ):
     """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates."""
     mapped = constants.act_corr_map("tanh", r, derivative=True)
-    for rho, expected in zip((-0.99, 0.5, 0.99), (negative_endpoint, interior, positive_endpoint)):
-        lo, hi = act_corr_bound("tanh", r, rho, derivative=True)
-        assert lo - 2e-12 <= expected <= hi + 2e-12, (r, rho)
-        if rho == 0.5 and r <= 100:
-            assert mapped(rho) == float((lo + hi) / 2)
-        else:
-            with pytest.raises(DerivationError, match="certified only to|not certified"):
-                mapped(rho)
+    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
+    expected = [negative_endpoint, interior, positive_endpoint]
+    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
 
 
 @pytest.mark.parametrize(
@@ -411,6 +410,53 @@ def test_gaussian_mean_vector_matches_isserlis(covariance):
 def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
     with pytest.raises(ValueError, match="positive semidefinite"):
         constants.gaussian_mean_vector(lambda u: u[..., 0], [[1.0, 2.0], [2.0, 1.0]])
+
+
+def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
+    """`constants._CORRELATIONS` (the derivative map's quadrature): a repeated reading returns the fresh value without
+    integrating again; a change of any input it reads (activation, input RMS, correlation, the executed function, its
+    breakpoints, a quadrature constant) integrates again. silu: an activation without a closed-form kernel."""
+    from dataclasses import replace
+
+    from tensor_engine.activations import ACTIVATIONS as REGISTRY
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    computed = []
+    correlation = constants._act_corr_value
+    monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
+
+    def reading(fn="silu", r=1.3, rho=0.4):
+        return constants.act_corr_map(fn, r, derivative=True)(rho)
+
+    fresh = reading()
+    assert len(computed) == 1
+    assert reading() == fresh
+    assert len(computed) == 1
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    assert reading() == fresh
+
+    def misses(**changed):
+        before = len(computed)
+        reading(**changed)
+        return len(computed) == before + 1
+
+    assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
+    silu, declared = constants.ACTIVATIONS["silu"], REGISTRY["silu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", lambda x: 2 * silu(x))      # its certified program doubled too
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, program=lambda b, x: b.scaled(2, declared.program(b, x))))
+    assert misses()
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", silu)
+    monkeypatch.setitem(REGISTRY, "silu", declared)
+    assert not misses()
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, breakpoints=(0.5,)))
+    assert misses()
+    monkeypatch.setitem(REGISTRY, "silu", declared)
+    for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
+                        ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
+                        ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
+        with monkeypatch.context() as patched:
+            patched.setattr(constants, name, value)
+            assert misses(), name
+    assert not misses()
 
 
 def test_cross_entropy_gradient_ms_is_exact():
