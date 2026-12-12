@@ -36,7 +36,6 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.RankFree.LocalPL")
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.RankFree.CodedWitness",
-    "TensorEngine.Proofs.RankFree.CodedNamedWitness",
     "TensorEngine.Proofs.RankFree.PivotWitness",
     "TensorEngine.Proofs.RankFree.SpikeSeparation",
     "TensorEngine.Proofs.RankFree.SpikeWitness",
@@ -72,7 +71,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.RankFree.diagonal_witness",
     "Programs.RankFree.threshold_witness",
     "Programs.RankFree.coded_witness",
-    "Programs.RankFree.coded_named_witness",
 )
 
 _PROGRAM = ("NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): M square n x n "

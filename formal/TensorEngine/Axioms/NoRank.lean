@@ -4,7 +4,6 @@
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.NoRank
 import TensorEngine.Proofs.RankFree.CodedWitness
-import TensorEngine.Proofs.RankFree.CodedNamedWitness
 import TensorEngine.Proofs.RankFree.PivotWitness
 import TensorEngine.Proofs.RankFree.SpikeSeparation
 import TensorEngine.Proofs.RankFree.SpikeWitness
@@ -63,6 +62,5 @@ namespace TensorEngine
 #print axioms Programs.RankFree.diagonal_witness
 #print axioms Programs.RankFree.threshold_witness
 #print axioms Programs.RankFree.coded_witness
-#print axioms Programs.RankFree.coded_named_witness
 
 end TensorEngine

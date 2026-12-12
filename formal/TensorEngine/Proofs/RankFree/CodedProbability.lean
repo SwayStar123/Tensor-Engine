@@ -156,7 +156,6 @@ lemma gaussian_single_spike_probability :
   change C / 64 ≤ (n : ℝ) * ν.real A * (ν.real Bᶜ) ^ (n-1)
   exact le_trans (by field_simp; norm_num) h
 
-
 /-- A shifted interval has Gaussian mass at most its length. -/
 private lemma gaussian_interval_le (x : ℝ) {r : ℝ} (hr : 0 ≤ r) :
     gaussianReal 0 1 (Icc (x-r) (x+r)) ≤ ENNReal.ofReal (2*r) := by
@@ -268,7 +267,6 @@ lemma gaussian_close_pairs_markov {n d : ℕ} (hn : 0 < n) {r ε : ℝ}
     congr 1
   simpa [he, μ, mul_comm r (2:ℝ)] using ht
 
-
 /-- A fixed positive fraction of iid standard Gaussian entries are at least one. -/
 lemma gaussian_one_sided_positive_fraction :
     ∃ b > (0 : ℝ), Rate.ProbRate fun n => stdPi n {a |
@@ -344,7 +342,6 @@ lemma gaussian_coded_base_event :
   rw [he, hf.measure_preimage (hCm.prod hBm).nullMeasurableSet, Measure.prod_prod, hC]
   gcongr
   exact hc' n hn
-
 
 /-- Pulling any fixed number of columns back from the iid law preserves
 the Gaussian maximum event by a finite union bound. -/

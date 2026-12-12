@@ -2290,10 +2290,15 @@ formal/TensorEngine/Proofs/RankFree/AnswerProjection.lean
 formal/TensorEngine/Proofs/RankFree/AnswerTransport.lean
 formal/TensorEngine/Proofs/RankFree/Answers.lean
 formal/TensorEngine/Proofs/RankFree/BadRows.lean
+formal/TensorEngine/Proofs/RankFree/CodedAlignment.lean
+formal/TensorEngine/Proofs/RankFree/CodedComparison.lean
 formal/TensorEngine/Proofs/RankFree/CodedDigits.lean
-formal/TensorEngine/Proofs/RankFree/CodedNamedWitness.lean
+formal/TensorEngine/Proofs/RankFree/CodedExecution.lean
 formal/TensorEngine/Proofs/RankFree/CodedProbability.lean
+formal/TensorEngine/Proofs/RankFree/CodedRegistration.lean
+formal/TensorEngine/Proofs/RankFree/CodedRegularity.lean
 formal/TensorEngine/Proofs/RankFree/CodedReplay.lean
+formal/TensorEngine/Proofs/RankFree/CodedScalars.lean
 formal/TensorEngine/Proofs/RankFree/CodedTents.lean
 formal/TensorEngine/Proofs/RankFree/CodedWitness.lean
 formal/TensorEngine/Proofs/RankFree/Continuity.lean
