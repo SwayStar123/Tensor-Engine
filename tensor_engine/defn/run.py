@@ -335,6 +335,9 @@ def _aligned(x: _Value, out: list):
 def _reduce(x, how, axes, keepdim=False):
     if not axes:
         return x
+    if how == "max" and any(x.shape[i] == 0 for i in axes):
+        # The maximum of no logits is -inf, the identity when a sink supplies the only slot.
+        return x.sum(axes, keepdim=keepdim) - float("inf")
     if how == "prod":
         for i in reversed(axes):
             x = x.prod(i, keepdim=keepdim)
