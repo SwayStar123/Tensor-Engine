@@ -8,7 +8,7 @@ even if the first tap is smaller than the second. -/
 
 namespace TensorEngine.Core.Lag
 
-open Interval Ival Moment Finset Filter
+open TensorEngine.Core.Interval Ival Moment Finset Filter
 noncomputable section
 
 /-- The singular value map and its energy (including the removable singularity at zero). -/
@@ -31,7 +31,6 @@ theorem energy_eq (f : Poly) {u : ℝ} (hu : 0 < u) (n : ℕ) :
   | zero => simp [A, mapped, Real.sq_sqrt hu.le]
   | succ n ih =>
     rw [A, mapped]
-    dsimp only
     rw [← ih]
     ring_nf
 
@@ -101,7 +100,7 @@ private lemma concentration_le (ha : a ≠ 0) (c r : ℝ) (t : ℕ) : concentrat
   refine le_trans (sum_le_sum ?_) (sum_v ha c r t).le
   intro i hi
   obtain ⟨hl, hh⟩ := v_unit (c := c) (r := r) ha t i hi
-  simpa [sq] using mul_le_mul_of_nonneg_left hh hl
+  simpa [pow_two] using mul_le_mul_of_nonneg_left hh hl
 
 private lemma geom (a c r : ℝ) (t m : ℕ) (hr : r^m ≠ 1) :
     ∑ k ∈ range (t+1), tap a c r k ^ m = a^m + c^m * r^m / (1-r^m) * (1-(r^m)^t) := by
@@ -135,21 +134,24 @@ private lemma power_bound (ha : a ≠ 0) (hr : r^2 < 1) (c : ℝ) :
       concentration a c r t = (a^4 + d * (1-(r^4)^t)) / (a^2 + b * (1-(r^2)^t))^2 := by
     simp only [concentration, v, div_pow, ← sum_div, ← pow_mul, mass]
     rw [geom a c r t 4 hr4.ne, geom a c r t 2 hr.ne]
+    simp only [← pow_mul, b, d]
   have lim : Tendsto (concentration a c r) atTop (nhds p) := by
     have h₂ := tendsto_pow_atTop_nhds_zero_of_lt_one (sq_nonneg r) hr
     have h₄ := tendsto_pow_atTop_nhds_zero_of_lt_one (show 0 ≤ r^4 by positivity) hr4
     rw [funext form]
-    simpa [p] using ((tendsto_const_nhds (x := a^4)).add
+    simpa [p] using! ((tendsto_const_nhds (x := a^4)).add
       ((tendsto_const_nhds (x := d)).mul ((tendsto_const_nhds (x := (1:ℝ))).sub h₄))).div
       (((tendsto_const_nhds (x := a^2)).add ((tendsto_const_nhds (x := b)).mul
         ((tendsto_const_nhds (x := (1:ℝ))).sub h₂))).pow 2) (by simpa using pow_ne_zero 2 hu.ne')
   have hp := le_of_tendsto lim (Eventually.of_forall (concentration_le ha c r))
   refine ⟨lim, fun t => ?_⟩
-  rw [form, show r^4 = (r^2)^2 by ring, pow_right_comm]
+  have hpow : (r^4)^t = ((r^2)^t)^2 := by
+    rw [pow_right_comm (r^2) t 2, ← pow_mul r 2 2]
+  rw [form, hpow]
   have hx := pow_le_one₀ (sq_nonneg r) hr.le (n := t)
   have hpos := add_pos_of_pos_of_nonneg (sq_pos_of_ne_zero ha) (mul_nonneg hb (sub_nonneg.mpr hx))
   exact (le_div_iff₀ (sq_pos_of_pos hpos)).mpr (concave
-    (div_mul_cancel₀ _ (pow_ne_zero 2 hu.ne')) (by ring) (by unfold p; positivity) hp hd (by positivity) hx)
+    (div_mul_cancel₀ _ (pow_ne_zero 2 hu.ne')) (by ring) (by positivity) hp hd (by positivity) hx)
 
 private def lower (i : Ival) : ℝ := i.lo / (2:ℝ)^P
 private def upper (i : Ival) : ℝ := i.hi / (2:ℝ)^P
@@ -244,7 +246,7 @@ theorem check_sound {a c r l h : ℚ} {f : Poly} {n : ℕ} {e : Ends} (ok : chec
         mem_ofRat (by simpa using hq) hh, 1, mem_one, by ring⟩
     have hv := (model 1 zero_le_one le_rfl).2.1
     have hA := pos_sound hj hv
-    have inv := mem_inv hv (invOk_of_pos (by simpa [pos, nonneg_iff] using hj))
+    have inv := mem_inv hv (Bool.or_eq_true.mpr (Or.inl hj))
     have sec (w : ℝ) (hw : 0 ≤ w) (hw' : w ≤ 1) :
         ∃ z, d.Mem z ∧ w * A f (q*w) n / A f q n = w + z * (w - w^2) := by
       obtain ⟨s, hs, he⟩ := (model w hw hw').2.2
