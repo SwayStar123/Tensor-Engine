@@ -188,7 +188,7 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
     """The premise setting a joint drift-diffusion match's tokens power: ``gamma`` asserted, ``matched`` its own."""
     return Stated(
         "asserted duration exponent",
-        f"The tuned lr * gain / Delta (the effective step) scales as D^{gamma} at the parameter's own tokens, fixed "
+        f"The tuned lr * gain^p / Delta (p the step's first grade) scales as D^{gamma} at its own tokens, fixed "
         "batch and schedule shape, over the transfer range: asserted; gamma_D is not graph-determined (P135, refereed). "
         "The batch power is the family's (the (T, tau) reduction, noise dominance at both ends, P135); lr, step RMS "
         "and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do not. "
@@ -233,12 +233,12 @@ def eps_premise(data: TransformRuleData, dominant: bool) -> Stated:
 
 
 def _unasserted_duration(lr: Mono, tokens: Mono) -> Undetermined:
-    """The undetermined duration factors of a joint match: ``lr``, the family's lr * gain / Delta, and ``tokens``,
+    """The undetermined duration factors of a joint match: ``lr``, the effective step, and ``tokens``,
     the parameter's own."""
     matched = lr.get("tokens")
     own = "D" if tokens == D else f"({tokens})"
     return Undetermined(
-        f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain / Delta ~ "
+        f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ "
         f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined (P135); in [-1, 0] under a "
         f"constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); the matched "
         f"horizon is gamma_D = {matched}", matched_horizon=matched)
@@ -556,10 +556,12 @@ def entrywise_batch_law(d: Derivation, name: str, b: Mono, error: str | None) ->
 
 @dataclass(frozen=True)
 class ScheduleExponents:
+    """Gain is the step filter's raw first-moment scale over a bias-corrected EMA (one if unused).
+    The assertion on lr uses gain raised to the output's first grade: no gain for a degree-zero readout."""
     steps: Mono | Undetermined
     lr: Mono | Undetermined
     update: Mono | Undetermined    # one step's entry RMS (claim SDE_STEP_RMS), not the mean response
-    gain: Mono | Undetermined      # the executed first moment over the bias-corrected EMA
+    gain: Mono | Undetermined
     eps: Mono | Undetermined | None
     weight_decay: Mono | Undetermined
     weight_decay_decoupled: Mono | Undetermined
@@ -603,7 +605,8 @@ def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope,
                   f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
 
 
-_OFFSET = {"exactOffset", "cumulants", "noBetas", "noInputs", "noRanges", "noSums", "openOffset", "passed", "failed"}
+_OFFSET = {"exactOffset", "cumulants", "noBetas", "noInputs", "noRanges", "noSums", "badSums", "openOffset",
+           "passed", "failed"}
 
 
 def _offset_text(data, scale, tag, reply):
@@ -630,6 +633,8 @@ def _offset_text(data, scale, tag, reply):
         status = f"unchecked because ranges are not stated for {core.read_names(reply)}"
     elif tag == "noSums":
         status = "unchecked because the executed filter's power sums are not closed form"
+    elif tag == "badSums":
+        status = "unchecked because the power sums require S2 > 0 and S3 >= 0"
     elif tag == "openOffset":
         status = "unchecked because the product comparison is undecided"
     else:
@@ -671,35 +676,34 @@ FILTER_BASE = Stated(
     "open-box guarantee binds the rule to the base at which it was decided.")
 
 
-def filter_record(betas, eps) -> Decided:
+def filter_record(betas) -> Decided:
     # Preserve the exact rational values even if a caller supplied non-float reals.
     pair = ", ".join(str(Fraction(b)) for b in betas)
     return Decided(FILTER_BASE.name, Decision.DERIVED, f"filter read at base betas ({pair})")
 
 
-def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at base ``betas`` and ``eps`` (`adam_clock_bound`), which
-    `torch_bridge.param_groups` requires its rendered base betas and eps to match."""
+def clock_bound_record(betas: tuple[float, float]) -> Decided:
+    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at base ``betas`` and positive eps (`adam_clock_bound`), which
+    `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
                    f"{ADAM_CLOCK_BOUND.name}: Adam's step on one clock from base betas {betas[0]} < {betas[1]} and "
-                   f"eps {eps} > 0")
+                   "eps > 0")
 
 
-def equal_betas_record(betas: tuple[float, float], eps: float) -> Decided:
+def equal_betas_record(betas: tuple[float, float]) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at equal base betas on one clock (`adam_direction_bound` (c)),
-    which `torch_bridge.param_groups` requires its rendered base betas and eps to match."""
+    which `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
                    f"{ADAM_DIRECTION_BOUND.name} (c): Adam's step is at most 1 (S_t = 1) at equal base betas "
-                   f"{betas[0]} = {betas[1]} on one clock and eps {eps} > 0")
+                   f"{betas[0]} = {betas[1]} on one clock and eps > 0")
 
 
-def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
+def horizon_bound_record(betas: tuple[float, float]) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
-    `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
-    to stay in [1/2, 1)."""
+    `RUN_WITHIN_STEPS`; rendering requires matching base betas, positive eps and rendered betas in [1/2, 1)."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
                    f"{ADAM_HORIZON_BOUND.name}: Adam's step through the run's D/B steps, both betas on the step "
-                   f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps {eps} > 0: |step| <= "
+                   f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps > 0: |step| <= "
                    "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps, the same at every size whose rendered betas stay "
                    ">= 1/2 but possibly astronomical (at b2 <= b1^2 the worst case itself grows like "
                    "e^((c2 - 2 c1)/2)), under `run within its declared steps`")
@@ -776,6 +780,7 @@ _REASONS = {
                "fast-clock or declared response",
     "gain": "sum over the run is not positive",
     "batchClock": "transform {name}: a batch-only gap does not shrink as the run grows at fixed batch",
+    "zeroDominant": "zero eps cannot dominate a damped quantity",
     "tokenExposure": "token-dependent exposure does not preserve the schedule's own duration coordinate",
     "separateDamping": "transform {name}: a damped first moment has no common step-scale filter and correction",
     "movement": "a tail's memory moves with batch alone, not uniformly with the run",
@@ -1021,7 +1026,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     offset = CertificateStatus.UNCHECKED
     for tag in reply:
         if tag in _DECISIONS:
-            decided.append(_DECISIONS[tag](betas, eps))
+            decided.append(_DECISIONS[tag](betas))
         elif tag in _OFFSET:
             premise, offset = _offset_text(data, scale, tag, reply)
             assumptions.append(premise)

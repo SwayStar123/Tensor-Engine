@@ -87,7 +87,7 @@ def sde_fixed_matching_identity : Prop :=
 def sde_fixed_matching_scaling : Prop :=
   ∀ (N m g : ℝ), 0 < N → (N ^ m) ^ 2 / N ^ g = N ^ ((2 : ℝ) * m + (-1 : ℝ) * g)
 
-/-- For step-count exponent K = -h, drift matching gives lr = h - m + Delta, with m = u for drift alone. Joint matching also requires 2 m - Gamma = h. A derived joint match adds (gamma_D - matched) times the parameter's tokens scale, with gamma_D asserted and matched the tokens power of the baseline lr plus gain minus Delta.
+/-- For step-count exponent K = -h, drift matching gives lr = h - m + Delta, with m = u for drift alone. Joint matching also requires 2 m - Gamma = h. A derived joint match adds (gamma_D - matched) times the parameter's tokens scale, with gamma_D asserted and matched the tokens power of the baseline lr plus the output first grade times the filter gain, minus Delta.
     Used by: sde.schedule (emitted lr exponent, including an asserted duration on a derived joint match).
     Read by (generated): core.schedule. -/
 def sde_horizon_response_identity : Prop :=

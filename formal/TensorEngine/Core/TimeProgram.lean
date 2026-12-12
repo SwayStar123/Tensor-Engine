@@ -23,14 +23,15 @@ inductive Premise where
   | clock | equal | run | within | representable
   | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
   | monotonicity | sign | norm | innovations | mehler | negative | unknown
-  | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | openOffset
+  | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | badSums | openOffset
   | offset (pass : Bool) (lhs : List (Rat × Rat))
   | balance | rms | diffusion | clip | dominant | coscaled | shared | duration (matched : Rat)
   | statedInputs | statedCentred | symmetric | fixedEps | outside | noJoint
 deriving Repr
 
 inductive Reason where
-  | tokenExposure | separateDamping | missingRatio | missing (axes : List String) | boundary | crossing | undecided
+  | zeroDominant | tokenExposure | separateDamping
+  | missingRatio | missing (axes : List String) | boundary | crossing | undecided
   | moment (which : Moment) (why : Reason)
   | off | uncertain | beyond | custom | stationary | skew | heterogeneous
   | unavailable (step : Bool) | filter (why : Refusal) | movement | mismatch | ignored
@@ -102,13 +103,15 @@ structure Output where
   source : Source
   rests : List Premise
 
+def fixedClocks (c : Clocks) := c.second == .zero
+
 def valid (m : Memory) (c : Clocks) : Bool :=
-  (c.first == .zero) == (m != .slow) && (c.second == .zero) == (m == .fixed)
+  (c.first == .zero) == (m != .slow) && fixedClocks c == (m == .fixed)
 
 def ofOrder (o : Order) : Exp :=
   Exp.smul (o.batch - o.steps) [("batch", 1)] + Exp.smul o.steps [("tokens", 1)]
 def H := Exp.neg (Forms.steps [("tokens", 1)] [("batch", 1)])
-def Input.fixed (i : Input) := i.clocks.second == .zero
+def Input.fixed (i : Input) := fixedClocks i.clocks
 def Input.gaps (i : Input) := [i.clocks.first, i.clocks.second]
 def Input.custom (i : Input) := i.gaps.any fun x => x != .zero && x != .horizon
 def Input.declared (i : Input) := i.meanResponse.isSome || i.covariance.isSome
@@ -139,7 +142,8 @@ def offset (i : Input) : Premise := Id.run do
   let missing := axes.filter fun a => (i.ranges.lookup a).isNone
   if !missing.isEmpty then return .noRanges missing
   let some (s3, s2) := i.sums | return .noSums
-  if rho == 0 then return .offset true []
+  if s2 ≤ 0 || s3 < 0 then return .badSums
+  if rho == 0 || s3 == 0 then return .offset true []
   let corner := axes.map fun a =>
     let q := i.tokens.get a / 2 - i.batch.get a
     let (lo, hi) := (i.ranges.lookup a).getD (1, 1)
@@ -155,21 +159,33 @@ def regime (i : Input) (b : Exp) : Regime :=
 
 def whenP (b : Bool) (p : Premise) : List Premise := if b then [p] else []
 
-def clockPremises (i : Input) : List Premise :=
+inductive Bound where
+  | none | assumed | clock | equal | run
+deriving DecidableEq
+
+/-- At most one bound can be discharged. The base pair consists of gaps, not betas. -/
+def clockBound (i : Input) : Bound :=
   let x := i.seen i.clocks.first
   let y := i.seen i.clocks.second
-  let dom := if i.mean == i.stepNoise then Premise.sameOrders else .dominance
-  let base : List Premise := [if i.declared then .convergence else .iso, dom, .memory] ++ whenP i.change .forgetting ++
-    whenP (i.delta != []) .displacement ++ whenP (x != [] || y != []) .kept ++
-    whenP (i.gaps.any (·.batch != 0)) .ownBatch
-  if !i.sized || y == [] then base else
-  base ++ match i.clocks.base with
+  if !i.sized || y == [] then .none else
+  match i.clocks.base with
   | some (a, b) =>
-    if !i.positiveEps || !i.adamForm || x != y || !(0 < a && a ≤ 1 && 0 < b && b ≤ 1) then [.moving]
-    else if a > b then [.clock, .representable]
-    else if a == b then [.equal, .representable]
-    else if x == H && b ≤ 1/2 then [.run, .within, .representable] else [.moving]
-  | none => [.moving]
+    if !i.positiveEps || i.zeroEps || !i.adamForm || x != y || !(0 < a && a ≤ 1 && 0 < b && b ≤ 1) then .assumed
+    else if a > b then .clock
+    else if a == b then .equal
+    else if x == H && b ≤ 1/2 then .run else .assumed
+  | none => .assumed
+
+def clockPremises (i : Input) : List Premise :=
+  let dom := if i.mean == i.stepNoise then Premise.sameOrders else .dominance
+  [if i.declared then .convergence else .iso, dom, .memory] ++ whenP i.change .forgetting ++
+    whenP (i.delta != []) .displacement ++ whenP (i.gaps.any (fun x => i.seen x != [])) .kept ++
+    whenP (i.gaps.any (·.batch != 0)) .ownBatch ++ match clockBound i with
+      | .none => []
+      | .assumed => [.moving]
+      | .clock => [.clock, .representable]
+      | .equal => [.equal, .representable]
+      | .run => [.run, .within, .representable]
 
 def checkMemory (i : Input) (r : Filter.Report) : Except Reason Unit := do
   for moves in (if r.moves.isEmpty then [some false] else r.moves) do
@@ -313,8 +329,12 @@ def Reading.limitOf (r : Reading) (i : Input) := limit i r.v r.g.1
 
 def gaussian (i : Input) := i.gaussian.isSome && i.window.isSome && (unused i).isEmpty
 
-def Reading.check (r : Reading) (i : Input) :=
-  gate i r.g r.v r.nonneg (i.fixed && gaussian i && regime i r.b == .weak)
+def derived (i : Input) (b : Exp) :=
+  i.fixed && i.centred && gaussian i && regime i b == .weak
+
+def Reading.check (r : Reading) (i : Input) := gate i r.g r.v r.nonneg (derived i r.b)
+
+def Reading.transmitted (r : Reading) := Exp.smul r.g.1 r.gain
 
 def clipBinds (bounded : Option Bool) (rms : Option Exp) : Bool :=
   bounded == some false && !rms.any (·.le [])
@@ -327,7 +347,7 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
   let weak := regime i r.b == .weak
   if !weak && i.duration.isSome then return refuse i .unread source ps
   if i.relative && !i.delta.le [] then return refuse i .relative source ps
-  let effective := x + r.gain - i.delta
+  let effective := x + r.transmitted - i.delta
   let matched := effective.get "tokens"
   let shift := Exp.smul (i.duration.getD matched - matched) i.tokens
   let lr : Result := if weak && i.duration.isNone then .error (.unasserted effective)
@@ -425,6 +445,7 @@ def prepare (i : Input) : Except Failure Reading := do
   let src := if i.fixed && i.stationary == .undetermined then Source.underived else .dominance
   if i.exposure.get "tokens" != 0 || i.tokens.get "tokens" != 1 then throw ⟨.tokenExposure, src, ps⟩
   if i.gaps.any (fun x => classify x == .batch) then throw ⟨.batchClock, src, ps⟩
+  if i.zeroEps && !i.damping.isEmpty && i.dominant == some true then throw ⟨.zeroDominant, src, ps⟩
   if i.dominant.isNone then throw ⟨.uncertain, src, ps⟩
   if let some e := err then throw ⟨(if mode == .off then .off else e), src, ps⟩
   if i.uncorrected then
@@ -440,10 +461,10 @@ def prepare (i : Input) : Except Failure Reading := do
   let sized := g.1 != 0 || (i.dominant != some true && i.damping.any (·.1 != 0))
   let signs := weak && !i.centred && i.stationary != .centred && g.1 != 1 && i.monotone == some true
   let (mom, mb) ← needed i false weak signs src ps
-  let (step, sb) ← needed i true sized false src ps
+  let (step, sb) ← needed i true (weak || sized) false src ps
   let ps := ps ++ whenP (mb || sb) .filterBase
   let k ← (step.elim (.ok []) (gain i)).mapError fun e => ⟨.scale e, src, ps⟩
-  let size := step.elim (.ok []) (firstSize i · k)
+  let size := if sized then step.elim (.ok []) (firstSize i · k) else .ok []
   let measured := mom.mapM ratio
   let v := measured.toOption.join.map i.seen
   let carrier : Except Reason Unit := do
@@ -467,7 +488,7 @@ def schedule (i : Input) : Output :=
   | .ok r =>
     let o := issue i r
     let tail := if !i.fixed then [] else unused i ++
-      whenP (!i.declared && gaussian i && i.centred && regime i r.b != .weak) .noJoint
+      whenP (gaussian i && i.centred && !derived i r.b) .noJoint
     {o with rests := o.rests ++ tail}
 
 end TensorEngine.Core.Time.Program

@@ -18,7 +18,7 @@ from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
-from .sde import BASE_RECORDS, FILTER_BASE, Undetermined, horizon_bound_record
+from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -117,16 +117,21 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                              f"{base_lr}, base_weight_decay {base_weight_decay} and base_steps {run_steps} are not")
         if base_eps is None and eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
+        rendered_eps = None if eps is None else eps.value(ratios, base_eps)
+        positive = rendered_eps is not None and rendered_eps > 0
+        if not positive and any(p.name in (HYBRID_LIMIT.name, DOMINANT_EPS) for p in rule.assumes):
+            raise ValueError(f"{name}: its hybrid limit or dominant eps premise needs positive base_eps")
         # Exact-base decisions bind to the same inputs on render. Unbound filter proofs use the open box.
         for obligation, constructors in BASE_RECORDS.items():
             found = [o for o in rule.decided if o.name == obligation]
-            if found and not any(found == [make(base_betas, base_eps)] for make in constructors.values()):
+            missing_eps = obligation != FILTER_BASE.name and not positive
+            if found and (missing_eps or not any(found == [make(base_betas)] for make in constructors.values())):
                 raise ValueError(f"{name}: its rule's {obligation} was decided at other betas or eps "
                                  f"({found[0].reason}) than base_betas {base_betas} and base_eps {base_eps}")
             if obligation == FILTER_BASE.name and not found and rule.memory_class is not None:
                 if not all(0 < beta < 1 for beta in base_betas):
                     raise ValueError(f"{name}: filter orders without a base require both base betas in (0, 1)")
-        horizon = horizon_bound_record(base_betas, base_eps)
+        horizon = horizon_bound_record(base_betas)
         on_run_clock = horizon in rule.decided
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
@@ -162,7 +167,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["verification"] = {c: v.level.value for c, v in rule.verification.items()
                                      if c not in ("multiplier", "init_std")}
         if eps is not None:
-            group["eps"] = eps.value(ratios, base_eps)
+            group["eps"] = rendered_eps
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:
