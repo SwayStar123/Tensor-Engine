@@ -383,7 +383,8 @@ _TSA = f"{_GXA}.thetaStarG mat tr σ φ ψ K"
 NETSOR_PARAM_CONTROLLED_MASTER = Claim(
     name="netsor_param_controlled_master",
     used_by=("The class-𝒜 form of TP III's parameter-controlled NETSOR⊤+ master theorem [A:144-159] (TP I "
-             "[L:2464], [L:2650], TP2 [F:270-294] part 1), with the necessary almost-everywhere continuity hypothesis. Generalises "
+             "[L:2464], [L:2650], TP2 [F:270-294] part 1), with the necessary almost-everywhere "
+             "continuity hypothesis. Generalises "
              "`netsor_piecewise_master_theorem`, a corollary through `classA_of_pw`"),
     statement=("Master theorem for NETSOR⊤+ programs in class 𝒜, in probability. Program as in "
                "`netsor_piecewise_master_theorem`, with arbitrary φ, ψ. Class 𝒜 (`NonSmooth.ClassA`): every φ_a, ψ_b "
@@ -396,7 +397,8 @@ NETSOR_PARAM_CONTROLLED_MASTER = Claim(
                "near m₀, with f continuous at m₀, f(m₀) = 0 and φ̄ polynomially bounded, makes φ jointly continuous "
                "at (m₀; u₀) wherever φ(m₀; ·) is continuous at u₀; it does not give the joint polynomial bound "
                "(e^m u). (3) Piecewise programs without kink atoms (`NonSmooth.KinksOK`) are in class 𝒜. Continuity "
-               "at the limit a.e. is the hypothesis TP III lacks. The accompanying parameter-controlled results cover terminal-moment tests, "
+               "at the limit a.e. is the hypothesis TP III lacks. The accompanying parameter-controlled "
+               "results cover terminal-moment tests, "
                "external parameters, local moment growth, and almost-sure and complete convergence."),
     terms=(),
     lean_identity=f"""
@@ -597,10 +599,12 @@ NETSOR_PC_INDEPENDENT_OFF_RANK = Claim(
 NETSOR_PC_EXTERNAL_TEST_TRANSFER = Claim(
     name="netsor_pc_external_test_transfer",
     used_by="Transfers a frozen-parameter row limit to parameter-dependent tests",
-    statement="Final test averages retain their rate or almost sure limit when the external parameters share the program randomness.",
+    statement=("Final test averages retain their rate or almost sure limit when the external parameters "
+               "share the program randomness."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+    {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
 {s : ℕ} (_hI : RateIdeal I s) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     (_hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi k))
     (_hf : (ParamControl f d.center ∧ Measurable (f d.center) ∧ RegAt (f d.center) d.limit) ∨
@@ -619,10 +623,12 @@ NETSOR_PC_EXTERNAL_TEST_TRANSFER = Claim(
 NETSOR_PC_INTERNAL_INDEPENDENT_RATE = Claim(
     name="netsor_pc_internal_independent_rate",
     used_by="Combines off-rank test estimates with parameter and rank tails",
-    statement="With independent external parameters, moment and test tails belong to the common rate ideal of parameter and rank deviations.",
+    statement=("With independent external parameters, moment and test tails belong to the common rate "
+               "ideal of parameter and rank deviations."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+    {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
 (_he : ExtLocal e) {s : ℕ} (_hI : RateIdeal I s)
     (_hm : ∀ n, Measurable (Θ n)) (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P)
     (_hΘ : ParamCvI I P Θ e.center)
@@ -666,10 +672,12 @@ NETSOR_PC_RANKSTABLEI_OF_DEGMOMENTFREE_A = Claim(
 NETSOR_PC_INTERNAL_INDEPENDENT_AS = Claim(
     name="netsor_pc_internal_independent_as",
     used_by="Almost-sure mode on a given coupling with independent parameters",
-    statement="Under eventual rank stability, moment and test averages with independent external parameters converge almost surely.",
+    statement=("Under eventual rank stability, moment and test averages with independent external "
+               "parameters converge almost surely."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+    {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 (_he : ExtLocal e) (_hm : ∀ n, Measurable (Θ n))
     (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P) (_hΘ : ConvergesAS P Θ e.center)
     (_hR : EventualRank e W Θ),
@@ -680,10 +688,12 @@ NETSOR_PC_INTERNAL_INDEPENDENT_AS = Claim(
 NETSOR_PC_EXTERNAL_READOUT_AS = Claim(
     name="netsor_pc_external_readout_as",
     used_by="Almost-sure mode with parameters used only by the readout",
-    statement="With eventual rank stability, final test averages converge almost surely even with dependent external readout parameters.",
+    statement=("With eventual rank stability, final test averages converge almost surely even with "
+               "dependent external readout parameters."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (p : Spec M) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+    {M l : ℕ} (p : Spec M) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 (θ₀ : Fin l → ℝ) (_hA : ClassALoc p) (_hΘ : ConvergesAS P Θ θ₀)
     (_hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0)),
   ExtConclusionAS (p.withReadoutParam θ₀) W Θ
@@ -725,7 +735,8 @@ NETSOR_PC_YANG_PROBABILITY = Claim(
 NETSOR_PC_YANG_PRODUCT_MODES = Claim(
     name="netsor_pc_yang_product_modes",
     used_by="Complete and almost-sure modes under a product coupling",
-    statement="Yang rank stability on the product coupling gives summable deviations and almost sure convergence of local averages.",
+    statement=("Yang rank stability on the product coupling gives summable deviations and almost sure "
+               "convergence of local averages."),
     terms=(),
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M)
@@ -739,7 +750,8 @@ NETSOR_PC_YANG_PRODUCT_MODES = Claim(
 NETSOR_PC_GOODBAD_SPLIT_MIXED = Claim(
     name="netsor_pc_goodbad_split_mixed",
     used_by="Mean errors for inputs, moments and tests at each stage",
-    statement="Mixed-growth row errors converge to zero in empirical mean q-th power under quadratic row closeness and tight selected moments.",
+    statement=("Mixed-growth row errors converge to zero in empirical mean q-th power under quadratic row "
+               "closeness and tight selected moments."),
     terms=(),
     lean_identity=r"""
 ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
@@ -770,7 +782,8 @@ NETSOR_PC_MOMBDD_CHARACTERIZATION = Claim(
 NETSOR_PC_OPPOSITE_MASTER = Claim(
     name="netsor_pc_opposite_master",
     used_by="Obtains local readouts from the opposite-class rank hypothesis",
-    statement="Opposite-orientation rank stability implies tight empirical moments and convergence of local class A averages.",
+    statement=("Opposite-orientation rank stability implies tight empirical moments and convergence of "
+               "local class A averages."),
     terms=(),
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M)
@@ -783,7 +796,8 @@ NETSOR_PC_MIXED_MASTER = Claim(
     name="netsor_pc_mixed_master",
     used_by="Moment and test limits without external parameters",
     statement=("Under mixed-growth bounds, selected empirical moments are tight and admissible moment "
-               "and test averages converge in probability to their frozen limits. For each earlier input of the opposite class of a selected coordinate, "
+               "and test averages converge in probability to their frozen limits. For each earlier input "
+               "of the opposite class of a selected coordinate, "
                "the limit pivot must be nonzero or the probability of a nonzero empirical pivot must tend to zero, "
                "and the input must have local polynomial growth in the selected row coordinates alone. "
                "No other rank hypothesis is required."),
@@ -806,7 +820,8 @@ NETSOR_PC_LINQUAD_MASTER = Claim(
                "frozen limits, without rank stability."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+    {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 (_he : ExtLocal e)
     (_hΘ : ParamCvI ProbRate P Θ e.center)
     (_hi : ∀ a < e.K, DegreeAtMost 1 (e.φ a) ((fun b => e.limit.mstar b), e.center))
@@ -828,7 +843,8 @@ NETSOR_PC_DRIVEN_MIXED_MASTER = Claim(
                "No other rank hypothesis is required."),
     terms=(),
     lean_identity=r"""
-∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+    {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 (_he : ExtLocal e)
     (_hΘ : ParamCvI ProbRate P Θ e.center) (S : Set ℕ) (_hS : DrivenOpp e W Θ S)
     (_hf : PrefixFree e S)

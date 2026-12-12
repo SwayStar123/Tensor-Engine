@@ -1761,6 +1761,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **Tensor Programs master theorem (2026-12-12).** One Gaussian resampling law, off-rank stage induction and
+  envelope LLN cover local class 𝒜, jointly PL and piecewise programs under rate-ideal pivot control.
+  Moment-free, reuse, transpose and fresh-matrix limits are specializations; see P0.4 in `formalization.md`.
+
 - **All-orders gauge-cone implication refuted in general** (P0.7.5, 2026-10-22).  An exact three-variable LP has a
   finite lexicographic maximum outside the engine solution's certified one-sided gauge cone.  Shipped solves remain open.
 

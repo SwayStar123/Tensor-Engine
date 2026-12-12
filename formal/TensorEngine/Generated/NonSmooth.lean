@@ -313,7 +313,8 @@ def netsor_pc_independent_off_rank_identity : Prop :=
 /-- Final test averages retain their rate or almost sure limit when the external parameters share the program randomness.
     Used by: Transfers a frozen-parameter row limit to parameter-dependent tests. -/
 def netsor_pc_external_test_transfer_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+      {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
   {s : ℕ} (_hI : RateIdeal I s) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
       (_hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi k))
       (_hf : (ParamControl f d.center ∧ Measurable (f d.center) ∧ RegAt (f d.center) d.limit) ∨
@@ -330,7 +331,8 @@ def netsor_pc_external_test_transfer_identity : Prop :=
 /-- With independent external parameters, moment and test tails belong to the common rate ideal of parameter and rank deviations.
     Used by: Combines off-rank test estimates with parameter and rank tails. -/
 def netsor_pc_internal_independent_rate_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+      {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
   (_he : ExtLocal e) {s : ℕ} (_hI : RateIdeal I s)
       (_hm : ∀ n, Measurable (Θ n)) (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P)
       (_hΘ : ParamCvI I P Θ e.center)
@@ -358,7 +360,8 @@ def netsor_pc_rankstablei_of_degmomentfree_a_identity : Prop :=
 /-- Under eventual rank stability, moment and test averages with independent external parameters converge almost surely.
     Used by: Almost-sure mode on a given coupling with independent parameters. -/
 def netsor_pc_internal_independent_as_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+      {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (_he : ExtLocal e) (_hm : ∀ n, Measurable (Θ n))
       (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P) (_hΘ : ConvergesAS P Θ e.center)
       (_hR : EventualRank e W Θ),
@@ -367,7 +370,8 @@ def netsor_pc_internal_independent_as_identity : Prop :=
 /-- With eventual rank stability, final test averages converge almost surely even with dependent external readout parameters.
     Used by: Almost-sure mode with parameters used only by the readout. -/
 def netsor_pc_external_readout_as_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (p : Spec M) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+      {M l : ℕ} (p : Spec M) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (θ₀ : Fin l → ℝ) (_hA : ClassALoc p) (_hΘ : ConvergesAS P Θ θ₀)
       (_hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0)),
     ExtConclusionAS (p.withReadoutParam θ₀) W Θ
@@ -443,7 +447,8 @@ def netsor_pc_mixed_master_identity : Prop :=
 /-- With at-most-linear row growth of inputs and at-most-quadratic row growth of moments and tests, anticipative parameters give convergence in probability of moment and test averages to their frozen limits, without rank stability.
     Used by: Rank-free limits under linear and quadratic growth. -/
 def netsor_pc_linquad_master_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+      {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (_he : ExtLocal e)
       (_hΘ : ParamCvI ProbRate P Θ e.center)
       (_hi : ∀ a < e.K, DegreeAtMost 1 (e.φ a) ((fun b => e.limit.mstar b), e.center))
@@ -455,7 +460,8 @@ def netsor_pc_linquad_master_identity : Prop :=
 /-- With converging anticipative parameters, a parameter-free selected prefix and mixed-growth bounds, selected empirical moments are tight and admissible moment and test averages converge in probability to their frozen limits. For each earlier input of the opposite class of a selected coordinate, the limit pivot must be nonzero or the probability of a nonzero empirical pivot must tend to zero, and the input must have local polynomial growth in the selected row coordinates alone. No other rank hypothesis is required.
     Used by: Selected-prefix comparison and mixed-growth readouts with anticipative parameters. -/
 def netsor_pc_driven_mixed_master_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+      {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (_he : ExtLocal e)
       (_hΘ : ParamCvI ProbRate P Θ e.center) (S : Set ℕ) (_hS : DrivenOpp e W Θ S)
       (_hf : PrefixFree e S)

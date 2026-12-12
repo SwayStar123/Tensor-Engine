@@ -1398,7 +1398,7 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   b*_t = E[∂x̃^t/∂Ẑ_s] (total derivative; differentiable pseudo-Lipschitz φ, so relu excluded); GIA at t iff that
   expectation vanishes; = 0 for a backward signal not depending on the forward output, = σ_t for loss ½‖h‖²
   (`gaussian_stein`, `netsor_transpose_zdot`)
-- [x] K4: the used-once theorem (`Limits.netsor_master`) is a corollary of the reuse theorem (law equality of
+- [x] The used-once theorem (`Limits.netsor_master`) is a corollary of the reuse theorem (law equality of
   the nested and flat presentations; limStage diagonal = √progVar) (`netsor_used_once_from_reuse`)
 - [x] Stage 3, general NETSOR⊤ part I: exact resampling at every width for any forward and transposed uses in any order
   (only measurable φ) by `GenX.resampleGen_law` at `rowX` (`netsor_general_resample_law`); the no-transpose and
@@ -2638,9 +2638,12 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
 
 ### P0.4 Tensor Programs Master Theorem, staged (workstream D)
 
-Stages: (1) single-matrix Gaussian conditioning (completed; the original Monte Carlo failure remains unreproduced, its
-root cause is unverified); (2) NETSOR in probability; (3) NETSOR⊤; (4) training (TP4). Plus the remaining L2 / L3
-items above. Rounds 4-6 are done (`docs/done.md`). Open:
+For square Gaussian programs, `GenX.resampleGen_joint` gives the finite-width law. One induction
+(`uniform_stage_off_rank`) controls every prefix away from rank failures. `ParamControlled.master`
+combines local class 𝒜 regularity with pivot control in a rate ideal: joint PL and piecewise maps with
+atom-free kinks, nondegenerate or rank-stable, in probability, with summable tails or at any polynomial order.
+Summable tails give almost-sure convergence. Moment-free inputs are rank stable; row-wise NETSOR⊤,
+forward-only reuse, one forward/backward pair per matrix and fresh matrices follow by specialization.
 
 - **Almost-sure convergence** (`claims/programs_as.py`). The rank-free fixed-tolerance bounds for
   pseudo-Lipschitz tests are O(n⁻ˢ) for every s in NETSOR⊤ and O(n⁻²) for jointly PL NETSOR⊤+.
@@ -3124,6 +3127,11 @@ regenerates it, ~20 min; `docs/done.md` "P0.8.4 formalization map"). (a), (b) do
 Completed; see `done.md` ("P0.8.5 Rule-model drift").
 
 ## Open Lean refactors and tooling
+
+The parametric LLN uses one envelope estimate (`Rate.lln_envelope`, `envelope_bad_subset`).
+Separate arguments handle frozen comparisons, Borel kernels by restricted absolute continuity,
+non-Gaussian entries and outer products. Only `OuterRate/Shadow` and `RatesGeneral/ParamMain` also
+induct on empirical parameters: they track explicit error bounds rather than membership in a rate ideal.
 
 ### Lean helper duplicates (trains 7 and 9 audits)
 - tanh: `hasDerivAt_tanh'` / `GenX.hasDerivAt_tanh` / `Univ.hasDerivAt_tanh` / `UniformInTime.Tanh.tanh_deriv`; private
