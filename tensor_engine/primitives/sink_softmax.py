@@ -39,7 +39,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
+from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive,
                    UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
                    visible_keys, weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_forward, softmax_pairs, softmax_sums
@@ -55,7 +55,6 @@ class SinkSoftmax(Primitive):
     unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice
-    layout_preserving = True
 
     def defn(self, op):
         dims = term.features(op.param.out_dims)
@@ -67,9 +66,6 @@ class SinkSoftmax(Primitive):
 
         return term.Defn(softmax.row_weights(op, sink), execute)
 
-    def keeps_entries(self, op):
-        return False
-
     def index_map(self, op):
         # over the keys of each query, those at or before it under a causal mask
         return IndexMap((Map(keys="prefix" if op.attrs["mask"] == "causal" else "all"),), None)
@@ -79,7 +75,6 @@ class SinkSoftmax(Primitive):
 
     builders = ("sink_softmax",)
 
-    sums = Sums.DECLARED
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: Mask = "none",

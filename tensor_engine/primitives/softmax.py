@@ -22,7 +22,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, at_least
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
+                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
                    finite_keys, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys, unmasked)
 from .base import ForwardSum
@@ -81,16 +81,11 @@ class Softmax(Primitive):
     unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice of its dims
-    sums = Sums.DECLARED
-    layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
 
     def defn(self, op):
         return term.Defn(row_weights(op), lambda xs, w, ctx: softmax(xs[0], _mask(op)))
-
-    def keeps_entries(self, op):
-        return False
 
     def index_map(self, op):
         extent = _declared_key_extent(op)
