@@ -13,7 +13,7 @@ import pytest
 import torch
 from scipy import stats
 
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, solve, torch_ops, validate)
 from tensor_engine.assumptions import (BROAD_PREMISE_EXPORT, CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE,
@@ -604,7 +604,7 @@ def _radial_head_graph(radial: bool) -> Graph:
     n = g.dim("hidden", width=1)
     y = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "ln")
     if radial:
-        g.loss(y, CROSS_ENTROPY)
+        g.loss(y, Objective("mse", "sum", "mean", "mean"))  # the radial head executes half the squared norm
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     return g
 
