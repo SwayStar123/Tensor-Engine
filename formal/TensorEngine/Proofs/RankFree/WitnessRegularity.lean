@@ -100,7 +100,9 @@ lemma oscillation_of_modulus {k l p : ℕ} {f : Kernel k l} {ν : Measure (Row k
     · exact mul_le_mul_of_nonneg_right (hw r hr).2 (by positivity)
   · have he (r : ℝ) : ∫ u, D r u ∂ν = w r * ∫ u, (1 + ‖u‖) ^ p ∂ν := integral_const_mul _ _
     simp only [he]
-    simpa only [h0, zero_mul] using
-      ((ht.mul continuousAt_const).tendsto.mono_left nhdsWithin_le_nhds)
+    let C := ∫ u, (1 + ‖u‖) ^ p ∂ν
+    have ht' : Tendsto (fun r : ℝ => w r * C) (𝓝 (0 : ℝ)) (𝓝 (w 0 * C)) :=
+      ht.tendsto.mul tendsto_const_nhds
+    simpa only [C, h0, zero_mul] using ht'.mono_left nhdsWithin_le_nhds
 
 end TensorEngine.Programs.RankFree
