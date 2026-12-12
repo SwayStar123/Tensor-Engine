@@ -11,7 +11,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim
 
-open Programs Programs.Measurable
+open Programs
 
 variable {N m : ℕ}
 
