@@ -221,6 +221,8 @@ class MaskedAttention(nn.Module):
         q, k, v = (f(x).view(batch, length, 2, width // 2).transpose(1, 2) for f in (self.q, self.k, self.v))
         if self.form == "sdpa":
             out = F.scaled_dot_product_attention(q, k, v, attn_mask=self.visible)
+        elif self.form == "is_causal":
+            out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         else:
             scores = FILLS[self.form](q @ k.transpose(-1, -2) * (width // 2) ** -0.5, self.visible)
             out = scores.softmax(-1) @ v
@@ -263,15 +265,22 @@ LOWER = torch.tril(torch.ones(SEQ, SEQ, dtype=torch.bool))
 
 
 class SegmentSum(nn.Module):
-    def __init__(self, width):
+    def __init__(self, width, fill=-torch.inf, by_batch=False):
         super().__init__()
+        self.fill, self.by_batch = fill, by_batch
+        if by_batch:
+            self.register_buffer("cutoffs", (~LOWER).long() * 3)
         self.a = nn.Linear(3, 2, bias=False)
         self.x = nn.Linear(3, width, bias=False)
         self.out = nn.Linear(width, 2, bias=False)
 
+    def hidden(self, u):
+        return u.size(0) < self.cutoffs if self.by_batch else ~LOWER
+
     def forward(self, u):
         cs = torch.cumsum(torch.sigmoid(self.a(u)), dim=1).transpose(1, 2)
-        decay = torch.exp((cs.unsqueeze(-1) - cs.unsqueeze(-2)).masked_fill(~LOWER, -torch.inf))
+        gap = cs.unsqueeze(-1) - cs.unsqueeze(-2)
+        decay = torch.exp(gap.masked_fill(self.hidden(u), self.fill))
         return self.out(torch.einsum("bls,bsp->blp", decay.mean(1), self.x(u)))
 
 
