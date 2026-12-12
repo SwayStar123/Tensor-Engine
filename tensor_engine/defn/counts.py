@@ -1,13 +1,14 @@
 """What a primitive's term says of its sums (D2): each named contraction, reduction and recurrence adds its summed
 labels' terms per output entry (`Primitive.forward_sums`). A label a `Sel` masks counts its selected entries; a
-one-hot operand's label selects one term, no sum. A summed feature label anchors its coordinate at a slot it names
-(`ForwardSum.axes`) unless a `Sel` keeps fewer than all its entries at some size; a sum over one anchored coordinate whose length
-is a declared count (`Primitive.count_dims`) is that count's other spelling (`ForwardSum.count_alias`)."""
+one-hot operand's label selects one term, no sum. A summed feature label anchors its coordinate at the first input or
+parameter slot it names (`ForwardSum.axes`; a physical axis where the layout leaves the slot unproven), unless a `Sel`
+keeps fewer than all its entries at some size; one kept whole is the declared count of its selection's size
+(`ForwardSum.count_alias`)."""
 from __future__ import annotations
 
 from ..exponents import ONE
 from ..graph import Dim, Op
-from ..primitives.base import ForwardSum
+from ..primitives.base import ForwardSum, feature_sum_axis
 from . import reads, term
 
 
@@ -23,15 +24,28 @@ def _support(t: term.Term) -> dict:
     return {}
 
 
+def _anchor(op: Op, slot: tuple):
+    """``slot``, or its physical axis where the input's recorded layout does not prove which repeated dim it is."""
+    if slot[0] != "in" or (layout := op.inputs[slot[1]].physical_layout) is None:
+        return slot
+    dims = op.inputs[slot[1]].dims
+    d = dims[slot[2]]
+    axis = [a for a, e in enumerate(layout) if e == d][dims[:slot[2]].count(d)]
+    return feature_sum_axis(slot[1], layout, dims, axis, d)
+
+
 def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[ForwardSum, ...]:
     named = {lab: [s for s in found if s[0] != "out"] for lab, found in reads.slots(op, defn).items()}
 
     def total(what: str, labels, operands) -> ForwardSum:
         supports = {lab: k for a in operands for lab, k in _support(a).items()}
         length = sum((supports[lab].k if lab in supports else lab.terms for lab in labels), ONE)
-        axes = tuple(named[lab][0] for lab in labels if lab.sort == term.FEATURE and named.get(lab)
-                     and (lab not in supports or supports[lab].every)) or None
-        alias = next((d.name for d in counts if axes is not None and len(axes) == 1 and d.size == length), None)
+        kept = [lab for lab in labels if lab.sort == term.FEATURE and (lab not in supports or supports[lab].every)]
+        if unnamed := [lab.name for lab in kept if not named.get(lab)]:
+            raise ValueError(f"{op.kind}: summed labels {unnamed} name no input or parameter slot")
+        axes = tuple(_anchor(op, named[lab][0]) for lab in kept) or None
+        whole = [supports[lab].k for lab in kept if lab in supports]
+        alias = next((d.name for d in counts if len(kept) == 1 and whole and d.size == whole[0]), None)
         return ForwardSum(what, length, False, axes, count_alias=alias)
 
     sums = []
@@ -45,5 +59,5 @@ def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[Forw
         elif isinstance(t, term.Red):
             sums.append(total(t.name, t.over, (t.arg,)))
         else:
-            sums.append(ForwardSum(t.name, t.memory, False, None))
+            sums.append(ForwardSum(t.name, t.memory, False, axes=None))
     return tuple(sums)

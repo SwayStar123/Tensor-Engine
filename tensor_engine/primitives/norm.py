@@ -236,7 +236,7 @@ def _labels(op) -> tuple[tuple, tuple]:
             name = "b" if e.expr == "batch" else "p"
             counts[name] = counts.get(name, ONE) + e.scale
     b, p = term.Label("b", term.BATCH, count=counts.get("b")), term.Label("p", term.POSITION, count=counts.get("p"))
-    reduced = [_occurrence(labels, e, k, reduction.extents) if isinstance(e, Dim) else
+    reduced = [_reduced(x, labels, k, reduction) if isinstance(e, Dim) else
                b if e.expr == "batch" else p for k, e in enumerate(reduction.extents)]
     over = tuple(dict.fromkeys(reduced))
     default = term.laid_out(x, labels, b, p)
@@ -252,6 +252,16 @@ def _labels(op) -> tuple[tuple, tuple]:
         return default, over
     order = [at[k] for k in range(len(at))]
     return tuple(lab for k, lab in enumerate(order) if k == 0 or lab != order[k - 1]), over
+
+
+def _reduced(x, labels, k: int, reduction) -> "term.Label":
+    """The label of the reduction's ``k``-th extent (a dim): the occurrence of it at its named axis of the executed
+    layout, where that axis holds it; else by its occurrence among the extents."""
+    d, layout = reduction.extents[k], x.physical_layout or ("batch", "positions", *x.dims)
+    a = None if reduction.axes is None else reduction.axes[k] % len(layout)
+    if a is None or layout[a] != d:
+        return _occurrence(labels, d, k, reduction.extents)
+    return [lab for lab in labels if lab.dim == d][layout[:a].count(d)]
 
 
 def _occurrence(labels, d, k: int, dims) -> "term.Label":
