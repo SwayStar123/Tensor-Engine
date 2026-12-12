@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeedData
 
 open Set Finset MeasureTheory Filter
 open scoped ENNReal Topology Classical
@@ -12,9 +12,6 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
 variable {q : StagePolicy L}
 
-/- The remaining legacy entry points are kept only while proofs are migrated
-   to TerminalWindowTransfer, WindowSeeds, and ScalarStep. Their population,
-   resampling law and deterministic scalar equations already use WindowCore. -/
 /-- Transfer after exact/dead reconstruction or the event-restricted cutoff. -/
 lemma active_window_transfer (hs : Invariant P v p F q k) (c : C) {f : Row k × Row L → ℝ}
     (hf : Admitted P p q (P.classTest c f)) :
@@ -23,27 +20,6 @@ lemma active_window_transfer (hs : Invariant P v p F q k) (c : C) {f : Row k × 
         f (P.mask c (P.resampled v n E i), P.scalars n (P.resampled v n E))) -
           P.realLimit p c f|} := by
   sorry
-
-/-- The seed tuple comprises both retained Grams, same/cross regressors and the opposite fourth moment. -/
-def SeedTests (P : Program C M L) (p : Scales) (k : ℕ) : Set (C × (Row k × Row L → ℝ)) :=
-  let X := P.keep p k (cls P.mat P.tr k)
-  let U := P.keep p k (oppClass P.mat P.tr k)
-  let x := fun a (u : Row k × Row L) =>
-    if h : a ≤ k then p.σ a * P.gate a (GenX.restrRow h u.1) u.2 else 0
-  {t | (t.1 = P.inputClass k ∧
-    ((∃ a ∈ insert k X, ∃ b ∈ insert k X, t.2 = fun u => x a u * x b u) ∨
-     (∃ a ∈ U, ∃ b ∈ insert k X, t.2 = fun u => eg u.1 a * x b u))) ∨
-    (t.1 = P.outputClass k ∧
-    ((∃ a ∈ U, ∃ b ∈ U, t.2 = fun u => x a u * x b u) ∨
-      t.2 = fun u => (∑ a ∈ U, x a u ^ 2) ^ 2))}
-
-/-- The seed window averages converge before intersecting the next rank condition. -/
-def SeedRates (P : Program C M L) (v : Convention) (p : Scales)
-    (F : Filter (PosProfile C)) (q : StagePolicy L) (k : ℕ) : Prop :=
-  ∀ t ∈ SeedTests P p k, ∀ ε > (0 : ℝ), resRate F fun n =>
-    restrict P v p q n k ∩ {E | ε ≤ |winAvg (n.1 t.1)
-      (fun i => t.2 (P.resampled v n E i, P.scalars n (P.resampled v n E))) -
-        ∫ u, t.2 (u, (P.pop p k).θ) ∂(P.pop p k).law|}
 
 /-- Products and moment envelopes give the window seeds at their input/output classes. -/
 lemma active_seed_rates (h : Valid P p q K) (hk : k < K)
