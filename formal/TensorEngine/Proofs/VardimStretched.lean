@@ -43,4 +43,10 @@ theorem vardim_borel_no_uniform_exponent_identity_holds : vardim_borel_no_unifor
 theorem vardim_borel_g6_identity_holds : vardim_borel_g6_identity :=
   VardimReal.BorelTails.vardim_borel_g6
 
+theorem vardim_borel_depth_sharp_identity_holds : vardim_borel_depth_sharp_identity :=
+  VardimReal.BorelTails.vardim_borel_depth_sharp
+
+theorem vardim_borel_box_sharp_identity_holds : vardim_borel_box_sharp_identity :=
+  VardimReal.BorelTails.vardim_borel_box_sharp
+
 end TensorEngine

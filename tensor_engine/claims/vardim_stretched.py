@@ -9,6 +9,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimRate.BetaStar.Schedule",
     "TensorEngine.Proofs.VardimRate.BorelTails.SingleRow",
     "TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample",
+    "TensorEngine.Proofs.VardimRate.BorelTails.Sharp",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")
@@ -286,12 +287,44 @@ open VardimReal VardimReal.BorelTails in
 """,
 )
 
+VARDIM_BOREL_DEPTH_SHARP = Claim(
+    name="vardim_borel_depth_sharp",
+    used_by="No rule consumes this claim",
+    statement="Both with and without transposes, a moment-free square witness attains the depth exponent at any prescribed positive cost constant.",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+    (a : ℝ) (_ha : 0 < a),
+  ∃ P : BorelTails.Observable C, DepthClass forward D q b P ∧ ∃ ε > (0 : ℝ),
+    LocalLower P (fun _ => 1) (fun x => x ^ orientedExponent forward D q b) a ε
+""",
+)
+
+VARDIM_BOREL_BOX_SHARP = Claim(
+    name="vardim_borel_box_sharp",
+    used_by="No rule consumes this claim",
+    statement="At every positive cost constant a square witness attains the polynomial Borel depth exponent on the balanced box, for integer labels.",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+    (R a : ℝ) (_hR : 1 ≤ R) (_ha : 0 < a),
+  ∃ P : BorelTails.Observable C, DepthClass false D q b P ∧ ∃ ε > (0 : ℝ),
+    ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n ∈ box R, N ≤ minDim n →
+      ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
+        BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) ε
+""",
+)
+
 CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDIM_FORWARD_STRETCHED_IFF,
           VARDIM_LIPSCHITZ_BALANCED_RATE, VARDIM_LIPSCHITZ_STRETCHED_IFF,
           VARDIM_BETA_STAR_RATE, VARDIM_BETA_STAR_SHARP, VARDIM_BETA_STAR_THREE, VARDIM_BETA_STAR_STRETCHED_IFF,
           VARDIM_BOREL_POWER_LOWER,
           VARDIM_BOREL_CONTROLLED_LOWER,
           VARDIM_BOREL_NO_UNIFORM_EXPONENT,
-          VARDIM_BOREL_G6)
+          VARDIM_BOREL_G6,
+          VARDIM_BOREL_DEPTH_SHARP,
+          VARDIM_BOREL_BOX_SHARP)
 
 __all__ = claim_exports(globals())

@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.Schedule
 import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
 import TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample
+import TensorEngine.Proofs.VardimRate.BorelTails.Sharp
 open MeasureTheory
 open ProbabilityTheory
 open Filter
@@ -149,5 +150,25 @@ def vardim_borel_g6_identity : Prop :=
         ¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
           false (indicatorTest A)) (profileAtTop Bool)
           (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))
+
+/-- Both with and without transposes, a moment-free square witness attains the depth exponent at any prescribed positive cost constant.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_depth_sharp_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+      (a : ℝ) (_ha : 0 < a),
+    ∃ P : BorelTails.Observable C, DepthClass forward D q b P ∧ ∃ ε > (0 : ℝ),
+      LocalLower P (fun _ => 1) (fun x => x ^ orientedExponent forward D q b) a ε
+
+/-- At every positive cost constant a square witness attains the polynomial Borel depth exponent on the balanced box, for integer labels.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_box_sharp_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D q b : ℕ) (_hD : 1 ≤ D) (_hq : 1 ≤ q)
+      (R a : ℝ) (_hR : 1 ≤ R) (_ha : 0 < a),
+    ∃ P : BorelTails.Observable C, DepthClass false D q b P ∧ ∃ ε > (0 : ℝ),
+      ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n ∈ box R, N ≤ minDim n →
+        ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
+          BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) ε
 
 end TensorEngine
