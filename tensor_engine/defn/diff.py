@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from .term import (POSITION, Aff, Co, Const, Defn, Ein, Fold, Input, Move, Param, Rec, Red, Sel, Slot, Stop, Term,
-                   co, ein, walk)
+                   co, walk)
 
 
 def _literal(x):
@@ -58,6 +58,12 @@ def _partial(t: Co, i: int):
 
 
 @dataclass(frozen=True, eq=False)
+class Differential(Ein):
+    """Match the primal shape after the labelled product. Like is a shape dependency only."""
+    like: Term = None
+
+
+@dataclass(frozen=True, eq=False)
 class Transpose(Term):
     """Scatter through an index map or expand a reduced cotangent in the original groups."""
     source: Move | Red
@@ -81,6 +87,8 @@ def _states(t):
 def _weight(t):
     x = t.arg
     if t.how == "max":
+        if t.first is not None:
+            return co("winner", x, t.first, attr=t.over)
         ties = co("equal", x, t)
         return co("div", ties, replace(t, how="sum", arg=ties, name=None))
     if t.how == "prod":
@@ -121,10 +129,10 @@ def _push(t, ds):
         if d is None:
             continue
         if isinstance(t, Ein):
-            out = _plus(out, ein(t.labels, *t.args[:i], d, *t.args[i + 1:]))
+            out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]), like=t))
         elif isinstance(t, Co) and (p := _partial(t, i)) is not None:
             args = (d, p) if set(t.labels) <= set(d.labels + p.labels) else (d, p, co("ones_like", t))
-            out = _plus(out, ein(t.labels, *args))
+            out = _plus(out, Differential(t.labels, args, like=t))
     return out
 
 
@@ -167,7 +175,7 @@ def _pull(t, g):
                 if p is None:
                     continue
                 args = (g, p)
-            yield a, ein(a.labels, *args)
+            yield a, Differential(a.labels, args, like=a)
     elif t.operands:
         raise NotImplementedError(type(t))
 
@@ -191,9 +199,15 @@ def _leaves(defn):
             yield t.index, t
 
 
+def _scaled(t, v):
+    if isinstance(t, Param) and t.differential is not None:
+        return co("mul", v, t.differential)
+    return v
+
+
 def tangent(defn: Defn, index: int | None, seed: Term | None = None) -> Term | None:
     """Directional derivative for input index, or the parameter (None)."""
-    env = {t: seed or Slot(t.labels) for i, t in _leaves(defn) if i == index}
+    env = {t: _scaled(t, seed or Slot(t.labels)) for i, t in _leaves(defn) if i == index}
     return _forward((defn.out,), env).get(defn.out)
 
 
@@ -203,5 +217,5 @@ def adjoint(defn: Defn, seed: Term | None = None) -> dict[int | None, Term]:
     result = {}
     for i, t in _leaves(defn):
         if t in env:
-            result[i] = _plus(result.get(i), env[t])
+            result[i] = _plus(result.get(i), _scaled(t, env[t]))
     return result

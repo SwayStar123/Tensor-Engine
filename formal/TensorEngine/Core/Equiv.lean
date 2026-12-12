@@ -23,6 +23,8 @@ structure Program where
 
 def Program.tag (p : Program) (i : Nat) := (p.detail.getD i {}).tag
 
+def Program.storage (p : Program) := p.t.labels.any (·.sort == .storage)
+
 def Program.count (p : Program) := p.xs.length + p.param.toNat
 
 def Program.slot (p : Program) (i : Nat) : Option Nat :=

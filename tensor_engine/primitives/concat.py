@@ -1,23 +1,21 @@
 """Concatenate feature axes, or concatenate a recorded physical batch, position, or spatial axis."""
 from __future__ import annotations
 
-import math
 from fractions import Fraction
 from typing import Literal, get_args
 
 import numpy as np
 
-from ..defn import term
+from ..defn import movement, term
 from .. import lineage, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
-                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, own_sum,
+from .base import (first_order, HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
+                   Primitive, Sums, attr_axes, contracted_pairs, own_sum,
                    pairwise_contractions, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
@@ -50,13 +48,24 @@ Along = Literal["features", "positions"]
 ALONG = get_args(Along)
 
 
+def _exact_lead(x, n):
+    """Equal extent expressions identify the same length; equal scaling exponents do not."""
+    def recorded(value):
+        if isinstance(value, tuple):
+            return value[0] == "input" or all(map(recorded, value[1:]))
+        return value == "batch" or isinstance(value, (int, Dim))
+
+    layout = x.physical_layout
+    if layout is None or len(layout) != n + len(x.dims) or layout[n:] != x.dims:
+        return None
+    return layout[:n] if all(map(recorded, layout[:n])) else None
+
+
 def _lead_source(t):
     """Trace a trailing-feature map to the tensor supplying its leading axes."""
     from . import of
     while (op := t.producer) is not None and len(op.inputs) == 1:
         defn = of(op).defn(op)
-        if defn is None:
-            break
         nodes = term.walk(defn.out)
         inputs = [n for n in nodes if isinstance(n, term.Input)]
         if len(inputs) != 1:
@@ -73,6 +82,9 @@ def _lead_source(t):
 
 def _broadcast(inputs, lead, args):
     """Unrelated operands can have singleton leading axes, each copied to the common length."""
+    extents = {_exact_lead(x, len(lead)) for x in inputs}
+    if None not in extents and len(extents) == 1:
+        return args
     if len(inputs) < 2 or len({_lead_source(x) for x in inputs}) == 1:
         return args
     parts = [tuple(term.Label(f"{lab.name}:part{i}", lab.sort) for lab in lead) for i in range(len(inputs))]
@@ -109,7 +121,6 @@ class Concat(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
     joins_operands = True
 
     rule_set = rulelang.RuleSet(
@@ -176,7 +187,7 @@ class Concat(Gather, Primitive):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
 
     def convex_read(self, op, t, weights):
-        if not weights and op.attrs["along"] == "positions" and op.attrs.get("physical_axis", 2) == 2:
+        if not weights and op.attrs["along"] == "positions" and _joined_axis(op, _rank(op.output)) == 2:
             return ConvexRead(weights=False)
         return None
 
@@ -241,39 +252,8 @@ class Concat(Gather, Primitive):
     def forward_zero(self, op, z, pz):
         return all(z)
 
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # checks its axes
-
-    def lipschitz(self, op, xs, weight, ctx):
-        norms = {x.norm for x in xs}
-        if op.attrs.get("along") == "positions":
-            # the parts' slots side by side: a per-slot norm is the parts' largest (the change at most their sum);
-            # along a pairwise tensor's keys its key sums add
-            keys = None if any(x.keys is None for x in xs) else sum(x.keys for x in xs)
-            if norms == {"keys_l1"}:
-                return OpBound(("keys_l1",) * len(xs), (const(1.0),) * len(xs), sum(x.size for x in xs),
-                               "keys_l1", keys=keys)
-            norm = norms.pop() if len(norms) == 1 and "keys_l1" not in norms else "rms"
-            return OpBound((norm,) * len(xs), (const(1.0),) * len(xs), largest(*(x.size_in(norm) for x in xs)), norm,
-                           keys=keys, also={"max": largest(*(x.size_in("max") for x in xs))})
-        if any(trailing(t) != feature_axes(t) for t in (*op.inputs, op.output)):
-            return no_rule(op, "no bound derived: it joins the trailing axes, which a layout places elsewhere than "
-                               "the features")
-        # the parts' slots joined: ms = sum_i n_i ms_i / n, so RMS <= sum_i sqrt(n_i / n) RMS_i; entries are the parts'
-        top = largest(*(x.size_in("max") for x in xs))
-        if norms == {"max"}:
-            return OpBound(("max",) * len(xs), (const(1.0),) * len(xs), top, "max", keys=xs[0].keys)
-        n = extent(ctx, op.output.dims)
-        share = [(extent(ctx, t.dims) / n) ** 0.5 for t in op.inputs]
-        size = sum(s * x.size_in("rms") for s, x in zip(share, xs))
-        return OpBound(("rms",) * len(xs), tuple(share), size, keys=xs[0].keys, also={"max": top})
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -292,9 +272,17 @@ class Concat(Gather, Primitive):
         lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
                           for k in range(1, n)))
         if op.attrs["along"] == "positions":
-            x = op.inputs[0]
-            labels = term.laid_out(x, features, split=True) if x.physical_layout and not pairwise else lead + features
+            layout = term.placement(op.inputs[0])
             j = _joined_axis(op, rank)
+            if layout is not None:
+                labels = (movement.axes(layout[:n], pairwise) + features if layout[n:] == op.output.dims
+                          else movement.axes(layout, pairwise))
+            elif layout is None and "physical_axis" in op.attrs and not pairwise:
+                j = op.attrs["physical_axis"]
+                labels = movement.at(j)
+            else:
+                labels = lead + features
+            j %= len(labels)
             joined = labels[j]
             parts = tuple(term.Label(f"part{i}", joined.sort) for i in range(len(op.inputs)))
         else:
@@ -319,98 +307,6 @@ class Concat(Gather, Primitive):
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
 
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, restrict_gradient
-        from ..use_kernels import Uses
-        if op.attrs.get("along") != "positions":
-            return self._features_first_step(op, xs, sc)
-        extents = [x.positions for x in xs]
-        if any(n is None for n in extents):
-            raise UnsupportedFirstStepError(self.kind, op, "position concat needs every input's position extent")
-        total = sum(extents)
-        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]
-        if sum(e > 1e-12 for e in energy) > 1:
-            raise UnsupportedFirstStepError(
-                self.kind, op, "position axis with several parts carrying signal: their uses' cross-part correlation is "
-                               "a joint law of the parts that their statistics (`Stat`, one per tensor) do not carry")
-        within = np.zeros((total, total))
-        across = np.zeros_like(within)
-        offset = 0
-        for x, n, e in zip(xs, extents, energy):
-            if e > 1e-12:
-                u = sc.uses_of(x)
-                factor = total / n
-                within[offset:offset + n, offset:offset + n] = factor * u.within
-                across[offset:offset + n, offset:offset + n] = factor * u.across_matrix
-            offset += n
-        uses = Uses(within, across)
-
-        def backward(g):
-            starts = np.cumsum([0, *extents[:-1]])
-            return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n)
-                         for start, n in zip(starts, extents))
-        rms = (sum(energy) / total) ** 0.5
-        return StepRule(backward, uses=uses, positions=total, rms=rms)
-
-    def _features_first_step(self, op, xs, sc):
-        """Parts of one mean square side by side: their size-weighted mixture; the backward hands each part its
-        coordinates of the gradient (`Stat.profile`)."""
-        from ..step_constants import StepRule, with_profile
-        from ..use_kernels import Uses
-        dims, axis = op.output.dims, op.attrs["joined"]
-        ms = [x.rms ** 2 for x in xs]
-        if any(not math.isclose(m, ms[0], rel_tol=1e-9) for m in ms):
-            raise UnsupportedFirstStepError(self.kind, op, f"feature parts of mean squares {ms}, not equal to rel_tol "
-                                                           "1e-9: its features differ in scale at every use, a law per "
-                                                           "feature (column) not derived")
-        if len({x.positions for x in xs}) > 1 or any(x.score_classes is not None for x in xs):
-            raise UnsupportedFirstStepError(self.kind, op, "feature parts with different position extents or score "
-                                                           "classes")
-        sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
-        w = [n / sum(sizes) for n in sizes]
-
-        def mean(values):
-            return sum(wi * v for wi, v in zip(w, values))
-        uses = [sc.uses_of(x) for x in xs]
-        spreads = [np.zeros_like(u.within) if u.spread_within is None else u.spread_within for u in uses]
-        laws = [(x.abs, x.kurt, u.within, u.across_matrix, spread, u.spread_across_matrix)
-                for x, u, spread in zip(xs, uses, spreads)]
-        if any(not np.allclose(a, b) for law in laws[1:] for a, b in zip(law, laws[0])):
-            sc.state(CONCAT_PARTS)
-        # the parts' correlations are one draw of their inputs (`CONCAT_PARTS`): their spreads' roots add
-        mixed = Uses(mean(u.within for u in uses), mean(u.across_matrix for u in uses),
-                     None if all(u.spread_within is None for u in uses) else mean(map(np.sqrt, spreads)) ** 2,
-                     mean(np.sqrt(u.spread_across_matrix) for u in uses) ** 2)
-        grid = np.arange(sc.ctx.numel(dims)).reshape([sc.ctx.size(d) for d in dims])
-        starts = np.cumsum([0, *(sc.ctx.size(t.dims[axis]) for t in op.inputs)])
-        parts = [np.take(grid, np.arange(a, b), axis=axis).reshape(-1) for a, b in zip(starts[:-1], starts[1:])]
-
-        def backward(g):
-            if g.score_rows is not None:
-                raise UnsupportedFirstStepError(self.kind, op, "a score gradient's row moments split over feature parts")
-            coordinates = np.ones(grid.size) if g.profile is None else g.profile
-            return tuple(with_profile(g, coordinates[part]) for part in parts)
-        # the size-weighted mean square (claims.CONCAT_FORWARD), and so of every per-coordinate moment
-        return StepRule(backward, abs_mean=mean(x.abs for x in xs), kurt=mean(x.kurt for x in xs), uses=mixed,
-                        positions=xs[0].positions, rms=math.sqrt(mean(ms)))
-
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
-        parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
-        if op.attrs.get("along") != "positions":
-            raise LimitRefusal(f"concat {op.output.name} along features is not executed")
-        import torch
-        pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
-        dim = 2 if pairwise else 1
-        axes = (("B", "P", "K") if pairwise else ("B", "P")) + tuple(op.output.dims)
-        out = model.tape.concat(xs, dim, axes, name)
-        if any(x.mask is not None for x in xs):
-            out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
-                                 dim)
-        return out
-
 
 def _joined_axis(op, rank: int) -> int:
     """The lead axis a positions concat joins, its parts of ``rank`` axes: recorded (a negative one counted from the
@@ -424,5 +320,5 @@ def _joined_axis(op, rank: int) -> int:
 def _rank(t) -> int:
     """``t``'s executed rank: its recorded layout's, else `GraphModel`'s (batch, positions, *dims), a pairwise
     tensor's keys after its queries."""
-    layout = t.physical_layout
+    layout = term.placement(t)
     return len(layout) if layout is not None else (3 if pairwise_contractions(t) else 2) + len(t.dims)

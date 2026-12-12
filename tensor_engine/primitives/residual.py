@@ -14,14 +14,12 @@ from .. import affine_lineage, coordinates, measurable, provenance, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..checks import Record
-from ..errors import FirstStepRefused, UnsupportedMeasurementError
+from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
-from ..lipschitz import OpBound, const, factor, normaliser
-from ..netsor import Combine, Outside
-from ..defn.rules import W, X, Y, derive
+from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, UNIT, Accumulation,
+from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, floor_read, identical_share, key_axis, mix, per_entry_support, stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
@@ -76,7 +74,6 @@ def summed_share(primitive, op, derivation) -> DepthShare:
                       mono_max(changes) if changes else None, reading, SUMMED_BOUND)
 
 
-
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
@@ -127,7 +124,7 @@ class _DerivedScales(dict):
     """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
 
 
-def _expression(x=X, branch=Y, depth=None, weight=None, over=(), eps=None):
+def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
     if weight is None:
         step = term.co("add", x, term.co("mul", branch, term.Fac()))
     else:
@@ -144,22 +141,25 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     constant_param = True                   # starts at ones
     stream_role = "update"
 
-    rule_set, assumes, own_stated = derive(kind, {False: _expression(), True: _expression(weight=W)})
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.writes, 2))
     claims = rule_set.claims()
 
     builders = ("residual",)
 
     def defn(self, op):
-        from .. import torch_ops
         x, branch = pointwise.inputs(op)
         weight = pointwise.weight(op) if _normalized(op) else None
-        out = _expression(x, branch, op.attrs["depth"], weight, term.features(op.output.dims), torch_ops.NORMALIZED_EPS)
+        eps = None
+        if weight is not None:
+            from ..torch_ops import NORMALIZED_EPS
+            eps = NORMALIZED_EPS
+        out = _expression(x, branch, op.attrs["depth"], weight, term.features(op.output.dims), eps)
 
         def execute(xs, w, ctx):
+            from .. import torch_ops
             stream, branch = xs[0].shape, xs[1].shape
             if op.output not in _KEY_AXES:
                 _KEY_AXES[op.output] = key_axis(op.inputs[0]), key_axis(op.inputs[1])
@@ -207,13 +207,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if op.param.trainable:
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
-
-    def netsor(self, op, ctx):
-        if _normalized(op):
-            return Outside(f"residual {op.output.name!r}: a normalised stream update is not a sum")
-        if op.factor is None:
-            return Outside(f"residual {op.output.name!r}: a branch factor the engine derives, with no stated width law")
-        return Combine((1.0, ctx.factor(op)))
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
@@ -413,44 +406,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                         "a normalised residual renormalises its sum" if _normalized(op) else None)
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        if _normalized(op):
-            return z[0] and (z[1] or pz)
-        return z[0] and z[1]
-
-    def backward_zero(self, op, z, pz):
-        if _normalized(op):                 # d b = a J^T g, d a = J^T g (b - s)
-            return [False, bool(pz)], z[0] and z[1]
-        return [False, False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if _normalized(op):
-            return d[0] or (dp and not (z1[0] and z1[1])) or (not pz0 and d[1])
-        return any(d)
-
     def constants(self, op, step):
         x, branch = step.constants
         return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return not _normalized(op)     # entrywise; the normalised variant normalises the trailing axes
-
-    def lipschitz(self, op, xs, weight, ctx):
-        x, b = (t.size_in("rms") for t in xs)
-        k = factor(ctx, op)
-        if not _normalized(op):
-            return OpBound(("rms", "rms"), (const(1.0), k), x + k * b)
-        # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
-        # whose output has RMS at most 1
-        from ..torch_ops import NORMALIZED_EPS
-        renorm = normaliser(op, NORMALIZED_EPS)
-        return OpBound(("rms", "rms"), ((1 + k * weight) * renorm, k * weight * renorm), const(1.0),
-                       weight=k * (x + b) * renorm)
-
-    def normalised_rms(self, op, xs, w, ctx):
-        x, b = xs
-        return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
 
     def predict(self, op, xs, ctx):
         out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
@@ -461,37 +419,3 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
         ~1, as for nGPT's alpha ~ 1/n_layers."""
         return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_scales
-        if _normalized(op):
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
-        a = sc.ctx.factor(op)
-        energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
-        uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None
-        branch = scaled(xs[1], a)
-        scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))   # none: flags kept
-                  if any(x.random_gram for x in xs) and sc.ctx.factor_scale is not None else None)
-        # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
-        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], branch), uses=uses,
-                        **sum_flags([xs[0], branch], scales, sc.ctx))
-
-    def limit(self, op, model, xs, layer, name):
-        """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its
-        `normalized_residual` with a zero step leaves h unchanged before renormalising)."""
-        from ..tp.series import Scalar
-        x, branch = xs
-        f = model.factor(op)
-        tape = model.tape
-        if not _normalized(op):
-            return tape.add(x, tape.scale(branch, f), name)
-        import torch
-
-        from .. import torch_ops
-        axes = model.act_axes(op.output)
-        diff = tape.add(branch, tape.scale(x, Scalar(-1.0)))
-        moved = tape.scale(tape.bilinear(torch_ops.gain, diff, model.param(op, layer), axes), f)
-        h = tape.add(x, moved)
-        zero, n_over = torch.zeros((), dtype=model.dtype), len(op.output.dims)
-        return model.smooth(lambda a: torch_ops.normalized_residual(a, a, zero, n_over=n_over), op, h, axes, name)

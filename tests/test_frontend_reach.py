@@ -5,14 +5,13 @@ import math
 import operator
 import re
 from fractions import Fraction
-from types import SimpleNamespace
 
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
@@ -22,7 +21,6 @@ from tensor_engine.fx_rewrites import (canonical_activations, explicit_equation,
                                        summed_stacks_promote_nothing)
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.act import range_claims
-from tensor_engine.primitives.concat import Concat
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import _node_positions
@@ -2411,12 +2409,63 @@ def test_a_narrow_with_a_traced_bound_is_a_slice_from_a_literal_start(start, len
     torch.testing.assert_close(narrows_as_slices(gm)(x, 3), x[1:4])
 
 
-@pytest.mark.parametrize("axis, layout", [(1, ("batch", ("add", 4, 3), "f")), (-2, ("batch", ("add", 4, 3), "f")),
-                                          (2, None), (3, None), (-4, None)])
-def test_a_position_concat_layout_reads_its_physical_axis(axis, layout):
+@pytest.mark.parametrize("axis,joined", [(1, True), (-2, True), (2, False), (3, False), (-4, False)])
+def test_a_position_concat_layout_reads_its_physical_axis(axis, joined):
     """The parts' extents add along the executed axis, negative as torch.cat takes it; the feature axis or one beyond
     the layout has none."""
-    part = lambda extent: SimpleNamespace(physical_layout=("batch", extent, "f"))  # noqa: E731
-    op = SimpleNamespace(attrs={"along": "positions", "physical_axis": axis}, inputs=[part(4), part(3)],
-                         output=SimpleNamespace(dims=("f",)))
-    assert Concat().output_layout(op) == layout
+    g = Graph()
+    d = g.dim("f")
+    parts = [g.input(name, d, encoding="dense") for name in ("left", "right")]
+    for x, n in zip(parts, (4, 3)):
+        x.layout = ("batch", n, d)
+    y = g.concat(parts, (d,), "cat", along="positions", physical_axis=axis)
+    assert y.physical_layout == (("batch", ("add", 4, 3), d) if joined else None)
+
+
+def _custom_gate(x, *, shift=1.):
+    return torch.special.expit(x + shift)
+
+
+def test_registered_function_binds_keywords_and_checks_the_graph():
+    from tensor_engine import register_definition
+    from tensor_engine.defn import term as t
+
+    def definition(x, *, shift):
+        return t.Defn(t.co("sigmoid", t.co("add", x, t.Const((), shift))))
+    remove = register_definition(_custom_gate, definition)
+    try:
+        traced = _trace(lambda m, x: _custom_gate(x, shift=2.), check=True)
+        assert _kinds(traced) == ["linear", "offset", "act", "linear"]
+        assert traced.graph.ops[1].attrs["value"] == 2.
+        assert derive_for(traced.graph, ADAM).scales["out.weight"].trained
+    finally:
+        remove()
+
+
+def test_registered_module_cannot_hide_a_wrong_definition():
+    from tensor_engine import register_definition
+    from tensor_engine.defn import term as t
+
+    class Gate(nn.Module):
+        def forward(self, x):
+            return torch.sigmoid(x)
+
+    class Model(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda m, x: m.gate(x))
+            self.gate = Gate()
+
+    remove = register_definition(Gate, lambda x: t.Defn(t.co("tanh", x)))
+    try:
+        with pytest.raises(FrontendError, match="disagree|differ|mismatch"):
+            trace(Model, TOKENS, (8, 16), {"x": "BTF"}, check=True)
+    finally:
+        remove()
+    # Removing a registration returns to tracing through the module.
+    assert trace(Model, TOKENS, (8, 16), {"x": "BTF"}).graph.ops[1].attrs["fn"] == "sigmoid"
+
+
+def test_compound_torch_binding_has_no_special_primitive():
+    traced = _trace(lambda m, x: F.tanhshrink(x), check=True)
+    assert _kinds(traced) == ["linear", "act", "scale", "add", "linear"]
+    assert traced.graph.ops[1].attrs["fn"] == "tanh"

@@ -4,43 +4,60 @@ The numerator reappears in the derivative: the input VJP subtracts the radial co
 centring, the constant. Treating the two factors as independent would lose the projection.
 """
 from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED
+from ..exponents import ONE
 from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
-from . import term
-from .rules import Reading, broadcast
+from . import contractions, term
+from .rules import Transfer, broadcast
 from .structure import projection
 
 
-def matches(variant, t):
-    """Centring and the square must have the same group partition."""
+def parts(t):
+    """Cut the projection at its numerator, not at the leaves of the surrounding program."""
+    constant = gain = None
     match t:
-        case term.Co(fn="mul", args=(y, term.Const(labels=()))):
+        case term.Co(fn="mul", args=(y, term.Const(labels=()) as constant)):
             t = y
     match t:
-        case term.Co(fn="mul", args=(y, term.Param() as gain)) if set(gain.labels) <= set(y.labels):
-            t = y
-    # The divisor regime needs a scalar floor, even if its value is zero.
+        case term.Co(fn="mul", args=(y, term.Param() as weight)) if set(weight.labels) <= set(y.labels):
+            gain, t = weight, y
     match t:
         case term.Co(fn="mul", args=(_, term.Co(fn="rsqrt", args=(
-                term.Co(fn="add", args=(_, term.Const(labels=()))),)))):
-            pass
-        case term.Co(fn="div", args=(_, term.Co(fn="clamp"))):
-            pass
+                term.Co(fn="add", args=(_, term.Const(labels=()) as eps)),)))):
+            clamp = False
+        case term.Co(fn="div", args=(_, term.Co(fn="clamp", attr=eps, args=(
+                term.Co(fn="sqrt" | "sqrt0", args=(term.Red(),)),)))):
+            clamp = True
         case _:
-            return False
+            return None
     square = projection(t)
     if not square or square.how not in ("sum", "mean"):
-        return False
-    if variant is not None and (square.how == "sum") != (variant in L2.values):
-        return False
-    match square.arg.args[0]:
-        case term.Input(index=0):
-            return variant not in CENTRED.values
-        case term.Co(fn="sub", args=(term.Input(index=0) as a, term.Red(how="mean") as mean)) if (
-                mean.arg is a and mean.over == square.over and mean.groups == square.groups):
-            return square.how == "mean" and (variant is None or variant in CENTRED.values)
-    return False
+        return None
+    x = square.arg.args[0]
+    kind = "l2" if square.how == "sum" else "rms"
+    if kind == "rms" and (source := contractions.centred_source(square)) is not None:
+        x, kind = source, "layer"
+    return x, kind, square, gain, constant, eps, clamp
+
+
+def matches(variant, parts_):
+    return (isinstance(parts_[0], term.Input)
+            and (variant is None or variant == parts_[1]))
+
+
+def applies(op, parts_):
+    from .scalar import machine_epsilon
+    x, _, square, gain, constant, floor, clamp = parts_
+    reduction = op.attrs["over"]
+    axes = tuple(x.labels.index(l) for l in square.over if l in x.labels)
+    return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
+            and square.groups == reduction.groups and axes == reduction.executed(len(x.labels))
+            and len(axes) == len(square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
+            and bool(op.attrs.get("clamp")) == clamp
+            and (floor if clamp else floor.value) == (
+                machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"])
+            and (None if constant is None else constant.value) == op.attrs.get("constant_gain"))
 
 
 HAS_GAIN, ZERO_GAIN, FLOOR_BOUND = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound")
@@ -57,19 +74,15 @@ ROOT = Sum(Input(0), L2_LENGTH)
 
 
 def through_floor(nominal):
-    """``nominal`` (the eps-free reading of a quantity with one factor 1 / D) through the divisor D^2 = m + eps or
-    max(m, eps) on the branch the base moment selects: on the floor-bound branch (`floor_bound`: E m at most eps at
-    the base build) D is sqrt(eps), so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward
-    (u_perp + rho u_par) / D); else ``nominal``. The forward reading is an upper bound under every row law; that it
-    is attained is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the
-    coefficients resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is
-    not read."""
+    """On the floor branch the divisor is constant. Restore the root factor cancelled in the eps-free
+    reading (RMS_NORM_OUTPUT); floor_attained states when the resulting upper bound is attained."""
     return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
 
 
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
-    return (tuple(a for a in Primitive.own_stated(self, op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
+    stated = Primitive.own_stated(self, op, assumptions)
+    return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
 
@@ -85,4 +98,4 @@ def normalise(x):
         grad = If(L2, claim("L2_NORM_BACKWARD", g=g, gain=GAIN, size=Var("over_size"), x=x.value),
                   If(CENTRED, claim("LAYER_NORM_BACKWARD", **args), claim("RMS_NORM_BACKWARD", **args)))
         return x.pull(through_floor(grad))
-    return Reading(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)
+    return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)

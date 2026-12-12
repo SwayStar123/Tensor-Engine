@@ -164,14 +164,34 @@ class PositionMap:
 POSITION_WISE = PositionMap(rows=1, keeps=True)
 
 
+def _gathers(op: Op, m: IndexMap) -> bool:
+    """A functional read per input need not be a read from just one input at each position."""
+    from .defn import term
+    from .primitives import of
+    from .primitives.base import term_for
+
+    if not all(x.kind in FUNCTIONAL and x.keys in KEY_FUNCTIONAL for x in m.inputs):
+        return False
+    if len(m.inputs) != 1:
+        # Only disjoint parts of the position axis choose one source for the entire output row.
+        return all(x.kind == "part" for x in m.inputs)
+    if m.inputs[0].kind != "regroup":
+        return True
+    # Permuting intact axes moves whole slots. Splitting a position radix can pack several slots into a row.
+    defn = term_for(of(op), op)
+    if op.inputs[0].physical_layout is None:
+        return False
+    out = defn.out
+    return isinstance(out, term.Move) and isinstance(out.ix, term.Radix) and not out.ix.axes and not out.ix.outs
+
+
 def position_map(op: Op) -> PositionMap:
     from .primitives import of
     m = of(op).index_map(op)
     own = all(x.kind == "identity" and x.keys == "identity" for x in m.inputs)
     kept = [i for i, x in enumerate(m.inputs) if x.keeps]
     keeps = bool(kept) and len(kept) == len(m.inputs)
-    return PositionMap(rows=m.rows if own else None,
-                       gathers=not own and all(x.kind in FUNCTIONAL and x.keys in KEY_FUNCTIONAL for x in m.inputs),
+    return PositionMap(rows=m.rows if own else None, gathers=not own and _gathers(op, m),
                        keeps=keeps, of=kept[0] if len(kept) == 1 and not keeps else None)
 
 
@@ -299,9 +319,11 @@ def _related(m: IndexMap, ins: list[Extent]) -> tuple:
     from .counts import broadcast, largest_count
     axes, counts = [e.axis for e in ins], [e.count for e in ins]
     kinds = [x.kind for x in m.inputs]
-    if "part" in kinds or any(x.keys == "part" for x in m.inputs):
+    if "part" in kinds:
         joined = all(k == "part" for k in kinds) and all(a not in (None, FREE) for a in axes)
-        return ("add", *axes) if joined else _broadcast(axes), largest_count(counts), False
+        return ("add", *axes) if joined else None, largest_count(counts), False
+    if any(x.keys == "part" for x in m.inputs):
+        return _broadcast(axes), largest_count(counts), False
     if "block" in kinds:
         blocks = [i for i, k in enumerate(kinds) if k == "block"]
         (dim,) = {m.inputs[i].positions[1] for i in blocks}

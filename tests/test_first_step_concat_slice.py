@@ -154,7 +154,6 @@ def test_feature_concat_mixes_its_parts_by_size_and_hands_each_its_coordinates()
 def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_refused():
     """Feature parts of different mean squares differ per feature at every use (no consumer reads a law per column); a
     positions concat of several signal parts needs their cross-part use correlation, which no `Stat` carries."""
-    assert PRIMITIVES["concat"].first_step_excluded is None
     graph = Graph()
     a, b = graph.dim("a"), graph.dim("b")
     op = graph.concat([graph.input("xa", a, encoding="dense"), graph.input("xb", b, encoding="dense")],

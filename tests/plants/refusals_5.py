@@ -605,18 +605,18 @@ CONCAT = {
             (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
     "tensor_engine.primitives.concat:Concat.validate_shape": Plant(lambda: _concat_shape(both=10), _concat_shape,
                                                                    raises=ValueError),
-    "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
+    "tensor_engine.defn.limit:_concat": Plant(lambda: _concat_limit("features"),
                                                           lambda: _concat_limit("positions"), raises=LimitRefusal),
-    "tensor_engine.primitives.concat:Concat.first_step": tuple(
+    "tensor_engine.defn.step_moves:concatenate": tuple(
         Plant(lambda p=parts: _concat_first_step("positions", p), lambda: _concat_first_step("positions"),
               raises=UnsupportedFirstStepError)
         for parts in (lambda xs: [replace(xs[0], positions=None), *xs[1:]], lambda xs: [xs[0], xs[0]])),
-    "tensor_engine.primitives.concat:Concat._features_first_step": tuple(
+    "tensor_engine.defn.step_moves:_feature_parts": tuple(
         Plant(lambda p=parts: _concat_first_step("features", p), lambda: _concat_first_step("features"),
               raises=UnsupportedFirstStepError)
         for parts in (lambda xs: [xs[0], replace(xs[1], rms=2 * xs[1].rms)],
                       lambda xs: [xs[0], replace(xs[1], positions=xs[1].positions + 1)])),
-    "tensor_engine.primitives.concat:Concat._features_first_step.<locals>.backward": Plant(
+    "tensor_engine.defn.step_moves:_feature_parts.<locals>.backward": Plant(
         lambda: _concat_first_step("features").backward(Stat(1.0, score_rows=ScoreRows(CAUSAL, 1.0))),
         lambda: _concat_first_step("features").backward(Stat(1.0)), raises=UnsupportedFirstStepError),
     "tensor_engine.physical_layout:PhysicalLayout.__init__": (
@@ -761,7 +761,8 @@ def _expand_op():
 def _projected(radial=0.5):
     """Fixed entries (mean 1/2) copied 4 times, under a gradient of radial share ``radial``."""
     gradient = Stat(1.0, along=Along(0.0, np.eye(2)), radial=radial)
-    return expand._projected(_expand_op(), gradient, Along(0.5, 0.75 * np.eye(2)), np.array([[0], [1]]), False, 2, 8,
+    from tensor_engine.defn import step_moves
+    return step_moves._projected(_expand_op(), gradient, Along(0.5, 0.75 * np.eye(2)), np.array([[0], [1]]), False, 2, 8,
                              4.0)
 
 
@@ -818,9 +819,9 @@ REST = {
     "tensor_engine.max_norm:certified": Plant(
         lambda: mock.patch.object(max_norm, "ITERATIONS", max_norm.CHECK)(_certified)(1e-15), _certified,
         raises=UnsupportedMeasurementError),
-    "tensor_engine.primitives.expand:_projected": Plant(lambda: _projected(None), _projected,
+    "tensor_engine.defn.step_moves:_projected": Plant(lambda: _projected(None), _projected,
                                                         raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.expand:Expand.first_step.<locals>.backward": Plant(
+    "tensor_engine.defn.step_moves:broadcast.<locals>.backward": Plant(
         lambda: _expand_back(along=None), _expand_back, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.expand:expand_copies": Plant(lambda: _copies(4), lambda: _copies(6), raises=ValueError),
     "tensor_engine.primitives.expand:placed_sources": guards(expand.placed_sources, (1, 2, (0,)), ((1, 3, (0,)),)),

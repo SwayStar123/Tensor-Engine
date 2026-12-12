@@ -4,7 +4,6 @@
    `H / √ν`-Lipschitz; Gaussian concentration gives `exp (-a ν ε²)` around its mean, the operator tail `exp (-2ν)` covers the projection, and
    `feedback_balanced_mean_bias` anchors the mean at the moving limit. -/
 import TensorEngine.Proofs.Poincare.Concentration
-import TensorEngine.Proofs.VardimRate.BalancedTracking
 import TensorEngine.Proofs.VardimRate.StretchedWitness
 
 open MeasureTheory Filter

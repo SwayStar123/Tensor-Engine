@@ -1,13 +1,8 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-import math
-from dataclasses import replace
-
-import numpy as np
 
 from .. import claims
-from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
                            positive_input_floor, subgaussian_input)
@@ -15,12 +10,10 @@ from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const, least, no_rule
-from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
-from ..defn.rules import FN, X, derive
+from ..defn import rules as exponents
 from ..defn import term
-from .base import (BOUNDED, CARRIES, POSITIVE, BaseValue,
+from .base import (BOUNDED, POSITIVE, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, subgaussian, NONPOSITIVE, entry_ceiling)
 
@@ -95,11 +88,11 @@ def per_op_premises(name: str) -> tuple[Stated, ...]:
     return tuple(regime_premise(regime, name, fn) for fn in ACTIVATIONS for regime in regimes(fn))
 
 
-def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
+def range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     """The premises an on-range activation's rules read its input under (`Activation.on_range`, `input_regime`): a
     bounded range or a sub-Gaussian law at init, with the data assumptions that rests on (`data_premises`), or entries
     nonpositive at every step; a floored one's (`Activation.floored`): a positive floor (`entry_floor`). None for any
-    other input, which no rule reads (`_unranged`)."""
+    other input, which no rule reads (`unranged`)."""
     if ACTIVATIONS[fn].floored:
         return (regime_premise(FLOORED, name, fn),) if entry_floor(x) == POSITIVE else None
     regime = input_regime(fn, x)
@@ -115,8 +108,8 @@ def _read(op, regime: str) -> bool:
 
 
 def subgaussian_read(op) -> bool:
-    """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
-    its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`defn.rules._by_fn`)."""
+    """Whether an act op reads its input under `assumptions.subgaussian_input` (`range_premises`): its rules then cite
+    its sub-Gaussian claims in place of its range claims, which require a bounded range (`defn.rules._by_fn`)."""
     return _read(op, SUBGAUSSIAN_LAW)
 
 
@@ -139,7 +132,7 @@ def _cap(fn: str) -> float | None:
     return None if magnitude is None else magnitude[2]
 
 
-def _unranged(name: str, fn: str, x: Tensor) -> str:
+def unranged(name: str, fn: str, x: Tensor) -> str:
     if ACTIVATIONS[fn].floored:
         return (f"{name}: {fn} is Lipschitz only on inputs at least a positive constant (its derivative blows up at "
                 f"0), and the graph derives no positive floor for its input {x.name}: floor it, e.g. var + eps (a "
@@ -156,17 +149,17 @@ def _unranged(name: str, fn: str, x: Tensor) -> str:
             "sigmoid) or keep it nonpositive (e.g. exp(-softplus(x)))")
 
 
-def _ranged(fn: str) -> bool:
+def ranged(fn: str) -> bool:
     """Whether ``fn``'s rules hold only on a derived input range (`Activation.on_range`, `Activation.floored`)."""
     return ACTIVATIONS[fn].on_range is not None or ACTIVATIONS[fn].floored
 
 
-def _lipschitz_claim(fn: str):
+def lipschitz_claim(fn: str):
     """The claim the delta rule reads for ``fn``."""
     return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
 
 
-def _expression(fn=FN, x=X):
+def _expression(fn, x):
     return term.co(fn, x)
 
 
@@ -180,7 +173,7 @@ def _registered() -> tuple:
     """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
     Lean rule cover the registry at import and generation time)."""
     if _Registry.rules is None or _Registry.snapshot != ACTIVATIONS:
-        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), derive("act", _expression())
+        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), exponents.declare("act", exponents.activation())
     return _Registry.rules
 
 
@@ -188,7 +181,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     _, assumes, own_stated = _registered()
     sums_operands = False
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     unit_constant = True
 
     def conditional_mean(self, op, given):
@@ -224,8 +216,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
             raise ValueError(f"unsupported activation {fn!r}")
         fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
         name = name or f"{fn}({x.name})"
-        if _ranged(fn) and _range_premises(name, fn, x) is None:
-            raise DerivationError(_unranged(name, fn, x))
+        if ranged(fn) and range_premises(name, fn, x) is None:
+            raise DerivationError(unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def centred_mean(self, op):
@@ -254,7 +246,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         # its rules differ (`defn.rules._by_fn`)
         return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else " (nonpositive)" if nonpositive_read(op)
                                  else "")
-
 
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry), as is an on-range phi
@@ -296,151 +287,12 @@ class Act(BaseValue, ConditionalMean, Primitive):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
 
-
     def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
         return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
 
-    # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
-        if act.floored:
-            return no_rule(op, f"{op.attrs['fn']}'s constant 1 / (2 sqrt m) needs its input floor m, which the "
-                               "certificate does not track")
-        norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
-        if nonpositive_read(op):
-            # on x <= 0: |phi| and |phi'| at most their sups there (`Activation.nonpositive`)
-            magnitude, slope, _ = act.nonpositive
-            return OpBound((norm,), (const(slope),), const(magnitude), norm, also={"max": const(magnitude)})
-        if act.on_range is not None:
-            # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
-            m = x.size_in("max")
-            known = m.evaluate(dict.fromkeys(m.symbols(), math.inf))      # M whatever the weights and data
-            overflow = act.overflow(ctx.dtype)
-            if math.isfinite(known) and known >= overflow:
-                return no_rule(op, f"{op.attrs['fn']}'s input range M = {known:g} reaches its {ctx.dtype} overflow "
-                                   f"{overflow:.4g}: the executed output is inf")
-            c = act.on_range(m)
-            return OpBound((norm,), (c,), c, norm, also={} if norm == "max" else {"max": c})
-        a, b, cap = act.magnitude
-
-        def size(n):
-            bound = a + b * x.size_in(n)
-            return bound if cap is None else least(bound, cap)
-        return OpBound((norm,), (const(act.lipschitz),), size(norm), norm, also={"max": size("max")})
-
-    def netsor(self, op, ctx):
-        """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
-        fn = op.attrs["fn"]
-        claim = _lipschitz_claim(fn)
-        lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
-        if lipschitz is None:
-            return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        phi0 = abs(float(ACTIVATIONS[executed(op)].numpy(0.0)))
-        return Nonlin(executed(op), lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis, act_moment)
-        from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
-        fn, r = executed(op), xs[0].rms
-        z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
-
-        def backward(g):
-            # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
-            # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
-            # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
-            return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
-                                          g.kurt * act_derivative_kurtosis(fn, r)),
-                            along=_derivative_along(hd, correlation, g.along), **radial(g)),)
-        # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
-        # entries along fixed axes, about the activation's mean
-        activation = ACTIVATIONS[op.attrs["fn"]]
-
-        def radial(g):
-            # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads
-            # the sign): the share is kept exactly, its lost direction now f(x)'s (oblique) unless f is the identity;
-            # another activation's share is not derived
-            if not g.projected:
-                return {}
-            if activation.scale != "homogeneous":
-                return {"radial": None}
-            return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
-        h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
-        # an odd activation of a centred Gaussian has mean zero exactly
-        mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
-        # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece
-        # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
-        # per-use factors
-        at_zero = float(activation.numpy(np.zeros(()))) ** 2
-        atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
-                                                         zero=a.zero and at_zero == 0.0)
-                          for a in (xs[0].atom, xs[0].row_atom))
-        if activation.zero_pieces and r > 0:
-            share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
-                        for lo, hi in activation.zero_pieces)
-            held = 0.0 if atom is None else atom.mass
-            atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
-        return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom,
-                        row_atom=row_atom)
-
-    def limit(self, op, model, xs, layer, name):
-        """The map expanded in r."""
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
-
-
-_UNDERIVED = object()
-
-
-def _input_correlation(along):
-    """The correlation of an activation's zero-mean input entries along its fixed axes, for its Mehler maps (None:
-    independent); `_UNDERIVED` where it is not derived, the entries have a derived nonzero mean (the maps read zero-mean
-    inputs; a mean not derived is read zero, as the rule reads its input) or unequal variances."""
-    if along is None or along.mean:
-        return _UNDERIVED
-    if along.cov is None:
-        return None
-    if not np.allclose(np.diag(along.cov), 1.0, rtol=0.0, atol=1e-12):
-        return _UNDERIVED
-    return along.cov
-
-
-def _forward_along(along, correlation, h, mean):
-    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation, less its value at 0 (the
-    squared mean, read from the same map: uncorrelated entries keep covariance exactly 0)."""
-    if along is None:
-        return None
-    if along.cov is None:
-        return Along() if along.mean else Along(mean)
-    if correlation is _UNDERIVED:
-        return None
-    second, squared = h(correlation), h(0.0)
-    np.fill_diagonal(second, 1.0)
-    return Along(math.copysign(math.sqrt(squared), mean), second - squared)
-
-
-def _derivative_along(hd, correlation, g):
-    """The along of fn'(x) g: independent where g's entries are (the factors are independent of g), else g's
-    covariance times the factors' Mehler map of the input's correlation (independent inputs: their mean, hd(0))."""
-    if g is None:
-        return None
-    if g.cov is None:
-        return INDEPENDENT
-    if correlation is _UNDERIVED:
-        return None
-    size = len(g.cov)
-    factor = hd(np.eye(size) if correlation is None else correlation)
-    np.fill_diagonal(factor, 1.0)
-    return Along(0.0, factor * g.cov)

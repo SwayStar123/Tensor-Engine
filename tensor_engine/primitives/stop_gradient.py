@@ -10,25 +10,23 @@ No claim: the identity forward and change, no backward.
 """
 from __future__ import annotations
 
-from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
 
 
-def _expression(x=X):
+def _expression(x):
     return term.Stop(x)
 
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
     gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
-    rule_set, assumes, own_stated = derive(kind, _expression(),
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
@@ -68,31 +66,8 @@ class StopGradient(BaseValue, Primitive):
     def own_gains(self, op):
         return own_first()
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),),
-                        abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
-
-    # ----- structural zeros ------------------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [True], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def constants(self, op, step):
         return step.constants[0]
-
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])                          # the identity forward
 
     def scalar_function(self, op):
         return ()
@@ -103,19 +78,6 @@ class StopGradient(BaseValue, Primitive):
     def predict(self, op, xs, ctx):
         return xs[0]
 
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        return model.tape.detach(xs[0], name)       # the same series; nothing is recorded, so no gradient reaches xs[0]
-
-    # ----- frontend --------------------------------------------------------------------------------------------------
-    def traced(self):
-        return (stop_gradient,)
-
-    def trace(self, builder, node, args):
-        from ..frontend import Value
-        x = args[0]
-        return Value(builder.g.stop_gradient(x.tensor, node.name), list(x.axes))
 
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):

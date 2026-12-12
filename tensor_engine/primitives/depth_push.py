@@ -18,7 +18,6 @@ from .. import rules, rulelang
 from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..defn import term
@@ -47,8 +46,6 @@ class DepthPush(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = (
-        "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
 
     builders = ("depth_push",)
@@ -118,18 +115,8 @@ class DepthPush(Gather, Primitive):
     def forward_zero(self, op, z, pz):
         return z[0] and z[1]
 
-    def backward_zero(self, op, z, pz):
-        return [False, False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # the entries side by side: the largest slot's norm is the larger of the two (at most their sum)
-        stack, entry = (x.size_in("rms") for x in xs)
-        return OpBound(("rms", "rms"), (const(1.0), const(1.0)), stack + entry,
-                       also={"max": xs[0].size_in("max") + xs[1].size_in("max")})
 
     def defn(self, op):
         stack, step = appended(op)
@@ -146,14 +133,6 @@ class DepthPush(Gather, Primitive):
         rms = (power / (count + 1)) ** 0.5
         rho = (count * stack * stack * rho_s + entry * entry * rho_e) / power if power > 0 else 0.0
         return rms, rho
-
-    def limit(self, op, model, xs, layer, name):
-        """The entries side by side along the entries axis: the stack, then the new entry in its own slot (a linear sum
-        of the two series)."""
-        stack, entry = xs
-        axes = ("B", "P", "N") + tuple(op.output.dims)
-        new = model.fixed_map(entry, lambda a: a.unsqueeze(2), axes)
-        return model.tape.concat([stack, new], 2, axes, name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

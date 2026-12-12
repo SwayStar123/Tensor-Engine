@@ -13,56 +13,21 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_
                            Stated)
 from ..capture import Law
 from ..checks import Record
-from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..claims import NORM_SIGN_EQUIVARIANT
+from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
-from ..defn import term
-from ..defn.rules import W, X, derive
-from .base import (ANY, MAPS, NORMALISED, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read, mapped_parameter, refuse_unknown_gain, unknown_value)
+from ..defn import accumulate, normalise as radial, term
+from ..defn import rules as exponents
+from .base import (ANY, NORMALISED, SCALE,
+                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, constant_start, couples_slots, floor_bound, floor_read, unknown_value)
 
-NORM_PROFILE_FLOOR = Stated(
-    "normalisation's profile floor",
-    "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
-    "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
-    "product of Gaussians at one use) are read with the gradient's own shape law")
-NORM_STATISTIC_AT_MEAN = Stated(
-    "normalisation statistic at its mean",
-    "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n entries, "
-    "neither Gaussian nor of a fixed statistic, independent along the group (the premise `Stat.gated` enforces): m's "
-    "Jensen gap Var m / (E m + eps)^2 = (kurt - 1) / n (E m / (E m + eps))^2 is derived, the O(1/n) covariance of each "
-    "entry's backward factor with its own square is not; entries with an atom of floor f (0 for a LayerNorm, which "
-    "centres a constant row) are read only where eps + f >= E m, which bounds that factor (E m / (E m + eps + f))^2 by "
-    "1/4, and rows at an atom with probability q (q^fan_in after a linear map of independent entries) only where the "
-    "relative error q E m / (eps + f) they add is within that Jensen gap")
-
-
-# the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
-# m's relative spread, so a downstream norm's Jensen gap Var t / (E t)^2 stays below 1e-6 times m's squared relative
-# spread, and the radial part its backward leaves, (1 - t)^2 of it, below 1e-6
-FIXED_EPS = 1e-3
 
 # the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
 _SIGN_EQUIVARIANT = {"rms": "rms_sign_equivariant", "l2": "l2_sign_equivariant"}
-
-
-def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
-    """The directions of each ``dims`` group of ``tensor``'s rows that the signal ``g`` has no part along: those a
-    normalisation reading ``tensor`` removed over groups inside these (orthogonal per group, so over their union)."""
-    if g.removed is None or g.removed[0] != tensor or not g.removed[1] <= dims:
-        return frozenset()
-    return g.removed[2]
-
-
-def inverse_bounded(dof: float, eps: float, ms: float) -> bool:
-    """Whether E 1/(m + eps) over chi^2_dof rows of mean ``ms`` is set by typical uses: finite without eps (dof > 2),
-    or eps >= ms, which bounds 1/(m + eps) within 2x of its at-mean value at every use."""
-    return dof > 2 or eps >= ms
 
 
 def _per_statistic(op, t, reduce):
@@ -188,60 +153,53 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
-def _labels(op) -> tuple[tuple, tuple]:
-    """A norm's input labels in executed axis order and those its statistic reduces: a reduced batch or position
-    count's label counts it (positions one label); the order is the recorded layout's, else, where the reduction
-    names executed axes that place every label, theirs with the unreduced dims on the others in order, else the
-    engine's (batch, positions, *dims) (a module's axes, an image's, name its own layout, not the executed one;
-    `tests/test_defn.py` runs each against its kernel)."""
+def _reduction_layout(x, reduction):
+    """Where the reduction itself records all the axes, use its executed rank even for an implicit position."""
+    rank = reduction.rank
+    if rank is None:
+        return x.placement or x.physical_layout
+    axes = [None] * rank
+    axes[0] = "batch"
+    for axis, e in zip(reduction.axes, reduction.extents, strict=True):
+        axes[axis] = e if isinstance(e, Dim) else "batch" if e.expr == "batch" else "position"
+    for layout in (x.physical_layout, x.placement):
+        if layout is None or len(layout) != rank:
+            continue
+        roles = tuple(d if d == "batch" or isinstance(d, Dim) else "position" for d in layout)
+        if all(roles[i] == axes[i] for i in reduction.axes):
+            return layout
+    if rank == 1 + len(x.dims):
+        return ("batch", *x.dims)
+    remaining = list(x.dims)
+    for d in axes:
+        if isinstance(d, Dim):
+            remaining.remove(d)
+    if not remaining:
+        return tuple("position" if d is None else d for d in axes)
+    if len(remaining) != axes.count(None):
+        raise DerivationError(f"{x.name}: the executed placement of the reduced axes is unknown")
+    other = iter(remaining)
+    return tuple(next(other) if d is None else d for d in axes)
+
+
+def _labels(op):
     x, reduction = op.inputs[0], op.attrs["over"]
-    labels = term.features(x.dims)
-    counts, extents = {}, {}
-    for e in reduction.extents:
-        if isinstance(e, Count):
-            name = "b" if e.expr == "batch" else "p"
-            counts[name] = counts.get(name, ONE) + e.scale
-            extents[name] = ("mul", extents.get(name, 1), e.expr)
-    b = term.Label("b", term.BATCH, count=counts.get("b"), extent=extents.get("b", "infer"))
-    p = term.Label("p", term.POSITION, count=counts.get("p"), extent=extents.get("p", "infer"))
-    reduced = [_reduced(x, labels, k, reduction) if isinstance(e, Dim) else
-               (b if e.expr == "batch" else p, None) for k, e in enumerate(reduction.extents)]
-    named: dict = {}
-    for lab, a in reduced:
-        named.setdefault(lab, a)
-    over, axes = tuple(named), tuple(named.values())
-    reduced = [lab for lab, _ in reduced]
-    default = term.laid_out(x, labels, b, p)
-    if x.physical_layout is not None or reduction.axes is None:
-        return default, over, axes
-    at = dict(zip(reduction.axes, reduced))
-    unreduced = [lab for lab in labels if lab not in over]
-    if b not in over:
-        at.setdefault(0, b)
-    if op.attrs.get("channel_axis") is not None and len(unreduced) == 1:
-        at[op.attrs["channel_axis"]] = unreduced[0]
-    if set(at) != set(range(len(at))) or not {b, *labels} <= set(at.values()):
-        return default, over, axes
-    order = [at[k] for k in range(len(at))]
-    return tuple(lab for k, lab in enumerate(order) if k == 0 or lab != order[k - 1]), over, axes
+    layout = _reduction_layout(x, reduction)
+    labels = list(term.laid_out(x, term.features(x.dims), layout=layout))
+    axes = reduction.executed(len(labels))
+    for axis, e in zip(axes, reduction.extents, strict=True):
+        label = labels[axis]
+        if isinstance(e, Dim):
+            if label.sort != term.FEATURE or label.dim != e:
+                raise DerivationError(f"{x.name}: axis {axis} does not hold reduced feature {e}")
+        else:
+            if label.sort != (term.BATCH if e.expr == "batch" else term.POSITION):
+                raise DerivationError(f"{x.name}: axis {axis} does not hold reduced count {e}")
+            labels[axis] = replace(label, count=e.scale, extent=e.expr)
+    return tuple(labels), tuple(labels[i] for i in axes), reduction.axes or ()
 
 
-def _reduced(x, labels, k: int, reduction) -> tuple:
-    """The label of the reduction's ``k``-th extent (a dim) and the executed axis naming it: the occurrence of it at
-    its named axis of the executed layout, where that axis holds it; else by its occurrence among the extents (None)."""
-    d, layout = reduction.extents[k], x.physical_layout or ("batch", "positions", *x.dims)
-    a = None if reduction.axes is None else reduction.axes[k] % len(layout)
-    if a is None or layout[a] != d:
-        return _occurrence(labels, d, k, reduction.extents), None
-    return [lab for lab in labels if lab.dim == d][layout[:a].count(d)], a
-
-
-def _occurrence(labels, d, k: int, dims) -> "term.Label":
-    """The label of ``dims[k]`` (a dim), by its occurrence among ``dims``."""
-    return [lab for lab in labels if lab.dim == d][dims[:k].count(d)]
-
-
-def _expression(kind, x=X, over=(), groups=1, axes=(), gain=W, eps=term.Const(()), clamp=None):
+def _expression(kind, x, over, groups, axes, gain, eps, clamp):
     if kind == "layer":
         mean = term.red("mean", over, x, "mean", groups, axes)
         x = term.co("sub", x, mean)
@@ -257,7 +215,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     constant_param = True                   # starts at ones
 
     def defn(self, op):
@@ -267,20 +224,53 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         labels, over, axes = _labels(op)
         gain = None
         if op.param is not None:
-            dims = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
+            channel = op.attrs.get("channel_axis")
+            dims = labels[-len(op.param.out_dims):] if channel is None else (labels[channel],)
+            if channel is not None and tuple(lab.dim for lab in dims) != op.param.out_dims:
+                raise DerivationError(f"{op.output.name}: the executed gain axes do not match its weight")
             gain = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
         y = _expression(kind, term.Input(labels, 0), over, reduction.groups, axes, gain,
-                        term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op)), _eps(op) if op.attrs.get("clamp") else None)
+                        term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op)),
+                        _eps(op) if op.attrs.get("clamp") else None)
         if (constant := op.attrs.get("constant_gain")) is not None:
             y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
-    rule_set, assumes, own_stated = derive(kind, {k: _expression(k) for k in KINDS})
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
 
-    builders = ("norm",)
+    def sum_rule(self, op, d):
+        from .. import rules
+        from ..assumptions import Coherence, LAYER_NORM_UNCORRELATED, SHARED_BATCH_MEAN
+        from .base import Accumulation, backward_sum, gradient_formed, undeclared, use_positions, weight_gradient
 
+        if reason := _centred_share_failure(op, d):
+            why, ray = reason
+            where = f" on ray {ray}" if ray else ""
+            undeclared(op.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
+        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        sums = []
+        for t, site in forward:
+            law = accumulate.coherence(t)
+            assumes = ()
+            if law is None:
+                # The centring mean: examples may share a mean, feature coordinates are assumed uncorrelated.
+                if couples_slots(op):
+                    law, assumes = Coherence.ALIGNED, (SHARED_BATCH_MEAN,)
+                else:
+                    law, assumes = Coherence.INDEPENDENT, (LAYER_NORM_UNCORRELATED,)
+            sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), assumes,
+                                     forward=True))
+        for site in backward:
+            if site.port is None:
+                spans = next(accumulate.slot_count(t) for t, _ in forward if isinstance(t, term.Red))
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=spans))
+            else:
+                sums.append(backward_sum(site.what, site.length, d))
+        return tuple(sums)
+
+    builders = ("norm",)
 
     def upstream_stated(self, op, d, optimizer):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
@@ -325,6 +315,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise ValueError(f"unknown norm kind {kind!r}")
         if eps < 0:
             raise ValueError(f"norm {name}: eps {eps} < 0 (eps >= 0: eps = 0 is the only exactly scale-free divisor)")
+        if clamp and default_eps:
+            raise ValueError(f"norm {name}: a clamped norm requires an explicit epsilon")
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
@@ -382,7 +374,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
-
     def entry_tail(self, op, tails):
         # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
         # whatever the input (ms / (ms + eps) <= 1; a LayerNorm's centred one too; an l2 norm's square sum by 1),
@@ -401,7 +392,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return None
         return over.extents, self.rescaling(op).stated.get(0, ())
 
-
     def overlap_carry(self, op, i):
         over = op.attrs["over"]
         dims = op.output.dims
@@ -412,7 +402,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 or executed != over.extents):
             return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
         return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
-
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch
@@ -458,245 +447,14 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # checks its layout: it keeps its input's
-
-    def lipschitz(self, op, xs, weight, ctx):
-        if couples_slots(op):
-            return no_rule(op, "no bound derived: its statistic sums over batch or position entries, coupling the "
-                               "slots, whose count is not in the shape")
-        if op.attrs["over"].axes is None and feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
-            return no_rule(op, "no bound derived: it normalises the trailing axes, which do not hold its features")
-        # the normaliser (`lipschitz.normaliser`; mean removal first for layer, a projection) per normalised group,
-        # output RMS at most 1 (l2: n^-1/2); the gain then multiplies entrywise
-        c = abs(op.attrs.get("constant_gain", 1.0))
-        # (its groups are feature entries of one slot: the reduction holds no count); an l2 norm's output has unit l2
-        # norm per group, so RMS sqrt(groups / n) over the slot's n features
-        over = op.attrs["over"]
-        unit = (over.groups / extent(ctx, over.extents)) ** 0.5 if op.attrs["norm_kind"] == "l2" else UNIT_BOUND
-        g = const(1.0) if weight is None else weight
-        return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
-                       weight=None if weight is None else c * unit)
-
-    def normalised_rms(self, op, xs, w, ctx):
-        def mean(t, axes):
-            return t.mean(axes, keepdim=True)
-        x = xs[0] - _per_statistic(op, xs[0], mean) if op.attrs["norm_kind"] == "layer" else xs[0]
-        return _per_statistic(op, x.pow(2), mean).sqrt()
-
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
-        if kind != "l2" and (why := _not_feature_statistics(op)):
+        if kind != "l2" and (why := not_feature_statistics(op)):
             raise DerivationError(why)
         return super().predict(op, xs, ctx)
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..along import Along, fixed_dims
-        from ..radial import chi2_mean
-        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, dense_columns, scaled,
-                                      with_profile)
-        refuse_unknown_gain(op)
-        kind = op.attrs["norm_kind"]
-        if kind == "l2":
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: an L2 norm")
-        if why := _not_feature_statistics(op):
-            raise FirstStepRefused(why)
-        ctx, x = sc.ctx, xs[0]
-        n, eps = reduction_count(op, ctx), _eps(op, ctx)
-        # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
-        r = ms / (ms + eps)
-        fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
-        parameter_map = op.attrs.get("parameter_map")
-        init_gain = ctx.init_scale(op) if op.param is not None else 1.0
-        if init_gain is not None and op.param is not None:
-            init_gain *= ctx.multiplier(op)
-        init_gain = 0.0 if init_gain is None else init_gain
-        mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
-                                       if parameter_map is not None else (init_gain, 1.0))
-        mapped_gain = abs(mapped_gain)
-        # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
-        # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
-        # nonzero mean is not derived); fixed axes it does not reduce over get statistics of their own, which change a
-        # correlation across them
-        reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
-        whole = op.attrs["over"].groups == 1 and {d.name for d in fixed_dims(op.inputs[0].dims)} <= reduced
-        kept = x.along is not None and (whole or x.along.cov is None)
-        if not kept or (kind == "layer" and x.along.mean and x.along.cov is not None):
-            along = None
-        else:
-            along = Along(0.0) if kind == "layer" and x.along.mean else x.along
-        # y includes epsilon attenuation.  The input Jacobian needs the gains,
-        # not that attenuation a second time.
-        gain = fixed_gain * mapped_gain
-        over = op.attrs["over"]
-        dims = frozenset(e for e in over.extents if isinstance(e, Dim))
-        grouped = over.groups == 1 and len(dims) == len(over.extents)
-        # the statistic's degrees of freedom over Gaussian entries: n, centred n (1 - 1/n) (claim `centred_mean_square`)
-        dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else n
-        gaussian = x.row == GAUSSIAN_ROWS
-        fixed = kind == "rms" and grouped and isinstance(x.row, frozenset) and x.row <= dims
-        # its output's statistic t = m / (m + eps) per group, fixed while eps is negligible against ms (`FIXED_EPS`)
-        settled = grouped and eps <= FIXED_EPS * ms
-        # At one statistic m the backward keeps (1 - t(2-t)/n) / (m + eps) of an uncorrelated gradient's mean square,
-        # t = m/(m+eps) (claim `rms_norm_backward_lower_init`; LayerNorm also removes the constant direction:
-        # (1 + t(2-t))/n, claim `layer_norm_backward_lower_init`), averaged over m's law: chi^2_dof over Gaussian rows
-        # (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m itself over a fixed statistic, else m at its mean (stated)
-
-        if gaussian and not inverse_bounded(dof, eps, ms):
-            raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) has "
-                                            "E 1/m infinite without eps, finite only through eps < E m: rare uses "
-                                            "where m nears 0 set the step's moments, whose law is not derived")
-        if not (gaussian or fixed):
-            self._concentrates(op, x, dims, eps, ms, n, kind)
-
-        def expected(*coefficients):
-            if gaussian:
-                return math.fsum(c * chi2_mean(ms, dof, eps, i) for i, c in enumerate(coefficients) if c)
-            return sum(c * r ** i for i, c in enumerate(coefficients)) / (ms + eps)
-
-        def backward(g):
-            if not (gaussian or fixed):
-                sc.state(NORM_STATISTIC_AT_MEAN)
-            if g.profile is not None:
-                sc.state(NORM_PROFILE_FLOOR)
-                out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
-            else:
-                done = already_removed(g, op.output.name, dims)
-                radial_part = 0.0 if "radial" in done else self._radial_share(op, g, whole)
-                centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
-                kept = expected(1 - centre, -2 * radial_part / n, radial_part / n)
-                directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
-                out = replace(scaled(g, abs(gain) * math.sqrt(kept)),
-                              removed=(op.inputs[0].name, dims, directions) if settled else None)
-            # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial
-            # part; one statistic per fixed-axis group makes it orthogonal per group, which one share does not
-            # represent; a zero input (r = 0) removes nothing
-            radial = None if g.radial is None or not whole else (1 - r) ** 2 * g.radial
-            return (replace(out, radial=radial, projected=g.projected or r > 0 or radial is None),)
-
-        # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
-        # 3 dof / (dof + 2) (the coordinates of a uniform direction)
-        kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
-
-        def gradient(g):
-            rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions, along=along)
-            multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
-            return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
-                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
-        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if settled else None, structured=True, along=along)
-
-    def _concentrates(self, op, x, dims, eps, ms, n, kind):
-        """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
-        atom below E m - eps, a fixed-size group)."""
-        name = op.output.name
-        if x.gated:
-            raise UnsupportedFirstStepError(
-                self.kind, op, f"{name}: its rows' mean square carries per-use factors (`Stat.gated`) and varies per "
-                "use, so the step is an expectation over the per-use latent, with no closed form or certified "
-                "enclosure derived (todo O17(f))")
-        def floor(atom):
-            return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
-
-        if x.atom is not None and eps + floor(x.atom) < ms:      # `inverse_bounded`, the floor beside eps
-            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its entries have an atom (`Stat.atom`) of floor "
-                                            f"{floor(x.atom):.3g} below E m - eps: the statistic nears it with positive "
-                                            "probability at every group size, so rare uses set E 1/(m + eps), and the "
-                                            "backward shares the atom's draw; that law is not derived")
-        jensen = (x.kurt - 1) / n * (ms / (ms + eps)) ** 2
-        row = x.row_atom
-        if row is not None and row.mass > 0 and (eps + floor(row) == 0 or row.mass * ms / (eps + floor(row)) > jensen):
-            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows sit at an atom (`Stat.row_atom`) with "
-                                            f"probability {row.mass:.3g}, adding up to q E m / (eps + floor) to the "
-                                            "at-mean reading's relative error, beyond its Jensen gap")
-        if not any(d.size.powers for d in dims):
-            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its statistic over a fixed-size group of rows "
-                                            "whose law is not derived: a Theta(1) Jensen gap at every width")
-
-    def _radial_share(self, op, g, whole):
-        """g's share along the normalised rows (`Stat.radial`, the whole tensor's)."""
-        if not g.projected or (whole and g.radial is not None):
-            return g.radial
-        raise UnsupportedFirstStepError(self.kind, op, "a gradient whose share along each group's normalised rows is "
-                                        "not derived (`Stat.radial`: none, or the whole tensor's read per group)")
-
-    def _profile_floor(self, op, g, kind, expected, n):
-        """Each coordinate's gradient mean square through the normalisation, per unit of g's: with dx_i = (g_i - [mean g]
-        - y_i <y, g> / n) / rho, E y^2 = t, to O(1/n^2): (p_i (1 - a) + b) / rho^2, a = 2t / n (LayerNorm (2 + 2t) / n),
-        b = t^2 / n (LayerNorm (1 + t^2) / n), whose mean over a unit-mean profile is the rule's 1 - removed; ``expected``
-        averages over the statistic's law. A profile's zero rows get the floor b (`NORM_PROFILE_FLOOR`)."""
-        over = op.attrs["over"]
-        if over.groups != 1 or set(over.extents) != set(op.output.dims):
-            raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) through a normalisation "
-                                                           "over other than all of its features")
-        centre = 1 / n if kind == "layer" else 0
-        return g.profile * expected(1 - 2 * centre, -2 / n) + expected(centre, 0, 1 / n)
-
-    def limit(self, op, model, xs, layer, name):
-        """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
-        dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
-        axes = model.act_axes(op.output)
-        reduction = op.attrs["over"]
-        over, clamp = reduction.extents, op.attrs.get("clamp", False)
-        grows = [d for d in over if isinstance(d, Dim) and model.layout.grows(d)]
-        coef, power = model.layout.sum_factor(grows)
-        lead = xs[0].value.lead
-        grouped = next((d for d in over if isinstance(d, Dim)), None) if reduction.groups > 1 else None
-        if grouped is not None and model.layout.vsize(grouped) % reduction.groups:
-            raise LimitRefusal(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
-                               f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
-        eps = _eps(op, model.ctx)
-
-        def normalise(a):
-            return _normalise(op, a, None, model.ctx)
-        held = model.eps_moments.get(op.output.name)
-        held = held if lead is not None and op.attrs["norm_kind"] != "l2" else None
-        dims = reduction.executed(len(axes))
-        init = model.init_input(name, xs[0].value)
-        rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
-        sampled = bool(rows) and not power and held is None and lead is not None and lead >= 0    # law-sampled rows
-        if model.at_init:
-            particles = tuple(i for i, axis in enumerate(axes[:len(axes) - len(over)])
-                              if isinstance(axis, Dim) and model.layout.grows(axis)) if sampled else ()
-            found = _degenerate(op, xs[0].value, xs[0].shape, coef, power, eps, held, particles)
-            if found is not None and found[1] and lead is not None and _order(op, xs[0].value, power) > 0 \
-                    and _outgrows(op, xs[0].value, xs[0].shape, coef, power, found[2]):
-                model.refuse(f"{name}: {found[0]}")
-                model.degenerate_at_init(name, None)
-            elif found is not None:
-                model.degenerate_at_init(name, found[0], found[2])
-            else:
-                model.degenerate_at_init(name, None)
-        else:
-            model.record_reach(name, _reach(op, xs[0].value, init, xs[0].shape, coef, power, eps))
-        if clamp:
-            out = _clamped_l2(op, model, xs[0], axes, dims, name, coef, power)
-        elif held is not None:
-            out = _held_eps(op, model, xs[0], axes, dims, name, held)
-        elif op.attrs["norm_kind"] == "l2" and grows:     # eps against the particles' sum, not the true one
-            out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
-                               shift=Fraction(-power, 2), all_orders=True)
-        else:
-            out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=(_share(op, eps), dims, reduction.split(len(axes))), all_orders=True)
-        if sampled:
-            _tail_guard(op, model, name, out, layer, _floor(op, xs[0].value, power, eps) > 0)
-        if op.param is not None:
-            from .. import torch_ops
-            def gain(a, w):
-                channel = op.attrs.get("channel_axis")
-                return torch_ops.gain(a, w if channel is None else torch_ops.channel_gain(w, channel, a.dim()))
-            out = model.tape.bilinear(gain, out, model.param(op, layer), axes, name=name)
-        return out
 
 
 STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum of squares"}
@@ -982,7 +740,7 @@ def radial_share(op, x, eps):
     return per_group(x, dims, reduction.split(x.dim()), share)
 
 
-def _not_feature_statistics(op) -> str | None:
+def not_feature_statistics(op) -> str | None:
     """Why the statistic is not one over the trailing feature dims (which prediction and first-step rules read), or
     None."""
     over = op.attrs["over"]

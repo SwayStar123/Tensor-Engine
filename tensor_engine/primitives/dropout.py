@@ -22,20 +22,19 @@ from dataclasses import replace
 from typing import Literal, get_args
 
 from ..capture import averaged
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import FirstStepRefused
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import factor, scaled
-from ..defn.rules import X, derive
-from ..defn.mask import Inverted, NOISE_CHANNEL
+from ..defn import rules as exponents
+from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, weights_logits)
+from .base import (first_order, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, weights_logits)
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
 
 
-def _expression(x=X, law=Inverted(), per_example=False):
+def _expression(x, law, per_example):
     draw = term.Draw(x.labels[:1] if per_example else x.labels, law)
     return term.co("mul", x, draw)
 
@@ -45,7 +44,6 @@ class Dropout(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
 
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
@@ -53,7 +51,7 @@ class Dropout(Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         return ceilings[0]
 
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
 
     builders = ("dropout",)
@@ -62,7 +60,9 @@ class Dropout(Primitive):
         x, = pointwise.inputs(op)
         per_example = op.attrs["per"] == "example"
 
-        law = Inverted(lambda ctx: rate(op, ctx), op.attrs.get("attention_layout"))
+        p = (_probability(op.attrs["p"], 1.) if op.factor == ONE and "base_factor" not in op.attrs
+             else lambda ctx: rate(op, ctx))
+        law = Inverted(p, bool(op.attrs.get("attention_layout")))
         out = _expression(x, law, per_example)
 
         def execute(xs, w, ctx):
@@ -118,23 +118,11 @@ class Dropout(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
-        p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
-        return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
 
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:
@@ -150,66 +138,6 @@ class Dropout(Primitive):
         # per-example mask scales it by 1 / q as well
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        from ..use_kernels import Uses
-        import numpy as np
-
-        x = xs[0]
-        if not sc.ctx.training:
-            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
-        if op.attrs["per"] != "coordinate":
-            raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
-                                   "example's gradient at once, so the gradient entries are not independent given the mask")
-        if op.inputs[0] in sc.ctx.notes:
-            raise FirstStepRefused("first-step coefficients of dropout on attention probabilities: attend reads the "
-                                   "softmax's weights (`ctx.notes`), not the dropped ones")
-        q = 1.0 - rate(op, sc.ctx)
-
-        def masked(stat):
-            """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
-            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so against the variances
-            (each divided by q) it is multiplied by q, and each position's variance stays its share."""
-            u = sc.uses_of(stat)
-            within = q * u.within + (1.0 - q) * np.diag(np.diag(u.within))
-            across = q * u.across_matrix
-            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
-                           rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across), score_rows=None)
-        out = masked(x)
-        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                        **({} if q == 1 else _dropped(xs[0], q)))
-
-    def limit(self, op, model, xs, layer, name):
-        """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
-        ``r^(2e)`` correction. Reject coordinate masks because their growing trial count needs a separate aggregate
-        limit."""
-        import torch
-        from ..tp.series import Series, WINDOW
-        x, f = xs[0], model.factor(op)
-        rho = math.sqrt(op.attrs["p"] / (1 - op.attrs["p"])) * f.coef
-        if not model.ctx.training or rho == 0:
-            return x
-        if f.exp < 0 and op.attrs["per"] == "example":
-            if 2 * f.exp < -WINDOW:
-                raise LimitRefusal(
-                    f"dropout {op.output.name}: fading per-example correction r^{2 * f.exp} exceeds the "
-                    f"series window r^-{WINDOW}"
-                )
-            shape = (x.shape[0],) + (1,) * (len(x.shape) - 1)
-            ones = torch.ones(shape, dtype=model.dtype)
-            mask = Series.of(ones) + Series.of(ones).scale(rho * rho, 2 * f.exp)
-            return _masked(model, x, mask, shape, name)
-        if f.exp != 0:
-            case = "coordinate rare events" if f.exp < 0 else "a growing noise ratio"
-            raise LimitRefusal(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
-                               f"fixed-particle series limit for {case}")
-        keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
-        shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
-        noise = torch.rand(shape, generator=model.stream(f"op {op.output.name}"), dtype=model.dtype)
-        drawn = (noise < keep).to(model.dtype)
-        mask = Series.of(drawn / keep)
-        return _masked(model, x, mask, shape, name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
@@ -297,18 +225,12 @@ def drop_path(x, p: float = 0.5, training: bool = True):
 
 def rate(op, ctx) -> float:
     """The executed dropout rate: p = r^2 / (1 + r^2) with r = r0 x the op's factor, r0 from the base rate."""
-    p0 = op.attrs["p"]
-    r = math.sqrt(p0 / (1 - p0)) * ctx.factor(op)
+    return _probability(op.attrs["p"], ctx.factor(op))
+
+
+def _probability(p0, ratio):
+    r = math.sqrt(p0 / (1 - p0)) * ratio
     return r * r / (1 + r * r)
-
-
-def _dropped(x, kept: float) -> dict:
-    """A mask's atoms: entries at 0 on top of the input's per-entry mass, no floor; a row at its atom stays there only
-    as the zero row (floor 0)."""
-    from ..step_constants import PointMass
-    held = 0.0 if x.atom is None else x.atom.mass
-    return {"atom": PointMass(1.0 - kept * (1.0 - held), zero=x.atom is None or x.atom.zero),
-            "row_atom": None if x.row_atom is None else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
 
 
 def _masked(model, x, mask, shape: tuple, name: str):

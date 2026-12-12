@@ -1,6 +1,5 @@
 """A definition's term interpreted (`term`): what its kernel (``executes_as``) must compute. A value's tensor holds
-its labels' axes in order; a position label may hold several (a convolution's spatial axes), as many as its input
-has left after its other labels."""
+its labels' axes in order; only an explicitly unplaced run can stand for several axes."""
 from __future__ import annotations
 
 import math
@@ -10,7 +9,7 @@ from dataclasses import replace
 from functools import reduce
 
 from ..graph import Dim, count_value
-from .diff import Transpose
+from .diff import Differential, Transpose
 from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label,
                    Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Slot, Stop, Term, walk)
 
@@ -29,9 +28,16 @@ def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     """A derivative reads its free Slot from seed, not from a broadcast buffer."""
     interp = _Interpreter(op, xs, w, ctx, seed=seed)
     nodes = walk(defn.out)
-    for t in nodes:
+    # Shape witnesses may be the only reference to an inactive sibling of a broadcast.
+    witnesses = tuple(t.like for t in nodes if isinstance(t, Differential))
+    for t in walk(Ein((), (defn.out, *witnesses))) if witnesses else nodes:
         if isinstance(t, (Input, Param)):
             interp.value(t)
+    # A sibling index expression can depend on the directional input's shape.
+    if seed is not None:
+        for t in walk(defn.out, bodies=False):
+            if isinstance(t, Slot):
+                interp.value(t)
     if not any(isinstance(t, Rec) for t in nodes):
         for t in nodes:
             interp.value(t)
@@ -60,7 +66,11 @@ class _Interpreter:
         if isinstance(t, Slot) and self.seed is not None:
             return _spread(self.seed, t.labels)
         if isinstance(t, Param):
-            return _spread(self.w, t.labels)
+            w = _spread(self.w, t.labels)
+            if t.differential is None:
+                return w
+            scale = _aligned(self.value(t.differential), w.axes)
+            return _Value(self.w.detach() + scale * (self.w - self.w.detach()), w.axes)
         if isinstance(t, Fac):
             return _Value(torch.tensor(self.ctx.factor(self.op), dtype=self.ctx.dtype, device=self.device), [])
         if isinstance(t, Const):
@@ -86,7 +96,7 @@ class _Interpreter:
             x = self.value(t.arg)
             axis = _axis(x, t.along)
             scores = x.tensor.detach()
-            k = t.executed_k(self.ctx) if callable(t.executed_k) else self._count(t.executed_k)
+            k = t.resolve(self.ctx)
             if t.finite:
                 scores = scores.masked_fill(~scores.isfinite(), -torch.inf)
                 k = min(scores.shape[axis], k)
@@ -119,7 +129,12 @@ class _Interpreter:
         names = {lab: "".join(next(letters) for _ in range(n)) for lab, n in arity.items()}
         out = [(lab, arity[lab]) for lab in t.labels]
         spec = ",".join(a.letters(names) for a in args) + "->" + _Value(None, out).letters(names)
-        return _Value(torch.einsum(spec, *(a.tensor for a in args)), out)
+        value = torch.einsum(spec, *(a.tensor for a in args))
+        if isinstance(t, Differential):
+            shape = self.value(t.like).tensor.shape
+            # A common label may have been broadcast from a singleton on either side.
+            value = value.expand(torch.broadcast_shapes(value.shape, shape)).sum_to_size(shape)
+        return _Value(value, out)
 
     def _co(self, t: Co) -> _Value:
         import torch
@@ -137,6 +152,9 @@ class _Interpreter:
             # The root in a Euclidean length chooses a finite zero pullback at zero.
             zero = xs[0] == 0
             return _Value(torch.where(zero, 0., torch.where(zero, 1., xs[0]).sqrt()), out)
+        if t.fn == "winner":
+            axes = tuple(i for i, lab in enumerate(_flat(args[0])) if lab in t.attr)
+            return _Value(_winner(*xs, axes).to(xs[0]), out)
         if t.fn == "slope":
             return _Value(_slope(xs[0], *t.attr), out)
         if t.fn == "equal":
@@ -155,7 +173,14 @@ class _Interpreter:
         if t.groups != 1:       # one statistic per contiguous group of the first reduced feature's entries
             return self._grouped(t, x)
         axes = tuple(i for i, lab in enumerate(_flat(x)) if lab in t.over)
-        return _Value(_reduce(x.tensor, t.how, axes), [(lab, n) for lab, n in x.axes if lab in t.labels])
+        if t.how == "max" and t.first is not None:
+            import torch
+            mask = _winner(x.tensor, _aligned(self.value(t.first), x.axes), axes)
+            values = torch.where(mask, x.tensor, 0.).sum(axes)
+            result = torch.where(mask.any(axes), values, -torch.inf)
+        else:
+            result = _reduce(x.tensor, t.how, axes)
+        return _Value(result, [(lab, n) for lab, n in x.axes if lab in t.labels])
 
     def _grouped(self, t: Red, x: _Value) -> _Value:
         flat = _flat(x)
@@ -341,7 +366,7 @@ class _Interpreter:
         outs = []
         for i in reversed(range(steps)) if t.reverse else range(steps):
             env = {id(slot): _Value(v.tensor.select(axes[id(a)], i), [(lab, n) for lab, n in v.axes
-                                                                      if lab.sort != POSITION])
+                                                                      if lab in slot.labels])
                    for slot, a, v in zip(t.at, t.args, args)}
             env[id(t.state)] = _Value(state, [(lab, 1) for lab in t.state.labels])
             body = _Interpreter(self.op, self.xs, self.w, self.ctx, env, self.seed)
@@ -360,11 +385,12 @@ class _Interpreter:
 
 
 def _spread(tensor, labels) -> _Value:
-    """``tensor`` read with ``labels``: one axis each but a run of positions (a position label with no dim), which
-    holds what the others leave."""
-    run = [lab.sort == POSITION and lab.dim is None for lab in labels]
-    rest = tensor.dim() - (len(labels) - 1) if sum(run) == 1 else 1
-    return _Value(tensor, [(lab, rest if r else 1) for lab, r in zip(labels, run)])
+    """Bind each label to one axis. Only an unplaced run takes its rank from the value."""
+    dynamic = [lab.extent == "unplaced" for lab in labels]
+    extra = tensor.ndim - len(labels)
+    if len(set(labels)) != len(labels) or (extra and (extra < -1 or sum(dynamic) != 1)):
+        raise ValueError(f"cannot bind {tuple(tensor.shape)} to axes {[l.name for l in labels]}")
+    return _Value(tensor, [(lab, 1 + extra if run else 1) for lab, run in zip(labels, dynamic)])
 
 
 def _flat(x: _Value) -> list:
@@ -382,6 +408,18 @@ def _aligned(x: _Value, out: list):
     tensor = x.tensor.permute(order) if order else x.tensor
     sizes = iter(tensor.shape)
     return tensor.reshape([next(sizes) if lab in have else 1 for lab, n in out for _ in range(n)])
+
+
+def _winner(x, eligible, axes):
+    """First eligible maximum in row-major order. Padding loses even to a real minus infinity."""
+    import torch
+    valid = eligible.bool()
+    values = torch.where(valid, x, -torch.inf)
+    ties = valid & (values == values.amax(axes, keepdim=True))
+    for axis in axes:
+        live = ties.any(tuple(i for i in axes if i > axis), keepdim=True)
+        ties = ties & (live.cumsum(axis) == 1)
+    return ties
 
 
 def _reduce(x, how, axes, keepdim=False):

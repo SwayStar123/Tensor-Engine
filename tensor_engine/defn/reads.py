@@ -1,4 +1,4 @@
-"""What a primitive's term says of its reads (D1): per input its `index_maps.Map`, the dims it stays local along
+"""What a primitive's term says of its reads: per input its `index_maps.Map`, the dims it stays local along
 (`Primitive.local_along`), whether it sums its key axis away (`Primitive.key_consumed`), all composed in the verified
 core (`Core/Term.lean`, `reads.term`); and which axes index one coordinate space (`Primitive.axis_links`: the slots
 one label names). Without the core every read is the top: `index_maps.unknown`, no locality, no key consumed."""
@@ -9,11 +9,12 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import core
-from ..graph import Dim, Op
+from ..errors import DerivationError
+from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
 
-SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e"}
+SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e", term.STORAGE: "s"}
 RELATIONS = {"identity": "identity", "pfx": "prefix", "across": "across", "all": "all", "top": "top"}
 
 
@@ -27,22 +28,26 @@ class Reads:
 
     def local_along(self, op: Op, dim, index: int) -> bool | None:
         own, absent = self.local[index]
-        return own[dim] if dim in own else absent
+        if dim in own or absent is None:
+            return own.get(dim, absent)
+        # A broadcast cannot keep an input coordinate on an axis only the output holds.
+        return absent and dim not in op.output.dims
 
 
 def feature_labels(t, labels: tuple) -> list:
-    """The labels of ``t``'s dims, in its dims' order (each dim its next unused label of that dim)."""
-    left = [u for lab in labels if lab.sort == term.FEATURE for u in lab.packed or (lab,)]
-    out = []
-    for d in t.dims:
-        lab = next(lab for lab in left if lab.dim == d)
-        left.remove(lab)
-        out.append(lab)
-    return out
+    """Physical labels in logical slot order, unpacking each storage axis exactly once."""
+    physical = [u for lab in labels if lab.sort == term.FEATURE for u in lab.packed or (lab,)]
+    slots = term.feature_order(t.dims, tuple(l.dim for l in physical))
+    return [lab for _, lab in sorted(zip(slots, physical, strict=True))]
 
 
 def _inputs(defn: term.Defn) -> dict[int, term.Input]:
     return {t.index: t for t in term.walk(defn.out) if isinstance(t, term.Input)}
+
+
+def _unplaced(defn):
+    """Storage coordinates with no binding to the graph's axes cannot establish a read."""
+    return any(l.sort == term.STORAGE or l == term.UNPLACED for t in _inputs(defn).values() for l in t.labels)
 
 
 def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visibility=True) -> str:
@@ -67,7 +72,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visib
         if isinstance(e, tuple) and len(e) == 3:
             fn, a, b = e
             if fn == "round" and a in labels:
-                q = Fraction(b)
+                n = a.dim.extent if a.dim is not None else None
+                q = Fraction(round(n * b), n) if n else Fraction(b)
                 return f"r {labels[a]} {q.numerator} {q.denominator}"
             if fn in ("add", "mul", "floordiv"):
                 symbol = {"add": "+", "mul": "*", "floordiv": "/"}[fn]
@@ -102,16 +108,25 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visib
         return f"{edge} gather {labels[ix.out]} {len(ix.ids)} " + " ".join(map(str, ix.ids))
 
     def table(t, own):
-        rows = op.attrs.get("table_rows")
         data = t.value
-        matrix = []
-        if isinstance(data, (tuple, list)) and data and isinstance(data[0], (tuple, list)) and len(t.labels) == 2:
-            matrix = [" ".join([str(len(row)), *(str(int(bool(x))) for x in row)]) for row in data]
-        if isinstance(t, term.Const) and not callable(data) and t.labels:
-            from ..primitives.offset import table_rows
-            if "table_value" in op.attrs:
-                rows = table_rows(op)
-        return " ".join([f"table {own}", "_" if rows is None else str(rows), str(len(matrix)), *matrix])
+        if isinstance(t, term.Const) and not callable(data):
+            import torch
+            values = torch.as_tensor(data, dtype=torch.float64, device="cpu")
+            if values.ndim == len(t.labels) and values.numel() and values.isfinite().all():
+                matrix = len(t.labels) == 2 and all(l.sort == term.POSITION for l in t.labels)
+                if not matrix:
+                    slots = [j for j, lab in enumerate(t.labels) if lab.sort != term.FEATURE]
+                    features = [j for j, lab in enumerate(t.labels) if lab.sort == term.FEATURE]
+                    rows = math.prod(values.shape[j] for j in slots)
+                    values = values.permute(*slots, *features).reshape(rows, -1)
+                entries = values.tolist()
+                tag = "matrix" if matrix else "fixed"
+                return " ".join([tag, own, str(len(entries)),
+                                 *(" ".join([str(len(row)), *(core._fraction(Fraction(x)) for x in row)])
+                                   for row in entries)])
+        # A buffer is sized by its declaration, not by inspecting a run.
+        rows = op.attrs.get("table_rows")
+        return f"buffer {own} " + ("_" if rows is None else str(rows))
 
     bands = set()
 
@@ -154,13 +169,18 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visib
             fn = core._name(t.fn) if function is None else function(t)
             return f"co {own} {fn} {ns(t.args)}"
         if isinstance(t, term.Red):
-            tag = "sum" if t.how == "sum" else "red"
+            additive = t.how == "sum"
+            if query == "reads.member":
+                additive = t.groups == 1 and t.how in ("sum", "mean")
+            tag = "sum" if additive else "red"
             return f"{tag} {own} {ls(t.over)} {ids[id(t.arg)]}"
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
         if isinstance(t, term.Move):
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
+            if t.reverse:
+                raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
@@ -168,8 +188,11 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visib
     leaves = _inputs(defn)
 
     def dims(t, labs) -> str:
+        if any(l.sort == term.STORAGE for l in labs):
+            return "0"
         pairs = zip(t.dims, feature_labels(t, labs))
-        return " ".join([str(len(t.dims)), *(f"{core._name(d.name)} {labels.setdefault(lab, len(labels))}" for d, lab in pairs)])
+        slots = (f"{core._name(d.name)} {labels.setdefault(lab, len(labels))}" for d, lab in pairs)
+        return " ".join([str(len(t.dims)), *slots])
     xs = [dims(x, leaves[i].labels) if i in leaves else "0" for i, x in enumerate(op.inputs)]
     y = dims(op.output, defn.out.labels)
 
@@ -177,27 +200,34 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visib
 
     def label(lab):
         base = lab.dim.base_size or 0 if lab.dim is not None else 0
-        scale = 0 if lab.dim is None else 1 if not lab.dim.size.powers else scales.setdefault(lab.dim.size, len(scales) + 2)
-        extent = lab.extent
+        scale = 0 if lab.dim is None else 1 if not lab.dim.size.powers else scales.setdefault(
+            lab.dim.size, len(scales) + 2)
+        extent = lab.dim if lab.extent == "infer" and lab.dim is not None else lab.extent
         if isinstance(extent, Dim) and extent.extent is not None:
             extent = extent.extent
-        if lab.sort == term.KEY and lab in bands:
-            from ..primitives.base import own_unmasked_pairs
+        if visibility and lab.sort == term.KEY and lab in bands:
+            from ..primitives.base import own_pairs, visible_keys
             sources = [x for x in leaves.values() if lab in x.labels]
-            if len(sources) == 1 and own_unmasked_pairs(op.inputs[sources[0].index]):
+            if len(sources) == 1:
                 q = next((l for l in sources[0].labels if l.sort == term.POSITION), None)
+                source = op.inputs[sources[0].index]
                 if q is not None:
-                    return f"pair {base} {scale} {size(q)} 1 1 0"
+                    coord = size(q) if own_pairs(source) else "_"
+                    plain = int(visible_keys(source) is None)
+                    return f"pair {base} {scale} {coord} {plain} 0 0 _"
         attrs = op.attrs
-        if lab.sort == term.KEY and "plain_rows" in attrs:
+        if visibility and lab.sort == term.KEY and "plain_rows" in attrs:
             from ..exponents import ONE
             from ..index_maps import at_least
             if isinstance(extent, Dim):
                 many = (extent.base_size or 0) >= 2 and ONE.le(extent.size)
             else:
                 many = extent not in (None, "infer") and not isinstance(extent, term.Label) and at_least(extent, 2)
-            facts = (attrs["plain_rows"], attrs.get("nonempty_rows", False), many)
-            return f"pair {base} {scale} {size(extent)} " + " ".join(str(int(v)) for v in facts)
+            from ..primitives.base import loss_key_count
+            cap = None if attrs["plain_rows"] else exact_count(loss_key_count(op.inputs[0])[0])
+            facts = (attrs["plain_rows"], attrs["nonempty_rows"], many)
+            return " ".join([f"pair {base} {scale} {size(extent)}", *(str(int(v)) for v in facts),
+                             "_" if cap is None else str(cap)])
         return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
     masks = []
@@ -214,9 +244,16 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visib
                      str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
 
 
+def aligned(records: list[str]) -> bool:
+    """Aligned pairs require a contraction on one coordinate space and identity on all intervening edges."""
+    return core.available() and ask(" ".join(["reads.pairs", str(len(records)), *records])) == "1"
+
+
 @core.verified(lambda op, defn, nodes: {})
 def normalizers(op, defn, nodes):
     """Sums that normalise exponentials, each with its direct feature logits if any."""
+    if _unplaced(defn):
+        return {}
     tokens = iter(ask(_encode(op, defn, "reads.norms")).split())
     found = {}
     for _ in range(int(next(tokens))):
@@ -253,8 +290,19 @@ def _ratio(tokens):
     return Fraction(int(next(tokens)), int(next(tokens)))
 
 
+@core.verified(lambda op, defn, i, dim: False)
+def covers_members(op, defn, i, dim):
+    """Does the selected output have an additive path over every input member?"""
+    dims = op.inputs[i].dims
+    if defn is None or _unplaced(defn) or dims.count(dim) != 1 or any(x.one_hot for x in _inputs(defn).values()):
+        return False
+    return ask(f"{_encode(op, defn, 'reads.member')} {i} {dims.index(dim)}") == "1"
+
+
 @core.verified(_top)
 def reads(op: Op, defn: term.Defn) -> Reads:
+    if _unplaced(defn):
+        return _top(op, defn)
     tokens = iter(ask(_encode(op, defn)).split())
     dims = {core._name(d.name): d for x in (*op.inputs, op.output) for d in x.dims}
     maps, local, consumed = [], [], []
@@ -288,6 +336,8 @@ def reads(op: Op, defn: term.Defn) -> Reads:
 
 def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
     """The slots each label names: the output's and inputs' feature axes, the parameter's."""
+    if any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels):
+        return {}
     groups: dict[term.Label, list] = {}
     for k, lab in enumerate(feature_labels(op.output, defn.out.labels)):
         groups.setdefault(lab, []).append(("out", k))

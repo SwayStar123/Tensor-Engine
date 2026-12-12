@@ -1,49 +1,24 @@
 """bias: x + b with a learned vector b, shared across the dims of x it does not vary along."""
 from __future__ import annotations
 
-import math
 from fractions import Fraction
 
-import numpy as np
 
 from .. import lineage, provenance
-from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
 from ..capture import shifted
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
-from ..defn.rules import W, X, derive
+from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ALL, CARRIES, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, heavier, mix, own_first, pairwise_contractions, param_along,
                    passes, per_entry_support, released_zeros_stated, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
-from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
 
-def _random_bias_along(op, x, std: float, ctx):
-    """The along of x + b for a zero-mean b of entry std ``std``, independent per coordinate of its own dims and
-    shared along the output's other fixed axes: second moments add (x's mean diluted)."""
-    out_fixed = fixed_dims(op.output.dims)
-    shared = [d for d in out_fixed if d not in op.param.shape]
-    if not structured(x.along) and not shared:
-        mean = x.along.mean
-        return Along(None if mean is None else mean * x.rms / math.hypot(x.rms, std))
-    size = math.prod(ctx.size(d) for d in out_fixed)
-    if x.along is None or x.along.mean is None or not checked_entries(size):
-        return None
-    grid = np.indices([ctx.size(d) for d in out_fixed]).reshape(len(out_fixed), -1)
-    own = grid[[i for i, d in enumerate(out_fixed) if d not in shared]]
-    same = np.all(own[:, :, None] == own[:, None, :], axis=0).astype(float)      # entries sharing b's coordinate
-    ms = x.rms ** 2 + std ** 2
-    second = (x.rms ** 2 * x.along.second(size) + std ** 2 * same) / ms
-    mean = x.along.mean * x.rms / math.sqrt(ms)
-    return Along(mean, second - mean ** 2)
-
-
-def shifted_parameter(x=X, b=W):
+def shifted_parameter(x, b):
     return term.co("add", x, b)
 
 
@@ -64,7 +39,7 @@ class AddedParameter(Primitive):
         b = Tail(SUBGAUSSIAN, param_along(op, op.attrs.get("bias_dims", op.param.shape)))
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
-    rule_set, assumes, own_stated = derive("bias", shifted_parameter())
+    rule_set, assumes, own_stated = exponents.declare("bias", exponents.shift())
 
     def param_roles(self, op):
         return ("out",) * len(op.param.shape)               # added: it indexes the output only
@@ -127,12 +102,6 @@ class AddedParameter(Primitive):
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
 
-    # ----- execution --------------------------------------------------------------------------------------------------
-    def netsor(self, op, ctx):
-        if not op.param.zero_init:
-            return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
-        return Identity()
-
     def channel_law(self, op, inner):
         """A zero-init bias is the identity at init."""
         return inner() if op.param.zero_init and op.param.pretrained is None else None
@@ -142,18 +111,12 @@ class AddedParameter(Primitive):
         import torch
         return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
 
-    limit_masked = True
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef
-
 
 class Bias(AddedParameter):
     kind = "bias"
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
 
     def gradient_support(self, op):
         # an unsliced bias receives the backward signal at every stored coordinate
@@ -241,67 +204,10 @@ class Bias(AddedParameter):
         invisible = POSITION in out or (KEYS in out and key_constant)
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise, or a channel axis it checks
-
-    def lipschitz(self, op, xs, weight, ctx):
-        axis, layout = op.attrs.get("channel_axis"), layout_of(op.inputs[0])
-        added = trailing(op.inputs[0]) if axis is None else (
-            None if layout is None else (axis % len(layout) - len(layout),))
-        if feature_axes(op.inputs[0]) != added:
-            return no_rule(op, "no bound derived: no layout shows the axes it adds along are the feature axes")
-        # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
-        return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
-
-    def weight_norm(self, op, w, ctx):
-        if op.attrs.get("param_slice") is not None:          # its slice is its block
-            lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
-            w = w[lo:hi]
-        return super().weight_norm(op, w, ctx)
-
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
         std = _init_std(op, ctx)[1]
         return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import (Column, GradientLaw, Stat, StepRule, mix_uses, raised, sum_kurtosis,
-                                      summand_gradient)
-        ctx, p = sc.ctx, op.param
-        positions = xs[0].positions
-        ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
-        rows = ctx.numel(p.shape)
-        uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
-        stored, std = _init_std(op, ctx)
-
-        def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
-            return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
-                               stored, coherence=sc.coherence(op, ones, g))
-        if std == 0.0:                                              # claims.ADD_BACKWARD
-            return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
-                            structured=True, along=xs[0].along, atom=xs[0].atom, row_atom=xs[0].row_atom)
-        # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
-        # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
-        # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted
-        b = Stat(abs(std), 1.0, uses=sc.constant_uses(positions), positions=positions)
-        # the gradient's radial share is along the output, of which x is one summand (b zero-mean: no cross term)
-        cosine = summand_cosines([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])[0]
-        return StepRule(lambda g: (summand_gradient(g, cosine),), gradient=gradient,
-                        kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
-                        structured=True, along=_random_bias_along(op, xs[0], std, ctx),
-                        **raised(xs[0], std * std))     # by the init's mean square
-
-    def limit(self, op, model, xs, layer, name):
-        parameter = model.param(op, layer)
-        if op.attrs.get("param_slice") is not None:
-            size = model.shape.size(model.graph, op.param.out_dims[0].name)
-            expected = model.shape.size(model.graph, op.attrs["bias_dims"][0].name)
-            lo, hi = self._slice_bounds(op, size, expected)
-            parameter = model.fixed_map(parameter, lambda value: value[lo:hi],
-                                              (op.attrs["bias_dims"][0],), f"{name}.parameter_slice")
-        return model.tape.add(xs[0], parameter, name)
 
 
 def _init_std(op, ctx) -> tuple[float, float]:

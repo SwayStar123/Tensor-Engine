@@ -6,27 +6,24 @@ from dataclasses import replace
 from fractions import Fraction
 from functools import reduce
 
-import numpy as np
 
 from .. import certified, lineage, measurable, provenance, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_CLT_CONSTANT, RANDOM_FORWARD_INDEPENDENCE,
+from ..assumptions import (ALIGNED_MEMBERS, RANDOM_FORWARD_INDEPENDENCE,
                            TRAINED_GAIN_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, UNRECORDED, LookupLaw, is_lookup_input, lookup_ids, member_share,
                               op_share, routed_share, sequence_uses, use_terms)
-from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
-from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
-from ..defn.rules import derive
-from .base import (EXACT, MAPS, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
-                   InitRows, Primitive, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, linked_slots, normalised_over, param_along, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
+from ..defn import rules as exponents
+from .base import (EXACT, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+                   InitRows, Primitive, Tail, declared_positions, derived_factor,
+                   fresh_use, linked_slots, normalised_over, param_along, sign_symmetric_draw, use_positions, weight_gradient)
 from .route import support_stated
-from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
+from ..errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 
 
 def read_fans(op) -> tuple:
@@ -249,7 +246,7 @@ class MatrixUse(Primitive):
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
         # `lineage.norms`: the pieces the input reads only through a fixed-size input's norm (`Coupling.NORMED`)
-        if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
+        if not selects_rows(op):                # its input's norm (over a growing side, only what that already reads)
             read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
         if other in sweep.out.transposes[op.inputs[0].name]:
             read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
@@ -336,40 +333,7 @@ class MatrixUse(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
-    # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
-    def lipschitz_layouts(self, op):
-        return True                    # checks a convolution's channel axis
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # u: x, or a convolution's patch of K slots (zero padded), RMS(u) <= RMS(x); stacked matrices: each member's
-        if op.attrs.get("kernel") is not None:
-            if op.param.group_dims:
-                return no_rule(op, "no bound derived: a grouped convolution's output holds its (group, out) dims in "
-                                   "one channel axis, which no layout places")
-            channels = (-1 - len(op.attrs["spatial"]["kernel_size"]),)
-            if feature_axes(op.inputs[0]) != channels or feature_axes(op.output) != channels:
-                return no_rule(op, "no bound derived: no layout places its channels on the axis the convolution reads")
-        elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
-            return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
-        k, read = factor(ctx, op), "l1" if _selects(op) else "rms"
-        x = xs[0].size_in(read)
-        return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
-
     # ----- execution ---------------------------------------------------------------------------------------------
-    def first_step_rows(self, op, x, size):
-        """A convolution's (its recorded `spatial` attributes, `torch_ops.convolution_patches`); a position-wise use's
-        rows are its input's, read without this."""
-        attrs = op.attrs.get("spatial") if op.attrs.get("kernel") is not None else None
-        if attrs is None:
-            return f"{op.output.name}: no convolution's spatial attributes recorded"
-        from ..torch_ops import convolution_patches
-        channels = math.prod(map(size, op.inputs[0].dims))
-        if x.dim() != 2 + len(attrs["kernel_size"]) or x.shape[1] != channels:
-            return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
-                    f"*{len(attrs['kernel_size'])} spatial axes)")
-        return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
-                                         for key, value in attrs.items()})
-
     # ----- init prediction ------------------------------------------------------------------------------------------
     def channel_law(self, op, inner):
         from ..defn.laws import matrix
@@ -378,19 +342,41 @@ class MatrixUse(Primitive):
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
         select one column)."""
-        if _selects(op):
+        if selects_rows(op):
             return 1.0
         return certified.product([(Fraction(math.prod(ctx.base_size(d) for d in summed_side(op))), Fraction(-1, 2))])
 
-    # ----- the infinite-width limit --------------------------------------------------------------------------------
-    def limit(self, op, model, xs, layer, name):
-        f = model.factor(op)
-        return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
+    def base_counts(self, op, graph):
+        from ..defn import structure
+        out = self.defn(op).out
+        roles = structure.roles(out)
+        sides = (tuple(d for d, r in zip(op.param.shape, roles) if r == role) for role in ("in", "out"))
+        lookup = any(isinstance(a, term.Input) and a.one_hot for a in term.walk(out))
+        return fan_counts(op, graph, *sides, lookup) + super().base_counts(op, graph)
+
+    def sum_rule(self, op, d):
+        from ..defn import accumulate
+        from .base import gradient_formed
+
+        definition = self.defn(op)
+        forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
+        sums = []
+        for _, site in forward:
+            gain = d.trained(op.output.name) - derived_factor(op, d) - d.scales[op.param.name].trained
+            sums.append(Accumulation(site.what, site.length, gain - d.trained(op.inputs[0].name),
+                                     (TRAINED_GAIN_READING,), forward=True))
+        for site in backward:
+            if site.port is not None:
+                sums.append(input_gradient(op, d, site.length))
+            elif any(isinstance(t, term.Input) and t.one_hot for t in term.walk(definition.out)):
+                sums.append(_row_gradient(op, d))
+            else:
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
+        return tuple(sums)
 
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""
-        from .. import torch_ops
         p, x = op.param, op.inputs[0]
         over = op.attrs.get("support_over")
         transpose = bool(op.attrs.get("transpose"))
@@ -413,20 +399,25 @@ class MatrixUse(Primitive):
         group = sides["group_dims"] if "batched" in op.attrs else ()
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
             channels = group + read[:-1]
-            labels = (term.B, *channels, term.P)
+            spatial_attrs = op.attrs.get("spatial")
+            space = term.positions(len(spatial_attrs["kernel_size"])) if spatial_attrs else (term.UNPLACED,)
+            labels = (term.B, *channels, *space)
             if group:
                 packed = term.Label("channels_in", term.FEATURE, extent=("mul", *x.dims), packed=channels)
-                xs = term.move(labels, term.Radix((packed,), channels), term.Input((term.B, packed, term.P), 0))
+                xs = term.move(labels, term.Radix((packed,), channels), term.Input((term.B, packed, *space), 0))
             else:
                 xs = term.Input(labels, 0)
-            patches = term.patches(xs, read[-1], op.attrs.get("spatial"))
-            y = term.ein((term.B, *group, *other, term.P), patches, w, name="forward")
+            patches = term.patches(xs, read[-1], spatial_attrs)
+            y = term.ein((term.B, *group, *other, *space), patches, w, name="forward")
             if group:
                 packed = term.Label("channels_out", term.FEATURE, extent=("mul", *op.output.dims),
                                     packed=group + other)
-                y = term.move((term.B, packed, term.P), term.Radix(group + other, (packed,)), y)
-            return term.Defn(term.co("mul", y, term.Fac()),
-                             lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
+                y = term.move((term.B, packed, *space), term.Radix(group + other, (packed,)), y)
+
+            def execute(xs, w, ctx):
+                from .. import torch_ops
+                return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial(op, ctx))
+            return term.Defn(term.co("mul", y, term.Fac()), execute)
         operands = group + read if op.attrs.get("batched") else read
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(operands)]))
         lookup = is_lookup_input(x)
@@ -434,7 +425,19 @@ class MatrixUse(Primitive):
         if ins[-len(operands):] != operands:
             ins = (term.B, term.P, *prefix, *operands)
         outs = ins[:-len(operands)] + group + other
-        out = _expression(term.Input(ins, 0, lookup), w, outs)
+        xs = term.Input(ins, 0, lookup)
+        if options := op.attrs.get("embedding"):
+            # Change only the differential of the table, not the table or the input.
+            weight = term.Const((), 1.)
+            if options.get("scale_grad_by_freq"):
+                frequency = term.red("sum", ins[:-1], xs)
+                weight = term.co("div", weight, term.co("clamp", frequency, attr=1.))
+            if (pad := options.get("padding_idx")) is not None:
+                rows = ins[-1]
+                index = pad if pad >= 0 else ("add", ("size", rows), pad)
+                weight = term.co("where", term.pred(("=", rows, index)), term.Const((), 0.), weight)
+            w = replace(w, differential=term.Stop(weight))
+        out = _expression(xs, w, outs)
         return term.Defn(out, lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
 
@@ -446,7 +449,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     kind = "linear"
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),
@@ -521,7 +523,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
 
     propagation_fan_out = matrix.FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
 
-    rule_set, assumes, own_stated = derive(kind, _expression(*matrix.operands()))
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(matrix.contraction, 1))
     claims = rule_set.claims()
 
     def overlap_carry(self, op, i):
@@ -554,19 +556,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
         return (executes_plain_linear(op) and is_lookup_input(op.inputs[0]) and len(op.inputs[0].dims) == 1
                 and len(summed_side(op)) == 1 and not op.attrs.get("batched"))
 
-    def netsor(self, op, ctx):
-        """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""
-        from ..init_law import InitLaw
-        excluded = ((op.attrs.get("transpose"), "a transposed use"), (op.attrs.get("kernel") is not None, "a convolution"),
-                    ("embedding" in op.attrs, "an embedding lookup"), (op.param.group_dims, "a grouped weight"),
-                    (ctx.init_law != InitLaw.GAUSSIAN, f"initialised with the {ctx.init_law.value} law"),
-                    (op.factor is None, "scaled by a factor the engine derives"))
-        for present, why in excluded:
-            if present:
-                return Outside(f"linear {op.output.name!r} is {why}, not a fresh Gaussian matrix")
-        side = summed_side(op)
-        return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
-
     def init_rows(self, op, over, rows):
         """A random draw W its input x is independent of, each entry of the row reading its own slice of W along every
         dim of ``over``: given x the row's entries are independent, of one variance proportional to |x|^2 over the
@@ -579,7 +568,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
                 op.param.name not in facts.sliced_along(y, k, spread=True)
                 for k in range(len(y.dims) - len(over), len(y.dims))):
             return None
-        if _selects(op):
+        if selects_rows(op):
             embedding = op.attrs.get("embedding")
             read = None if embedding is not None and embedding.get("padding_idx") is not None else measurable.EVERY
         else:
@@ -595,7 +584,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         of the two scales it, so only an equal one is gauge-free (otherwise None, as for a convolutional one's)."""
         fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
                  and not op.value_mapped)
-        found = Base(1.0, EXACT) if _selects(op) else bases[0]
+        found = Base(1.0, EXACT) if selects_rows(op) else bases[0]
         init = op.param.init_use or op
         plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
         drawn = init is op or plain and _same_gain(init, op)
@@ -606,82 +595,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
         kept = found.mean_over & set(op.output.dims) - set(op.param.shape)
         return found._replace(centred=frozenset(fan_dims(op)[1]), mean_over=kept)
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..init_law import InitLaw
-        from ..along import INDEPENDENT, structured
-        from ..step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, UNPROJECTED, PointMass, GradientLaw, StepRule,
-                                      dense_columns, mixed_gaussian, scaled, union_mass, varies, with_profile)
-        if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
-                                   "grouped use")
-        ctx, p, x = sc.ctx, op.param, xs[0]
-        factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
-        rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
-        stored = stored_std(op, ctx)
-        copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates
-
-        def backward(g):
-            # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
-            # outputs); a one-hot input has no gradient
-            if selects:
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT, **UNPROJECTED),)
-            orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
-            mixed = mixed_gaussian(sc, op.inputs[0], g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in,
-                                   orthogonal_rows)
-            if sc.reads(op.inputs[0], mixed):
-                sc.state(BACKWARD_CLT_CONSTANT)
-            if g.profile is None:
-                return (mixed,)
-            # the same sum per prefix coordinate: its outputs' mean profile, alike over the contracted inputs
-            return (with_profile(mixed, np.repeat(g.profile.reshape(copies, rows).mean(axis=1), fan_in)),)
-
-        def gradient(g):
-            uses = sc.uses(op, x)
-            columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
-            if g.profile is not None:
-                g = with_profile(g, self._row_profile(op, g.profile, copies, rows))
-            if g.coupled is not None:       # its energy against this input, F times the independent reading's
-                if g.coupled.input is not op.inputs[0]:
-                    raise UnsupportedFirstStepError(self.kind, op, f"a gradient coupled to {g.coupled.input.name}, not "
-                                                                   "its input")
-                g = scaled(g, math.sqrt(g.coupled.energy))
-            return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
-                               not selects, 0.0 if selects else sc.pair_correlation(x),
-                               sc.coherence(op, x, g, None if selects else fan_in))
-        # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
-        # carries (not summed) keep their correlation, not derived here
-        carried = len(op.inputs[0].dims) > len(summed_side(op))
-        # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
-        # i.i.d. Gaussian outputs of one variance
-        fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
-        independent = ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op)
-        # given a summed row of i.i.d. Gaussian entries, the same outputs of a variance its mean square scales
-        scaled_rows = (not fixed and x.row == GAUSSIAN_ROWS and set(op.inputs[0].dims) <= set(summed_side(op))
-                       and independent)
-        # a fixed-size summed row whose mean square varies per use scales every output's variance alike (`Stat.gated`);
-        # an output row is at an atom only where its whole input row is (at 0 if theirs are): mass^fan_in of
-        # independent entries
-        growing = any(d.size.powers for d in summed_side(op))
-        per_use = not fixed and not growing and varies(x)
-        atoms = [a for a in (None if x.atom is None else replace(x.atom, mass=x.atom.mass ** fan_in), x.row_atom)
-                 if a is not None]
-        row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
-        return StepRule(backward, gradient=gradient, inherit=True,
-                        row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
-                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
-                        gated=True if per_use else None, atom=None, row_atom=row_atom)
-
-    def _row_profile(self, op, profile, copies, rows):
-        """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs
-        between them gives the summed uses unequal scales, a law not derived)."""
-        per_copy = profile.reshape(copies, rows)
-        if not np.allclose(per_copy, per_copy[0]):
-            raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) that differs between the "
-                                                           "uncontracted coordinates the weight's gradient sums")
-        return per_copy[0]
-
-
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
@@ -690,7 +603,7 @@ def drawn(p) -> bool:
 def _gain(op) -> float | None:
     """`Linear.base_gain` from its dims' declared base sizes (None: one not declared)."""
     sizes = [d.base_size for d in summed_side(op)]
-    return 1.0 if _selects(op) else None if None in sizes else math.prod(sizes) ** -0.5
+    return 1.0 if selects_rows(op) else None if None in sizes else math.prod(sizes) ** -0.5
 
 
 def _same_gain(a, b) -> bool:
@@ -698,10 +611,10 @@ def _same_gain(a, b) -> bool:
     sizes), or at equal declared gains."""
     same = sorted(d.name for d in summed_side(a)) == sorted(d.name for d in summed_side(b))
     gain = _gain(a)
-    return _selects(a) == _selects(b) and same or gain is not None and gain == _gain(b)
+    return selects_rows(a) == selects_rows(b) and same or gain is not None and gain == _gain(b)
 
 
-def _selects(op) -> bool:
+def selects_rows(op) -> bool:
     """Whether the op's input is a one-hot graph input, so the map selects one weight column."""
     return is_lookup_input(op.inputs[0])
 
@@ -729,7 +642,7 @@ def _product(op, model, x, layer: int, name: str, factor):
     return node
 
 
-def _row_law(op) -> LookupLaw:
+def lookup_law(op) -> LookupLaw:
     return LOOKUP_ENCODINGS[op.inputs[0].encoding]
 
 
@@ -743,6 +656,6 @@ def _row_gradient(op, d) -> Accumulation:
             f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
             "of the id's positions), which the graph structure does not give")
-    law = _row_law(op)
+    law = lookup_law(op)
     s = weight_gradient(op, d, use_positions(op, d.graph), law.share(lookup_ids(op.inputs[0]), sequence_uses(op)))
     return replace(s, what="row gradient", assumes=s.assumes + law.stated(lookup_ids(op.inputs[0])))

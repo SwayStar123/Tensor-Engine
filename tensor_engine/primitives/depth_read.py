@@ -44,7 +44,6 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
@@ -186,9 +185,6 @@ class DepthRead(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = (
-        "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
-        "depth_stack), with a zero-initialised pseudo-query")
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
@@ -320,21 +316,12 @@ class DepthRead(Primitive):
     def dependence(self, op):
         return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
 
-    # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), all(z)
-
     def flat_at(self, op, values, graph):
         # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
         # logits, so the query's gradient is exactly zero
         one = not _partial(op) and not stream_updates(Graph.stream_of(op.inputs[0]), graph)
-        return [False] * len(op.inputs), one and op.param is not None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d) or (dp and not all(z1))
+        safe = one and self.divisor_nonzero(op, [v is not None and v.zero for v in values])
+        return [False] * len(op.inputs), safe and op.param is not None
 
     def init_parity(self, op, xs, sweep):
         # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
@@ -348,39 +335,25 @@ class DepthRead(Primitive):
         return self.flip_parity(op, xs, None if zero else {})
 
     def constants(self, op, step):
-        from .dependence import zero_unless
-        return zero_unless((source_values(*step.constants) != 0).any(2), step.out_shape)     # every source zero there
-
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Lipschitz
-        # `lipschitz.normaliser` in RMS, so |dz_s| <= sqrt(N) (|dw| + |w| RMS(dv_s) normaliser) (l2 norm of w); with a
-        # fixed, h moves by at most each source's RMS change; a logit change moves it by Cov_a(dz, v), at most
-        # max |dz| max_s RMS(v_s) (Popoviciu); a convex mixture's RMS is at most its sources' largest. w is measured
-        # as a row (sqrt(numel) |w|, `param_geometry.ParamNorm`)
-        n = (extent(ctx, op.output.dims) / extent(ctx, op.param.shape)) ** 0.5
-        size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
-        lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
-        return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
-                       also={"max": sum((x.size_in("max") for x in xs[1:]), xs[0].size_in("max"))})
-
-    def normalised_rms(self, op, xs, w, ctx):
         import torch
-        values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
-        return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
+        from .dependence import zero_unless
+        sources = source_values(*step.constants)
+        safe = self.divisor_nonzero(op, [None] * len(op.inputs), step)
+        return zero_unless(((sources != 0) | ~torch.as_tensor(safe)).any(2), step.out_shape)
 
     def defn(self, op):
         _, values = appended(op)
-        entries, *dims = values.labels[2:]
-        query = term.Param(tuple(dims), tuple(("out_dims", j) for j in range(len(dims))))
+        entries, *over = values.labels[2:]
+        dims = tuple(lab for lab in over if lab.sort == term.FEATURE)
+        query = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
         query = term.move((term.P, *dims), term.Bc(term.P, term.P), query)
         query = term.move((term.B, term.P, *dims), term.Bc(term.B, term.B), query)
-        square = term.red("mean", tuple(dims), term.co("sq", values), "key mean square")
+        square = term.red("mean", tuple(over), term.co("sq", values), "key mean square")
         inverse = term.co("rsqrt", term.co("add", square, term.Const((), KEY_EPS)))
         keys = term.co("mul", values, inverse)
         logits = term.ein(values.labels[:3], keys, query, name="logits")
         weights = term.softmax(logits, entries)
-        out = term.ein((term.B, term.P, *dims), weights, values, name="mixture")
+        out = term.ein((term.B, term.P, *over), weights, values, name="mixture")
         return term.Defn(out, lambda xs, w, ctx: depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS))
 
     def predict(self, op, xs, ctx):
@@ -397,27 +370,6 @@ class DepthRead(Primitive):
     def base_gain(self, op, ctx):
         """1/sqrt(base features): a random query's logits w . u then start O(1)."""
         return certified.product([(Fraction(math.prod(ctx.base_size(dim) for dim in op.output.dims)), Fraction(-1, 2))])
-
-    def limit(self, op, model, xs, layer, name):
-        """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,
-        their keys (each source RMS-normalised over the features: a smooth map of degree 0), the logits (a moment over
-        the growing features: bilinear in the keys and the query; an odd integrand has LLN limit zero, here the zero
-        query's exactly, and a fixed-size output keeps its CLT fluctuation), the softmax over the sources (smooth,
-        bounded logits) and the weighted sum of the raw sources (bilinear)."""
-        import torch
-        tape = model.tape
-        dims = tuple(op.output.dims)
-        sources = ("B", "P", "N")
-        values = xs[0]
-        if _partial(op):
-            added = model.fixed_map(xs[1], lambda a: a.unsqueeze(2), sources + dims)
-            values = tape.concat([xs[0], added], 2, sources + dims)
-        features = tuple(range(3, len(values.shape)))
-        keys = tape.smooth(lambda v: source_keys(v, features), [values], [0], sources + dims, odd=True)
-        grows = tuple(d for d in dims if model.layout.grows(d))
-        logits = tape.bilinear(lambda k, w: (k * w).sum(features), keys, model.param(op, layer), sources, moment=grows)
-        weights = tape.smooth(lambda z: torch.softmax(z, dim=2), [logits], [None], sources)
-        return tape.bilinear(mix_sources, weights, values, model.act_axes(op.output), name=name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

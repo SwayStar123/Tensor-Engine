@@ -43,7 +43,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
     (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses).
+    relu' `NoAtom` witnesses). Then split `RowCalc.PrevSites` and `NoAtom` (gradient sites at t < T) to drop r = T
+    from AdamBatch's `KinkFree` / `NullTop`.
     - Consolidate the `BorelFeedback.StagePolicy.Invariant` and `Programs.Measurable.PrefixInvariant` inductions, deriving
       `netsor_measurable_master_rate` and `netsor_measurable_gram_rank_stability` as its corollaries.
     - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
@@ -70,9 +71,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
   update attained are the core's, 9 of 355 strict; 2026-12-12: floor bound and norm's saturate are the core's
   (over-stated reads, per-op floor premises), still 9; later: the nondegenerate desideratum at exact scales and attend's
-  prune over unknowns; next: init coherence on `Core/Dependence.lean` (177), a nondegenerate read without an exact
-  scale (llama's silu: the engine's lowered forward terms), a partial input's attained change (`mul`'s `Ashared`), the premise bugs E1/E2 holding mlp's
-  sigmas, a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
+  prune over unknowns; the rule model's prune is the engine's; route's and feature reduction's upper-only readings rest
+  on no premise; next: init coherence on `Core/Dependence.lean` (178), a partial input's attained change (`mul`'s
+  `Ashared`), a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
   update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
@@ -81,11 +82,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
-  proved on paper and refereed (P445–P454); G10, G5b, G9's β*, and G5's square
+  proved on paper and refereed (P445–P454); G10, G5b, G9 (β* and Borel rates), and G5's square
   forms (Borel feedback, rank-free) are in Lean. In progress:
   - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
-    library as its unit instance, one uniform prefix induction. G9 `cl-136-g9-borel` (P453; ~70 sorry).
-  - Each needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
+    library as its unit instance, one uniform prefix induction.
+  - G5 needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
@@ -242,13 +243,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     user's fused SDPA backward leaves a ~u residue).
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
-    Primitive calculus (`origin/pro-answers:results/research/primitive_calculus/RESULT.md`): stage 1's six kinds
-    (act, attend, delta_rule, linear, norm, route) define a term (`Primitive.defn`, `tensor_engine/defn/`) that gives
-    `run`, the read hooks (`Core/Term.lean`) and the forward sums. Open: the other 38 kinds; `base_counts` and the
-    `sum_rule` lengths from the term (its names are checked, `tests/test_defn_reads.py`); an uncovered-window mode
-    (a strided conv reads top, its locality undetermined); a `Rec` along a label spanning several axes reads `pfx`
-    as identity (none today: delta_rule's runs along one); the soundness oracle probes no `key_consumed`, `passes`
-    or `axis_links` and skips `tests/defn_corpus.py`, the unproved term rules' only execution check.
+    Primitive calculus: derive the remaining accumulation and finite-count laws, grouped and spatial reads,
+    movement and selection zeros, moment laws, limit programs and symmetry actions. Add an uncovered-window
+    mode and cover multi-axis recurrences. Extend the soundness oracle to key consumption, axis passing,
+    axis links and the definition corpus.
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
     monotone max-min-plus systems on the certified atlas terminates exactly.
@@ -688,6 +686,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     hand-scaled norm inputs. `solve._corners` enumerates 2^#free corners where the sign split needs 2^#mixed (F8).
   - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
     fuzz 34's first-block zero.
+  - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`), resting on
+    `staircase_feedback`'s `hN` (Verification, onset recurrence in the core).
+    DeepSeek-V4.1 is outside the class (H2: 10 eps unsized, e.g. `wgate_c`, `c_norm`, `enc_collapse.fn`): size them.
+    The class reads the engine's arithmetic only: Adam at beta2 < beta1^2 (accepted by `check_betas`, e.g. (0.9, 0.5))
+    over-steps by n^0.35 for ~ln n steps (transient_irrelevance B1 C4), unstated: refuse or state it.
   Next (P450
   §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;

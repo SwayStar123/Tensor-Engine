@@ -14,12 +14,11 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from .. import constants
-from ..activations import ACTIVATIONS
 from ..assumptions import Stated
 from ..init_law import InitLaw
 from ..exponents import ONE
 from ..primitives.base import finite_keys, fresh_use, mapped_parameter, unknown_value, weight_std
-from . import term as t
+from . import contractions, term as t
 
 ENERGY_AT_MEAN = Stated(
     "row energy at its mean",
@@ -139,6 +138,11 @@ class Radial:
     def entries(self):
         return self.count if self.summed else 1
 
+    def energy(self, ms, n):
+        """Expected power after subtracting the group mean, before the radial division."""
+        from ..claims import CENTRED_MEAN_SQUARE
+        return CENTRED_MEAN_SQUARE.evaluate(ms=ms, n=n) if self.centred else ms
+
     def against(self, op):
         from .scalar import machine_epsilon
         if not self.clamp and self.floor.value is machine_epsilon:
@@ -158,19 +162,13 @@ class Radial:
 
 
 def radial(y) -> Radial | None:
-    from .normalise import matches
-    from .structure import projection
-    if not matches(None, y):
+    from . import normalise
+    parts = normalise.parts(y)
+    if parts is None or not normalise.matches(None, parts):
         return None
-    gains = []
-    while isinstance(y.args[1], (t.Param, t.Const)):
-        y, gain = y.args
-        gains.append(gain)
-    square = projection(y)
-    x, root = y.args
-    floor = root.attr if root.fn == "clamp" else root.args[0].args[1]
-    centred = isinstance(x, t.Co)
-    return Radial(x.args[0] if centred else x, square, centred, floor, tuple(reversed(gains)))
+    source, kind, square, gain, constant, floor, _ = parts
+    gains = tuple(g for g in (gain, constant) if g is not None)
+    return Radial(source, square, kind == "layer", floor, gains)
 
 
 def _gain(g, op, ctx):
@@ -185,9 +183,9 @@ def _gain(g, op, ctx):
 
 
 def _normalised(r, op, x, ctx):
-    from ..primitives.norm import CENTRED_MEAN_SQUARE, reduction_count
+    from ..primitives.norm import reduction_count
     n, eps = reduction_count(op, ctx), r.eps(ctx)
-    ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if r.centred else x.rms ** 2
+    ms = r.energy(x.rms ** 2, n)
     total = n * ms if r.summed else ms
     if r.clamp:
         rms = math.sqrt(ms) / max(math.sqrt(total), eps) if ms else 0.0
@@ -218,7 +216,8 @@ class Projection:
         rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))
         rows = {}
         if (self.out and rms and getattr(ctx, "init_law", None) == InitLaw.GAUSSIAN and not self.window
-                and unknown_value(op) == "random draw" and fresh_use(op) and not op.value_mapped and op.param.ball is None):
+                and unknown_value(op) == "random draw" and fresh_use(op)
+                and not op.value_mapped and op.param.ball is None):
             fixed = self.lookup or self.fan in x.rows and x.rows[self.fan].fixed
             for i in range(len(self.out)):
                 dims = self.out[i:]
@@ -266,7 +265,7 @@ def matrix(op, definition):
             while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
                 product, = product.args
             a, w = product.args
-            return _projection(op, a, w, set(w.labels) - set(product.labels))
+            return _projection(op, a, w, contractions.summed(product))
     raise NotImplementedError(f"{op.output.name}: not a projection")
 
 
@@ -279,16 +278,14 @@ class Selected:
     eps: float | None = None
 
     def contract(self, v, scale, ctx):
-        from ..selected import energy
-        k, s = self.mask.executed_k(ctx), self.score.rms
+        from ..selected import admissible, energy
+        k, s = self.mask.resolve(ctx), self.score.rms
         image = self.score.image
         if self.eps is None and self.mask.every:
             return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))
         if image and image.scale > 0 and self.ranks_score:
             row = image.source.rows.get((self.mask.along.dim,))
-            act = ACTIVATIONS[image.fn]
-            if (row and row.passed is None and not row.fixed and act.monotone and act.nonnegative
-                    and act.positive_floor and (self.eps is not None or act.magnitude is not None)):
+            if row and row.passed is None and not row.fixed and admissible(image.fn, self.eps):
                 eps = None if self.eps is None else self.eps / image.scale
                 low, high = energy(image.fn, image.source.rms, row.n, k, eps)
                 if eps is None:
@@ -300,17 +297,11 @@ class Selected:
         return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
-def _selected(y, op, read, ctx):
-    """selection.matches checks the ranking, numerator and denominator share their scores."""
-    product, scale = y.args
-    weights, v = product.args
-    eps = None
-    if weights.fn == "div":
-        weights, denominator = weights.args
-        eps = denominator.args[1].resolve(ctx)
-    score, mask = weights.args
+def _selected(parts, op, read, ctx):
+    score, v, mask, normalize, floor, scale = parts
+    eps = floor.resolve(ctx) if normalize else None
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
-    return w.contract(read(v), scale.args[0].resolve(ctx) * ctx.factor(op), ctx)
+    return w.contract(read(v), scale.resolve(ctx) * ctx.factor(op), ctx)
 
 
 def _average(queries, keys, score, mask, values):
@@ -334,8 +325,7 @@ def _average(queries, keys, score, mask, values):
 def _ein(y, op, read, ctx):
     from .key_sum import over_keys
     a, b = y.args
-    from .contractions import summed as bound
-    summed = set(bound(y))
+    summed = set(contractions.summed(y))
     if isinstance(b, t.Param) and summed <= set(b.labels):
         return _projection(op, a, b, summed).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
@@ -345,7 +335,7 @@ def _ein(y, op, read, ctx):
 
 
 def evaluate(out, op, xs, ctx) -> Law:
-    from . import selection, scan
+    from . import selection, scan, structure
     from .rec import moments
 
     def read(y):
@@ -361,17 +351,17 @@ def evaluate(out, op, xs, ctx) -> Law:
         if isinstance(y, t.Co):
             if r := radial(y):
                 return _normalised(r, op, read(r.source), ctx)
-            if len(y.args) == 1 and y.fn.partition("@")[0] in ACTIVATIONS:
+            if structure.activation(y):
                 x = read(y.args[0])
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
-            if selection.matches(None, y):
-                return _selected(y, op, read, ctx)
+            if (parts := selection.parts(y)) and selection.matches(None, parts):
+                return _selected(parts, op, read, ctx)
             if y.fn == "mul" and isinstance(y.args[1], t.Fac):
                 return read(y.args[0]).scaled(ctx.factor(op))
-        if isinstance(y, t.Rec) and scan.rank_one(y):
-            return opaque(moments(y, op, [x.moments for x in xs], ctx))
+        if isinstance(y, t.Rec) and (transition := scan.rank_one(y)):
+            return opaque(moments(y, transition, op, [x.moments for x in xs], ctx))
         raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
     return read(out)
 

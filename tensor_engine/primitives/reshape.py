@@ -11,16 +11,16 @@ import numpy as np
 from ..defn import movement, reads, term
 from .. import coordinates, lineage, rulelang
 from ..capture import Law
-from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
+from ..errors import UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..index_maps import IndexMap, Map
-from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..lipschitz import UNIT_BOUND, Bound, const, feature_axes, trailing
 from ..overlap import Carry, Role
-from ..physical_layout import PhysicalLayout, expanded, factors
+from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes)
+from .base import (first_order, KEPT, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
+                   Primitive, Sums, Tail, laid_out_pairwise, own_first, passes)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -82,7 +82,7 @@ def _keeps_positions(op) -> bool:
         return True
     if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
         return False                        # may select positions
-    layout = x.physical_layout
+    layout = term.placement(x)
     if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
             attrs["order"], layout)):
         return False                        # moves a position axis
@@ -100,7 +100,7 @@ def _positions_from_positions(op) -> bool:
     """Whether each output position axis (no feature `Dim`) reads input position axes only: `_keeps_positions`, but an
     axis order moves whole axes, keeping every entry's features, recorded layout or not (refused where its length is
     not the recorded layout's)."""
-    attrs, layout = op.attrs, op.inputs[0].physical_layout
+    attrs, layout = op.attrs, term.placement(op.inputs[0])
     if "order" not in attrs or {"physical_identity", "position_index", "physical_index", "physical_shape"} & set(attrs):
         return _keeps_positions(op)
     return layout is None or len(attrs["order"]) == len(layout)
@@ -130,9 +130,22 @@ def _regroup(x, before, after, targets, extents):
     return term.move(x.labels[:start] + result, ix, x)
 
 
+def _storage(attrs):
+    """Without a placement only the permutation's rank or the selected axis is known."""
+    if "order" in attrs:
+        return tuple(term.Label(f"axis{i}", term.STORAGE) for i in range(len(attrs["order"])))
+    if "physical_index" in attrs:
+        return movement.at(attrs["physical_index"][0])
+    if "source_batch_axis" in attrs:
+        return movement.at(attrs["source_batch_axis"])
+    return (term.UNPLACED,)
+
+
 def _physical(op, before):
     attrs = op.attrs
-    labels = movement.axes(before)
+    if "order" in attrs and before is not None and len(before) != len(attrs["order"]):
+        before = None
+    labels = movement.axes(before) if before is not None else _storage(attrs)
     if "order" in attrs:
         return term.move(tuple(labels[j] for j in attrs["order"]), term.Radix((), ()), term.Input(labels, 0))
     if "physical_index" in attrs:
@@ -142,6 +155,8 @@ def _physical(op, before):
     extents = tuple(batch if a == "batch" else a for a in shape)
     targets = tuple(replace(l, attr=("physical_shape", j)) if l.dim else l
                     for j, l in enumerate(movement.axes(shape, tag=":out")))
+    if before is None:
+        return term.move(targets, term.Radix(labels, targets, extents), term.Input(labels, 0))
     shared = {i: targets[j] for i, j in row_major_kept(before, shape) if targets[j].dim}
     x = term.Input(tuple(shared.get(i, lab) for i, lab in enumerate(labels)), 0)
     return _regroup(x, before, shape, targets, extents)
@@ -150,11 +165,11 @@ def _physical(op, before):
 def _view(op):
     """An unchanged physical channel with a different factorization."""
     x, y = op.inputs[0], op.output
-    if x.physical_layout:
-        labels = movement.axes(x.physical_layout)
+    if (layout := term.placement(x)) is not None:
+        labels = movement.axes(layout)
     else:
         packed = term.Label("storage", term.FEATURE, packed=term.features(x.dims))
-        labels = (term.B, packed, term.P)
+        labels = (term.B, packed, term.UNPLACED)
     value = term.Input(labels, 0)
     channels = tuple(l for l in labels if l.sort == term.FEATURE)
     if x.dims == y.dims:
@@ -170,17 +185,13 @@ def _reshape(op):
     if attrs.get("physical_identity"):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
-        before = x.physical_layout
-        if before is None:
-            rank = len(attrs["order"]) if "order" in attrs else 2 + len(x.dims)
-            before = ("batch", *("position",) * (rank - len(x.dims) - 1), *x.dims)
-        return _physical(op, before)
+        return _physical(op, term.placement(x))
     selected = attrs["select"] if "select" in attrs else {}
-    lead = (term.B, term.P)
-    if "position_index" in attrs:
-        pairwise = laid_out_pairwise(x)
-        layout = x.physical_layout or (("batch", "position", "key") if pairwise else ("batch", "position")) + x.dims
-        lead = movement.axes(layout[:len(layout) - len(x.dims)], pairwise)
+    pairwise = "position_index" in attrs and laid_out_pairwise(x)
+    lead = term.leading(x, pairwise)
+    if "position_index" in attrs and term.UNPLACED in lead:
+        axis = attrs["position_index"][0]
+        lead = movement.at(axis if axis >= 0 else axis + len(x.dims))
     features = term.features(x.dims)
     value = term.Input(lead + features, 0)
     # A single cut with every other axis unchanged already has the requested feature shape.
@@ -207,7 +218,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
 
     def base_value(self, op, bases, graph):
         """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
@@ -232,10 +242,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             return super().axis_links(op)
-        if x.physical_layout is not None:
-            return self._executed_links(op, tuple(x.physical_layout))
-        if "order" in op.attrs and x.placement is not None:
-            return self._executed_links(op, x.placement)
+        if (before := term.placement(x)) is not None:
+            return self._executed_links(op, before)
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):
             raise UnlinkedAxes(f"{why}cannot tell its repeated dims apart")
@@ -289,18 +297,17 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
         attrs = {} if order is None else {"order": tuple(order)}
-        output = graph._op(Reshape.kind, (x,), dims, name, **attrs)
-        if x.placement is not None and "order" in attrs and len(attrs["order"]) == len(x.placement):
-            output.placement = tuple(x.placement[k] for k in attrs["order"])
-        return output
+        return graph._op(Reshape.kind, (x,), dims, name, **attrs)
 
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
-              position_index=None) -> Tensor:
+              position_index=None, *, physical_index=None) -> Tensor:
         """Select fractional feature ranges or positions, then regroup into the output dimensions."""
         attrs = {} if select is None else {"select": dict(select)}
         if position_index is not None:
             attrs["position_index"] = position_index
+        if physical_index is not None:
+            attrs["physical_index"] = physical_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
@@ -457,34 +464,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def lipschitz_layouts(self, op):
-        return True                    # reads its layouts
-
-    def lipschitz(self, op, xs, weight, ctx):
-        x = xs[0]
-        n_in, n_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
-        touched = _touched(op, n_in, n_out)
-        order = op.attrs.get("order")
-        if x.norm == "keys_l1" and order is not None and any(
-                order[i] != i for i in range(len(order)) if i - len(order) not in feature_axes(op.output)):
-            touched = None                            # the key axis may move: its row sums are not kept
-        if touched is None:
-            # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
-            # largest is kept
-            return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
-        same = (n_in.value, n_in.scale) == (n_out.value, n_out.scale)
-        if same and (touched.value, touched.scale) == (UNIT_BOUND.value, UNIT_BOUND.scale):
-            return scaled(x)                          # a slot's entries regrouped
-        # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
-        k = (touched * n_in / n_out) ** 0.5
-        return OpBound(("rms",), (k,), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
-                       also={"max": x.size_in("max")})
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -510,7 +491,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 known_size = math.prod(value for value in shape if value != -1)
                 if -1 not in shape and known_size != xs[0].numel():
                     raise ValueError(
-                        f"{op.output.name}: input has {xs[0].numel()} elements, but traced reshape requires {known_size}")
+                        f"{op.output.name}: input has {xs[0].numel()} entries, shape needs {known_size}")
                 return xs[0].reshape(*shape)
             value = xs[0]
             if "physical_index" in op.attrs:
@@ -548,129 +529,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         return xs[0]
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
-        return UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: {reason}")
-
-    def first_step(self, op, xs, y, sc):
-        """A regroup keeps its entries in order; a feature selection keeps its features' laws and pads the gradient
-        with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
-
-        from ..along import INDEPENDENT, structured
-        from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
-        from ..use_kernels import Uses
-        source = xs[0]
-        moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
-        kept = None if moved else self._kept_features(op, sc)
-
-        def features(g):
-            if kept is None:
-                if moved and g.profile is not None:
-                    raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
-                                                "features is not derived")
-                return g                    # a row-major regroup: the profile's order is the output's
-            if g.score_rows is not None:
-                raise self._unsupported(op, "a score gradient's row moments under a feature selection")
-            ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
-            ms[kept] = 1.0 if g.profile is None else g.profile
-            return with_profile(g, ms)
-        if "position_index" not in op.attrs:
-            # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
-            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
-            # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
-            def backward(g):
-                return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
-            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            along=None if structured(source.along) else source.along,
-                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
-        axis, index = op.attrs["position_index"]
-        if axis != 1:
-            raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
-        if np.asarray(index).dtype == bool:
-            raise self._unsupported(op, "boolean position masks have no first-step law")
-        if source.positions is None:
-            raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
-        selected = np.atleast_1d(np.arange(source.positions)[index])
-        selection = np.zeros((len(selected), source.positions))
-        selection[np.arange(len(selected)), selected] = 1.0
-        uses = sc.uses_of(source)
-        within = uses.within[np.ix_(selected, selected)]
-        scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
-        if scale <= 0:
-            raise self._unsupported(op, "selected positions carry no variance")
-        out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
-
-        def backward(g):
-            # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
-            return (restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions),)
-        return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
-                        positions=len(selected), rms=source.rms * math.sqrt(scale))
-
-    def _kept_features(self, op, sc) -> np.ndarray | None:
-        """Which input features (row-major) a selection keeps, as `run` selects them; None: every one, in order."""
-        x = op.inputs[0]
-        shape = [sc.ctx.size(d) for d in x.dims]
-        kept = np.ones(shape, dtype=bool)
-        if "physical_index" in op.attrs:
-            axis, index = op.attrs["physical_index"]
-            k = _feature_axis(x, axis)
-            if k is None:
-                raise self._unsupported(op, f"an index on executed axis {axis}, which is not one of its features")
-            mask = np.zeros(shape[k], dtype=bool)
-            mask[index] = True
-            kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
-        elif op.attrs.get("select"):
-            layout = x.physical_layout
-            if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
-                raise self._unsupported(op, f"{x.name}'s features are not its trailing axes in {layout}")
-            for k, (start, stop) in op.attrs["select"].items():
-                mask = np.zeros(shape[k], dtype=bool)
-                mask[round(start * shape[k]):round(stop * shape[k])] = True        # `run`'s rounding
-                kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
-        elif sc.ctx.numel(op.output.dims) != kept.size:
-            raise self._unsupported(op, f"{sc.ctx.numel(op.output.dims)} output features for {kept.size} input ones "
-                                        "without a recorded selection (`select`): `run` does not execute it")
-        if kept.all():
-            return None
-        if np.count_nonzero(kept) != sc.ctx.numel(op.output.dims):
-            raise self._unsupported(op, f"keeps {np.count_nonzero(kept)} features for an output of "
-                                        f"{sc.ctx.numel(op.output.dims)}")
-        return kept.reshape(-1)
-
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        from ..tp.tape import regroup
-        layouts = [t.physical_layout for t in (op.inputs[0], op.output)]
-        if any(layout is not None and any(len(factors(axis)) > 1 for axis in layout) for layout in layouts):
-            if xs[0].mask is not None:
-                raise LimitRefusal(f"{name}: a masked tensor through a packed physical layout has no limit rule")
-            source, target = (PhysicalLayout(t, model) for t in (op.inputs[0], op.output))
-            return model.linear_map(op, xs[0], lambda value: target.tape(self.run(op, [source.physical(value)], None,
-                                                                                    model.ctx)), name)
-        fn = model.fn(op)
-        if op.inputs[0].physical_layout is None and xs[0].pairwise:
-            if "physical_index" in op.attrs:
-                raise LimitRefusal(f"{name}: a pairwise tensor's physical index requires a physical layout")
-            if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):
-                raise LimitRefusal(f"{name}: moving pairwise position axes requires a physical layout")
-            selected = op.attrs.get("position_index")      # an integer index removes its axis
-            removed = {selected[0] % len(xs[0].axes)} if selected and _is_integer(selected[1]) else set()
-            axes = (*(a for i, a in enumerate(("B", "P", "K")) if i not in removed), *op.output.dims)
-            model_axes = ("B", "P", "K", *op.inputs[0].dims)
-            out = model.fixed_map(xs[0], fn, axes, name, expected_axes=model_axes,
-                                  segments=regroup(op, model.layout.base))
-            if out.shape[:3 - len(removed)] != tuple(n for i, n in enumerate(xs[0].shape[:3]) if i not in removed):
-                raise LimitRefusal(f"{name}: a physical_shape must keep the leading (B, P, K) axes")
-        else:
-            out = model.linear_map(op, xs[0], fn, name)
-        if xs[0].mask is not None:
-            out.mask = fn(xs[0].mask)
-        return out
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef
 
 
 def _feature_axis(x, axis: int) -> int | None:

@@ -23,7 +23,6 @@ from __future__ import annotations
 from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
 from ..rulelang import DX, G, X
 from ..defn import term
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
@@ -47,7 +46,8 @@ def _entry(x):
 
 def appended(op):
     """The stack and the sources after an optional write."""
-    dims = term.features(op.output.dims)
+    source = stack_start(op.inputs[0]).inputs[0]
+    dims = term.leading(source)[2:] + term.features(op.output.dims)
     entries = term.Label("entries", term.ENTRIES, count=stack_depth(op.inputs[0]))
     stack = term.Input((term.B, term.P, entries, *dims), 0)
     if len(op.inputs) == 1:
@@ -63,9 +63,6 @@ class DepthStack(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = (
-        "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
-        "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
 
     builders = ("depth_stack",)
@@ -101,31 +98,15 @@ class DepthStack(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    # ----- structural zeros: the first entry is x --------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])                        # x as the stack's one entry (a slot per entry)
-
     def defn(self, op):
-        x = term.Input((term.B, term.P, *term.features(op.output.dims)), 0)
+        x = term.Input((*term.leading(op.inputs[0]), *term.features(op.output.dims)), 0)
         first = _entry(x)
-        return term.Defn(first, lambda xs, w, ctx: depth_stack(xs[0]))
+        start = term.Fold(first.labels, first, first, op.attrs["depth"], None)
+        return term.Defn(start, lambda xs, w, ctx: depth_stack(xs[0]))
 
     def predict(self, op, xs, ctx):
         ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)
         return xs[0]
-
-    def limit(self, op, model, xs, layer, name):
-        return model.fixed_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

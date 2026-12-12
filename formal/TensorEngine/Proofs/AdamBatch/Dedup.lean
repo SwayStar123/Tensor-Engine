@@ -6,7 +6,7 @@
    of the gradients) is therefore the same at every width; the output on sample b is s_b times its class's, and every
    statement about the executed network of the distinct batch is one about the expanded batch. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.AdamBatch.Limit
+import TensorEngine.Proofs.AdamBatch.NetLimit
 import TensorEngine.Proofs.Programs.Restrict
 
 set_option linter.deprecated false
@@ -161,27 +161,6 @@ lemma Dedup.netQState_eq (S : Net n d) {b : ℕ} (hb : b < c.B) (r : ℝ)
 
 end Run
 
-/-! ### The initial network does not depend on the batch -/
-
-section Init
-
-variable (c : Cfg d) (T : ℕ) {n : ℕ} (Ws : Idx (K c.B d T + 1) n → ℝ)
-
-/-- The first d + 1 columns of the program are the row sums of the matrices 1, ..., d + 1: U and v at init. -/
-lemma aA_init {k : ℕ} (hk : k ≤ d) (i : Fin n) :
-    aA c T Ws i k = (∑ j, Ws (⟨k + 1, by unfold K; omega⟩, i, j)) * (1 / Real.sqrt n) := by
-  have hK : k < K c.B d T := by unfold K; omega
-  rw [aA_col c T Ws hK i]
-  have hW : ¬ IsW d k := by unfold IsW; omega
-  have htr : aTr d k = false := by unfold aTr; simp; omega
-  have hmat : aMat c.B d T k = ⟨k + 1, by unfold K; omega⟩ := by
-    unfold aMat; rw [if_neg hW]; exact Fin.ext (by simp; unfold K; omega)
-  have hphi : ∀ u z : ℕ → ℝ, phiRow c k u z = 1 := fun u z => by
-    unfold phiRow; rw [if_neg (by omega), if_neg (by omega)]
-  simp only [htr, Bool.false_eq_true, if_false, Ops.linear_apply, hphi, hmat, mul_one, blk]
-
-end Init
-
 lemma K_mono {B B' : ℕ} (d T : ℕ) (h : B' ≤ B) : K B' d T + 1 ≤ K B d T + 1 := by
   unfold K
   have : (T + 1) * B' ≤ (T + 1) * B := Nat.mul_le_mul_left _ h
@@ -192,20 +171,7 @@ section InitEq
 variable {c c' : Cfg d} {σ : ℕ → ℕ} (T : ℕ) {n : ℕ} (hle : c'.B ≤ c.B) (Ws : Idx (K c.B d T + 1) n → ℝ)
 
 /-- The initial network read from the (restricted) program arrays is the same for c and its deduplication. -/
-lemma init_resWs :
-    init c' T (resWs (K_mono d T hle) Ws) = init c T Ws := by
-  have hU : ∀ (i : Fin n) (k : ℕ), k ≤ d →
-      aA c' T (resWs (K_mono d T hle) Ws) i k = aA c T Ws i k := by
-    intro i k hk
-    rw [aA_init c' T _ hk i, aA_init c T Ws hk i]
-    rfl
-  have e1 : (fun (i : Fin n) (j : Fin d) => aA c' T (resWs (K_mono d T hle) Ws) i (j : ℕ))
-      = fun (i : Fin n) (j : Fin d) => aA c T Ws i (j : ℕ) := by funext i j; exact hU i j j.2.le
-  have e2 : blk (resWs (K_mono d T hle) Ws) 0 = blk Ws 0 := by funext i j; rfl
-  have e3 : (fun (i : Fin n) => aA c' T (resWs (K_mono d T hle) Ws) i d) = fun i => aA c T Ws i d := by
-    funext i; exact hU i d le_rfl
-  unfold init
-  simp only [e1, e2, e3]
+lemma init_resWs : init c' T (resWs (K_mono d T hle) Ws) = init c T Ws := rfl
 
 end InitEq
 

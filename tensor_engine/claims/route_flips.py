@@ -1,4 +1,4 @@
-"""Route-flip claims (`Proofs/RouteFlips/`): what the route's flip term (`defn.selection.FLIP`) reads. Tied to the executed
+"""Route flips (`Proofs/RouteFlips/`): what the route's flip term (`defn.selection.FLIP`) reads. Tied to the executed
 `Ops.route`
 (normalised, exp scores, no bias) only where a statement names it; bias and `normalize = False` are not covered."""
 from __future__ import annotations
@@ -17,7 +17,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.bounda
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
-    used_by=("defn.selection.FLIP (the flip part over the change at the selection held, and its size; unbiased selection "
+    used_by=("defn.selection.FLIP (the flip part over the change at the selection held, and its "
+             "size; unbiased selection "
              "only)"),
     statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N), its output a Euclidean "
                "vector of features, is scale times routed(A, s, v) for its selection A, a top-k set of s, and its "

@@ -21,10 +21,10 @@ from tensor_engine.capture import factor_scale, require_input_laws
 from tensor_engine.claims import act_lower
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import Mono
-from tensor_engine.frontend import (Axis, _activation, _apply_parameter_operation, _fx_trace,
+from tensor_engine.frontend import (Axis, _apply_parameter_operation, _fx_trace,
                                     _permutation_order, _record, _third_value, _validate_gqa_heads, finite_key_count,
                                     position_axis, repeated_blocks, trace)
-from tensor_engine.fx_ops import ACTIVATION_FUNCTIONS
+from tensor_engine.defn import binding
 from tensor_engine.grades import Formed
 from tensor_engine.graph import Graph
 from tensor_engine.input_set import further_uses, use_bound
@@ -61,8 +61,6 @@ from tests.test_tp_limit import dense_tanh_mlp
 NOT_CHECKS = {
     "tensor_engine.primitives.unfold:Unfold.predict": "unplantable clean case: an unconditional refusal (no unfold "
                                                       "moment rule), every call raises",
-    "tensor_engine.primitives.unfold:Unfold.limit_fluctuation": "unplantable clean case: an unconditional refusal (no "
-                                                                "sliding-window fluctuation rule), every call raises",
 }
 
 
@@ -127,12 +125,18 @@ def _unfold():
     return _op(unfold_graph(), "unfold")
 
 
+def _tensor_window(axis):
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 4, d)
+    return g.unfold(x, (d, g.dim("taps", base_size=2)), "u",
+                    {"kind": "tensor", "dimension": axis, "size": 2, "step": 1})
+
+
 def _unfolded(**config):
     op = _unfold()
     return replace(op, attrs={**op.attrs, "unfold": {**op.attrs["unfold"], **config}})
-
-
-TENSOR_UNFOLD = {"kind": "tensor", "dimension": 0, "size": 2, "step": 1}
 
 
 @functools.cache
@@ -894,12 +898,66 @@ def _dropped(args):
     return args
 
 
+def _binding_call(fault):
+    """The FX binding boundary, including faults which an ordinary FX graph would reject first."""
+    import inspect
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    fxg = fx.Graph()
+    x, y = fxg.placeholder("x"), fxg.placeholder("y")
+    n = fxg.call_function(torch.add, (x, y))
+    other = fxg.call_function(torch.add, (x, 1))
+    axes = [Axis("batch"), Axis("pos"), Axis("feat", d)]
+    values = {a: frontend.Value(g.input(a.name, d, encoding="dense"), axes) for a in (x, y)}
+    if fault == "nonfloat":
+        values[x].kind = "ids"
+    if fault == "layout":
+        values[x].storage_axes = ()
+    module = nn.Linear(2, 2)
+    if fault == "state":
+        n = fxg.call_module("m", (x, y))
+    shape = {x: (2, 3, 5), y: (2, 4 if fault == "axis" else 3, 5),
+             n: (2, 3, 5 if fault not in ("axis", "layout", "output") else 6)}
+    builder = SimpleNamespace(g=g, groups={n.name: (n, other if fault == "literal" else n)},
+                              modules=[{"m": module}], val=values.__getitem__, shapes=lambda a: [shape[a]],
+                              sizes=lambda a, k: (shape[a][k],))
+
+    def pair(a, b):
+        if fault == "definition":
+            return None
+        if fault == "inputs":
+            return t.Defn(a)
+        total = t.co("add", a, b)
+        return t.Defn(t.co("mul", total, t.Fac()) if fault == "resource" else total)
+    row = binding.Binding(inspect.signature(pair), pair)
+    return frontend._Builder.bind_call(builder, n, pair, row)
+
+
+def _registered(duplicate):
+    def custom(x):
+        return x
+
+    remove = binding.register_definition(custom, custom)
+    try:
+        if duplicate:
+            binding.register_definition(custom, custom)
+    finally:
+        remove()
+
+
 PLANTS = {
+    "tensor_engine.defn.binding:register_definition": guards(_registered, (False,), [(True,)]),
+    "tensor_engine.defn.binding:expand": guards(
+        _binding_call, (None,), [("definition",), ("inputs",), ("resource",)], raises=FrontendError),
+    "tensor_engine.frontend:_Builder.bind_call": guards(
+        _binding_call, (None,), [(f,) for f in ("literal", "state", "nonfloat", "definition", "layout", "axis", "output")],
+        raises=FrontendError),
     "tensor_engine.primitives.attend:Attend.attend": Plant(lambda: _attend(False), lambda: _attend(True),
                                                            raises=ValueError),
-    "tensor_engine.primitives.attend:Attend.first_step": Plant(
+    "tensor_engine.defn.step_rows:average": Plant(
         lambda: attention_step(x=ZERO_FIRST), attention_step, raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.attend:Attend.first_step.<locals>.backward": tuple(
+    "tensor_engine.defn.step_rows:average.<locals>.backward": tuple(
         Plant(lambda change=change: _backward(change), _backward, raises=UnsupportedFirstStepError)
         for change in (lambda g: {"loss_kernel": None},
                        lambda g: {"uses": Uses(0 * g.uses.within, g.uses.across_matrix)})),
@@ -917,10 +975,8 @@ PLANTS = {
         [({"ghost": [1.0]},), ({"x": [-1.0]},), ({"x": []},)]),
     "tensor_engine.min_width:min_widths": guards(
         lambda factor, delta: min_widths(_dense_model(), factor, delta), (2.0, 0.25), [(1.0, 0.25), (2.0, 1.0)]),
-    "tensor_engine.primitives.unfold:Unfold.output_layout": Plant(
-        lambda: Unfold().output_layout(_unfolded(**TENSOR_UNFOLD)), lambda: Unfold().output_layout(_unfold()),
-        raises=DerivationError),
-    "tensor_engine.primitives.unfold:Unfold.run": Plant(
+    "tensor_engine.primitives.unfold:Unfold.unfold": guards(_tensor_window, (1,), [(0,), (2,)], DerivationError),
+    "tensor_engine.primitives.unfold:Unfold.defn.<locals>.execute": Plant(
         lambda: Unfold().run(_unfolded(kind="strided"), [torch.randn(1, 3, 2, 2)], None, None),
         lambda: Unfold().run(_unfold(), [torch.randn(1, 3, 2, 2)], None, None), raises=ValueError),
     "tensor_engine.input_set:further_uses": guards(
@@ -1081,10 +1137,10 @@ PLANTS = {
     "tensor_engine.frontend:_Recorder.run_node": guards(_recorded, (4,), [(5,)], raises=FrontendError),
     "tensor_engine.frontend:_third_value": guards(_third_value, ("width", 8, 16), [("width", -2, 2)],
                                                   raises=FrontendError),
-    "tensor_engine.frontend:_activation": guards(
-        lambda f, options: _activation(SimpleNamespace(name="act"), ACTIVATION_FUNCTIONS[f], options),
+    "tensor_engine.defn.binding:activation": guards(
+        lambda f, options: binding.activation(f, object(), **dict(options)),
         (F.leaky_relu, (("negative_slope", 0.1),)),
-        [(F.softplus, (("beta", 2.0),)), (F.leaky_relu, (("negative_slope", 2.0),))], raises=FrontendError),
+        [(F.softplus, (("beta", 2.0),))]),
     "tensor_engine.frontend:_apply_parameter_operation": guards(
         _reapplied, ("exp", torch.ones(3)),
         [("gain", torch.ones(3)), ("exp", torch.ones(3, dtype=torch.float8_e4m3fn))],

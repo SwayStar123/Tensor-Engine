@@ -4,10 +4,8 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from .. import rulelang
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
+from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes
 from ..graph import Dim
-from ..lipschitz import OpBound, const, feature_axes, no_rule
-from ..physical_layout import PhysicalLayout
 from ..index_maps import IndexMap, Map
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
 from .dependence import Gather
@@ -20,14 +18,11 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 
 
 class Unfold(Gather, Primitive):
-    limit_masked = False
     kind = "unfold"
     assumes = ()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    tp_layout_transform = True
-    first_step_excluded = "unfold requires first-step gradient statistics"
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
 
@@ -35,15 +30,6 @@ class Unfold(Gather, Primitive):
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     @staticmethod
     def unfold(graph, x, dims, name, config):
@@ -73,25 +59,6 @@ class Unfold(Gather, Primitive):
     def invariance(self, op, out, copies):
         return [passes(out)]
 
-    def lipschitz_layouts(self, op):
-        return True                    # checks its axes
-
-    def lipschitz(self, op, xs, weight, ctx):
-        x, config = op.inputs[0], op.attrs["unfold"]
-        fx = feature_axes(x)
-        if config["kind"] == "spatial":
-            expected = (-3, -2) if fx == (-3,) and config.get("split_taps") else None
-        else:
-            windowed = None if x.physical_layout is None else x.physical_layout[config["dimension"]]
-            positions = windowed is not None and windowed != "batch" and not isinstance(windowed, Dim)
-            expected = (*(f - 1 for f in fx), -1) if positions else None
-        if expected is None or feature_axes(op.output) != expected:
-            return no_rule(op, "no bound derived: no layout places its windows' (feature, tap) axes")
-        # a window's slot gathers K input slots' features (or zero padding): l2^2 <= K C RMS(x)^2 over its K C
-        # entries, so its RMS and largest entry are at most x's, linearly
-        norm = xs[0].norm if xs[0].norm in ("rms", "max") else "rms"
-        return OpBound((norm,), (const(1.0),), xs[0].size_in(norm), norm, also={"max": xs[0].size_in("max")})
-
     def defn(self, op):
         def execute(xs, w, ctx):
             import torch.nn.functional as F
@@ -113,7 +80,8 @@ class Unfold(Gather, Primitive):
         x = op.inputs[0]
         tap = term.feature(op.output.dims[-1], ":tap")
         if config["kind"] == "tensor":
-            labels = movement.axes(x.physical_layout or ("batch", "position", *x.dims))
+            layout = term.placement(x)
+            labels = movement.axes(layout) if layout is not None else movement.at(config["dimension"])
             axis = labels[config["dimension"]]
             window = term.Label("window", term.POSITION)
             ix = term.Aff(axis, window, tap, stride=config["step"], kernel=config["size"])
@@ -121,14 +89,25 @@ class Unfold(Gather, Primitive):
             out = term.move((*kept, tap), ix, term.Input(labels, 0))
         else:
             channel, = term.features(x.dims)
-            value = term.Input((term.B, channel, term.P), 0)
-            windows = term.Label("windows", term.POSITION)
-            pad = _pair(config.get("padding", 0))
-            ix = term.Aff(term.P, windows, tap, lo=pad, hi=pad, stride=_pair(config.get("stride", 1)),
-                          dilation=_pair(config.get("dilation", 1)), kernel=_pair(config["kernel_size"]))
-            patches = term.move((term.B, channel, tap, windows), ix, value)
+            positions = term.positions(2)
+            value = term.Input((term.B, channel, *positions), 0)
+            windows, taps = [], []
+            kernel = _pair(config["kernel_size"])
+            pad, stride, dilation = (_pair(config.get(k, default)) for k, default in
+                                     (("padding", 0), ("stride", 1), ("dilation", 1)))
+            for i, src in enumerate(positions):
+                window = term.Label(f"window{i}", term.POSITION)
+                offset = term.Label(f"offset{i}", term.FEATURE, extent=kernel[i])
+                ix = term.Aff(src, window, offset, lo=pad[i], hi=pad[i], stride=stride[i], dilation=dilation[i],
+                              kernel=kernel[i])
+                labels = tuple(window if l == src else l for l in value.labels)
+                value = term.move((*labels, offset), ix, value)
+                windows.append(window)
+                taps.append(offset)
+            patches = term.move((term.B, channel, tap, *windows), term.Radix(tuple(taps), (tap,), ("infer",)), value)
             flat = term.Label("flat", term.POSITION)
-            out = term.move((term.B, channel, tap, flat), term.Radix((windows,), (flat,), ("infer",)), patches)
+            ix = term.Radix(tuple(windows), (flat,), (("mul", *windows),))
+            out = term.move((term.B, channel, tap, flat), ix, patches)
             if not config.get("split_taps"):
                 packed = term.Label("packed", term.FEATURE, packed=(channel, tap))
                 out = term.move((term.B, packed, flat), term.Radix((channel, tap), (packed,), ("infer",)), out)
@@ -136,17 +115,6 @@ class Unfold(Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")
-
-    def limit(self, op, model, xs, layer, name):
-        _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout, refusal=LimitRefusal)
-        source = PhysicalLayout(op.inputs[0], model)
-        target = PhysicalLayout(op.output, model)
-        fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
-        return model.linear_map(op, xs[0], fn, name)
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise LimitRefusal(
-            f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

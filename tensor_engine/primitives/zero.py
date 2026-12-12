@@ -1,23 +1,21 @@
 """zero: an exact zero tensor with the shape and layout of an activation."""
 from __future__ import annotations
 
-from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import scaled
 from ..defn import pointwise, term
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from .base import Dependence, OwnGains, Primitive, Sums
 
 
-def _expression(x=X):
+def _expression(x):
     return term.Const(x.labels, 0.0, like=x)
 
 
 class Zero(Primitive):
     kind = "zero"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.zero())
     sums_operands = False
     unit_constant = False
     builders = ("zero",)
@@ -45,21 +43,6 @@ class Zero(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None,) * len(xs))
 
-    def forward_zero(self, op, z, pz):
-        return True
-
-    def backward_zero(self, op, z, pz):
-        return [True], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return False
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0], 0.0)                     # a constant output
-
     def constants(self, op, step):
         import torch
         return torch.zeros(step.out_shape, dtype=torch.float64)
@@ -67,13 +50,6 @@ class Zero(Primitive):
     def predict(self, op, xs, ctx):
         return 0.0, 0.0
 
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0)
-
-    def limit(self, op, model, xs, layer, name):
-        from ..tp.series import Scalar
-        return model.tape.scale(xs[0], Scalar(0.0), name)
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

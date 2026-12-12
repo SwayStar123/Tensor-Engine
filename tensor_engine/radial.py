@@ -39,7 +39,7 @@ def chi2_interval(ms: float, dof: float, eps: float, j: int, l: int) -> tuple[Fr
     u, k, e = Fraction(ms), Fraction(dof) / 2, Fraction(eps)
     if not e:
         if j < l and k <= 1:
-            raise FirstStepRefused(f"E 1/m of the mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
+            raise FirstStepRefused(f"E 1/m of mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
         value = Fraction(1) if j == l else k / ((k - 1) * u)
         return value, value
     r, p = u / (u + e), e / (u + e)

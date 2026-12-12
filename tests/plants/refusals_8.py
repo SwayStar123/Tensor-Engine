@@ -46,7 +46,8 @@ from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactoriza
 from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives import feature_softmax, lerp
+from tensor_engine.primitives import feature_softmax
+from tensor_engine.defn.step_pointwise import _root_mean
 from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
@@ -636,7 +637,7 @@ ROUTE = {
     "tensor_engine.primitives.route:Route.route": _keyed(lambda fault=None: _route(fault), [
         {"fault": f} for f in ("scores", "values", "outgrows", "base", "derived", "missing", "eps", "negative",
                                "buffer")]),
-    "tensor_engine.primitives.route:Route.limit": _keyed(_routed_limit, [{"fault": "wide"}, {"fault": "biased"}],
+    "tensor_engine.defn.limit:_selected": _keyed(_routed_limit, [{"fault": "wide"}, {"fault": "biased"}],
                                                                   LimitRefusal),
     "tensor_engine.primitives.route:Route.trace": _keyed(_route_trace, [
         {"fault": f} for f in ("configured", "transposed", "values", "normalize", "eps", "bias")], FrontendError),
@@ -644,8 +645,9 @@ ROUTE = {
                                                        [("r", Mono(), Dim("e", Mono(), 4), 5)]),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],
                                                                 DerivationError),
-    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [
-        ("mono",), ("mono", {"experts": 1.25}), (None, None, 5)]),
+    "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [
+        ("mono",), ("mono", {"experts": 1.25})]),
+    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [(None, None, 5)]),
     "tensor_engine.primitives.route:refresh_routed_support": _keyed(_routed, [{"fault": "declared"}],
                                                                     DerivationError),
     "tensor_engine.primitives.route:route": guards(
@@ -896,6 +898,13 @@ def _spatial_run(transform, crop=False):
     return PRIMITIVES["spatial_transform"].run(op, [torch.ones(1, 3)], None, context())
 
 
+def _changed_transform(transform):
+    op = _spatial(("pad", (1, 1), 0.0)).producer
+    kernel = PRIMITIVES["spatial_transform"].defn(op).executes_as
+    op.attrs["transform"] = transform
+    return kernel([torch.ones(1, 3)], None, context())
+
+
 def _bias(**how):
     g = Graph()
     d, e = g.dim("d", base_size=4), g.dim("e", base_size=8)
@@ -919,10 +928,10 @@ def _offset_first_step(c: float):
 PRIMITIVE = {
     "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
                                                              FirstStepRefused),
-    "tensor_engine.primitives.lerp:_root_mean": (
-        Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
+    "tensor_engine.defn.step_pointwise:_root_mean": (
+        Plant(lambda: _root_mean(1.0, 1.0, 1e6), lambda: _root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
               core=True),),
-    "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
+    "tensor_engine.defn.step_pointwise:shift": guards(_offset_first_step, (0.5,), [(-1.0,)],
                                                                 FirstStepRefused),
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
@@ -936,7 +945,7 @@ PRIMITIVE = {
         _predict, [{"beta": (0.5, -0.1)}, {"erase": False, "gate": (2.0, 0.9)}], FirstStepRefused),
     "tensor_engine.primitives.delta_rule:DeltaRule.trace": guards(_traced_scan, ("BTFF",), [("BFFF",)],
                                                                   FrontendError),
-    "tensor_engine.primitives.delta_rule:_atoms": (
+    "tensor_engine.primitives.delta_rule:gate_atoms": (
         *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
                 DerivationError),
         Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True)),
@@ -948,17 +957,19 @@ PRIMITIVE = {
                                                          FrontendError)),
     "tensor_engine.primitives.rope:Rope.limit": guards(
         lambda *frequencies: _limit(_rope_graph(frequencies)).forward(TOKENS, inputs=DENSE), (1.0, 0.5), [(1.0,)]),
-    "tensor_engine.primitives.rope:Rope.first_step.<locals>.backward": guards(
+    "tensor_engine.defn.step_moves:rotation.<locals>.backward": guards(
         _rope_backward, ((1, 1, 1, 1),), [((1, 1, 2, 2),)], UnsupportedFirstStepError),
     "tensor_engine.primitives.scan:Scan.scan": (
         *_keyed(_scan, [{"fn": "max"}, {"source": "unverified"}, {"axis": 5}]),
         *_keyed(_scan, [{"axis": 0}, {"axis": 2, "source": "wide"}, {"source": "long"}], DerivationError)),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": guards(
         _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),)]),
-    "tensor_engine.primitives.spatial_transform:SpatialTransform.run": (
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": guards(
+        _spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)]),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn.<locals>.execute": (
         *guards(_spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0),
                                                                               True)], UnsupportedMeasurementError),
-        *guards(_spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)])),
+        *guards(_changed_transform, (("pad", (1, 1), 0.0),), [(("twist",),)])),
     "tensor_engine.primitives.spatial_transform:_moved_axes": guards(_moved_axes, (("roll", (1,), (1,)), 2),
                                                                       [(("twist",), 2)]),
     "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [
@@ -968,7 +979,6 @@ PRIMITIVE = {
 }
 
 NOT_CHECKS = {f"tensor_engine.primitives.{key}": "unplantable: it refuses unconditionally, so no clean case returns"
-              for key in ("scan:Scan.predict", "spatial_transform:SpatialTransform.predict",
-                          "spatial_transform:SpatialTransform.limit_fluctuation")}
+              for key in ("scan:Scan.predict", "spatial_transform:SpatialTransform.predict")}
 
 PLANTS = GRAPH | NUMERICS | LIMIT | ROUTE | PARAMETRIC | PRIMITIVE

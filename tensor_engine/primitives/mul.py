@@ -8,25 +8,23 @@ from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
-from ..defn.rules import X, Y, derive
-from .base import (first_order, CARRIES, NARROWED, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   scaled_tail, subgaussian, weaker, NONPOSITIVE)
+from ..defn import rules as exponents
+from .base import (first_order, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+                   scaled_tail, subgaussian)
 
 
-def _expression(a=X, b=Y):
+def _expression(a, b):
     return term.co("mul", a, b)
 
 
 class Mul(Primitive):
     kind = "mul"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("mul"))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
 
     builders = ("mul",)
 
@@ -49,21 +47,6 @@ class Mul(Primitive):
         # a bounded factor keeps the other's tail (`heavier`: independent where both are, if their random sources are
         # disjoint); two sub-Gaussian ones make a sub-exponential (h * h)
         return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
-
-    def entry_floor(self, op, floors):
-        # a product of even powers of shared factors is nonnegative (h * h); of floored factors, at least their floors'
-        if op.has_factor:
-            return None
-        if all(k % 2 == 0 for k in _powers(op.output).values()):
-            return weaker(*floors) if None not in floors else NONNEGATIVE
-        return weaker(*floors)
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a product of one-signed factors, an odd number of them nonpositive
-        signs = [1 if f is not None else -1 if c is not None else None for f, c in zip(floors, ceilings)]
-        if op.has_factor or None in signs:
-            return None
-        return NONPOSITIVE if signs.count(-1) % 2 else None
 
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
@@ -109,25 +92,6 @@ class Mul(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (xs[1], xs[0]), "times the other operand, a random factor")
 
-    # ----- structural zeros: a * b ---------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # |ab - a'b'| <= |a - a'| |b| + |a'| |b - b'| entrywise: each RMS change times the other's largest entry
-        a, b = xs
-        size = least(a.size_in("rms") * b.size_in("max"), a.size_in("max") * b.size_in("rms"))
-        return OpBound(("rms", "rms"), (b.size_in("max"), a.size_in("max")), size)
-
     def constants(self, op, step):
         a, b = step.constants
         return (a * b).where((a != 0) & (b != 0), 0.0)
@@ -141,36 +105,6 @@ class Mul(Primitive):
     def predict(self, op, xs, ctx):
         (x, rho), (y, sigma) = xs
         return x * y, rho * sigma
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        from ..along import elementwise_size, product
-        from ..step_constants import StepRule, product_stat
-        from ..use_kernels import Uses
-        a, b = xs
-        ua, ub = sc.uses_of(a), sc.uses_of(b)
-        # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
-        out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
-        # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
-        size = elementwise_size(op, (a.along, b.along), sc.ctx)
-
-        def backward(g):
-            # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
-            # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share exactly, its
-            # lost direction y o b (oblique)
-            gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-            return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize),
-                                 oblique=g.projected)
-                         for to, other in zip(op.inputs, (b, a)))
-        # E|ab| = E|a| E|b|
-        return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=product(a.along, b.along, size))
-
-    def limit(self, op, model, xs, layer, name):
-        a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")
-        return model.tape.bilinear(model.fn(op), a, b, a.axes if len(a.axes) >= len(b.axes) else b.axes, name=name)
 
 
 def _powers(t, seen=None) -> Counter:

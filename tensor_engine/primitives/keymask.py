@@ -41,7 +41,6 @@ from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..defn import term
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
-from ..lipschitz import no_rule, scaled
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
@@ -112,11 +111,10 @@ def _selected(op, scores, key, count, block):
     """A detached selection on a prefix of the scores' features, expanded over complete groups of keys."""
     query = scores.labels[1]
     group = key if block is None else term.Label("group", term.KEY, extent=("floordiv", key, block))
-    prefix = scores.labels[3:3 + len(op.inputs[1].dims)]
+    prefix = scores.labels[3:len(scores.labels) - len(op.inputs[0].dims) + len(op.inputs[1].dims)]
     labels = (term.B, query, group, *prefix)
     selector = term.Input(labels, 1)
-    k = count.size if isinstance(count, Dim) else ONE
-    chosen = term.Sel(labels, selector, group, k, count, finite=True)
+    chosen = term.Sel(labels, selector, group, count, finite=True)
     if block is None:
         return chosen
     slot = term.Label("slot", term.KEY, extent=block)
@@ -131,12 +129,11 @@ class Keymask(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
 
     def defn(self, op):
         query = term.position(op.attrs["queries"])
         key = term.Label("k", term.KEY, count=op.attrs["keys"])
-        scores = term.Input((term.B, query, key, *term.features(op.output.dims)), 0)
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
         mode, count, block = (op.attrs[k] for k in ("mode", "count", "block"))
         if mode == "window":
             visible = term.Pred((query, key), ("and", ("<=", key, query), ("<", query, ("add", key, count))))
@@ -310,12 +307,6 @@ class Keymask(Primitive):
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
 
-    def lipschitz(self, op, xs, weight, ctx):
-        if op.attrs["mode"] == "topk":
-            return no_rule(op, "no finite bound: the top-k selection jumps where the selector's scores tie")
-        # a fixed mask: the identity on the visible slots, the masked ones absent (-inf at every point)
-        return scaled(xs[0])
-
     def constants(self, op, step):
         c = step.constants[0]
         shown = _visible(op, step)
@@ -337,47 +328,6 @@ class Keymask(Primitive):
                                           extent=noted_visibility(op.inputs[0], ctx))
         return xs[0]
 
-    def first_step(self, op, xs, y, sc):
-        from ..errors import FirstStepRefused
-        from ..step_constants import StepRule
-        if op.attrs["mode"] == "topk":
-            raise FirstStepRefused(
-                f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
-        return StepRule(lambda g: (g,), inherit=True)       # the visible scores keep their classes (the softmax masks)
-
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        """The visible scores' series (an entry-wise multiplication by a fixed 0 / 1 array: linear, so every order
-        passes), the masked entries recorded as the node's mask. A window or block mask is a function of positions; a
-        top-k mask ranks the selector's series in the limit's lexicographic order (`tp.select`), among its visible
-        entries (groups expanded to their member keys), held fixed over the pass; the selector gets no gradient (its
-        input is not recorded)."""
-        from ..tp.select import TIED, refuse_untracked, topk_mask
-        scores = xs[0]
-        mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
-        if isinstance(count, Dim):
-            count = model.ctx.size(count)
-        block = None if block is None else model.ctx.size(block)
-        extra = len(scores.shape) - 3
-        if mode == "topk":
-            selector = xs[1]
-            allowed = None if selector.mask is None else ~selector.mask
-            refuse_untracked(selector, model.refuse, op.output.name)
-            chosen, ties = topk_mask(selector.value, count, 2, selector.shape, allowed)
-            if ties:
-                model.refuse(f"{op.output.name}: {TIED} at {ties} rows")
-            chosen = members(chosen.movedim(2, -1), block, scores.shape[2]).movedim(-1, 2)
-            keep = chosen.reshape(chosen.shape + (1,) * (len(scores.shape) - len(selector.shape)))
-        else:
-            keep = visible(mode, scores.shape[1], scores.shape[2], count, block).reshape(
-                1, scores.shape[1], scores.shape[2], *([1] * extra))
-        if scores.mask is not None:
-            keep = keep & ~scores.mask
-        axes = ("B", "P", "K") + tuple(op.output.dims)
-        out = model.fixed_map(scores, lambda a: a * keep, axes, name, data=xs)
-        out.mask = ~keep.expand(out.shape)
-        return out
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

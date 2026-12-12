@@ -8,7 +8,7 @@ from ..primitives.base import pairwise_contractions
 from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sub, Sum, Under, Var,
                         averaged_product_delta, claim, common_part, trained_common)
 from . import term
-from .rules import Reading
+from .rules import Transfer
 
 
 def over_keys(out, p, v):
@@ -79,4 +79,4 @@ def key_sum(p, v):
                    mean=Sum(g, trained_common(queries, Str("value_independence"))))
         yield from p.pull(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED))
         yield from v.pull(Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries))
-    return Reading(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=_stated, reads_logits=True)
+    return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=_stated, reads_logits=True)

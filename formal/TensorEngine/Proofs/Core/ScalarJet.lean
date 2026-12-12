@@ -3,7 +3,8 @@
    Kernel contract: exact bilinearity and chain rule (or rounding that preserves
    the zero products and equalities used here), no singular executed derivative. -/
 import TensorEngine.Core.ScalarJet
-import TensorEngine.Proofs.Core.Support
+import Mathlib.Algebra.Group.Basic
+import Mathlib.Data.List.Induction
 
 namespace TensorEngine.Core.Scalar
 
@@ -102,17 +103,64 @@ theorem loop_sound (u v d : Nat → A) (u0 : u 0 = 0) (v0 : v 0 = 0) (d0 : d 0 =
   | zero => exact ⟨fun _ => u0, fun _ => v0, fun _ => u0.trans v0.symm, fun _ => d0⟩
   | succ n ih => exact (step n ih).widen cover
 
-theorem difference_sound {i j : Nat} (h : (difference i j).isEmpty)
-    : i = j := by
-  let v : Nat → ℚ := fun n => n
-  have empty : difference i j = [] := List.isEmpty_iff.mp h
-  have eq := Support.evalPoly_normalize v [([i], 1), ([j], -1)]
-  unfold difference at empty
-  rw [empty] at eq
-  simp [Support.evalPoly, Support.evalMono] at eq
-  have same := sub_eq_zero.mp (show v i - v j = 0 by rw [sub_eq_add_neg, ← eq])
-  unfold v at same
-  exact_mod_cast same
+/-- A reduction of one entry preserves that entry, including its tangent. -/
+def Singletons {V : Type} (prog : List Node) (v : Nat → V) : Prop :=
+  ∀ n node, prog[n]? = some node → ∀ how axes localOnly groups,
+    node.op = .red how axes localOnly true groups true → v n = v (node.args.getD 0 n)
+
+theorem aliases {V : Type} (s : Step) (state : Jet) (prog : List Node)
+    (v : Nat → V) (singles : Singletons prog v) :
+    let st := sweep s prog state
+    st.size = prog.length ∧ ∀ n p, st[n]? = some p → v n = v p.1 := by
+  induction prog using List.reverseRecOn with
+  | nil => simp [sweep]
+  | append_singleton pre node ih =>
+    have prev : Singletons pre v := by
+      intro n a h
+      apply singles n a
+      rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).choose]
+      exact h
+    obtain ⟨len, agree⟩ := ih prev
+    let st := sweep s pre state
+    have step : v st.size = v (propagate s state st node).1 := by
+      have one : ∀ how axes loc groups, node.op = .red how axes loc true groups true →
+          v st.size = v (st[node.args.getD 0 st.size]?.getD
+            (node.args.getD 0 st.size, unknownJet s)).1 := by
+        intro how axes loc groups h
+        have hn : (pre ++ [node])[st.size]? = some node := by simp [show st.size = pre.length from len]
+        refine (singles _ _ hn _ _ _ _ h).trans ?_
+        cases hx : st[node.args.getD 0 st.size]? with
+        | none => rfl
+        | some a => exact agree _ a hx
+      cases h : node.op with
+      | red how axes loc singleton groups nonempty =>
+        cases nonempty <;> cases singleton <;> simp [propagate, h]
+        · split <;> rfl
+        · split <;> rfl
+        · exact one how axes loc groups h
+      | co fn =>
+        simp only [propagate, h]
+        split <;> first | rfl | contradiction
+      | _ => simp [propagate, h]
+    have push : sweep s (pre ++ [node]) state = st.push (propagate s state st node) := by
+      simp [sweep, List.foldl_append, st]
+    rw [push]
+    refine ⟨by simp [show st.size = pre.length from len], ?_⟩
+    intro n p hp
+    rw [Array.getElem?_push] at hp
+    split at hp
+    · subst n
+      cases hp
+      exact step
+    · exact agree _ _ hp
+
+/-- Equal source ids in the executed sweep justify subtracting a value from itself. -/
+theorem difference_sound {V : Type} (s : Step) (state : Jet) (prog : List Node)
+    (v : Nat → V) (singles : Singletons prog v) {i j : Nat} {a b : Nat × Jet}
+    (left : (sweep s prog state)[i]? = some a) (right : (sweep s prog state)[j]? = some b)
+    (cancel : a.1 == b.1) : v i = v j := by
+  have agree := (aliases s state prog v singles).2
+  exact (agree i a left).trans ((congrArg v (eq_of_beq cancel)).trans (agree j b right).symm)
 
 
 /-- At each position the body supplies the next state and the output, including

@@ -7,44 +7,52 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
 from . import term
-from .rules import Reading
+from .rules import Transfer
 
 
-def operands():
-    n, d = term.Label("members", term.FEATURE), term.Label("values", term.FEATURE)
-    return n, term.Input((n,), 0), term.Input((n, d), 1), (d,)
-
-
-def matches(normalize, t):
-    """Match the same selected scores in both numerator and denominator, with bias only in the ranking."""
+def parts(t):
+    """A selected sum, optionally divided by the sum of those same scores."""
     match t:
-        case term.Co(fn="mul", args=(term.Ein(args=(a, term.Input(index=1) as v)) as total,
-                                    term.Co(fn="mul", args=(term.Const(labels=()), term.Fac())))):
+        case term.Co(fn="mul", args=(term.Ein(args=(a, v)) as total,
+                                    term.Co(fn="mul", args=(term.Const(labels=()) as scale, term.Fac())))):
             pass
         case _:
-            return False
-    if normalize is None:
-        normalize = isinstance(a, term.Co) and a.fn == "div"
-    if normalize:
-        match a:
-            case term.Co(fn="div", args=(w, term.Co(fn="add", args=(
-                    term.Red(how="sum", over=(axis,), arg=u), term.Const(labels=()))))) if u is w:
-                a = w
-            case _:
-                return False
+            return None
+    axis = eps = None
     match a:
-        case term.Co(fn="mul", args=(term.Input(index=0) as s, term.Sel(finite=False) as sel)):
+        case term.Co(fn="div", args=(w, term.Co(fn="add", args=(
+                term.Red(how="sum", over=(axis,), arg=u), term.Const(labels=()) as eps)))) if u is w:
+            a = w
+    match a:
+        case term.Co(fn="mul", args=(s, term.Sel(finite=False) as sel)):
             n = sel.along
-            if (normalize and n != axis or n.sort != term.FEATURE or n not in v.labels
+            if (axis is not None and n != axis or n.sort != term.FEATURE or n not in v.labels
                     or set(total.labels) != set(v.labels) - {n}
                     or [lab for lab in s.labels if lab.sort == term.FEATURE] != [n]
                     or not set(s.labels) <= set(v.labels)):
-                return False
+                return None
+            if sel.arg is s:
+                return s, v, sel, axis is not None, eps, scale
             match sel.arg:
-                case term.Co(fn="add", args=(x, term.Buf(labels=(bias,)))):
-                    return x is s and bias == n
-            return sel.arg is s
-    return False
+                case term.Co(fn="add", args=(x, term.Buf(labels=(bias,)))) if x is s and bias == n:
+                    return s, v, sel, axis is not None, eps, scale
+    return None
+
+
+def matches(normalize, parts_):
+    return (all(isinstance(a, term.Input) for a in parts_[:2])
+            and (normalize is None or normalize == parts_[3]))
+
+
+def applies(op, parts_):
+    from ..primitives.route import _selection_count
+    scores, values, sel, normalized, floor, scale = parts_
+    return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
+            and sel.along.dim == op.inputs[0].dims[0] and sel.along in values.labels
+            and sel.executed_k == _selection_count(op) and sel.k == op.attrs["top"]
+            and sel.every == op.attrs["selects_all"]
+            and (sel.arg is not scores) == op.attrs["selection_bias"]
+            and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
 
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
@@ -94,23 +102,24 @@ D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, 
 
 
 def _stated(self, op, assumptions=None):
-    from ..primitives.route import (_weights_split, _flips, spreads, _product_read, _trained_router, _update_stated,
+    from ..primitives.route import (weights_split, selection_flips, spreads, product_read, trained_router,
+                                    update_stated,
                                     UNCORRELATED_OWN_CHANGES, ALIGNED_ROUTED_PRODUCT, SELECTION_BIAS,
                                     SELECTED_MEAN_CENTERING, NORMALIZER_EPS)
     # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
-    split = _weights_split(op, assumptions)
-    flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
+    split = weights_split(op, assumptions)
+    flips = selection_flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
     return (spreads(op) + self.assumes
             + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-            + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
+            + ((ALIGNED_ROUTED_PRODUCT,) if product_read(op) else ())
             + ((ROUTE_MARGIN,) if flips else ())
             + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
             + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
-            + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
+            + ((ROUTER_MAXIMALITY,) if trained_router(op) else ())
             + ((ROUTER_OWN_DESCENT,) if split else ())
             + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
             + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
-            + (() if assumptions is None else _update_stated(op, assumptions, split)))
+            + (() if assumptions is None else update_stated(op, assumptions, split)))
 
 
 def selected(s, v):
@@ -119,5 +128,5 @@ def selected(s, v):
     def pull(g):
         yield from s.pull(D_SCORES)
         yield from v.pull(D_VALUES)
-    return Reading(FORWARD, DELTA, pull, (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS),
+    return Transfer(FORWARD, DELTA, pull, (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS),
                    stated=_stated, ranks=s.value.index)

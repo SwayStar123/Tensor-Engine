@@ -20,6 +20,7 @@ from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
+from tensor_engine.graph import Op, Tensor
 from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
@@ -30,7 +31,8 @@ from tensor_engine.primitives import reshape as reshape_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.depth_push import DepthPush
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.primitives.mix import Mix, mix, mixed_stream
+from tensor_engine.primitives.mix import Mix, mix
+from tensor_engine.defn.step_weighted import mixed_stream
 from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
@@ -60,11 +62,6 @@ from tests.test_update_norms import _concatenated_score as concatenated_score
 U = UnsupportedMeasurementError
 
 NOT_CHECKS = {
-    "tensor_engine.primitives.base:Primitive.limit": "unplantable: the default refuses unconditionally (a primitive "
-                                                     "without a limit rule), so no clean case returns",
-    "tensor_engine.primitives.base:Primitive.first_step": "unplantable: the default always raises, a stated exclusion "
-                                                          "(UnsupportedFirstStepError) or a missing rule "
-                                                          "(NotImplementedError), so no clean case returns",
     "tensor_engine.primitives.base:undeclared": "unplantable: refuses unconditionally (an undeclared accumulation), "
                                                 "so no clean case returns"}
 
@@ -294,7 +291,6 @@ VALIDATE = {
 }
 
 
-
 # ----- primitives.base ------------------------------------------------------------------------------------------------
 def _named(name: str = "s", **fields):
     return SimpleNamespace(output=SimpleNamespace(name=name), **fields)
@@ -387,7 +383,6 @@ BASE = {
 }
 
 
-
 # ----- primitives.reshape ---------------------------------------------------------------------------------------------
 _DIMS = Graph()
 A, B, AB = _DIMS.dim("a", base_size=2), _DIMS.dim("b", base_size=3), _DIMS.dim("ab", base_size=6)
@@ -395,9 +390,9 @@ RESHAPE = Reshape()
 
 
 def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
-    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement)
-    return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
-                           output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
+    x = Tensor("x", before, layout=layout)
+    x.placement = placement
+    return Op("reshape", (x,), Tensor("y", after), attrs=attrs)
 
 
 def _reshaped(width: int):
@@ -411,7 +406,7 @@ RUN_CTX = SimpleNamespace(size=lambda dim: dim.base_size, runtime_size=lambda na
 
 
 def _run(attrs, before=(A, B), after=(A, B), shape=(2, 2, 3)):
-    return RESHAPE.run(reshape_op(attrs, before, after), [torch.ones(shape)], None, RUN_CTX)
+    return RESHAPE.defn(reshape_op(attrs, before, after)).executes_as([torch.ones(shape)], None, RUN_CTX)
 
 
 def _limit(attrs, layout=None, mask=None, kept=True):
@@ -419,7 +414,9 @@ def _limit(attrs, layout=None, mask=None, kept=True):
     x = SimpleNamespace(mask=mask, pairwise=True, shape=(2, 3, 4), axes=("B", "P", "K", A))
     model = SimpleNamespace(fn=lambda op: None, layout=SimpleNamespace(base={}),
                             fixed_map=lambda *args, **kwargs: SimpleNamespace(shape=(2, 3, 4) if kept else (9, 9, 9)))
-    return RESHAPE.limit(reshape_op(attrs, (A,), (A,), layout), model, [x], 0, "y")
+    from tensor_engine.graph import Op, Tensor
+    op = Op("reshape", (Tensor("x", (A,), layout=layout),), Tensor("y", (A,)), attrs=attrs)
+    return RESHAPE.limit(op, model, [x], 0, "y")
 
 
 RESHAPE_PLANTS = {
@@ -433,25 +430,21 @@ RESHAPE_PLANTS = {
         [({}, (A, B), ("batch", B, A)), ({"order": (0, 1, 2, 3)}, (A, A), None), ({"order": (0, 1, 2)}, (A, B), None),
          ({"physical_index": (2, 0)}, (A, B), None, (B,)),
          ({"order": (0, 1, 2)}, (A, B), None, (A, B), ("batch", "t", "s", A, B))], DerivationError),
-    "tensor_engine.primitives.reshape:Reshape.limit": guards(
+    "tensor_engine.defn.limit:_view": guards(
         lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
          ({}, None, None, False)], LimitRefusal),
     "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0,), [(1,)]),
-    "tensor_engine.primitives.reshape:Reshape.run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
+    "tensor_engine.primitives.reshape:Reshape.defn.<locals>.execute": guards(_run, ({"physical_shape": (2, 2, 3)},), [
         ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),
         ({"slice": True}, (A,), (B,), (2, 4, 2))], (ValueError, ValueError, UnsupportedMeasurementError)),
-    "tensor_engine.primitives.reshape:Reshape.run.<locals>.runtime_extent": guards(
+    "tensor_engine.primitives.reshape:Reshape.defn.<locals>.execute.<locals>.runtime_extent": guards(
         lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
-    "tensor_engine.primitives.reshape:_features": guards(
-        lambda layout: reshape_module._features(SimpleNamespace(name="t", dims=(A, B)), layout), (("batch", A, B),),
+    "tensor_engine.primitives.reshape:_check_features": guards(
+        lambda layout: reshape_module._check_features(SimpleNamespace(name="t", dims=(A, B)), layout),
+        (("batch", A, B),),
         [(("batch", B, A),)], DerivationError),
-    "tensor_engine.primitives.reshape:_linked": guards(
-        lambda before, pairs: reshape_module._linked(reshape_op({}), before, ("batch", A, B), pairs),
-        (("batch", A, B), [(0, 0), (1, 1), (2, 2)]),
-        [(("batch", ("mul", A, B)), [(1, 1)]), (("batch", A, B), [(0, 0), (1, 2)])], DerivationError),
 }
-
 
 
 # ----- primitives.mix -------------------------------------------------------------------------------------------------
@@ -528,10 +521,10 @@ def _mixed_stream_backward(gradient):
 
 
 MIX = {
-    "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
+    "tensor_engine.defn.step_weighted:mixed_stream.<locals>.backward": guards(
         _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.mix:Mix.first_step": guards(
+    "tensor_engine.defn.step_weighted:weighted": guards(
         lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
                                                        ({"width": 0, "copies": False},)], FirstStepRefused),
     "tensor_engine.primitives.mix:Mix.mix": guards(_mix_built, ("n", "nd", "n"), [
@@ -541,7 +534,6 @@ MIX = {
         *guards(_mix_traced, ("clean",), [("position",), ("feature",)], FrontendError),
         Plant(_misplaced, lambda: _mix_traced("clean"), raises=FrontendError)),
 }
-
 
 
 # ----- crossover ------------------------------------------------------------------------------------------------------
@@ -581,7 +573,6 @@ CROSSOVER = {
     "tensor_engine.crossover:coverage_max_ratio.<locals>.at": guards(_shrunk_coverage, (False,), [(True,)],
                                                                       ArithmeticError),
 }
-
 
 
 # ----- param_geometry -------------------------------------------------------------------------------------------------
@@ -634,7 +625,6 @@ PARAM_GEOMETRY = {
 }
 
 
-
 # ----- fx_rewrites ----------------------------------------------------------------------------------------------------
 def _gm(body) -> torch.fx.GraphModule:
     """``body`` (a function of two tensors) traced by fx."""
@@ -676,7 +666,6 @@ FX_REWRITES = {
     "tensor_engine.fx_rewrites:einsums_as_matmul": guards(_equation, (True,), [(False,)], FrontendError),
     "tensor_engine.fx_rewrites:stacks_as_cat": guards(_stacked, (True,), [(False,)], FrontendError),
 }
-
 
 
 # ----- tp.series ------------------------------------------------------------------------------------------------------
@@ -755,7 +744,20 @@ SCALE = PRIMITIVES["scale"]
 
 
 def _scale_op(table: bool):
-    return SimpleNamespace(attrs={"table_value": [0.0, 1.0]} if table else {}, output=SimpleNamespace(name="s"))
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d"), encoding="dense"), ONE, "s").producer
+    if table:
+        op.attrs["table_value"] = [0.0, 1.0]
+    return op
+
+
+def _fluctuation(table):
+    model = SimpleNamespace(factor=lambda op: series.Scalar(2.0))
+    if table is None:
+        from tests.defn_corpus import reductions
+        op = reductions().tensors["mean"].producer
+        return of(op).limit_fluctuation(op, model, 0, Fraction(0), 1.0)
+    return SCALE.limit_fluctuation(_scale_op(table), model, 0, Fraction(0), 1.0)
 
 
 def _scale_limit(table: bool):
@@ -769,14 +771,27 @@ def _scale_limit(table: bool):
 
 
 STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
+def _grouped_weights(grouped):
+    g = Graph()
+    d = g.dim("features")
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", g.seq, d)
+    if grouped is None:
+        y = g.feature_reduce(x, (d,), (), "sum", "sum", (2,), False)
+    else:
+        y = g.group_softmax(x, 1, (0, 0), "p") if grouped else g.stop_gradient(x, "fixed")
+    return of(y.producer).first_step(y.producer, [Stat(1.)], None, None)
+
+
 SCALE_PLANTS = {
-    "tensor_engine.primitives.scale:Scale.first_step": guards(
+    "tensor_engine.defn.step:rule": guards(_grouped_weights, (False,), [(True,), (None,)],
+                                           (UnsupportedFirstStepError, FirstStepRefused)),
+    "tensor_engine.defn.step_pointwise:scale": guards(
         lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
             ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),
-    "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
-    "tensor_engine.primitives.scale:Scale.limit_fluctuation": guards(
-        lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
-                                              0, Fraction(0), 1.0), (False,), [(True,)], LimitRefusal),
+    "tensor_engine.defn.limit:_scale": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
+    "tensor_engine.defn.limit:fluctuation": guards(
+        _fluctuation, (False,), [(True,), (None,)], LimitRefusal),
     "tensor_engine.primitives.scale:Scale.predict": guards(
         lambda table: SCALE.predict(_scale_op(table), [(1.0, 1.0)], SimpleNamespace(factor=lambda op: 2.0)), (False,),
         [(True,)], FirstStepRefused),

@@ -1,0 +1,233 @@
+"""A new definition composes the same certified rules and refusals as its unfused graph."""
+import pytest
+
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine.defn import term as t
+from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import MSE
+
+
+def _program(case, fused):
+    g = Graph()
+    d, source = g.dim("d", width=1), g.dim("in")
+    i, j = t.feature(d), t.feature(d, "/out")
+    w = t.Param((j, i), (("out_dims", 0), ("in_dims", 0)))
+    x = g.input("x", d, encoding="dense")
+    y = g.input("y", d, encoding="dense")
+
+    def build(out, inputs, reference, factor=Mono()):
+        return g.define(t.Defn(out), inputs, "f", factor=factor) if fused else reference()
+
+    if case == "conv":
+        x.layout = y.layout = ("batch", d, g.seq)
+        tap = g.dim("tap", base_size=3)
+        l = t.feature(tap)
+        patch = t.move((t.B, i, t.P, l), t.Aff(t.P, t.P, l, lo=1, hi=1, kernel=3), t.Input((t.B, i, t.P), 0))
+        kernel = t.Param((j, i, l), (*w.slots, ("in_dims", 1)))
+        out = t.co("mul", t.ein((t.B, j, t.P), patch, kernel), t.Input((t.B, j, t.P), 1))
+
+        def reference():
+            h = g.conv(x, d, tap, "f_0")
+            h.producer.attrs["spatial"] = dict(kernel_size=(3,), padding=(1,))
+            return g.mul(h, y, "f")
+
+        result = build(out, [x, y], reference)
+    elif case == "softmax":
+        pair = g.dim("pair", base_size=2)
+        p = t.feature(pair)
+        logits = g.linear(x, pair, "logits")
+        one = g.dim("one", base_size=1)
+        h = t.feature(one)
+        left, right = g.linear(y, d, "left"), g.linear(y, d, "right")
+        weights = t.softmax(t.Input((t.B, t.P, p), 0), p)
+        values = [t.move((t.B, t.P, h, i), t.Bc(h, 1), t.Input((t.B, t.P, i), k)) for k in (1, 2)]
+        both = t.move((t.B, t.P, p, i), t.Cat(p, (h, h)), *values)
+        out = t.ein((t.B, t.P, i), weights, both)
+
+        def reference():
+            w = g.feature_softmax(logits, pair, "f_0")
+            a, b = [g.expand(z, (one, d), f"f_{k}", new=(0,)) for k, z in enumerate((left, right), 1)]
+            return g.mix(w, g.concat([a, b], (pair, d), "f_3"), pair, "f")
+
+        result = build(out, [logits, left, right], reference)
+    else:
+        x = g.linear(g.input("data", source, encoding="dense"), d, "embed")
+        a, b = (t.Input((t.B, t.P, i), k) for k in range(2))
+        if case in ("glu", "unbounded"):
+            fn = "exp" if case == "unbounded" else "silu"
+            gate = t.co(fn, t.ein((t.B, t.P, j), a, w))
+            result = build(t.co("mul", gate, t.Input(gate.labels, 1)), [x, y],
+                           lambda: g.mul(g.act(g.linear(x, d, "f_0"), fn, "f_1"), y, "f"))
+        elif case == "shift":
+            out = t.co("mul", t.Fac(), t.co("tanh", t.co("add", a, b)))
+            result = build(out, [x, y], lambda: g.scale(g.act(g.add(x, y, "f_0"), "tanh", "f_1"), None, "f"), None)
+        else:
+            square = t.red("mean", (i,), t.co("sq", a))
+            unit = t.co("mul", a, t.co("rsqrt", t.co("add", square, t.Const((), 1e-5))))
+            result = build(t.co("relu", unit), [x],
+                           lambda: g.act(g.norm(x, "f_0", gain=False, eps=1e-5), "relu", "f"))
+        result = g.linear(result, source, "readout")
+    g.loss(result, MSE)
+    d = derive_for(g, ADAM)
+    return parameterize(d, ADAM), d.factors, d.stated
+
+
+@pytest.mark.parametrize("case", ["glu", "shift", "rms", "softmax", "conv", "unbounded"])
+def test_a_definition_is_enough(case):
+    if case == "unbounded":
+        with pytest.raises(DerivationError, match="bounded input range") as reference:
+            _program(case, False)
+        with pytest.raises(DerivationError) as compiled:
+            _program(case, True)
+        assert str(compiled.value) == str(reference.value)
+    else:
+        assert _program(case, True) == _program(case, False)
+
+
+def test_a_weighted_parameter_differential_cannot_lower_to_a_plain_weight():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    y = t.Input((t.B, t.P, t.feature(d)), 0)
+    w = t.Param(y.labels[-1:], (("out_dims", 0),))
+    assert g.define(t.Defn(t.co("mul", y, w)), [x], "plain").dims == x.dims
+    masked = t.Param(w.labels, w.slots, differential=t.Const((), 0.))
+    with pytest.raises(DerivationError, match="weighted parameter differential"):
+        g.define(t.Defn(t.co("mul", y, masked)), [x], "masked")
+
+
+def _repeated():
+    graph = Graph()
+    d = graph.dim("d", base_size=2)
+    i, j = t.features((d, d))
+    x, y = [graph.input(name, (d, d), encoding="dense") for name in ("x", "y")]
+    return graph, (x, y), t.Input((t.B, t.P, i, j), 0)
+
+
+@pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
+def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op):
+    graph, inputs, a = _repeated()
+    w = t.Param((a.labels[2],))
+    if op == "lerp":
+        b = t.Input(a.labels, 1)
+        out = t.co("add", a, t.co("mul", w, t.co("sub", b, a)))
+    elif op == "norm":
+        square = t.red("mean", a.labels[2:], t.co("sq", a))
+        out = t.co("mul", t.co("mul", a, t.co("rsqrt", t.co("add", square, t.Const((), 1e-5)))), w)
+    else:
+        out = t.co("mul" if op == "gain" else "add", a, w)
+    with pytest.raises(DerivationError, match="axis occurrences"):
+        graph.define(t.Defn(out), inputs, "wrong")
+    assert not graph.params and not graph.ops
+
+
+@pytest.mark.parametrize("root", ["sqrt", "sqrt0"])
+def test_clamping_a_shifted_root_cannot_drop_the_shift(root):
+    graph, inputs, a = _repeated()
+    square = t.red("sum", a.labels[2:], t.co("sq", a))
+    length = t.co(root, t.co("add", square, t.Const((), 9.)))
+    out = t.co("div", a, t.co("clamp", length, attr=1.))
+    with pytest.raises(DerivationError, match="div"):
+        graph.define(t.Defn(out), inputs, "shifted")
+
+
+def test_lowering_preserves_the_physical_axes_not_just_output_dims():
+    graph, inputs, a = _repeated()
+    i, j = a.labels[2:]
+    k = t.feature(graph.dim("k", base_size=3))
+    for out in (t.Co((t.B, t.P, j, i), "relu", (a,)),
+                t.move((t.B, k, t.P, i, j), t.Bc(k, 3), a)):
+        with pytest.raises(DerivationError, match="labelled axes"):
+            graph.define(t.Defn(out), inputs, "permuted")
+    inputs[0].layout = ("batch", 2, 3, i.dim, j.dim)
+    with pytest.raises(DerivationError, match="physical input axis"):
+        graph.define(t.Defn(t.red("sum", (t.P,), a)), inputs, "collapsed")
+
+
+def test_fold_count_is_checked_against_the_stream():
+    graph, (x, y), a = _repeated()
+    depth = Mono.of(depth=1)
+    stream = graph.stream(x, "stream", depth)
+    step = t.co("add", a, t.co("mul", t.Input(a.labels, 1), t.Fac()))
+    with pytest.raises(DerivationError, match="Fold"):
+        graph.define(t.Defn(t.Fold(a.labels, step, a, Mono())), (stream, y), "update")
+    result = graph.define(t.Defn(t.Fold(a.labels, step, a, depth)), (stream, y), "update")
+    assert result.producer.attrs["depth"] == depth
+
+
+def test_reverse_scan_is_not_a_forward_prefix():
+    from dataclasses import replace
+    from tensor_engine.primitives.delta_rule import _expression
+    graph = Graph()
+    dk, dv = [graph.dim(key, base_size=1) for key in ("dk", "dv")]
+    inputs = [graph.input(key, d, encoding="dense") for key, d in zip("qkv", (dk, dk, dv))]
+    rec = _expression(("q", "k", "v"), False, False, dk=t.feature(dk), dv=t.feature(dv), memory=Mono())
+    with pytest.raises(DerivationError, match="transition"):
+        graph.define(t.Defn(replace(rec, reverse=True)), inputs, "backwards")
+    assert graph.define(t.Defn(rec), inputs, "forward").dims == (dv,)
+
+
+def test_an_erased_transfer_cannot_be_bound():
+    from dataclasses import replace
+    from tensor_engine.defn.rules import read
+    graph, inputs, a = _repeated()
+    circuit = read(t.co("relu", t.co("add", a, t.Const((), 1.))))
+    with pytest.raises(DerivationError, match="transfer"):
+        replace(circuit, transfer=None).bind(graph, inputs, "out")
+    assert not graph.ops and "y_0" not in graph.tensors
+
+
+def test_builtin_rule_is_instantiated_on_the_actual_expression(monkeypatch):
+    from tensor_engine.primitives import of
+    graph, (x, y), a = _repeated()
+    op = graph.add(x, y, "sum").producer
+    primitive = of(op)
+    assert primitive._rules(op) is primitive.rule_set
+    changed = t.Defn(t.co("mul", a, t.Input(a.labels, 1)))
+    monkeypatch.setattr(primitive, "defn", lambda op: changed)
+    with pytest.raises(DerivationError, match="registered instruction"):
+        primitive._rules(op)
+
+
+def test_a_scan_cannot_borrow_a_different_transition_in_the_same_family(monkeypatch):
+    from tensor_engine.primitives import of
+    graph, (q, v), _ = _repeated()
+    erased = graph.delta_rule(q, q, v, None, None, "erase").producer
+    kept = graph.delta_rule(q, q, v, None, None, "keep", erase=False).producer
+    primitive = of(erased)
+    assert primitive._rules(erased) is primitive.rule_set
+    changed = primitive.defn(kept)
+    monkeypatch.setattr(primitive, "defn", lambda op: changed)
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        primitive._rules(erased)
+
+
+def test_reductions_bind_occurrences_even_when_their_dims_are_identical():
+    graph, inputs, a = _repeated()
+    for axis in (2, 3):
+        over = (a.labels[axis],)
+        good = t.red("sum", over, a, axes=(axis,))
+        bad = t.red("sum", over, a, axes=(5 - axis,))
+        with pytest.raises(DerivationError, match="labelled axes"):
+            graph.define(t.Defn(bad), inputs, "wrong")
+        y = graph.define(t.Defn(good), inputs, f"sum{axis}")
+        assert y.producer.attrs["reduce_axes"] == (axis,)
+
+
+def test_a_flat_tap_keeps_the_storage_order_of_its_spatial_axes():
+    from dataclasses import replace
+    graph = Graph()
+    d, k = graph.dim("d", base_size=2), graph.dim("taps", base_size=9)
+    i, j, tap = t.feature(d), t.feature(d, "/out"), t.feature(k)
+    x = graph.input("image", d, encoding="dense")
+    x.layout = ("batch", d, 4, 5)
+    a = t.Input((t.B, i, *t.positions(2)), 0)
+    patch = t.patches(a, tap, dict(kernel_size=(3, 3), padding=(1, 1)))
+    w = t.Param((j, i, tap))
+
+    def apply(p):
+        return graph.define(t.Defn(t.ein((t.B, j, *a.labels[2:]), p, w)), [x], "convolved")
+
+    with pytest.raises(DerivationError):
+        apply(replace(patch, ix=replace(patch.ix, axes=patch.ix.axes[::-1])))
+    assert apply(patch).physical_layout == x.layout

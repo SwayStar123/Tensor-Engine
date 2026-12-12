@@ -1,7 +1,6 @@
 /- A first jet and a finite step. The derivative support is a set of input slots,
    not a generic-dependence set: detached selection can change but has no tangent. -/
 import TensorEngine.Core.ScalarTerm
-import TensorEngine.Core.Support
 
 namespace TensorEngine.Core.Scalar
 
@@ -30,12 +29,8 @@ def Jet.covers (x y : Jet) : Bool :=
 
 def preservesZero : String → Bool
   | "relu" | "relu6" | "hardswish" | "identity" | "leaky_relu" | "sin" | "tanh"
-  | "gelu" | "gelu_tanh" | "silu" | "abs" | "sq" | "sqrt" | "neg" => true
+  | "gelu" | "gelu_tanh" | "silu" | "abs" | "sq" | "sqrt" | "sqrt0" | "neg" => true
   | _ => false
-
-/-- Only cancel direct copies. Expanding through a rounded product could equate
-    operations with different rounding points. -/
-def difference (i j : Nat) : Support.Poly := Support.normalize [([i], 1), ([j], -1)]
 
 structure Step where
   start : List Bool
@@ -57,23 +52,26 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
   match node.op with
   | .input k _ | .param k _ => here (s.input k)
   | .const q => here (if q == 0 then nilJet else { same := true })
-  | .leaf | .mask | .epsilon => here { same := true }
-  | .sel _ => here { same := x.same }
+  | .leaf | .mask | .epsilon | .relation .. => here { same := true }
+  | .sel _ | .partialSel _ => here { same := x.same }
   | .co "where" =>
     let z := (get (node.args.getD 2 st.size)).2
     here { y.join z with same := x.same && y.same && z.same }
   | .co "max" | .co "min" => here (x.join y)
-  | .co "sub" => here (if (difference i j).isEmpty then nilJet else x.join y)
+  | .co "sub" => here (if i == j then nilJet else x.join y)
   | .co "add" => here (x.join y)
-  | .co "mul" => here (x.bilinear y)
+  | .co "mul" | .sharedMul => here (x.bilinear y)
   | .co "div" => here (x.bilinear (y.map false))
   | .co "sq" => here (x.bilinear x)
-  | .co fn => here (x.map (preservesZero fn))
+  | .co fn => here (if node.args.length == 1 then x.map (preservesZero fn) else unknownJet s)
   | .clamp q => here (x.map (decide (q ≤ 0)))
-  | .red _ _ _ one => if one then (i, x) else here x
+  | .red how _ _ one _ nonempty =>
+    if !(nonempty || how == "sum") then here (unknownJet s)
+    else if one && nonempty then (i, x) else here x
   | .ein =>
     here (node.args.foldl (fun a b => a.bilinear (get b).2) { same := true })
   | .stop => here { x with live := [] }
+  | .cat => here (node.args.foldl (fun a b => a.join (get b).2) nilJet)
   | .fold | .radix | .patch | .alias => here x
   | .state => here state
   | .loop => here (if state.covers x then y else unknownJet s)

@@ -5,27 +5,24 @@ from dataclasses import replace
 
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
-from ..netsor import Combine
 from ..defn import pointwise, term
-from ..defn.rules import X, Y, derive
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+from ..defn import rules as exponents
+from .base import (first_order, AT_LEAST, EXACT, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, heavier,
                    mix, own_sum, released_zeros_stated, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
-def _expression(a=X, b=Y):
+def _expression(a, b):
     return term.co("add", a, b)
 
 
 class Add(BaseValue, InitRows, Primitive):
     kind = "add"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("add"))
     claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     sums_operands = True
 
     def base_value(self, op, bases, graph):
@@ -98,9 +95,6 @@ class Add(BaseValue, InitRows, Primitive):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
-    def netsor(self, op, ctx):
-        return Combine((1.0, 1.0))
-
     def coherence_sign(self, op, own):
         # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
@@ -108,24 +102,8 @@ class Add(BaseValue, InitRows, Primitive):
     def own_gains(self, op):
         return own_sum()
 
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_rows(self, op, over, rows):
         return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        norm = xs[0].norm if xs[0].norm == xs[1].norm and xs[0].norm != "l1" else "rms"     # the triangle inequality
-        return OpBound((norm, norm), (const(1.0), const(1.0)), xs[0].size_in(norm) + xs[1].size_in(norm), norm, keys=xs[0].keys)
 
     def constants(self, op, step):
         return step.constants[0] + step.constants[1]
@@ -138,25 +116,3 @@ class Add(BaseValue, InitRows, Primitive):
 
     def predict(self, op, xs, ctx):
         return mix(xs[0], xs[1])
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..along import elementwise_size, sum_rms, summand_cosines, summed
-        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient, summand_scales
-        uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
-        # independent operands over the output's dims: second moments along fixed axes add (else not derived)
-        parts = [(x.along, x.rms) for x in xs]
-        along = summed(parts, elementwise_size(op, [a for a, _ in parts], sc.ctx))
-        # derived nonzero means add their cross term to the mean square, and to each summand's cosine with the sum
-        means = [None if a is None else a.mean for a, _ in parts]
-        rms = sum_rms(parts) if None not in means and any(means) else None
-        cosines = summand_cosines(parts)
-
-        def backward(g):                                    # claims.ADD_BACKWARD
-            return tuple(summand_gradient(g, cosine) for cosine in cosines)
-        scales = summand_scales(sc.ctx, [x.name for x in op.inputs]) if any(x.random_gram for x in xs) else None
-        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms,
-                        **sum_flags(xs, scales, sc.ctx))
-
-    def limit(self, op, model, xs, layer, name):
-        return model.tape.add(xs[0], xs[1], name)

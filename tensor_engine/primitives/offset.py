@@ -6,29 +6,27 @@ from fractions import Fraction
 
 from ..buffers import BufferFamily
 from ..capture import shifted
-from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
+from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
-from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
+from .base import (first_order, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, NONPOSITIVE, entry_ceiling, entry_floor)
+                   own_first, passes)
 
 
-def _expression(x=X, c=term.Const(())):
+def _expression(x, c):
     return term.co("add", x, c)
 
 
 class Offset(ConditionalMean, Primitive):
     kind = "offset"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
 
     builders = ("offset",)
 
@@ -75,18 +73,6 @@ class Offset(ConditionalMean, Primitive):
 
     stated = loaded_table_stated
     entry_tail = loaded_table_tail
-
-    def entry_floor(self, op, floors):
-        # x + c >= c > 0 for a nonnegative x and a recorded positive constant c (var + eps)
-        value = op.attrs.get("value")
-        positive = isinstance(value, (int, float)) and value > 0 and not op.has_factor
-        return POSITIVE if positive and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # x + c <= 0 for a nonpositive x and a recorded constant c <= 0
-        value = op.attrs.get("value")
-        nonpositive = isinstance(value, (int, float)) and value <= 0 and not op.has_factor
-        return NONPOSITIVE if nonpositive and ceilings[0] is not None else None
 
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
@@ -137,120 +123,15 @@ class Offset(ConditionalMean, Primitive):
             return None
         return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
 
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def constants(self, op, step):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # x + c: a shift, 1-Lipschitz in every norm; a slot of c has RMS and largest entry at most max |c|
-        import torch
-        if not {"value", "table_value", "buffer"} & set(op.attrs):
-            return no_rule(op, "no bound derived: its fixed table is not recorded")
-        x = xs[0]
-        norm = x.norm if x.norm in ("rms", "max") else "rms"
-        c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx, whole=True)).abs().max().item()
-        c = const(c) if "value" in op.attrs else const(c, f"{op.output.name}: a fixed table's entries")
-        return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
-                       also={"max": x.size_in("max") + c})
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
         (rms, rho), c = xs[0], _constant(op)
         power = rms * rms + c * c
         return math.sqrt(power), (rho * rms * rms + c * c) / power
-
-    def first_step(self, op, xs, y, sc):
-        from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
-        from ..step_constants import Stat, StepRule, affine_gaussian_moments, enclosed_midpoint, folded_mean, mix_uses
-        from ..step_constants import raised, summand_gradient
-        x, c = xs[0], _constant(op)
-        ms = x.rms ** 2
-        positions = x.positions
-        const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses(positions), positions=positions)
-        uses = mix_uses(sc, [(x, ms), (const, c * c)]) if ms + c * c > 0 else None
-        # x's mean (`Along.mean`, per RMS; else +-E|x| for a sign-definite x) shifts its law; a Gaussian Stat
-        # (abs_mean None) without one is N(0, ms) by `Stat`'s convention; else E x is only bounded by E|x|
-        floor, ceiling = entry_floor(op.inputs[0]), entry_ceiling(op.inputs[0])
-        signed = x.along.mean * x.rms if x.along is not None and x.along.mean is not None else \
-            x.abs if floor else -x.abs if ceiling else None
-        derived = signed is not None
-        m = min(max(signed / x.rms, -1.0), 1.0) if derived and x.rms else 0.0
-        mu, sd = m * x.rms, x.rms * math.sqrt((1 - m) * (1 + m))
-        gaussian = x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(m, 1.0, sd / x.rms)[2]
-                                                       if x.rms else 1.0)
-        # y = x + c (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| exact under x's carried law
-        if c == 0:
-            abs_mean = x.abs
-        elif ms == 0:
-            abs_mean = abs(c)
-        elif gaussian:
-            abs_mean = folded_mean(c + mu, sd)
-        elif floor if c > 0 else ceiling:    # x on c's side: |x + c| = |x| + |c|
-            abs_mean = x.abs + abs(c)
-        else:   # ||x| - |c|| <= |x + c| <= |x| + |c| for any law of x; E|x + c| >= |E x + c| (Jensen) where E x is derived
-            low = max(abs(x.abs - abs(c)), abs(mu + c) if derived else 0.0)
-            abs_mean = enclosed_midpoint(f"{op.output.name}: E|x + c| of an input whose law is carried only by its RMS, "
-                                         f"E|x| and kurtosis ({x.kurt:g})", low, x.abs + abs(c))
-        # E y^2 = ms + c^2 + 2 c E x; E y^4 = E x^4 + 4 c E x^3 + 6 c^2 ms + 4 c^3 E x + c^4, E x^3 enclosed by
-        # Cauchy-Schwarz: Cov(x, x^2)^2 <= Var x Var x^2 around E x ms (|E x x^2| <= sqrt(ms E x^4) without E x)
-        fourth = x.kurt * ms ** 2
-        spread = 0.0 if derived or gaussian else 2 * abs(c) * x.abs
-        power = ms + c * c + 2 * c * mu
-        if c == 0:
-            kurt = x.kurt
-        elif power - spread <= 0:
-            raise FirstStepRefused(f"{op.output.name}: x + c may vanish (E y^2 down to {power - spread:g}): its "
-                                   "kurtosis is undefined")
-        elif gaussian:
-            kurt = affine_gaussian_moments(c + mu, 1.0, sd)[2] / power ** 2
-        else:
-            centre = fourth + 4 * c * mu * ms + 6 * c * c * ms + 4 * c ** 3 * mu + c ** 4
-            third = sd * sd * max(fourth - ms * ms, 0.0) if derived else ms * fourth
-            reach = 4 * abs(c) * math.sqrt(third) + 2 * c * c * spread
-            kurt = enclosed_midpoint(f"{op.output.name}: the kurtosis of x + c for an input whose law is carried only "
-                                     f"by its moments to order 4", (centre - reach) / (power + spread) ** 2,
-                                     (centre + reach) / (power - spread) ** 2)
-        # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
-        parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
-        along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))
-        # a derived mean of x adds its cross term 2 c E x to the mean square
-        rms = sum_rms(parts) if x.along is not None and x.along.mean is not None else None
-        cosine = summand_cosines(parts)[0]
-
-        def backward(g):                    # x is one summand of the output, along which g's radial share is
-            return (summand_gradient(g, cosine),)
-        # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
-        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
-                        **raised(x, c * c))
-
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        import torch
-        from ..tp.series import Series
-        from ..tp.tape import Node
-        if "table_value" in op.attrs or "buffer" in op.attrs:
-            value = _constant(op, torch.zeros((), dtype=model.dtype), model.context(op))
-            model.check_table(op, value, xs[0].axes, xs[0].shape)
-            axes = xs[0].axes[-value.ndim:] if value.ndim else ()
-            constant = Node.leaf(Series.of(value), axes, tuple(value.shape))
-        else:
-            shape = (1,) * len(xs[0].shape)
-            constant = Node.leaf(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
-        finite = all(bool(torch.isfinite(c).all()) for t in constant.value.terms.values() for c, _, _ in t.parts())
-        if xs[0].mask is not None and not finite:
-            raise LimitRefusal(f"{name}: masked scores require a finite offset")
-        return model.tape.add(xs[0], constant, name)
 
 
 def fixed_table(op, x):
@@ -264,25 +145,6 @@ def fixed_table(op, x):
         return _constant(op, torch.empty((), dtype=ctx.dtype), ctx)
 
     return term.Buf(x.labels, value)
-
-
-def table_rows(op) -> int | None:
-    """The rows of the op's fixed table over its input's slot (batch, position) axes: the frontend's count
-    (``table_rows``) of a table loaded per scale or selected at runtime extents, else the distinct rows of a recorded
-    one laid out like its input; None otherwise."""
-    if "table_rows" in op.attrs:
-        return op.attrs["table_rows"]
-    if "table_value" not in op.attrs or {"buffer", "table_selection"} & set(op.attrs):
-        return None
-    import torch
-    # its recorded entries, on the CPU whatever the default device (a meta one builds models without values)
-    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
-    layout = op.inputs[0].physical_layout
-    if table.ndim == 0:
-        return 1
-    if layout is None or len(layout) != table.ndim:
-        return None
-    return slot_rows(table.shape, [k for k, axis in enumerate(layout) if isinstance(axis, Dim)], table)
 
 
 def slot_rows(shape, features: list[int], values=None) -> int:

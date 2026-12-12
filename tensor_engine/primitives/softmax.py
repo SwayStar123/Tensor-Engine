@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 import string
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from typing import Literal, get_args
 
@@ -12,15 +12,14 @@ import numpy as np
 from .. import rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..defn import term
 from ..graph import Graph, Tensor, exact_count
-from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from .base import (first_order, KEPT, MASKED, ZERO, Accumulation, Dependence, PairCounts,
-                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, finite_keys, forward_accumulation, key_position_count,
+                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, expect, mobius, set_partitions
 from .keymask import Visibility
@@ -147,12 +146,6 @@ class Softmax(Primitive):
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return super().invariance(op, out, copies) if shifts else [passes(out)]
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute
-        # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
-        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=key_count(op, ctx),
-                       also={"max": const(1.0)})
-
     def constants(self, op, step):
         import torch
 
@@ -166,38 +159,12 @@ class Softmax(Primitive):
         ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
-        rows = first_step_rows(op, xs, sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-        # the attend reads its weights at these classes
-        return StepRule(score_backward(sc, op.inputs[0], rows), classes=xs[0].score_classes)
-
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        import torch
-        x = xs[0]
-        fn = model.fn(op)
-        if x.mask is not None:          # the scores' key mask: those entries are -inf, their weights exactly 0
-            hidden = x.mask.expand(x.shape)
-            if _mask(op) == "causal":       # the op's own mask hides the future keys too
-                queries, keys = x.shape[1:3]
-                future = ~torch.ones(queries, keys, dtype=torch.bool).tril()
-                hidden = hidden | future.reshape(1, queries, keys, *[1] * (len(x.shape) - 3))
-            if bool(hidden.all(x.axes.index("K")).any()):
-                raise LimitRefusal(f"{name}: a fully masked softmax row produces NaNs in execution")
-            masked, plain = x.mask, fn
-            fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
-        return model.smooth(fn, op, x, x.axes, name)
-
 
 def row_weights(op, sink=None):
     """Weights over the visible keys, optionally sharing the denominator with one more logit."""
     query = term.position(op.attrs["queries"])
     key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=_declared_key_extent(op))
-    scores = term.Input((term.B, query, key, *term.features(op.inputs[0].dims)), 0)
+    scores = term.Input(term.pair(op.inputs[0], query, key), 0)
     if _mask(op) == "causal":
         shown = term.Pred((query, key), ("<=", key, query))
         scores = term.Co(scores.labels, "where", (shown, scores, term.Const((), float("-inf"))))
@@ -206,31 +173,6 @@ def row_weights(op, sink=None):
 
 def _mask(op) -> str:
     return op.attrs["mask"]
-
-
-def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
-    """The `ScoreRows` of a softmax-like op's first step at its scores' classes and the visibility it noted (with its
-    sink, if any); ``row_energy``: the claim's row energy of fixed weights."""
-    score_rms, mask = sc.ctx.notes[op.output]
-    visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
-    classes = xs[0].score_classes
-    row_rms, constant = classified(op, classes, score_rms, visible)
-    rows = build_score_rows(visible, row_rms, row_energy, constant, mask.sink)
-    return None if rows is None else replace(rows, classes=classes)
-
-
-def score_backward(sc, scores, rows: ScoreRows | None):
-    """The weights' gradient -> the gradient formed for ``scores``: its mean square per entry -> the score gradient's
-    row-summed mean square (the claim's row energy averaged over the row law, at the values' covariance), carrying
-    ``rows``."""
-    from ..step_constants import mixed_gaussian
-
-    def backward(gp):
-        if rows is None:
-            return (replace(mixed_gaussian(sc, scores, gp, 0.0), score_rows=None),)
-        valued = replace(rows, values=gp.key_uses)
-        return (replace(mixed_gaussian(sc, scores, gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
-    return backward
 
 
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
@@ -315,6 +257,9 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
     """The visible pair counts: an implicit causal mask shows at most one key per query index in the longest row."""
+    shown = visible_keys(x)
+    if shown is not None and shown.pairs is None:
+        raise DerivationError(f"softmax of {x.name}: {shown.why}")
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     shown = pairs_of(graph, x, keys, queries, MASKED)

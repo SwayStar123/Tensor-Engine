@@ -15,15 +15,18 @@
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
-   `reads.term` and `reads.norms`: label dictionary, upstream pair masks, topological nodes, root, input and
+   `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input maps, key and locality readings, then the
-   row count. The second returns normalization sum nodes with their direct feature inputs, if any. -/
-import TensorEngine.Core.Homogeneous
-import TensorEngine.Core.EquivShape
-import TensorEngine.Core.Translation
+   row count. The second returns normalization sum nodes with their direct feature inputs, if any.
+   The last takes an input and a feature slot and returns its structural coverage bit. -/
 import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
+import TensorEngine.Core.Member
+
+import TensorEngine.Core.Homogeneous
+import TensorEngine.Core.EquivShape
+import TensorEngine.Core.Translation
 
 namespace TensorEngine.Core.ReadsApi
 
@@ -170,6 +173,7 @@ partial def size : Parser Size := do
 def label : Parser Label := do
   let tag ← token
   let sort ← match tag with
+    | "s" => pure Kind.storage
     | "b" => pure Kind.batch | "p" => pure .position | "k" | "pair" => pure .key | "f" => pure .feature | "e" => pure .entries
     | t => throw s!"expected a label sort, got '{t}'"
   let base ← nat
@@ -179,7 +183,8 @@ def label : Parser Label := do
     let plain ← bit
     let nonempty ← bit
     let many ← bit
-    return {sort, base, scale, extent, plain, nonempty, many}
+    let cap ← optInt
+    return {sort, base, scale, extent, plain, nonempty, many, cap := cap.map Int.toNat}
   pure {sort, base, scale, extent}
 
 def movement : Parser Movement := do
@@ -201,6 +206,10 @@ def movement : Parser Movement := do
     | t => throw s!"expected an index instruction, got '{t}'"
   pure (a, axes, ix)
 
+/-- Structural support is an upper bound. Only use normal half-range literals as lower witnesses. -/
+def cellSupport (q : Rat) : Int :=
+  if q == 0 then 0 else if q > -1/16384 && q < 1/16384 then -1 else 1
+
 def node : Parser Node := do
   match ← token with
   | "in" => do let i ← nat; .input i <$> nats
@@ -221,11 +230,21 @@ def node : Parser Node := do
       if op == "1" then return .pred ls (.le (← nat) (← nat))
       if op == "band" then return .pred ls (.band (← nat) (← nat) (← nat) (← nat) (← size))
       if op == "coord" then return .pred ls (.coord (← nat))
-      pure (.pred ls .other)
-  | "table" => do
+      if op == "0" then return .pred ls .other
+      throw "unknown predicate"
+  | "buffer" => do
       let ls ← nats
       let rows ← optInt
-      .table ls (rows.map Int.toNat) <$> repeatP (do repeatP int (← nat)) (← nat)
+      if rows.any (· ≤ 0) then throw "invalid buffer row count"
+      return .table ls (rows.map Int.toNat) []
+  | tag@"matrix" | tag@"fixed" => do
+      let ls ← nats
+      let rows ← repeatP (do repeatP rat (← nat)) (← nat)
+      let width := (rows.head?.getD []).length
+      unless width > 0 && rows.all (fun r => r.length == width) do throw "invalid table"
+      if tag == "fixed" then return .table ls (some rows.eraseDups.length) []
+      unless ls.length == 2 do throw "invalid matrix rank"
+      return .table ls (some rows.length) (rows.map fun row => row.map cellSupport)
   | "stop" => do let ls ← nats; .stop ls <$> nat
   | "draw" => .draw <$> nats
   | "opaque" => do let ls ← nats; .opaque ls <$> nats
@@ -264,6 +283,13 @@ def showReading (r : Reading) : String :=
     showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, (if r.needsTwo then r.keys ++ "2" else r.keys), showBit r.keyConsumed,
     showBit r.through, showVerdict r.absent, showList showVerdict r.local_]
 
+def origin : Parser Origin := do
+  match ← token with
+  | "pair" => pure .pair
+  | "unknown" | "separate" => pure .unknown
+  | "via" => .via <$> repeatP (do pure (← nat, ← token, ← token)) (← nat)
+  | t => throw s!"expected a pair origin, got '{t}'"
+
 def detail : Parser Equiv.Detail := do
   match ← token with
   | "red" => pure ⟨← token, ← nat, []⟩
@@ -285,7 +311,7 @@ def actions (p : Equiv.Program) : Parser String := do
       | .move _ ((_,_,.part l ..) :: _) => (labelOf p.t l).sort == .feature
       | _ => false
     let transfer := fun j => [Equiv.Axis.positions, .features, .keys].map fun a =>
-      match Equiv.Shift.infer p j a with
+      if p.storage then "_" else match Equiv.Shift.infer p j a with
       | .fixed => "0"
       | .same => "1"
       | .translated => if a == .keys && !joinFeatures && !p.t.labels.any (·.sort == .key) then "_" else "2"
@@ -308,12 +334,12 @@ def actions (p : Equiv.Program) : Parser String := do
       showBit (Equiv.diagonal p), showBit (Equiv.scalarFactor p), (z.value.map toString).getD "_",
       showList toString (Equiv.exchange p), showList Prod.fst axes,
       showList Prod.fst (p.y.filter fun (_,l) => Equiv.slice p l), showList id (Equiv.blocked p),
-      showList toString (Equiv.carriers p), showList toString (Equiv.fixedSums p)]
+      showList toString (Equiv.carriers p), showList toString (Equiv.fixedSums p), showBit p.storage]
   | "coordinate" =>
     let dims ← repeatP token (← nat)
     let w := Equiv.Weight.infer p true
     let free := Equiv.coeff w.degree 0 == 1 && w.ties.all (fun t => Equiv.coeff t 0 == 0)
-    return if free && Equiv.coordinateMap p && !dims.any (Equiv.blocked p).contains then "0" else "_"
+    return if !p.storage && free && Equiv.coordinateMap p && !dims.any (Equiv.blocked p).contains then "0" else "_"
   | "scale" =>
     let w := Equiv.Weight.infer p (← bit)
     let ties := Equiv.Weight.equations p.count w
@@ -370,7 +396,8 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
-  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.action" => do
+  | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.action" => do
       let labels ← repeatP label (← nat)
       let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)
       let nodes ← repeatP node (← nat)
@@ -378,10 +405,17 @@ def op : Parser String := do
       let xs ← repeatP dims (← nat)
       let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
       let y ← dims
+      if tag != "reads.action" && t.labels.any (·.sort == .storage) then throw "unplaced axis"
+      unless wellFormed t xs y do throw "malformed term DAG"
       if tag == "reads.action" then
         let param ← bit
         let extra ← repeatP detail nodes.length
         return ← actions ⟨t, xs, y, param, extra.toArray⟩
+      if tag == "reads.member" then
+        let i ← nat
+        let k ← nat
+        let some (_, l) := xs[i]?.bind (·[k]?) | return "0"
+        return showBit (Member.covers t i l)
       if tag == "reads.norms" then
         return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
       let (rs, rows) := readings t xs y

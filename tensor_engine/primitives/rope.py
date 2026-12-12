@@ -12,7 +12,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first
+from .base import first_order, Dependence, Primitive, Sums, own_first
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -31,7 +31,6 @@ class Rope(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
 
@@ -141,9 +140,6 @@ class Rope(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
@@ -165,7 +161,8 @@ class Rope(Primitive):
             from .. import torch_ops
             position_axis = op.attrs.get("position_axis", 1)
             value = xs[0].movedim(position_axis, 1)
-            value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE), op.attrs.get("inverse", False),
+            value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE),
+                                   op.attrs.get("inverse", False),
                                    op.attrs.get("position_scale", 1), _frequencies(op, ctx))
             return value.movedim(1, position_axis)
 
@@ -212,22 +209,6 @@ class Rope(Primitive):
         turns = np.exp(1j * angles)
         return rms, rho * float(((np.abs(turns.sum(0)) ** 2 - T) / (T * (T - 1))).mean())
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        from ..step_constants import StepRule, gaussian_read
-        # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
-        def backward(g):
-            # a pair (i, i + d/2) of one scale rotates into that scale exactly; two scales mix by position-dependent
-            # angles, no fixed profile
-            pairs = None if g.profile is None else g.profile.reshape(-1, 2, sc.ctx.size(op.attrs["over"]) // 2)
-            if pairs is not None and not np.allclose(pairs[:, 0], pairs[:, 1]):
-                raise UnsupportedFirstStepError(self.kind, op, "rotated pairs of different gradient scales "
-                                                               "(`Stat.profile`): their mix varies with the position")
-            return (gaussian_read(sc, op.inputs[0], replace(g, share=0.0)),)
-        return StepRule(backward)
-
     def limit(self, op, model, xs, layer, name):
         frequencies = _frequencies(op, model.context(op))
         if frequencies is not None:
@@ -251,4 +232,3 @@ def _frequencies(op, ctx):
     if "frequencies" in op.attrs:
         return torch.tensor(op.attrs["frequencies"], dtype=torch.float64)
     return ctx.buffer(op.attrs["buffer"]) if "buffer" in op.attrs else None
-

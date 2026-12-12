@@ -10,8 +10,7 @@ def expr : Nat → Parser Expr
   | 0 => throw "empty predicate"
   | fuel + 1 => do
     match ← token with
-    | "q" => pure .q
-    | "k" => pure .k
+    | "at" => .coord <$> nat
     | "n" => .count <$> nat <*> flag
     | "+" => .add <$> expr fuel <*> expr fuel
     | "/" => .div <$> expr fuel <*> expr fuel
@@ -21,12 +20,15 @@ def expr : Nat → Parser Expr
     | "table" => return .table (decide ((← int) < 0))
     | _ => pure .other
 
-def optionalId : Parser (Option Nat) := do
-  if ← flag then return some (← nat)
+def optionalField (parse : Parser α) : Parser (Option α) := do
+  if ← flag then return some (← parse)
   return none
 
 def layout : Parser Layout := do
-  return ⟨← ids, ← ids, ← ids, ← expr (← get).length, ← optionalId, ← optionalId⟩
+  let pair := Prod.mk <$> nat <*> nat
+  let triple := Prod.mk <$> nat <*> pair
+  return ⟨← ids, ← ids, ← ids, ← expr (← get).length, ← optionalField nat, ← optionalField pair,
+    ← optionalField triple, ← optionalField triple, ← optionalField (Prod.mk <$> nat <*> ids)⟩
 
 def action : Action → String
   | .lost => "_"
@@ -35,21 +37,29 @@ def action : Action → String
   | .released => "released"
 
 def keys : Parser String := do
-  let prog ← repeatP (Node.mk <$> instruction <*> ids) (← nat)
+  let p ← program
+  let prog := p.nodes
+  let counts ← nat
   let shapes ← repeatP layout prog.length
+  if shapes.map (·.labels) != p.labels.toList then throw "invalid projection labels"
   let own ← flag
   let masked ← flag
   let empty ← flag
   if !(← get).isEmpty then throw "trailing input"
-  let pair := (project prog.toArray shapes.toArray).getD .plain
+  if shapes.any (fun l => !l.keys.all l.labels.contains || !l.queries.all l.labels.contains ||
+      l.keys.any l.queries.contains) then throw "invalid pair labels"
+  let result := keyReply p shapes own masked empty
+  let pair := result.pair
   let (kind, cap, read) := match pair with
+    | .unknown => ("unknown", [], [])
     | .mask _ g => ("mask", g.cap, [])
     | .weights i sink => ("weights", [], if sink then [i] else [])
     | .weighted i j => ("sum", [], [i,j])
     | _ => ("_", [], [])
+  if !cap.all (· < counts) then throw "invalid count reference"
   let fields := fun (xs : List Nat) => (xs.length :: xs).map toString
-  return " ".intercalate ([kind, bit (pair.empty own masked empty), action (pair.action true),
-    action (pair.action false)] ++ fields pair.inputs ++ fields cap ++ fields read)
+  return " ".intercalate ([kind, bit result.empty, action (pair.action true),
+    action (pair.action false)] ++ fields pair.inputs ++ fields cap ++ fields read ++ fields result.kept ++ fields result.axes)
 
 def held : Parser Held := do
   let i ← nat
@@ -66,6 +76,7 @@ def held : Parser Held := do
 def restrictions : Parser String := do
   let xs ← repeatP held (← nat)
   if !(← get).isEmpty then throw "trailing input"
+  if !xs.zipIdx.all (fun (x,i) => x.index == i) then throw "invalid restriction index"
   return match resolve xs with
     | .released => "_"
     | .pass i e => s!"pass {i} {bit e}"

@@ -13,7 +13,6 @@ from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
 from .base import Dependence, ForwardSum, MixingBound, Primitive
 
@@ -278,43 +277,20 @@ class Sinkhorn(Primitive):
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
 
-    def forward_zero(self, op, z, pz):
-        return False                        # positive entries
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    first_step_excluded = (
-        "the executed map's moments over the logits' Gaussian law have no closed form or certified enclosure: their "
-        "sigma^2 coefficients are exact (results/pro_answers/P472, refereed) but the proved remainder grows like "
-        "2^(4 x iterations), vacuous at any logit RMS in use; a remainder uniform in the iterations is open "
-        "(results/pro_prompts/P474)")
 
     def noncancelling(self, op):
         return True                         # positive entries: exp of the logits, then positive normalisations
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # in log coordinates the softmax moves an entry by at most 2 max |dz| (its row's spread) and each of the
-        # 2 iters - 1 normalisations x / (sum + eps), eps >= 0, at most doubles that: |d log y| <= 4^iters max |dz|.
-        # y >= 0 with column sums below 1, so entries are at most 1 and a column's l2 norm at most 1: |dy| <=
-        # y |d log y| integrates to an RMS change of at most 4^iters max |dz| / sqrt(rows)
-        rows = extent(ctx, (op.attrs["rows"],))
-        unit = rows ** -0.5
-        return OpBound(("max",), (4.0 ** op.attrs["iters"] * unit,), unit,
-                       also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / rows})
-
     def defn(self, op):
         """Start with row softmax plus eps, finish each sweep by normalising the columns."""
-        from .. import torch_ops
         rows = term.feature(op.attrs["rows"], "/row", attr=("rows", 0))
         cols = term.feature(op.attrs["cols"], "/column", attr=("cols", 0))
         lead = term.features(op.inputs[0].dims[:-2])
-        logits = term.Input((term.B, term.P, *lead, rows, cols), 0)
+        logits = term.Input((*term.leading(op.inputs[0]), *lead, rows, cols), 0)
         eps = term.Const((), term.Numeric(op, "eps"))
         iters = op.attrs["iters"]
 
@@ -326,14 +302,14 @@ class Sinkhorn(Primitive):
         x = normalise(x, rows, "rows")
         for _ in range(iters - 1):
             x = normalise(normalise(x, cols, "columns"), rows, "rows")
-        return term.Defn(x, lambda xs, w, ctx: torch_ops.sinkhorn(xs[0], iters, ctx.numeric(op, "eps")))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.sinkhorn(xs[0], iters, ctx.numeric(op, "eps"))
+        return term.Defn(x, execute)
 
     def predict(self, op, xs, ctx):
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0
-
-    def limit(self, op, model, xs, layer, name):
-        # a smooth map of the (bounded) logits over two fixed dims: the executed iteration on the particles
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     numeric_args = {"eps": (2, "eps", 1e-6)}

@@ -25,12 +25,12 @@ from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..graph import DENSE, Dim, Graph, Tensor
-from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import matrix
-from .base import (first_order, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum, weight_gradient, weight_std, use_positions)
+from .base import (first_order, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
+                   weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -76,7 +76,8 @@ DELTA = with_taps(Acting(
 # the transposed convolution with the random taps: CLT (tap independence); `matrix.GROWN_ACTS` (a grown part acts on
 # the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
 BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
-                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
+                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,),
+                                 window(GROWN, G, 0), Ref("taps")), NOTHING)))
 
 
 class ShortConv(Primitive):
@@ -132,28 +133,10 @@ class ShortConv(Primitive):
         # the current position's tap carries its own component
         return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
 
-    # ----- structural zeros: sum_j w_j x_{t-j} ---------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
-
     def init_parity(self, op, xs, sweep):
         if op.param.name in sweep.out.zero:
             return xs[0]
         return self.flip_parity(op, xs, provenance.source(op.param.name))   # odd in x and in the random taps
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # R = max_c sqrt(K) ||w_c||_2 (the taps' rows norm): |y_t[c]| <= ||w_c|| ||x_{t-K+1..t}[c]|| <= R max |x|, and
-        # sum_c y_t[c]^2 <= sum_c ||w_c||^2 sum_j x_{t-j}[c]^2 <= R^2 / K sum_j ||x_{t-j}||^2 <= R^2 C RMS(x)^2;
-        # linear in w alike, with the taps' change
-        x = xs[0]
-        reach = least(x.size_in("rms"), x.size_in("max"))
-        return OpBound(("rms",), (weight,), weight * reach, weight=reach, also={"max": weight * x.size_in("max")})
 
     def constants(self, op, step):
         from .dependence import zero_unless
@@ -168,7 +151,7 @@ class ShortConv(Primitive):
         kernel = op.attrs["kernel"]
         tap = term.feature(kernel, "/tap")
         channels = term.features(op.inputs[0].dims)
-        x = term.Input((term.B, term.P, *channels), 0)
+        x = term.Input((*term.leading(op.inputs[0]), *channels), 0)
         w = term.Param((*channels, tap), tuple(("out_dims", j) for j in range(len(channels) + 1)))
         window = term.Aff(term.P, term.P, tap, lo=("add", kernel, -1), kernel=kernel, reverse=True)
         patches = term.move((*x.labels, tap), window, x)
@@ -183,37 +166,6 @@ class ShortConv(Primitive):
         taps = sum(min(t + 1, K) for t in range(T)) / T
         return weight_std(op, ctx) * x * math.sqrt(taps), rho
 
-    def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, gaussian_read, sign_mean
-        from .base import weight_std
-        ctx, x = sc.ctx, xs[0]
-        taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.seq_len, sc.batch
-        # the window of position t holds min(t + 1, K) taps (zero padding): the mean count over positions; the input gradient's
-        # window (the next K output gradients) holds the same counts mirrored
-        taps = sum(min(t + 1, taps_max) for t in range(T)) / T
-        s = weight_std(op, ctx)
-        # given a channel's taps (shared by all its positions) the output is Gaussian of variance ||w||^2 ms_x, ||w|| = s chi_taps:
-        # E|y| = sqrt(2/pi) rms s chi_mean(taps), kurtosis 3 (1 + 2 / taps) (SHORTCONV_WINDOW at random taps, Gaussian x)
-        scale = s * math.sqrt(taps)
-        abs_factor, kurt = sign_mean() * s * chi_mean(taps), 3.0 * (1.0 + 2.0 / taps)
-
-        def backward(g):    # the same window law read off a Gaussian g given the taps
-            read = gaussian_read(sc, op.inputs[0], g)
-            return (replace(read, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0),)
-
-        def gradient(g):
-            # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel
-            columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
-            return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
-                               corr=sc.pair_correlation(x))
-        return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)
-
-    def limit(self, op, model, xs, layer, name):
-        """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
-                                   name=name)
 
     def base_gain(self, op, ctx):
         """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""

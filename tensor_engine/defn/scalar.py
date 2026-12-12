@@ -9,8 +9,9 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
+from ..errors import DerivationError
 from ..activations import ACTIVATIONS
-from . import term
+from . import contractions, term
 
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
@@ -33,7 +34,7 @@ def _function(t):
 @dataclass(frozen=True)
 class Facts:
     safe: bool = False
-    floor: bool | None = None
+    floor: bool | core.Unknown | None = None
     dominated: bool = False
     rms: bool = False
     keeps: bool | None = None
@@ -51,18 +52,18 @@ def _number(x):
     return core._fraction(Fraction(x))
 
 
-def program(op, defn, floors=None, ceilings=None):
+def program(op, defn, floors=None, ceilings=None, precision="exact"):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
-    from ..primitives.base import _scoped
-    memo = _scoped("scalar programs")
-    key = op, defn.out, tuple(floors or ()), tuple(ceilings or ())
+    from ..primitives.base import scoped_memo
+    memo = scoped_memo("scalar programs")
+    key = op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision
     if key not in memo:
         nodes = term.walk(defn.out)
-        memo[key] = _encode(op, nodes, floors, ceilings)
+        memo[key] = _encode(op, nodes, floors, ceilings, precision)
     return memo[key]
 
 
-def _encode(op, nodes, floors, ceilings):
+def _encode(op, nodes, floors, ceilings, precision):
     from ..primitives import of
     from ..primitives.base import unknown_value
     index = {x: j for j, x in enumerate(nodes)}
@@ -71,6 +72,28 @@ def _encode(op, nodes, floors, ceilings):
 
     def axis(lab):
         return labels.setdefault(lab, len(labels))
+
+    tables = {}
+
+    def coordinate(x):
+        if isinstance(x, term.Label):
+            return axis(x), 0
+        if isinstance(x, tuple) and len(x) == 3 and x[0] == "table" and isinstance(x[2], term.Label):
+            return axis(x[2]), tables.setdefault(tuple(x[1]), len(tables) + 1)
+        return None
+
+    def literal(x):
+        if precision != "exact":
+            import torch
+            formats = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+            dtype = next(t for t in formats if str(t) == f"torch.{precision}")
+            x = float(torch.tensor(float(x), dtype=dtype))
+        return _number(x) if math.isfinite(x) else None
+
+    def extent(l):
+        if isinstance(l.extent, int):
+            return l.extent
+        return l.dim.extent if l.dim else None
 
     def instruction(t):
         if isinstance(t, term.Input):
@@ -91,20 +114,37 @@ def _encode(op, nodes, floors, ceilings):
             value = t.value
             if math.isinf(value) and value < 0:
                 return "mask"
-            return "const " + _number(value) if math.isfinite(value) else "?"
+            q = literal(value)
+            return "const " + q if q is not None else "?"
+        if isinstance(t, term.Pred) and len(t.pred) == 3 and t.pred[0] in ("=", "<="):
+            l, r = map(coordinate, t.pred[1:])
+            if l and r:
+                return f"rel {t.pred[0]} {l[0]} {r[0]} {l[1]} {r[1]}"
         if isinstance(t, (term.Fac, term.Buf, term.Pred)):
             return "leaf"
         if isinstance(t, term.Co):
             if t.fn == "clamp":
-                return "clamp " + _number(t.attr)
+                q = literal(t.attr)
+                return "clamp " + q if q is not None else "?"
+            if t.fn == "mul" and len(t.args) == 2:
+                a, b = t.args
+                if (isinstance(a, term.Input) and isinstance(b, term.Input) and a.labels == b.labels
+                        and op.inputs[a.index] is op.inputs[b.index]):
+                    return "square"
             return "co " + _function(t)
         if isinstance(t, term.Red):
-            sizes = [lab.dim.extent if lab.dim else None for lab in t.over]
+            sizes = [extent(lab) for lab in t.over]
+            nonempty = all(n > 0 if n is not None else lab.dim is not None or lab.sort in (term.ENTRIES, term.KEY)
+                           for lab, n in zip(t.over, sizes))
             local = all(lab.sort == term.FEATURE for lab in t.over)
             one = None not in sizes and math.prod(sizes) == t.groups
-            return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)}"
+            return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)} {t.groups} {int(nonempty)}"
         if isinstance(t, term.Sel):
-            return f"sel {axis(t.along)}"
+            if t.finite:
+                return f"finite {axis(t.along)}"
+            # Variable selections run only at validated positive counts.
+            count = t.executed_k if isinstance(t.executed_k, int) else 1
+            return f"sel {axis(t.along)} {max(0, count)}"
         if isinstance(t, term.Ein):
             return "ein"
         if isinstance(t, term.Rec):
@@ -115,6 +155,8 @@ def _encode(op, nodes, floors, ceilings):
             return "stop"
         if isinstance(t, term.Fold):
             return "fold"
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
+            return "cat"
         if isinstance(t, term.Move) and isinstance(t.ix, term.Radix):
             return "radix"
         if isinstance(t, term.Move) and (isinstance(t.ix, term.Bc) or
@@ -123,6 +165,8 @@ def _encode(op, nodes, floors, ceilings):
         return "?"
 
     def args(t):
+        if isinstance(t, term.Fold):
+            return t.step, t.stream
         if t in slots:
             return (slots[t],)
         if isinstance(t, term.Rec):
@@ -131,7 +175,7 @@ def _encode(op, nodes, floors, ceilings):
 
     wire = _list(f"{instruction(t)} {_list(index[a] for a in args(t))}" for t in nodes)
     axes = " ".join(_list(map(axis, t.labels)) for t in nodes)
-    return nodes, wire, f"{len(op.inputs)} {axes}"
+    return nodes, f"{len(op.inputs)} {len(labels)} {wire} {axes}", labels
 
 
 @lru_cache(maxsize=16384)
@@ -142,16 +186,21 @@ def _reply(request):
                  None if bounds == ["_"] else tuple(map(int, bounds)))
 
 
+def require_scalar():
+    """A missing decision cannot certify a live path or an eps-free normalisation."""
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: structural zeros and norm floors require scalar analysis")
+
+
 def _top(*args):
-    return Facts()
+    return Facts(floor=core.UNKNOWN)
 
 
 @core.verified(_top)
-def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="float16"):
-    if defn is None:
-        return Facts()
-    nodes, wire, axes = program(op, defn, floors, ceilings)
-    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {axes} {_visibility(op, nodes)} 0")
+def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="portable"):
+    nodes, wire, _ = program(op, defn, floors, ceilings, precision if precision != "portable" else "exact")
+    dtype = "float16" if precision == "portable" else precision
+    return _reply(f"scalar {dtype} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
 
 
 def _visibility(op, nodes):
@@ -181,64 +230,105 @@ def _rows(request, a, b, statistic):
     return result[index].reshape(a.shape)
 
 
+def _row_axes(labels, over, rank, explicit=False):
+    """A row probe may omit positions before a feature suffix, never an explicitly numbered axis."""
+    if len(labels) == rank and term.UNPLACED not in labels:
+        return tuple(labels.index(lab) for lab in over)
+    if explicit:
+        return None
+    suffix = tuple(reversed(labels))
+    axes = tuple(suffix.index(lab) for lab in over)
+    if not axes or max(axes) >= rank or any(lab.sort != term.FEATURE for lab in suffix[:max(axes) + 1]):
+        return None
+    return tuple(rank - 1 - i for i in axes)
+
+
 def _measure(request, nodes, step):
     import torch
 
     from ..torch_ops import per_group
-    from .run import _Interpreter, _aligned, _flat, _spread
-    for t in nodes:
+    from .run import _Interpreter, _aligned, _spread
+    for idx, t in enumerate(nodes):
         if isinstance(t, term.Red) and t.how == "max":
             # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
             data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
+            labels = next(n.labels for n in nodes if isinstance(n, term.Input))
+            if isinstance(t.arg, term.Input) and t.groups == 1 and all(l.sort == term.FEATURE for l in t.over):
+                row = data[t.arg.index]
+                axes = _row_axes(t.arg.labels, t.over, row.ndim, bool(t.axes))
+                if not axes or any(row.shape[i] == 0 for i in axes):
+                    return False
+                maxima = row.amax(axes, keepdim=True)
+                return _rows(f"{request}{idx} ", maxima, maxima, False)
+            # A row probe may omit the trailing feature axes, never the query or key.
+            pad = max(0, len(labels) - data[0].ndim) if any(l.sort == term.KEY for l in labels) else 0
+            if pad and any(l.sort != term.FEATURE for l in labels[-pad:]):
+                return False
+            data[0] = data[0].reshape(*data[0].shape, *((1,) * pad))
             interp = _Interpreter(step.op, data, None, step.ctx)
             for x in nodes:
                 if isinstance(x, term.Input):
                     interp.value(x)
             maxima = interp.value(t)
-            layout = _spread(data[0], next(n.labels for n in nodes if isinstance(n, term.Input)))
+            layout = _spread(data[0], labels)
             axes = [(next((l for l in t.labels if l.extent == lab), lab), n) for lab, n in layout.axes]
             rows = _aligned(maxima, axes)
-            return _rows(request, rows, rows, False)
-        if isinstance(t, term.Sel) and isinstance(t.arg, term.Input):
-            row = step.constants[t.arg.index].to(getattr(step.ctx, "dtype", step.constants[t.arg.index].dtype))
-            axis = _flat(_spread(row, t.arg.labels)).index(t.along)
-            return _rows(request, row.amin(axis), row.amax(axis), False)
+            if pad:
+                rows = rows.reshape(rows.shape[:-pad])
+            return _rows(f"{request}{idx} ", rows, rows, False)
+        if isinstance(t, term.Sel) and not t.finite:
+            # Bound the selected scores by the whole unbiased row. Mixed signs leave the sum unknown.
+            scores = next((x for x in nodes if isinstance(x, term.Input) and x.index == 0), None)
+            if scores is None or t.along not in scores.labels:
+                return False
+            row = step.constants[0].to(getattr(step.ctx, "dtype", step.constants[0].dtype))
+            axes = _row_axes(scores.labels, (t.along,), row.ndim)
+            if axes is None:
+                return False
+            axis, = axes
+            return _rows(f"{request}{nodes.index(scores)} ", row.amin(axis), row.amax(axis), False)
         if not (isinstance(t, term.Red) and isinstance(t.arg, term.Co) and t.arg.fn == "sq"):
             continue
         x = t.arg.args[0]
-        centre = isinstance(x, term.Co) and x.fn == "sub"
-        source = x.args[0] if centre else x
+        source = contractions.centred_source(t)
+        centre = source is not None
+        if not centre:
+            source = x
         if not isinstance(source, term.Input):
             return False
         row = step.constants[source.index].to(step.ctx.dtype)
-        labs = _flat(_spread(row, source.labels))
-        axes = tuple(i for i, lab in enumerate(labs) if lab in t.over)
-        split = None if t.groups == 1 else (labs.index(next(lab for lab in t.over if lab.dim)), t.groups)
+        axes = _row_axes(source.labels, t.over, row.ndim, bool(t.axes))
+        if axes is None:
+            return False
+        split = None if t.groups == 1 else (next(i for i, lab in zip(axes, t.over) if lab.sort == term.FEATURE),
+                                           t.groups)
 
         def measure(group, dims):
             ms = group.square().mean(dims, keepdim=True)
             data = group - group.mean(dims, keepdim=True) if centre else group
             stat = data.square().mean(dims, keepdim=True)
-            return _rows(request, stat, ms * torch.finfo(group.dtype).eps, True).expand_as(group)
+            return _rows(f"{request}{idx} ", stat, ms * torch.finfo(group.dtype).eps, True).expand_as(group)
 
         return per_group(row, axes, split, measure)
-    return _reply(request + "0").safe
+    return _reply(request + "0 0").safe
 
 
 def divisor(op, defn, z, step):
     from ..primitives.base import entry_floor
-    if defn is None or not core.available():
+    if step is None:
+        require_scalar()
+    if not core.available():
         return False
-    nodes, wire, axes = program(op, defn)
+    ctx = step.ctx if step else None
+    precision = str(getattr(ctx, "dtype", "exact")).split(".")[-1]
+    nodes, wire, _ = program(op, defn, precision=precision)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
-        _, wire, axes = program(op, defn, [entry_floor(t) for t in op.inputs])
-    ctx = step.ctx if step else None
-    precision = str(getattr(ctx, "dtype", "float16")).split(".")[-1]
-    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {wire} {axes} "
+        _, wire, _ = program(op, defn, [entry_floor(t) for t in op.inputs], precision=precision)
+    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {wire} "
     request += _visibility(op, nodes) + " "
-    global_facts = _reply(request + "0")
+    global_facts = _reply(request + "0 0")
     if step is None or global_facts.floor:
         return global_facts.safe
     return _measure(request, nodes, step)
@@ -259,11 +349,8 @@ def _jet(request):
 
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     """The first differential and finite step, conditional on both divisor guards."""
-    if defn is None:
-        raise NotImplementedError(f"onset: no structural-zero rule for op kind {op.kind!r}")
     start = [*z, *([bool(pz)] if op.param else [])]
-    if not core.available():
-        return Jet(False, True, (False,) * len(start))
+    require_scalar()
     finish = [*z1, *([bool(pz) and not dp] if op.param else [])] if z1 else start
     moved = [*d, *([dp] if op.param else [])] if d else [False] * len(start)
     _, wire, _ = program(op, defn)
@@ -273,7 +360,7 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
 
 def uniform(defn, values):
     from ..uniform_value import Uniform
-    if defn is None or not core.available():
+    if not core.available():
         return None
     t = defn.out
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
@@ -283,5 +370,5 @@ def uniform(defn, values):
             reply = core.ask(f"scalar.flat {_function(t)} {points}")
             if reply != "_":
                 exact, *executed = reply.split()
-                return Uniform(Fraction(exact), tuple(map(float, executed)))
+                return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
     return None

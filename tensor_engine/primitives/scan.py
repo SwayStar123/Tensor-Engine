@@ -45,7 +45,6 @@ class Scan(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
     builders = ("scan",)
 
@@ -101,9 +100,6 @@ class Scan(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
@@ -127,28 +123,8 @@ class Scan(Primitive):
         out = term.red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))
         return term.Defn(out, lambda xs, w, ctx: getattr(xs[0], "cum" + fn)(axis))
 
-    def limit(self, op, model, xs, layer, name):
-        """Fixed sums are linear; each product prefix is its own polynomial, including at zero factors."""
-        if op.attrs["fn"] == "sum":
-            return model.linear_map(op, xs[0], model.fn(op), name)
-        import torch
-
-        x, axis = xs[0], op.attrs["axis"]
-        axes = model.map_axes(op, x, name)
-        prefixes, product = [], None
-        for index in range(x.shape[axis]):
-            factor = model.fixed_map(x, lambda a, index=index: a.narrow(axis, index, 1), axes)
-            product = factor if product is None else model.tape.bilinear(torch.mul, product, factor, axes)
-            prefixes.append(product)
-        return model.tape.concat(prefixes, axis, axes, name)
-
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: scan moments require covariance statistics along its axis")
-
-    def lipschitz(self, op, xs, weight, ctx):
-        from ..lipschitz import no_rule
-        return no_rule(op, "no bound derived: its constant is a power of its axis's fixed extent (K for a sum, a power "
-                           "of the factors' bound for a product), which the certificate's context does not carry")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

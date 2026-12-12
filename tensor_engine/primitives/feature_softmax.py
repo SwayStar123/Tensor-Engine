@@ -24,13 +24,11 @@ import numpy as np
 
 from .. import rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused
 from ..exponents import ONE, is_mono
 from ..defn import term
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from ..index_maps import IndexMap, Map
 from .base import (first_order, ANY, SCALE, Dependence, Primitive,
                    attr_axes, coupled_examples, gradient_formed, own_first)
 from ..constants import correlation_midpoint
@@ -50,9 +48,6 @@ class FeatureSoftmax(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = (
-        "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
-        "covariance across positions are not derived")
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
@@ -65,7 +60,7 @@ class FeatureSoftmax(Primitive):
             out = term.softmax(scores, along)
         else:
             axis, ids = op.attrs["axis"], op.attrs["groups"]
-            labels = list(term.laid_out(x, features, split=True))
+            labels = list(term.laid_out(x, features))
             pos = labels[axis] = replace(labels[axis], count=ONE)
             scores = term.Input(tuple(labels), 0)
             target = term.Label("target", term.POSITION, extent=pos)
@@ -87,12 +82,6 @@ class FeatureSoftmax(Primitive):
         return term.Defn(out, execute)
 
     builders = ("feature_softmax", "group_softmax")
-
-    def index_map(self, op):
-        # a group softmax normalises over the groups of a position axis, on the position axis or another
-        if "groups" not in op.attrs:
-            return super().index_map(op)
-        return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
         # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
@@ -169,16 +158,6 @@ class FeatureSoftmax(Primitive):
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
 
-    def lipschitz(self, op, xs, weight, ctx):
-        if "groups" in op.attrs:
-            # the Jacobian diag(p) - p p^T has l_inf row sums 2 p_e (1 - p_e) <= 1/2, and every weight is at most 1
-            return OpBound(("max",), (const(0.5),), const(1.0), "max")
-        # per row of N entries ||dp||_2 <= ||dp||_1 <= max |ds| (softmax's l1 bound) and ||p||_2 <= 1: over a slot's
-        # numel / N rows the RMS change is at most max |ds| / sqrt(N) and the RMS at most 1 / sqrt(N)
-        n = extent(ctx, (op.attrs["over"],))
-        unit = n ** -0.5
-        return OpBound(("max",), (unit,), unit, also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / n})
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
         import torch
@@ -199,38 +178,6 @@ class FeatureSoftmax(Primitive):
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
         return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
 
-    limit_masked = True
-
-    def first_step(self, op, xs, y, sc):
-        if not isinstance(op.attrs.get("over"), Dim):       # over a position axis's groups (`first_step_excluded`)
-            return super().first_step(op, xs, y, sc)
-        from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean
-        sc.state(LOGIT_LAW)
-        n, rms = sc.ctx.size(op.attrs["over"]), xs[0].rms
-        m = member_moments(n, rms)
-        z = sc.uses_of(xs[0])
-
-        def backward(g):
-            # dx_e = p_e (g_e - <p, g>): given the weights, Gaussian of variance sigma^2 w_e (claim
-            # `softmax_backward_second_moment`, w_e its energy per entry) over the logits' law
-            if m.energy == 0.0:                                 # one entry: p = 1, so dx = g - g
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),)
-            return (mapped_signal(sc, g, z, correlation_map(n, rms, backward=True), math.sqrt(m.energy / n),
-                                  sign_mean() * g.rms * m.root / n, 3.0 * n * m.energy_sq / m.energy ** 2),)
-        # every weight is positive with mean 1/N (N exchangeable weights summing to 1, claims.BLOCK_SOFTMAX_WEIGHTS)
-        return StepRule(backward, abs_mean=1.0 / n, kurt=n * m.sum_p4 / m.sum_p2 ** 2,
-                        uses=mapped_uses(z, correlation_map(n, rms)))
-
-    def limit(self, op, model, xs, layer, name):
-        x, fn = xs[0], model.fn(op)
-        if x.mask is not None:
-            visible = ~x.mask.expand(x.shape)
-            counts = _in_groups(op, visible) if "groups" in op.attrs else visible.sum(-1, keepdim=True)
-            if bool((counts == 0).any()):
-                raise LimitRefusal(f"{name}: an empty masked softmax group produces NaNs in execution")
-            plain = fn
-            fn = lambda value: plain(value.masked_fill(x.mask, float("-inf")))
-        return model.smooth(fn, op, x, model.act_axes(op.output), name)
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

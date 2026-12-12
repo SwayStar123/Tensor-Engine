@@ -176,21 +176,12 @@ def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
-def _values(graph: Graph, pzero: dict[str, bool], *, possible_eps=False) -> dict:
+def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         xs = [values[t.name] for t in op.inputs]
-        value = of(op).forward_value(op, xs, pz)
-        if value is None and possible_eps:
-            # This diagnostic must include dtypes where eps survives, even if it vanishes in another.
-            z = [v is not None and v.zero for v in xs]
-            if of(op).eps_dominated(op, z):
-                from .defn.scalar import jet
-                definition = of(op).defn(op)
-                if definition is not None and jet(op, definition, z, pz).zero:
-                    return ZERO_VALUE
-        return value
+        return of(op).forward_value(op, xs, pz)
     return forward_sweep(graph, rule, lambda name: None,
                          lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
                              previous[r.output.name] == ZERO_VALUE for r in ops) else None)
@@ -289,7 +280,7 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
     (`Primitive.eps_dominated`)."""
     params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-    z = _zero_flags(_values(graph, params, possible_eps=True))
+    z = _zeros(graph, params)
     return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
 
 
@@ -769,7 +760,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
 
 def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],
                   steps: Collection[str]) -> dict[str, bool]:
-    """Which tensors change over a step that moves the parameters ``steps``, from zero flags ``z0`` to ``z1``."""
+    """First motion on the finite trajectory assumed by ZERO_PRODUCTS, including survival of eps."""
     def rule(op, d):
         p = op.param.name if op.param else None
         return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
@@ -999,11 +990,22 @@ def _copy_readings(grads: dict[str, Scale | None], layers: dict[str, tuple]) -> 
     return reads
 
 
+def _staircase(run: Orders, time: dict[str, core.TimeParam] | None = None) -> bool:
+    """Whether ``run``'s bracket, stepped at ``time`` (default its own steps), is in the staircase class on its own
+    readings (`core.time_class`): every update is then `mu` at any readings at or above eps (`staircase_feedback`, on
+    `hN`: the engine's decode of a state between rounds leaves it unchanged, not proved). Undecided without the core,
+    or refused by it: not. On the undamped run (no eps read) the damped one's class is `_damps_nothing`'s."""
+    try:
+        return core.time_class(run.time if time is None else time, len(run.grad) - 1,
+                               [_copy_readings(g, l) for g, l in zip(run.grad, run.layer_grad)]) is True
+    except core.CoreError:
+        return False
+
+
 def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     """Whether the damped recurrence is ``free``, the undamped one (both brackets): no step reads an eps ``free`` does
-    not, or the damped steps stay in the staircase class on ``free``'s own readings, where every update is `mu`
-    whatever the damping (`core.time_class`, `staircase_feedback`, under its stated codec hypothesis `hN`). Its ``steady["grad"]`` is `_start`'s training
-    reading, the one `_recurrence` sizes its eps by. Undecided without the core, or refused by it: not."""
+    not, or the damped steps stay in the staircase class on ``free``'s own readings (`_staircase`). Its
+    ``steady["grad"]`` is `_start`'s training reading, the one `_recurrence` sizes its eps by."""
     if not free.bracketed:
         return False
     geometry = param_geometry(derivation.graph)
@@ -1012,13 +1014,7 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
         return {p: replace(t, desc=replace(t.desc, eps=_eps_at(derivation, optimizer, p, geometry[p],
                                                                 run.steady["grad"][p], True)))
                 for p, t in run.time.items()}
-    def in_class(run: Orders) -> bool:
-        try:
-            return core.time_class(damped(run), len(run.grad) - 1,
-                                   [_copy_readings(g, l) for g, l in zip(run.grad, run.layer_grad)]) is True
-        except core.CoreError:      # a refused class is not in the class: the damped recurrence runs
-            return False
-    return all(damped(run) == run.time or in_class(run) for run in (free, free.lower))
+    return all(damped(run) == run.time or _staircase(run, damped(run)) for run in (free, free.lower))
 
 
 def _overstep(updates: core.Orders, grads: dict[str, Scale | None], steady: dict[str, Scale]) -> Overstep:
@@ -1278,16 +1274,31 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     """By trained parameter, what its readings rest on: where some step passed a rule falling in an input or a kink
     (`Orders.interval_inputs`), the parameters upstream of each such input, then every parameter whose later gradient
     reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params` states
-    that)."""
+    that). In the staircase class (both brackets, `_staircase`) without `BOX_CORNER_PEAK` where eps is not sized at a
+    boxed reading (`_sized_off_box`): the box's largest value is an upper enclosure, which no other coefficient reads
+    there (every update is `mu` at readings at or above eps); its lower edge's premises size eps too and stay. The run
+    still states it (`Orders.stated`)."""
     try:
         out = orders(derivation, optimizer)
     except DerivationError:
         return {}
+    staircase = out.bracketed and _staircase(out) and _staircase(out.lower)
     found: dict[str, tuple[Stated, ...]] = {}
     for t, stated in out.interval_inputs.items():
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
-            found[p] = tuple(dict.fromkeys((*found.get(p, ()), *stated)))
-    return found
+            drop = staircase and _sized_off_box(derivation, out, p)
+            kept = tuple(s for s in stated if not (drop and s is BOX_CORNER_PEAK))
+            found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
+    return {p: stated for p, stated in found.items() if stated}
+
+
+def _sized_off_box(derivation, run: Orders, p: str) -> bool:
+    """Whether ``p``'s eps (none sized: true) is at or above a reading no box raises: its steady gradient or a lower
+    bracket's (`solve.labelled_eps_readings` sizes it at their smallest)."""
+    eps = derivation.params[p].eps_gradient
+    reads = [derivation.params[p].grad, *(step.get(p) for step in run.lower.grad),
+             *(g for step in run.lower.layer_grad for g in step.get(p, ()))]
+    return eps is None or any(r is not None and r.le(eps) for r in reads)
 
 
 def _moved_by(graph, params: set[str]) -> set[str]:

@@ -14,11 +14,10 @@ from __future__ import annotations
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
-from ..defn.rules import X, Y, derive
+from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums)
+from .base import (first_order, Dependence, DepthShare, OwnGains, Primitive, Sums)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -38,17 +37,16 @@ TRANSPORT = Stated(
     "stay above their eps floor; and attainment (a later normaliser erases a write's radial part)")
 
 
-def _expression(stream=X, value=Y, depth=None):
+def _expression(stream, value, depth=None):
     return term.Fold(value.labels, value, stream, depth, "depth")
 
 
 class StreamMap(Primitive):
     kind = "stream_map"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.through, 2))
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
     stream_role = "update"
 
     builders = ("stream_map",)
@@ -109,35 +107,12 @@ class StreamMap(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
 
-    def forward_zero(self, op, z, pz):
-        return z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [True, False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[1]
-
-    def lipschitz_layouts(self, op):
-        return True
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return OpBound(("rms", "rms"), (const(0.0), const(1.0)), xs[1].size_in("rms"))
-
     def constants(self, op, step):
         return step.constants[1]
 
     def predict(self, op, xs, ctx):
         return xs[1]
 
-    def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0), g), abs_mean=xs[1].abs,
-                        kurt=xs[1].kurt, inherit=True, structured=True, along=xs[1].along)
-
-    def limit(self, op, model, xs, layer, name):
-        return xs[1]
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds

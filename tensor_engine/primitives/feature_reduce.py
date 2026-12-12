@@ -12,9 +12,7 @@ from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
-from ..tp.claim_bridge import sum_power
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
                    Tail, bounded, derived_factor, feature_sum_axis, independent_along, restricted,
                    scaled_tail, NONPOSITIVE)
@@ -24,16 +22,14 @@ from .base import PhysicalSumAxis, forward_accumulation
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)",
-    consequence=("equicorrelated_sum",))
+    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)")
 
 
 INIT_MEAN_READING = Stated(
     "feature-reduction init mean",
     "the coherent init reading (entries that share a source or may share a mean) is a Cauchy-Schwarz upper bound; "
     "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
-    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)",
-    consequence=("equicorrelated_sum",))
+    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)")
 
 
 def reduction_sum(op, d, assumes: tuple[Stated, ...]) -> Accumulation:
@@ -179,15 +175,6 @@ class FeatureReduce(Primitive):
         slots = self._layout_slots(op)
         return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
         # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero
@@ -207,14 +194,6 @@ class FeatureReduce(Primitive):
             return provenance.own_mixed(super().init_parity(op, xs, sweep))
         return super().init_parity(op, xs, sweep)
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # |c sum_j x_j| <= c sqrt(m) ||x||_2 over the m reduced features (Cauchy-Schwarz; c = 1 / m for a mean), so
-        # ms(y) <= c^2 m ms(x) n_in / n_out; an entry is at most c m max |x|
-        x, m = xs[0], extent(ctx, op.attrs["over"])
-        c = 1 / m if op.attrs["operation"] == "mean" else 1.0
-        k = c * (m * extent(ctx, op.inputs[0].dims) / extent(ctx, op.output.dims)) ** 0.5
-        return OpBound(("rms",), (k,), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
-
     def constants(self, op, step):
         from .dependence import reduced_constants
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
@@ -223,7 +202,7 @@ class FeatureReduce(Primitive):
         """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""
         x, axes = op.inputs[0], op.attrs["reduce_axes"]
         over = op.attrs["over"]
-        labels = list(term.laid_out(x, term.features(x.dims), split=True))
+        labels = list(term.laid_out(x, term.features(x.dims)))
         for j, axis in enumerate(axes):
             labels[axis] = term.feature(over[j], f"/reduce{j}", attr=("over", j))
         y = term.red("sum", tuple(labels[a] for a in axes), term.Input(tuple(labels), 0), "reduction", axes=axes)
@@ -253,32 +232,6 @@ class FeatureReduce(Primitive):
         n = ctx.numel(over)
         return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
 
-    def first_step(self, op, xs, y, sc):
-        raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
-
-    def limit(self, op, model, xs, layer, name):
-        # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s
-        # multiplier
-        import torch
-        from ..tp.series import Series
-        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
-
-        def total(c):
-            return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
-        node = model.tape.reduce(xs[0], op.attrs["reduce_axes"], model.map_axes(op, xs[0], name), name,
-                                 op.attrs["keepdim"])
-        s = multiplier(op, model)
-        unit = Series.of(torch.ones((), dtype=model.tape.dtype))
-        model.record_fluctuation(name, lambda a, _: total(a), xs[0].value, unit, grows, s)
-        return model.tape.scale(node, s, name)
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        over = op.attrs["over"]
-        model.read_independent(op.output.name)
-        count = math.prod(model.layout.base[d.name] for d in over)
-        s = multiplier(op, model)
-        power = sum_power(sum(map(model.layout.grows, over)), zero_mean=True)
-        return exponent + power + s.exp, coef * math.sqrt(count) * abs(s.coef)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, Deviation
@@ -295,13 +248,6 @@ def per_count(op, scale: float, count: int) -> float:
     """A fixed reduction's multiplier on its sum over its fused factor: a mean's ``scale`` / ``count``, the executed
     count over the value of its declared 1 / count scale; 1 for a sum."""
     return scale / count if op.attrs["operation"] == "mean" else 1.0
-
-
-def multiplier(op, model):
-    """`run`'s multiplier on the true sum at width ratio r (base count, scale 1 at the base)."""
-    from ..tp.series import Scalar
-    f = model.factor(op)
-    return Scalar(f.coef * per_count(op, 1.0, math.prod(model.layout.base[d.name] for d in op.attrs["over"])), f.exp)
 
 
 # finite-size allowance (`validate.off`): widths 64-1024 through a reduction over two groups, whose subleading 1/n terms

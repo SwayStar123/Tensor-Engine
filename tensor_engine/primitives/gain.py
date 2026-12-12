@@ -2,12 +2,10 @@
 from __future__ import annotations
 
 from ..graph import Dim, Graph, Tensor, parameter_axes
-from ..lipschitz import OpBound
 from ..defn import pointwise, term
-from ..defn.rules import W, X, derive
-from .base import (first_order, CARRIES, NARROWED, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
-                   param_along, per_entry_support, refuse_unknown_gain, sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
+from ..defn import rules as exponents
+from .base import (first_order, NARROWED, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
+                   Primitive, Tail, bounded, constant_start, derived_scale_tail, init_value, param_along, per_entry_support, sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
 
@@ -30,18 +28,17 @@ def _map_sign(op) -> int | None:
     return None if parameter_map is None else parameter_map.sign
 
 
-def _expression(a=X, w=W):
+def _expression(a, w):
     return term.co("mul", a, w)
 
 
 class Gain(BaseValue, Primitive):
     kind = "gain"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     constant_param = True                   # starts at ones
 
     builders = ("gain",)
@@ -124,60 +121,11 @@ class Gain(BaseValue, Primitive):
         return OwnGains(lambda xs, y, a: (a.param(op),))
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
-
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        (x,) = xs
-        norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
-        return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
-                       also={"max": weight * x.size_in("max")})
 
     def predict(self, op, xs, ctx):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
-        refuse_unknown_gain(op)
-        ctx, x = sc.ctx, xs[0]
-        w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
-
-        def gradient(g):
-            rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            effective_init = ctx.init_scale(op)
-            effective_init = None if effective_init is None else effective_init * ctx.multiplier(op)
-            derivative = (mapped_parameter(op.attrs["parameter_map"], effective_init)[1]
-                          if "parameter_map" in op.attrs else 1.0)
-            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
-        # one init value for every entry: second moments along fixed axes per unit mean square are x's
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
-
-    def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
-                                   name=name, weighted=1)       # one weight per output entry
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        w = model.param(op, layer).value
-        if w.is_zero:
-            return None
-        return exponent + w.lead, coef * w.terms[w.lead].coef.abs().mean().item()

@@ -6,11 +6,9 @@ import math
 from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
-from ..netsor import Identity
 from ..defn import pointwise, term
-from ..defn.rules import X, derive
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
+from ..defn import rules as exponents
+from .base import (first_order, AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, own_first)
 
 
@@ -59,18 +57,17 @@ def _largest_bound(rhos: tuple, blocks: int) -> float | None:
     return low
 
 
-def _expression(x=X, depth=None):
+def _expression(x, depth=None):
     return term.Fold(x.labels, x, x, depth, "depth")
 
 
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
-    rule_set, assumes, own_stated = derive(kind, _expression(),
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.identity(),
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: the identity
     stream_role = "start"
 
     builders = ("stream",)
@@ -94,9 +91,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
-
-    def netsor(self, op, ctx):
-        return Identity()
 
     def base_value(self, op, bases, graph):
         """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
@@ -142,15 +136,6 @@ class Stream(InitRows, BaseValue, Primitive):
     def own_gains(self, op):
         return own_first()
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_rows(self, op, over, rows):
         """Over a fixed number of blocks: its input's floor where every update of the stream keeps it (an induction over
         the blocks, each layer's step the representative block's: the other layers' draws are other atoms). A growing
@@ -161,26 +146,8 @@ class Stream(InitRows, BaseValue, Primitive):
         updates = [o.output for o in stream_updates(op.output, graph)]
         return rows.kept(op.output, over, rows.of(op.inputs[0], over), updates)
 
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])
-
     def constants(self, op, step):
         return step.constants[0]
 
     def predict(self, op, xs, ctx):
         return xs[0]
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,     # the identity
-                        structured=True, along=xs[0].along)
-
-    def limit(self, op, model, xs, layer, name):
-        return xs[0]
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef

@@ -12,7 +12,6 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
@@ -388,18 +387,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2], a.blocks(op))),
                         "its streams mix through learned weights, whose coefficient is not derived")
 
-    # ----- structural zeros: M^T X + f c b -------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return (z[0] or z[1]) and (z[2] or z[3])
-
-    def backward_zero(self, op, z, pz):
-        # d X = M g, d M = X g, d c = g . b, d b = c . g
-        return [z[1], z[0], z[3], z[2]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return ((d[1] and not z1[0]) or (not z0[1] and d[0])            # dM X1 + M0 dX
-                or (d[2] and not z1[3]) or (not z0[2] and d[3]))        # dc b1 + c0 db
-
     def constants(self, op, step):
         from .dependence import zero_unless
         stream, mixing, write, branch = (step.nonzero(i) for i in range(4))
@@ -408,28 +395,13 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         written = write.reshape(*write.shape, *[1] * (branch.dim() - lead)) & branch.unsqueeze(lead)
         return zero_unless(mixed | written, step.out_shape)
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # per slot X' = M^T X + c w b^T: ||M^T X||_F <= ||M||_F ||X||_F and ||w b^T||_F = ||w|| ||b||, each product
-        # bilinear; an entry is at most max_k sum_j |M_jk| max |X| + |c| max |w| max |b|
-        stream, mixing, write, branch = xs
-        c = factor(ctx, op)
-        r = stream.numel ** -0.5
-        column = least(mixing.size_in("l1"), write.numel * mixing.size_in("max"))
-        return OpBound(("rms",) * 4,
-                       (mixing.l2(), r * mixing.numel ** 0.5 * stream.l2(),
-                        c * r * write.numel ** 0.5 * branch.l2(), c * r * branch.numel ** 0.5 * write.l2()),
-                       r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
-                       also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
-
     def defn(self, op):
         """One stream step: transport the old streams and add the scaled branch write."""
-        from ..torch_ops import hyper_update
         n, *dims = op.output.dims
         source = term.feature(n, "/source", attr=("copy_axis", 0))
         target = term.feature(n, "/target", extent=source)
         features = term.features(dims)
-        lead = (term.B, term.P)
+        lead = term.leading(op.inputs[0])
         stream = term.Input((*lead, source, *features), 0)
         mixing = term.Input((*lead, source, target), 1)
         write = term.Input((*lead, target), 2)
@@ -438,61 +410,17 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         update = term.co("mul", write, branch)
         step = term.co("add", mixed, term.co("mul", term.Fac(), update))
         out = term.Fold(step.labels, step, stream, op.attrs["depth"], "depth")
-        return term.Defn(out, lambda xs, w, ctx: hyper_update(*xs, factor=ctx.factor(op)))
+
+        def execute(xs, w, ctx):
+            from ..torch_ops import hyper_update
+            return hyper_update(*xs, factor=ctx.factor(op))
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         """Combine the mixed stream's moments with the independent write."""
         (rs, ps), _, (rc, pc), (rb, pb) = xs
         return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step_reads_along(self, op, xs):
-        return frozenset({(0, op.inputs[0].dims[0].name)})
-
-    def first_step(self, op, xs, y, sc):
-        """The mixed streams sum_j M_jk X_j and the write scale c_k b as two weighted sums of second moments
-        (`mix.mixed_stream`, `mix.STREAM_MOMENTS`: over the n sources into n targets, and over one source into the n
-        targets), independent (the branch reads the stream through fresh weights), added."""
-        from ..along import sum_rms, summand_cosines, summed
-        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient
-        from .base import UnsupportedFirstStepError
-        from .mix import STREAM_MOMENTS, mixed_stream
-        stream, mixing, write, branch = xs
-        if any(x.along is None or x.along.mean is None for x in xs):
-            raise UnsupportedFirstStepError(self.kind, op, "an operand's second moments along the streams are not "
-                                            "derived")
-        sc.state(STREAM_MOMENTS)
-        ctx = sc.ctx
-        n, features = ctx.size(op.inputs[0].dims[0]), ctx.numel(op.inputs[3].dims)
-        mixed, mix_back = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0)
-        written, write_back = mixed_stream(sc, op, write, branch, 1, n, features, ctx.factor(op))
-        parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
-
-        along_parts = [(mixed.along, mixed.rms), (written.along, written.rms)]
-        cosines = summand_cosines(along_parts)
-
-        def backward(g):
-            # each part is one summand of the output, along which g's radial share is (as `add`'s)
-            d_mixing, d_stream = mix_back(summand_gradient(g, cosines[0]))
-            d_write, d_branch = write_back(summand_gradient(g, cosines[1]))
-            return d_stream, d_mixing, d_write, d_branch
-        # a sum: gated where a part is, an atom at 0 only where both parts have one (`Add.first_step`)
-        return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
-                        uses=mix_uses(sc, parts), structured=True, along=summed(along_parts, n),
-                        **sum_flags([mixed, written]))
-
-    # ----- the infinite-width limit ----------------------------------------------------------------------------------
-    def limit(self, op, model, xs, layer, name):
-        """The mixed stream (bilinear in the mixing and the stream, summed over the n streams: a fixed dim) plus the
-        residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
-        its backward sums over the growing features, which the tape counts)."""
-        from ..torch_ops import mix_streams, write_streams
-        stream, mixing, write, branch = xs
-        axes = model.act_axes(op.output)
-        tape = model.tape
-        mixed = tape.bilinear(mix_streams, mixing, stream, axes)
-        written = tape.bilinear(write_streams, write, branch, axes)
-        return tape.add(mixed, tape.scale(written, model.factor(op)), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

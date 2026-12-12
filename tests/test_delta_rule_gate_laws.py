@@ -178,7 +178,7 @@ def test_a_derived_gate_law_outside_a_prediction_pass_refuses():
 
 
 def test_the_growth_guard_is_the_coupled_steps_spectral_radius():
-    """`_grows` under the mean-field coupling agrees with the explicit step matrix's spectral radius, on random atoms
+    """`energy_grows` under the mean-field coupling agrees with the explicit step matrix's spectral radius, on atoms
     straddling 1, including cases the product of the atoms' maxima misreads."""
     import numpy as np
     rng = np.random.default_rng(0)
@@ -191,7 +191,7 @@ def test_the_growth_guard_is_the_coupled_steps_spectral_radius():
                      for l, c in zip(lam, coupling))
         if abs(radius - 1) < 1e-9:
             continue
-        assert delta_rule._grows(lam, coupling, sa, wa, True) == (radius > 1)
+        assert delta_rule.energy_grows(lam, coupling, sa, wa, True) == (radius > 1)
         misread += (sa.max() * (lam + coupling).max() > 1) != (radius > 1)
     assert misread > 0
 

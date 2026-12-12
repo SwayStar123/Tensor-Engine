@@ -4,11 +4,10 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from .. import lineage, rulelang
-from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
+from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
-from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
-from ..physical_layout import PhysicalLayout, factors
+from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
@@ -72,8 +71,6 @@ class SpatialTransform(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = "spatial transform requires first-step gradient statistics"
-    tp_layout_transform = True
     builders = ("spatial_transform",)
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
@@ -130,32 +127,11 @@ class SpatialTransform(Gather, Primitive):
     def forward_zero(self, op, z, pz):
         return z[0] and not inserts_constant(op.attrs["transform"])
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def lipschitz_layouts(self, op):
-        return True                    # checks its channel axis
-
-    def lipschitz(self, op, xs, weight, ctx):
-        transform, shape = op.attrs["transform"], op.attrs["input_shape"]
-        if transform[0] == "roll":
-            return scaled(xs[0])       # a permutation of entries on any layout keeps every norm
-        if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):
-            return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
-        if transform[0] == "pad" and any(amount != 0 for amount in transform[1][2 * (len(shape) - 2):]):
-            return no_rule(op, "no bound derived: it pads the channel axis")
-        # each output slot copies an input slot (a nearest resize, a crop) or holds the pad constant in every channel
-        x = xs[0]
-        v = abs(transform[2]) if inserts_constant(transform) else 0.0
-        norm = x.norm if x.norm in ("rms", "max") else "rms"
-        return OpBound((norm,), (const(1.0),), largest(x.size_in(norm), v), norm,
-                       also={"max": largest(x.size_in("max"), v)})
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -168,8 +144,9 @@ class SpatialTransform(Gather, Primitive):
                     pad = tuple(count_value(amount, runtime_leaf(ctx)) for amount in pad)
                     if op.attrs.get("crop") and any(not 0 <= -before <= size + after <= size for size, before, after
                                                     in zip(xs[0].shape[::-1], pad[::2], pad[1::2])):
-                        raise UnsupportedMeasurementError(f"{op.output.name}: at these runtime extents the slice's bounds "
-                                                          "leave the axis or cross (start > stop), which Python clamps, "
+                        raise UnsupportedMeasurementError(f"{op.output.name}: at runtime the slice's bounds "
+                                                          "leave the axis or cross (start > "
+                                                          "stop), which Python clamps, "
                                                           "wraps or empties and a crop would pad or fail on")
                 return F.pad(xs[0], pad, mode="constant", value=value)
             if transform[0] == "interpolate":
@@ -205,26 +182,6 @@ class SpatialTransform(Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
-
-    def limit(self, op, model, xs, layer, name):
-        from ..tp.series import Series     # tp imports torch, which primitives load lazily
-        from ..tp.tape import Node
-
-        model.validate_axes(xs[0], op.inputs[0], op, name)
-        shape = op.attrs["input_shape"] or op.inputs[0].physical_layout
-        source = PhysicalLayout(op.inputs[0], model, shape, op.attrs["input_sizes"])
-        target = PhysicalLayout(op.output, model)
-        transform = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
-        constant = transform(xs[0].zeros(model.tape.dtype))
-        linear = lambda value: transform(value) - constant
-        out = model.fixed_map(xs[0], linear, model.act_axes(op.output), name)
-        if bool(constant.any()):
-            return model.tape.add(out, Node.leaf(Series.of(constant), out.axes, out.shape), name)
-        return out
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise LimitRefusal(
-            f"{op.output.name}: spatial-transform fluctuation requires position covariance statistics")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

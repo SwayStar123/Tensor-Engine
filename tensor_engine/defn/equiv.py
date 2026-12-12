@@ -37,11 +37,11 @@ def _detail(t):
 
 def _program(op):
     from ..primitives import of
-    from ..primitives.base import _definition, _scoped
+    from ..primitives.base import scoped_memo, term_for
     from .scalar import _function
-    memo = _scoped("term actions")
+    memo = scoped_memo("term actions")
     if op not in memo:
-        defn = _definition(of(op), op)
+        defn = term_for(of(op), op)
         wire = reads._encode(op, defn, "reads.action", function=_function, visibility=False)
         memo[op] = " ".join((wire, str(int(op.param is not None)), *map(_detail, term.walk(defn.out))))
     return memo[op]
@@ -105,6 +105,7 @@ class Shape(NamedTuple):
     blocked: tuple[str, ...] = ()
     carried: tuple[int, ...] = ()
     fixed: tuple[int, ...] = ()
+    storage: bool = True
 
 
 @core.verified(lambda op: Shape())
@@ -119,7 +120,7 @@ def _shape(program):
     i = next(tokens)
     return Shape(*flags, () if i == "_" else (int(i),), _items(tokens, int),
                  _items(tokens, core._unname), _items(tokens, core._unname), _items(tokens, core._unname),
-                 _items(tokens, int), _items(tokens, int))
+                 _items(tokens, int), _items(tokens, int), next(tokens) == "1")
 
 
 def _pinned(op):
@@ -180,7 +181,8 @@ def shifts(op, out):
 
 @core.verified(lambda op, axis: False)
 def symmetric(op, axis):
-    return axis not in shape(op).blocked
+    view = shape(op)
+    return not view.storage and axis not in view.blocked
 
 
 def _list(values):

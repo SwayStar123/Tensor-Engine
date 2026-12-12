@@ -237,7 +237,7 @@ def test_contract_classifies_operand_positions_by_their_variance():
     key-centred part is `classified`'s); unequal nonzero key variances are one law for the independent rows but reject
     where the softmax law reads them."""
     from tensor_engine.primitives.base import UnsupportedFirstStepError
-    from tensor_engine.primitives.contract import _score_classes
+    from tensor_engine.defn.step_rows import _score_classes
 
     classes = _score_classes(np.array([0.0, 4 / 3, 4 / 3, 4 / 3]), np.diag([1.25, 1.25, 1.25, 1.25, 0.0]))
     np.testing.assert_allclose(classes.row_scale, [0.0, *[np.sqrt(4 / 3 * 1.25)] * 3], rtol=1e-12)
@@ -281,7 +281,7 @@ def test_independent_rows_take_unequal_key_variances():
     gradients take the stated independent rows, which unequal nonzero key variances do not break (only the softmax law
     rejects them)."""
     from tensor_engine.primitives import of
-    from tensor_engine.primitives.contract import INDEPENDENT_ROWS
+    from tensor_engine.defn.step_rows import INDEPENDENT_ROWS
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.torch_ops import Context
     from tensor_engine.use_kernels import Uses

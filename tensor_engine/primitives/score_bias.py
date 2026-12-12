@@ -10,10 +10,9 @@ the pairs per row are constants at the traced length (they are not a law over a 
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError
 from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, extent
 from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
 from .bias import AddedParameter, shifted_parameter
 
@@ -30,22 +29,23 @@ class ScoreBias(AddedParameter):
     unit_constant = False
     gradient_order = first_order
     builders = ("score_bias",)
-    first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
-                           "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
     def defn(self, op):
-        from .. import torch_ops
         index = op.attrs["index_table"]
         query, key = term.P, term.Label("k", term.KEY)
         features = term.features(op.inputs[0].dims)
-        scores = term.Input((term.B, query, key, *features), 0)
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
         rows, *dims = op.param.out_dims
         row = term.feature(rows, "#row")
         suffix = features[len(features) - len(dims):]
         table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
         selected = term.pred(("=", row, ("table", index, query, key)))
         bias = term.ein((query, key, *suffix), selected, table)
-        return term.Defn(shifted_parameter(scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.indexed_bias(xs[0], w, index)
+        return term.Defn(shifted_parameter(scores, bias), execute)
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
@@ -98,25 +98,7 @@ class ScoreBias(AddedParameter):
                      or KEYS in out and all(len(set(keys)) == 1 for keys in index))
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # a slot adds rows of b (none at a -1 entry), each of RMS at most sqrt(R) RMS(b) over the R rows whatever the
-        # read counts; RMS(b) is its norm (its stored axes all written: one column, `param_geometry.ParamNorm`)
-        rows = extent(ctx, op.param.out_dims[:1]) ** 0.5
-        return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + rows * weight, weight=rows)
-
     # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
-
-    def limit(self, op, model, xs, layer, name):
-        from .. import torch_ops
-        parameter = model.param(op, layer)
-        scores = xs[0]
-        if scores.axes[:3] != ("B", "P", "K"):
-            raise LimitRefusal(f"{name}: score_bias needs pairwise (B, P, K) scores, got axes {scores.axes}")
-        copies = tuple(axis for axis in scores.axes if isinstance(axis, Dim) and axis not in parameter.axes)
-        gathered = model.fixed_map(
-            parameter, lambda table: torch_ops.indexed_bias(scores.zeros(model.dtype), table, op.attrs["index_table"]),
-            scores.axes, f"{name}.gather", sums=copies)
-        return model.tape.add(scores, gathered, name)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, powered_seeds

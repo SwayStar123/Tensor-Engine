@@ -70,7 +70,8 @@ from torch.nn.utils import parametrize
 
 from . import certified
 from . import torch_ops as ops
-from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
+from .activations import ACTIVATIONS, traced_shifted
+from .defn import binding
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
@@ -343,7 +344,7 @@ REGULAR_MAP_IN_TRAINING = Stated(
     "(`BOUNDED_PARAMETER_MAP`), so the map's O(1) reading at every step rests on it")
 
 # what traces to each activation (`activations.ACTIVATIONS`)
-ACTIVATION_MODULES = traced_modules()
+ACTIVATION_MODULES = binding.MODULES
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
 SHAPE_ONLY = {"expand", "view", "reshape", "repeat", "zeros", "ones"}     # scalar arguments set only the shape
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
@@ -2426,20 +2427,12 @@ def _compare_check_tensor(module_value: torch.Tensor, graph_value: torch.Tensor,
         raise FrontendError(f"graph check {what} differs (max abs difference {difference:.3g}{shapes})")
 
 
-@functools.cache
-def _testing_overrides() -> dict:
-    """torch's signature stand-ins of its builtins (`torch.overrides.get_testing_overrides`, rebuilt on every call)."""
-    return torch.overrides.get_testing_overrides()
-
-
 def _leaf_functions() -> dict:
     """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
     activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
-    import types
     leaves = dict(traced_functions())
-    for fn in ACTIVATION_FUNCTIONS:
-        if isinstance(fn, types.FunctionType):
-            leaves.setdefault(fn, None)
+    for fn in binding.leaves():
+        leaves.setdefault(fn, None)
     return leaves
 
 
@@ -2917,7 +2910,8 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     ``stack_traces``: each node records the stack making its call (Dynamo's always do)."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):     # a torch.nn module without a rule: traced through its forward
-            return path in leaf_modules or super().is_leaf_module(module, path) and _module_rule(module) is not None
+            return (path in leaf_modules or binding.lookup(type(module)) is not None
+                    or super().is_leaf_module(module, path) and _module_rule(module) is not None)
 
         def call_module(self, module, forward, args, kwargs):
             try:
@@ -3074,20 +3068,6 @@ def _apply(node, args, kwargs, modules=None):
     if node.op == "call_method":
         return getattr(args[0], node.target)(*args[1:], **kwargs)
     return modules[node.target](*args, **kwargs)
-
-
-def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, dict]:
-    """(registry activation, parameter values) a call with these non-default options (``inplace`` aside) executes: a
-    family's parameter (leaky_relu's ``negative_slope``) selects its member (`activations.member`); another option
-    (softplus's beta) is a different function than any registry entry."""
-    parameters = {p.option for p in (ACTIVATIONS[name].parameter for name in names.values()) if p is not None}
-    rest = tuple(o for o in options if o[0] not in parameters)
-    if rest not in names:
-        raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
-    try:
-        return member(names[rest], dict(o for o in options if o[0] in parameters))
-    except (ValueError, DerivationError) as e:
-        raise FrontendError(f"{node.name}: {e}") from None
 
 
 def _reduced_dims(node, record, op: str, options=("keepdim",)):
@@ -5333,7 +5313,8 @@ class _Builder:
         trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
         return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
                 or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
-                or n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target)
+                or n1.op == "call_function" and n1.target in _leaf_functions()
+                or n1.op != "call_module" and binding.lookup(n1.target) is not None or _is_pad_target(n1.target)
                 or _is_interpolate_target(n1.target))
 
     def visit_materialized(self, n1):
@@ -5357,7 +5338,8 @@ class _Builder:
         entrywise = (n1.target in ACTIVATION_FUNCTIONS or n1.target in ACTIVATION_METHODS
                      or n1.op == "call_method" and target in IDENTITY_METHODS)
         if n1.op == "call_module":
-            entrywise = kind_of(self.modules[0][n1.target]) in ACTIVATION_MODULES or all(
+            module_type = kind_of(self.modules[0][n1.target])
+            entrywise = module_type in ACTIVATION_MODULES or binding.lookup(module_type) is not None or all(
                 isinstance(modules[n1.target], nn.Dropout) and (modules[n1.target].p == 0
                                                                 or not modules[n1.target].training)
                 for modules in self.modules)          # an identity dropout
@@ -5630,7 +5612,7 @@ class _Builder:
                                      "floordiv": operator.floordiv, "mod": operator.mod}[expression[0]]
                         return operation(left, right)
 
-                    def apply(value, spec=selector_spec):
+                    def selected_parameter(value, spec=selector_spec):
                         index = []
                         for item in spec:
                             if item[0] == "newaxis":
@@ -5640,6 +5622,7 @@ class _Builder:
                             else:
                                 index.append(slice(*(evaluate(bound, value.shape) for bound in item[1:])))
                         return value[tuple(index)]
+                    apply = selected_parameter
                 elif getattr(node.target, "__name__", str(node.target)) in {"t", "transpose", "permute", "movedim"}:
                     signatures = [_parameter_map_signature(candidate, source_node, candidate_record,
                                                            candidate_modules)
@@ -5681,10 +5664,11 @@ class _Builder:
                                                     "its matrix axes with an executable scaling-aware shape")
                             shape_spec.append(("constant", sizes.pop()))
 
-                        def apply(value, spec=tuple(shape_spec)):
+                        def reshaped_parameter(value, spec=tuple(shape_spec)):
                             shape = tuple(value.shape[index] if kind == "axis" else index
                                           for kind, index in spec)
                             return value.reshape(shape)
+                        apply = reshaped_parameter
                 parameter_map = ParameterMap(
                     previous.value, previous.derivative,
                     lambda value, previous=previous, apply=apply: apply(previous.apply(value)),
@@ -6064,6 +6048,9 @@ class _Builder:
         """A leaf module (`_module_rule`) as its rule's ops."""
         mod = self.modules[0][n.target]
         path = n.target
+        row = binding.lookup(kind_of(mod))
+        if isinstance(row, binding.Binding):
+            return self.bind_call(n, kind_of(mod), row)
         rule = _module_rule(mod)
         if rule is None:
             raise FrontendError(f"{path}: unsupported module {type(mod).__name__}")
@@ -6235,6 +6222,8 @@ class _Builder:
             grouped = self.g.grouped_conv(members, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
                                           zero_init=self.is_zero(name), uses=self.factor(*counts),
                                           base_uses=counts[0], param_name=name)
+            grouped.placement = ("batch", ("mul", groups, out_per_group),
+                                 *(("position", grouped.name, k) for k in range(rank)))
             self.traced.storage_member_dims[name] = (groups, out_per_group)
             # The module exposes the merged channel layout, but both engine tensors are the same FX value:
             # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.
@@ -6362,26 +6351,66 @@ class _Builder:
                 y.producer.attrs["channel_axis"] = channel
         return replace(x, tensor=y)
 
-    def activation_module(self, n, x: Value, mod, path: str) -> Value:
-        """An activation module at its non-default options."""
-        kind = kind_of(mod)
-        default = kind()
-        fn, params = self.activation(n, ACTIVATION_MODULES[kind], [
-            tuple(sorted((key, getattr(module, key)) for key in vars(module) if not key.startswith("_")
-                         and key not in ("training", "inplace") and getattr(module, key) != getattr(default, key)))
-            for module in (modules[path] for modules in self.modules)])
-        return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
+    def bind_call(self, n, target, row) -> Value:
+        """Replace tensor ports by labelled leaves. A literal must be the same at every build."""
+        where = _unsupported(target, n)
+        forms = [_fx_key((m.args, m.kwargs), lambda x: x.name) for m in self.groups[n.name]]
+        if any(form != forms[0] for form in forms[1:]):
+            raise FrontendError(f"{where}: binding arguments differ between builds")
+        if n.op == "call_module":
+            for modules in self.modules:
+                module = modules[n.target]
+                if kind_of(module) is not target or next(module.parameters(), None) is not None or next(
+                        module.buffers(), None) is not None:
+                    raise FrontendError(f"{where}: expected the same stateless module class at every build")
+        sources = list(n.all_input_nodes)
+        values = [self.val(a) for a in sources]
+        if not values or any(not isinstance(x, Value) or x.kind != "float" for x in values):
+            raise FrontendError(f"{where}: expected computed floating tensor operands")
+        tensors = [x.tensor for x in values]
+        ports = binding.inputs(tensors)
+        leaves = dict(zip(sources, ports))
+        args, kwargs = fx.map_arg((n.args, n.kwargs), leaves.__getitem__)
+        try:
+            definition = row.bind(*args, **kwargs)
+            result = binding.expand(self.g, n.name, tensors, ports, definition)
+        except (TypeError, ValueError, FrontendError, DerivationError) as error:
+            raise FrontendError(f"{where}: {error}") from error
+        labels = definition.out.labels
+        for port, source, value in zip(ports, sources, values):
+            if port.labels == labels and self.shapes(source) == self.shapes(n):
+                return replace(value, tensor=result)
+        # A contraction or permutation can return a different ordered subset of the input axes.
+        axes = {}
+        for port, source, value in zip(ports, sources, values):
+            roles = tuple(a.role for a in value.axes)
+            if roles != value.storage_axes or roles != value.part_roles() or len(port.labels) != len(roles):
+                raise FrontendError(f"{where}: output requires a recorded physical operand order")
+            for k, (label, axis) in enumerate(zip(port.labels, value.axes)):
+                item = (axis, self.sizes(source, k))
+                if axes.setdefault(label, item) != item:
+                    raise FrontendError(f"{where}: inconsistent coordinate {label.name}")
+        if (len(labels) != len(self.shapes(n)[0]) or any(
+                l not in axes or axes[l][1] != self.sizes(n, k) for k, l in enumerate(labels))):
+            raise FrontendError(f"{where}: output has no matching traced operand layout")
+        out = [axes[l][0] for l in labels]
+        return Value(result, out, physical_axes=[a.role for a in out])
 
-    def activation(self, n, names: Mapping[tuple, str], options: list) -> tuple[str, dict]:
-        """The registry activation and parameters (`_activation`) the base build's ``options`` select, each build's
-        selecting the same member (a value at a family's endpoint selects another function) with its parameters on
-        the probes' laws (`compare`; the graph holds the base build's)."""
-        selected = [_activation(n, names, build) for build in options]
-        self.compare(f"{n.name} activation", [(fn, tuple(sorted(params))) for fn, params in selected])
-        for option in selected[0][1]:
-            self.compare(f"{n.name} {option}", [params[option] for _, params in selected], [n])
+    def activation(self, n, x=None, module=None) -> Value:
+        """The same registry member in every build, with its options on the probes' laws."""
+        if module is not None:
+            selected = [binding.activation(kind_of(module), x, modules[n.target]) for modules in self.modules]
+        else:
+            selected = [binding.activation(m.target, *m.args, **m.kwargs) for m in self.groups[n.name]]
+            x = self.val(selected[0][0])
+        self.compare(f"{n.name} activation", [(fn, tuple(sorted(params))) for _, fn, params in selected])
+        _, fn, params = selected[0]
+        for option in params:
+            self.compare(f"{n.name} {option}", [opts[option] for _, _, opts in selected], [n])
         self.current_node = n.name
-        return selected[0]
+        port, = binding.inputs([x.tensor])
+        definition = binding.activate(port, fn, params)
+        return replace(x, tensor=self.g.define(definition, [x.tensor], n.name))
 
     def dropout_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Dropout` at each build's rate and mode."""
@@ -6933,17 +6962,11 @@ class _Builder:
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
-        if t in ACTIVATION_FUNCTIONS:
-            signature = inspect.signature(_testing_overrides().get(t, t))   # operator.abs: its own
-            first = next(iter(signature.parameters))
-            bound = [signature.bind(*node.args, **node.kwargs).arguments for node in self.groups[n1.name]]
-            fn, params = self.activation(n1, ACTIVATION_FUNCTIONS[t], [
-                tuple(sorted((key, value) for key, value in arguments.items() if key not in (first, "inplace", "out")
-                             and value != signature.parameters[key].default)) for arguments in bound])
-            x = self.val(bound[0][first])
-            return replace(x, tensor=self.g.act(x.tensor, fn, n1.name, **params))
-        if n1.op == "call_method" and t in ACTIVATION_METHODS:
-            return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
+        row = binding.lookup(t)
+        if isinstance(row, binding.Activation):
+            return self.activation(n1)
+        if row is not None:
+            return self.bind_call(n1, t, row)
         if n1.op == "call_method" and t in IDENTITY_METHODS:
             dtype = self.records[0][n1.name].dtype
             if args[0].kind == "float" and not dtype.is_floating_point:
@@ -6959,23 +6982,18 @@ class _Builder:
             configs = []
             for build in range(len(self.records)):
                 config = {}
-                for name, entries in zip(names, values):
-                    value = entries[build]
+                for name, settings in zip(names, values):
+                    value = settings[build]
                     pair = tuple(value) if isinstance(value, (tuple, list)) else (value, value)
                     config[name] = pair
                 configs.append(config)
             if any(config != configs[0] for config in configs[1:]):
                 raise FrontendError(f"{n1.name}: F.unfold configuration differs between builds")
             return self.spatial_unfold(n1, args[0], configs[0], n1.name)
-        if (n1.op == "call_method" and t == "detach") or t is torch.detach:
-            return replace(args[0], tensor=self.g.stop_gradient(args[0].tensor, n1.name))   # no gradient through it
         shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)
         if shifted is not None:      # exactly an activation of a shifted input, e.g. cos(x) = sin(x + pi/2)
             x = self.g.offset(args[0].tensor, n1.name + "_shift", value=shifted.shift)
             return replace(args[0], tensor=self.g.act(x, shifted.activation, n1.name))
-        if t in (operator.neg, torch.neg, "neg"):
-            output = self.g.scale(args[0].tensor, Mono(), n1.name, base_factor=-1.0)
-            return replace(args[0], tensor=output)
         if t is torch.log or t == "log":
             raise FrontendError(f"{n1.name}: log has no scale rule (unbounded near 0, undefined below it: not an "
                                 "O(1)-preserving map of an O(1) input; on a positively floored input it would be, "
@@ -7992,8 +8010,8 @@ class _Builder:
         values. Probes p, -2 p and p^2 of the parameter, p a random permutation of 1..N (exact in float64): a copied
         entry maps each to its own entry, a fixed one to one value; a value map or sum of entries does neither."""
         entries = []
-        for read, parameters in zip(gathered.reads, self.params):
-            shape = parameters[gathered.param].shape
+        for read, params in zip(gathered.reads, self.params):
+            shape = params[gathered.param].shape
             order = torch.randperm(math.prod(shape), generator=torch.Generator().manual_seed(0))
             ids = (order + 1).to(torch.float64).reshape(shape)
             first, second, third = (read(probe) for probe in (ids, -2 * ids, ids * ids))
@@ -8019,8 +8037,8 @@ class _Builder:
         if len(positions) != 2 or any(axis.merged is not None and axis.keys is None for axis in axes):
             raise FrontendError(f"{n.name}: {GATHERED_USE}; it is added to a tensor without (query, key) axes")
         layouts, visible, fills, counts = [], [], [], []
-        for (index, fill), shape, parameters in zip(self.gathered_entries(n, gathered), shapes, self.params):
-            storage = tuple(parameters[gathered.param].shape)
+        for (index, fill), shape, params in zip(self.gathered_entries(n, gathered), shapes, self.params):
+            storage = tuple(params[gathered.param].shape)
             try:
                 index = torch.broadcast_to(index, shape)
             except RuntimeError as error:
@@ -8280,8 +8298,10 @@ class _Builder:
             self.traced.executed_layouts[x.tensor.name] = tuple(self.executed_axes(None, x))
             self.traced.axis_dims[x.tensor.name] = tuple(axis.dim if axis.role == "feat" else None for axis in x.axes)
             # A permutation needs only where the features sit: each position axis is its own identity, never a length
-            if (x.tensor.physical_layout is None and x.physical_axes == roles
-                    and x.tensor.dims == self.feat_dims(x.axes) and x.tensor.placement is None):
+            if roles == ["batch"] + ["feat"] * len(x.tensor.dims) and x.tensor.dims == self.feat_dims(x.axes):
+                x.tensor.placement = ("batch", *x.tensor.dims)
+            elif (x.physical_axes == roles and x.tensor.dims == self.feat_dims(x.axes) and
+                  (x.tensor.physical_layout is None or len(x.tensor.physical_layout) != len(roles))):
                 x.tensor.placement = tuple(a.dim if a.role == "feat" else "batch" if a.role == "batch"
                                            else ("position", x.tensor.name, k) for k, a in enumerate(x.axes))
 
@@ -9799,8 +9819,7 @@ class _Builder:
         if src.axes[dim].role != "feat":
             raise FrontendError(f"{n.name}: splitting along positions is not supported")
         axes = src.axes[:dim] + src.axes[dim + 1:]
-        output = self.g.slice(src.tensor, self.feat_dims(axes), n.name)
-        output.producer.attrs["physical_index"] = (dim, selectors[0])
+        output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, physical_index=(dim, selectors[0]))
         result = replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
         if result.physical_axes is not None:
             result.physical_axes = result.physical_axes[:dim] + result.physical_axes[dim + 1:]
@@ -10179,5 +10198,5 @@ def _module_rule(module: nn.Module) -> Callable | None:
     """The `_Builder` rule tracing ``module`` as one op (None: the trace goes through its forward). An activation
     matches its exact class: a subclass (nn.ReLU6 of nn.Hardtanh) is its own function."""
     if kind_of(module) in ACTIVATION_MODULES:
-        return _Builder.activation_module
+        return lambda builder, n, x, mod, path: builder.activation(n, x, mod)
     return next((rule for kinds, rule in _MODULE_RULES if isinstance(module, kinds)), None)

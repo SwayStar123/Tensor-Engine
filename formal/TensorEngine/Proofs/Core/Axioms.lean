@@ -5,13 +5,17 @@ import TensorEngine.Proofs.Core.Equiv
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
-import TensorEngine.Proofs.Core.Scalar
-import TensorEngine.Proofs.Core.ScalarJet
+import TensorEngine.Proofs.Core.ScalarTerm
+import TensorEngine.Proofs.Core.ScalarEntry
+import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.ScalarKeys
+import TensorEngine.Proofs.Core.ScalarProject
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
@@ -31,6 +35,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sound.bilinear
 #print axioms Scalar.Sound.join
 #print axioms Scalar.Sound.map
+#print axioms Scalar.affine_sound
 #print axioms Scalar.feedback_sound
 #print axioms Scalar.rowSign_sound
 #print axioms Scalar.divide_sound
@@ -40,6 +45,12 @@ namespace TensorEngine.Core
 #print axioms Scalar.window_cap
 #print axioms Scalar.released_sound
 #print axioms Scalar.softmax_safe
+#print axioms Scalar.facts_sound
+#print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.uniform_sound
+#print axioms Scalar.resolve_sound
+#print axioms Scalar.keyReply_sound
+#print axioms Scalar.keeps_sound
 
 end TensorEngine.Core
 
@@ -187,7 +198,7 @@ end TensorEngine.Core.Coherence
 
 namespace TensorEngine.Rules
 
-#print axioms pruneKept_drops
+#print axioms pruneKept_terms
 
 end TensorEngine.Rules
 
@@ -320,8 +331,11 @@ namespace TensorEngine.Core.Term
 #print axioms settle_sound
 #print axioms passes_shared
 #print axioms localAlong_true
+#print axioms TensorEngine.Core.Term.Member.covers_all
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
+#print axioms readings_sound
+#print axioms aligned_sound
 #print axioms analyse_certain
 #print axioms analyse_position
 #print axioms certain_projection

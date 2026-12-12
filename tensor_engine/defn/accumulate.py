@@ -1,147 +1,113 @@
-"""Contractions in an adjoint, and the gain readings for the sums of a term and its adjoint."""
+"""Sum sites bound by a term and its pullback. A sum is identified by its instruction, not its display name."""
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass
 
-from .. import claims, rules
-from ..assumptions import Coherence, SHARED_BATCH_MEAN, TRAINED_GAIN_READING
-from ..exponents import ONE
-from ..primitives import base
-from ..rulelang import semantics
-from . import diff, structure
+from ..assumptions import Coherence
+from ..exponents import ONE, Mono
+from . import counts, diff
 from .contractions import summed
-from .term import BATCH, KEY, POSITION, Co, Ein, Input, Rec, Red, Sel, walk
+from .term import BATCH, POSITION, Co, Const, Defn, Label, Rec, Red, Sel, Term
 
 
-def _length(labels):
-    return sum((l.terms for l in labels), ONE)
+def _positive(t):
+    if isinstance(t, Sel):
+        return True
+    if isinstance(t, Co):
+        return t.fn in ("sq", "abs", "exp") or t.fn == "mul" and all(map(_positive, t.args))
+    return False
 
 
-def _slots(stat):
-    return [l for l in stat.over if l.sort in (POSITION, BATCH)]
+def coherence(t):
+    """Terms of one sign have the aligned upper reading. Other laws need a premise."""
+    return Coherence.ALIGNED if isinstance(t, Red) and _positive(t.arg) else None
 
 
-def _channels(scan, labels):
-    # The read contracts the state's key channels and carries its value channels.
-    if len(labels) > 1:
-        return "decay"
-    return "value-channel" if labels[0] in scan.out.labels else "key-channel"
+def _statistic(t):
+    """A statistic broadcast through a unary chain or an additive constant."""
+    while isinstance(t, Co):
+        if len(t.args) == 1 or t.fn == "add" and isinstance(t.args[1], Const):
+            t = t.args[0]
+        else:
+            break
+    return t if isinstance(t, Red) else None
 
 
-def _sums(op, defn, d):
-    out = defn.out
-    primal = set(walk(out))
-    selected = {t.along: t.k for t in primal if isinstance(t, Sel)}
-    gradients = diff.adjoint(defn)
-    # A weighted read reports the value pullback before the weights'.
-    items = gradients.items()
-    for i, adj in reversed(items) if isinstance(out, Ein) else items:
+def _order(root):
+    """List outer contractions before their factors, and statistics in evaluation order."""
+    seen, stack = set(), [(root, False)]
+    while stack:
+        t, done = stack.pop()
+        if done:
+            yield t
+        elif t not in seen:
+            seen.add(t)
+            if isinstance(t, Red):
+                stack.append((t, True))
+            else:
+                yield t
+            stack.extend((a, False) for a in t.operands)
+            if isinstance(t, Rec):
+                stack.extend(((t.next, False), (t.out, False)))
+
+
+@dataclass(frozen=True)
+class Gradient:
+    port: int | None
+    target: Term
+    over: tuple[Label, ...]
+    length: Mono | None
+    statistic: Red | None = None
+
+    @property
+    def what(self):
+        if isinstance(self.target, Rec):
+            return "state gradient"
+        if self.statistic:
+            x = self.statistic.arg
+            if isinstance(x, Co) and x.fn == "sq":
+                return "radial gradient"
+            return f"{self.statistic.name or self.statistic.how} gradient"
+        return " x ".join(l.name for l in self.over) + " gradient"
+
+
+def gradients(defn: Defn, formed, trained):
+    """The cotangent contractions on live paths. A parameter's hard per-step uses come from the graph."""
+    adjoints = diff.adjoint(defn)
+    seen = set()
+    for i, adj in adjoints.items():
         if i is None:
-            if op.param.trainable:
-                yield "weight", None, i
+            if trained:
+                yield Gradient(None, adj, (), None)
             continue
-        if not base.gradient_formed(op, d, i):
+        if not formed(i):
             continue
-        nodes = walk(adj)
-        for t in reversed(nodes) if isinstance(out, Rec) or structure.projection(out) else nodes:
-            if t in primal:
+        for t in _order(adj):
+            if t in seen:
                 continue
+            seen.add(t)
             if isinstance(t, Rec) and t.reverse:
-                yield "state", op.attrs["memory"], i
-            if isinstance(t, diff.Transpose) and isinstance(t.source, Red):
-                stat = t.source
-                # A grouped statistic also sums the repeated entries of the split axis.
-                radial = isinstance(stat.arg, Co) and stat.arg.fn == "sq"
-                name = "radial" if radial else stat.name
-                if name:
-                    yield name, sum((selected.get(l, l.terms) for l in stat.over), ONE), i
-            if not isinstance(t, Ein):
+                yield Gradient(i, t, (), t.memory)
+            if not isinstance(t, diff.Differential):
                 continue
             labels = summed(t)
-            if not labels:
-                continue
-            if isinstance(out, Rec):
-                yield _channels(out, labels), _length(labels), i
-            elif structure.matrix(out):
-                yield "input", _length(labels), i
-            elif selected:
-                if set(labels).isdisjoint(selected):
-                    yield "score", _length(labels), i
-            elif not structure.projection(out):
-                name = "value" if any(l.sort == POSITION for l in labels) else "probability"
-                yield name, _length(labels), i
+            stat = _statistic(t.like)
+            if stat and stat.groups != 1 and set(labels) == set(stat.over) - set(stat.labels):
+                # The repeated group's copies are summed by Red's transpose.
+                yield Gradient(i, t.like, stat.over, counts.length(stat), stat)
+            elif labels:
+                yield Gradient(i, t.like, labels, counts.length(t), stat)
 
 
-def _forward(op, d, t, length, projection, scan, selected):
-    from ..primitives import delta_rule, norm, route
-    from . import selection
-    name = t.name
-    if scan:
-        if isinstance(t, Rec):
-            coherence = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
-            return delta_rule._read_sum(name, op.attrs["memory"], coherence, op, d, (delta_rule.TRAINED_MEMORY,))
-        aligned = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
-        return delta_rule._read_sum(name, length, Coherence.ALIGNED if aligned else Coherence.INDEPENDENT, op, d)
-    if projection:
-        assumes = ()
-        if t != projection:
-            if not base.couples_slots(op):
-                return base.forward_accumulation(op, name, rules.init_gain(length), (norm.LAYER_NORM_UNCORRELATED,))
-            assumes = (SHARED_BATCH_MEAN,)
-        return base.forward_accumulation(op, name, rules.aligned_gain(length, Coherence.ALIGNED), assumes)
-    if selected:
-        scores, values = (x.name for x in op.inputs)
-        if isinstance(t, Red):
-            normaliser = semantics.quantity(selection.NORMALIZER, op, [d.forward[scores]])
-            return base.forward_accumulation(op, name, normaliser - d.forward[scores], route.spreads(op))
-        weight = semantics.quantity(selection.WEIGHT, op, [d.trained(scores)])
-        return base.product_sum(name, base.derived_factor(op, d) + weight + d.trained(values), op, d,
-                                (route.UNCORRELATED_MEMBERS,))
-    gain = d.trained(op.output.name)
-    if op.param:
-        gain = gain - base.derived_factor(op, d) - d.scales[op.param.name].trained
-    for x in op.inputs:
-        gain = gain - d.trained(x.name)
-    return base.forward_accumulation(op, name, gain, (TRAINED_GAIN_READING,))
+def sites(primitive, op, d, defn, formed):
+    """Pair every forward instruction with its declaration; do not merge sites with the same name."""
+    declared = dict(counts.inventory(op, defn, primitive.count_dims(op)))
+    forward = [(t, declared[t]) for t in _order(defn.out) if t in declared]
+    backward = gradients(defn, lambda i: formed(op, d, i), op.param is not None and op.param.trainable)
+    # List direct contractions, then statistics in the same order as their forward sites, then weights.
+    order = {t: j for j, (t, _) in enumerate(forward)}
+    return forward, sorted(backward, key=lambda g: (g.port is None, order.get(g.statistic, -1)))
 
 
-def _backward(op, d, name, length, i, projection, lookup, out):
-    from ..primitives import delta_rule, linear
-    if i is None:
-        if lookup:
-            return linear._row_gradient(op, d)
-        spans = _length(_slots(projection)) if projection else None
-        return base.weight_gradient(op, d, base.use_positions(op, d.graph), spans=spans)
-    what, y = f"{name} gradient", op.output.name
-    if structure.matrix(out):
-        return linear.input_gradient(op, d, length)
-    if isinstance(out, Ein) and any(l.sort == KEY for l in summed(out)):
-        gain = d.grad[op.inputs[i].name] - d.grad[y] - d.trained(op.inputs[1 - i].name)
-        return base.Accumulation(what, length, gain, (TRAINED_GAIN_READING,), forward=False)
-    acc = base.backward_sum(what, length, d)
-    if name == "state" and base.backward_coherence(d)[0] == Coherence.ALIGNED and claims.core.growing(length):
-        return replace(acc, assumes=acc.assumes + (delta_rule.TRAINED_MEMORY,))
-    return acc
-
-
-def accumulations(prim, op, d, defn):
-    from ..primitives import norm
-    out = defn.out
-    projection = structure.projection(out)
-    if projection and (reason := norm._centred_share_failure(op, d)):
-        why, ray = reason
-        where = f" on ray {ray}" if ray else ""
-        base.undeclared(op.kind, f"{norm.BOUNDED_CENTRED_SHARE.name}{where}: {why}")
-    nodes = walk(out)
-    forward = {t.name: t for t in nodes if isinstance(t, (Ein, Red, Rec)) and t.name}
-    selected = any(isinstance(t, Sel) for t in nodes)
-    lookup = any(isinstance(t, Input) and t.one_hot for t in nodes)
-    declarations = prim.forward_sums(op)
-    if selected or isinstance(out, Rec):
-        declarations = reversed(declarations)
-    sums = [_forward(op, d, forward[s.what], s.length, projection, isinstance(out, Rec), selected)
-            for s in declarations]
-    gradients = {}
-    for name, length, i in _sums(op, defn, d):
-        gradients[name] = _backward(op, d, name, length, i, projection, lookup, out)
-    return (*sums, *gradients.values())
+def slot_count(stat):
+    return sum((l.terms for l in stat.over if l.sort in (POSITION, BATCH)), ONE)
