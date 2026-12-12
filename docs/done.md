@@ -2615,6 +2615,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Exact key share; P471-P473 refereed (2026-12-12, O17).** `key_share` is the exact share over independent uniform
+  keys (P473 (2), (4)) as a certified enclosure (Gauss-Legendre with exact float-rule defects, Landau's Bessel tail),
+  for any n including past the features; the orthogonal value bounded it on neither side. Referees: P473 exact, its
+  remainder constant 67 → 138; P472's σ² coefficients exact (after a convention fix) but its remainder vacuous at
+  T = 20; P471's reduction exact, its certificate ~1e15 operations. Sinkhorn and the shared-Gram pool stay refused.
 - **Nondegenerate desideratum and attend's prune in the core (2026-12-12, R0).** Its rows rebuilt per op at exact
   scales (`Cert.nondegenerateRows`); a prune over unknowns where none decides a comparison (`pruneKept`).
 - **Exact sign of a log-linear form and data exposure in the verified core (2026-12-12, time calculus Units).** `sign-log`
