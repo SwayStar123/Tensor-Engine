@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
@@ -289,6 +290,23 @@ namespace TensorEngine.Core.Interval
 #print axioms vanish_simple
 
 end TensorEngine.Core.Interval
+
+namespace TensorEngine.Core.Term
+
+#print axioms le_join_left
+#print axioms le_join_right
+#print axioms join_le
+#print axioms up_mono
+#print axioms then_up
+#print axioms then_lo
+#print axioms reach_upper
+#print axioms reach_realized
+#print axioms reach_live
+#print axioms settle_sound
+#print axioms passes_shared
+#print axioms localAlong_true
+
+end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Moment
 

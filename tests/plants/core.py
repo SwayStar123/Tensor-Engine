@@ -12,10 +12,13 @@ from unittest import mock
 import pytest
 
 from tensor_engine import core, index_maps, separable
+from tensor_engine.defn import reads
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
+from tensor_engine.graph import DENSE, Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, transformer
+from tensor_engine.primitives import of
 from tests.conftest import check_core_built
 from tests.plants import Plant
 
@@ -50,6 +53,14 @@ def _asked(reply: str):
     """`ask` on a stand-in reply."""
     with mock.patch.object(core, "request", return_value=reply):
         return core.ask("le 1 0 1 0")
+
+
+def _term_reads(features: str):
+    """`defn.reads.reads` of an act op on a stand-in reply whose map relates ``features`` features."""
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
+    with mock.patch.object(reads, "ask", return_value=f"1 identity {features} 1 0 0 0 identity 0 1 1 1 1"):
+        return reads.reads(op, of(op).defn(op))
 
 
 def _sign(reply: str | None):
@@ -127,6 +138,8 @@ PLANTS = {
                                          raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
+    "tensor_engine.defn.reads:reads": Plant(lambda: _term_reads("1"), lambda: _term_reads("0"),
+                                            raises=core.CoreError),
     # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
     # `own` flags passes the first
     "tensor_engine.separable:separable": (
