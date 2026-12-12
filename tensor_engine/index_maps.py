@@ -138,6 +138,7 @@ class IndexMap:
     pairs: bool = False        # preserves unrestricted pairs without a key-dependent use
     origins: tuple[int, ...] = ()  # value operands whose live position sources the output retains
     indexed: bool = False      # parameter reached only at particular pairs
+    centres: frozenset[int] | None = None    # axes of the first input along which a common shift cancels
 
 
 def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -652,7 +653,9 @@ def _form(op, decl, spans):
 
 
 def _flows(graph, declarations, spans, varied):
+    from .copies import exact_axes
     from .graph import DENSE, ONE_HOT, POSITION_INDEX
+    copies = exact_axes(graph) if any(d.centres is not None for d in declarations.values()) else {}
     rows, uses = {}, {}
     for t in graph.tensors.values():
         if t.producer is None:
@@ -664,11 +667,57 @@ def _flows(graph, declarations, spans, varied):
         form, caps = _form(op, decl, spans)
         inputs = [rows[t].text() for t in op.inputs]
         origins = [rows[op.inputs[i]].life for i in decl.origins]
+        if decl.centres is not None and decl.centres <= copies.get(op.inputs[0].name, frozenset()):
+            origins = []       # centring exact copies gives zero
         limits = _Rows(one=_token(caps.one), two=_token(caps.two), short=str(int(caps.singleton)))
         result = _ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")
         rows[op.output] = _Rows(*result.split())
         uses[op] = "pass" if form.startswith("entry") else "mask" if decl.mask is not None else "stop"
     return rows, uses
+
+
+def _value_lives(t, declarations, rows):
+    """A join of live values is live everywhere, not necessarily different across its parts."""
+    while t in declarations:
+        decl = declarations[t]
+        if decl.inputs and all(m.kind == "part" for m in decl.inputs):
+            return [rows[x].life for x in t.producer.inputs]
+        if decl.origins != (0,) or not decl.uniform or decl.centres is not None:
+            break
+        t = t.producer.inputs[0]
+    return [rows[t].life]
+
+
+def _score_sources(t, declarations):
+    """A mask can change support, not the underlying score. Tied projections name the same source."""
+    from .primitives.base import pairwise_contractions
+    sources = set()
+    for dot in pairwise_contractions(t):
+        for x in dot.inputs:
+            while (op := x.producer) is not None:
+                decl = declarations[x]
+                if len(decl.origins) != 1:
+                    return None
+                if op.param is not None and op.param.is_matrix:
+                    sources.add(op.param.name)
+                    break
+                i, = decl.origins
+                if decl.inputs[i].kind == "block":
+                    block = decl.inputs[i].positions[1]
+                    if block.extent is not None and block.extent > 1:
+                        sources.add(block.extent)
+                x = op.inputs[i]
+            else:
+                sources.add(x)
+    return frozenset(sources) or None
+
+
+def _siblings(op, i, declarations, rows):
+    sources = [_score_sources(t, declarations) for t in op.inputs]
+    for j, t in enumerate(op.inputs):
+        if j != i:
+            apart = sources[i] is not None and sources[j] is not None and sources[i] != sources[j]
+            yield f"{rows[t].one} {int(apart and rows[t].life != 'unknown')}"
 
 
 def _demand(m, use, x, y, needs, others=(), inherited=False, full=False, uniform=True):
@@ -854,9 +903,12 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
             for i, (x, m) in enumerate(zip(op.inputs, maps)):
                 if m.detached or (id(op), i) in cut:
                     continue
-                others = [rows[t].one for j, t in enumerate(op.inputs) if j != i] if m.row_use == "partition" else ()
+                use = m.row_use or uses[op]
+                others = tuple(_siblings(op, i, declarations, rows)) if use == "partition" else ()
+                if use == "whole":
+                    use += " " + _list(_value_lives(op.inputs[1], declarations, rows))
                 uniform = x not in declarations or declarations[x].uniform
-                maps[i], need, key = _demand(m, m.row_use or uses[op], rows[x], rows[y], demands.get(y, ()),
+                maps[i], need, key = _demand(m, use, rows[x], rows[y], demands.get(y, ()),
                                               others, y in unlocated, full, uniform)
                 demands.setdefault(x, set()).add(need)
                 if key:

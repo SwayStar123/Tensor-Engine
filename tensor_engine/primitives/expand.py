@@ -165,7 +165,7 @@ class Expand(BaseValue, Gather, Primitive):
         """The new axes the input is copied along, and those copying (or repeating: groups of equal slices) an input
         axis it is a copy along."""
         return frozenset(j for j, i in enumerate(op.attrs["sources"])
-                         if i is None or i in copies[0])
+                         if i is None or i in copies[0] or op.inputs[0].dims[i].extent == 1)
 
     def exact_quantities(self, op):
         return ("forward", "delta")     # copies; the gradient sums over them

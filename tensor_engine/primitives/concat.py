@@ -97,6 +97,13 @@ class Concat(Gather, Primitive):
     def keeps_entries(self, op):
         return False
 
+    def copy_flow(self, op, copies, shared):
+        keep = super().copy_flow(op, copies, shared)
+        if (j := op.attrs.get("joined")) is not None and len(set(op.inputs)) == 1:
+            if j in copies[0] or op.inputs[0].dims[j].extent == 1:
+                return keep | {j}
+        return keep
+
     def axis_links(self, op):
         if op.attrs["along"] == "positions":
             return same_axes(op, list(range(len(op.inputs))))

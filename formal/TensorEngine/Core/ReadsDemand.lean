@@ -41,8 +41,9 @@ def flow (form : Form) (xs : List Rows) (values : List Life) (caps : Rows) : Row
   | .scores => { caps with life := lineage (xs.map (·.life)), zone := .raw }
   | .mask => { caps with life := first.life, zone := .masked }
   | .consume => {}
-  | .join => { zone := if held then .joint else .clear }
-  | .normalize => { zone := if held then .weights else .clear }
+  | .join => { zone := if held then .joint else .clear
+               one := if xs.any (·.one == some 0) then some 0 else none }
+  | .normalize => { zone := if held then .weights else .clear, one := first.one }
   | .entry logits weights =>
     if first.zone == .clear then { life }
     else if first.zone == .raw || (logits && first.zone != .weights) || (weights && first.zone == .weights) then first
@@ -54,26 +55,26 @@ inductive Need where
   deriving BEq, Inhabited
 
 inductive Use where
-  | stop | whole | sink | normalize | part | pass | mask | seed
+  | stop | whole (values : List Life) | sink | normalize | part | pass | mask | seed
   deriving Inhabited
 
 def commonNeed : List Need → Need
   | [] => .unknown
   | d :: ds => if ds.all (· == d) then d else .unknown
 
-/-- A joint denominator with an always visible sibling supplies the second key.
+/-- A joint denominator needs a visible sibling with a separate direction.
     Otherwise the part needs its own competition, with no sibling visible earlier. -/
-def need (use : Use) (down : Need) (part : Rows) (others : List (Option Nat)) : Need :=
+def need (use : Use) (down : Need) (part : Rows) (others : List (Option Nat × Bool)) : Need :=
   match use with
-  | .whole => .whole
+  | .whole values => if lineage values == .unknown then .unknown else .whole
   | .sink => if down == .whole then .single else .unknown
   | .normalize => if down == .whole then .compete else .unknown
   | .pass | .mask | .seed => down
   | .part =>
     if down == .single then .partOne
     else if down != .compete then .unknown
-    else if others.contains (some 0) then .partOne
-    else if part.two.any (fun t => others.all (·.any (t ≤ ·))) then .partTwo
+    else if others.contains (some 0, true) then .partOne
+    else if part.two.any (fun t => others.all (·.1.any (t ≤ ·))) then .partTwo
     else .unknown
   | .stop => .unknown
 
@@ -91,12 +92,12 @@ def project (use : Use) (x y : Rows) (d : Need) : Option Nat :=
     | .clear | .raw => some 0
     | .masked => x.place d
     | .joint => if d == .single || d == .compete then some 0 else none
-    | .weights => if d == .whole then some 0 else none
+    | .weights => if d == .whole then x.one else none
     | .lost => none
 
 /-- Backward transfer. The unlocated witness stops before an input without a uniform use.
     A full product read is independent evidence, not an unlocated witness. -/
-def demand (use : Use) (x y : Rows) (ds : List Need) (others : List (Option Nat))
+def demand (use : Use) (x y : Rows) (ds : List Need) (others : List (Option Nat × Bool))
     (key inherited full uniform : Bool) : Need × Bool × Option Nat :=
   let d := need use (commonNeed ds) x others
   let someKey := key || (inherited && !full)

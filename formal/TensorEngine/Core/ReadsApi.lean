@@ -16,7 +16,7 @@
    `reads.mask <queries> <keys> <count> <width> <ratio> <b> <c>` answers lag or `_`, then short 0|1;
    `reads.flow <form> <k> <rows>… <j> <life>… <caps>` returns rows (zone, life, thresholds one/two, short);
    `reads.demand <use> <x> <y> <k> <needs>… <j> <siblings>… <key> <inherited> <full> <uniform>`
-   returns need, unlocated flag, lag (`_` when unsure).
+   `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`). -/
 import TensorEngine.Core.Reads
 import TensorEngine.Core.ReadsDemand
@@ -201,7 +201,7 @@ def rowForm : Parser Form := do
 
 def rowUse : Parser Use := do
   match ← token with
-  | "whole" => pure .whole
+  | "whole" => return .whole (← repeatP life (← nat))
   | "sink" => pure .sink
   | "normalize" => pure .normalize
   | "partition" => pure .part
@@ -217,7 +217,7 @@ def rowDemand : Parser String := do
   let x ← rows
   let y ← rows
   let ds ← repeatP (do pure (needs.getD (← nat) .unknown)) (← nat)
-  let others ← repeatP optNat (← nat)
+  let others ← repeatP (do return (← optNat, ← bit)) (← nat)
   let (d, u, lag) := demand use x y ds others (← bit) (← bit) (← bit) (← bit)
   pure s!"{needs.idxOf d} {if u then 1 else 0} {(lag.map toString).getD "_"}"
 

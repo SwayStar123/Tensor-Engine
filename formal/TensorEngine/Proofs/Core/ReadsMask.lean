@@ -200,6 +200,19 @@ theorem flow_sound (form : Form) (xs : List Rows) (values : List Life) (caps : R
     | nil => exact False.elim (h rfl)
     | cons x xs => exact Or.inl ⟨by simp, x, List.mem_cons_self, rfl⟩
 
+/-- A placed weight row needs both a non-sink slot and live values in every segment. -/
+theorem weights_sound {values : List Life} {x y : Rows} {ds : List Need} {others : List (Option Nat × Bool)}
+    {key inherited full uniform : Bool} {lag : Nat}
+    (h : (demand (.whole values) x y ds others key inherited full uniform).2.2 = some lag)
+    (zone : x.zone = .weights) :
+    x.one = some lag ∧ values ≠ [] ∧ ∀ v ∈ values, v ≠ .unknown := by
+  by_cases dead : lineage values = .unknown
+  · simp [demand, need, project, zone, dead] at h
+  obtain ⟨hne, ha⟩ := lineage_sound dead
+  refine ⟨?_, hne, fun v hv => (ha v hv).1⟩
+  simp [demand, need, project, zone, dead] at h
+  exact h.2
+
 private theorem common_sound {ds : List Need} (h : commonNeed ds ≠ .unknown) :
     ds ≠ [] ∧ ∀ d ∈ ds, d = commonNeed ds := by
   cases ds with
@@ -240,19 +253,25 @@ private theorem placed {x : Rows} {q n lag : Nat} {a s : Prop} {d : Need}
 def sends (use : Use) (ds : List Need) (n : Nat) (separate other : Prop) : Prop :=
   match use with
   | .stop => False
-  | .whole => 1 ≤ n
+  | .whole values => 1 ≤ n ∧ values ≠ [] ∧ ∀ v ∈ values, v ≠ .unknown
   | _ => ds ≠ [] ∧ ∀ d ∈ ds, match use with
     | .sink => d = .whole ∧ 1 ≤ n
     | .normalize => d = .whole ∧ 2 ≤ n ∧ separate
     | .part => 1 ≤ n ∧ (d = .single ∨ d = .compete ∧ (other ∨ 2 ≤ n ∧ separate))
     | _ => supported d n separate
 
-private theorem sends_of_need {use : Use} {ds : List Need} {x : Rows} {others : List (Option Nat)}
-    {n : Nat} {s o : Prop} (ho : some 0 ∈ others → o)
+private theorem sends_of_need {use : Use} {ds : List Need} {x : Rows} {others : List (Option Nat × Bool)}
+    {n : Nat} {s o : Prop} (ho : (some 0, true) ∈ others → o)
     (h : supported (need use (commonNeed ds) x others) n s) : sends use ds n s o := by
   cases use with
   | stop => contradiction
-  | whole => exact h
+  | whole values =>
+    simp only [need] at h
+    split at h
+    · contradiction
+    · rename_i live
+      obtain ⟨hne, ha⟩ := lineage_sound (by simpa using live : lineage values ≠ .unknown)
+      exact ⟨h, hne, fun v hv => (ha v hv).1⟩
   | sink | normalize | pass | mask | seed | part =>
     have hc : commonNeed ds ≠ .unknown := by
       intro he
@@ -276,12 +295,12 @@ def onScore (use : Use) (x y : Rows) : Prop :=
 /-- Per-edge lower certificate, conditional on actual visibility and the primitive
     contracts. The graph walk supplies the readers and the sibling partitions.
     An unlocated key reaches only a uniform use unless independently read in full. -/
-theorem demand_sound {use : Use} {x y : Rows} {ds : List Need} {others : List (Option Nat)}
+theorem demand_sound {use : Use} {x y : Rows} {ds : List Need} {others : List (Option Nat × Bool)}
     {key inherited full uniform : Bool} {lag q n : Nat} {a s o : Prop}
     (h : (demand use x y ds others key inherited full uniform).2.2 = some lag)
     (edge : onScore use x y)
     (hx : RealizesRow (scoreRow use x y) q n a s)
-    (ho : some 0 ∈ others → o) (hq : lag ≤ q) :
+    (ho : (some 0, true) ∈ others → o) (hq : lag ≤ q) :
     ((key ∨ inherited ∧ ¬full) → uniform) ∧ a ∧ sends use ds n s o := by
   simp only [demand] at h
   split at h

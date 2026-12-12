@@ -167,6 +167,7 @@ namespace TensorEngine.Core.Reads
 #print axioms maskLag_sound
 #print axioms flow_sound
 #print axioms demand_sound
+#print axioms weights_sound
 #print axioms join_sound
 #print axioms combine_sound
 #print axioms seedAt_sound

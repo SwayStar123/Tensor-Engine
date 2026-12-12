@@ -284,7 +284,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # BatchNorm / GroupNorm statistics sum over the batch (other examples' entries) or positions
         counts = [e.expr for e in op.attrs["over"].extents if isinstance(e, Count)]
         if not counts:
-            return position_wise(op, origins=() if _centred_single(op) else (0,))
+            mapped = position_wise(op, origins=() if _centred_single(op) else (0,))
+            if op.attrs["norm_kind"] == "layer":
+                x, over = op.inputs[0], op.attrs["over"]
+                axes = frozenset(over.executed(len(x.dims))) if over.axes is None else _copy_statistic_axes(x, over)
+                return replace(mapped, centres=axes)
+            return mapped
         return IndexMap((Map("across", "all") if set(counts) - {"batch"} else Map(),), None)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
