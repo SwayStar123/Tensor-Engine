@@ -1,0 +1,187 @@
+/- The limit of a NETSOR⊤+ program reads its matrices only through which instructions share one: two matrix
+   assignments with the same values below the horizon (they may differ in their range `Fin M`) give the same limit
+   row map and limit parameters. -/
+import TensorEngine.Proofs.Programs.General.X.Congr
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.GenX
+
+variable {M M' : ℕ} {mat : ℕ → Fin M} {mat' : ℕ → Fin M'} (tr : ℕ → Bool)
+
+/-- The matrix values agree below k. -/
+def MatAgree (mat : ℕ → Fin M) (mat' : ℕ → Fin M') (k : ℕ) : Prop := ∀ s < k, (mat s : ℕ) = mat' s
+
+section Cls
+
+variable {k s t : ℕ} (h : MatAgree mat mat' k)
+include h
+
+lemma MatAgree.cls_iff (hs : s < k) (ht : t < k) :
+    cls mat tr s = cls mat tr t ↔ cls mat' tr s = cls mat' tr t := by
+  simp only [cls, Fin.ext_iff, h s hs, h t ht]
+
+lemma MatAgree.opp_iff (hs : s < k) (ht : t < k) :
+    cls mat tr t = oppClass mat tr s ↔ cls mat' tr t = oppClass mat' tr s := by
+  unfold oppClass
+  cases tr s <;> simp [cls, fClass, bClass, Fin.ext_iff, h s hs, h t ht]
+
+
+end Cls
+
+/-- The Cholesky recursion reads its classes only through which instructions share one. -/
+theorem cholRec_congr {N N' : ℕ} (c : ℕ → Fin N) (c' : ℕ → Fin N') (Γ : ℕ → ℕ → ℝ) {K : ℕ}
+    (hc : ∀ s t, s < K → t < K → (c s = c t ↔ c' s = c' t)) :
+    ∀ k s, k < K → s < K → cholRec c Γ k s = cholRec c' Γ k s := by
+  intro k
+  induction k using Nat.strong_induction_on with
+  | _ k ihk =>
+  intro s
+  induction s using Nat.strong_induction_on with
+  | _ s ihs =>
+  intro hk hs
+  conv_lhs => rw [cholRec]
+  conv_rhs => rw [cholRec]
+  by_cases h : s < k
+  · simp only [h, dite_true]
+    by_cases hm : c s = c k
+    · have hm' := (hc s k hs hk).1 hm
+      simp only [hm, hm', ite_true]
+      congr 1
+      · congr 1
+        refine Finset.sum_congr rfl fun t _ => ?_
+        have ht : (t : ℕ) < s := t.isLt
+        rw [if_congr (hc t k (by omega) hk) rfl rfl, ihk s h t (by omega) (by omega),
+          ihs t ht hk (by omega)]
+      · exact ihk s h s hs hs
+    · have hm' : ¬ c' s = c' k := fun h' => hm ((hc s k hs hk).2 h')
+      simp only [hm, hm', ite_false]
+  · simp only [h, dite_false]
+    by_cases h' : s = k
+    · simp only [h', dite_true]
+      subst h'
+      congr 2
+      refine Finset.sum_congr rfl fun t _ => ?_
+      have ht : (t : ℕ) < s := t.isLt
+      rw [if_congr (hc t s (by omega) hk) rfl rfl, ihs t ht hk (by omega)]
+    · simp only [h', dite_false]
+
+
+section Row
+
+variable {m K : ℕ} (θ : ParG m) {j : ℕ}
+  (S : Fin j → Fin 2 → ℝ) (e : ℕ → ℝ) (hK : MatAgree mat mat' K)
+include hK
+
+lemma aRow_val {s : ℕ} (hs : s < K) : aRow mat tr θ S e s = aRow mat' tr θ S e s := by
+  unfold aRow
+  congr 1
+  refine Finset.sum_congr rfl fun t _ => ?_
+  rw [if_congr (hK.opp_iff tr hs (lt_trans t.isLt hs)) rfl rfl]
+
+lemma gamRow_val {s : ℕ} (hs : s < K) : gamRow mat tr θ S e s = gamRow mat' tr θ S e s := by
+  unfold gamRow
+  rw [aRow_val tr θ S e hK hs]
+  refine congrArg (fun x => pg θ 3 s s * (pg θ 0 s s * aRow mat' tr θ S e s + x)) (Finset.sum_congr rfl fun t _ => ?_)
+  rw [if_congr (hK.opp_iff tr hs (lt_trans t.isLt hs)) rfl rfl]
+
+end Row
+
+variable {K : ℕ}
+
+lemma newG_val {k : ℕ} (θ : ParG (k + 1)) (S : Fin k → Fin 2 → ℝ) (e : ℕ → ℝ) (hK : MatAgree mat mat' K) (hk : k < K) : newG mat tr θ S e = newG mat' tr θ S e := by
+  unfold newG
+  refine congrArg₂ _ (congrArg₂ _ ?_ ?_) ?_
+  · refine Finset.sum_congr rfl fun s _ => ?_
+    have hs : (s : ℕ) < K := lt_trans s.isLt hk
+    rw [if_congr (hK.cls_iff tr hs hk) rfl rfl, gamRow_val tr θ S e hK hs]
+  · rw [aRow_val tr θ S e hK hk]
+  · refine Finset.sum_congr rfl fun t _ => ?_
+    rw [if_congr (hK.opp_iff tr hk (lt_trans t.isLt hk)) rfl rfl]
+
+lemma newD_val (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ} (θ : ParG (k + 1)) (S : Fin k → Fin 2 → ℝ) (hK : MatAgree mat mat' K) (hk : k < K) :
+    newD mat tr σ φ θ S = newD mat' tr σ φ θ S := by
+  unfold newD
+  refine congrArg (fun x => pg θ 3 k k * (inpM σ φ θ k k (fun s => S s 0) - x)) (Finset.sum_congr rfl fun u _ => ?_)
+  rw [if_congr (hK.cls_iff tr (lt_trans u.isLt hk) hk) rfl rfl]
+
+/-- The row map reads the matrices only through which instructions share one. -/
+theorem stG_val (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) :
+    ∀ (k : ℕ) (θ : ParG k) (e : Fin k → ℝ), MatAgree mat mat' k → stG mat tr σ φ k θ e = stG mat' tr σ φ k θ e
+  | 0, _, _, _ => rfl
+  | k + 1, θ, e, h => by
+      have ih := stG_val σ φ k (restP θ) (Fin.init e) fun s hs => h s (hs.trans (Nat.lt_succ_self k))
+      simp only [stG]
+      rw [ih, newG_val tr θ _ _ h (Nat.lt_succ_self k), newD_val tr σ φ θ _ h (Nat.lt_succ_self k)]
+
+lemma zG_val (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ} (θ : ParG k) (e : Fin k → ℝ)
+    (h : MatAgree mat mat' k) : zG mat tr σ φ k θ e = zG mat' tr σ φ k θ e := by
+  unfold zG
+  rw [stG_val tr σ φ k θ e h]
+
+
+
+variable (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+
+lemma gramG_val {k : ℕ} (θ : ParG k) (h : MatAgree mat mat' k) :
+    gramG mat tr σ φ k θ = gramG mat' tr σ φ k θ := by
+  funext a b
+  unfold gramG
+  simp only [zG_val tr σ φ θ _ h]
+
+lemma usedLater_val (h : MatAgree mat mat' K) {k : ℕ} (hk : k < K) : usedLater mat K k ↔ usedLater mat' K k := by
+  unfold usedLater
+  refine exists_congr fun j => and_congr_right fun hj => ?_
+  have hj' := (Finset.mem_Ioo.1 hj).2
+  simp only [Fin.ext_iff, h j hj', h k hk]
+
+lemma newRowStar_val {k : ℕ} (θ : ParG k) (h : MatAgree mat mat' K) (hk : k < K) :
+    newRowStar mat tr σ φ ψ K k θ = newRowStar mat' tr σ φ ψ K k θ := by
+  have hK : MatAgree mat mat' k := fun s hs => h s (hs.trans hk)
+  have hs : stG mat tr σ φ k θ = stG mat' tr σ φ k θ := funext fun e => stG_val tr σ φ k θ e hK
+  have hz : zG mat tr σ φ k θ = zG mat' tr σ φ k θ := funext fun e => zG_val tr σ φ θ e hK
+  have hg := gramG_val tr σ φ θ hK
+  have hc : ∀ a b, a < K → b < K → (cls mat tr a = cls mat tr b ↔ cls mat' tr a = cls mat' tr b) :=
+    fun a b ha hb => h.cls_iff tr ha hb
+  funext t
+  have ht : (t : ℕ) < K := lt_of_le_of_lt (Nat.lt_succ_iff.1 t.isLt) hk
+  unfold newRowStar
+  have hcr : ∀ a b, a ≤ k → b ≤ k → cholRec (cls mat tr) (gramG mat' tr σ φ k θ) a b =
+      cholRec (cls mat' tr) (gramG mat' tr σ φ k θ) a b := fun a b ha hb =>
+    cholRec_congr _ _ _ hc a b (by omega) (by omega)
+  have ha : ∀ {j : ℕ} (S : Fin j → Fin 2 → ℝ) (e : ℕ → ℝ), aRow mat tr θ S e t = aRow mat' tr θ S e t :=
+    fun S e => aRow_val tr θ S e h ht
+  simp only [hz, hg, hs, ha]
+  have ht' : (t : ℕ) ≤ k := Nat.lt_succ_iff.1 t.isLt
+  refine congrArg₂ Matrix.vecCons (hcr _ _ le_rfl ht') (congrArg₂ _ rfl (congrArg₂ _ ?_ (congrArg₂ _ ?_ (congrArg₂ _ ?_ rfl))))
+  · refine if_congr (h.opp_iff tr hk ht) (congrArg₂ (· - ·) rfl (Finset.sum_congr rfl fun x _ => ?_)) rfl
+    refine if_congr (h.cls_iff tr (lt_trans x.isLt hk) hk) ?_ rfl
+    rw [hcr k x le_rfl (by omega)]
+  · refine if_congr (and_congr_right fun _ => usedLater_val h hk) ?_ rfl
+    rw [hcr k k le_rfl le_rfl]
+  · rfl
+
+
+/-- **The limit parameters read the matrices only through which instructions share one.** -/
+theorem thetaStarG_val (h : MatAgree mat mat' K) : ∀ k ≤ K,
+    thetaStarG mat tr σ φ ψ K k = thetaStarG mat' tr σ φ ψ K k
+  | 0, _ => rfl
+  | k + 1, hk => by
+      have ih := thetaStarG_val h k (by omega)
+      show growP (thetaStarG mat tr σ φ ψ K k) _ = growP (thetaStarG mat' tr σ φ ψ K k) _
+      rw [ih, newRowStar_val tr σ φ ψ _ h (by omega)]
+
+/-- The limit row (by index) and the stored moments of programs whose matrices agree and whose horizons are equal. -/
+theorem limit_val {K K' : ℕ} (hK : K = K') (h : MatAgree mat mat' K) (ξ : Fin K → ℝ) (ξ' : Fin K' → ℝ)
+    (hξ : eg ξ = eg ξ') :
+    eg (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) = eg (zG mat' tr σ φ K' (thetaStarG mat' tr σ φ ψ K' K') ξ') ∧
+      ∀ b, pg (thetaStarG mat tr σ φ ψ K K) 4 b b = pg (thetaStarG mat' tr σ φ ψ K' K') 4 b b := by
+  subst hK
+  have hξ' : ξ = ξ' := funext fun i => by simpa [eg, i.isLt] using congrFun hξ i
+  subst hξ'
+  rw [thetaStarG_val tr σ φ ψ h K le_rfl, zG_val tr σ φ _ _ h]
+  exact ⟨rfl, fun _ => rfl⟩
+
+end TensorEngine.Programs.GenX
