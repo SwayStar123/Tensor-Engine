@@ -1629,7 +1629,7 @@ class Elementwise(Transform):
         Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on a matrix's one-use
         gradient have a closed form (`block_rank_one_step`), as do those on an i.i.d. Gaussian matrix
         (`gaussian_block_step`). Other block and factored steps read the matrix draw (`drawn_step`)."""
-        from .step_constants import StepResponse, block_rank_one_step, drawn_step, gaussian_block_step
+        from .step_constants import StepResponse, block_rank_one_step, drawn_step, gaussian_block_step, sign_law
         if self.moment.whole_vector(law):
             return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
         if self.moment.rank_one_blocks(law):
@@ -1638,9 +1638,9 @@ class Elementwise(Transform):
             block = gaussian_block_step(law, rows=self.moment is SecondMoment.ROWS)
             if block is not None:
                 return block
-        if not self.moment.sign_first_step(law) or (law.matrix and law.uses > 1 and law.needs_draw(fixed_norm=True)):
-            return drawn_step(law, self, betas)
-        return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
+        if self.moment.sign_first_step(law) and (sign := sign_law(law)) is not None:
+            return StepResponse(sign.grad_l1(), math.sqrt(sign.nonzero()))
+        return drawn_step(law, self, betas)
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj

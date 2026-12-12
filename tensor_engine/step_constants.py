@@ -1037,7 +1037,8 @@ DRAWN_STEP = Stated(
     "drawn first step",
     "one fixed-seed gradient (`_gradient_draw`), no uniform error rate. Spectral and block reads draw for "
     "population terms, finite dense products (including Stein projections), coloured Gaussian laws, random "
-    "lookups (joint multinomial counts then Gaussian signals), and joint reads before nonlinear rescaling. "
+    "lookups (multinomial counts then Gaussian signals; sign gain conditional on the same counts for "
+    "own-norm rescaling with exchangeable signals), and joint reads before nonlinear rescaling. "
     "A centred single pair has exact spectrum. Covariance modes within dimension times machine epsilon of "
     "the largest are treated as zero before colouring. Matrix draws also cover multi-use factoring and "
     "Newton-Schulz of Sign(G), balancing not reduced to signs, post-moments and sign agreement without a "
@@ -1098,13 +1099,37 @@ def _lookup_colour(law: GradientLaw):
     raise FirstStepRefused("correlated fixed lookup without a position assignment")
 
 
-def _token_draw(law: GradientLaw, rng: np.random.Generator) -> np.ndarray:
-    """Multinomial counts, and the signal sum at each occupied token. For correlated uses, conditionally
-    permute the hits back onto the uses before summing their jointly coloured signals."""
+def _token_hits(law: GradientLaw, rng: np.random.Generator):
     tokens = [c.token for c in law.columns if c.token is not None for _ in range(int(c.count))]
     k, _, _, corr = tokens[0]
     fixed = np.array([f for _, _, f, _ in tokens])
     hits = fixed + rng.multinomial(k, [p for _, p, _, _ in tokens])
+    return hits, fixed, corr
+
+
+def sign_law(law: GradientLaw) -> GradientLaw | None:
+    """A sign step's norm is fixed given the live columns. For own-norm rescaling and exchangeable
+    signals, condition its usual gain law on the very same counts; a pairing needs the full draw."""
+    if not (law.matrix and law.uses > 1 and law.needs_draw(fixed_norm=True)):
+        return law
+    if law.joint == "pair" or law.mean or law.mean_sd:
+        return None
+    coh = law.coherence
+    u = law.delta.uses if coh is None else coh.signals
+    if u is not None and u.seq > 1 and not _independent(law):
+        return None
+    hits, _, corr = _token_hits(law, np.random.default_rng(0))
+    if corr < 0:     # cancellations can change the support
+        return None
+    if law.context is not None:
+        law.context.state(DRAWN_STEP)
+    return replace(law, columns=lookup_columns(hits[hits > 0], law.delta, corr))
+
+
+def _token_draw(law: GradientLaw, rng: np.random.Generator) -> np.ndarray:
+    """Multinomial counts, and the signal sum at each occupied token. For correlated uses, conditionally
+    permute the hits back onto the uses before summing their jointly coloured signals."""
+    hits, fixed, corr = _token_hits(law, rng)
     live = hits[hits > 0]
     rows = _row_scale(law)
     if _independent(law) and not corr:
@@ -1114,6 +1139,7 @@ def _token_draw(law: GradientLaw, rng: np.random.Generator) -> np.ndarray:
     if u is None:
         cov = (1 - corr) * np.diag(live) + corr * np.outer(live, live)
         return _coloured_matrix(rows, cov, rng)
+    k = int(hits.sum())
     batch = k // u.seq if coh is None else coh.batch
     if np.any(fixed) or batch * u.seq != k:
         raise FirstStepRefused("correlated token lookup without the assignment of fixed hits to uses")
