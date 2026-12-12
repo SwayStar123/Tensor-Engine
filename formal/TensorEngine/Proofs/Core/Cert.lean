@@ -105,20 +105,21 @@ theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : Stri
 theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × Exact)} {j : Nat} {g : GOp}
     {l : Lazy} (hl : lazyOf c rs ex j g = .ok l) (hu : uncovered c rs g l = none) {alts : List (Option Row)}
     (ha : alts ∈ lazyRows c g l) {ys : List Row} (hy : alts.mapM id = some ys) (hne : ys ≠ []) :
-    ∃ w, ∃ r ∈ ys, Except.ok (w, r) ∈ lazyEntries c rs ex j g := by
+    ∃ w, ∃ r ∈ ys, Except.ok (w, r) ∈ lazyEntries (changesAt (lowerCall c) c rs) c rs ex j g := by
   obtain ⟨first, rest, rfl⟩ := List.exists_cons_of_ne_nil hne
   simp only [lazyEntries, hl]
   cases hf : (first :: rest).find? fun r => decide (Solver.eval r.form c.lp.at ≤ r.bound) with
   | some r =>
     exact ⟨s!"the non-lazy row of {g.out}", r, List.mem_of_find?_eq_some hf,
-      List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf]⟩⟩
+      List.mem_append_right _ (List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf]⟩)⟩
   | none =>
     exact ⟨s!"the non-lazy row of {g.out}", first, List.mem_cons_self ..,
-      List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf, hu]⟩⟩
+      List.mem_append_right _ (List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf, hu]⟩)⟩
 
 theorem mem_desideratumEntries {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {e : Entry}
     (hn : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|") (hg : c.ops[j]? = some g)
-    (hs : g.stream.isEmpty = true) (he : e ∈ lazyEntries c rs (exacts c) j g) : e ∈ desideratumEntries c rs := by
+    (hs : g.stream.isEmpty = true)
+    (he : e ∈ lazyEntries (changesAt (lowerCall c) c rs) c rs (exacts c) j g) : e ∈ desideratumEntries c rs := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_flatMap.mpr ⟨"non_lazy", hn, ?_⟩
   simp only [show ("non_lazy" == "-") = false from rfl, show ("non_lazy" == "non_lazy") = true from rfl,
@@ -265,7 +266,9 @@ theorem regimeChange_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime} 
   | some i =>
     simp only [hi] at h
     cases ha : g.absorbed.getD i true with
-    | true => rw [ha] at h; simp at h
+    | true =>
+      rw [ha] at h
+      simp at h
     | false =>
       simp only [ha, Bool.false_eq_true, ite_false, List.mem_flatMap] at h
       obtain ⟨j, _, h⟩ := h
@@ -335,7 +338,9 @@ theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = [
     apply noError
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩
     simp only [hg]
-    exact List.mem_flatMap.mpr ⟨k, hk, by rw [he]; exact List.mem_singleton_self _⟩
+    refine List.mem_flatMap.mpr ⟨k, hk, ?_⟩
+    rw [he]
+    exact List.mem_singleton_self _
   | ok rp =>
     refine ⟨rp, rfl, fun r hr => regime_met ?_⟩
     cases herr : regimeError c (replays c) (attainedScales c (replays c)) g r with
@@ -347,7 +352,9 @@ theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = [
       simp only [hg]
       refine List.mem_flatMap.mpr ⟨k, hk, ?_⟩
       rw [he]
-      exact List.mem_filterMap.mpr ⟨r, hr, by rw [herr]; rfl⟩
+      refine List.mem_filterMap.mpr ⟨r, hr, ?_⟩
+      rw [herr]
+      rfl
 
 /-- The headline: a coefficient the report certifies (`verdict` none over `errors` and `unmet`) is lexicographically
     maximal, in its closure's order and without pins, over the listed rows together with the checker's rebuild of the

@@ -39,6 +39,7 @@ def lazyChanges (channels : List String) (rp : Replayed) : List Exp × Replayed 
 structure Lazy where
   forward : List Exp
   own : List Exp
+  inherited : Bool                      -- no own terms: check attained inherited alternatives at x*
   calls : List Nat
   reruns : List Replayed
 
@@ -178,7 +179,8 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
       | .error e => some e
       | .ok _ => Option.none
     let substituted := if own.isNone then substitutedRequire c r calls else Option.none
-    let why := (failed.orElse fun _ => substituted).orElse fun _ => calls.findSome? fun k => match rs.getD k (.error s!"no call {k}") with
+    let why := (failed.orElse fun _ => substituted).orElse fun _ => calls.findSome? fun k =>
+      match rs.getD k (.error s!"no call {k}") with
       | .error e => some s!"call {k}: {e}"
       | .ok _ => incomplete c k
     .error (why.getD s!"no replayed term of calls {calls} in the variable's channels justifies the row")

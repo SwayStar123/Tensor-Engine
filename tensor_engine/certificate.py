@@ -129,6 +129,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
         head = {"in": ";".join(token(t.name) for t in op.inputs) or "-",
+                "trainable": "1" if op.param is not None and op.param.trainable else "0",
                 "absorbed": ";".join("1" if t.name in op.attrs.get("absorbed", {}) else "0" for t in op.inputs) or "-",
                 "reads": ";".join(token(t.name) for t in reads) or "-",
                 "enc": ";".join(token(t.encoding or "_") for t in op.inputs) or "-", "out": token(op.output.name),

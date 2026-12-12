@@ -163,6 +163,7 @@ def test_the_cores_attainment_premises_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Divisor.lean").read_text(encoding="utf-8")
     assert f'def divisorPremise : String := "{attained_divisors(["x"]).name}"' in source
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Change.lean").read_text(encoding="utf-8")
+    assert f'def grownPremise : String := "{assumptions.GROWN_MAP_ATTAINMENT.name}"' in source
     assert f'def cancellationPremise : String := "{assumptions.attained_change_uncancelled(["x"]).name}"' in source
 
 

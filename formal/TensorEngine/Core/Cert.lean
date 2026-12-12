@@ -207,26 +207,23 @@ def exacts (c : Cert) : List (String × Exact) :=
     | some g => known ++ [(g.out, exactOf c known j g)]
     | Option.none => known
 
-/-- Op `j`'s terms in `channels` from its recipe calls in each change channel, each rerun at its inputs' exact scales
-    `xs` (positive reads only: a negative one reads a divisor, refused) where given; with `lower`, each replayed at its
-    op's share none (`replay`'s `lower`: terms at most the ones at any share); a replay that dropped a part is kept
-    with the reruns (`uncovered` refuses it). -/
-def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : List String) (xs : Option (List Exp))
-    (lower : Bool) : Except String (List Exp × List Replayed) := do
+/-- Own terms replayed lower at exact inputs where given. A dropped part precludes coverage. -/
+def ownTerms (c : Cert) (j : Nat) (g : GOp) (xs : Option (List Exp)) : Except String (List Exp × List Replayed) := do
+  let channels := ["shared", "local"]
   let terms ← (callChannels "D").mapM fun ch => do
     let ks := recipeCalls c ("D" ++ ch) j ch
     if ks.isEmpty && (varOf c ("D" ++ ch) g.out).isSome then
       throw s!"no call of {g.out} in channel {ch} reads its inputs as its change rows do"
     (·.flatten) <$> ks.mapM fun k => do
       let some call := c.calls[k]? | throw s!"no call {k}"
-      let rp ← match (if lower then replay c k call Option.none true else rs.getD k (.error "")) with
+      let rp ← match replay c k call Option.none true with
         | .ok rp => pure rp
         | .error e => throw s!"call {k}: {e}"
       let (raw, rp) := lazyChanges channels rp
       if let some v := raw.findSome? (negativeF c) then
         throw s!"call {k} reads variable {v} negatively (the engine reads its divisor)"
       match xs with
-      | some xs => match replay c k call (some xs) lower with
+      | some xs => match replay c k call (some xs) true with
         | .ok rerun =>
           let (kept, rr) := lazyChanges channels rerun
           pure [(kept, [{ rr with dropped := rr.dropped || rp.dropped }])]
@@ -265,31 +262,36 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
   -- the row bounds the own change below by the forward terms: none may over-state (`boundRead`)
   if let some (k, why) := (exactRuns ++ sources).findSome? fun (k, rp) => (boundRead c rp).map (k, ·) then
     throw s!"call {k} {why}"
-  let (own, reruns) ← changeTerms c rs j g ["shared", "local"] xs true
+  let (own, reruns) ← ownTerms c j g xs
   if forward.isEmpty then throw s!"{g.out} has no forward term"
-  if own.isEmpty then
-    let (inherited, dropped) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none false
-    if !inherited.isEmpty || !dropped.isEmpty || c.ops.any (!·.stream.isEmpty) then
-      throw s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried \
-        terms): not rebuilt by the checker"
-  pure { forward := forward.eraseDups, own, calls, reruns := exactRuns.map (·.2) ++ reruns }
+  let raw := (changeCalls c j).map fun k => rs.getD k (.error s!"no call {k}")
+  let inherited := own.isEmpty && (c.ops.any (!·.stream.isEmpty) || raw.any fun r =>
+    r.toOption.all fun rp => !(inChannels (callChannels "D") rp).isEmpty)
+  if inherited && raw.any (fun r => r.toOption.all fun rp => !(inChannels ["shared", "local"] rp).isEmpty) then
+    throw s!"the non-lazy desideratum covers {g.out} but its own change was dropped"
+  pure { forward := forward.eraseDups, own, inherited, calls, reruns := exactRuns.map (·.2) ++ reruns }
 
 /-- Op `j`'s non-lazy rows as recipe rows: per forward term, the alternative `x*` meets; where it meets none, the first,
     if the op is shown covered, else refused. -/
-def lazyEntries (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : List Entry :=
+def lazyEntries (bounds : List Change) (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
+    (g : GOp) : List Entry :=
   match lazyOf c rs ex j g with
   | .error e => [.error s!"{g.out}'s non-lazy row: {e}"]
-  | .ok l => (lazyRows c g l).filterMap fun alternatives =>
-    let what := s!"the non-lazy row of {g.out}"
-    match alternatives.mapM id with
-    | Option.none => some (.error s!"{what} is not along {c.axis}")
-    | some [] => Option.none
-    | some (first :: rest) =>
-      match (first :: rest).find? fun r => decide (Solver.eval r.form c.lp.at ≤ r.bound) with
-      | some r => some (.ok (what, r))
-      | Option.none => some (match uncovered c rs g l with
-        | some why => .error s!"x* misses {what}, and {why}"
-        | Option.none => .ok (what, first))
+  | .ok l =>
+    let inherited : List Entry := if l.inherited && !inheritedMet c bounds g l.forward then
+      [.error s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried \
+        terms): no attained inherited alternative meets the row"] else []
+    inherited ++ (lazyRows c g l).filterMap fun alternatives =>
+      let what := s!"the non-lazy row of {g.out}"
+      match alternatives.mapM id with
+      | Option.none => some (.error s!"{what} is not along {c.axis}")
+      | some [] => Option.none
+      | some (first :: rest) =>
+        match (first :: rest).find? fun r => decide (Solver.eval r.form c.lp.at ≤ r.bound) with
+        | some r => some (.ok (what, r))
+        | Option.none => some (match uncovered c rs g l with
+          | some why => .error s!"x* misses {what}, and {why}"
+          | Option.none => .ok (what, first))
 
 /-- The op outputs shown covered by the non-laziness desideratum, where the derivation enables it. -/
 def covered (c : Cert) (rs : List Replay) : List String :=
@@ -300,17 +302,6 @@ def covered (c : Cert) (rs : List Replay) : List String :=
       | .error _ => Option.none
 
 def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none true
-
-/-- A lower witness cannot use the divisor premise, even transitively. -/
-def unassisted (c : Cert) : Cert := { c with stated := c.stated.filter (· != divisorPremise) }
-
-def statedReplay (c : Cert) (r : Replay) : Replay := do
-  let rp ← r
-  if let some why := unstated c (restsOn c rp.op rp.witnessClaims) then throw why
-  pure rp
-
-def attainedScales (c : Cert) (rs : List Replay) : Scales :=
-  scales (unassisted c) (rs.map (statedReplay c))
 
 /-- The parameter's own scale or a graph input's unit scale or a recursively attained output. -/
 def regimeScale (c : Cert) (ss : Scales) (g : GOp) (r : Regime) : Except String Rat := do
@@ -347,9 +338,11 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
   let ex := exacts c
   ((Protocol.str c.assume "ds" "-").splitOn "|").flatMap fun family =>
     if family == "-" then []
-    else if family == "non_lazy" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
-      | some g => if g.stream.isEmpty then lazyEntries c rs ex j g else []
-      | Option.none => []
+    else if family == "non_lazy" then
+      let bounds := changesAt (lowerCall c) c rs
+      (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
+        | some g => if g.stream.isEmpty then lazyEntries bounds c rs ex j g else []
+        | Option.none => []
     else if family == "nondegenerate" then nondegenerateEntries c rs
     else [.error s!"which tensors the {family} desideratum covers: not rebuilt by the checker"]
 
@@ -419,7 +412,7 @@ def solvePremises (c : Cert) (rs : List Replay) : List String :=
     | .ok rp => (restsOn c rp.op rp.witnessClaims).map (·.2)
     | .error _ => []
   let readings := Generated.readings.filterMap fun r => if r.premise.isEmpty then none else some r.premise
-  (divisors ++ claims ++ ((cancellationPremise :: readings).eraseDups.filter (statedFact c))).eraseDups
+  (divisors ++ claims ++ ((grownPremise :: cancellationPremise :: readings).eraseDups.filter (statedFact c))).eraseDups
 
 /-- The claims coefficient `k`'s rows read (those its steps' duals weigh) and the stated premises they rest on. -/
 def readsOf (c : Cert) (reads : List (Option Read)) (solve : List String) (k : Nat) :

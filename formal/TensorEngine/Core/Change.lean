@@ -67,4 +67,80 @@ def regimeChanges (lower : Lower) (c : Cert) (rs : List Replay) (ss : Scales) (g
       | some src => if g.ins[i]? == some src.out then ownValues lower c rs ss j src else []
       | none => []
 
+/-- A lower witness cannot use the divisor premise, even transitively. -/
+def unassisted (c : Cert) : Cert := { c with stated := c.stated.filter (· != divisorPremise) }
+
+def statedReplay (c : Cert) (r : Replay) : Replay := do
+  let rp ← r
+  if let some why := unstated c (restsOn c rp.op rp.witnessClaims) then throw why
+  pure rp
+
+def attainedScales (c : Cert) (rs : List Replay) : Scales :=
+  scales (unassisted c) (rs.map (statedReplay c))
+
+def grownPremise : String := "grown-map attainment"
+
+/-- The moving starts and updates counted by `solve._accumulation_checked`, in graph order.
+    A stream op is its named start or an update. -/
+def singleSummand (c : Cert) (stream : String) : Bool :=
+  let (_, n) := c.ops.foldl (init := (([] : List String), 0)) fun (moving, n) g =>
+    let moves := !g.stream.isEmpty || g.trainable || (g.ins.take g.encs.length).any moving.contains
+    let counts := g.stream == stream && (g.out != stream || g.ins.head?.any moving.contains)
+    (if moves then g.out :: moving else moving, if counts then n + 1 else n)
+  n ≤ 1
+
+/-- An attained lower bound for a D or stream variable, with the streams its derivation used. -/
+structure Change where
+  index : Nat
+  value : Rat
+  streams : List String
+
+def bestChange (known : List Change) (i : Nat) : Option Change := do
+  let choices := known.filter (·.index == i)
+  let q ← (choices.map (·.value)).max?
+  choices.find? (·.value == q)
+
+/-- A positive read can use a previous lower bound. Never feed a stream back to itself. -/
+def changeRead (c : Cert) (known : List Change) (stream : String) (e : Nat × Rat) : Bool :=
+  parameterRead c e.1 || (c.vars[e.1]?).any (·.1 == "F") ||
+    (0 < e.2 && (bestChange known e.1).any fun b => !b.streams.contains stream)
+
+def changePoint (c : Cert) (ss : Scales) (known : List Change) (i : Nat) : Rat :=
+  if parameterRead c i || (c.vars[i]?).any (·.1 == "F") then scalePoint c ss i
+  else ((bestChange known i).map (·.value)).getD 0
+
+def changeSources (known : List Change) (stream : String) (f : Form) : List String :=
+  let deps := f.flatMap fun (i, _) => ((bestChange known i).map (·.streams)).getD []
+  (if stream.isEmpty then deps else stream :: deps).eraseDups
+
+def changeOwner (c : Cert) (g : GOp) (i : Nat) : Bool :=
+  ownedBy c g i && (c.vars[i]?).any fun (k, _) =>
+    if g.stream.isEmpty then k.startsWith "D" else
+      (k == "S" || k == "Sprop") && statedFact c grownPremise && singleSummand c g.stream
+
+/-- Each change term reads both signs of F at attained scales. Other changes come only from earlier
+    entries: neither a free LP bound nor a stream's direct or indirect self-read gives a witness. -/
+def changeStep (lower : Lower) (c : Cert) (rs : List Replay) (ss : Scales) (known : List Change)
+    (j : Nat) (g : GOp) : List Change :=
+  (List.range c.vars.length).flatMap fun i =>
+    if !changeOwner c g i then [] else
+    let channels := channelsOf (c.vars.getD i ("", "")).1
+    (changePairs lower c rs j g channels).filterMap fun p => do
+      let f := pairForm p
+      guard (f.all (changeRead c known g.stream))
+      let _ ← (checkReads c ss f).toOption
+      pure ⟨i, valueAt (changePoint c ss known) p, changeSources known g.stream f⟩
+
+def changesAt (lower : Lower) (c : Cert) (rs : List Replay) : List Change :=
+  let ss := attainedScales c rs
+  (List.range c.ops.length).foldl (init := []) fun known j => match c.ops[j]? with
+    | some g => known ++ changeStep lower c rs ss known j g
+    | none => known
+
+/-- Each forward term must be met by a witnessed inherited alternative, not a carried upper bound. -/
+def inheritedMet (c : Cert) (bounds : List Change) (g : GOp) (fs : List Exp) : Bool :=
+  fs.all fun f => (termRow c.axis (f.sub g.budget) []).any fun r =>
+    ["prop", "prop_grown"].any fun ch => (varOf c ("D" ++ ch) g.out).any fun i =>
+      (bestChange bounds i).any fun b => residual r c.lp.at ≤ b.value
+
 end TensorEngine.Core.Cert

@@ -41,16 +41,21 @@ replay error, a missing divisor scale, a unit tensor, split forward reads, a var
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `absorbed` (any absorption mark per input), `zero` (exactly zero at init, `onset.zero_at_init`),
+`split`, `absorbed` (any absorption mark per input), `trainable` (a trainable parameter),
+`zero` (exactly zero at init, `onset.zero_at_init`),
 `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
 
 Desideratum coverage (`Cert.uncovered`, `Desired`): an op is covered when outside a stream, with own change
 terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
 reading: `Generated/Readings.lean`), and its own change reads no update unless the attained update is accepted. Each
-covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
-inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested). The
-nondegenerate check (`nondegenerate_met`) visits every regime read of each recipe forward call, saturating
+covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed.
+Without own terms, `changesAt` can witness the row with an inherited change. Positive changes use a recursively
+attained lower bound (`changesAt_sound`), each forward read an unassisted scale. A stream needs `grown-map attainment`
+and at most one update or moving start; a witness cannot read its own stream even transitively. A carried
+change alone is not rebuilt. These checks do not justify listed rows or extend `covered`.
+
+The nondegenerate check (`nondegenerate_met`) visits every regime read of each recipe forward call, saturating
 or not. Other logged evaluations impose no new reads. The gain plus the operand's attained exponent must be
 nonnegative: unit graph input, parameter sigma, or a recursively computed scale without `attained divisors`.
 Alternatively an attained update or non-absorbed own change may meet the threshold. A change witness
@@ -107,8 +112,9 @@ is read as the list's maximum, not a componentwise maximum of coefficients. Inex
 before analysis and execution. `unpruned_max`: all retained terms are present with unchanged effects and the
 same maximum wherever the local pruning orders hold. Elsewhere inexact symbolic pruning is refused.
 
-Unproved: full substitution through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`, `propagationGain`
-and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. `Proofs/Core/Lookup.lean`:
+Unproved: full substitution through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
+`propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report.
+`Proofs/Core/Lookup.lean`:
 every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`), which holds exactly for a graph
 input of a lookup encoding (`selects_iff`); the declared encoding is trusted. `Proofs/Core/Structure.lean`: the
 structure decision is the table `Spec` (`decide_sound`, `Spec.deterministic`), three readings fact-premised, the other
