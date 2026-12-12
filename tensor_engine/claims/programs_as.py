@@ -4,16 +4,14 @@ Lean: statements generated into `formal/TensorEngine/Generated/ProgramsAS.lean`;
 `formal/TensorEngine/Proofs/ProgramsAS.lean` (lemmas under `formal/TensorEngine/Proofs/ProgramsAS/`, the rate-ideal
 infrastructure under `formal/TensorEngine/Proofs/Programs/Rate/`).
 
-Every limit of area Programs is in probability; Yang states the master theorem almost surely over the product of the
-per-width probability spaces (docs/papers/tp2.md §2.15 [N:373-384]). These claims strengthen the in-probability
-theorems (the bridge to the engine: `netsor_general_master_theorem`, `netsor_moment_master_theorem`,
-`netsor_rank_stability`, the training corollaries of area Programs and `block_master_theorem`) to bad-event
-probabilities in a rate ideal: O(n⁻²), hence summable, hence a.s. under EVERY coupling of the widths and, under the
-product coupling, equivalent to a.s. Yang's nonlinearities and test functions are polynomially bounded; ours are
-jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). At fixed tolerance
-the row LLN gives O(n^-q) for every q. This passes to NETSOR⊤ averages without a rank hypothesis and to NETSOR⊤+
-under the same pivot control at every order. The typical-set proof also gives every order for jointly PL programs
-without a rank hypothesis. Area Outer proves TP4b Thm 2.6.10's
+For pseudo-Lipschitz maps and tests, fixed-tolerance tails are O(n⁻ˢ) at every order s for general NETSOR⊤
+without a rank assumption. With scalar moment feedback (NETSOR⊤+), the same estimate holds under pivot control
+at that order (`Rate.RankStableI` in `Programs/Resampling/Pivots.lean`). Feedback can break exact linear relations
+at finite width. For jointly pseudo-Lipschitz programs, the separate rank-free result gives O(n⁻²).
+Summability gives almost-sure convergence under every coupling of widths. Under Yang's independent product
+coupling it is also necessary (docs/papers/tp2.md §2.15 [N:373-384]).
+
+Area Outer proves TP4b Thm 2.6.10's
 Gaussian Õ(n^-1/2) scalar rate on primitive programs under the corresponding a.s. or complete input rate
 (`nexort_scalar_rate_as`, `nexort_scalar_rate`). No rule computes from these claims and they have no exponent reading.
 """

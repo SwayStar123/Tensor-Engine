@@ -99,20 +99,6 @@ lemma exec_xin_clampAt (center : ℕ → ℝ) {δ : ℝ} (hδ : 0 < δ) {u n : �
   rw [clampBox_eq hnorm, hr]
   exact congrArg (fun x => p.σ a * p.φ a x _) (funext fun b => hm b (b.isLt.le.trans ha))
 
-/-- Pivots through the agreed prefix, for a clamp around an arbitrary center. -/
-lemma exec_pivot_clampAt (center : ℕ → ℝ) {δ : ℝ} (hδ : 0 < δ) {u n a : ℕ}
-    {W : Idx M n → ℝ} (ha : a ≤ u)
-    (hgood : ∀ b < u, |(p.clampedAt center δ).moment u b n W - center b| < δ)
-    (hr : (p.clampedAt center δ).rows u n W = p.rows u n W)
-    (hm : ∀ b ≤ u, (p.clampedAt center δ).moment u b n W = p.moment u b n W) :
-    (p.clampedAt center δ).pivot n a W = p.pivot n a W := by
-  let q := p.clampedAt center δ
-  change empPivot p.mat p.tr p.σ q.φ q.ψ n a W = empPivot p.mat p.tr p.σ p.φ p.ψ n a W
-  rw [← empPivot_stage p.mat p.tr p.σ q.φ q.ψ ha W, ← empPivot_stage p.mat p.tr p.σ p.φ p.ψ ha W]
-  exact cholRec_congr _ a (fun b c hb hc => congrArg₂ ip
-    (exec_xin_clampAt p center hδ hgood hr hm (hb.trans ha))
-    (exec_xin_clampAt p center hδ hgood hr hm (hc.trans ha))) a
-
 private lemma good_of_not_escape {δ : ℝ} {u n : ℕ} {W : Idx M n → ℝ}
     (hW : W ∉ escape p (p.clamped δ) u u δ n) :
     ∀ b < u, |(p.clamped δ).moment u b n W - p.mstar b| < δ :=
@@ -131,20 +117,5 @@ lemma exec_xin_clamp {δ : ℝ} (hδ : 0 < δ) {u n : ℕ}
     xin (xM p.σ (p.clamped δ).φ (p.clamped δ).ψ) ((p.clamped δ).rows u n W) a =
       xin (xM p.σ p.φ p.ψ) (p.rows u n W) a :=
   exec_xin_clampAt p p.mstar hδ (good_of_not_escape p hW) hr hm ha
-
-lemma exec_pivot_clamp {δ : ℝ} (hδ : 0 < δ) {u n : ℕ} (hu : u ≤ p.K)
-    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n)
-    (hr : (p.clamped δ).rows u n W = p.rows u n W)
-    (hm : ∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W) :
-    (p.clamped δ).pivot n u W = p.pivot n u W :=
-  exec_pivot_clampAt p p.mstar hδ le_rfl (good_of_not_escape p hW) hr hm
-
-lemma exec_eq_clamp_of_not_bad {δ : ℝ} (hδ : 0 < δ) {u n : ℕ} (hu : u ≤ p.K)
-    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n) :
-    (p.clamped δ).rows u n W = p.rows u n W ∧
-    (∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W) ∧
-    (p.clamped δ).pivot n u W = p.pivot n u W := by
-  let h := exec_rows_clamp p hδ hW
-  exact ⟨h.1, h.2, exec_pivot_clamp p hδ hu hW h.1 h.2⟩
 
 end TensorEngine.Programs.GenX.ParamControlled

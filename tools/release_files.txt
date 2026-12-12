@@ -2144,6 +2144,7 @@ formal/TensorEngine/Proofs/Programs/Resampling/ColumnDensity.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Coordinates.lean
 formal/TensorEngine/Proofs/Programs/Resampling/ExtSpec.lean
 formal/TensorEngine/Proofs/Programs/Resampling/FreshColumn.lean
+formal/TensorEngine/Proofs/Programs/Resampling/Gram.lean
 formal/TensorEngine/Proofs/Programs/Resampling/JointLaw.lean
 formal/TensorEngine/Proofs/Programs/Resampling/JointRow.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Localization.lean

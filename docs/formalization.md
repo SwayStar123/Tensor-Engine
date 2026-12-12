@@ -1463,8 +1463,11 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   (`netsor_moment_factor_rewrite`); with it one μP SGD step holds at every degree with act, act', ℓ' Lipschitz only,
   ℓ'(f*) = 0 included (`netsor_mlp_sgd_step_all_degrees`)
 - [x] Almost-sure convergence (`claims/programs_as.py`, `Proofs/ProgramsAS/`; rate ideals in `Proofs/Programs/Rate/`):
-  an even-moment LLN gives fixed-threshold tails O(n⁻ˢ) at every order for general NETSOR⊤
-  (`netsor_general_master_fast`) and for NETSOR⊤+ with the same pivot control (`netsorGenM_master_fast`).
+  for pseudo-Lipschitz maps and tests, fixed-threshold tails are O(n⁻ˢ) at every order for general NETSOR⊤
+  (`netsor_general_master_fast`). For NETSOR⊤+, `netsor_pc_master` accepts any polynomial rate ideal under
+  pivot control at the corresponding stage (`Programs/Resampling/Pivots`). In particular, `netsorGenM_master_fast`
+  gives all orders for jointly pseudo-Lipschitz maps under `PivotsOKI FastRate`. The rank-free jointly
+  pseudo-Lipschitz result `netsor_moment_master_complete` gives O(n⁻²).
   Order 2 gives a.s. convergence under every coupling of widths (`netsor_general_master_as`).
   Summability is equivalent to a.s. convergence under Yang's product coupling (`as_coupling`).
   NETSOR⊤+ under rank stability in the same rate ideal
@@ -2639,13 +2642,11 @@ Stages: (1) single-matrix Gaussian conditioning (completed; the original Monte C
 root cause is unverified); (2) NETSOR in probability; (3) NETSOR⊤; (4) training (TP4). Plus the remaining L2 / L3
 items above. Rounds 4-6 are done (`docs/done.md`). Open:
 
-- **Almost-sure convergence** (task 39, `claims/programs_as.py`; fixed-tolerance tails O(n⁻ˢ) at every order
-  for general NETSOR⊤ and jointly PL NETSOR⊤+ without a rank hypothesis; see G8). Open:
-  (i) a.s. for the other frozen-route and piecewise limits (Adam, Muon, batch, NormAdam, attention,
-  `netsor_piecewise_master_theorem`, the fixed-fan-in `training_*`) and a rank-free block analogue;
-  (ii) the remaining copies of the in-probability induction (`General/RowCvp`, `General/X/MRowCvp`, `Transpose`,
-  `NonSmooth`, `cvp_norm_parG(M)`, `Stab.gvars_msApprox`) are not yet `ProbRate` instances, and
-  `Exec.netLawD_run_bad` repeats `NetLaw/Transport.netLaw_tendsto_unused`'s read-off.
+- **Almost-sure convergence** (`claims/programs_as.py`). The rank-free fixed-tolerance bounds for
+  pseudo-Lipschitz tests are O(n⁻ˢ) for every s in NETSOR⊤ and O(n⁻²) for jointly PL NETSOR⊤+.
+  Local class 𝒜 gives complete convergence under summable pivot failures, including piecewise programs
+  with no kink atoms. Open: rank-free a.s. limits for the other frozen-route and piecewise applications
+  (Adam, Muon, batch, NormAdam, attention, the fixed-fan-in `training_*`) and a rank-free block analogue.
 - **Engine soundness** (task 43, `Soundness/`; "Engine soundness", whose "Open (todo P0.4)" holds the short form).
   Proved at every depth (`stage1_all`) for strictly increasing C¹ φ, odd or one-signed, one step, plus the shipped-lr
   facts at x* (`shipped_xstar`). Open:
