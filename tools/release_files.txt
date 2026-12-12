@@ -730,6 +730,7 @@ formal/TensorEngine/Proofs/AdamNet/FwdAgree.lean
 formal/TensorEngine/Proofs/AdamNet/FwdEval.lean
 formal/TensorEngine/Proofs/AdamNet/FwdGrad.lean
 formal/TensorEngine/Proofs/AdamNet/FwdKink.lean
+formal/TensorEngine/Proofs/AdamNet/FwdParity.lean
 formal/TensorEngine/Proofs/AdamNet/FwdReg.lean
 formal/TensorEngine/Proofs/AdamNet/FwdTags.lean
 formal/TensorEngine/Proofs/AdamNet/Ideal.lean
