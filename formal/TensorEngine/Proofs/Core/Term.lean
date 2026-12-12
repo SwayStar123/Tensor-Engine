@@ -206,13 +206,14 @@ theorem Test.coversPair_sound (b : Build) (k q : Nat) (test : Test) (x : Coord)
     simp [Test.coversPair] at covered
     obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hw⟩ := covered
     have pos : 0 < b.value w := by
-      cases w <;> simp_all [dims, lit]
+      cases w <;> simp_all
     refine ⟨fun l => if l = n then x m else x l, ?_, ?_, ?_, ?_⟩
     · simp
     · simp [aligned, query]
     · intro l h
       simp [h]
-    · simp [Test.BandHolds, pos]
+    · simp [Test.BandHolds]
+      omega
   | _ => simp [Test.coversPair] at covered
 
 def flatIndex (b : Build) (ls : List Nat) (x : Coord) : Nat :=
