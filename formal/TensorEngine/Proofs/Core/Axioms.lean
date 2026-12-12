@@ -2,7 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
-import TensorEngine.Proofs.Core.Lineage
+import TensorEngine.Proofs.Core.LineageRows
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
@@ -18,6 +18,7 @@ import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
 
 #print axioms TensorEngine.Core.Lineage.refute_sound
+#print axioms TensorEngine.Core.Lineage.Example.inhabited
 
 namespace TensorEngine.Core.Scale
 

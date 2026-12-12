@@ -8,10 +8,12 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 import weakref
+from typing import Annotated
 
 from .. import affine_lineage, measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
+from ..checks import Record
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
@@ -133,12 +135,12 @@ def _initial_stream(x):
     return op.inputs[0] if op is not None and of(op).stream_role == "start" else x
 
 
-def _write_correlation_failure(op, d):
+def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
     x, b = op.inputs
     if not _normalized(op) or d.attained_forward.get(x.name) != d.forward[x.name] or measurable.rows(d).zeros[x.name]:
         return None
     if failure := affine_lineage.lineage(b, d, stream=x):
-        return f"{b.name} has a leading copy of {x.name} at init with nonzero pairing", failure[1]
+        return f"{b.name} has a leading copy of {x.name} at init with nonzero pairing", failure["write"]
     return None
 
 
@@ -304,7 +306,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
-    def premise_scale_inputs(self, op, zero):
+    def premise_scale_inputs(self, op):
         return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) else ()
 
     def post_solve_premises(self, op, d, readers):

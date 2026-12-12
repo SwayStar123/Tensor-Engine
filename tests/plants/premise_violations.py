@@ -2,7 +2,9 @@
 from tensor_engine import ADAM, Graph, derive_for
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.norm import _centred_share_failure
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.primitives.norm import _layer_failures, _require_mean_law
+from tensor_engine.primitives.residual import _write_correlation_failure
 from tests.plants import Plant
 
 
@@ -54,10 +56,27 @@ def _copy(copied):
     flat = g.dim("flat", width=2, base_size=4096)
     g.loss(g.linear(g.reshape(y, (flat,), "merge"), i, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
-    return _centred_share_failure(d.graph.tensors["y"].producer, d)
+    return _layer_failures(d.graph.tensors["y"].producer, d)
+
+
+def _failure(fault, *, written=False, constant=False):
+    from types import SimpleNamespace
+    d = derive_for(model(written=written, fault=fault, shrink=ONE), ADAM)
+    op = d.graph.tensors["y"].producer
+    if written:
+        return _write_correlation_failure(op, d)
+    if constant:
+        ctx = SimpleNamespace(refuted=lambda op, name: (op.output.name, name) in d.refuted_premises)
+        return _require_mean_law(op, ctx)
+    return _layer_failures(op, d)
 
 
 PLANTS = {
-    "tensor_engine.primitives.norm:_centred_share_failure": Plant(
-        lambda: _copy(True), lambda: _copy(False), fired=bool, silent=lambda reason: not reason),
+    "tensor_engine.primitives.norm:_layer_failures": (
+        Plant(lambda: _copy(True), lambda: _copy(False), fired=bool),
+        Plant(lambda: _failure(True), lambda: _failure(False), fired=bool, core=True)),
+    "tensor_engine.primitives.residual:_write_correlation_failure": Plant(
+        lambda: _failure(True, written=True), lambda: _failure(False, written=True), fired=bool, core=True),
+    "tensor_engine.primitives.norm:_require_mean_law": Plant(
+        lambda: _failure(True, constant=True), lambda: _failure(False, constant=True), raises=FirstStepRefused, core=True),
 }

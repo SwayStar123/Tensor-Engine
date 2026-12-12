@@ -2192,7 +2192,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             ctx.noise_rows.update(range(first, len(ctx.rows)))
     relevant = set(ctx.divided)
     diagnostic = {t.name for op in graph.ops
-                  for t in primitives.of(op).premise_scale_inputs(op, init_zero.__getitem__)}
+                  for t in primitives.of(op).premise_scale_inputs(op)}
     role_terms_of = {}
     for out in reversed(tuple(forward_metadata)):
         if out.name in relevant or out.name in diagnostic:
@@ -4558,9 +4558,20 @@ def _tied_updates(d: Derivation) -> None:
             "deviations (`Core/Ties.lean`: not formalised)"))
 
 
-def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, str | None]):
-    """Withhold product coefficients reading a premise with a counterexample on its recorded ray."""
+class _Refuted(Decided):
+    """Replace this use's stated premise even if no exponent depends on it."""
+
+
+def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, str | None], *,
+                   coefficients: bool = True):
+    """Record the witness, withholding only the coefficients that read the premise."""
     name = op.output.name
+    why, ray = failure
+    where = f" on ray {ray}" if ray else ""
+    reason = f"{name}: {why}{where}"
+    decision = _Refuted(premise.name, Decision.FAILED, reason, ray)
+    if not coefficients:
+        return (decision,)
     own = {(row, name): (premise,) for row in ("forward", "delta")}
     cuts, param_cut = backward_cuts(op)
     own.update({("grad", t.name): (premise,) for t, cut in zip(op.inputs, cuts) if not cut})
@@ -4572,11 +4583,7 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
                        inert=inert, structural_vjp=True)
     params = tuple(sorted(p for p in trainable if ("param", p) in closure))
-    why, ray = failure
-    where = f" on ray {ray}" if ray else ""
-    reason = f"{name}: {why}{where}"
-    return (Decided(premise.name, Decision.FAILED, reason, ray),
-            NotDerived(f"{reason} (refuted premise: {premise.name})", params))
+    return decision, NotDerived(f"{reason} (refuted premise: {premise.name})", params)
 
 
 def _post_solve_premises(d: Derivation) -> None:
@@ -4587,13 +4594,12 @@ def _post_solve_premises(d: Derivation) -> None:
     refuted = set()
     for op in d.graph.ops:
         found = primitives.of(op).post_solve_premises(op, d, readers)
-        refused = any(isinstance(item, NotDerived) for item in found)
         for premise in found:
             if isinstance(premise, NotDerived):
                 d.issues.append(premise)
             elif isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)
-                if refused and premise.outcome is Decision.FAILED:
+                if isinstance(premise, _Refuted):
                     refuted.add((op.output.name, premise.name))
             elif premise not in d.stated:
                 d.stated += (premise,)

@@ -10,21 +10,59 @@ open TensorEngine.Rules
 abbrev Key := Nat × Nat
 
 inductive Term where
-  | source (key : Key) (size : Scale) (orthogonal : Bool)
+  | source (key : Key) (size : Scale) (orthogonal white : Bool)
   | mul (c : Rat) (power : Exp) (x : Term)
   | add (x y : Term)
   | bend (left right : Rat) (x : Term)
+  deriving DecidableEq
+
+/-- Collect the coefficient of an atom at a given power *before* asking what
+    dominates. A bend starts a new affine region, normalized recursively. -/
+abbrev Part := (Term × Exp) × Rat
+
+def insert (k : Term × Exp) (c : Rat) : List Part → List Part
+  | [] => if c = 0 then [] else [(k,c)]
+  | (j,d) :: xs =>
+    if k = j then (if c + d = 0 then xs else (j,c+d) :: xs)
+    else (j,d) :: insert k c xs
+
+def combine (xs ys : List Part) :=
+  xs.foldr (fun p acc => insert p.1 p.2 acc) ys
+
+def rebuild : List Part → Term
+  | [] => .mul 0 [] (.source (0,0) [[[]]] false false)
+  | [((x,m),c)] => .mul c m x
+  | ((x,m),c) :: y :: ys => .add (.mul c m x) (rebuild (y :: ys))
+
+def collect : Term → List Part
+  | .source k s o h => [((.source k s o h, []), 1)]
+  | .add x y => combine (collect x) (collect y)
+  | .mul c m x => (collect x).map fun ((y,n),d) => ((y, Exp.add m n), c*d)
+  | .bend l r x => [((.bend l r (rebuild (collect x)), []), 1)]
+
+def normal (x : Term) := rebuild (collect x)
+
+/-- A fixed statistic can use a certified centred, pairwise uncorrelated source.
+    Two individually certified sources need not be mutually uncorrelated. -/
+def basis : Term → Option Key
+  | .source k _ _ white => if k == (0,0) || white then some k else none
+  | .mul _ _ x => basis x
+  | .bend .. => none
+  | .add x y => do
+    let i ← basis x
+    let j ← basis y
+    if i = (0,0) then some j else if j = (0,0) ∨ i = j then some i else none
 
 def rate (w : Ray) (s : Scale) := Scale.atOn (Scale.axes s) w s
 
-def shift (w : Ray) (m : Exp) := rate w [[m]]
+def shift (w : Ray) (m : Exp) := Scale.dotOn (Exp.axes w) w m
 
 def branch (l r c : Rat) := (if c < 0 then l else r) * c
 
 /-- At scale p, every summand must be bounded. Only weak reads may discard a tie
     orthogonal to the observable. Through a kink we need strong convergence. -/
 def read (w : Ray) (target : Key) : Term → Rat → Bool → Option Rat
-  | .source k s orth, p, strong =>
+  | .source k s orth _, p, strong =>
     if rate w s < p then some 0
     else if rate w s ≠ p then none
     else if k = target then some 1
@@ -37,34 +75,37 @@ def read (w : Ray) (target : Key) : Term → Rat → Bool → Option Rat
   | .bend l r x, p, _ =>
     if target = (0,0) then (read w target x p true).map (branch l r) else none
 
-/-- Candidate orders, not trusted by the checker. -/
-def powers : Term → List (Key × Scale)
-  | .source k s _ => [(k,s)]
-  | .add x y => powers x ++ powers y
-  | .mul _ m x => (powers x).map fun (k,s) => (k, Scale.add [[m]] s)
-  | .bend _ _ x => powers x
+/-- Every path's upper scale and whether its coefficient can be read on a tie. -/
+def powers (k : Key) : Term → Bool → List (Key × Scale × Bool)
+  | .source i s o _, strong => [(i,s,i == k || (!strong && o))]
+  | .add x y, b => powers k x b ++ powers k y b
+  | .mul _ m x, b => (powers k x b).map fun (i,s,o) => (i, Scale.add [[m]] s, o)
+  | .bend _ _ x, _ => powers k x true
 
-/-- A nonzero nonnegative ray with every row nonnegative is a Gordan certificate
-    on the negative transpose. This also finds ties confined to a face. -/
-def weakRay (axes : List String) (rows : List Exp) : Option Ray := do
-  let cols := rows.zipIdx.map fun (m,i) => (m,toString i)
-  let dual := axes.map fun a => Exp.normalize (cols.map fun (m,i) => (i, -m.get a))
-  let some (.cert y) := Scale.propose dual | none
-  return (axes.zip y).filter (·.2 != 0)
+/-- Homogeneous strict and weak constraints share one feasibility problem:
+    scale the ray until every strict gap is ≥ 1. Fourier elimination is
+    proposal only; every answer is re-read by 'accepts'. -/
+abbrev Bound := Exp × Rat
 
-def rays (s : Scale) (rest : Scale) (size : Exp) : List Ray :=
-  let axes := Exp.sortAxes (s.axes ++ rest.axes ++ size.axes)
-  if axes.isEmpty then [[]] else
-  let basic := (axes.map fun a => [(a,1)]) ++ [axes.map (·,1)]
-  if rest.isEmpty then basic else
-  let strict := (Scale.violation s rest).toOption.join
-  basic ++ strict.toList ++ (Scale.sub s rest).filterMap (weakRay axes)
+def feasible : List String → List Bound → Option Ray
+  | [], rows => if rows.all (·.2 ≤ 0) then some [] else none
+  | a :: axes, rows => do
+    let pos := rows.filter fun (m,_) => 0 < m.get a
+    let neg := rows.filter fun (m,_) => m.get a < 0
+    if pos.length * neg.length > 4096 then failure
+    let pairs := pos.flatMap fun (m,b) => neg.map fun (n,d) =>
+      (Exp.sub (Exp.smul (m.get a) n) (Exp.smul (n.get a) m), m.get a * d - n.get a * b)
+    let w ← feasible axes ((rows.filter fun (m,_) => m.get a == 0) ++ pairs).eraseDups
+    let r := pos.foldl (fun lo (m,b) => max lo ((b - shift w m) / m.get a)) 0
+    return if r = 0 then w else (a,r) :: w
 
 inductive Failure where
   | share | mean | write
   deriving DecidableEq
 
-def Failure.strong (f : Failure) := decide (f = .share)
+/-- Without growth or a certified white basis a shift must dominate in RMS. -/
+def Failure.strong (f : Failure) (t : Term) (fixed : Nat) :=
+  f == .share || (f == .mean && 2 ≤ fixed && (basis t).isNone)
 
 def Failure.target (f : Failure) : Key := if f = .write then (1,0) else (0,0)
 
@@ -73,18 +114,30 @@ structure Witness where
   ray : Ray
   order : Rat
 
-def accepts (t : Term) (size : Exp) (v : Witness) : Bool :=
-  v.ray.all (0 ≤ ·.2) && (v.failure != .mean || 0 < shift v.ray size) &&
-    (read v.ray v.failure.target t v.order v.failure.strong).any (· != 0)
+def accepts (t : Term) (size : Exp) (fixed : Nat) (v : Witness) : Bool :=
+  v.ray.all (0 ≤ ·.2) &&
+    (v.failure != .mean || 0 < shift v.ray size || 2 ≤ fixed) &&
+    (read v.ray v.failure.target t v.order (v.failure.strong t fixed)).any (· != 0)
 
-def candidates (t : Term) (size : Exp) (f : Failure) : List Witness :=
-  let ps := (powers t).eraseDups
-  (ps.filter (·.1 == f.target)).flatMap fun (_,s) =>
-    let rest := (ps.filter (·.2 != s)).flatMap Prod.snd
-    (rays s rest size).map fun w => ⟨f, w, rate w s⟩
+def candidates (t : Term) (size : Exp) (fixed : Nat) (f : Failure) : List Witness :=
+  let ps := (powers f.target t (f.strong t fixed)).eraseDups
+  let grow := f == .mean && fixed < 2
+  let axes := Exp.sortAxes ((if grow then size.axes else []) ++ ps.flatMap fun p => p.2.1.axes)
+  let units := axes.map fun a => ([(a, (1 : Rat))], (0 : Rat))
+  let req := if grow then [(size, (1 : Rat))] else
+    if axes.isEmpty then [] else [(axes.map (·,1), (1 : Rat))]
+  (ps.filter (·.1 == f.target)).flatMap fun (_,s,_) =>
+    let gaps := ps.filter (fun (i,u,_) => i != f.target || u != s)
+    let modes := if gaps.any (·.1 == f.target) then [true,false] else [false]
+    modes.flatMap fun unique =>
+      let systems := gaps.foldl (fun cases (i,u,tie) =>
+        let gap : Rat := if !tie || (unique && i == f.target) then 1 else 0
+        cases.flatMap fun rows => (Scale.sub s u).map fun g => rows ++ g.map (·,gap)) [units ++ req]
+      systems.filterMap fun rows => (feasible axes rows).map fun w => ⟨f,w,rate w s⟩
 
-def refute (t : Term) (size : Exp) (write : Bool) : Option Witness :=
+def refute (input : Term) (size : Exp) (fixed : Nat) (write : Bool) : List Witness :=
+  let t := normal input
   let fs := if write then [Failure.write] else [.share, .mean]
-  fs.findSome? fun f => (candidates t size f).find? (accepts t size)
+  fs.filterMap fun f => (candidates t size fixed f).find? (accepts t size fixed)
 
 end TensorEngine.Core.Lineage

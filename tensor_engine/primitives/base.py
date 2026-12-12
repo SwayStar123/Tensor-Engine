@@ -736,7 +736,7 @@ class Primitive:
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
-        """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
+        """Premises and decisions at the solved scales; a refutation replaces that use's premise."""
         return ()
 
     def contraction_certificate(self, op: Op):
@@ -1099,7 +1099,7 @@ class Primitive:
         Top: no exact scalar multiple is known."""
         return None
 
-    def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
+    def premise_scale_inputs(self, op: Op) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
         Top: no extra attainment is requested."""
         return ()
@@ -1117,8 +1117,8 @@ class Primitive:
         Top: not read as a scalar map."""
         return None
 
-    def half_slopes(self, op: Op):
-        """For a scalar map linear on each half-line, its negative and positive slopes.
+    def half_line_term(self, op: Op) -> str | None:
+        """A positively homogeneous scalar map in the half-line calculus (Core/Moment).
         Top: no homogeneous branches known; the map ends the lineage."""
         return None
 

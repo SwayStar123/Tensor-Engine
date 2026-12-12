@@ -14,7 +14,6 @@ from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_input_range, nonpositive_input,
                            positive_input_floor, subgaussian_input)
 from ..capture import Law
-from ..closed_forms import Piecewise
 from ..constants import exact_second_moment
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
@@ -381,16 +380,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
 
-    def half_slopes(self, op):
-        law = ACTIVATIONS[executed(op)].gaussian
-        if not isinstance(law, Piecewise) or self.scalar_function(op) != (0.0,):
-            return None
-        slopes = {(-math.inf, 0): Fraction(0), (0, math.inf): Fraction(0)}
-        for lo, hi, poly in law.pieces:
-            if (lo, hi) not in slopes or len(poly) != 2 or poly[0] or not math.isfinite(poly[1]):
-                return None
-            slopes[lo, hi] += Fraction(poly[1])
-        return tuple(slopes.values())
+    def half_line_term(self, op):
+        a = ACTIVATIONS[executed(op)]
+        return a.term if a.scale == "homogeneous" else None
 
     def dead_entries(self, op):
         return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there

@@ -153,35 +153,35 @@ def _copied_at_executed_depth(op, graph, recurrence, axes) -> bool:
     return all(map(copied, recurrence.states))
 
 
-def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
-    """Non-affine exact copies in the executed depth recurrence."""
+def _layer_failures(op, d) -> Annotated[dict[Stated, tuple[str, str | None]], Record]:
+    """The lineage and the executed-copy recurrence are independent witnesses."""
     if op.attrs["norm_kind"] != "layer":
-        return None
-    x = op.inputs[0]
-    rows = measurable.rows(d)
-    axes = _copy_statistic_axes(x, op.attrs["over"])
-    if axes and rows.exact(x):
+        return {}
+    x, over = op.inputs[0], op.attrs["over"]
+    axes = _copy_statistic_axes(x, over)
+    fixed = (_fixed_entries(op, d.graph) or 0) if axes else 0
+    found = affine_lineage.lineage(x, d, size=over.size if axes else ONE, fixed=fixed, over=over.extents)
+    failures = {}
+    if "share" in found:
+        failures[BOUNDED_CENTRED_SHARE] = (f"{x.name}: centring removes its leading constant at init", found["share"])
+    if "mean" in found:
+        failures[LAYER_NORM_UNCORRELATED] = (f"{x.name}: a leading uniform mean at init", found["mean"])
+    if axes and measurable.rows(d).exact(x):
         from ..onset import copies_at_init
         zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
-        # Each depth entry describes the whole tensor, not a feature/position subregion.
         if _copied_at_executed_depth(op, d.graph, copies_at_init(d.graph, zero), axes):
-            return f"{x.name}: every entry in each statistic is an exact copy at an executed read at init", None
-    return None
+            reason = f"{x.name}: every entry in each statistic is an exact copy at an executed read at init"
+            failures[BOUNDED_CENTRED_SHARE] = (reason, None)
+            if provenance.count_grows(over.size) or fixed > 1:
+                failures.setdefault(LAYER_NORM_UNCORRELATED, (reason, None))
+    return failures
 
 
-def _layer_failure(op, d):
-    if op.attrs["norm_kind"] != "layer":
-        return None
-    x, over = op.inputs[0], op.attrs["over"]
-    size = over.size if _copy_statistic_axes(x, over) else ONE
-    if failure := affine_lineage.lineage(x, d, size=size):
-        kind, ray = failure
-        if kind == "mean":
-            return LAYER_NORM_UNCORRELATED, (f"{x.name}: a leading shift of centred entries at init", ray)
-        return BOUNDED_CENTRED_SHARE, (f"{x.name}: centring removes its leading constant at init", ray)
-    if reason := _centred_share_failure(op, d):
-        return BOUNDED_CENTRED_SHARE, reason
-    return None
+def _require_mean_law(op, ctx):
+    """Both the init prediction and the first-step sweep read the centred second moment here."""
+    if ctx.refuted(op, LAYER_NORM_UNCORRELATED.name):
+        raise FirstStepRefused(f"{op.output.name}: centred mean square needs refuted premise: "
+                               f"{LAYER_NORM_UNCORRELATED.name}")
 
 
 def _centred_single(op, shape=None) -> bool:
@@ -325,9 +325,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     def post_solve_premises(self, op, d, readers):
         from ..solve import refute_premise
-        if failure := _layer_failure(op, d):
-            return refute_premise(op, d, *failure)
-        return floor_read(op, d, readers) if self.floored(op) else ()
+        failures = _layer_failures(op, d)
+        found = tuple(item for premise, reason in failures.items()
+                      for item in refute_premise(op, d, premise, reason, coefficients=premise is BOUNDED_CENTRED_SHARE))
+        if BOUNDED_CENTRED_SHARE not in failures and self.floored(op):
+            found += floor_read(op, d, readers)
+        return found
 
     def row_multiple(self, op, over):
         """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
@@ -464,14 +467,23 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         or of batch entries sharing a mean (`SHARED_BATCH_MEAN`: aligned, an upper bound); backward, the radial projection
         sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence` (its aligned reading bounds any
         sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
-        if failure := _layer_failure(op, d):
-            premise, (why, ray) = failure
-            where = f" on ray {ray}" if ray else ""
-            undeclared(self.kind, f"{premise.name}{where}: {why}")
-        size, layer = semantics.quantity(Var("over_size"), op), op.attrs["norm_kind"] == "layer"
+        size = semantics.quantity(Var("over_size"), op)
         aligned = rules.aligned_gain(size, Coherence.ALIGNED)
-        sums = ((forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
-                 forward_accumulation(op, "mean", rules.init_gain(size), (LAYER_NORM_UNCORRELATED,))),) if layer else ()
+        layer = op.attrs["norm_kind"] == "layer"
+        sums = ()
+        if layer:
+            failures = _layer_failures(op, d)
+            if BOUNDED_CENTRED_SHARE in failures:
+                why, ray = failures[BOUNDED_CENTRED_SHARE]
+                where = f" on ray {ray}" if ray else ""
+                undeclared(self.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
+            if LAYER_NORM_UNCORRELATED in failures:
+                mean = forward_accumulation(op, "mean", aligned)
+            elif couples_slots(op):
+                mean = forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,))
+            else:
+                mean = forward_accumulation(op, "mean", rules.init_gain(size), (LAYER_NORM_UNCORRELATED,))
+            sums = (mean,)
         sums += (forward_accumulation(op, "mean square", aligned),)
         if gradient_formed(op, d, 0):
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
@@ -752,6 +764,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
+        if kind == "layer":
+            _require_mean_law(op, ctx)
         if kind != "l2" and (why := _not_feature_statistics(op)):
             raise DerivationError(why)
         n = reduction_count(op, ctx)

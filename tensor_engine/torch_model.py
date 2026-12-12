@@ -220,7 +220,8 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, refuted=lambda op, premise: self.derivation is not None
+                           and (op.output.name, premise) in self.derivation.refuted_premises)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer

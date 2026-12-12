@@ -159,7 +159,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
-    assert core.lineage(False, Mono(), "s 0 0 1 1 0 0") is None
+    assert core.lineage(False, Mono(), core.lineage_source(0, 0, Mono(), False)) == {}
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):
@@ -459,3 +459,21 @@ def test_c2_refuses_a_mapped_generator_against_itself():
 def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
     """The core's refusals of malformed C2, `tie` and `separable` requests, and `separable`'s fixed point."""
     assert core.request(request_) == reply
+
+
+def test_lineage_tie_requires_a_nonunit_joint_ray():
+    skew, depth = Mono.of(width=2, heads=-1), Mono.of(depth=-1)
+    noise = core.lineage_source(2, 0, mono_max((skew, -skew)), True)
+    stream = core.lineage_source(1, 0, Mono(), False)
+    unit = core.lineage_source(0, 0, Mono(), False)
+    assert core.lineage(True, Mono(), core.lineage_add(stream, noise)) == {"write": "heads=2, width=1"}
+    shifted = core.lineage_mul(Fraction(1), depth, core.lineage_add(unit, noise))
+    assert core.lineage(False, Mono.of(width=1), shifted) == {"mean": "heads=2, width=1"}
+
+
+@pytest.mark.parametrize("order", [Mono(), Mono.of(width=2)])
+def test_lineage_collects_even_opaque_summands_before_comparing_orders(order):
+    stream = core.lineage_source(1, 0, Mono(), False)
+    noise = core.lineage_source(2, 0, order, False)
+    cancel = core.lineage_add(noise, core.lineage_mul(Fraction(-1), Mono(), noise))
+    assert core.lineage(True, Mono(), core.lineage_add(cancel, stream)) == {"write": None}

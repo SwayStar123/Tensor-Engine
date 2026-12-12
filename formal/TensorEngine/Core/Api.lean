@@ -6,6 +6,7 @@
    `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the parity (`parity`):
    `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   init refutations (`lineage`): `Core/LineageApi.lean`;
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its
@@ -13,7 +14,6 @@
    `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.LineageApi
-import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScaleApi
