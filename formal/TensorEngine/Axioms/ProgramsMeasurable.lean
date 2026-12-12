@@ -3,7 +3,6 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.ProgramsMeasurable
-import TensorEngine.Proofs.BorelFeedback.C1Feedback
 import TensorEngine.Proofs.BorelFeedback.DeadWitness
 import TensorEngine.Proofs.BorelFeedback.Witness
 import TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowMath
