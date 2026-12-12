@@ -21,6 +21,26 @@ structure StepDesc where
   eps : Option Scale      -- `_eps_at` (none: no damping read in this run)
 deriving Inhabited
 
+/-- `holds e`: the decision `e` answered true (an error is not a proof). -/
+def holds (e : Except String Bool) : Bool := e matches .ok true
+
+/-- Remove old groups one at a time, only against the groups still present. Keep the new reading intact
+    so joining it again is structurally idempotent even when a comparison is undecided. -/
+def prune (fresh : Scale) : Scale → Scale → Scale
+  | [], kept => kept ++ fresh
+  | g :: gs, kept =>
+    if holds (Scale.le [g] (kept ++ gs ++ fresh)) then prune fresh gs kept
+    else prune fresh gs (kept ++ [g])
+
+/-- `x ∨ u`, skipping a reading already covered by the history. -/
+def merge (x u : Scale) : Scale :=
+  if u.all (· ∈ x) || holds (Scale.le u x) then x else prune u x []
+
+def join : Option Scale → Option Scale → Option Scale
+  | none, u => u
+  | x, none => x
+  | some x, some u => some (merge x u)
+
 /-- `eps ≤ max g h`, asking `le eps g` first (answers wherever either does, more often than the one `le` on the max). -/
 def leMax (e g : Scale) (h : Option Scale) : Except String Bool := do
   if ← Scale.le e g then return true
@@ -36,9 +56,9 @@ def stepOrder (d : StepDesc) (g h : Option Scale) : Except String (Option Scale)
     if let some e := d.eps then
       let cap := Scale.add d.mu (Scale.smul d.degree (Scale.sub e d.sized))
       if d.matched then return some cap
-      return some (Scale.add cap (Scale.sub (h.elim g (Scale.max g)) e))
+      return some (Scale.add cap (Scale.sub (h.elim g (merge · g)) e))
   let carries := d.degree ≥ 0 && d.damped.all (0 ≤ ·)        -- history is read where the step is monotone in g
-  let g' := if carries then h.elim g (Scale.max g) else g
+  let g' := if carries then h.elim g (merge · g) else g
   if let (some e, some δ) := (d.eps, d.damped) then
     if !(← if carries then leMax e g h else Scale.le e g) then
       let top := Scale.max g' e
@@ -70,24 +90,6 @@ structure State where
 def put {β : Type} (f : Key → β) (q : Key) (v : β) : Key → β := fun a => if a = q then v else f a
 
 def State.zero : State := ⟨fun _ => none, fun _ => none, fun _ => none, fun _ => false, fun _ => none, fun _ => false⟩
-
-/-- `holds e`: the decision `e` answered true (an error is not a proof). -/
-def holds (e : Except String Bool) : Bool := e matches .ok true
-
-/-- Remove old groups one at a time, only against the groups still present. Keep the new reading intact
-    so joining it again is structurally idempotent even when a comparison is undecided. -/
-def prune (fresh : Scale) : Scale → Scale → Scale
-  | [], kept => kept ++ fresh
-  | g :: gs, kept =>
-    if holds (Scale.le [g] (kept ++ gs ++ fresh)) then prune fresh gs kept
-    else prune fresh gs (kept ++ [g])
-
-/-- `x ∨ u`, skipping a reading already covered by the history. -/
-def join : Option Scale → Option Scale → Option Scale
-  | none, u => u
-  | x, none => x
-  | some x, some u =>
-    some (if u.all (· ∈ x) || holds (Scale.le u x) then x else prune u x [])
 
 /-- `onset.Onset` gate: step `k` reads `p`'s gradient. -/
 def reads (p : Param) (k : Nat) : Bool := p.onset.any (· ≤ k)

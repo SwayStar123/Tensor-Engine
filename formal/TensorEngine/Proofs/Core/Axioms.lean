@@ -12,7 +12,6 @@ import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
-import TensorEngine.Proofs.Core.TimeRound
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
@@ -51,7 +50,7 @@ end TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Time
 
-#print axioms sval_join
+#print axioms sval_merge
 #print axioms round_roundTrip
 #print axioms staircase_collapse
 #print axioms staircase_feedback

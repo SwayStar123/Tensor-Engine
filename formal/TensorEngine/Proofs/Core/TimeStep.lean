@@ -7,10 +7,6 @@
    the engine's model only: H3 (static onsets sound), H4 (Adam β₂ ≥ β₁² or β₁ = 0) and H5 (ε ≤ λ|W| for stepping
    parameters) are about real training and stay stated by the engine. Covers claims 1, 2 and 4 of Thm A, not 3 (eps
    attained at the smallest reading). `Witness` shows the class is not empty. -/
-import TensorEngine.Core.TimeApi
-import TensorEngine.Core.TimeStep
-import TensorEngine.Proofs.Core.Scale
-import TensorEngine.Proofs.Core.TimeCodec
 import TensorEngine.Proofs.Core.TimeRound
 
 namespace TensorEngine.Core.Time
@@ -217,7 +213,7 @@ theorem moved_mono {p : Param} {k : Nat} (h : p.moved.any (· ≤ k) = true) : p
   | some j => simp only [ho, Option.any_some, decide_eq_true_eq] at h ⊢; omega
 
 theorem join_self (a : Scale) : join (some a) (some a) = some a := by
-  simp [join]
+  simp [join, merge]
 
 theorem join_staircase (ps : String → Param) (names : List String) (k : Nat) (q : Key) :
     join (staircase ps names k q) (staircase ps names (k + 1) q) = staircase ps names (k + 1) q := by

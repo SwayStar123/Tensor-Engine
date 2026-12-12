@@ -11,7 +11,6 @@
    state after step `k` (`round`): grown, history, update and attained orders, then historyUpper, bounded and inflated
    (`inflatedKeys`) keys. The next request echoes this text. An update above `mu` answers `error overstep` and the
    overstepping keys' updates in the encoding of orders. -/
-import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.TimeStep
 
 namespace TensorEngine.Core.TimeApi

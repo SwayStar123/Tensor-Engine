@@ -1,5 +1,4 @@
 /- The history join prunes only redundant groups. Every successful round preserves the state codec's invariant. -/
-import TensorEngine.Core.TimeApi
 import TensorEngine.Proofs.Core.TimeCodec
 
 namespace TensorEngine.Core.Time
@@ -22,15 +21,15 @@ private theorem prune_bounds (fresh old kept : Scale) :
 theorem join_idem (h g : Option Scale) : join (join h g) g = join h g := by
   rcases h with _ | a <;> rcases g with _ | b
   · rfl
-  · simp [join]
+  · simp [join, merge]
   · rfl
-  · rw [join]
+  · rw [join, merge]
     split
     · rename_i h
-      rw [join, ite_eq_left h]
+      rw [join, merge, ite_eq_left h]
     · have h : b.all (· ∈ prune b a []) = true := List.all_eq_true.mpr fun _ hg =>
         decide_eq_true ((prune_bounds b a []).1 hg)
-      simp [join, h]
+      simp [join, merge, h]
 
 variable {A : Finset String} {r : String → ℝ}
 
@@ -72,14 +71,12 @@ theorem sval_prune (old kept : Scale) {fresh : Scale} (hf : fresh ≠ []) (hr : 
     · simpa using ih (kept ++ [g])
 
 /-- The order stored for two present readings is their exact maximum on every nonnegative ray. -/
-theorem sval_join {x u : Scale} (hx : x.wf) (hu : u.wf) (hr : ∀ a, 0 ≤ r a) :
-    ∃ s, join (some x) (some u) = some s ∧
-      Scale.sval A r s = max (Scale.sval A r x) (Scale.sval A r u) := by
+theorem sval_merge {x u : Scale} (hx : x.wf) (hu : u.wf) (hr : ∀ a, 0 ≤ r a) :
+    Scale.sval A r (merge x u) = max (Scale.sval A r x) (Scale.sval A r u) := by
   have hn : u ≠ [] := by
     rintro rfl
     contradiction
-  rw [join]
-  refine ⟨_, rfl, ?_⟩
+  unfold merge
   split
   · rename_i h
     apply (max_eq_left _).symm
@@ -158,6 +155,22 @@ theorem smul (hx : ValidScale x) (k : Rat) : ValidScale (Scale.smul k x) := by
     · exact h _ _ hx
     · exact h _ _ hx.neg
 
+theorem merge (hx : ValidScale x) (hy : ValidScale y) : ValidScale (Time.merge x y) := by
+  unfold Time.merge
+  split
+  · exact hx
+  · have hxy := hx.max hy
+    obtain ⟨sub, sup⟩ := prune_bounds y x []
+    refine ⟨?_, fun g hg => hxy.2 g (sup hg)⟩
+    have hw := hxy.1
+    simp [Scale.wf] at hw ⊢
+    constructor
+    · intro he
+      rw [he] at sub
+      have := hy.1
+      simp [Scale.wf, List.subset_nil.mp sub] at this
+    · exact fun g hg => hw.2 g (sup hg)
+
 end ValidScale
 
 theorem valid_none : ValidOpt none := by simp [ValidOpt]
@@ -169,22 +182,7 @@ theorem ValidOpt.join {a b : Option Scale} (ha : ValidOpt a) (hb : ValidOpt b) :
     cases b with
     | none => exact ha
     | some y =>
-      rw [Time.join]
-      split
-      · exact ha
-      · have hy := hb y rfl
-        have hxy := (ha x rfl).max hy
-        obtain ⟨sub, sup⟩ := prune_bounds y x []
-        apply ValidScale.some
-        refine ⟨?_, fun g hg => hxy.2 g (sup hg)⟩
-        have hw := hxy.1
-        simp [Scale.wf] at hw ⊢
-        constructor
-        · intro he
-          rw [he] at sub
-          have := hy.1
-          simp [Scale.wf, List.subset_nil.mp sub] at this
-        · exact fun g hg => hw.2 g (sup hg)
+      exact ((ha x rfl).merge (hb y rfl)).some
 
 private theorem bind_ok {α β : Type} {a : Except String α} {f : α → Except String β} {b : β}
     (h : a >>= f = .ok b) : ∃ x, a = .ok x ∧ f x = .ok b := by
@@ -200,10 +198,10 @@ private theorem valid_order {d : StepDesc} {g h u : Option Scale} (hd : ValidDes
     exact valid_none
   | some g =>
     have hv := hg g rfl
-    have hh' : ValidScale (h.elim g (Scale.max g)) := by
+    have hh' : ValidScale (h.elim g (merge · g)) := by
       cases h with
       | none => exact hv
-      | some a => exact hv.max (hh a rfl)
+      | some a => exact (hh a rfl).merge hv
     unfold stepOrder at he
     simp only at he
     have hm := hd.mu
