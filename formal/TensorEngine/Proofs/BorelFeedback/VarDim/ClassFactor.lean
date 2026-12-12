@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
 import Mathlib.Probability.Independence.Basic
+import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

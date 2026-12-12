@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.NullRegression
 import TensorEngine.Proofs.BorelFeedback.VarDim.RetainedProjection
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 
 open Set Filter Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

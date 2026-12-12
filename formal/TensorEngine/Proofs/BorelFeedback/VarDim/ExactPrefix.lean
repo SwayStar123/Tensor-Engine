@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankZeroLocal
-import TensorEngine.Proofs.Programs.Measurable.GSRegress
 
 open MeasureTheory Filter Finset
 open scoped ENNReal Topology Classical

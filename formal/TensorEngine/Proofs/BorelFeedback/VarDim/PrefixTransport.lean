@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
+import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 
 open Set Filter Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeedData
+import TensorEngine.Proofs.BorelFeedback.Envelope
+import TensorEngine.Proofs.Programs.Measurable.ParamError
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical Ring Matrix
@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim
 
-open Programs Programs.Measurable VardimReal VardimReal.Forward
+open Programs Programs.Measurable
 
 variable {M k : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool}
   {σ γ : ℕ → ℝ} {φ : (a : ℕ) → Row a → ℝ} {μ : Measure (Row k)}

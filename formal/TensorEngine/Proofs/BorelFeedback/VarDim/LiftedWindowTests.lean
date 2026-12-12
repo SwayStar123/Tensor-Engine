@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RetainedProjection
 import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantRigidity
+import TensorEngine.Proofs.BorelFeedback.VarDim.RetainedProjection
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassWindowEnvelope
+import TensorEngine.Proofs.BorelFeedback.VarDim.PopulationWindowEvidence
 import TensorEngine.Proofs.BorelFeedback.VarDim.TerminalSample
 
 open Set Finset Filter MeasureTheory

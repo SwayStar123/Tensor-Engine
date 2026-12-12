@@ -1,6 +1,7 @@
 import Mathlib.Probability.Distributions.Gaussian.Fernique
-import TensorEngine.Proofs.Programs.Measurable.Subquad
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowEnvelope
+import TensorEngine.Proofs.Programs.Measurable.Moments
+import TensorEngine.Proofs.Programs.Measurable.Subquad
 
 open Filter MeasureTheory ProbabilityTheory Real
 open scoped Topology ENNReal

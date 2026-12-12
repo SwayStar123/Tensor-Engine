@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes
-import TensorEngine.Proofs.BorelFeedback.VarDim.ExactWindowContinuity
-import TensorEngine.Proofs.BorelFeedback.VarDim.SquareInstance
 import TensorEngine.Proofs.BorelFeedback.ModeModel
+import TensorEngine.Proofs.BorelFeedback.VarDim.ExactWindowContinuity
+import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
+import TensorEngine.Proofs.BorelFeedback.VarDim.SquareInstance
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

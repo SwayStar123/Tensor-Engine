@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ObservedRows
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankZeroLocal
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassWindowEnvelope
 
 open MeasureTheory Filter Finset
 open scoped ENNReal Topology Classical

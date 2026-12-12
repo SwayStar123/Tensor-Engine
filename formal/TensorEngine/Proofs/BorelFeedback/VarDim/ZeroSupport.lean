@@ -1,4 +1,8 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.DeadWindowResidual
 import TensorEngine.Proofs.BorelFeedback.VarDim.LiveZeroSupport
+import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveEventGeometry
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowZeroAppend
+import TensorEngine.Proofs.BorelFeedback.VarDim.ZeroRegressionCutoff
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical

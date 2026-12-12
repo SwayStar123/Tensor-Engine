@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.ProgramMeasurability
-import TensorEngine.Proofs.BorelFeedback.Stage
 
 open MeasureTheory
 

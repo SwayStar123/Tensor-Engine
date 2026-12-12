@@ -1,5 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.SquareTests
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
+import TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes
+import TensorEngine.Proofs.BorelFeedback.VarDim.SquareTests
+import TensorEngine.Proofs.ProgramsModes.Measurable
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

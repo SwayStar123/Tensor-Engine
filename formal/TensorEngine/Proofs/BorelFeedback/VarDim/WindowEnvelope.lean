@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.Transfer
+import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 
 open Finset MeasureTheory Filter

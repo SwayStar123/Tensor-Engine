@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Population
-import TensorEngine.Proofs.BorelFeedback.ProgramResampling
-import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.ProgramsModes.RowModel
 
 open Finset Filter MeasureTheory

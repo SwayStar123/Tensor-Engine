@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCoefficients
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeedData
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical Ring Matrix

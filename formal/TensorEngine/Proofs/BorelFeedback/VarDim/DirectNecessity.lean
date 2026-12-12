@@ -1,4 +1,7 @@
+import TensorEngine.Proofs.Blocks.RectangularTranspose
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectChain
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCosine
+import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -13,6 +16,13 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
 
 variable (U : Usage C M)
+
+lemma chain_admissible (chain : List ℕ) (k : ℕ)
+    (hc : chain.IsChain fun a b => a ∈ U.reads b) (hn : chain.Nodup) :
+    ChainAdmissible U chain k := by
+  obtain ⟨hreads, hm, hp⟩ := chain_regular U chain hc hn
+  exact ⟨hreads, ⟨hm,hp⟩, fun g => moment_free_constant _ _
+    (fun j _ => hm j) (fun j _ => hp j) ⟨1,fun _ => one_ne_zero,rfl⟩⟩
 
 /-- Crop the active Gaussian rectangle once for both the mean and the bounded test. -/
 private lemma direct_rectangle {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k) (n : PosProfile C) :
