@@ -284,7 +284,8 @@ lemma mStar_ad (hreg : F.net.Reg) (hwf : F.WF) (T : ℕ) {b : Tag} {e e' : FE Ta
       F.net.mStar T (F.net.Ostar T) (F.net.slot (F.fw (F.loss r)) 0) := fun ξ r => by
     obtain ⟨e, e', h⟩ := hl r
     exact Net.momR_zStar (ins_fw_mom h) ξ
-  rw [Net.mStar_int F.net hreg (net_wf hwf) T (Net.outerPL_star T hreg.pw) (Net.slot_lt_K (Nat.zero_le T) _)]
+  rw [Net.mStar_int (net_wf hwf) hreg.pw (Net.outerPL_star T hreg.pw) (Net.NoAtom.of_reg hreg T _)
+    (Net.slot_lt_K (Nat.zero_le T) _)]
   simp_rw [Net.psiR_mom (ins_ad_mom h), Net.reR_cst, one_mul, reR_adMom _ _ _ hb, hm]
   simp
 

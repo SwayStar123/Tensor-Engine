@@ -305,8 +305,8 @@ lemma mom_close_s {j : ℕ} (hj : j < net.K T) {q q' : RowFn}
     ToZero (M := net.nMat T) fun n Ws =>
       (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j := by
   have h := (rowsLLN_frz hreg).avg_mul_close hq hq' hqPL hqPL'
-  have h2 := toConst_avgI (net := net.scaleLr η₀) (scaleLr_reg hreg η₀) (scaleLr_wf hwf η₀)
-    (outerPL_star T (scaleLr_reg hreg η₀).pw) hj
+  have h2 := toConst_avgI (net := net.scaleLr η₀) (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀).pw
+    (outerPL_star T (scaleLr_reg hreg η₀).pw) (Net.NoAtom.of_reg (scaleLr_reg hreg η₀) T _) hj
   have hE : ∀ n (Ws : Idx (net.nMat T) n → ℝ), (net.scaleLr (η n)).mE T j n Ws =
       rowAvg (net.seqA T η) (net.seqZ T η) (fun u z => q u z * q' u z) n Ws := fun n Ws => by
     simp only [mE, rowAvg, ← he]

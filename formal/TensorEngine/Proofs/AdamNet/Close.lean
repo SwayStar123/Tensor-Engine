@@ -14,7 +14,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamNet
 
-open GenX InProb
+open GenX GenX.NonSmooth InProb
 open Limits (PseudoLipschitz)
 
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] (net : Net Tag Mat Vec)
@@ -104,15 +104,6 @@ section LLN
 variable (hreg : net.Reg) (hwf : net.WF) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
 include hreg hwf hO
 
-/-- **The stored limit moment of a slot is its summand's expectation over the limit rows.** -/
-lemma mStar_int {j : ℕ} (hj : j < net.K T) :
-    net.mStar T Of j = ∫ ξ, net.psiR (net.uStar T Of ξ) (net.zStar T Of ξ) j ∂(stdPi (net.K T)) := by
-  rw [show net.mStar T Of j = GenX.momStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of)
-    (net.K T) j from GenX.pg_star4_eq _ _ _ _ _ hj]
-  exact GenX.momStar_rowPhi (net.pMat T) net.pTr (fun _ => 1) (jointPL_idealPhi hreg hO) (fun k u z => net.psiR u z k)
-    (net.idealZ Of) hj (fun u u' z z' hu hz => psiR_congr hwf hu hz) (fun e u u' m m' hu hm => idealZ_congr e hu hm)
-    fun mS U hU => net.genPL_psiR hreg j j U _ hU (plx_idealZ hreg hO hU fun _ => plx_const _)
-
 omit hwf in
 /-- **LLN for vectors of ideal row quantities**: for row functionals q_x that are pseudo-Lipschitz through the events
     and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i)) → E f(q(limit row)). No rank hypothesis: the frozen program is
@@ -160,11 +151,33 @@ lemma rowsLLN_pw (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : 
       (fun _ Ws => net.idA T Of Ws) (fun _ Ws => net.idZ T Of Ws) (net.uStar T Of) (net.zStar T Of) :=
   NonSmooth.frozen_rows_lln_pw (progPW hwf hreg hO hno) (net.idealZ Of)
 
+/-- **The stored limit moment of a slot is its summand's expectation over the limit rows.** -/
+lemma mStar_int (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : net.NoAtom T Of) {j : ℕ}
+    (hj : j < net.K T) :
+    net.mStar T Of j = ∫ ξ, net.psiR (net.uStar T Of ξ) (net.zStar T Of ξ) j ∂(stdPi (net.K T)) := by
+  have h := GenX.momStar_full (net.pMat T) net.pTr (fun _ => 1) (φ := net.idealPhi Of) (ψ := net.idealPsi Of) hj
+    ((progPW hwf hreg hO hno).measurable_psi _ _ _)
+  rw [show net.mStar T Of j = GenX.momStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of)
+    (net.K T) j from GenX.pg_star4_eq _ _ _ _ _ hj, h]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  have hu : ∀ i < j, eg (fun c : Fin j => GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.K T)
+      (net.thStar T Of) ξ (Fin.castLE hj.le c)) i = net.uStar T Of ξ i := fun i hi => by
+    simp only [eg, hi, lt_of_lt_of_le hi hj.le, ↓reduceDIte, uStar]
+    rfl
+  have hm : ∀ i < j, eg (fun c : Fin j => GenX.momStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of)
+      (net.idealPsi Of) (net.K T) c) i = net.mStar T Of i := fun i hi => by
+    simp only [eg, hi, ↓reduceDIte, mStar]
+    exact (GenX.pg_star4_eq _ _ _ _ _ (hi.trans hj)).symm
+  exact psiR_congr hwf hu fun e he => idealZ_congr e (fun i hi => hu i (by omega)) fun i hi => hm i (by omega)
+
 /-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
-lemma toConst_avgI (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {j : ℕ} (hj : j < net.K T) :
-    ToConst (net.avgI T Of j) (net.mStar T Of j) := by
-  rw [net.mStar_int hreg hwf T hO hj]
-  exact (rowsLLN hreg hO).toConst_avg (genPL_psiR hreg j)
+lemma toConst_avgI (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : net.NoAtom T Of) {j : ℕ}
+    (hj : j < net.K T) : ToConst (net.avgI T Of j) (net.mStar T Of j) := by
+  rw [mStar_int hwf hreg hO hno hj]
+  have hpw : NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T)
+      (net.idealZ Of) fun u z => net.psiR u z j :=
+    PW.congr (fun v => psiR_congr hwf (fun _ _ => rfl) fun i hi => zLt_eq _ _ hi) (pwA_psiR hwf hreg hO hno le_rfl hj.le)
+  exact (rowsLLN_pw hwf hreg hO hno).toConst_avg hpw
 
 omit [Fintype Vec] [Fintype Mat] in
 /-- The rank of every instruction is below some bound. -/

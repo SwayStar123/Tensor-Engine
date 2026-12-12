@@ -224,6 +224,18 @@ lemma pwA_ev {j : ℕ} (hja : j ≤ a) : ∀ e, PwA net T Of ha j fun _ z => z e
   · simpa only [PwA, PwAt, Net.zLt, h, ↓reduceIte] using pwTop_idealZ hwf hreg hO hno ha e (h.trans_le hja)
   · simpa only [PwA, PwAt, Net.zLt, h, ↓reduceIte] using PW.const (μ := stdPi (net.K T)) 0
 
+/-- The moment summand of a slot j ≤ a is piecewise at the stage-a point, as the events below j. -/
+lemma pwA_psiR {j : ℕ} (hja : j ≤ a) : PwA net T Of ha j fun u z => net.psiR u z j :=
+  Net.psiR_c (net := net) (pwClass _ _ (net.zLt Of j)) j fun a' t e e' hl hI => by
+    obtain rfl := Net.slot_of_lab hl
+    have ht : t ≤ T + 1 := Net.slot_le_K (hja.trans ha)
+    have he := hreg.ins a'
+    have hR := hwf a'
+    have hn := (hno t ht).1 a'
+    rw [hI] at he hR hn
+    exact ⟨reR_top hwf ha hja hno hreg (pwA_ev hwf hreg hO hno ha hja) he.1 hR.1 hn.1 ht,
+      reR_top hwf ha hja hno hreg (pwA_ev hwf hreg hO hno ha hja) he.2 hR.2 hn.2 ht⟩
+
 end Prog
 
 section ProgPW
@@ -246,18 +258,8 @@ theorem progPW : ProgPW (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net
         rcases hI with hI | hI <;> rw [hI] at he hR hn <;>
           exact reR_top hwf ha le_rfl hno hreg (pwA_ev hwf hreg hO hno ha le_rfl) he hR hn ht
     exact PW.congr (fun v => Net.phiR_congr hwf (fun _ _ => rfl) fun i hi => zLt_eq _ _ hi) hc
-  psi b h := by
-    have hc : PwA net T Of h b fun u z => net.psiR u z b :=
-      Net.psiR_c (net := net) (pwClass _ _ (net.zLt Of b)) b fun a' t e e' hl hI => by
-        obtain rfl := Net.slot_of_lab hl
-        have ht : t ≤ T + 1 := Net.slot_le_K h
-        have he := hreg.ins a'
-        have hR := hwf a'
-        have hn := (hno t ht).1 a'
-        rw [hI] at he hR hn
-        exact ⟨reR_top hwf h le_rfl hno hreg (pwA_ev hwf hreg hO hno h le_rfl) he.1 hR.1 hn.1 ht,
-          reR_top hwf h le_rfl hno hreg (pwA_ev hwf hreg hO hno h le_rfl) he.2 hR.2 hn.2 ht⟩
-    exact PW.congr (fun v => Net.psiR_congr hwf (fun _ _ => rfl) fun i hi => zLt_eq _ _ hi) hc
+  psi b h := PW.congr (fun v => Net.psiR_congr hwf (fun _ _ => rfl) fun i hi => zLt_eq _ _ hi)
+    (pwA_psiR hwf hreg hO hno h le_rfl)
 
 end ProgPW
 
