@@ -379,8 +379,8 @@ SOLVER = {
         Plant(lambda: _in_proof("_backward", ("_backward_sweep", raiser(solve.ScaleTooComplex("planted"))),
                                 proof=False),
               lambda: _in_proof("_backward", proof=False), raises=solve.ScaleTooComplex),
-        Plant(lambda: _in_proof("_backward", AT_ONCE), lambda: _in_proof("_backward", AT_ONCE, proof=False),
-              raises=NotUniform)),
+        Plant(lambda: _in_proof("_backward", AT_ONCE, ("_least_fixed_point", raiser(fixpoint.Unsolved("planted")))),
+              lambda: _in_proof("_backward", AT_ONCE), raises=NotUniform)),
     "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(
         lambda: _in_proof("_sweep_changes", AT_ONCE), lambda: _in_proof("_sweep_changes", AT_ONCE, proof=False),
         raises=NotUniform),
