@@ -120,13 +120,14 @@ def test_full_selection_follows_the_executed_count():
             assert total.axes is None and total.count_alias is None and selected.selected is None
 
 
-def test_a_statistic_needs_no_display_name_to_count_its_coordinates():
+@pytest.mark.parametrize("growth", [0, 1])
+def test_a_statistic_needs_no_display_name_to_count_its_coordinates(growth):
     from tensor_engine import Graph
     from tensor_engine.defn import counts, term
     from tensor_engine.graph import DENSE
 
     g = Graph()
-    d = g.dim("d", base_size=2)
+    d = g.dim("d", base_size=2, width=growth)
     op = g.norm(g.input("x", d, encoding=DENSE), "n", gain=False, eps=1.).producer
     definition = of(op).defn(op)
     square, = (t for t in walk(definition.out) if isinstance(t, term.Red))

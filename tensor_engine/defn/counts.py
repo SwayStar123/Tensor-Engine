@@ -10,7 +10,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Op
 from ..param_geometry import is_lookup_input
-from ..primitives.base import ForwardSum, feature_sum_axis
+from ..primitives.base import ForwardSum, Sums, feature_sum_axis
 from . import contractions, reads, term
 
 
@@ -105,9 +105,13 @@ def length(t):
     return sum((_terms(l, masks) for l in contractions.summed(t)), ONE)
 
 
-def _display(t, fallback, sizes, bounded=False):
-    if not t.name and not bounded and any(not n.le(ONE) for n in sizes):
-        raise DerivationError(f"an unnamed growing {fallback} needs an accumulation law")
+def _display(op, t, fallback, sizes, bounded=False):
+    """A display name neither declares nor discharges an accumulation law."""
+    from ..primitives import of
+    if not bounded and any(not n.le(ONE) for n in sizes) and of(op).sums is Sums.NONE:
+        # A stream marker records the depth of writes accumulated at its updates.
+        if not isinstance(t, term.Fold) or t.step is not t.stream and t.stream in term.walk(t.step):
+            raise DerivationError(f"{op.kind}: a growing {fallback} needs an accumulation law")
     return t.name or fallback
 
 
@@ -122,7 +126,7 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
         supports = _masks(t, known)
         sizes = tuple(_terms(lab, supports) for lab in labels)
         how = t.how if isinstance(t, term.Red) else "contraction"
-        what = _display(t, how, sizes, t in normal)
+        what = _display(op, t, how, sizes, t in normal)
         kept = [lab for lab in labels if lab.sort == term.FEATURE and (lab not in supports or supports[lab].every)]
         if unnamed := [lab.name for lab in kept if not named.get(lab)]:
             raise ValueError(f"{op.kind}: summed labels {unnamed} name no input or parameter slot")
@@ -140,10 +144,10 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
     for t in nodes:
         known[t] = _support(t, known)
         if isinstance(t, term.Rec):
-            yield t, ForwardSum(_display(t, "memory", [t.memory]), t.memory, False, None)
+            yield t, ForwardSum(_display(op, t, "memory", [t.memory]), t.memory, False, None)
         elif isinstance(t, term.Fold):
             if contractions.fold_sum(t):
-                yield t, ForwardSum(_display(t, "depth", [t.count]), t.count, False, None)
+                yield t, ForwardSum(_display(op, t, "depth", [t.count]), t.count, False, None)
         elif isinstance(t, term.Ein) or isinstance(t, term.Red) and t.how in ("mean", "sum"):
             labels = contractions.summed(t)
             if not labels or len(labels) == 1 and any(_lookup(op, t, a, labels[0]) for a in t.operands):

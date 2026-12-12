@@ -30,13 +30,13 @@ def _forward_sums(summed: str):
     return counts.forward_sums(op, term.Defn(out, None), ())
 
 
-def _unnamed(growing, contraction):
+def _undeclared(growing, contraction, name=None):
     g = Graph()
     d = g.dim("d", width=int(growing))
     op = g.act(g.input("x", d, encoding=DENSE), "relu").producer
     i = term.feature(d)
     source = term.Input((term.B, term.P, i), 0)
-    value = term.ein((term.B, term.P), source) if contraction else term.red("sum", (i,), source)
+    value = term.ein((term.B, term.P), source, name=name) if contraction else term.red("sum", (i,), source, name)
     return counts.forward_sums(op, term.Defn(term.co("add", source, value)), ())
 
 
@@ -58,8 +58,8 @@ def _linear(rank: int):
 PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
           "tensor_engine.defn.counts:inventory.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
-          "tensor_engine.defn.counts:_display": guards(_unnamed, (False, False), [(True, True), (True, False)],
-                                                        raises=DerivationError),
+          "tensor_engine.defn.counts:_display": guards(
+              _undeclared, (False, False), [(True, True), (True, False), (True, False, "named")], raises=DerivationError),
           "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}
