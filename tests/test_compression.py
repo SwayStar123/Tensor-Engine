@@ -24,7 +24,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules, validate
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
+from tensor_engine.primitives.base import KEPT, MASKED, NARROWED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
                                               Visibility, keymask, objective, visible)
 from tensor_engine.primitives.pool import pool
@@ -1106,16 +1106,16 @@ def test_only_a_positive_recorded_scaling_keeps_a_restriction():
 def test_a_finite_recorded_scaling_keeps_zero_weights():
     g, masked, _, _, _ = _window_graph()
     scale = g.scale(g.softmax(masked, "window", mask="none"), Mono(), "scaled").producer
-    keeps = lambda: of(scale).hidden_after(scale, ZERO) == KEPT      # noqa: E731
+    after = lambda: of(scale).hidden_after(scale, ZERO)      # noqa: E731
     scale.attrs["base_factor"] = -1.0                       # 0 times a finite factor of either sign stays 0
-    assert keeps()
-    scale.attrs["table_value"] = [[0.5, 0.0]]
-    assert keeps()
+    assert after() == KEPT
+    scale.attrs["table_value"] = [[0.5, 0.0]]               # a zero factor holds the zeros and may zero others
+    assert after() == NARROWED
     scale.attrs["base_factor"] = float("inf")               # 0 inf is NaN
-    assert not keeps()
+    assert after() is None
     scale.attrs["base_factor"] = 1.0
     scale.attrs["table_value"] = [[0.5, float("nan")]]
-    assert not keeps()
+    assert after() is None
 
 
 def test_a_score_bias_refuses_scores_in_a_physical_layout():
