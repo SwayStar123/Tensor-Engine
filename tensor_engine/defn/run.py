@@ -170,6 +170,9 @@ class _Interpreter:
         def resolve(e):
             if not isinstance(e, tuple) or e[0] == "input":
                 return e
+            if e[0] == "broadcast":
+                import torch
+                return torch.broadcast_shapes(*[(self._count(a),) for a in e[1:]])[0]
             if e[0] == "round":
                 return round(self._count(e[1]) * e[2])
             return (e[0], *map(resolve, e[1:]))
@@ -349,6 +352,8 @@ def _affine(x, axis, ix, lo, hi, stride, dilation, kernel):
     tap = torch.arange(kernel, device=x.device)
     offset = dilation * (kernel - 1 - tap if ix.reverse else tap)
     ids = stride * torch.arange(m, device=x.device)[:, None] + offset - lo
+    if n == 0 and ix.mode == "zeros":
+        return x.new_full((*x.shape[:axis], m, *x.shape[axis + 1:], kernel), ix.fill)
     if ix.mode == "circular":
         index = ids % n
     elif ix.mode == "reflect":

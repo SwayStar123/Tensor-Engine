@@ -50,6 +50,7 @@ def _encode(op: Op, defn: term.Defn) -> str:
     ids = {id(t): k for k, t in enumerate(nodes)}
 
     def ls(labs) -> str:
+        labs = tuple(u for lab in labs for u in lab.packed or (lab,))
         return " ".join([str(len(labs)), *(str(labels.setdefault(lab, len(labels))) for lab in labs)])
 
     def ns(ts) -> str:
@@ -163,7 +164,7 @@ def _encode(op: Op, defn: term.Defn) -> str:
 
     def label(lab):
         base = lab.dim.base_size or 0 if lab.dim is not None else 0
-        scale = scales.setdefault(lab.dim.size, len(scales) + 1) if lab.dim is not None else 0
+        scale = 0 if lab.dim is None else 1 if not lab.dim.size.powers else scales.setdefault(lab.dim.size, len(scales) + 2)
         return f"{SORTS[lab.sort]} {base} {scale} {size(lab.extent)}"
 
     masks = []
@@ -191,7 +192,8 @@ def _top(op: Op, defn: term.Defn) -> Reads:
 def _position(tokens):
     rel = next(tokens)
     if rel == "window":
-        return rel, next(tokens) == "1"
+        coverage = next(tokens)
+        return (rel, True, "same") if coverage == "2" else (rel, coverage == "1")
     if rel in ("part", "pick"):
         return rel, int(next(tokens))
     if rel == "slice":
