@@ -1103,7 +1103,7 @@ def test_only_a_positive_recorded_scaling_keeps_a_restriction():
     assert not keeps()
 
 
-def test_a_finite_recorded_scaling_keeps_zero_weights():
+def test_a_finite_recorded_scaling_holds_zero_weights_and_a_zero_one_narrows_them():
     g, masked, _, _, _ = _window_graph()
     scale = g.scale(g.softmax(masked, "window", mask="none"), Mono(), "scaled").producer
     after = lambda: of(scale).hidden_after(scale, ZERO)      # noqa: E731
@@ -1111,6 +1111,7 @@ def test_a_finite_recorded_scaling_keeps_zero_weights():
     assert after() == KEPT
     scale.attrs["table_value"] = [[0.5, 0.0]]               # a zero factor holds the zeros and may zero others
     assert after() == NARROWED
+    del scale.attrs["table_value"]
     scale.attrs["base_factor"] = float("inf")               # 0 inf is NaN
     assert after() is None
     scale.attrs["base_factor"] = 1.0
