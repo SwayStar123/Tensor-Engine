@@ -61,6 +61,26 @@ lemma exact_zero_stop (hφ : ∀ a, Measurable (φ a))
   · change μ Vᶜ + (μ (V ∩ B) + μ (V ∩ D)) = μ Vᶜ
     rw [hb,hd,add_zero,add_zero]
 
+/-- Reuse the zero-pivot identity already stored by the structural successor. -/
+lemma PrefixGood.zero_rows (hg : PrefixGood A H R X (k+1)) (hφ : ∀ a, Measurable (φ a))
+    (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
+      (limLaw mat tr σ φ θ k))
+    (hq : qStar mat tr σ φ (limLaw mat tr σ φ θ k) = 0) :
+    let ν := limLaw mat tr σ φ θ k
+    Typical A H (k+1) fun z e => ∀ (f : (Fin (k+1) → ℝ) → ℝ) i,
+      f (prefixRows A (k+1) z e i) = smoothStar mat tr σ φ θ ν f (prefixRows A k z (initCol e) i) := by
+  intro ν
+  obtain ⟨S,_,hs,_,_,_,hr⟩ := hg
+  have ht : Typical A H (k+1) (fun z e => e ∈ S z) := hs
+  have : IsProbabilityMeasure ν := isProbabilityMeasure_limLaw hφ k
+  refine ht.mono fun z e he f i => ?_
+  have hcol := (((hr z e he).1 (Fin.last k)).1 hq).2
+  have hrow : prefixRows A (k+1) z e i =
+      zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) ν (prefixRows A k z (initCol e) i) :=
+    resGen_succ_row_of_col hcol i
+  rw [hrow]
+  simp [smoothStar_apply,stepRow,zeroRow,hq,meanStar_of_qStar_eq_zero hint hq,ν]
+
 /-- The extra innovation and regression constants needed for a row envelope stay bounded. -/
 lemma positive_stop (hφ : ∀ a, Measurable (φ a))
     {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}

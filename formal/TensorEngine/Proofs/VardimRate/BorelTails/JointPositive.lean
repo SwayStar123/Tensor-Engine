@@ -79,15 +79,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
   have hgb : RowBound d B C g := hc b s' (hb'.trans hw') (by
     rw [abs_of_pos (hρ.trans_le hs₂.1)]
     exact hs₂.2.trans hw') f hb
-  refine ⟨measurable_averagedStep hφ b s' hf,?_,hgb,?_⟩
-  · by_cases ho : A.oOut k = o
-    · subst o
-      exact had.averaged b s'
-    intro u v huv
-    have he (y y' : ℝ) := had.off_snoc ho u v y y' huv
-    unfold G averagedStep rowSmooth
-    apply integral_congr_ae
-    exact ae_of_all _ fun _ => he _ _
+  refine ⟨measurable_averagedStep hφ b s' hf,had.step_average ν b s',hgb,?_⟩
   intro hn U hU
   have hg : |winAvg (A.r z o) (fun i => g (prefixRows A k z e i)) -
       advance Z G (A.factors z) f| < 1/2*t := lt_of_not_ge hn
@@ -98,9 +90,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
     have heq (i) : f (prefixRows A (k+1) z (snocCol (e,w)) i) =
         g (prefixRows A k z e i) := by
       rw [projected_response hgood]
-      have he (u : Fin k → ℝ) (y : ℝ) := had.off_snoc ho u u y 0 (fun _ _ => rfl)
-      simp only [g,G,averagedStep,rowSmooth,he]
-      simp
+      exact (had.off_average ho ν b s' _ _).symm
     change t ≤ |winAvg (A.r z o) (fun i => f (prefixRows A (k+1) z (snocCol (e,w)) i)) -
       advance Z G (A.factors z) f| at hw
     simp_rw [heq] at hw
