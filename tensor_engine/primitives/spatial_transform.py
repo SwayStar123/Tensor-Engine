@@ -110,9 +110,6 @@ class SpatialTransform(Gather, Primitive):
     def rescaling(self, op):
         return rescaled(op, {} if inserts_constant(op.attrs["transform"]) else {0: 1})   # zeros or a crop: linear
 
-    def law(self, op, ins, sweep):
-        return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
-
     def coordinate_scale_input(self, op, dims):
         return 0 if self.rescaling(op).homogeneous else None
 

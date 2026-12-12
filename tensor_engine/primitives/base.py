@@ -1153,7 +1153,7 @@ class Primitive(TapeLowering):
         multiplier (`keeps_entries`) keeps their join as the multiplier allows (`scaled_tail`); any other derives
         none."""
         from ..defn.tails import entry
-        return entry(term_for(self, op).out, op, tails, self.keeps_entries)
+        return entry(term_for(self, op).out, op, tails, self)
 
     def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
         """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
@@ -1307,8 +1307,10 @@ class Primitive(TapeLowering):
         on their law at each position); a gather (`dependence.Gather`: its entries copied, at most rearranged) has the
         law its inputs share, if they are parts of one tensor (read the same sources). Read by `scalar_maps`."""
         from .dependence import Gather              # cycle: dependence's rules read base's
-        from ..defn import laws, queries, structure
+        from ..defn import laws, movement, queries, structure
         out = term_for(self, op).out
+        if isinstance(self, Gather) and movement.pads(out):
+            return None
         if projection := laws.projected(op, out):
             return projection.limit(op, ins[0], sweep.out)
         if shift := structure.shift(out):

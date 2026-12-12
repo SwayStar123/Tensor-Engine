@@ -157,6 +157,8 @@ def capture(op, out, laws, scales):
             if transition:
                 return read(y.args[transition.slots.index("v")]).average(scales.assumptions.capture_joint_law)
         if isinstance(y, t.Move):
+            if movement.view(op, y) and not movement.physical(op, y):
+                return None if movement.selects_positions(y) else read(y.args[0])
             if isinstance(y.ix, t.Mod) and isinstance(y.ix.extent, tuple) and y.ix.extent[0] == "broadcast":
                 return read(y.args[0])
             if isinstance(y.ix, t.Radix) and structure.matrix(y):
@@ -185,6 +187,10 @@ def capture(op, out, laws, scales):
                     if len(sources) == 1:
                         return leaf(sources.pop()).average(scales.assumptions.capture_joint_law)
         if isinstance(y, t.Co):
+            from .step_moves import rotated_axis
+            if rotated_axis(y):
+                x = read(y.args[0].args[0])
+                return x if x.law is Law.DIFFUSE else None
             if (parts := selection.parts(y)) and selection.matches(None, parts):
                 return read(parts[1]).average(scales.assumptions.capture_joint_law)
             if contractions.balancing(y):

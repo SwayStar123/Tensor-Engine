@@ -4,7 +4,7 @@ from ..graph import total_size
 from ..primitives.base import (BOUNDED, NORMALISED, SUBGAUSSIAN, Tail, bounded, derived_scale_tail,
                                heavier, independent_along, normalised_over, param_along, restricted,
                                scaled_tail, sign_symmetric_draw, subgaussian)
-from . import contractions, structure, term as t
+from . import contractions, movement, structure, term as t
 from .laws import projected, radial
 
 
@@ -27,7 +27,27 @@ def _slices(op, labels):
     return param_along(op, (d for d in dims if dims.count(d) == op.output.dims.count(d)))
 
 
-def entry(y, op, tails, keeps):
+def _view(y, op, tail, rule):
+    dims = op.inputs[0].dims
+    if (movement.selects_positions(y) and dims == op.output.dims and not any(
+            isinstance(n, t.Move) and isinstance(n.ix, t.Aff) for n in t.walk(y))):
+        return tail
+    if tail is None or not rule.keeps_entries(op):
+        return None
+
+    def local(d):
+        return d in op.output.dims and rule.local_along(op, d, 0) is True
+
+    if tail.law == NORMALISED:
+        return tail if all(map(local, tail.over)) else None
+    if frozenset(dims) <= tail.along and movement.keeps_positions(y):
+        return Tail(tail.law, frozenset(op.output.dims))
+    return restricted(tail, filter(local, tail.along))
+
+
+def entry(y, op, tails, rule):
+    if movement.view(op, y) and not movement.physical(op, y):
+        return _view(y, op, tails[0], rule)
     if a := structure.activation(y):
         from ..primitives.act import nonpositive_read
         x = tails[y.args[0].index]
@@ -77,6 +97,6 @@ def entry(y, op, tails, keeps):
         case t.Fold(step=t.Input() as step) if step is not y.stream:
             return tails[step.index]
     # A loaded table's RMS controls no entrywise maximum.
-    if "buffer" in op.attrs or not keeps(op):
+    if "buffer" in op.attrs or not rule.keeps_entries(op):
         return None
     return scaled_tail(op, heavier(op, *tails))
