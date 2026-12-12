@@ -62,7 +62,7 @@ lemma exact_zero_stop (hφ : ∀ a, Measurable (φ a))
     rw [hb,hd,add_zero,add_zero]
 
 /-- The extra innovation and regression constants needed for a row envelope stay bounded. -/
-lemma positive_stop (hφ : ∀ a, Measurable (φ a)) (hI : BorelTailInvariant A H G R X k)
+lemma positive_stop (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R X k)
     (hB : StageBudget A H G R X k) :
     let ν := limLaw mat tr σ φ θ k
     let SU := retained mat tr σ φ ν (oppClass mat tr k)

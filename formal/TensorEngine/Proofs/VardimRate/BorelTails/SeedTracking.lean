@@ -31,7 +31,7 @@ lemma typical_iff {p : Samples A k → Prop} :
 lemma sample_fst : Tendsto (fun p : Samples A k => p.1) (typicalFilter A H k) A.F :=
   fun _ hs => Typical.of_eventually (Eventually.mono hs fun _ h _ => h)
 
-lemma BorelTailInvariant.track (hI : BorelTailInvariant A H G R X k)
+lemma LocalControl.track (hI : LocalControl A H G R X k)
     {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hg : G k f) {o : A.O} (ha : A.Adm o f) :
     Tendsto (fun p : Samples A k =>
       winAvg (A.r p.1 o) (fun i => f (prefixRows A k p.1 p.2 i)))
@@ -46,14 +46,14 @@ abbrev sampleGram (p : Samples A k) (a b : ℕ) := ip (sampleInput p a) (sampleI
 abbrev sampleCross (p : Samples A k) (t a : ℕ) :=
   A.ω p.1 (oppClass mat tr k) * ip (GenX.colOf (prefixRows A k p.1 p.2) t) (sampleInput p a)
 
-variable (hφ : ∀ a, Measurable (φ a)) (hI : BorelTailInvariant A H G R X k)
+variable (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R X k)
     (hΓ : ∀ j ≤ k, ∀ l ≤ k, cls mat tr j = cls mat tr l →
       G k (fun u => inp σ φ k j u * inp σ φ k l u))
     (hΞ : ∀ t < k, cls mat tr t = oppClass mat tr k → ∀ j ≤ k, cls mat tr j = cls mat tr k →
       G k (fun u => eg u t * inp σ φ k j u))
 
 include hφ hI hΓ in
-lemma BorelTailInvariant.inputs (hv : ¬Cheap A H (fun _ => 1)) (a : ℕ) :
+lemma LocalControl.inputs (hv : ¬Cheap A H (fun _ => 1)) (a : ℕ) :
     MemLp (inp σ φ k a) 2 (limLaw mat tr σ φ θ k) := by
   by_cases h : a ≤ k
   · refine (memLp_two_iff_integrable_sq (measurable_inp hφ k a).aestronglyMeasurable).2 ?_
@@ -63,7 +63,7 @@ lemma BorelTailInvariant.inputs (hv : ¬Cheap A H (fun _ => 1)) (a : ℕ) :
     exact MemLp.zero
 
 include hφ hI hΓ in
-lemma BorelTailInvariant.gram :
+lemma LocalControl.gram :
     let ν := limLaw mat tr σ φ θ k
     Tendsto (fun p : Samples A k => blockGram mat tr σ φ ν (sampleGram p))
       (typicalFilter A H k) (𝓝 (popGram σ φ ν)) := by
@@ -92,7 +92,7 @@ lemma BorelTailInvariant.gram :
   simpa only [one_mul, popGram, ν] using hw.mul ht
 
 include hφ hI hΞ in
-lemma BorelTailInvariant.cross :
+lemma LocalControl.cross :
     let ν := limLaw mat tr σ φ θ k
     let Ξ₀ := fun t a => θ k * crossGram σ φ ν t a
     Tendsto (fun p : Samples A k => blockCross mat tr k (sampleCross p) Ξ₀)

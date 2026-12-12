@@ -26,7 +26,7 @@ def predictedCross (σ : ℕ → ℝ) (φ : (j : ℕ) → (Fin j → ℝ) → �
   if j < k ∧ a ≤ k then p.2 k * Z p (fun u => eg u j * inp σ φ k a u) else 0
 
 variable (h : JointTests A β d B k Z) (hβ : 0 ≤ β) (hφ : ∀ a, Measurable (φ a))
-    (hI : BorelTailInvariant A (.power β) (WeightedTest d B) R X k)
+    (hI : LocalControl A (.power β) (WeightedTest d B) R X k)
     (hB : StageBudget A (.power β) (WeightedTest d B) R X k)
 
 include h hβ hφ hI hB

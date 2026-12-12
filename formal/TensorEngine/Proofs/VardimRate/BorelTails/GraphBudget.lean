@@ -2,7 +2,7 @@ import TensorEngine.Proofs.VardimRate.BorelTails.GraphPlan
 import TensorEngine.Proofs.VardimRate.BorelTails.Rate
 
 open Filter MeasureTheory TensorEngine.Programs.Measurable
-open scoped ENNReal Topology
+open scoped ENNReal
 
 noncomputable section
 
@@ -25,86 +25,19 @@ lemma GraphLabels.gate_poly (P : Observable C) (L : GraphLabels) (hL : GraphLabe
     rw [he]
     exact PolyBounded.const 0
 
-/-- Graph labels instantiate the same fixed-reference prefix induction. -/
-lemma graph_local_budget (P : Observable C) (L : GraphLabels) (hL : GraphLabels.Valid P L)
-    (r : C → ℝ) (hr : ∀ c, 0 < r c) :
-    let A := localDesign P hL.1 r hr
-    let H := TailScale.power (2 / GraphLabels.budget P L)
-    let G := WeightedTest (GraphLabels.rowDegree P L) (GraphLabels.budget P L)
-    H.Valid ∧ ∃ R X : ℕ → ℝ → ℝ,
-      SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
-  have hb := L.budget_two P
-  have hp := zero_lt_two.trans_le hb
-  have hv : (TailScale.power (2 / L.budget P)).Valid :=
-    ⟨div_pos zero_lt_two hp, div_le_one_of_le₀ hb hp.le⟩
-  have hs := (L.plan P hL).budget (localDesign P hL.1 r hr)
-    (measurable_rowGate P.spec hL.1) (L.gate_poly P hL) hv (mul_div_cancel₀ _ hp.ne').le
-  exact ⟨hv,_,_,hs.1,hs.2,L.readout_test P hL⟩
-
-/-- The neighbourhood is at r/min r, not at an arbitrary point off the normalised slice. -/
-lemma graph_local_tail (P : Observable C) (L : GraphLabels) (hL : GraphLabels.Valid P L)
-    (r : C → ℝ) (hr : ∀ c, 0 < r c) (ε : ℝ) (hε : 0 < ε) :
-    Cheap (localDesign P hL.1 (normalise r) (fun c => div_pos (hr c) (inf'_pos hr)))
-      (.power (2 / GraphLabels.budget P L)) (fun z : PosProfile C => tail P z.1 (center P r) ε) := by
-  have hn : ∀ c, 0 < normalise r c := fun c => div_pos (hr c) (inf'_pos hr)
-  obtain ⟨hH, R, X, hbase, hB, hT⟩ := graph_local_budget P L hL (normalise r) hn
-  have I := borel_tail_prefix_all _ _ _ R X hH (measurable_rowGate P.spec hL.1) P.D hbase hB
-  have ha := adm_classTest (S := P.spec) (tr := P.spec.tr) (fun _ _ => rfl) hL.1
-    (fun c => (localScale_pos (S := P.spec) hn c).ne') (localLimits (S := P.spec) hn) P.cls P.test
-  obtain ⟨K, hK, a, ha', hev⟩ := I.growth _ (measurable_classTest _ _ hL.2.1) hT _ ha ε hε
-  refine ⟨K, hK, a, ha', hev.mono fun z hz => ?_⟩
-  rw [center, ← realLimit_normalise P.spec hr]
-  exact (masked_dev_transfer P hL.1 (L.gate_poly P hL) hL.2.1 _ hn ε z).le.trans hz
-
-/-- Continuity of the moving centre also holds with heterogeneous polynomial gate labels. -/
-lemma graph_center_continuous (P : Observable C) (L : GraphLabels) (hL : GraphLabels.Valid P L) :
-    ContinuousOn (center P) {r | ∀ c, 0 < r c} := by
-  -- Put the read mask inside the gate so the raw gate, too, has the certified bound.
-  let S : Spec C := { P.spec with σ := fun _ => 1, φ := fun k _ u => P.spec.rowInput u k }
-  have hm : MeasProgram S P.D := by
-    refine ⟨fun _ _ _ _ _ => rfl, fun k hk => ?_⟩
-    exact measurable_const.mul (measurable_rowInput P.spec hL.1 hk)
-  have hg (k : ℕ) (hk : k < P.D) : PolyBounded (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) := by
-    simp only [S, one_mul]
-    exact (hL.2.2.2.2.2 k hk).2.1.polyBounded (hL.2.2.2.2.2 k hk).1
-  have he : rowGate S P.D = rowGate P.spec P.D := by
-    funext k u
-    simp only [rowGate, S, Spec.rowInput, one_mul, Fin.isLt, ↓reduceDIte, Fin.eta]
-    split_ifs
-    · refine congrArg (fun x => P.spec.σ k * P.spec.φ k 0 x) ?_
-      funext j
-      change (if P.spec.outputClass j = P.spec.inputClass k then
-        (if P.spec.outputClass j = P.spec.inputClass k then u j else 0) else 0) = _
-      split_ifs <;> rfl
-    · rfl
-  refine (continuousOn_realLimit S hm hg P.cls hL.2.1
-    (hL.2.2.2.1.polyBounded hL.2.2.1)).congr ?_
-  intro r hr
-  have hT := polyClass (mat := P.spec.mat) (tr := P.spec.tr)
-    (σ := fun a => localScale P.spec r (cls P.spec.mat P.spec.tr a)) (θ := localTheta P.spec P.spec.tr r)
-    (measurable_rowGate P.spec hL.1) (L.gate_poly P hL)
-  have hT' := polyClass (mat := S.mat) (tr := S.tr)
-    (σ := fun a => localScale S r (cls S.mat S.tr a)) (θ := localTheta S S.tr r)
-    (measurable_rowGate S hm) (rowGate_mem S (fun _ => PolyBounded.const 0)
-      (fun hf g ha => hf.comp g ha) hg)
-  change P.spec.realLimit r P.cls P.test = S.realLimit r P.cls P.test
-  rw [← integral_limLaw_eq_realLimit P.spec (fun _ _ => rfl) hL.1 hr hT P.cls hL.2.1,
-    ← integral_limLaw_eq_realLimit S (fun _ _ => rfl) hm hr hT' P.cls hL.2.1, he]
-  rfl
-
 /-- A sufficient graph certificate, not an optimality assertion for each particular graph. -/
 theorem vardim_borel_graph_rate (P : Observable C) (L : GraphLabels) (hL : GraphLabels.Valid P L)
-    (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε) :
+    (R ε : ℝ) (_hR : 1 ≤ R) (hε : 0 < ε) :
     Upper P (box R) (fun n => center P (minimumRatios n)) (fun x => x ^ (2 / GraphLabels.budget P L)) ε := by
-  refine local_tails_to_box P hL.1 (.power _) (fun x hx => Real.rpow_nonneg (by linarith) _)
-    (graph_center_continuous P L hL) hR (fun r hr ε he => ?_) ε hε
-  have ht : Tendsto (fun z : PosProfile C => minimumRatios z.1) (ratioFilter C r) (𝓝 r) :=
-    tendsto_comap
-  have hle : ratioFilter C r ≤ ratioFilter C (normalise r) := by
-    refine map_le_iff_le_comap.mp (((continuousAt_normalise hr).tendsto.comp ht).congr fun z => ?_)
-    exact (normalise_eq (minimumRatios_normal z.2).1 (minimumRatios_normal z.2).2)
-  obtain ⟨K,hK,a,ha,hu⟩ := graph_local_tail P L hL r hr ε he
-  exact ⟨K,hK,a,ha,hu.filter_mono hle⟩
+  have hp := zero_lt_two.trans_le (L.budget_two P)
+  have hv : (TailScale.power (2 / L.budget P)).Valid :=
+    ⟨div_pos zero_lt_two hp, div_le_one_of_le₀ (L.budget_two P) hp.le⟩
+  obtain ⟨K,hK,a,ha,h⟩ := weighted_readout hL.1 (L.gate_poly P hL) hL.2.1 hv hp.le
+    (mul_div_cancel₀ _ hp.ne').le (L.plan P hL) (L.readout_test P hL) R
+  refine fixed_box_rate hv hε ⟨K,hK,a,ha,fun n hn t ht hu => ?_⟩
+  let z : PosProfile C := ⟨n,box_profile_pos hn⟩
+  exact (masked_dev_transfer P hL.1 (L.gate_poly P hL) hL.2.1 (minimumRatios n)
+    (positive_minimum_ratios z.2) t z).le.trans (h z hn t ht hu)
 
 /-- The first gate reads nothing: its degree-two label costs no Gram growth. -/
 lemma transpose_graph_instance :

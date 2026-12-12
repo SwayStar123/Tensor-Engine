@@ -22,7 +22,7 @@ variable {Z : Predictor k} {D : ℕ} {d x : ℕ → ℝ} {B : ℝ}
 lemma JointTests.zero_step (h : JointTests A β d B k Z)
     (hβ : 0 ≤ β) (hB : 0 ≤ B)
     (plan : DegreePlan mat tr φ D d x B) (hk : k < D) (hφ : ∀ a, Measurable (φ a))
-    (hI : BorelTailInvariant A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
+    (hI : LocalControl A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
     (hs : StageBudget A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
     (hq : qStar mat tr σ φ (limLaw mat tr σ φ θ k) = 0) :
     ∃ Z' : Predictor (k+1), JointTests A β d B (k+1) Z' := by

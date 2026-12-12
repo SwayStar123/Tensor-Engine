@@ -18,7 +18,7 @@ set_option maxHeartbeats 800000 in
 lemma prepare_positive_prefix (H : TailScale) (_hH : H.Valid)
     (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ)
     (hφ : ∀ a, Measurable (φ a))
-    {k : ℕ} (hI : BorelTailInvariant A H G R X k)
+    {k : ℕ} (hI : LocalControl A H G R X k)
     (hΓ : ∀ j ≤ k, ∀ l ≤ k, cls mat tr j = cls mat tr l →
       G k (fun u => inp σ φ k j u * inp σ φ k l u))
     (_hΞ : ∀ t < k, cls mat tr t = oppClass mat tr k → ∀ j ≤ k, cls mat tr j = cls mat tr k →

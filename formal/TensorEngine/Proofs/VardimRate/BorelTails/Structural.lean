@@ -16,7 +16,7 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
 
 /-- Structural step: exact zero propagation or positive regression, AC, and bounded coefficients/envelopes. -/
 lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}
-    (hI : BorelTailInvariant A H G R X k) (hB : StageBudget A H G R X k)
+    (hI : LocalControl A H G R X k) (hB : StageBudget A H G R X k)
     (hp : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k) →
       ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ), (∀ z, MeasurableSet (S z)) ∧
         Cheap A H (fun z => Limits.weightLaw (A.N z) k (S z)ᶜ) ∧
