@@ -336,7 +336,10 @@ def pair_overlap(n: int, sigma: float, rho: float) -> tuple[float, float]:
     n A_11 phi^(n-1) and n(n-1) A_11 [2 A_11 phi^(n-2) + (n-2) A_10 A_01 phi^(n-3)] over log rates.
     Indeed the Jacobian diagonal gives p_i q_i (1-p_i)(1-q_i), splitting the remaining two indices
     into equal or distinct; off-diagonal adds another equal pair. Both shapes are 2, no subtraction.
-    Discretisation and truncation (above): < 1e-13 relative + 1e-15/n absolute, before float roundoff."""
+    Telescope the strip bounds above on positive sums <= 1: two Gamma axes cost < 6e-14 relative,
+    normals < 18 exp(-38) relative; normal tails, exceptional scores, Gamma tails and tile omissions
+    together < 40 exp(-40)/n absolute. Thus < 1e-13 relative to the result + 1e-15/n absolute.
+    This is real arithmetic: accumulation, special functions and float roundoff are not certified."""
     v, h = _gamma_grid(n, sigma, 2)
     w, shifts, (zero, one, loss) = _pair_factors(n, sigma, rho, v, h)
     direction = 1 if rho > 0 else -1
@@ -401,20 +404,21 @@ def _square_sums(m, log_phi, terms):
     return sums
 
 
-def mean_root_energy(n: int, sigma: float) -> float:
+def mean_root_energy(n: int, sigma: float) -> tuple[float, float]:
     """Write X=e^s for key i, R=sum X_j and Q=sum X_j^2 over the other keys. Then sqrt(w_i) =
     p_i(1-p_i) sqrt(1+D), D=Q/R^2 in [0,1]. Expand around D=1/2: |(2D-1)/3| <= 1/3, tail after
     degree 18 <= sqrt(1.5) |binom(1/2,19)| 3^-19 * 1.5 < 5.5e-12 relative. The monomial coefficients
     have l1 norm <= 2 sqrt(1.5). Each moment below adds < 1e-13 relative + 1e-15/n absolute quadrature
-    error (_spacing, _gamma_grid; before roundoff).
+    error (_spacing, _gamma_grid; before roundoff). Each is <= the root mean, so rounding up
+    the combined bound (including conversion to computed-value scale) gives the returned error.
 
     For k>=1, p_i(1-p_i) D^k = X Q^k / (S^2 R^(2k-1)). Combine Gamma rates t y, t(1-y) for S,R.
     Integrate y in [0,1] exactly: t X times the Beta(2,2k-1) Laplace transform (Kummer's integral).
     The other factor is E[(t^2 Q)^k exp(-tR)]/(2k)!, by multiplying exponential generating functions."""
     if n == 1:
-        return 0.0
+        return 0.0, 0.0
     if not sigma:
-        return math.sqrt(1 - 1 / n)
+        return math.sqrt(1 - 1 / n), 0.0
     d = _ROOT_DEGREE
     v, h = _gamma_grid(n, sigma, 2 * d + 1)
     x, mean = _tilts(n, sigma, v, h, 2 * d + 2)
@@ -424,7 +428,7 @@ def mean_root_energy(n: int, sigma: float) -> float:
     other = np.exp((n - 2) * log_phi) if n > 2 else 1
     base = n * (n - 1) * h * (mean(np.exp(x - t)) ** 2 * other).sum()
     if n == 2:
-        return float(math.sqrt(2) * base)
+        return float(math.sqrt(2) * base), 2e-13 * base + 2e-15 / n
     terms = np.array([mean(np.exp(2 * k * x - t - gammaln(k + 1))) for k in range(1, d + 1)])
     sums = _square_sums(n - 1, log_phi, terms)
     moments = [base]
@@ -436,7 +440,8 @@ def mean_root_energy(n: int, sigma: float) -> float:
         moments.append(n * h * math.factorial(k) / math.factorial(2 * k) * (key @ row))
     poly = np.polynomial.Polynomial([-1 / 3, 2 / 3])
     series = sum(binom(0.5, k) * poly ** k for k in range(d + 1))
-    return float(math.sqrt(1.5) * (series.coef @ moments))
+    value = float(math.sqrt(1.5) * (series.coef @ moments))
+    return value, 6e-12 * value + 3e-15 / n
 
 
 def set_partitions(items: tuple):

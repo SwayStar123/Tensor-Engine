@@ -7,6 +7,7 @@ import pytest
 
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT, WEIGHTED_SUM_FOURTH_MOMENT
 from tensor_engine.errors import DerivationError
+from tensor_engine.primitives.feature_softmax import member_moments, pair_correlation, pair_moments
 from tensor_engine.softmax_moments import KEY, SCORE_RMS_LIMIT, SINK_LIMIT, TOLERANCE, VARIANCE, expect, row_moments
 from tests import bands
 
@@ -119,3 +120,40 @@ def test_its_range_edges_are_computed_and_beyond_them_refused():
     for args in ((4, 0, 1.01 * SCORE_RMS_LIMIT, 2), (4, 0, math.nan, 2), (4, 0, 1.0, 2, 1.01 * SINK_LIMIT)):
         with pytest.raises(DerivationError, match="beyond the exact quadrature"):
             row_moments(*args)
+
+
+def _two_key_value(sigma: float, rho: float, backward: bool) -> float:
+    """E <F(s), F(t)> for n = 2 by tensor Gauss-Hermite quadrature: p_1 = logistic(d), d = s_1 - s_2 ~ N(0, 2 sigma^2),
+    F = p (forward: 2 L L' - L - L' + 1 over both entries) or diag(p) - p p^T (trace of the product: 4 m m', m = p_1 p_2)."""
+    x, w = np.polynomial.hermite_e.hermegauss(120)
+    w = w / w.sum()
+    a, b = np.meshgrid(x, x, indexing="ij")
+    scale = sigma * np.sqrt(2.0)
+    first, second = scale * a, scale * (rho * a + np.sqrt(1 - rho * rho) * b)
+    L, M = 1 / (1 + np.exp(-first)), 1 / (1 + np.exp(-second))
+    f = 4 * L * (1 - L) * M * (1 - M) if backward else 2 * L * M - L - M + 1
+    return float(w @ f @ w)
+
+
+@pytest.mark.parametrize("backward", [False, True])
+@pytest.mark.parametrize("rho", [-0.7, 0.0, 0.5, 0.9])
+def test_correlations_match_two_key_quadrature(backward, rho):
+    value = _two_key_value(1.0, rho, backward) / _two_key_value(1.0, 1.0, backward)
+    assert abs(pair_correlation(2, 1.0, rho, backward) - value) < 1e-11
+
+
+def test_correlated_rows_include_independent_identical_and_fixed_weights():
+    n = 8
+    m = member_moments(n, 1.0)
+    assert pair_moments(n, 1.0, 0.0) == (1 / n, (1 - m.sum_p2) ** 2 / (n - 1))
+    assert pair_moments(n, 1.0, 1.0) == (m.sum_p2, m.energy)
+    assert pair_correlation(1, 1.0, 1 / 3) == pair_correlation(n, 0.0, 1 / 3) == 1
+    assert abs(member_moments(n, 0.0).root - math.sqrt(1 - 1 / n)) < 1e-15
+
+
+def test_sharp_rows_reach_the_gates_even_for_nearly_identical_inputs():
+    # Two keys: the other key holds the entire remaining mass.
+    pair = member_moments(2, 1.0)
+    assert pair.root == pytest.approx(math.sqrt(2) * (1 - pair.sum_p2), rel=TOLERANCE)
+    for backward in (False, True):
+        assert 0 < pair_correlation(8, 2.0, 0.99, backward) < pair_correlation(8, 2.0, 1 - 1e-10, backward) < 1

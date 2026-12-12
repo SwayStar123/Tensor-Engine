@@ -33,6 +33,7 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from ..constants import correlation_midpoint
 from ..softmax_moments import KEY, SCORE_RMS_LIMIT, expect, mean_root_energy, pair_overlap
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
@@ -325,7 +326,8 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "One- and two-row moments by bounded quadrature (softmax_moments; E Sum sqrt(w) includes a bounded series).")
+    "One- and two-row moments by bounded quadrature (softmax_moments; E Sum sqrt(w) includes a bounded series). "
+    "Enclosures exclude floating-point roundoff, refused when wider than their tolerance.")
 
 
 @dataclass(frozen=True)
@@ -345,13 +347,16 @@ def member_moments(n: int, logit_rms: float) -> MemberMoments:
     """One row under LOGIT_LAW, including the mean Jacobian row norms (`mean_root_energy`)."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from ..claims.step_constants import softmax_backward_energies
+    from ..step_constants import enclosed_midpoint
 
     def exact(poly):
         return expect(poly, n, 0, logit_rms)[0]
     p = KEY
     w = softmax_backward_energies(p)
+    root, error = mean_root_energy(n, logit_rms)
+    midpoint = enclosed_midpoint(f"E Sum sqrt(w) of {n} logits at RMS {logit_rms:g}", root - error, root + error)
     return MemberMoments(exact((p ** 2).sum()), exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
-                         mean_root_energy(n, logit_rms), exact((w ** 2).sum()))
+                         midpoint, exact((w ** 2).sum()))
 
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
@@ -390,26 +395,73 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
                       derived=True, rests_on=SPREAD_MEMBERS),)
 
 
-@lru_cache(maxsize=None)
+@cache
+def _unit(n, sigma, backward):
+    from ..claims.step_constants import softmax_row_backward_energy
+    return expect(softmax_row_backward_energy(KEY) if backward else (KEY ** 2).sum(), n, 0, sigma)
+
+
+@cache
 def pair_moments(n: int, logit_rms: float, rho: float) -> tuple[float, float]:
     """E <p,q> and E <diag(p)-pp^T, diag(q)-qq^T> for two softmax rows under LOGIT_LAW."""
-    from ..claims.step_constants import softmax_row_backward_energy
-
     if not (n >= 1 and 0 <= logit_rms <= SCORE_RMS_LIMIT and -1 <= rho <= 1):
         raise DerivationError(f"softmax pair outside the quadrature range: {n} keys, RMS {logit_rms}, rho {rho}")
     if n == 1:
         return 1.0, 0.0
     if rho >= 1 or not logit_rms:
-        return mean_sum_p2(n, logit_rms), expect(softmax_row_backward_energy(KEY), n, 0, logit_rms)[0]
+        return _unit(n, logit_rms, False)[0], _unit(n, logit_rms, True)[0]
     if not rho:
         # The mean Jacobian is the centering projector times its mean trace / (n-1).
         return 1 / n, (1 - mean_sum_p2(n, logit_rms)) ** 2 / (n - 1)
     return pair_overlap(n, logit_rms, rho)
 
 
+@cache
+def _slope_energy(n, sigma):
+    """E ||DJ||², J=diag(p)-ppᵀ. DJ is the third central moment of a categorical draw, hence
+    its squared norm is sum_ij p_i p_j (delta_ij - p_i - p_j + sum p²)^3."""
+    q, r, s = ((KEY ** k).sum() for k in (2, 3, 4))
+    return expect(q + 3 * q ** 2 + 4 * q ** 3 - 6 * r - 12 * q * r + 10 * s, n, 0, sigma)
+
+
+@cache
+def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = False) -> float:
+    """Normalise the overlap with its error. Near 1 the gate needs *relative* accuracy on the gap.
+    Price's identity (differentiate the Gaussian density, integrate by parts) gives the first two
+    derivatives w.r.t. covariance as overlaps of DF and D²F, bounded by their unit energies.
+    For centred categorical Y, J=E YYᵀ, ||DJ||²=E <Y,Y'>³ <= 2||J||² (independent Y').
+    D²J is the fourth cumulant: ||E Y^⊗4|| <= 2||J|| by the same argument, plus three products
+    of J of norm ||J||² <= ||J||. Thus 25||J||² bounds its squared norm."""
+    # For two logits reversing their signs swaps the weights but leaves J unchanged.
+    if backward and n == 2:
+        rho = abs(rho)
+    value = pair_moments(n, logit_rms, rho)[int(backward)]
+    unit, uncertainty = _unit(n, logit_rms, backward)
+    what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
+    if unit <= uncertainty:
+        raise DerivationError(f"{what}: the normaliser is not certified positive")
+    if n == 1 or rho >= 1 or not logit_rms:
+        return 1.0
+    if not rho:
+        second, error = _unit(n, logit_rms, False)
+        error = (2 * (1 - second) + error) * error / (n - 1) if backward else 0
+    else:
+        error = 1e-13 * value + 1e-15 / n  # pair_overlap
+    low, high = (value - error) / (unit + uncertainty), (value + error) / (unit - uncertainty)
+    try:
+        return correlation_midpoint(what, low, high)
+    except DerivationError:
+        if low <= 0:
+            raise
+    # Taylor at identical rows. Subtract in rationals so even sub-ulp gaps reach the tolerance gate.
+    delta = (1 - rho) * logit_rms ** 2
+    energy, bound = _unit(n, logit_rms, True)
+    slope, err = _slope_energy(n, logit_rms) if backward else (energy, bound)
+    remainder = delta ** 2 * (25 if backward else 2) * (energy + bound) / 2
+    return correlation_midpoint(what, 1 - Fraction((delta * (slope + err) + remainder) / (unit - uncertainty)),
+                                1 - Fraction((delta * (slope - err) - remainder) / (unit + uncertainty)))
+
+
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
-    """Vectorised correlation of two uses' weights (or their Jacobians), normalised by the one-row moment."""
-    i = int(backward)
-    unit = pair_moments(n, logit_rms, 1.0)[i] if backward else mean_sum_p2(n, logit_rms)
-    # Cauchy-Schwarz: project quadrature overshoot at nearly identical rows back into the next map's domain.
-    return np.vectorize(lambda rho: min(pair_moments(n, logit_rms, float(rho))[i] / unit, 1.0), otypes=[float])
+    """Vectorised correlation of two uses' weights (or their Jacobians)."""
+    return np.vectorize(lambda rho: pair_correlation(n, logit_rms, float(rho), backward), otypes=[float])

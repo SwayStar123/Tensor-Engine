@@ -2557,6 +2557,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
   (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
   `ExecBwd.lean`, the step bridge and the Python backward transcription.
+- **O17 item 5: eight sampled sites unsampled (2026-12-12; `DRAWN_STEP`'s draws remain, O17(b)).**
+  Softmax correlations and E Σ√w by enclosure (refined below);
+  derivative correlation maps read `act_corr_bound` through `Program.derivative`, with a derivative-Parseval lower
+  tail; `lerp` through Gaussian closed forms; `offset` folded-normal or triangle / Jensen / Cauchy-Schwarz enclosures
+  read through `enclosed_midpoint`; `depth_read.key_share` 1 − Σr⁴/A² (orthogonal keys stated, refused past the
+  features). Refused until derived: Sinkhorn's first step, pool's shared Gram at logit RMS > 0, a gated
+  normalisation statistic (`latent.py` deleted).
 - **Kinks in the generated gradient (2026-12-12, R10 X1).** `AdamNet/FwdKink.lean`: under `FNet.Kinks K` (activations
   Lipschitz at K with their derivative off K, moment maps differentiable within a set their moments never leave) the
   times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
@@ -2586,4 +2593,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **Feature softmax (O17a, 2026-12-12).** Bounded log-Gamma quadrature for two correlated rows and a convergent
-  leave-one-out expansion for E Σ√w replace the remaining softmax weight draws and correlation rounding.
+  leave-one-out expansion for E Σ√w replace the softmax Mehler and binomial enclosures at the same tolerance gates.

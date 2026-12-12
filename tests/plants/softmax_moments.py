@@ -5,7 +5,7 @@ from unittest import mock
 
 from tensor_engine import softmax_moments
 from tensor_engine.errors import DerivationError
-from tensor_engine.primitives.feature_softmax import pair_moments
+from tensor_engine.primitives.feature_softmax import pair_correlation, pair_moments
 from tensor_engine.softmax_moments import KEY, expect, row_moments
 from tests.plants import Plant, guards
 
@@ -27,7 +27,14 @@ def _pair(*args):
     return pair_moments(*args)
 
 
+def _correlation(*args):
+    pair_correlation.cache_clear()
+    return pair_correlation(*args)
+
+
 PLANTS = {
+    "tensor_engine.primitives.feature_softmax:pair_correlation": guards(
+        _correlation, (2, 1.0, 0.7, True), [(1, 1.0, 0.7, True), (128, 12.0, -1.0, True)], raises=DerivationError),
     "tensor_engine.primitives.feature_softmax:pair_moments": guards(
         _pair, (3, 1.0, 0.7), [(3, 49.0, 0.7), (3, 1.0, 1.1), (0, 1.0, 0.7)], raises=DerivationError),
     "tensor_engine.softmax_moments:row_moments": (
