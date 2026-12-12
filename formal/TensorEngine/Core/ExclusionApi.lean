@@ -26,10 +26,11 @@ def run : Parser String := do
       let c ← cone
       StateT.lift ((intersect s c).map fun w => w.elim "none" showMono)
     | "remaining" => do
+      let budget ← nat
       let d ← domain
       let e ← domain
       let c ← cone
-      StateT.lift ((remaining c d e e.length).map toString)
+      StateT.lift ((remaining c d e budget).map toString)
     | "point" => do pure (toString (point (← domain) (← mono)))
     | "signs" => do
       let groups ← repeatP (do repeatP rat (← nat)) (← nat)

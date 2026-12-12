@@ -586,7 +586,17 @@ def _build_ray(width):
     return ray_domain.violations(_growth_limits(joint_router(-1)), {"width": width, "experts": 2}, build=True)
 
 
+def _joint_budget(limit):
+    # Excluding both signs of width covers the joint domain. Two groups deep, but five nodes including siblings.
+    width = Mono.of(width=1)
+    limits = tuple(ray_domain.RayLimit("p", m, "grows") for m in (width, -width))
+    with mock.patch.object(ray_domain, "JOINT_DOMAIN_LIMIT", limit):
+        return ray_domain.joint_remaining(limits, "width", "experts", ())
+
+
 FEATURE_SOFTMAX = {
+    "tensor_engine.ray_domain:joint_remaining": Plant(lambda: _joint_budget(4), lambda: _joint_budget(5),
+                                                      raises=DerivationError, core=True),
     "tensor_engine.ray_domain:violations": (
         Plant(lambda: _build_ray(4), lambda: _build_ray(2), fired=lambda v: v.excluded is True, core=True),
         Plant(lambda: _without_core_ray(1), lambda: _without_core_ray(0),

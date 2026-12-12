@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from . import certified, core
+from .errors import DerivationError
 from .exponents import Mono, Scale, representation
+
+JOINT_DOMAIN_LIMIT = 4096  # cone queries per signed domain difference, shared across branches
 
 
 @dataclass(frozen=True)
@@ -101,7 +104,9 @@ def _cone(basis) -> str:
 
 
 def joint_remaining(limits: tuple[RayLimit, ...], a: str, b: str, fixed: Collection[str]) -> bool | core.Unknown:
-    """Any admitted signed direction moving both coordinates, with the fixed ones zero?"""
+    """Any admitted signed direction moving both coordinates with the fixed ones zero?
+    If all admitted joint directions also move an init-independent axis, ``floating`` holds
+    the init there, so the midpoint check is waived."""
     if a in fixed or b in fixed:
         return False
     if not limits:
@@ -115,8 +120,13 @@ def joint_remaining(limits: tuple[RayLimit, ...], a: str, b: str, fixed: Collect
 
     blocked = tuple(dict.fromkeys(tuple(map(restrict, g)) for limit in limits for g in limit.groups))
     axes = {a, b} | {k for g in blocked for m in g for k in m.axes}
-    query = f"remaining {core.encode(required)} {core.encode(blocked)} {_cone(_signed_basis(axes))}"
-    return core._truth(core.exclusion(query))
+    query = f"remaining {JOINT_DOMAIN_LIMIT} {core.encode(required)} {core.encode(blocked)} {_cone(_signed_basis(axes))}"
+    try:
+        answer = core.exclusion(query)
+    except core.CoreError as error:
+        raise DerivationError(f"joint-ray midpoint not derived for {a}, {b} "
+                              f"({JOINT_DOMAIN_LIMIT} cone queries allowed): {error}") from error
+    return core._truth(answer)
 
 
 def _intersect(groups, basis) -> dict[str, Fraction] | None:

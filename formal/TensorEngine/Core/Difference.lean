@@ -18,22 +18,20 @@ def branches (d : Scale) (g : List Exp) (rest : Scale) : List (Scale × Scale) :
   g.flatMap fun m =>
     [(d.map (Exp.neg m :: ·), rest), (sectionAt m d, sectionAt m rest)]
 
-def anyBranch (f : Scale × Scale → Except String Bool) : List (Scale × Scale) → Except String Bool
-  | [] => .ok false
-  | x :: xs => match f x with
-    | .ok false => anyBranch f xs
-    | b => b
+/-- Depth-first search on a signed spanning set. Each cone query spends one unit
+    of the shared budget, including failed branches and their siblings. -/
+def searchRemaining (c : Cone) : Nat → List (Scale × Scale) → Except String Bool
+  | _, [] => .ok false
+  | 0, _ :: _ => .error "joint domain work limit exhausted"
+  | n + 1, (d, e) :: ps =>
+    match intersect d c with
+    | .error msg => .error msg
+    | .ok none => searchRemaining c n ps
+    | .ok (some _) => match e with
+      | [] => .ok true
+      | g :: rest => searchRemaining c n (branches d g rest ++ ps)
 
-/-- Query on a signed spanning set. Each branch is again the original cone query,
-    with one fewer group to avoid. Stop as soon as the required rows are infeasible. -/
-def remaining (c : Cone) (d e : Scale) (depth : Nat) : Except String Bool :=
-  match intersect d c with
-  | .error msg => .error msg
-  | .ok none => .ok false
-  | .ok (some _) => match e with
-    | [] => .ok true
-    | g :: rest => match depth with
-      | 0 => .error "exclusion depth exhausted"
-      | n + 1 => anyBranch (fun p => remaining c p.1 p.2 n) (branches d g rest)
+def remaining (c : Cone) (d e : Scale) (budget : Nat) : Except String Bool :=
+  searchRemaining c budget [(d, e)]
 
 end TensorEngine.Core.Exclusion
