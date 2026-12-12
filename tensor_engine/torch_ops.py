@@ -437,7 +437,7 @@ class Context:
     forward_scale: Callable[[str], Mono | None] | None = None  # how a tensor's init RMS grows (`GraphModel.forward_scale`)
     init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
 
-    refuted: Callable[[Op, str], bool] = lambda op, premise: False  # no derivation in a standalone context
+    refuted: Callable[[Op, str], bool | None] = lambda op, premise: False  # no derivation in a standalone context
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

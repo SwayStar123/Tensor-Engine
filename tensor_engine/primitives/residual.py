@@ -139,6 +139,8 @@ def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None
     x, b = op.inputs
     if not _normalized(op) or d.attained_forward.get(x.name) != d.forward[x.name] or measurable.rows(d).zeros[x.name]:
         return None
+    if not affine_lineage.energy(_initial_stream(x), d):
+        return None
     if failure := affine_lineage.lineage(b, d, stream=x):
         return f"{b.name} has a leading copy of {x.name} at init with nonzero pairing", failure["write"]
     return None
@@ -327,6 +329,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if over != op.output.dims or unknown_value(op) is not None:
             return None
         return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
+
+    def keeps_energy(self, op, start, recurrence):
+        return not _normalized(op) and all(z[op.inputs[1].name] for z, _ in recurrence.states)
 
     def keeps_stream_moment(self, op, base):
         """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2, and so for any

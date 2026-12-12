@@ -17,8 +17,10 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
 
+#print axioms TensorEngine.Core.Lineage.energy_sound
 #print axioms TensorEngine.Core.Lineage.refute_sound
 #print axioms TensorEngine.Core.Lineage.Example.inhabited
+#print axioms TensorEngine.Core.Lineage.Example.fixed_inhabited
 
 namespace TensorEngine.Core.Scale
 

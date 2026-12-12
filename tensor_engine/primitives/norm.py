@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Annotated, Literal, get_args
 
-from .. import affine_lineage, lineage, measurable, provenance, rulelang, rules
+from .. import affine_lineage, lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
                            FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, LAYER_NORM_UNCORRELATED,
                            NORM_EPS_NEGLIGIBLE,
@@ -166,22 +166,25 @@ def _layer_failures(op, d) -> Annotated[dict[Stated, tuple[str, str | None]], Re
         failures[BOUNDED_CENTRED_SHARE] = (f"{x.name}: centring removes its leading constant at init", found["share"])
     if "mean" in found:
         failures[LAYER_NORM_UNCORRELATED] = (f"{x.name}: a leading uniform mean at init", found["mean"])
-    if axes and measurable.rows(d).exact(x):
+    if axes:
         from ..onset import copies_at_init
         zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
-        if _copied_at_executed_depth(op, d.graph, copies_at_init(d.graph, zero), axes):
+        if (_copied_at_executed_depth(op, d.graph, copies_at_init(d.graph, zero), axes)
+                and (found or affine_lineage.energy(x, d))):
             reason = f"{x.name}: every entry in each statistic is an exact copy at an executed read at init"
-            failures[BOUNDED_CENTRED_SHARE] = (reason, None)
-            if provenance.count_grows(over.size) or fixed > 1:
-                failures.setdefault(LAYER_NORM_UNCORRELATED, (reason, None))
+            failures.setdefault(BOUNDED_CENTRED_SHARE, (reason, found.get("mean")))
+            if not found and (provenance.count_grows(over.size) or fixed > 1):
+                failures[LAYER_NORM_UNCORRELATED] = (reason, None)
     return failures
 
 
 def _require_mean_law(op, ctx):
     """Both the init prediction and the first-step sweep read the centred second moment here."""
-    if ctx.refuted(op, LAYER_NORM_UNCORRELATED.name):
-        raise FirstStepRefused(f"{op.output.name}: centred mean square needs refuted premise: "
-                               f"{LAYER_NORM_UNCORRELATED.name}")
+    failed = ctx.refuted(op, LAYER_NORM_UNCORRELATED.name)
+    if failed is not False:
+        reason = "refuted premise" if failed else "missing derivation or rule evidence"
+        raise FirstStepRefused(f"{op.output.name}: the unit constant and first-step constants read a centred "
+                               f"mean square ({reason}: {LAYER_NORM_UNCORRELATED.name})")
 
 
 def _centred_single(op, shape=None) -> bool:

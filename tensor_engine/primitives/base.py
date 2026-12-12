@@ -1849,6 +1849,10 @@ class KeepsStreamMoment:
         bound (`Stream.base_value`); None: not derived."""
         raise NotImplementedError(f"{type(self).__name__} inherits keeps_stream_moment without its rule")
 
+    def keeps_energy(self, op: Op, start: "Base", recurrence) -> bool:
+        """A single update repeated alone keeps positive energy from a positive start (not a scale bound)."""
+        return False
+
     def premised_retention(self, op: Op, base: "Base") -> "Retention | None":
         """Where it does not keep the moment (`keeps_stream_moment`): the share of it one block keeps under a premise
         bounding a quantity by h (`Retention`); None: none derived."""

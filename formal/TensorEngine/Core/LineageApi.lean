@@ -11,6 +11,7 @@ def term : Nat → Parser Term
   | 0 => throw "incomplete lineage"
   | n+1 => do
     match ← token with
+    | "u" => return .opaque (← nat, ← nat)
     | "s" =>
       let k ← nat
       let i ← nat
@@ -28,7 +29,11 @@ def term : Nat → Parser Term
     | _ => throw "unknown lineage term"
 
 def run : Parser String := do
-  let _ ← token
+  if (← token) == "lineage.energy" then
+    let live ← ids
+    let t ← term (← get).length
+    if !(← get).isEmpty then throw "trailing lineage"
+    return toString (energy t live)
   let write ← flag
   let size ← mono
   let fixed ← nat

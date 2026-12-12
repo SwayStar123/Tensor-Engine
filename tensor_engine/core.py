@@ -341,6 +341,17 @@ def lineage_source(key: int, coord: int, scale: Scale, orth: bool, white: bool =
     return f"s {key} {coord} {_scale(scale)} {int(orth)} {int(white)}"
 
 
+def lineage_opaque(key: int, coord: int) -> str:
+    return f"u {key} {coord}"
+
+
+@verified(lambda term, live: False)
+def lineage_energy(term: str, live: Collection[int]) -> bool:
+    """A nonzero multiple of one certified source after collecting all identical terms."""
+    keys = " ".join(map(str, live))
+    return _truth(ask(f"lineage.energy {len(live)} {keys} {term}"))
+
+
 def lineage_mul(c: Fraction, power: Mono, term: str) -> str:
     return f"* {_fraction(c)} {_mono(power)} {term}"
 
@@ -458,7 +469,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.", "lineage ")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "lineage ", "lineage.energy ")):     # its reply as logged (`index_maps`, descriptors)
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

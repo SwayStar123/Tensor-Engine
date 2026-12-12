@@ -220,8 +220,15 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth, refuted=lambda op, premise: self.derivation is not None
-                           and (op.output.name, premise) in self.derivation.refuted_premises)
+                           init_growth=self.init_growth, refuted=self._refuted)
+
+    def _refuted(self, op: Op, premise: str) -> bool | None:
+        key = op.output.name, premise
+        if self.derivation is not None:
+            return key in self.derivation.refuted_premises
+        if not self.rules or any(rule.refuted_premises is None for rule in self.rules.values()):
+            return None
+        return any(key in rule.refuted_premises for rule in self.rules.values())
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer

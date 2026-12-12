@@ -381,6 +381,8 @@ class Rule:
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
     # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
     refused: tuple[str, ...] = field(default=(), kw_only=True)
+    # Graph-level use facts for moment prediction without the optional derivation; None: no evidence.
+    refuted_premises: frozenset[tuple[str, str]] | None = field(default=None, kw_only=True, repr=False, compare=False)
     # one copy's step over what it stores (`decay_reading.step_shares`); None: not stepped
     step_share: Mono | Envelope | Undetermined | None = field(default=None, kw_only=True)
     # where the step share is below 1 and a run is declared: the reading its weight decay takes (None: undetermined
@@ -526,6 +528,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.ray_limits = d.ray_limits
+        rule.refuted_premises = d.refuted_premises
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:

@@ -17,6 +17,7 @@ variable {V : Type} [NormedAddCommGroup V] [NormedSpace ℝ V]
     back through a coordinate map. The observable is expectation (uniform target)
     or E[x b]/E[x²] for normalized stream x (bounded by attainment). -/
 structure Assignment (V : Type) [NormedAddCommGroup V] [NormedSpace ℝ V] (k : Key) where
+  unscaled : Key → ℝ → V
   src : Key → ℝ → V
   bounded : ∀ i, src i =O[atTop] fun _ => (1 : ℝ)
   unit : V
@@ -32,9 +33,10 @@ structure Assignment (V : Type) [NormedAddCommGroup V] [NormedSpace ℝ V] (k : 
 
 variable {k : Key} (a : Assignment V k)
 
-/-- The only statistical metadata the term consumes. In particular, different
+/-- The zero pairings used by read (fixed rows also use FixedLaw). Different
     coordinate maps of the same source need not be independent. -/
 def Valid : Term → Prop
+  | .opaque _ => True
   | .source i _ o _ => o = true → ∀ᶠ t in atTop, a.obs t (a.src i t) = 0
   | .mul _ _ x | .bend _ _ x => Valid x
   | .add x y => Valid x ∧ Valid y
@@ -42,6 +44,7 @@ def Valid : Term → Prop
 /-- Evaluation divided by t^p. Multiplication by t^m shifts the divisor to
     t^(p-m); addition and homogeneous scalar maps commute with the divisor. -/
 def eval (w : Ray) : Term → Rat → ℝ → V
+  | .opaque i, p, t => (t ^ (p : ℝ))⁻¹ • a.unscaled i t
   | .source i s _ _, p, t => t ^ ((rate w s : ℝ) - p) • a.src i t
   | .mul c m x, p, t => (c : ℝ) • eval w x (p - shift w m) t
   | .add x y, p, t => eval w x p t + eval w y p t
@@ -49,6 +52,7 @@ def eval (w : Ray) : Term → Rat → ℝ → V
 
 /-- Original (not rescaled) input to the statistic or write at size t on w. -/
 def value (w : Ray) : Term → ℝ → V
+  | .opaque i, t => a.unscaled i t
   | .source i s _ _, t => t ^ (rate w s : ℝ) • a.src i t
   | .mul c m x, t => (c : ℝ) • t ^ (shift w m : ℝ) • value w x t
   | .add x y, t => value w x t + value w y t
@@ -124,15 +128,33 @@ theorem normal_value (ht : 0 < t) (x : Term) :
     value a w (normal x) t = value a w x t := by
   rw [normal, rebuild_value]
   induction x with
+  | «opaque» i => simp [collect, total, shift, Scale.dotOn, Exp.get]
   | source i s o h => simp [collect, total, shift, Scale.dotOn, Exp.get]
   | mul c m x ih => rw [collect, mul_total a w t ht, ih, value]
   | add x y ix iy => rw [collect, combine_total, ix, iy, value]
   | bend l r x ih =>
     simp [collect, total, shift, Scale.dotOn, Exp.get, value, rebuild_value, ih]
 
+/-- The nonzero witness for the copy and write paths uses the original
+    value, not just a nonempty syntax tree or an upper scale. -/
+theorem energy_sound (ht : 0 < t) (x : Term) (live : List Nat)
+    (hl : ∀ i : Key, i.1 ∈ live → a.src i t ≠ 0)
+    (h : energy x live = true) : value a w x t ≠ 0 := by
+  rw [← normal_value a w t ht]
+  unfold energy at h
+  split at h
+  · rename_i c m i s o b he
+    simp only [Bool.and_eq_true, bne_iff_ne, List.contains_iff_mem] at h
+    rw [he, value, value]
+    exact smul_ne_zero (by exact_mod_cast h.1)
+      (smul_ne_zero (Real.rpow_pos_of_pos ht _).ne'
+        (smul_ne_zero (Real.rpow_pos_of_pos ht _).ne' (hl i h.2)))
+  contradiction
+
 private theorem normalized (w : Ray) (x : Term) (p : Rat) {t : ℝ} (ht : 0 < t) :
     eval a w x p t = (t ^ (p : ℝ))⁻¹ • value a w x t := by
   induction x generalizing p with
+  | «opaque» => rfl
   | source i s o white =>
     rw [eval, value, Real.rpow_sub ht, div_eq_inv_mul, mul_smul]
   | mul c m x ih =>
@@ -171,6 +193,7 @@ private theorem read_sound (w : Ray) (t : Term) (hv : Valid a t) (p : Rat) (b : 
     (hb : b = true → k = (0,0)) (c : Rat) (h : read w k t p b = some c) :
     Leads a (eval a w t p) b c := by
   induction t generalizing p b c with
+  | «opaque» => simp [read] at h
   | source i s o white =>
     simp only [read] at h
     split at h
@@ -289,7 +312,7 @@ private theorem span_value (x : Term) (i : Key) (hi : basis x = some i) :
     · obtain rfl := Option.some.inj hi
       exact ⟨0, t ^ (rate w s : ℝ), by simp [value]⟩
     contradiction
-  | bend => simp [basis] at hi
+  | bend | «opaque» => simp [basis] at hi
   | mul c m x ih =>
     obtain ⟨b,d,h⟩ := ih _ hi
     rw [value, h, smul_add, smul_add, smul_smul, smul_smul, smul_smul, smul_smul]

@@ -10,6 +10,7 @@ open TensorEngine.Rules
 abbrev Key := Nat × Nat
 
 inductive Term where
+  | opaque (key : Key) -- no size bound, only identical occurrences can cancel
   | source (key : Key) (size : Scale) (orthogonal white : Bool)
   | mul (c : Rat) (power : Exp) (x : Term)
   | add (x y : Term)
@@ -35,6 +36,7 @@ def rebuild : List Part → Term
   | ((x,m),c) :: y :: ys => .add (.mul c m x) (rebuild (y :: ys))
 
 def collect : Term → List Part
+  | .opaque k => [((.opaque k, []), 1)]
   | .source k s o h => [((.source k s o h, []), 1)]
   | .add x y => combine (collect x) (collect y)
   | .mul c m x => (collect x).map fun ((y,n),d) => ((y, Exp.add m n), c*d)
@@ -42,9 +44,17 @@ def collect : Term → List Part
 
 def normal (x : Term) := rebuild (collect x)
 
+/-- At a copied read, require the collected expression to be a nonzero
+    multiple of a source with an independently certified positive moment. -/
+def energy (t : Term) (live : List Nat) : Bool :=
+  match normal t with
+  | .mul c _ (.source k _ _ _) => c != 0 && live.contains k.1
+  | _ => false
+
 /-- A fixed statistic can use a certified centred, pairwise uncorrelated source.
     Two individually certified sources need not be mutually uncorrelated. -/
 def basis : Term → Option Key
+  | .opaque _ => none
   | .source k _ _ white => if k == (0,0) || white then some k else none
   | .mul _ _ x => basis x
   | .bend .. => none
@@ -62,6 +72,7 @@ def branch (l r c : Rat) := (if c < 0 then l else r) * c
 /-- At scale p, every summand must be bounded. Only weak reads may discard a tie
     orthogonal to the observable. Through a kink we need strong convergence. -/
 def read (w : Ray) (target : Key) : Term → Rat → Bool → Option Rat
+  | .opaque _, _, _ => none
   | .source k s orth _, p, strong =>
     if rate w s < p then some 0
     else if rate w s ≠ p then none
@@ -77,6 +88,7 @@ def read (w : Ray) (target : Key) : Term → Rat → Bool → Option Rat
 
 /-- Every path's upper scale and whether its coefficient can be read on a tie. -/
 def powers (k : Key) : Term → Bool → List (Key × Scale × Bool)
+  | .opaque _, _ => []
   | .source i s o _, strong => [(i,s,i == k || (!strong && o))]
   | .add x y, b => powers k x b ++ powers k y b
   | .mul _ m x, b => (powers k x b).map fun (i,s,o) => (i, Scale.add [[m]] s, o)
@@ -87,12 +99,14 @@ def powers (k : Key) : Term → Bool → List (Key × Scale × Bool)
     proposal only; every answer is re-read by 'accepts'. -/
 abbrev Bound := Exp × Rat
 
+private def budget := 4096
+
 def feasible : List String → List Bound → Option Ray
   | [], rows => if rows.all (·.2 ≤ 0) then some [] else none
   | a :: axes, rows => do
     let pos := rows.filter fun (m,_) => 0 < m.get a
     let neg := rows.filter fun (m,_) => m.get a < 0
-    if pos.length * neg.length > 4096 then failure
+    if pos.length * neg.length > budget then failure
     let pairs := pos.flatMap fun (m,b) => neg.map fun (n,d) =>
       (Exp.sub (Exp.smul (m.get a) n) (Exp.smul (n.get a) m), m.get a * d - n.get a * b)
     let w ← feasible axes ((rows.filter fun (m,_) => m.get a == 0) ++ pairs).eraseDups
@@ -132,7 +146,11 @@ def candidates (t : Term) (size : Exp) (fixed : Nat) (f : Failure) : List Witnes
     modes.flatMap fun unique =>
       let systems := gaps.foldl (fun cases (i,u,tie) =>
         let gap : Rat := if !tie || (unique && i == f.target) then 1 else 0
-        cases.flatMap fun rows => (Scale.sub s u).map fun g => rows ++ g.map (·,gap)) [units ++ req]
+        -- Bound the product before materializing even one exponential Scale.neg.
+        let count := u.foldl (fun n g => min (budget + 1) (n * g.length)) (cases.length * s.length)
+        if count == 0 || count > budget then [] else
+          let groups := Scale.sub s u
+          cases.flatMap fun rows => groups.map fun g => rows ++ g.map (·,gap)) [units ++ req]
       systems.filterMap fun rows => (feasible axes rows).map fun w => ⟨f,w,rate w s⟩
 
 def refute (input : Term) (size : Exp) (fixed : Nat) (write : Bool) : List Witness :=

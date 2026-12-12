@@ -22,16 +22,40 @@ def _affine(op, primitive):
 UNIT = core.lineage_source(0, 0, ONE, False)
 
 
-def lineage(x, d, *, stream=None, size=ONE, fixed=0, over=()):
+def _positive_base(base):
+    from .primitives.base import AT_LEAST, EXACT
+    return base is not None and base.side in (AT_LEAST, EXACT) and base.value > 0
+
+
+def _live_source(t, d, base):
+    from .onset import copies_at_init
+    from .primitives import of
+    from .primitives.base import KeepsStreamMoment, declared_base
+    from .primitives.stream import stream_updates
+    if _positive_base(base):
+        return True
+    if t.producer is None or of(t.producer).stream_role not in ("start", "update"):
+        return False
+    start = d.graph.stream_of(t)
+    updates = stream_updates(start, d.graph)
+    if len(updates) != 1 or not isinstance(rule := of(updates[0]), KeepsStreamMoment):
+        return False
+    initial = declared_base(start.producer.inputs[0])
+    zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
+    return _positive_base(initial) and rule.keeps_energy(updates[0], initial, copies_at_init(d.graph, zero))
+
+
+def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
     """Pull coordinate maps to the leaves: pointwise functions commute with reindexing."""
     from .entrywise_cones import scalar_cone_op
     from .primitives import of
     from .primitives.base import declared_base
     rows = measurable.rows(d)
     ids, maps = {stream: 1}, {}
-    budget = 512  # bound tree expansion on shared DAGs; an opaque leaf retains its RMS bound
+    live = {0}  # the uniform unit
+    budget = 512  # bound expansion on shared DAGs; an opaque leaf has no size
 
-    def source(t, path):
+    def source(t, path, *, opaque=False):
         original = held = coordinates.source(t.name, t.dims)
         for op in path:
             held = of(op).held_coordinates(op, held)
@@ -39,6 +63,10 @@ def lineage(x, d, *, stream=None, size=ONE, fixed=0, over=()):
                 break
         coord = 0 if held == original else maps.setdefault((held, path if held is None else ()), len(maps) + 1)
         key = ids.setdefault(t, len(ids) + 1)
+        if opaque or (t is not stream and any(of(op).unit_constant for op in d.graph.upstream_ops((t,)))):
+            return core.lineage_opaque(key, coord)
+        if energy and _live_source(t, d, declared_base(t, d.graph)):
+            live.add(key)
         parity = rows.facts.parity[t.name]
         orth = bool(parity.odd) if stream is None else provenance.odd_product(parity, rows.facts.parity[stream.name])
         base = declared_base(t) if fixed and not coord and t.dims == x.dims else None
@@ -51,7 +79,9 @@ def lineage(x, d, *, stream=None, size=ONE, fixed=0, over=()):
         op = t.producer
         if rows.zeros[t.name]:
             return None
-        if t is stream or op is None or budget < 0:
+        if budget < 0:
+            return source(t, path, opaque=True)
+        if t is stream or op is None:
             return source(t, path)
         p = of(op)
         # Unit gauge can rescale a whole homogeneous output, never a summand
@@ -85,4 +115,23 @@ def lineage(x, d, *, stream=None, size=ONE, fixed=0, over=()):
 
     with provenance.scoped(rows.init):
         term = read(x)
+    return term, live
+
+
+def lineage(x, d, *, stream=None, size=ONE, fixed=0, over=()):
+    term, _ = _term(x, d, stream=stream, fixed=fixed, over=over)
     return core.lineage(stream is not None, size, term, fixed) if term else {}
+
+
+def energy(x, d):
+    """Peel nonzero row multipliers and exact repetitions; require a surviving positive-energy source."""
+    from .primitives import of
+    from .primitives.base import RowMultiple
+    while (op := x.producer) is not None:
+        p = of(op)
+        if not (isinstance(p, RowMultiple) and p.row_multiple(op, x.dims)
+                or len(op.inputs) == 1 and p.copy_axes(op, repeated=True) and "forward" in p.exact_quantities(op)):
+            break
+        x = op.inputs[0]
+    term, live = _term(x, d, energy=True)
+    return term is not None and core.lineage_energy(term, live)
