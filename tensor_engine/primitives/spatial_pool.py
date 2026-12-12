@@ -117,6 +117,18 @@ def _windows(op, shape, out_shape):
                  for i in range(2))
 
 
+def _may_be_empty(op):
+    """A dilated maximum can jump from left padding straight into right padding."""
+    config = op.attrs["spatial_pool"]
+    if config["kind"] != "max":
+        return False
+    pads = _pair(config.get("padding", 0))
+    steps = _pair(config.get("dilation", 1))
+    # Windows start before the end. From a negative start the first nonnegative tap lies in [0, dilation).
+    return any(p and d > 1 and (type(n) is not int or n < d)
+               for n, p, d in zip(op.attrs["input_shape"][2:], pads, steps))
+
+
 def covers(config, sizes) -> bool:
     """Whether every input position lies in some window at every shape (``sizes``: the spatial extents): adaptive
     windows tile the input; fixed ones of contiguous taps leave no gap where the stride is at most the kernel, and reach
@@ -196,7 +208,7 @@ class SpatialPool(Primitive):
         # backward reaches only each window's argmax, so only an average's windows cover
         config = op.attrs["spatial_pool"]
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
-        return IndexMap((Map(("window", covered), "top"),), None)
+        return IndexMap((Map(("window", covered), "top", unsure=_may_be_empty(op)),), None)
 
     def carried(self, op):
         return op.inputs                    # per channel
@@ -211,7 +223,7 @@ class SpatialPool(Primitive):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
     def forward_zero(self, op, z, pz):
-        return z[0]
+        return z[0] and not _may_be_empty(op)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
@@ -257,6 +269,8 @@ class SpatialPool(Primitive):
         return True                    # checks its channel axis
 
     def lipschitz(self, op, xs, weight, ctx):
+        if _may_be_empty(op):
+            return no_rule(op, "max pooling may return -inf on an all-padding window")
         if feature_axes(op.inputs[0]) != (1 - len(op.attrs["input_shape"]),):
             return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
         config, x = op.attrs["spatial_pool"], xs[0]
@@ -273,10 +287,14 @@ class SpatialPool(Primitive):
         return scaled(x, window / override if override else 1.0)
 
     def constants(self, op, step):
-        # an exact zero where every entry of the window is (not a gather: `Reshape.constants`)
+        # An empty maximum is -inf, not a window of zeros.
         from .dependence import einsum, zero_unless
         a, b = _windows(op, step.shapes[0], step.out_shape)
-        return zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
+        result = zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
+        if op.attrs["spatial_pool"]["kind"] == "max":
+            present = a.any(1)[:, None] & b.any(1)[None, :]
+            return result.masked_fill(~present, -math.inf)
+        return result
 
     def defn(self, op):
         def execute(xs, w, ctx):
