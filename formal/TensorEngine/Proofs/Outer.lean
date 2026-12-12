@@ -148,4 +148,35 @@ theorem nexort_vector_wasserstein_nongaussian_witness_identity_holds :
     nexort_vector_wasserstein_nongaussian_witness_identity :=
   Programs.OuterNG.nexort_vector_wasserstein_nongaussian_witness
 
+theorem transcript_theorem_B_identity_holds : transcript_theorem_B_identity := by
+  intro M V d P K hs E c hnd p δ hp hδ
+  exact Programs.OuterNG.Transcript.theorem_B (K := K) P hs E c hnd (p := p) (δ := δ) hp hδ
+
+theorem transcript_theorem_T_identity_holds : transcript_theorem_T_identity := by
+  intro M V d P K hs E c hnd p δ hp hδ
+  exact Programs.OuterNG.theorem_T P (K := K) hs E c hnd (p := p) hp (δ := δ) hδ
+
+theorem transcript_theorem_T_cond_identity_holds : transcript_theorem_T_cond_identity := by
+  intro M V d P K hs E c hnd q δ hq hδ M_pow
+  exact Programs.OuterNG.theorem_T_cond P (K := K) hs E c hnd (q := q) hq (δ := δ) hδ M_pow
+
+theorem nexort_vector_wasserstein_nongaussian_general_identity_holds :
+    nexort_vector_wasserstein_nongaussian_general_identity :=
+  @Programs.OuterNG.nexort_vector_wasserstein_nongaussian_general
+
+theorem nexort_vector_wasserstein_nongaussian_general_witness_identity_holds :
+    nexort_vector_wasserstein_nongaussian_general_witness_identity :=
+  Programs.OuterNG.nexort_vector_wasserstein_nongaussian_general_witness
+
+theorem nondegenerate_rows_nongaussian_identity_holds : nondegenerate_rows_nongaussian_identity := by
+  intro M V d P K hs E c hnd m σ q ε hq hε
+  exact Programs.OuterNG.nondegenerate_rows_nongaussian P (K := K) hs E c hnd (m := m) σ (q := q) hq (ε := ε) hε
+
+theorem frozen_g10_identity_holds : frozen_g10_identity :=
+  @Programs.OuterNG.frozen_g10
+
+theorem nexort_rows_nongaussian_identity_holds : nexort_rows_nongaussian_identity := by
+  intro M V d a b N hS E c q ε hq hε
+  exact Programs.OuterNG.nexort_rows_nongaussian N hS E c (q := q) hq (ε := ε) hε
+
 end TensorEngine

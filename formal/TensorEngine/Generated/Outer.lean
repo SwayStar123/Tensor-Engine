@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Outer.lean. -/
 import TensorEngine.Proofs.Programs.OuterNG.Rademacher
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Headline
+import TensorEngine.Proofs.Programs.OuterNG.General.Headline
 import TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg
 import TensorEngine.Proofs.Programs.OuterRate.Witness
 open MeasureTheory
@@ -573,5 +574,95 @@ def nexort_vector_wasserstein_nongaussian_witness_identity : Prop :=
       (Measure.pi fun _ : Fin n =>
         (Programs.OuterRate.ketLaw (Programs.OuterNG.tanhMlp.prog h).encoded ((Programs.OuterNG.tanhMlp.hist h).limit 1) 5).map
           fun u j => u (Programs.OuterNG.tanhMlp.col j))) atTop (𝓝 0)
+
+/-- Theorem B: for a fixed nondegenerate smooth prefix, the original non-Gaussian and Gaussian MatMul transcripts admit couplings with the same initial Gaussian input on both sides and the exact two marked marginals. The normalized trace cost is O(n^(-1/2+δ)) in every real L^p, p ≥ 1, for every δ > 0.
+    Used by: The conditional and marked trace-cost statements. -/
+def transcript_theorem_B_identity : Prop :=
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {K : ℕ},
+    Programs.OuterNG.SmoothPrefix P.encoded K → ∀ (E : Programs.OuterNG.EntryLaws M) (c : Fin d → ℝ),
+    Programs.OuterNG.NonDegenerateKets P K c → ∀ {p δ : ℝ}, 1 ≤ p → 0 < δ →
+    Programs.OuterNG.Transcript.MarkedRate V K (fun n => Programs.OuterNG.Transcript.markedOutputs P K c (Programs.OuterNG.drawLaw E V n))
+      (fun n => Programs.OuterNG.Transcript.markedOutputs P K c (Programs.OuterAS.primitiveLaw M V n)) p δ
+
+/-- Theorem T, marked form: at fixed scalars, a smooth nondegenerate prefix has one law of the shared initial input and two MatMul transcripts. Its two marked marginals are exact at every width, and its normalized trace distance has L^p norm O(n^(-1/2+δ)) for any real p ≥ 1 and any δ > 0.
+    Used by: Replay against the coupled MatMul outputs. -/
+def transcript_theorem_T_identity : Prop :=
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {K : ℕ},
+    Programs.OuterNG.SmoothPrefix P.encoded K → ∀ (E : Programs.OuterNG.EntryLaws M) (c : Fin d → ℝ),
+    Programs.OuterNG.NonDegenerateKets P K c → ∀ {p δ : ℝ}, 1 ≤ p → 0 < δ →
+    ∃ (π : ∀ n, Measure ((Fin n → Fin V → ℝ) × Programs.OuterRate.Rows n K × Programs.OuterRate.Rows n K))
+        (C : ℝ),
+      (∀ n, IsProbabilityMeasure (π n)) ∧
+      (∀ n, (π n).map (fun z => (z.1, z.2.1)) =
+        (Programs.OuterNG.drawLaw E V n).map fun x => (x.1, Programs.OuterNG.matMulOutputs P K c x)) ∧
+      (∀ n, (π n).map (fun z => (z.1, z.2.2)) =
+        (Programs.OuterAS.primitiveLaw M V n).map fun x => (x.1, Programs.OuterNG.matMulOutputs P K c x)) ∧
+      (∀ᶠ n in atTop, eLpNorm (fun z => Programs.OuterRate.traceDistance z.2.1 z.2.2) (ENNReal.ofReal p) (π n) ≤
+        ENNReal.ofReal (C * (n : ℝ) ^ (-(1 / 2 : ℝ) + δ)))
+
+/-- Theorem T, conditional form: at fixed scalars, outside a measurable set of initial Gaussian inputs with probability O(n^-M) for any chosen natural M, the conditional non-Gaussian and Gaussian MatMul transcript laws of a smooth nondegenerate prefix are at tensor W_q distance at most O(n^(-1/2+δ)) for any real q ≥ 1 and δ > 0. The exceptional set may depend on these parameters.
+    Used by: No rule consumes this claim. -/
+def transcript_theorem_T_cond_identity : Prop :=
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {K : ℕ},
+    Programs.OuterNG.SmoothPrefix P.encoded K → ∀ (E : Programs.OuterNG.EntryLaws M) (c : Fin d → ℝ),
+    Programs.OuterNG.NonDegenerateKets P K c → ∀ {q δ : ℝ}, 1 ≤ q → 0 < δ → ∀ M_pow : ℕ,
+    ∃ (B : ∀ n, Set (Fin n → Fin V → ℝ)) (C_B C : ℝ),
+      (∀ n, MeasurableSet (B n)) ∧
+      (∀ᶠ n in atTop, (Measure.pi fun _ : Fin n => Programs.stdPi V) (B n) ≤
+        ENNReal.ofReal (C_B * (n : ℝ) ^ (-(M_pow : ℝ)))) ∧
+      (∀ᶠ n in atTop, ∀ x₀ ∉ B n, Programs.OuterNG.tensorWasserstein q
+        ((Programs.Univ.prodLaw (E.law n)).map fun W => Programs.OuterNG.matMulOutputs P K c (x₀, W))
+        ((Programs.matsLaw M n).map fun G => Programs.OuterNG.matMulOutputs P K c (x₀, G)) ≤
+          ENNReal.ofReal (C * (n : ℝ) ^ (-(1 / 2 : ℝ) + δ)))
+
+/-- At fixed scalars, any columns selected from the rows of a smooth nondegenerate prefix are within Õ(n^-1/2) in tensor W_q between the Gaussian and non-Gaussian draws, for every finite real q ≥ 1.
+    Used by: Frozen G10 before removing the nondegeneracy hypothesis. -/
+def nondegenerate_rows_nongaussian_identity : Prop :=
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {K : ℕ},
+    Programs.OuterNG.SmoothPrefix P.encoded K → ∀ (E : Programs.OuterNG.EntryLaws M) (c : Fin d → ℝ),
+    Programs.OuterNG.NonDegenerateKets P K c → ∀ {m : ℕ} (σ : Fin m → Fin (K + K)) {q ε : ℝ}, 1 ≤ q → 0 < ε →
+    Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+      ((Programs.OuterNG.drawLaw E V n).map fun x α j => P.rows K c x α (σ j))
+      ((Programs.OuterAS.primitiveLaw M V n).map fun x α j => P.rows K c x α (σ j))) atTop (𝓝 0)
+
+/-- Corollary G10 at fixed scalars: for every smooth prefix and every selection of columns, the row laws under Setup 2.6.3 and Setup 2.6.4 are within Õ(n^-1/2) in tensor W_q for all finite real q ≥ 1. No nondegeneracy or matrix staging hypothesis is required.
+    Used by: Row comparison for arbitrary smooth programs with frozen scalars. -/
+def frozen_g10_identity : Prop :=
+  ∀ {M : ℕ} (E : Programs.OuterNG.EntryLaws M) (V d K : ℕ), Programs.OuterNG.FrozenG10 E V d K
+
+/-- The frozen-scalar row comparison for arbitrary smooth NE⊗OR⊤ programs: the Gaussian and non-Gaussian executed row laws have tensor W_q distance Õ(n^-1/2) at every finite real q ≥ 1.
+    Used by: Unrestricted non-Gaussian vector Wasserstein comparison. -/
+def nexort_rows_nongaussian_identity : Prop :=
+  ∀ {M V d a b : ℕ} (N : Programs.OuterNG.Nexort M V d a b) (hS : N.Smooth)
+      (E : Programs.OuterNG.EntryLaws M) (c : Fin b → ℝ) {q ε : ℝ}, 1 ≤ q → 0 < ε →
+    Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+      ((Programs.OuterNG.drawLaw E V n).map fun x α j => (N.prog hS.pl).rows a c x α (N.col j))
+      ((Programs.OuterAS.primitiveLaw M V n).map fun x α j => (N.prog hS.pl).rows a c x α (N.col j))) atTop (𝓝 0)
+
+/-- TP4b Remark 2.6.11, vector half, for every smooth program of Definition 2.6.1 with Setup 2.6.4 draws. Matrix reuse, including both orientations and use on its own outputs, is unrestricted. For a.e.-measurable initial scalars at an L^p root rate around c₀, the executed vectors' law is within Õ(n^-1/2) in tensor W_q of the product of the selected joint ket law, for every finite real q ≥ 1. Widths and scalars may be coupled arbitrarily. The ket clauses and the polynomial smoothness condition are explicit.
+    Used by: No rule consumes this claim. -/
+def nexort_vector_wasserstein_nongaussian_general_identity : Prop :=
+  ∀ {M V d : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
+      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ}
+      (N : Programs.OuterNG.Nexort M V d a b) (hS : N.Smooth) (E : Programs.OuterNG.EntryLaws M),
+      (∀ n, MeasurePreserving (X n) μ (Programs.OuterNG.drawLaw E V n)) → (∀ n, AEMeasurable (θ n) μ) → Programs.OuterNG.LpRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+      ∀ {v : Fin b → ℝ}, (N.hist hS.pl).KetLimit c₀ v →
+        ∀ {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ] {zh Z H : Ω → Fin a → ℝ},
+        (N.prog hS.pl).KetClauses v ρ zh Z H → ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+          Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+            (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
+            (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
+
+/-- A nonstaged witness for the unrestricted tensor W_q rate: h = Wx, scalar Avg h, u = tanh(h + θ + Avg h), then Wᵀu and Wu, all using one matrix W with independent Rademacher entries and Gaussian vector x. At θ = 1 + n^-1/2 the vector array is within Õ(n^-1/2) of iid ket rows in every finite tensor W_q, q ≥ 1.
+    Used by: No rule consumes this claim. -/
+def nexort_vector_wasserstein_nongaussian_general_witness_identity : Prop :=
+  Programs.OuterNG.tanhBackprop.Smooth ∧ ¬ Programs.OuterNG.tanhBackprop.Staged ∧
+    ∀ (h : Programs.OuterNG.tanhBackprop.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+      Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+        ((Measure.infinitePi fun n => Programs.OuterNG.drawLaw (Programs.OuterNG.rademacherEntries 1) 1 n).map
+          fun x => (Programs.OuterNG.tanhBackprop.exec (x n) fun _ => 1 + (n : ℝ) ^ (-(1 / 2 : ℝ))).1)
+        (Measure.pi fun _ : Fin n =>
+          (Programs.OuterRate.ketLaw (Programs.OuterNG.tanhBackprop.prog h).encoded ((Programs.OuterNG.tanhBackprop.hist h).limit 1) 5).map
+            fun u j => u (Programs.OuterNG.tanhBackprop.col j))) atTop (𝓝 0)
 
 end TensorEngine
