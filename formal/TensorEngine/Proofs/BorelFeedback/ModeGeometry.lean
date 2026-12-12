@@ -1,6 +1,7 @@
 -- owner: F2-S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ModeModel
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -34,17 +35,6 @@ private lemma continuous_merge (P : Program M L) (k : ℕ) :
   refine continuous_pi fun j => ?_
   unfold Program.merge picked
   split_ifs <;> fun_prop
-
-private lemma norm_merge_le (P : Program M L) (k : ℕ)
-    (u : Row (Fintype.card ↑(P.pos k))) (v : Row (Fintype.card ↑(P.deadAt Set.univ k))) :
-    ‖P.merge k u v‖ ≤ ‖u‖ + ‖v‖ := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => ?_
-  unfold Program.merge picked
-  split_ifs
-  all_goals first
-    | exact (norm_le_pi_norm u _).trans (le_add_of_nonneg_right (norm_nonneg v))
-    | exact (norm_le_pi_norm v _).trans (le_add_of_nonneg_left (norm_nonneg u))
-    | simpa only [norm_zero] using (add_nonneg (norm_nonneg u) (norm_nonneg v))
 
 lemma packed_limit_moments (h : Standing P K) (hp : IsProbabilityMeasure (P.pop K).law) :
     ∀ p : ℕ, Integrable (fun x => (1 + ‖(P.modeModel K hp).limitRow x‖)^p) (P.modeModel K hp).noise := by
