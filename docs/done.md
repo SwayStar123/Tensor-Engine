@@ -2543,6 +2543,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **Primitive calculus stage 1 (2026-12-11).** act, attend, delta_rule, linear, norm and route each define one
+  label-typed term (`Primitive.defn`, `tensor_engine/defn/`) with the kernel `run` executes; the term interpreted
+  matches it (`tests/test_defn.py`). `Core/Term.lean` reads `index_map`, `local_along` and `key_consumed` off the term
+  (its lattice and path lemmas in `Proofs/Core/Term.lean`; the traversal and recurrence rules have regression tests,
+  not proofs), `axis_links` and `forward_sums` come from its labels. The hand-written hooks are deleted, and with
+  them the gate that held the derived hooks equal to them on every op of the six kinds in the grid and
+  `tests/defn_corpus.py` (finer in `passes` / `local_along`, coarser for a strided conv, without the conv's claimed
+  read of every further position axis), and the hand-written locality expectations for norm and linear.
 - **Frontend axis findings (2026-12-11, axis_calculus §6).** A1 (window mask wider than every traced key count reads
   causal): reproduced, not silent: `traced_power_law` now names it, setup past the window refuses (plant). A2/A6: one
   `growing` extent predicate; pooled-grid heads (`flatten(1)`, `view(B, -1)`, `view(B, C*36)`) fold fixed positions;
@@ -2588,6 +2596,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
   are countable when K is (`FNet.badTimes_subset_hit`). `transformer_adam_gradient` drops `NormPos`: relu-type act and
   zero RMS mean squares are covered again.
+- **Box peak off coefficients in the staircase class (2026-12-12, time calculus stage 1b).** Where both brackets are
+  in `core.time_class` (`onset._staircase`), `interval_params` attaches no `BOX_CORNER_PEAK` to a parameter whose eps
+  a steady or lower-bracket reading sizes: every update is `mu` at readings at or above eps, so nothing else reads
+  the box's largest value; its lower edge's premises size eps and stay. The run still states it for the range rows'
+  transient regimes. No coefficient changed: Llama 39/39, K3 58/60 parameters lose it; V4.1 0/83 (outside: H2,
+  eps unsized); 108 grid golden sections.
 - **Shared adaptive Gaussian conditioning (2026-12-12, task 136).** `Proofs/Gaussian/AdaptiveQueries/`, claims
   `adaptive_gaussian`, `adaptive_matrix_gaussian`: the conditional law of a Gaussian vector given adaptive linear
   queries, and of a Gaussian matrix (entries N(m, b²)) given forward and transposed adaptive products in any order:
@@ -2641,3 +2655,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **The rule model's prune is the engine's (2026-12-13, R0).** `Gains.prune` drops a term only below another by a
+  difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
+  terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
+  claim: their rows are upper-only.
