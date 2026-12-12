@@ -11,32 +11,25 @@ def physical_labels(x):
                  for lab, size in zip(labels, x.physical_layout, strict=True))
 
 
-def reduced_counts(out):
-    """Output sums over positions and mixtures over entries. A scalar multiplier or singleton axis changes neither."""
-    from ..graph import AVERAGED, SUMMED, Dim
+def mixture_axis(out):
+    """An axis contracted against weights normalised over it."""
+    from .contractions import summed
 
-    while isinstance(out, term.Co) and out.fn == "mul" and not out.args[1].labels:
-        out = out.args[0]
-    while isinstance(out, term.Move) and isinstance(out.ix, term.Bc):
-        out = out.args[0]
     if isinstance(out, term.Red) and out.how in ("mean", "sum"):
-        over = out.over
         args = out.arg.args if isinstance(out.arg, term.Co) and out.arg.fn == "mul" else (out.arg,)
     elif isinstance(out, term.Ein):
-        over = {lab for a in out.args for lab in a.labels if lab not in out.labels}
         args = out.args
     else:
-        return ()
-    if over and all(lab.sort == term.POSITION for lab in over):
-        return (Dim(SUMMED, sum((lab.terms for lab in over), ONE)),)
-    if len(over) == 1 and next(iter(over)).sort == term.ENTRIES:
+        return None
+    over = summed(out)
+    if len(over) == 1 and over[0].sort == term.ENTRIES:
         for a in args:
             if isinstance(a, term.Co) and a.fn == "div":
                 numerator, total = a.args
-                if isinstance(total, term.Red) and total.how == "sum" and total.arg is numerator and set(
-                        total.over) == set(over):
-                    return (Dim(AVERAGED, total.over[0].terms),)
-    return ()
+                if (isinstance(total, term.Red) and total.how == "sum" and total.arg is numerator
+                        and total.over == over):
+                    return over[0]
+    return None
 
 
 def block_layout(op, out):

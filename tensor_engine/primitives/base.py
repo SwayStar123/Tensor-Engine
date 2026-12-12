@@ -75,9 +75,9 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim
+from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
-from ..defn import contractions, term
+from ..defn import contractions, movement, term
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -538,7 +538,8 @@ class Primitive:
 
     @property
     def sums(self) -> Sums | str | None:
-        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit."""
+        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit.
+        Top: missing declarations raise at accumulation."""
         return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
@@ -1073,10 +1074,9 @@ class Primitive:
         a fixed table added upstream); None: not declared.
         Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
         defn = self.defn(op)
-        if defn is not None and any(contractions.contracts(t) or isinstance(t, term.Move) and isinstance(
-                t.ix, (term.Cat, term.Bc)) for t in term.walk(defn.out)):
-            return False
-        return None
+        if defn is None:
+            return None
+        return movement.keeps_entries(defn.out)
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
@@ -1186,11 +1186,21 @@ class Primitive:
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
-        from ..defn.layout import reduced_counts
-        if (defn := self.defn(op)) is not None and (counts := reduced_counts(defn.out)):
-            return counts
+        defn = self.defn(op)
+        if defn is not None:
+            from ..defn.layout import mixture_axis
+            if (axis := mixture_axis(defn.out)) is not None:
+                return (Dim(AVERAGED, axis.terms),)
         averaged = self.dependence(op).averaged
-        return () if averaged is None else (Dim(AVERAGED, averaged),)
+        if averaged is not None:
+            return (Dim(AVERAGED, averaged),)
+        if defn is None:
+            return ()
+        # A reduction's explicit features already have dims. Name its implicit axes once.
+        axes = {lab for t in term.walk(defn.out) if isinstance(t, (term.Red, term.Ein)) and t.name
+                for lab in contractions.summed(t)
+                if lab.sort in (term.BATCH, term.POSITION, term.KEY) and lab.count is not None}
+        return (Dim(SUMMED, sum((lab.count for lab in axes), ONE)),) if axes else ()
 
     def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
