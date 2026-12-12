@@ -167,4 +167,29 @@ def rowFact (sink masked empty : Bool) : Fact :=
   let safe := rowSafe masked empty sink
   { safe, range := if safe then { sign := { nn := true }, bounds := some (0,1) } else unknown }
 
+/-- A restriction is either released, passed (possibly with empty rows),
+    or retained as unknown. Prefer a lost -infinity over a lost zero. -/
+structure Held where
+  index : Nat
+  masked : Bool
+  empty : Bool
+  action : Action
+
+inductive Result
+  | released
+  | pass (index : Nat) (empty : Bool)
+  | lost (index : Nat)
+  | mixed (index count : Nat)
+  deriving BEq
+
+def resolve (xs : List Held) : Result :=
+  let remaining := xs.filter (fun x => x.action != .released)
+  let lost := remaining.filter (fun x => x.action == .lost)
+  match lost.find? (·.masked) <|> lost.head? with
+  | some x => .lost x.index
+  | none => match remaining with
+    | [] => .released
+    | [x] => .pass x.index (x.empty || x.action == .narrowed)
+    | x :: _ :: ys => .mixed x.index (ys.length + 2)
+
 end TensorEngine.Core.Scalar

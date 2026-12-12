@@ -78,7 +78,7 @@ from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import term
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
-from ..defn.keys import keys as derived_keys
+from ..defn.keys import keys as derived_keys, propagate as propagate_keys
 from ..defn.scalar import divisor, jet, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -1347,15 +1347,7 @@ class Primitive:
             if view.kind == "weights":
                 return KeyRestriction(PairCounts(view.count, view.queries), ZERO, empty=view.empty)
         found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        lost = [r for r, state in found if state is None]
-        if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
-            r = min(lost, key=lambda r: r.hidden != MASKED)
-            return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
-        kept = [replace(r, empty=True) if state == NARROWED else r for r, state in found if state != RELEASED]
-        if len(kept) > 1:
-            return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
-                                                        "restrictions: the keys it leaves visible are not derived")
-        return kept[0] if kept else None
+        return propagate_keys(op, found)
 
     def own_gains(self, op: Op) -> OwnGains | None:
         """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says

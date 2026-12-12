@@ -81,3 +81,29 @@ def keys(op, defn, own=False, restriction=None):
     limit = ("mul", *extent) if len(extent) == 2 else extent[0] if extent else None
     axes = {l.sort: l.count for t in nodes for l in t.labels}
     return Keys(kind, empty, masked, zero, inputs, limit, read, axes.get(term.KEY), axes.get(term.POSITION))
+
+@lru_cache(maxsize=1024)
+def _resolve(text):
+    return core.ask("scalar.pass " + text).split()
+
+
+def propagate(op, held):
+    """Pass the restriction chosen by the core, or explain why its pairs are underived."""
+    from dataclasses import replace
+    from ..primitives.base import HELD, MASKED, KeyRestriction
+    if not held:
+        return None
+    if not core.available():
+        return KeyRestriction(None, MASKED, "key projection unavailable", empty=True)
+    records = _list(f"{i} {int(r.hidden == MASKED)} {int(r.empty)} {action or '_'}"
+                    for i, (r, action) in enumerate(held))
+    result, *args = _resolve(records)
+    if result == "_":
+        return None
+    r = held[int(args[0])][0]
+    if result == "pass":
+        return replace(r, empty=args[1] == "1")
+    if result == "lost":
+        return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
+    return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} combines {args[1]} key restrictions: "
+                                          "the keys it leaves visible are not derived")

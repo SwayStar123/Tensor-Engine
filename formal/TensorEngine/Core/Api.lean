@@ -45,6 +45,7 @@ def proved : List (String × List String) :=
    ("reads.atleast", reads "atLeastAt_sound"),
    ("scalar", ["TensorEngine.Core.Scalar.denominator_sound", "TensorEngine.Core.Scalar.statistic_sound",
      "TensorEngine.Core.Scalar.rowSign_sound", "TensorEngine.Core.Scalar.divide_sound", "TensorEngine.Core.Scalar.rsqrt_sound"]),
+   ("scalar.pass", ["TensorEngine.Core.Scalar.released_sound"]),
    ("scalar.keys", ["TensorEngine.Core.Scalar.row_witness", "TensorEngine.Core.Scalar.window_cap",
      "TensorEngine.Core.Scalar.softmax_safe"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sound.bilinear", "TensorEngine.Core.Scalar.Sound.join",
@@ -79,6 +80,7 @@ def call (request : String) : String :=
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
+    | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens

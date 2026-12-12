@@ -51,4 +51,25 @@ def keys : Parser String := do
   return " ".intercalate ([kind, bit (pair.empty own masked empty), action (pair.action true),
     action (pair.action false)] ++ fields pair.inputs ++ fields cap ++ fields read)
 
+def held : Parser Held := do
+  let i ← nat
+  let masked ← flag
+  let empty ← flag
+  let state ← match ← token with
+    | "kept" => pure Action.kept
+    | "narrowed" => pure .narrowed
+    | "released" => pure .released
+    | "_" => pure .lost
+    | t => throw s!"unknown restriction action {t}"
+  return ⟨i, masked, empty, state⟩
+
+def restrictions : Parser String := do
+  let xs ← repeatP held (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return match resolve xs with
+    | .released => "_"
+    | .pass i e => s!"pass {i} {bit e}"
+    | .lost i => s!"lost {i}"
+    | .mixed i n => s!"mix {i} {n}"
+
 end TensorEngine.Core.ScalarKeysApi

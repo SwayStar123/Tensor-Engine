@@ -37,6 +37,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.difference_sound
 #print axioms Scalar.row_witness
 #print axioms Scalar.window_cap
+#print axioms Scalar.released_sound
 #print axioms Scalar.softmax_safe
 
 end TensorEngine.Core

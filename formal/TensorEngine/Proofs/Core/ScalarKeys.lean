@@ -67,4 +67,20 @@ theorem softmax_safe {masked empty sink : Bool} (xs : List ℝ)
     · exact add_pos_of_pos_of_nonneg zero_lt_one (sum_nn rest tail)
     · exact add_pos_of_nonneg_of_pos (nonneg a (by simp)) (ih l tail)
 
+theorem released_sound {xs : List Held} (h : resolve xs = .released) :
+    ∀ x ∈ xs, x.action = .released := by
+  dsimp only [resolve] at h
+  split at h
+  · contradiction
+  · split at h
+    · rename_i eq
+      intro x hx
+      by_contra bad
+      have mem : x ∈ xs.filter (fun t => t.action != .released) := List.mem_filter.mpr ⟨hx, by
+        cases e : x.action <;> first | rfl | exact False.elim (bad e)⟩
+      rw [eq] at mem
+      contradiction
+    · contradiction
+    · contradiction
+
 end TensorEngine.Core.Scalar
