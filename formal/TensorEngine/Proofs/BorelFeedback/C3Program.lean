@@ -3,7 +3,6 @@ import TensorEngine.Proofs.BorelFeedback.BaireSelector
 import TensorEngine.Proofs.BorelFeedback.C3Population
 import TensorEngine.Proofs.BorelFeedback.FirstColumn
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
-import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
@@ -152,7 +151,7 @@ private lemma c3_pivot_two {Φ : Row 3 → ℝ} (hs : Standing (c3 Φ) 3)
 
 private lemma c3_first_reduced_gaussian {Φ : Row 3 → ℝ} (hs : Standing (c3 Φ) 3) :
     (((c3 Φ).reducedLaw 2).map fun u => picked ((c3 Φ).pos 2) u 0) = gaussianReal 0 1 := by
-  have hp : (0 : Fin 2) ∈ (c3 Φ).pos 2 := by simp [Program.pos, c3_pivot_zero]
+  have hp : (0 : Fin 2) ∈ (c3 Φ).pos 2 := by simp [Program.pos, positiveSlots, c3_pivot_zero]
   rw [Program.reducedLaw, Measure.map_map (measurable_selected _ _) (measurable_pick _)]
   have he : (fun u => picked ((c3 Φ).pos 2) u 0) ∘ pick ((c3 Φ).pos 2) =
       (fun u : Row 1 => u 0) ∘ GenX.restrRow (show 1 ≤ 2 by decide) := by
@@ -178,7 +177,8 @@ lemma c3_integrands {Φ : Row 3 → ℝ}
       have hG : (c3 Φ).osc (fun x : Row 1 × Row 4 => x.1 0) := by
         simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before hs (by decide : 1 ≤ 3)
           (Blocks.pl_coord (Fin.castAdd 4 (0 : Fin 1)))
-      have hA := oscillation_algebra (θ := ((c3 Φ).pop 1).θ) (reduced_probability_moments hs 1 (by decide)).2 ((c3 Φ).surrogate Set.univ 1)
+      have hA := oscillation_algebra (θ := ((c3 Φ).pop 1).θ)
+        (reduced_probability_moments hs 1 (by decide)).2 ((c3 Φ).surrogate Set.univ 1)
       unfold Program.osc
       simpa only [one_mul] using (hA.2 _ _ (hA.1 1) (hA.2 _ _ hF hG).2).1 1 1
     · let P := c3 Φ
@@ -192,7 +192,8 @@ lemma c3_integrands {Φ : Row 3 → ℝ}
       have hG : P.osc (fun x : Row 2 × Row 4 => x.1 0) := by
         simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before hs (by decide : 2 ≤ 3)
           (Blocks.pl_coord (Fin.castAdd 4 (0 : Fin 2)))
-      have hA := oscillation_algebra (θ := (P.pop 2).θ) (reduced_probability_moments hs 2 (by decide)).2 (P.surrogate Set.univ 2)
+      have hA := oscillation_algebra (θ := (P.pop 2).θ)
+        (reduced_probability_moments hs 2 (by decide)).2 (P.surrogate Set.univ 2)
       have hf : P.osc (fun x : Row 2 × Row 4 => 1 + x.2 3) := by
         unfold Program.osc
         simpa only [one_mul] using hA.2 _ _ (hA.1 1) hF |>.1 1 1
@@ -202,11 +203,11 @@ lemma c3_integrands {Φ : Row 3 → ℝ}
       simpa only [Fin.append_left] using packed_pseudoLipschitz_osc_before hs (by decide : 1 ≤ 3)
         (Blocks.pl_coord (Fin.castAdd 4 (0 : Fin 1)))
     · change (c3 Φ).osc (fun x : Row 2 × Row 4 => independentMoment (x.1 0))
-      exact osc_borel_positive (by simp [Program.pos, c3_pivot_zero]) code_borel fun x => by
+      exact osc_borel_positive (by simp [Program.pos, positiveSlots, c3_pivot_zero]) code_borel fun x => by
         have h := code_bounded x
         simpa only [abs_of_nonneg h.1] using h.2
     · change (c3 Φ).osc (fun x : Row 2 × Row 4 => independentMoment (x.1 1))
-      exact osc_code_singular (by simp [Program.pos,c3_pivot_zero]) (c3_repeat hs).2.2.1
+      exact osc_code_singular (by simp [Program.pos, positiveSlots,c3_pivot_zero]) (c3_repeat hs).2.2.1
         (c3_repeat hs).1 (c3_repeat hs).2.1 (c3_first_reduced_gaussian hs)
     · trivial
 

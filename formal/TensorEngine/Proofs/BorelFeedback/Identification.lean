@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Population
-import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
-import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
+import TensorEngine.Proofs.BorelFeedback.PopulationScalars
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
