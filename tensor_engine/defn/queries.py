@@ -13,7 +13,7 @@ from ..primitives.base import (AT_LEAST, AT_MOST, EXACT, PREMISED, UNIT, Base, K
                                centred_write, conditional_mean, floor_ratio, fresh_use, sign_symmetric_draw, term_for,
                                unit_start, unknown_value, zero_write)
 from ..vanish import NONE, UNDECIDED, act_zero_set
-from . import contractions, movement, structure, term as t
+from . import contractions, movement, pointwise, structure, term as t
 from .laws import projected, radial
 from .structure import activation
 
@@ -250,8 +250,8 @@ def base_value(y, op, bases, graph, rule):
             return bases[x.index]
         case t.Move() | t.Input():
             return _move(y, op, bases[0])
-        case t.Co(fn="add", args=(t.Input(), t.Input())):
-            return _sum(op, bases, y.args)
+        case t.Co(fn="add") if args := pointwise.binary_inputs(y):
+            return _sum(op, bases, args)
         case t.Co(fn="mul", args=(t.Input() as x, t.Fac())):
             return bases[x.index] if rows.multiple(y, op, ()) else None
         case t.Co(fn="mul", args=(t.Input() as x, t.Param() as weight)):
