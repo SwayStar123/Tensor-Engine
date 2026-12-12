@@ -99,7 +99,7 @@ lemma measurableSet_window_restrict (hB : P.jointBorel K) (hk : k ≤ K) (n : Po
 
 /-- Intersect finitely many active Gram, cross and moment tolerances before the rank update. -/
 lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D)
-    (h : Valid P p q K) (hk : k ≤ K) (hs : FamilySeedRates P v p D q k)
+    (h : P.jointBorel K) (hk : k ≤ K) (hs : FamilySeedRates P v p D q k)
     {ι : Type*} (J : Finset ι) (S : ι → C × (Row k × Row L → ℝ))
     (hS : ∀ j ∈ J, Measurable (S j).2 ∧ S j ∈ SeedTests P p k) (δ : ℝ) (hδ : 0 < δ) :
     ∃ T : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k),
@@ -114,7 +114,7 @@ lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D
       ∫ u, (S j).2 (u, (P.pop p k).θ) ∂(P.pop p k).law|
   let bad (j : ι) (z : D.Index) := R z k ∩ {E | δ ≤ e z j E}
   let T (z : D.Index) := R z k \ (⋃ j ∈ J, bad j z)
-  have hB := valid_jointBorel h
+  have hB := h
   have hR (z : D.Index) : MeasurableSet (R z k) := measurableSet_family_restrict D hB hk z
   have hbad (z : D.Index) (j : ι) (hj : j ∈ J) : MeasurableSet (bad j z) := by
     have hme := measurable_family_resampled (v := v) D hB hk z
@@ -143,6 +143,6 @@ lemma exists_window_seed_cutoff (h : Valid P p q K) (hk : k ≤ K) (hs : SeedRat
       ∀ n E, E ∈ T n → ∀ j ∈ J, |winAvg (n.1 (S j).1)
         (fun i => (S j).2 (P.resampled v n E i, P.scalars n (P.resampled v n E))) -
           ∫ u, (S j).2 (u, (P.pop p k).θ) ∂(P.pop p k).law| < δ :=
-  exists_family_seed_cutoff fixed_window_rate_algebra h hk hs J S hS δ hδ
+  exists_family_seed_cutoff fixed_window_rate_algebra (valid_jointBorel h) hk hs J S hS δ hδ
 
 end TensorEngine.BorelFeedback.VarDim

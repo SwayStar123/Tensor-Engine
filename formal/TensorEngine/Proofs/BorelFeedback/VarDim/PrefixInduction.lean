@@ -30,8 +30,8 @@ lemma family_active_step {D : WindowFamily C L}
       FamilyReducedRates (D := D) P v p (fun _ => PolyBounded) q (k+1) := by
     by_cases hp : 0 < P.pivot p k
     · obtain ⟨S,hS⟩ := hs.1
-      obtain ⟨T,hT⟩ := family_positive_window_event_of_seeds hD hLift h hl hk hp S hS hb
-      exact ⟨family_positive_window_support hD h hk hp hS T hT,
+      obtain ⟨T,hT⟩ := family_positive_window_event_of_seeds hD hLift h.facts hl hk hp S hS hb
+      exact ⟨family_positive_window_support hD h.facts hk hp hS T hT,
         positive_window_reduced hD hLift hClose h hl hk hp hs hb T⟩
     · have hz : P.pivot p k = 0 := le_antisymm (le_of_not_gt hp) (integral_nonneg fun _ => sq_nonneg _)
       refine ⟨active_zero_support hD hLift hClose h hl hk hz hs hb,?_⟩

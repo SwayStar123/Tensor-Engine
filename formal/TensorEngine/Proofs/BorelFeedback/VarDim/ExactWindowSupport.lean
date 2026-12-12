@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassWindowEnvelope
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
 
@@ -27,7 +28,7 @@ private lemma gate_at_mask_congr {a : ℕ} (ha : a ≤ k) {c : C}
 
 /-- The zero-gate identity has one exception in its own input class. The test
     of membership in this exception is independent of all other row windows. -/
-lemma exact_window_localize (h : Valid P p q K) (hk : k ≤ K)
+lemma exact_window_localize (h : WindowFacts P p q K) (hk : k ≤ K)
     (hx : P.exact p dead b k) :
     let c := P.inputClass k
     ∃ r > (0 : ℝ), ∃ N : Set (Row (Fintype.card ↑(classPos P p k c))),
@@ -42,13 +43,13 @@ lemma exact_window_localize (h : Valid P p q K) (hk : k ≤ K)
   let e := classSlice P J c
   let μ := classPosLaw P p k c
   let ν := Measure.pi (fun j : {a // a ≠ c} => classPosLaw P p k j.val)
-  letI : IsProbabilityMeasure (P.pop p k).law := population_probability (valid_jointBorel h) hk
+  letI : IsProbabilityMeasure (P.pop p k).law := population_probability (h.borel) hk
   letI (a : C) : IsProbabilityMeasure (classPosLaw P p k a) :=
     (Measure.isProbabilityMeasure_map_iff (measurable_pick _).aemeasurable).2 inferInstance
   letI : IsProbabilityMeasure μ := inferInstanceAs (IsProbabilityMeasure (classPosLaw P p k c))
   letI : IsProbabilityMeasure ν := inferInstanceAs (IsProbabilityMeasure (Measure.pi
     (fun j : {a // a ≠ c} => classPosLaw P p k j.val)))
-  have hMP : MeasurePreserving e (P.reducedLaw p k) (μ.prod ν) := classSlice_preserving h hk c
+  have hMP : MeasurePreserving e (P.reducedLaw p k) (μ.prod ν) := classSlice_preserving h.borel hk c
   obtain ⟨N',hN'm,hN'₀,hNs⟩ := class_section_null (μ := μ) (ν := ν) e hMP hNm hN₀
   refine ⟨r,hr,N',hN'm,hN'₀,?_⟩
   intro u hu z t ht
@@ -79,7 +80,7 @@ lemma exact_window_localize (h : Valid P p q K) (hk : k ≤ K)
 /-- Before a live exact update, its full padded input lies in the empirical
     retained span on a Borel event whose excluded probability has every rate. -/
 lemma family_exact_input_cutoff (hD : WindowRateAlgebra D)
-    (h : Valid P p (.hybrid dead b) K) (hk : k < K) (hz : P.pivot p k = 0) (hd : k ∉ dead)
+    (h : WindowFacts P p (.hybrid dead b) K) (hk : k < K) (hz : P.pivot p k = 0) (hd : k ∉ dead)
     (S : WindowSupportFor (D := D) P v p (.hybrid dead b) k)
     (hr : HybridReconstructionFor (D := D) P v p S)
     (ht : FamilyScalarRates (D := D) P v p (.hybrid dead b) k) :
@@ -93,14 +94,14 @@ lemma family_exact_input_cutoff (hD : WindowRateAlgebra D)
         x k = ∑ a ∈ P.keep p k (cls P.mat P.tr k), b k t a • x a := by
   let c := P.inputClass k
   let J := P.keep p k (cls P.mat P.tr k)
-  obtain ⟨r,hr₀,N,hNm,hN₀,hx⟩ := exact_window_localize h hk.le (h.1.exact k hk hz hd)
+  obtain ⟨r,hr₀,N,hNm,hN₀,hx⟩ := exact_window_localize h hk.le (h.core.exact k hk hz hd)
   let G (z : D.Index) := familyResampled (P := P) (v := v) D z (k := k)
   let t (z : D.Index) (E : Fin (Width (D.profile z)) → Row k) :=
     P.scalarsWith (D.profile z) (D.seed z) (G z E)
   let I (z : D.Index) := {i : Fin (Width (D.profile z)) // i.val < (D.profile z).1 c}
   let B (z : D.Index) := ⋃ i : I z, {E | pick (classPos P p k c) (G z E i.val) ∈ N}
   let T (z : D.Index) := (S.good z \ B z) ∩ {E | ‖t z E-(P.pop p k).θ‖ ≤ r}
-  have hB := valid_jointBorel h
+  have hB := h.borel
   have hmG (z : D.Index) : Measurable (G z) := measurable_family_resampled D hB hk.le z
   have hmT (z : D.Index) : Measurable (t z) :=
     (measurable_window_scalars_with hB (D.profile z) (D.seed z) _ _).comp (hmG z)

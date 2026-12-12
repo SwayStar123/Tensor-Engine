@@ -76,14 +76,14 @@ def family_zero_support (hD : WindowRateAlgebra D) (hB : P.jointBorel K) (hk : k
 
 /-- A zero step off the designated dead set is exact: the finite input relation
     gives the output relation, without any stability of matrix pseudoinverses. -/
-lemma family_live_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
-    (hD : WindowRateAlgebra D) (h : Valid P p (.hybrid dead b) K) (hk : k < K)
+lemma family_live_zero_reconstruction {T : (d : ℕ) → (Row d → ℝ) → Prop} {dead : Set ℕ} {b : Coefficients L}
+    (hD : WindowRateAlgebra D) (h : WindowFacts P p (.hybrid dead b) K) (hk : k < K)
     (hz : P.pivot p k = 0) (hd : k ∉ dead)
-    (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) (.hybrid dead b) k) :
+    (hs : FamilyInvariant (D := D) P v p T (.hybrid dead b) k) :
     ∃ S' : WindowSupportFor (D := D) P v p (.hybrid dead b) (k+1),
       ReconstructionFor (D := D) P v p (.hybrid dead b) S' := by
   obtain ⟨S,hS⟩ := hs.1
-  have hB := valid_jointBorel h
+  have hB := h.borel
   obtain ⟨T,hT,hTr,hX⟩ := family_exact_input_cutoff hD h hk hz hd S hS hs.2.2
   let S₀ := family_support_refine hD S T (fun z => (hT z).1) hTr
   let S' := family_zero_support hD hB hk hz S₀
@@ -107,7 +107,7 @@ lemma family_live_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
       rw [← hP]
       exact window_scalars_prefix n (D.seed z) (Nat.le_succ k) G j hj
     have hCoef (a : ℕ) (ha : a ≤ k) : b a t₀ = b a t :=
-      h.1.causal a (ha.trans_lt hk) _ _ (fun j hj => hTime j (hj.trans ha))
+      h.core.causal a (ha.trans_lt hk) _ _ (fun j hj => hTime j (hj.trans ha))
     have hInput (a : ℕ) (ha : a ≤ k) : GenX.xin X G₀ a = GenX.xin X G a := by
       rw [← hP,GenX.xin,GenX.xin,dite_eq_left ha,dite_eq_left (ha.trans (Nat.le_succ k))]
       rfl
@@ -138,7 +138,7 @@ lemma family_live_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
         intro a ha
         have ha₁ := (mem_retained_iff.1 ha).1
         have ha₂ := ((mem_keep_iff_positive_of_memLp hB
-          (fun j hj => valid_population_inp_memLp h hj) hk).1 ha).2.2
+          (fun j hj => h.lp _ hj) hk).1 ha).2.2
         have he : G₀ i ⟨a,ha₁⟩ = G i ⟨a,ha₁.trans (Nat.lt_succ_self k)⟩ :=
           (congrFun (congrFun hP i) ⟨a,ha₁⟩).symm
         have ha' : (⟨a,ha₁.trans (Nat.lt_succ_self k)⟩ : Fin (k+1)) ∈ P.pos p (k+1) :=
@@ -312,7 +312,7 @@ lemma family_dead_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
       ReconstructionFor (D := D) P v p (.hybrid dead b) S' := by
   obtain ⟨S,hS⟩ := hs.1
   have hB := valid_jointBorel h
-  obtain ⟨T,hT⟩ := family_frame_window_event_of_seeds hD hLift h hl hk
+  obtain ⟨T,hT⟩ := family_frame_window_event_of_seeds hD hLift h.facts hl hk
     (by norm_num : (0 : ℝ) < 1/2) S hS hb
   let S' := family_zero_support hD hB hk hz S
   let J := featureJ P p k
@@ -415,6 +415,6 @@ lemma active_zero_support (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F
   | hybrid dead b =>
     by_cases hd : k ∈ dead
     · exact family_dead_zero_reconstruction hD hLift hClose h hl hk hz hd hs hb
-    · exact family_live_zero_reconstruction hD h hk hz hd hs
+    · exact family_live_zero_reconstruction hD h.facts hk hz hd hs
 
 end TensorEngine.BorelFeedback.VarDim

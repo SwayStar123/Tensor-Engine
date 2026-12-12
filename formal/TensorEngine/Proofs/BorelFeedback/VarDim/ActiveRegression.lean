@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
 import TensorEngine.Proofs.BorelFeedback.VarDim.PopulationWindowEvidence
 import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
@@ -221,7 +222,7 @@ lemma scaled_sqrt_q_tol (hL : ∀ j, MemLp (inp p.σ (P.freeze p) k j) 2 (P.pop 
 
 /-- Tolerances for all the active regression entries on a positive prefix event. -/
 lemma family_regression_seed_cutoff_on (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
-    (h : Valid P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
+    (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hb : FamilySeedRates P v p D q k)
     (R : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k))
     (hRm : ∀ z, MeasurableSet (R z))
@@ -267,13 +268,13 @@ lemma family_regression_seed_cutoff_on (hD : WindowRateAlgebra D) (hLift : Profi
       cases h₁ : P.tr j.1 <;> cases h₂ : P.tr k <;>
         simp_all [Program.inputClass,Program.outputClass]
   obtain ⟨S₁,hS₁,hS₁t,h₁⟩ := family_stat_cutoff hD A R hRm P₁
-    (fun z j _ => measurable_family_gram (valid_jointBorel h) hk z j.1 j.2)
+    (fun z j _ => measurable_family_gram (h.borel) hk z j.1 j.2)
     (fun j => g₀ j.1 j.2) (fun j hj η hη => by
       obtain ⟨ha,hb',hab,hs⟩ := hA j hj
       exact family_resRate_mono hD (fun z => Set.inter_subset_inter_left _ (hR z))
         (family_gram_rate hD hLift hl hk hb ha hb' hab hs η hη)) δ hδ
   obtain ⟨S₂,hS₂,hS₂t,h₂⟩ := family_stat_cutoff hD B R hRm P₂
-    (fun z j _ => measurable_family_cross (valid_jointBorel h) hk z j.1 j.2)
+    (fun z j _ => measurable_family_cross (h.borel) hk z j.1 j.2)
     (fun j => p.γ k*c₀ j.1 j.2) (fun j hj η hη => by
       obtain ⟨ha,hb'⟩ := Finset.mem_product.1 hj
       exact family_resRate_mono hD (fun z => Set.inter_subset_inter_left _ (hR z))
@@ -301,7 +302,7 @@ def referenceRegCoef (P : Program C M L) (p : Scales) (k : ℕ) :=
 
 /-- The same regression cutoff controls the fluctuation moments and the bias. -/
 lemma family_frame_regression_cutoff (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
-    (h : Valid P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
+    (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hb : FamilySeedRates P v p D q k)
     {η : ℝ} (T : FamilyFrameWindow D P v p q k η)
     (ε : ℝ) (hε : 0 < ε) :
@@ -319,13 +320,13 @@ lemma family_frame_regression_cutoff (hD : WindowRateAlgebra D) (hLift : Profile
   let c₀ := crossGram p.σ (P.freeze p) μ
   let Γ₀ := popGram p.σ (P.freeze p) μ
   let Ξ₀ (a b : ℕ) := p.γ k*c₀ a b
-  have hL := valid_population_inp_memLp h hk
+  have hL := h.lp _ hk
   have hI (a b : ℕ) : Integrable (fun u => eg u a * inp p.σ (P.freeze p) k b u) μ :=
     by
     have hm := measurable_eg k a
     have hE : MemLp (eg (k := k) · a) 2 μ :=
       (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2
-        ((valid_polynomial_population h hk.le).integrable (hm.pow_const 2).aestronglyMeasurable
+        ((h.moments _ hk.le).integrable (hm.pow_const 2).aestronglyMeasurable
           (by simpa only [sq] using (polyBounded_eg (k := k) a).mul (polyBounded_eg (k := k) a)))
     exact hE.integrable_mul (hL b)
   have hc := scaled_coefF_population (mat := P.mat) (tr := P.tr) (γ := p.γ) hI
@@ -358,7 +359,7 @@ lemma family_frame_regression_cutoff (hD : WindowRateAlgebra D) (hLift : Profile
 
 /-- The same estimates apply to the positive-density support with its stronger event. -/
 lemma family_regression_cutoff (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
-    (h : Valid P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
+    (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hb : FamilySeedRates P v p D q k) (T : FamilyPositiveWindow D P v p q k)
     (ε : ℝ) (hε : 0 < ε) :
     ∃ S : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k),

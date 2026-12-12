@@ -95,7 +95,7 @@ lemma classPack_pick (J : Finset (Fin k)) (u : Row k) (c : C) :
   rw [Equiv.symm_apply_apply,Equiv.symm_apply_apply]
 
 /-- The retained row becomes the product of its actual class marginals. -/
-lemma classProduct_map (h : Valid P p q K) (hk : k ≤ K) :
+lemma classProduct_map (h : P.jointBorel K) (hk : k ≤ K) :
     (P.reducedLaw p k).map (classProduct P (P.pos p k)) = Measure.pi (classPosLaw P p k) := by
   unfold Program.reducedLaw
   rw [Measure.map_map (classProduct P (P.pos p k)).measurable (measurable_pick _)]
@@ -198,11 +198,11 @@ lemma classSlice_symm_norm (J : Finset (Fin k)) (c : C)
   rw [hw'] at he
   exact he.trans h
 
-lemma classSlice_preserving (h : Valid P p q K) (hk : k ≤ K) (c : C) :
+lemma classSlice_preserving (h : P.jointBorel K) (hk : k ≤ K) (c : C) :
     MeasurePreserving (classSlice P (P.pos p k) c) (P.reducedLaw p k)
       ((classPosLaw P p k c).prod
         (Measure.pi fun j : {a // a ≠ c} => classPosLaw P p k j.val)) := by
-  letI : IsProbabilityMeasure (P.pop p k).law := population_probability (valid_jointBorel h) hk
+  letI : IsProbabilityMeasure (P.pop p k).law := population_probability h hk
   letI (a : C) : IsProbabilityMeasure (classPosLaw P p k a) :=
     (Measure.isProbabilityMeasure_map_iff (measurable_pick _).aemeasurable).2 inferInstance
   exact (separateClass_preserving (classPosLaw P p k) c).comp

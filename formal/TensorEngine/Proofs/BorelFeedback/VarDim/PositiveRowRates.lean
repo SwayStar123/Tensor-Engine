@@ -34,7 +34,7 @@ lemma positive_window_magnitude_cutoff (hD : WindowRateAlgebra D) (hLift : Profi
   let C₀ := 2+B+A*(1+(J.card : ℝ)+U.card)
   have hC₀ : 0 ≤ C₀ := by dsimp only [C₀,A,B]; positivity
   obtain ⟨H,hH,Q,hQ,hQr,hQs⟩ := feature_energy_cutoff hD h hk hs T.event T.measurable T.subset d
-  obtain ⟨S,hS,hSr,hCoef⟩ := family_regression_cutoff hD hLift h hl hk hb T 1 one_pos
+  obtain ⟨S,hS,hSr,hCoef⟩ := family_regression_cutoff hD hLift h.facts hl hk hb T 1 one_pos
   refine ⟨H*C₀^d,fun z => S z ∩ Q z,
     fun z => ⟨(hS z).1.inter (hQ z).1,Set.inter_subset_left.trans (hS z).2⟩,?_,?_⟩
   · apply family_resRate_mono hD _ (family_resRate_union hD hSr hQr)

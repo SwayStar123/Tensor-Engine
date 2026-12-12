@@ -99,7 +99,7 @@ lemma family_dead_last_rate (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift
     have hp : ∀ᶠ δ : ℝ in 𝓝[Set.Ioi 0] 0, 0 < δ := self_mem_nhdsWithin
     exact (hp.and hE).exists
   obtain ⟨δ,hδ,hδE⟩ := hδ
-  obtain ⟨B₁,hB₁,hB₁r,hCoef⟩ := family_frame_regression_cutoff hD hLift h hl hk hb T δ hδ
+  obtain ⟨B₁,hB₁,hB₁r,hCoef⟩ := family_frame_regression_cutoff hD hLift h.facts hl hk hb T δ hδ
   let A₀ z := initCol ⁻¹' (familyRestrict (P := P) (v := v) (p := p) D q z k \ T.event z)
   let A₁ z := initCol ⁻¹' (T.event z \ B z)
   let A₂ z := initCol ⁻¹' (T.event z \ B₁ z)

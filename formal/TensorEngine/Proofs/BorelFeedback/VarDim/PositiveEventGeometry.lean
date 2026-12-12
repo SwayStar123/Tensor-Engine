@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
 import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowRegression
@@ -33,7 +34,7 @@ private lemma inputClass_eq_of_opposite {a b : ℕ} (h : cls P.mat P.tr a = oppC
 /-- The positive-window structural event uses the active fourth moment and the two
     seed Gram blocks before taking the positive rank update. -/
 lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRateAlgebra D)
-    (hLift : ProfileRatesLift F D) (h : Valid P p q K) (hl : ActiveLimits P v p F K)
+    (hLift : ProfileRatesLift F D) (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) {η : ℝ} (hη : 0 < η)
     (S : WindowSupportFor (D := D) (P := P) (p := p) (v := v) q k)
     (hS : ReconstructionFor (D := D) (P := P) (p := p) (v := v) q S) (hb : FamilySeedRates P v p D q k) :
@@ -49,8 +50,8 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
   let f₄ (t : Row k × Row L) := (∑ a ∈ U, g a t ^ 2)^2
   let I := P.inputClass k
   let O := P.outputClass k
-  have hB := valid_jointBorel h
-  have hL (j : ℕ) (hj : j < K) := valid_population_inp_memLp h hj
+  have hB := h.borel
+  have hL (j : ℕ) (hj : j < K) := h.lp _ hj
   have hg (a : ℕ) : Measurable (g a) := by
     unfold g windowSeedGate
     split_ifs with ha
@@ -77,17 +78,17 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
   have hδ : 0 < δ := lt_min hδ₁ hδ₂
   let δ₀ := min 1 (δ/4)
   have hδ₀ : 0 < δ₀ := lt_min one_pos (by positivity)
-  obtain ⟨S₁,hS₁,rS₁,h₁⟩ := exists_family_seed_cutoff hD h hk.le hb (X ×ˢ X)
+  obtain ⟨S₁,hS₁,rS₁,h₁⟩ := exists_family_seed_cutoff hD h.borel hk.le hb (X ×ˢ X)
     (fun j => (I,f j.1 j.2)) (fun j hj => by
       obtain ⟨ha,hb⟩ := Finset.mem_product.1 hj
       exact ⟨(hg j.1).mul (hg j.2),Or.inl ⟨rfl,Or.inl ⟨j.1,ha,j.2,hb,rfl⟩⟩⟩)
     δ₀ hδ₀
-  obtain ⟨S₂,hS₂,rS₂,h₂⟩ := exists_family_seed_cutoff hD h hk.le hb (U ×ˢ U)
+  obtain ⟨S₂,hS₂,rS₂,h₂⟩ := exists_family_seed_cutoff hD h.borel hk.le hb (U ×ˢ U)
     (fun j => (O,f j.1 j.2)) (fun j hj => by
       obtain ⟨ha,hb⟩ := Finset.mem_product.1 hj
       exact ⟨(hg j.1).mul (hg j.2),Or.inr ⟨rfl,Or.inl ⟨j.1,ha,j.2,hb,rfl⟩⟩⟩)
     δ₀ hδ₀
-  obtain ⟨S₄,hS₄,rS₄,h₄⟩ := exists_family_seed_cutoff hD h hk.le hb ({()} : Finset Unit)
+  obtain ⟨S₄,hS₄,rS₄,h₄⟩ := exists_family_seed_cutoff hD h.borel hk.le hb ({()} : Finset Unit)
     (fun _ => (O,f₄)) (fun j _ => ⟨((Finset.measurable_sum _ fun i _ => (hg i).pow_const _).pow_const _),
       Or.inr ⟨rfl,Or.inr rfl⟩⟩) δ₀ hδ₀
   let M₀ := (∫ u, f₄ (u,(P.pop p k).θ) ∂(P.pop p k).law) + 1
@@ -265,7 +266,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
 
 /-- Positive conditional densities use the common frame event and require nonzero innovation. -/
 lemma family_positive_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRateAlgebra D)
-    (hLift : ProfileRatesLift F D) (h : Valid P p q K) (hl : ActiveLimits P v p F K)
+    (hLift : ProfileRatesLift F D) (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k)
     (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k)
     (hS : ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S) (hb : FamilySeedRates P v p D q k) :

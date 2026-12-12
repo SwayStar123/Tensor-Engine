@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
 import TensorEngine.Proofs.BorelFeedback.VarDim.UniformRates
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
 import TensorEngine.Proofs.Programs.Measurable.ACStep
@@ -105,7 +106,7 @@ structure FamilyPositiveWindow (D : WindowFamily C L) (P : Program C M L) (v : C
 
 /-- An old zero input is exact whenever its matrix will be read again. -/
 lemma family_live_zero_input_span {D : WindowFamily C L} {K : ℕ} {q : StagePolicy L}
-    (h : Valid P p q K) (hk : k < K)
+    (h : WindowFacts P p q K) (hk : k < K)
     {S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k}
     (hS : ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S)
     {z : D.Index} {E : Fin (Width (D.profile z)) → Row k} (hE : E ∈ S.good z)
@@ -115,13 +116,13 @@ lemma family_live_zero_input_span {D : WindowFamily C L} {K : ℕ} {q : StagePol
   cases q with
   | restricted => exact S.subset z hE j hj hz
   | hybrid dead b =>
-    have he := h.1.noReuse
+    have he := h.core.noReuse
     have hnot : j ∉ dead := fun hdead => he j hdead k hk hj hm
     exact ⟨b j _, (hS.1 z E hE).2 j hj hz hnot⟩
 
 /-- Earlier exact spans give the same/orientation and causal opposite/orientation hypotheses. -/
 lemma family_earlier_spans {D : WindowFamily C L} {K : ℕ} {q : StagePolicy L}
-    (h : Valid P p q K) (hk : k < K)
+    (h : WindowFacts P p q K) (hk : k < K)
     (hL : ∀ j < K, ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
     {S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k}
     (hS : ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S)
@@ -132,7 +133,7 @@ lemma family_earlier_spans {D : WindowFamily C L} {K : ℕ} {q : StagePolicy L}
     (∀ j < k, cls P.mat P.tr j = oppClass P.mat P.tr k →
       j ∉ P.keep p k (oppClass P.mat P.tr k) →
       ∃ a : ℕ → ℝ, x j = ∑ i ∈ P.keep p k (oppClass P.mat P.tr k) with i < j, a i • x i) := by
-  have hB := valid_jointBorel h
+  have hB := h.borel
   let x := GenX.xin (P.paddedWith v (D.profile z) (D.seed z)) (familyResampled (P := P) (v := v) D z E)
   have hkeep {j : ℕ} (hj : j < k) {w : Fin (2*M)} (hw : cls P.mat P.tr j = w) :
       P.keep p j (cls P.mat P.tr j) = (P.keep p k w).filter (· < j) := by

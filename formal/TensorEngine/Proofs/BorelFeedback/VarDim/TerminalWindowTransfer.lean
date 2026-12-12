@@ -17,7 +17,7 @@ set_option maxHeartbeats 800000
 
 variable {D : WindowFamily C L} {dead : Set ℕ} {b : Coefficients L}
 
-private lemma avg_crop {n r : ℕ} (hr : r ≤ n) (f : Fin n → ℝ) :
+lemma avg_crop {n r : ℕ} (hr : r ≤ n) (f : Fin n → ℝ) :
     avg (fun i : Fin r => f (Fin.castLE hr i)) = winAvg r f := by
   unfold avg
   rw [winAvg_self,winAvg_eq hr]
@@ -43,9 +43,9 @@ def terminalFree (D : WindowFamily C L) (c : C) (dead : Set ℕ) :
   fun z i E => pick (classDead P p dead k c) (familyResampled (P := P) (v := v) D z E
     (Fin.castLE (le_outerWidth (D.profile z).1 c) i))
 
-private lemma terminal_transfer_ready (S : WindowSupportFor (D := D) P v p q k)
-    (hs : FamilyReducedRates (D := D) P v p (fun _ => PolyBounded) q k) (c : C) :
-    FamilyTransferReady (D₀ := D) PolyBounded (terminalSample (P := P) (p := p) (v := v) D c)
+lemma terminal_transfer_ready {T : (j : ℕ) → (Row j → ℝ) → Prop} (S : WindowSupportFor (D := D) P v p q k)
+    (hs : FamilyReducedRates (D := D) P v p T q k) (c : C) :
+    FamilyTransferReady (D₀ := D) (T _) (terminalSample (P := P) (p := p) (v := v) D c)
       (classPosLaw P p k c) (P.pop p k).θ (fun z => familyRestrict (P := P) (p := p) (v := v) D q z k) S.good := by
   refine ⟨S.rare,?_,?_⟩
   · intro z N hNm hN i

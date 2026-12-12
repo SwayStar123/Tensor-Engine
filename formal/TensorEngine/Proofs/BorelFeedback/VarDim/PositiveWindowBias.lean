@@ -62,8 +62,8 @@ lemma positive_window_bias (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift 
   let ℓ := min (1/2) (δ/(2+s₀))
   have hℓ : 0 < ℓ := lt_min (by norm_num) (by positivity)
   obtain ⟨S,hS⟩ := hs.1
-  obtain ⟨B,hB⟩ := family_frame_window_event_of_seeds hD hLift h hl hk hℓ S hS hb
-  obtain ⟨T₁,hT₁,hT₁r,hRegression⟩ := family_frame_regression_cutoff hD hLift h hl hk hb B δ hδ
+  obtain ⟨B,hB⟩ := family_frame_window_event_of_seeds hD hLift h.facts hl hk hℓ S hS hb
+  obtain ⟨T₁,hT₁,hT₁r,hRegression⟩ := family_frame_regression_cutoff hD hLift h.facts hl hk hb B δ hδ
   let R := fun z => familyRestrict (P := P) (v := v) (p := p) D q z k
   let Z (z : D.Index) (E : Fin (Width (D.profile z)) → Row k) :=
     let G := familyResampled (P := P) (v := v) D z E

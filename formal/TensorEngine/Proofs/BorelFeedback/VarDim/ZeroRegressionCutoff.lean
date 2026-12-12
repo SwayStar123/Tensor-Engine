@@ -92,7 +92,7 @@ lemma family_zero_coefficient_cutoff (hD : WindowRateAlgebra D) (hLift : Profile
         IsUnit (gramOn x J).det ∧ (∑ a ∈ J, |cReg x J k a-P.coef p k a|) < ε := by
   intro J
   obtain ⟨δ,hδ,hC⟩ := gram_retained_coeff_tol (P := P) (p := p) (valid_population_inp_memLp h hk) hε
-  obtain ⟨U,hU,hUr,hCut⟩ := family_regression_seed_cutoff_on hD hLift h hl hk hb
+  obtain ⟨U,hU,hUr,hCut⟩ := family_regression_seed_cutoff_on hD hLift h.facts hl hk hb
     S.good S.measurable S.subset δ hδ
   exact ⟨U,hU,hUr,fun z E hE =>
     hC (familyGram (D := D) (P := P) (v := v) z E)

@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
 import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveWindow
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassAppend
@@ -18,14 +19,14 @@ variable {P v p F} {q : StagePolicy L} {D : WindowFamily C L}
 
 /-- Class marginal null-set avoidance is inherited on unchanged blocks and extended by
     a nondegenerate one-coordinate section on the output block. -/
-lemma family_positive_window_ac (h : Valid P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
+lemma family_positive_window_ac (h : WindowFacts P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (T : FamilyPositiveWindow D P v p q k)
     (hT : ∀ n, T.event n ⊆ S.good n) (n : D.Index) (c : C) :
     RestrictedAC (Limits.weightLaw (Width (D.profile n)) (k+1)) (classPosLaw P p (k+1) c)
       (initCol ⁻¹' T.event n)
       (fun i : {i : Fin (Width (D.profile n)) // i.val < (D.profile n).1 c} => fun E =>
         pick (classPos P p (k+1) c) (familyResampled (P := P) (v := v) D n E i.val)) := by
-  have hB := valid_jointBorel h
+  have hB := h.borel
   by_cases hc : P.outputClass k = c
   · let X : GenX.InMap := P.paddedWith v (D.profile n) (D.seed n)
     let X' : GenX.InMap := clipInput X K
@@ -105,11 +106,11 @@ lemma family_positive_window_ac (h : Valid P p q K) (hk : k < K) (hp : 0 < P.piv
     exact hb
 
 /-- A positive step keeps the earlier Borel event and intersects the next rank event. -/
-def family_positive_extended_support (hD : WindowRateAlgebra D) (h : Valid P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
+def family_positive_extended_support (hD : WindowRateAlgebra D) (h : WindowFacts P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (T : FamilyPositiveWindow D P v p q k)
     (hT : ∀ n, T.event n ⊆ S.good n) : WindowSupportFor (D := D) P v p q (k+1) := by
   let A (n : D.Index) := initCol ⁻¹' T.event n ∩ familyRestrict (P := P) (v := v) (p := p) D q n (k+1)
-  have hB := valid_jointBorel h
+  have hB := h.borel
   refine ⟨A,fun n => ((measurable_initCol (Width (D.profile n)) k) (T.measurable n)).inter
     (measurableSet_family_restrict D hB (Nat.succ_le_iff.2 hk) n),
     fun _ => Set.inter_subset_right,?_,?_⟩
@@ -123,7 +124,7 @@ def family_positive_extended_support (hD : WindowRateAlgebra D) (h : Valid P p q
 
 /-- The exact part of hybrid reconstruction is preserved under a newly live coordinate. -/
 lemma family_positive_hybrid_exact_reconstruction {dead : Set ℕ} {b : Coefficients L}
-    (hD : WindowRateAlgebra D) (h : Valid P p (.hybrid dead b) K) (hk : k < K) (hp : 0 < P.pivot p k)
+    (hD : WindowRateAlgebra D) (h : WindowFacts P p (.hybrid dead b) K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p (.hybrid dead b) k} (hS : ReconstructionFor (D := D) P v p (.hybrid dead b) S)
     (T : FamilyPositiveWindow D P v p (.hybrid dead b) k) (hT : ∀ n, T.event n ⊆ S.good n) :
     let S' := family_positive_extended_support hD h hk hp T hT
@@ -150,7 +151,7 @@ lemma family_positive_hybrid_exact_reconstruction {dead : Set ℕ} {b : Coeffici
     rw [← hEq]
     exact window_scalars_prefix (D.profile n) (D.seed n) (Nat.le_succ k) G j hj
   have hb (a : ℕ) (ha : a < k) : b a t₀ = b a t :=
-    h.1.causal a (ha.trans hk) _ _ (fun j hj => ht j (hj.trans ha.le))
+    h.core.causal a (ha.trans hk) _ _ (fun j hj => ht j (hj.trans ha.le))
   have hEmbed (u : Row (Fintype.card ↑(P.pos p k))) (z : Row (Fintype.card ↑(P.deadAt p dead k))) :
       P.embed p dead b k t₀ u z = P.embed p dead b k t u z := by
     funext j
@@ -173,7 +174,7 @@ lemma family_positive_hybrid_exact_reconstruction {dead : Set ℕ} {b : Coeffici
     exact h.trans (Finset.sum_congr rfl fun a ha => by rw [he a ((mem_retained_iff.1 ha).1.trans hj').le])
 
 /-- The event-restricted linear surrogate extends by a live block without changing old residuals. -/
-lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D) (h : Valid P p .restricted K) (hk : k < K) (hp : 0 < P.pivot p k)
+lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D) (h : WindowFacts P p .restricted K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p .restricted k} (hS : ReconstructionFor (D := D) P v p .restricted S)
     (T : FamilyPositiveWindow D P v p .restricted k) (hT : ∀ n, T.event n ⊆ S.good n) :
     ReconstructionFor (D := D) P v p .restricted (family_positive_extended_support hD h hk hp T hT) := by
@@ -274,7 +275,7 @@ lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D) (h : 
             _ = _ := by simp [A₀])))
 
 /-- Append the new live coordinate without changing the old exact or empirical singular map. -/
-lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : Valid P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
+lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : WindowFacts P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (hS : ReconstructionFor (D := D) P v p q S)
     (T : FamilyPositiveWindow D P v p q k) (hT : ∀ n, T.event n ⊆ S.good n) :
     ReconstructionFor (D := D) P v p q (family_positive_extended_support hD h hk hp T hT) := by
@@ -298,7 +299,7 @@ lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : Vali
     simpa only [Set.mem_preimage, Set.mem_setOf_eq, hEg] using hE
 
 /-- Conditional row densities extend restricted AC, and the old reconstruction is unchanged. -/
-lemma family_positive_window_support (hD : WindowRateAlgebra D) (h : Valid P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
+lemma family_positive_window_support (hD : WindowRateAlgebra D) (h : WindowFacts P p q K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (hS : ReconstructionFor (D := D) P v p q S)
     (T : FamilyPositiveWindow D P v p q k) (hT : ∀ n, T.event n ⊆ S.good n) :
     ∃ S' : WindowSupportFor (D := D) P v p q (k+1), ReconstructionFor (D := D) P v p q S' :=
@@ -309,6 +310,6 @@ lemma positive_window_support (h : Valid P p q K) (hk : k < K) (hp : 0 < P.pivot
     {S : WindowSupport P v p F q k} (hS : Reconstruction P v p F q S)
     (T : PositiveWindow P v p F q k) (hT : ∀ n, T.event n ⊆ S.good n) :
     ∃ S' : WindowSupport P v p F q (k+1), Reconstruction P v p F q S' :=
-  family_positive_window_support fixed_window_rate_algebra h hk hp hS T hT
+  family_positive_window_support fixed_window_rate_algebra h.facts hk hp hS T hT
 
 end TensorEngine.BorelFeedback.VarDim

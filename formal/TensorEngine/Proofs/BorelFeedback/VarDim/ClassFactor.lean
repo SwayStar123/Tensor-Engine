@@ -215,10 +215,10 @@ lemma class_selection_factor_population {Y : C → Type*}
   exact funext (hMask c)
 
 /-- The retained coordinates inherit factorization by coordinate projection. -/
-lemma class_factor_population (h : Valid P p q K) (hk : k ≤ K) :
+lemma class_factor_population (h : P.jointBorel K) (hk : k ≤ K) :
     (P.pop p k).law.map (splitPositive P p k) =
       Measure.pi (fun c => classPosLaw P p k c) := by
-  apply class_selection_factor_population (valid_jointBorel h) hk
+  apply class_selection_factor_population h hk
     (fun c => pick (classPos P p k c))
     (fun _ => measurable_pi_iff.2 fun _ => measurable_pi_apply _)
   intro c u
@@ -322,6 +322,6 @@ theorem vardim_class_factor (h : Valid P p q K) (hk : k ≤ K) :
     (∀ dead b t (x y : Row k) c, P.mask c x = P.mask c y →
       P.mask c (P.embed p dead b k t (pick (P.pos p k) x) (pick (P.deadAt p dead k) x)) =
       P.mask c (P.embed p dead b k t (pick (P.pos p k) y) (pick (P.deadAt p dead k) y))) :=
-  ⟨class_factor_population h hk, class_block_reconstruction⟩
+  ⟨class_factor_population (valid_jointBorel h) hk, class_block_reconstruction⟩
 
 end TensorEngine.BorelFeedback.VarDim

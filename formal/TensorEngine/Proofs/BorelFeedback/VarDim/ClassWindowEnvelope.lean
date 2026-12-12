@@ -178,7 +178,7 @@ lemma class_window_oscillation (h : Valid P p q K) (hk : k ≤ K)
   letI : IsProbabilityMeasure μ := inferInstanceAs (IsProbabilityMeasure (classPosLaw P p k c))
   letI : IsProbabilityMeasure ν := inferInstanceAs (IsProbabilityMeasure (Measure.pi
     (fun j : {a // a ≠ c} => classPosLaw P p k j.val)))
-  have hE : MeasurePreserving e (P.reducedLaw p k) (μ.prod ν) := classSlice_preserving h hk c
+  have hE : MeasurePreserving e (P.reducedLaw p k) (μ.prod ν) := classSlice_preserving (valid_jointBorel h) hk c
   have hμ : PolyMoments μ := by
     intro d
     have hP := (measurePreserving_fst (μ := μ) (ν := ν)).comp hE

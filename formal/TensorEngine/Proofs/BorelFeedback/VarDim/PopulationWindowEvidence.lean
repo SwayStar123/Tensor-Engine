@@ -99,17 +99,12 @@ lemma osc_frozen_moments_of_evidence (h : PopulationWindowEvidence P p dead b k)
   exact (pow_le_pow_left₀ (abs_nonneg _) hu s).trans_eq (by rw [mul_pow,← pow_mul])
 
 /-- Read a frozen earlier input using the marginal law at its own instruction. -/
-lemma window_inp_memLp_from_evidence (hB : P.jointBorel K) (hk : k ≤ K)
-    (hPop : ∀ j ≤ k, PopulationWindowEvidence P p dead b j)
-    (hGate : ∀ j ≤ k, P.osc p dead b (fun x : Row j × Row L => P.gate j x.1 x.2)) :
+lemma window_inp_memLp_of_freeze (hB : P.jointBorel K) (hk : k ≤ K)
+    (hf : ∀ a ≤ k, MemLp (P.freeze p a) 2 (P.pop p a).law) :
     ∀ a, MemLp (inp p.σ (P.freeze p) k a) 2 (P.pop p k).law := by
   intro a
   by_cases ha : a ≤ k
-  · let g (u : Row a) := P.freeze p a u
-    have hm : Measurable g := (hGate a ha).1.comp (measurable_id.prodMk measurable_const)
-    have hL : MemLp g 2 (P.pop p a).law :=
-      (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2 (by
-        simpa only [g,Program.freeze,sq_abs] using osc_frozen_moments_of_evidence (hPop a ha) (hGate a ha) 2)
+  · have hL := hf a ha
     have hMP : MeasurePreserving (GenX.restrRow ha) (P.pop p k).law (P.pop p a).law :=
       ⟨GenX.measurable_restrRow ha,population_window_restrRow hB ha hk⟩
     have hM := (hL.comp_measurePreserving hMP).const_mul (p.σ a)
@@ -124,6 +119,16 @@ lemma window_inp_memLp_from_evidence (hB : P.jointBorel K) (hk : k ≤ K)
       exact dite_eq_right ha
     rw [he]
     exact MemLp.zero
+
+lemma window_inp_memLp_from_evidence (hB : P.jointBorel K) (hk : k ≤ K)
+    (hPop : ∀ j ≤ k, PopulationWindowEvidence P p dead b j)
+    (hGate : ∀ j ≤ k, P.osc p dead b (fun x : Row j × Row L => P.gate j x.1 x.2)) :
+    ∀ a, MemLp (inp p.σ (P.freeze p) k a) 2 (P.pop p k).law := by
+  apply window_inp_memLp_of_freeze hB hk
+  intro a ha
+  have hm : Measurable (P.freeze p a) := (hGate a ha).1.comp (measurable_id.prodMk measurable_const)
+  apply (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2
+  simpa only [Program.freeze,sq_abs] using osc_frozen_moments_of_evidence (hPop a ha) (hGate a ha) 2
 
 /-- Clipping a frozen gate off its population support does not change a population update. -/
 lemma scaled_stepLaw_congr_ae (μ : Measure (Row k)) (mat : ℕ → Fin M) (tr : ℕ → Bool)
@@ -264,17 +269,16 @@ lemma hybrid_window_embed_at_center (hc : P.toProgram.Causal b K) (hk : k ≤ K)
       exact Finset.sum_congr rfl fun a ha => by rw [hclip,h i i.isLt hz hd a ha]
 
 /-- Hybrid population coefficients at a live zero step are its regression coefficients. -/
-lemma hybrid_window_center_coefficient (h : Valid P p (.hybrid dead b) K)
+lemma hybrid_window_center_coefficient (hB : P.jointBorel K) (h : ExactCore P p K dead b)
     (hk : k < K) (hz : P.pivot p k = 0) (hd : k ∉ dead)
     (hL : ∀ j ≤ k, ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
     (hPrev : ∀ j < k, P.pivot p j = 0 → j ∉ dead →
       ∀ a ∈ P.keep p j (cls P.mat P.tr j), b j (P.pop p j).θ a = P.coef p j a) :
     ∀ a ∈ P.keep p k (cls P.mat P.tr k), b k (P.pop p k).θ a = P.coef p k a := by
-  have hB := valid_jointBorel h
   let μ := (P.pop p k).law
   let t := (P.pop p k).θ
   let J := P.keep p k (cls P.mat P.tr k)
-  obtain ⟨r,hr,N,hNm,hN,hSpan,hex⟩ := h.1.exact k hk hz hd
+  obtain ⟨r,hr,N,hNm,hN,hSpan,hex⟩ := h.exact k hk hz hd
   obtain ⟨σ,hσ,hScale⟩ := hSpan
   have hF (a : ℕ) : Measurable (inp p.σ (P.freeze p) k a) := by
     unfold inp
@@ -299,7 +303,7 @@ lemma hybrid_window_center_coefficient (h : Valid P p (.hybrid dead b) K)
     filter_upwards [hn] with u hu
     let w := P.frozenEmbed p k u
     have he := hex u hu (P.surrogate p dead k u) t (by simpa [t] using hr.le)
-    rw [hybrid_window_embed_at_center h.1.causal hk.le hPrev] at he
+    rw [hybrid_window_embed_at_center h.causal hk.le hPrev] at he
     change inp p.σ (P.freeze p) k k w = ∑ j ∈ J, b k t j * inp p.σ (P.freeze p) k j w
     rw [frozen_window_inputAt p le_rfl]
     have hRestr : GenX.restrRow (le_rfl : k ≤ k) w = w := rfl
@@ -375,7 +379,7 @@ lemma hybrid_population_window_data (h : Valid P p (.hybrid dead b) K) :
       · exact he
     have hMem' := window_inp_memLp_from_evidence hB hk hAll (fun j hj => hG j (hj.trans_lt hk'))
     refine ⟨hMem',fun hz hd => ?_⟩
-    apply hybrid_window_center_coefficient h hk' hz hd _ hCoef
+    apply hybrid_window_center_coefficient hB h.1 hk' hz hd _ hCoef
     intro j hj
     rcases hj.lt_or_eq with hj' | rfl
     · exact hMem j hj'
