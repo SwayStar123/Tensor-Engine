@@ -6,11 +6,13 @@ declares something the probe cannot reach. Gradient facts are probed on autograd
 """
 from __future__ import annotations
 
+import contextlib
 import itertools
 import math
 from fractions import Fraction
 from dataclasses import dataclass, replace
 from typing import NamedTuple
+from unittest import mock
 
 import numpy as np
 import torch
@@ -23,7 +25,7 @@ from .lipschitz import feature_axes, feature_entries
 from .physical_layout import holds_features
 from .primitives import of
 from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, entry_ceiling, entry_floor,
-                              laid_out_pairwise, visible_keys)
+                              kept_inputs, laid_out_pairwise, visible_keys)
 from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
@@ -911,6 +913,40 @@ def _undeclared_unit_norm(site: Site):
     return []
 
 
+VALUE_FACTS = ("value_bounds", "contraction_certificate", "unit_l2_over")      # facts on a producer's executed values
+
+
+def check_fact_producers(site: Site):
+    """`Primitive.fact_producers`: blanking the value facts of a producer upstream along held values (`kept_inputs`)
+    that the rules do not record leaves the op's forward sums and issues unchanged (neither is cached)."""
+    op, primitive = site.op, of(site.op)
+    assumptions = site.model.derivation.assumptions
+    listed, reached, stack = set(primitive.fact_producers(op, assumptions)), set(), list(op.inputs)
+    while stack:
+        producer = stack.pop().producer
+        if producer is not None and producer not in reached:
+            reached.add(producer)
+            stack.extend(producer.inputs[j] for j in kept_inputs(producer))
+    declaring = [producer for producer in reached - listed
+                 if any(getattr(of(producer), f)(producer) is not None for f in VALUE_FACTS)]
+    if not declaring:
+        return None
+
+    def rules():
+        return primitive.forward_sums(op), primitive.issues(op, assumptions)
+    before, refuted = rules(), []
+    for producer in declaring:
+        cls = type(of(producer))
+        with contextlib.ExitStack() as blanked:
+            for f in VALUE_FACTS:
+                blanked.enter_context(mock.patch.object(
+                    cls, f, lambda self, at, original=getattr(cls, f), producer=producer:
+                    None if at is producer else original(self, at)))
+            if rules() != before:
+                refuted.append(refute(site, "fact_producers", f"reads {producer.output.name}'s value facts, unlisted"))
+    return refuted
+
+
 def check_fixed_sums(site: Site):
     """`Primitive.fixed_sums`: the sum over each declared axis does not depend on the input."""
     axes = of(site.op).fixed_sums(site.op)
@@ -1307,7 +1343,8 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
-    check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
+    check_unit_l2_over, check_fact_producers, check_fixed_sums, check_order_preserving,
+    check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
     check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
     check_projects_backward, check_kinked, check_hidden_after, check_visible_keys)}
