@@ -21,7 +21,26 @@ def FullControlled (P : Observable C) : Prop :=
 lemma full_power_necessity (f : Bool) {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ}
     (hn : RatioSchedule n w r) (hp : ∀ P : Observable C, FullPolynomial f P → CompleteOn P n r) :
     ∀ β > (0 : ℝ), CostSum (fun x => x ^ β) w := by
-  sorry
+  intro β hβ
+  obtain ⟨b, hb⟩ := exists_nat_gt (max 2 (2/β))
+  have hb₀ : (0 : ℝ) < b := (by norm_num : (0 : ℝ) ≤ 2).trans_lt ((le_max_left _ _).trans_lt hb)
+  have hbβ : 2 / (b : ℝ) ≤ β :=
+    (div_le_iff₀ hb₀).2 (by
+      have := (div_lt_iff₀ hβ).1 ((le_max_right _ _).trans_lt hb)
+      linarith)
+  have hβ' : orientedExponent f 1 1 b ≤ β := by
+    cases f <;> simpa [orientedExponent, forwardExponent, exponent, hb₀.ne',
+      min_le_iff, min_assoc] using (show 1 ≤ β ∨ 2 / (b : ℝ) ≤ β from Or.inr hbβ)
+  have hS := cost_of_complete (DepthClass f 1 1 b) hn
+    (.power (orientedExponent f 1 1 b)) (oriented_exponent_valid f 1 1 b le_rfl)
+    (depth_witness_for_schedule f 1 1 b le_rfl le_rfl r hn.pos)
+    (fun P hP => hp P ⟨1, 1, b, le_rfl, hP⟩)
+  intro a ha
+  apply (hS a ha).of_norm_bounded_eventually_nat
+  filter_upwards [(tendsto_atTop.1 hn.width) 1] with m hm
+  rw [Real.norm_eq_abs, abs_of_pos (Real.exp_pos _)]
+  exact Real.exp_le_exp.2 (neg_le_neg
+    (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hm hβ') ha.le))
 
 /-- Full polynomial class criterion in either orientation regime; classes are a union over integer upper labels. -/
 theorem vardim_borel_full_polynomial_schedule_iff (f : Bool)
@@ -62,7 +81,13 @@ theorem vardim_borel_full_controlled_schedule_iff
 /-- Nonconstant ratio schedule for the iff statements, permitting a genuine repeating profile. -/
 lemma repeating_ratio_instance :
     RatioSchedule (fun (m : ℕ) (_ : Unit) => m / 2 + 1) (fun m => ((m / 2 + 1 : ℕ) : ℝ)) (fun _ => 1) := by
-  sorry
+  refine ⟨fun _ => one_pos, tendsto_natCast_atTop_atTop.comp ?_, fun _ => ?_⟩
+  · refine tendsto_atTop.2 fun k => ?_
+    filter_upwards [eventually_ge_atTop (2*k)] with m hm
+    omega
+  · have he : (fun m : ℕ => ((m / 2 + 1 : ℕ) : ℝ) / ((m / 2 + 1 : ℕ) : ℝ)) = fun _ => 1 :=
+      funext fun m => div_self (Nat.cast_ne_zero.2 (by omega))
+    simpa only [he] using (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1:ℝ)) atTop (𝓝 1))
 
 #print axioms vardim_borel_full_polynomial_schedule_iff
 #print axioms vardim_borel_full_controlled_schedule_iff

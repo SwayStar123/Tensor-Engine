@@ -57,11 +57,6 @@ theorem vardim_borel_distinct_profiles_box (P : Observable C) (R : ℝ)
       (ENNReal.tsum_le_tsum hle)
   exact box_bc R z μ X hX hs
 
-/-- A positive ratio schedule eventually stays in a box and escapes every finite minimum width. -/
-lemma ratio_eventually_box {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : RatioSchedule n w r) :
-    ∃ R ≥ (1 : ℝ), Tendsto n atTop (profileAtTop C ⊓ 𝓟 (box R)) := by
-  sorry
-
 /-- No occurrence summability condition is needed when each repeated profile reuses its one draw. -/
 theorem vardim_borel_distinct_ratio_as (P : Observable C)
     {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : RatioSchedule n w r)
