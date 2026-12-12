@@ -7,6 +7,12 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
 
+/-- Coefficient synthesis is measured before taking norms, with a separate singleton-column bound. -/
+def FrameBound {I H : Type*} [Fintype I] [NormedAddCommGroup H] [NormedSpace ℝ H]
+    (A : I → H) (n h : ℕ) (B : ℝ) : Prop :=
+  (∀ t : I → ℝ, ‖∑ e, t e • A e‖ ≤ B * (n : ℝ)^(-(h : ℝ) / 2) * Real.sqrt (dotProduct t t)) ∧
+    ∀ e, ‖A e‖ ≤ B * (n : ℝ)^(-((h : ℝ) + 1) / 2)
+
 variable {I : Type*} [Fintype I] [DecidableEq I]
 
 lemma euclidean_norm_sq_dot (v : I → ℝ) :

@@ -1,10 +1,8 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Frame
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Leverage
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Likelihood
-import Mathlib.Analysis.Calculus.Taylor
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PairingCore
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PairingCancel
 
-open MeasureTheory Set
-open scoped Matrix ENNReal RealInnerProductSpace
+open MeasureTheory
 
 noncomputable section
 
@@ -14,63 +12,59 @@ open OuterAS OuterRate
 
 variable {M V d n K : ℕ}
 
-def coordinateMean (m : Entries M n) (e : Idx M n) (y : ℝ) : Entries M n :=
-  Function.update m e y
-
-/-- The varying mean is y; the other means, mark and noise scale b are fixed. -/
-def meanTest (F : Inputs V n × Entries M n → ℝ) (x₀ : Inputs V n) (m : Entries M n)
-    (b : ℝ) (e : Idx M n) (y : ℝ) : ℝ :=
-  ∫ G, F (x₀, coordinateMean m e y + b • G) ∂stdG (Idx M n)
-
-lemma meanTest_score {F : Inputs V n × Entries M n → ℝ} (hF : Measurable F) (x₀ : Inputs V n)
-    (hpoly : ∃ C : ℝ, ∃ D : ℕ, ∀ Y, |F (x₀, Y)| ≤ C * (1 + ‖Y‖)^D)
-    (m : Entries M n) {b : ℝ} (hb : 0 < b) (e : Idx M n) :
-    ContDiff ℝ 2 (meanTest F x₀ m b e) ∧
-      b * deriv (meanTest F x₀ m b e) (m e) =
-        ∫ G, G e * F (x₀, m + b • G) ∂stdG (Idx M n) := by
-  sorry
-
-/-- The uncentred remainder retains the cubic term and the noise prefactor. -/
-lemma taylor_pairing {H : ℝ → ℝ} (hH : ContDiff ℝ 2 H) (a b u : ℝ) :
-    let x := a * u
-    b * (u * H x - a * deriv H x) =
-      b * (u * H 0 + a * (u^2 - 1) * deriv H 0) +
-        b * ∫ r in (0 : ℝ)..1, (u * x^2 * (1 - r) - a * x) * iteratedDeriv 2 H (r * x) := by
-  sorry
-
-def boundedTest (φ : Inputs V n × Rows n K → EuclideanSpace ℝ (Fin n × Fin K)) : Prop :=
-  Measurable φ ∧ ∃ C : ℝ, ∀ x, ‖φ x‖ ≤ C
-
-def goodTest (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (L : ℝ)
-    (φ : Inputs V n × Rows n K → EuclideanSpace ℝ (Fin n × Fin K))
-    (e : Idx M n) (Y : PrimitiveDraw M V n) : ℝ :=
-  let s := (Y.1, matMulOutputs P K c Y)
-  (goodLeverage P c L).indicator (fun _ => ⟪φ s, transcriptTangent P K c Y e⟫) s
-
-/-- Local Gaussian majorants for all three differentiated integrands use the original G. -/
-lemma fibre_derivative_dominator (b R C : ℝ) (D h : ℕ) (hb : 0 < b) (hC : 0 ≤ C) :
-    ∃ C' : ℝ, 0 ≤ C' ∧ ∀ (G : Entries M n) z l v j,
-      |z| ≤ Real.sqrt (dotProduct G G) → 0 ≤ l → l ≤ 1 → |v| ≤ R → j ≤ 2 →
-      C * (1 + ‖G‖)^D * |iteratedDeriv j (fun v => v^h * likelihood b z l v) v|
-        ≤ C' * (1 + ‖G‖)^(D + 2) * Real.exp (C' * ∑ e, |G e|) := by
-  sorry
-
-/-- Differentiate at the varying mean y=x+v, with the base x=m e and the common Gaussian draw held fixed. -/
-lemma meanTest_fibre_second (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (L : ℝ)
-    (φ : Inputs V n × Rows n K → EuclideanSpace ℝ (Fin n × Fin K)) (hφ : boundedTest φ)
-    (x₀ : Inputs V n) (m : Entries M n) {b : ℝ} (hb : 0 < b) (e : Idx M n) (v : ℝ)
-    (A : PrimitiveDraw M V n → Fin (K + 1) → Idx M n → EuclideanSpace ℝ (Fin n × Fin K))
-    (hA : ∀ h e, Measurable fun x => A x h e)
-    (hframe : ∃ C : ℝ, ∃ D : ℕ, ∀ x, (∀ v e, transcriptTangent P K c (shiftedDraw P K c x e v) e =
-      ∑ h, v^h.val • A x h e) ∧ ∀ h, FrameBound (A x h) n h (C * (frameSize P K c x)^D)) :
-    iteratedDeriv 2 (meanTest (goodTest P c L φ e) x₀ m b e) (m e + v) =
-      ∫ G, let Y : PrimitiveDraw M V n := (x₀, m + b • G)
-           let s := (x₀, matMulOutputs P K c Y)
-           let Pₛ := observedProjection P c s.1 s.2
-           (goodLeverage P c L).indicator (fun _ => ⟪φ s,
-             ∑ h, (iteratedDeriv 2 (fun w =>
-               w^h.val * likelihood b (observedScore Pₛ G e) (leverageOf Pₛ e) w) v) • A Y h e⟫) s
-        ∂stdG (Idx M n) := by
-  sorry
+/-- Centre only the terms of order zero and one in H, with the e-th mean removed from both terms. -/
+lemma truncated_pairing_from_frame (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded K) (c : Fin d → ℝ)
+    (E : EntryLaws M) (n : ℕ) (θ L : ℝ) (hb : 0 < Real.cos θ)
+    (φ : Inputs V n × Rows n K → EuclideanSpace ℝ (Fin n × Fin K)) (hφ : boundedTest φ) :
+    let μ := mixLaw E V n
+    let a := Real.sin θ
+    let b := Real.cos θ
+    (∫ z, ∑ e, (b * z.1.2 e - a * z.2 e) * goodTest P c L φ e (mixDraw θ z) ∂μ) =
+      b * ∫ r in (0 : ℝ)..1, ∑ e, ∫ z,
+        let u := z.2 e
+        let x := a * u
+        (u * x^2 * (1 - r) - a * x) *
+          iteratedDeriv 2 (meanTest (goodTest P c L φ e) z.1 (a • z.2) b e) (r * x)
+        ∂drawLaw E V n := by
+  dsimp only
+  by_cases hn : n = 0
+  · subst n
+    simp
+  obtain ⟨C,D,hC,hAf⟩ := transcript_fibre_frame P hs c
+  obtain ⟨A,hAm,hAf⟩ := hAf n (Nat.pos_of_ne_zero hn)
+  have hAP y v e := (hAf y).1 v e
+  have hAB y h := (hAf y).2 h
+  let a := Real.sin θ
+  let b := Real.cos θ
+  let test := goodTest P c L φ
+  have hOne (e : Idx M n) :=
+    coordinate_taylor_cancel (F := test e)
+      (goodTest_measurable_of_frame P c L φ hφ.1 e hAm hAP)
+      (by
+        obtain ⟨B,hB,F,hF⟩ := frame_coeff_growth P c φ hφ e hAB
+        refine ⟨B,hB,F,fun y => ?_⟩
+        let s := (y.1,matMulOutputs P K c y)
+        by_cases h : s ∈ goodLeverage P c L
+        · change |(goodLeverage P c L).indicator (fun _ => _) s| ≤ _
+          rw [Set.indicator_of_mem h,frame_at_base P c A hAP]
+          exact hF y 0
+        · change |(goodLeverage P c L).indicator (fun _ => _) s| ≤ _
+          rw [Set.indicator_of_notMem h,abs_zero]
+          positivity)
+      E (Real.abs_sin_le_one θ) hb (Real.abs_cos_le_one θ) e
+  let F := fun (e : Idx M n) (z : MixDraw M V n) =>
+    (b*z.1.2 e-a*z.2 e)*test e (mixDraw θ z)
+  let J := fun (e : Idx M n) (r : ℝ) => ∫ z, let u := z.2 e
+    let x := a*u
+    (u*x^2*(1-r)-a*x)*iteratedDeriv 2 (meanTest (test e) z.1 (a • z.2) b e) (r*x)
+    ∂drawLaw E V n
+  have hFi (e : Idx M n) : Integrable (F e) (mixLaw E V n) := (hOne e).1
+  have hJi (e : Idx M n) : IntervalIntegrable (J e) volume 0 1 := (hOne e).2.1
+  change (∫ z, ∑ e, F e z ∂mixLaw E V n) = b*∫ r in (0:ℝ)..1, ∑ e, J e r
+  calc
+    _ = ∑ e, ∫ z, F e z ∂mixLaw E V n := integral_finsetSum _ fun e _ => hFi e
+    _ = ∑ e, b*∫ r in (0:ℝ)..1, J e r :=
+      Finset.sum_congr rfl fun e _ => (hOne e).2.2
+    _ = _ := by rw [intervalIntegral.integral_finsetSum (fun e _ => hJi e),Finset.mul_sum]
 
 end TensorEngine.Programs.OuterNG.Transcript
