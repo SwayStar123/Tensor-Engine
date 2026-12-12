@@ -468,6 +468,40 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
+def kept_inputs(op: Op) -> tuple[int, ...]:
+    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
+    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    from . import of
+    primitive = of(op)
+    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+
+
+_FACT_READS: contextvars.ContextVar = contextvars.ContextVar("fact_reads", default=None)
+
+
+def read_through(ops) -> None:
+    """Record the producers a rule read a value fact through (`Primitive.fact_producers`)."""
+    reads = _FACT_READS.get()
+    if reads is not None:
+        reads.update(ops)
+
+
+def upstream_fact(tensor, fact):
+    """Follow held values (`kept_inputs`) to the first producer whose ``fact(primitive, op)`` is not None, recording
+    the producers up to it (`read_through`)."""
+    from . import of
+    producer = tensor.producer
+    if producer is None:
+        return None
+    found = fact(of(producer), producer)
+    if found is None:
+        found = next((found for index in kept_inputs(producer)
+                      if (found := upstream_fact(producer.inputs[index], fact)) is not None), None)
+    if found is not None:
+        read_through((producer,))
+    return found
+
+
 def first_order(self, op: Op, i: int | None) -> int:
     """`Primitive.gradient_order` of an op whose output depends on every input and its parameter to first order."""
     return 1
@@ -740,6 +774,18 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
         Top: no input's values are read through the op."""
         return ()
+
+    def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
+        """The producers whose executed values the op's forward sums and issues read through value facts, as those
+        rules record them (`read_through`): unit scaling leaves them unscaled. Probed:
+        `soundness.check_fact_producers` refutes a fact read the rules do not record."""
+        token = _FACT_READS.set(set())
+        try:
+            self.forward_sums(op)
+            self.issues(op, assumptions)
+            return frozenset(_FACT_READS.get())
+        finally:
+            _FACT_READS.reset(token)
 
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
