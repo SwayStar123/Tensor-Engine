@@ -2602,3 +2602,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
 - **Absolute Gaussian moments (R10, 2026-12-12).** Native abs replaces sqrt of a square (flat cells across zero).
   E|act| refuses without a closed form or a sufficiently tight core enclosure; no float fallback.
+- **Moment protocol (2026-12-12, R10).** `MomentApi.run_ok_iff`: exactly the canonical requests succeed, with the
+  printed decider value. One Python encoder check and the torch spot checks remain.
