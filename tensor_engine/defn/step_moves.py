@@ -373,7 +373,7 @@ def window_rows(defn, op, x, size):
     if x.dim() != 2 + rank or x.shape[1] != channels:
         return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
                 f"*{rank} spatial axes)")
-    if op.attrs["spatial"].get("padding") == "same":
+    if window.ix.mode == "zeros" and op.attrs["spatial"].get("padding") == "same":
         return "padding 'same' is not read"
     groups = math.prod(map(size, op.param.group_dims))
     if channels % groups:
