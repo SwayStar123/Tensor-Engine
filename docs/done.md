@@ -1,4 +1,6 @@
 # Done
+- **G9 Borel VarDim rates (2026-12-12).** Moment-free polynomial tails with transposes, forward controlled tails,
+  sharp integer-label witnesses, exact a.s. schedule criteria and shared-innovation failure (`vardim_borel_*`).
 - **G5 rank-free feedback, square (2026-12-12).** Every-degree convergence reduces to the moments of the total
   opposite-class correction; bounded for locally Lipschitz gates, and it fails in general (`Proofs/RankFree/`).
 - **G5 Borel programs with moment feedback, square (2026-12-12).** O(n⁻ˢ) and a.s. limits, modes and rank stability for

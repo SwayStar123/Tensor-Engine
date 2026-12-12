@@ -5,7 +5,6 @@
    not. `sum` adds terms: one strictly below another as K grows drops out, the others share one sign or the sum's is
    open; two orders that cross between the batch and the steps have no common leading monomial and are refused with
    both. Soundness: `Proofs/Core/TimeOrder.lean`. -/
-import TensorEngine.Rules.Exp
 
 namespace TensorEngine.Core.Time
 
