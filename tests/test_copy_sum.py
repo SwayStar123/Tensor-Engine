@@ -109,13 +109,13 @@ def _differing_copies(readout: bool, deep: bool = False, mid: bool = False) -> G
 
 
 def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True, of: str = "E",
-                     ratios: tuple[int, int] = (4, 64)) -> tuple[float, list[list[float]]]:
+                     ratios: tuple[int, int] = (4, 64), *, optimizer=SGD) -> tuple[float, list[list[float]]]:
     """The width slope of the gradient RMS of ``of`` and its band (E: at its output; a broadcast parameter: its own;
     GraphModel float64; loss |y - t|^2 / 2 summed over the loss inputs, t a fixed Gaussian target over y's last dim, alike in
     every copy, or zero; a dense input "d" standard Gaussian) between ``ratios``, the RMS over GROWTH_SEEDS at each;
     run at the derivation under ``at``, or with ``rules`` and no derivation; with each ratio's per-seed mean squares."""
-    d = None if rules is not None else derive_for(graph, SGD, at)
-    rules = rules if rules is not None else parameterize(d, SGD)
+    d = None if rules is not None else derive_for(graph, optimizer, at)
+    rules = rules if rules is not None else parameterize(d, optimizer)
     base = {"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}
     rms = []
     for ratio in ratios:
@@ -170,26 +170,27 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     E's executed gradient grows with width at the engine's exponent (measured 1.00 against 1; -0.51, -0.47 against
     -1/2; 0.03 against 0), half an order away from the other reading's (the copies' sum read the other way)."""
     g = _identical_copies(separated=separated)
+    # The norm case does not admit a steady SGD step sized by its init gradient.
     for scale in ("init", "training"):
-        d = derive_for(g, SGD, Assumptions(gradient_scale=scale))
+        d = derive_for(g, ADAM, Assumptions(gradient_scale=scale))
         assert ("x_c" in {t.name for t, _ in d.assumptions.init_coherent}) is (separated is None)
         assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is (separated is not None)
     at = Assumptions(gradient_scale="init")
-    engine = derive_for(g, SGD, at)
+    engine = derive_for(g, ADAM, at)
     expected = float(engine.grad["E"].get("width"))
     if separated is None:
         assert "coherent copies at x_c" in {s.name for s in engine.stated}
         with pytest.raises(CoherentCopySum):
-            derive_for(g, SGD, replace(at, init_coherent=()))
+            derive_for(g, ADAM, replace(at, init_coherent=()))
     else:
-        other = derive_for(g, SGD, replace(at, init_coherent=(
+        other = derive_for(g, ADAM, replace(at, init_coherent=(
             (g.tensors["x_c"], provenance.coherent_at_init(g, every=True)["x_c"]),)))
         assert abs(expected - float(other.grad["E"].get("width"))) == 0.5
         assert "coherent copies at x_c" in {s.name for s in other.stated}
     shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
-    rules = parameterize(engine, SGD)
+    rules = parameterize(engine, ADAM)
     assert GraphModel(g, None, rules, shape).coherent_copies == GraphModel(g, engine, rules, shape).coherent_copies
-    _at_slope(_executed_growth(g, at), expected)
+    _at_slope(_executed_growth(g, at, optimizer=ADAM), expected)
 
 
 def _readout_by(weight: str, residual: bool = False) -> Graph:
