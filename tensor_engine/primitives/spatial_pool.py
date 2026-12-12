@@ -116,6 +116,21 @@ def _windows(op, shape, out_shape):
                  for i in range(2))
 
 
+def covers(config, sizes) -> bool:
+    """Whether every input position lies in some window at every shape (``sizes``: the spatial extents): adaptive
+    windows tile the input; fixed ones of contiguous taps leave no gap where the stride is at most the kernel, and reach
+    the end in ceil mode or where the remainder (n + 2p - k) mod s is at most the padding (any remainder below s where
+    the extent n is not fixed)."""
+    if config["kind"].startswith("adaptive"):
+        return True
+    kernel, padding, dilation = (_pair(config.get(key, default)) for key, default in
+                                 (("kernel_size", 1), ("padding", 0), ("dilation", 1)))
+    stride = _pair(config.get("stride") or kernel)
+    ceil = bool(config.get("ceil_mode", False))
+    return all((d == 1 or k == 1) and s <= k and (ceil or (n + 2 * p - k if type(n) is int else s - 1) % s <= p)
+               for n, k, s, p, d in zip(sizes, kernel, stride, padding, dilation))
+
+
 class SpatialPool(Primitive):
     limit_masked = False
     kind = "spatial_pool"
@@ -129,8 +144,11 @@ class SpatialPool(Primitive):
     builders = ("spatial_pool",)
 
     def index_map(self, op):
-        # each (batch, channel) slot pools its own spatial axes
-        return IndexMap((Map(keys="top"),), None)
+        # each output position (row-major over the spatial axes) pools a window of input positions per channel; a max's
+        # backward reaches only each window's argmax, so only an average's windows cover
+        config = op.attrs["spatial_pool"]
+        covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
+        return IndexMap((Map(("window", covered), "top"),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])

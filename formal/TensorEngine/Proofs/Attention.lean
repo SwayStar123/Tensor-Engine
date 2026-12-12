@@ -65,7 +65,7 @@ theorem attend_mean_plus_noise_independent {Ω : Type*} [MeasureSpace Ω]
     (hL2 : ∀ k, MemLp (ξ k) 2) (hind : iIndepFun ξ) (hmean : ∀ k, ∫ ω, ξ k ω = 0)
     (hvar : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2 :=
-  attend_mean_plus_noise_identity_holds T p m s ξ hL2 (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar
+  attend_mean_plus_noise_identity_holds T p m s ξ hL2 (Gram.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 theorem contract_init_forward_scaling_holds : contract_init_forward_scaling := by
   intro N t α β κ hN
@@ -257,7 +257,7 @@ theorem contract_backward_keys_independent {Ω : Type*} [MeasureSpace Ω]
         = factor ^ 2 * ((∑ k, dS q k * μ k c) ^ 2 + (∑ k, dS q k ^ 2) * s ^ 2) ∧
       (∑ k, dS q k * μ k c) ^ 2 ≤ (∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2 :=
   contract_backward_keys_identity_holds Tq Tk d factor s dS μ ξ q c hL2
-    (uncorrelated_of_iIndepFun (fun k => ξ k c) hL2 hind hmean) hmean hvar
+    (Gram.orth_of_iIndepFun (fun k => ξ k c) hL2 hind hmean) hmean hvar
 
 theorem contract_backward_queries_independent {Ω : Type*} [MeasureSpace Ω]
     [IsProbabilityMeasure (volume : Measure Ω)]
@@ -269,7 +269,7 @@ theorem contract_backward_queries_independent {Ω : Type*} [MeasureSpace Ω]
         = factor ^ 2 * ((∑ q, dS q k * μ q c) ^ 2 + (∑ q, dS q k ^ 2) * s ^ 2) ∧
       (∑ q, dS q k * μ q c) ^ 2 ≤ (∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2 :=
   contract_backward_queries_identity_holds Tq Tk d factor s dS μ ξ k c hL2
-    (uncorrelated_of_iIndepFun (fun q => ξ q c) hL2 hind hmean) hmean hvar
+    (Gram.orth_of_iIndepFun (fun q => ξ q c) hL2 hind hmean) hmean hvar
 
 theorem attend_backward_values_independent {Ω : Type*} [MeasureSpace Ω]
     [IsProbabilityMeasure (volume : Measure Ω)]
@@ -281,7 +281,7 @@ theorem attend_backward_values_independent {Ω : Type*} [MeasureSpace Ω]
         = (∑ q, p q k * μ q c) ^ 2 + (∑ q, p q k ^ 2) * s ^ 2 ∧
       (∑ q, p q k * μ q c) ^ 2 ≤ (∑ q, p q k ^ 2) * ∑ q, μ q c ^ 2 :=
   attend_backward_values_identity_holds Tq Tk d s p μ ξ k c hL2
-    (uncorrelated_of_iIndepFun (fun q => ξ q c) hL2 hind hmean) hmean hvar
+    (Gram.orth_of_iIndepFun (fun q => ξ q c) hL2 hind hmean) hmean hvar
 
 theorem attend_backward_probs_independent {Ω : Type*} [MeasureSpace Ω]
     [IsProbabilityMeasure (volume : Measure Ω)]
@@ -293,6 +293,6 @@ theorem attend_backward_probs_independent {Ω : Type*} [MeasureSpace Ω]
         = (∑ c, g q c * μ k c) ^ 2 + (∑ c, g q c ^ 2) * s ^ 2 ∧
       (∑ c, g q c * μ k c) ^ 2 ≤ (∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2 :=
   attend_backward_probs_identity_holds Tq Tk d s g μ ξ q k hL2
-    (uncorrelated_of_iIndepFun (ξ k) hL2 hind hmean) hmean hvar
+    (Gram.orth_of_iIndepFun (ξ k) hL2 hind hmean) hmean hvar
 
 end TensorEngine

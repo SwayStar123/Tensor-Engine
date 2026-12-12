@@ -16,7 +16,7 @@ namespace TensorEngine.Core.Interval
 
 /-- The algebra with one value, total everywhere. -/
 def unitOps : Ops Unit :=
-  ⟨fun _ => (), (), fun _ => (), (), fun _ _ => (), fun _ _ => (), fun _ _ => (), fun _ => (), fun _ => (),
+  ⟨fun _ => (), (), fun _ => (), (), fun _ _ => (), fun _ _ => (), fun _ _ => (), fun _ => (), fun _ => some (), fun _ => (),
     fun _ => some (), fun _ => some (), fun _ => (), fun _ => (), fun _ => (), fun _ => some (), fun _ => some ()⟩
 
 lemma unitOps_run : ∀ (p : List Instr) (st : Slots Unit) (n : ℕ), ∃ st', unitOps.run p st n = some st'
@@ -38,6 +38,7 @@ lemma measurable_sound (ρ : ℕ → ℝ) :
   sub ha hb := ha.sub hb
   mul ha hb := ha.mul hb
   neg ha := ha.neg
+  abs ha _ := ⟨_, rfl, continuous_abs.measurable.comp ha⟩
   sq ha := ha.pow_const 2
   inv ha _ := ⟨_, rfl, measurable_inv.comp ha⟩
   sqrt ha _ := ⟨_, rfl, Real.continuous_sqrt.measurable.comp ha⟩
@@ -412,6 +413,15 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
       refine ⟨fun I h => by simp [hI] at h, fun m u h z => ?_, fun c r h z => ?_⟩
       · simpa only [jetOps, abs_neg] using ha.2.1 m u h z
       · simpa only [jetOps, abs_neg] using ha.2.2 c r h z
+  abs {a A B} ha hB := by
+    refine ⟨_, rfl, Option.some_inj.mp hB ▸ ?_⟩
+    split
+    · rename_i I hI
+      exact ofIval_rel fun z => Ival.mem_absolute (ha.1 I hI z)
+    · rename_i hI
+      refine ⟨fun I h => by simp [hI] at h, fun m u h z => ?_, fun c r h z => ?_⟩
+      · simpa only [jetOps, RJ.comp, abs_abs] using ha.2.1 m u h z
+      · simpa only [jetOps, RJ.comp, abs_abs] using ha.2.2 c r h z
   sq ha := lift1_rel ha (fun _ _ => Ival.mem_sq) (fun m u h z => by
     obtain ⟨⟨m', u'⟩, h', he⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj he

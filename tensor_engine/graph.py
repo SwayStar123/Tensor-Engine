@@ -19,9 +19,9 @@ import copy
 import itertools
 import math
 import weakref
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from fractions import Fraction
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Union
 
 from .assumptions import Stated
@@ -412,6 +412,31 @@ _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `
 _LATE = weakref.WeakKeyDictionary()           # graph -> (its content key, whether `Graph.executed` copies)
 
 
+class _Identity:
+    """An opaque declaration held by identity, not by its equality implementation."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __eq__(self, other):
+        return isinstance(other, _Identity) and self.value is other.value
+
+    def __hash__(self):
+        return id(self.value)
+
+
+CALLABLE_DECLARATIONS = Stated("callable declaration immutability",
+                               "callable declarations are not mutated after derivation")
+
+
+@dataclass(frozen=True)
+class Declarations:
+    """The graph's semantic declarations, with IR references resolved by slot."""
+    records: tuple
+    callbacks: tuple[_Identity, ...] = field(repr=False)
+    stated: tuple[Stated, ...] = ()
+
+
 class Graph:
     """The IR: dims, parameters, tensors and ops. The op builders (``graph.linear(...)``, ``graph.norm(...)``, ...)
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
@@ -707,6 +732,86 @@ class Graph:
                 raise ValueError("a base use count is recorded under the parameter use's name")
             self.base_uses[name] = base * math.prod(sizes)
         return count
+
+    def with_zero_init(self, names) -> "Graph":
+        """The graph at these zero starts, without changing the caller's declarations."""
+        changed = [name for name in names if not self.params[name].zero_init]
+        if not changed:
+            return self
+        graph = copy.deepcopy(self)
+        for name in changed:
+            p = graph.params[name]
+            p.zero_init = True
+            if p.init_law is not None:
+                p.init_law = graph.init_laws[name] = "const"
+                graph.init_constants[name] = 0.0
+        return graph
+
+    def declarations(self) -> Declarations:
+        """Record IR fields by value, preserving graph references and opaque callback identities."""
+        ir, slots, callbacks = [self], {id(self): 0}, {}
+        ancestry = {}
+
+        def value(item):
+            if isinstance(item, (Graph, Op, Param, Tensor)):
+                if id(item) not in slots:
+                    slots[id(item)] = len(ir)
+                    ir.append(item)
+                return "slot", slots[id(item)]
+            if callable(item):
+                return callbacks.setdefault(id(item), _Identity(item))
+            if isinstance(item, _TensorSource):
+                return _Identity(item)
+            key = id(item)
+            if key in ancestry:
+                return "cycle", ancestry[key]
+            ancestry[key] = len(ancestry)
+            try:
+                return contents(item)
+            finally:
+                del ancestry[key]
+
+        def contents(item):
+            if isinstance(item, Mapping):
+                return type(item), tuple((value(k), value(v)) for k, v in item.items())
+            if isinstance(item, (tuple, list)):
+                return type(item), tuple(map(value, item))
+            if isinstance(item, (set, frozenset)):
+                return type(item), frozenset(map(value, item))
+            if is_dataclass(item):
+                return type(item), tuple(value(getattr(item, f.name)) for f in fields(item))
+            if hasattr(item, "__dict__"):
+                return type(item), value(vars(item))
+            return item
+
+        records = tuple((type(node), tuple((name, value(item)) for name, item in vars(node).items()))
+                        for node in ir)
+        stated = (CALLABLE_DECLARATIONS,) if callbacks else ()
+        return Declarations(records, tuple(callbacks.values()), stated)
+
+    def __deepcopy__(self, memo):
+        graph = type(self).__new__(type(self))
+        memo[id(self)] = graph
+        # The copy protocol need only find opaque callbacks, not build a comparison record.
+        pending, seen = [vars(self)], set()
+        while pending:
+            item = pending.pop()
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            if callable(item):
+                memo.setdefault(id(item), item)
+            elif isinstance(item, Mapping):
+                pending.extend(item)
+                pending.extend(item.values())
+            elif isinstance(item, (tuple, list, set, frozenset)):
+                pending.extend(item)
+            elif is_dataclass(item):
+                pending.extend(getattr(item, f.name) for f in fields(item))
+            elif hasattr(item, "__dict__"):
+                pending.extend(vars(item).values())
+        graph.__dict__ = copy.deepcopy(vars(self), memo)
+        return graph
 
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to

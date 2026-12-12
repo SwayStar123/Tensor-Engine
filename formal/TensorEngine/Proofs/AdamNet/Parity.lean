@@ -169,7 +169,8 @@ def RE.HasPar (ρ : Tag → SignType) (ρv : Vec → SignType) : RE Tag Vec → 
   | .sum es, s => ∀ i, (es i).HasPar ρ ρv s
   | .scl σ ms e, s => e.HasPar ρ ρv s ∨ ∀ u, (∀ j, ρ (ms j) ≠ 1 → u j = 0) → σ u = 0
   | .lip g e, s => ∃ q, e.HasPar ρ ρv q ∧ GPar g q s
-  | .bmul g e e', s => ∃ q q' r, e.HasPar ρ ρv q ∧ e'.HasPar ρ ρv q' ∧ GPar g q r ∧ Refines (r * q') s
+  | .bmul p e e', s => ∃ q q' r, e.HasPar ρ ρv q ∧ e'.HasPar ρ ρv q' ∧ GPar (fun x => p.eval ![x]) q r ∧
+      Refines (r * q') s
   | .vmul v e, s => ∃ q, e.HasPar ρ ρv q ∧ Refines (ρv v * q) s
 
 section Eval
@@ -195,7 +196,7 @@ lemma RE.eval_par (hu : ∀ b, P b → PRel (ρ b) (u b) (u' b)) (hm : ∀ b, P 
         simp only [RE.eval, h0, zero_mul]
         exact PRel.zero s
   | .lip g e, _, hr, ⟨q, hq, hg⟩ => hg _ _ (RE.eval_par hu hm hw e hr hq)
-  | .bmul g e e', _, hr, ⟨q, q', r, hq, hq', hg, hs⟩ =>
+  | .bmul p e e', _, hr, ⟨q, q', r, hq, hq', hg, hs⟩ =>
       ((hg _ _ (RE.eval_par hu hm hw e hr.1 hq)).mul (RE.eval_par hu hm hw e' hr.2 hq')).mono hs
   | .vmul v e, _, hr, ⟨q, hq, hs⟩ => ((hw v).mul (RE.eval_par hu hm hw e hr hq)).mono hs
 
@@ -634,7 +635,8 @@ lemma claim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hV 
       exact PRel.zero _
     simp only [momR, hi]
     rcases hins with ⟨q, q', hq, hq', hs⟩ | ⟨-, hm⟩
-    · refine toConst_odd (net.flipBlk T fm fv) (toConst_avgI hreg hwf (outerPL_star T hreg) hK) fun n Ws => ?_
+    · have hno := NoAtom.of_reg hreg T (net.Ostar T)
+      refine toConst_odd (net.flipBlk T fm fv) (toConst_avgI hwf hreg.pw (outerPL_star T hreg.pw) hno hK) fun n Ws => ?_
       have h : PRel (ρ t a) (net.avgI T (net.Ostar T) (net.slot a t) n Ws)
           (net.avgI T (net.Ostar T) (net.slot a t) n (net.flipWs T fm fv Ws)) := by
         unfold avgI
@@ -666,7 +668,7 @@ theorem mStar_odd {a : Tag} {t : ℕ} (ha : net.slot a t < J) (hρ : ρ t a ≠ 
 /-- **The executed moments of non-even class converge to 0.** -/
 theorem mom_limit_odd {a : Tag} {t : ℕ} (ha : net.slot a t < J) (hρ : ρ t a ≠ 1) :
     ToConst (M := net.nMat T) (fun _ Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a) 0 := by
-  have h := mom_limit hreg hwf (step_le (ha.trans_le hP.le_K)) a
+  have h := mom_limit hreg.pw hwf (NoAtom.of_reg hreg T _) (step_le (ha.trans_le hP.le_K)) a
   rwa [mStar_odd hreg hwf hP ha hρ] at h
 
 /-- The steps before a step with an instruction below J have their classes. -/
@@ -706,7 +708,7 @@ theorem own_ms_zero {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (ha : net.slo
       simp only [Ops.linear_apply, sub_mul, Finset.sum_sub_distrib]
     rw [hsub, ← h1, ← h3, h2]
     ring
-  have hev := CQ_ev hreg hwf (slot_lt_K ht a)
+  have hev := CQ_ev hreg.pw hwf (NoAtom.of_reg hreg T _) (slot_lt_K ht a)
   have hZ : ToZero (M := net.nMat T) fun n Ws => Stab.ms fun i => net.aZ T Ws i (net.slot a t) := by
     intro ε hε
     have h := hev ε hε

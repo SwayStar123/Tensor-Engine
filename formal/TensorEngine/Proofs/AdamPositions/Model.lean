@@ -14,6 +14,7 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.NormNum
+import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.AdamPositions.Pair
 
 open MeasureTheory ProbabilityTheory
@@ -32,29 +33,10 @@ variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure 
 theorem sum_sq_indep {n : ℕ} (y : Fin n → Ω → ℝ) (μ : ℝ) (hy : ∀ j, MemLp (y j) 2) (hind : iIndepFun y)
     (hmean : ∀ j, ∫ ω, y j ω = μ) :
     ∫ ω, (∑ j, y j ω) ^ 2 = n * (n - 1) * μ ^ 2 + ∑ j, ∫ ω, y j ω ^ 2 := by
-  have hint : ∀ j k, Integrable fun ω => y j ω * y k ω := fun j k => (hy j).integrable_mul (hy k)
-  have hprod : ∀ j k, ∫ ω, y j ω * y k ω = if j = k then ∫ ω, y j ω ^ 2 else μ ^ 2 := by
-    intro j k
-    split_ifs with h
-    · subst h; simp only [sq]
-    · rw [show (fun ω => y j ω * y k ω) = y j * y k from rfl,
-        (hind.indepFun h).integral_mul_eq_mul_integral (hy j).aestronglyMeasurable (hy k).aestronglyMeasurable]
-      show (∫ ω, y j ω) * (∫ ω, y k ω) = μ ^ 2
-      rw [hmean j, hmean k]; ring
-  calc ∫ ω, (∑ j, y j ω) ^ 2 = ∫ ω, ∑ j, ∑ k, y j ω * y k ω := by
-        congr 1; ext ω; rw [sq, Finset.sum_mul_sum]
-    _ = ∑ j, ∑ k, ∫ ω, y j ω * y k ω := by
-        rw [integral_finsetSum _ fun j _ => integrable_finsetSum _ fun k _ => hint j k]
-        refine Finset.sum_congr rfl fun j _ => ?_
-        rw [integral_finsetSum _ fun k _ => hint j k]
-    _ = ∑ j, ∑ k, (μ ^ 2 + if j = k then (∫ ω, y j ω ^ 2) - μ ^ 2 else 0) := by
-        refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => ?_
-        rw [hprod]; split_ifs <;> ring
-    _ = n * (n - 1) * μ ^ 2 + ∑ j, ∫ ω, y j ω ^ 2 := by
-        simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-          Finset.sum_ite_eq, Finset.mem_univ, ite_true, nsmul_eq_mul, Finset.sum_sub_distrib]
-        ring
-
+  have hoff (i j : Fin n) (h : i ≠ j) : ∫ ω, y i ω * y j ω = μ ^ 2 := by
+    rw [Gram.entry_indep (hind.indepFun h) (hy i).aestronglyMeasurable (hy j).aestronglyMeasurable,
+      hmean, hmean, sq]
+  rw [Gram.expand_const_offdiag y _ (Gram.pairInt_of_memLp hy) hoff, Fintype.card_fin, add_comm]
 
 /-- The mean square error of the average of n independent terms with common mean μ:
     E ((Σ_j y_j) / n − μ)² = (Σ_j E y_j² − n μ²) / n². -/
