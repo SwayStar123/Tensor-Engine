@@ -258,7 +258,7 @@ lemma repeatedCode_width_eq {Ω : Type*} [TopologicalSpace Ω] [T1Space Ω]
   simpa [Set.ncard_range_of_injective hx, Set.ncard_range_of_injective hy] using
     congrArg Set.ncard hr
 
-/-- Ordered rows with a nonzero leading scalar have a unique measurable code. -/
+/-- Encoding ordered rows with a nonzero leading scalar preserves measurable sets. -/
 lemma measurable_encoded_image {Ω : Type*} [TopologicalSpace Ω] [T1Space Ω]
     [MeasurableSpace Ω] [StandardBorelSpace Ω] (A : ℕ → Set Ω)
     (hA : TopologicalSpace.IsTopologicalBasis (Set.range A)) (hAm : ∀ j, MeasurableSet (A j))
@@ -278,6 +278,5 @@ lemma measurable_encoded_image {Ω : Type*} [TopologicalSpace Ω] [T1Space Ω]
     simp only [Prod.mk.injEq, true_and]
     exact repeatedCode_ordered_eq A hA key hn x y (hD' (b, x) hx).2 (hD' (b, y) hy).2
       ((mul_right_inj' hb).mp (by simpa only [mul_div_assoc] using h₂))
-
 
 end TensorEngine.Programs.RankFree

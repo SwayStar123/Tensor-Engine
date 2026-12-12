@@ -50,7 +50,6 @@ lemma projection_exp_bound {r : ℕ} (hr : 0 < r) (hn : 0 < n) (p : ℕ)
       ENNReal.ofReal_le_ofReal ht''
     _ = _ := by rw [Rate.ofReal_div_pow _ (by omega : n ≠ 0), hcast]
 
-
 lemma projection_coefficient_tail (hX : GenX.Meas X) {s t r : ℕ} (ht : t < s) (hs : s < K)
     (hr : 0 < r) (hn : 0 < n) (p : ℕ) :
     Limits.weightLaw n K {E |

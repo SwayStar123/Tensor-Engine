@@ -108,7 +108,7 @@ lemma checked_masked_pow_bdd {S : Set ℕ} {k t : ℕ} (hk : k < K) (ht : t < k)
           (abs_nonneg (P.actualPivot ht W * V n W i)) p
     _ ≤ _ := by rw [avg_mul_const, avg_add, avg_mul_const]
 
-/-- Unlike the direction of the distinguished pivot, its unnormalized residual has all moments. -/
+/-- The unnormalized pivot residual has fast even-moment bounds without direction flatness. -/
 lemma pivot_residual_moment_bdd {S : Set ℕ} {k t r : ℕ} (hk : k < K) (hr : 0 < r)
     (h : P.Mixed S) (hp : P.prefix .fast S k) (hs : P.SinglePivot S t k) :
     Mode.fast.bdd fun n W => mom (2 * r)

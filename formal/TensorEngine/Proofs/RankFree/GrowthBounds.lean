@@ -71,7 +71,7 @@ lemma mask_norm_le {k : ℕ} (S : Set ℕ) (u : Row k) : ‖mask S u‖ ≤ ‖u
   · exact norm_le_pi_norm _ _
   · simp
 
-/-- The square of a sum of nonnegative terms is bounded by the sum of their squares. -/
+/-- The square of a two-term sum is bounded by twice the sum of squares. -/
 lemma quad_triangle {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) :
     (x + y) ^ 2 ≤ 2 * (x ^ 2 + y ^ 2) := by
   simpa using add_pow_le hx hy 2

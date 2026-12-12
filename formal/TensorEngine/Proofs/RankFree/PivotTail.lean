@@ -32,7 +32,7 @@ private lemma measurePreserving_insertColumn {n k : ℕ} (t : Fin (k + 1)) :
     exact congrFun he (q.1 i, q.2 i)
   exact hf ▸ h2.comp h1
 
-/-- A bounded direction that omits a column has a Gaussian scalar product with that column. -/
+/-- A bounded direction omitting a column gives a Gaussian tail bound for their scalar product. -/
 lemma omitted_column_dot_tail {n k t : ℕ} (ht : t < k)
     (u : (Fin n → Row k) → Row n) (hu : OmitsColumn t u)
     (hnorm : ∀ E, dot (u E) (u E) ≤ 1) {R : ℝ} (hR : 0 ≤ R) :

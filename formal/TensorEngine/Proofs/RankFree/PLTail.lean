@@ -167,7 +167,6 @@ private lemma Stretched.fast {β : ℝ} {f : ℕ → ℝ≥0∞} (hβ : 0 < β) 
     _ ≤ C / (c ^ t * (n : ℝ) ^ s / t.factorial) := div_le_div_of_nonneg_left hC.le (by positivity) h₀
     _ = _ := by field_simp
 
-
 lemma stretched_moments_fast (p : ℕ)
     (h : ∀ k < K, ∀ r > 0, Stretched (min (beta K p p) (beta K p (2 * r - 1))) fun n =>
        matsLaw M n {W | (∫ u, |eg u k| ^ (2 * r) ∂P.law K) + 1 < mom (2 * r) (GenX.colOf (P.rows K n W) k)}) :

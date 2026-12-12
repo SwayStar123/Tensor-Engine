@@ -86,7 +86,6 @@ lemma resGen_all_fresh {M n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (
     funext i
     exact Fin.snoc_init_self (E i)
 
-
 private lemma mean_ip_one {n : ℕ} (x : Row n) : ip x (fun _ => 1) = avg x := by
   simp [ip, avg]
 
@@ -189,7 +188,6 @@ lemma replay_repeat_last {M n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool)
   change avg w • lastCol G + π • (if π = 0 then 0 else lastCol E) =
     avg w • lastCol G + π • lastCol E
   by_cases h : π = 0 <;> simp [h]
-
 
 private lemma sum_two_tail {β : Type*} [AddCommMonoid β] {k : ℕ} (f : Fin (k+2) → β)
     (h : ∀ i : Fin k, f (Fin.castLE (by omega : k ≤ k+2) i) = 0) :

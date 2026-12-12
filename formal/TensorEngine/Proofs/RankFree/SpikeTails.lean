@@ -310,7 +310,6 @@ lemma gaussian_mean_band {δ : ℝ} (hδ : 0 < δ) :
     hm.map_eq]
   exact measure_union_le _ _
 
-
 /-- An array of independent standard Gaussians has standard Gaussian columns. -/
 lemma weightLaw_column (n k : ℕ) (j : Fin k) :
     MeasurePreserving (fun E : Fin n → Row k => fun i => E i j) (Limits.weightLaw n k) (stdPi n) := by

@@ -149,7 +149,7 @@ lemma threshold_divergence (h : Rate.ProbRate fun n => matsLaw 2 n {W |
   filter_upwards [hp.eventually (eventually_ge_atTop B)] with n hn
   exact measure_mono fun W hW => hW.trans hn
 
-/-- A globally Lipschitz zero pivot and a bounded atom-free piecewise gate can still give divergent moments. -/
+/-- Moments can diverge even with a globally Lipschitz pivot input and no atom at the step threshold. -/
 lemma threshold_witness :
     thresholdWitness.gateCont (fun _ => 0) ∧ thresholdWitness.scalarCont (fun _ => 1) ∧
     thresholdWitness.pivot 2 = 0 ∧ LipschitzWith 2 (thresholdWitness.φ 2) ∧

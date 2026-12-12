@@ -254,7 +254,6 @@ lemma active_spike_coordinate {n : ℕ} (w ξ : Row n) {π T c β b d : ℝ}
   have hi' := le_abs_self (b + (c - β * ip q ξ) * q i + β * (ξ i - avg ξ))
   linarith only [hprod, hb, he', hi']
 
-
 /-- The centered residual is the only potentially spiky direction in two forward
 uses followed by a transpose, if the initial input is constant one. -/
 lemma replay_three_flip {M n : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap)

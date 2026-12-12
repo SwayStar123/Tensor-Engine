@@ -84,7 +84,6 @@ lemma row_finite_net {d : ℕ} (B : ℝ) {ε : ℝ} (hε : 0 < ε) :
   obtain ⟨v, hv, hxv⟩ := mem_iUnion₂.mp (hcover hb)
   exact ⟨v, hS.mem_toFinset.mpr hv, by simpa [Metric.mem_ball, dist_eq_norm] using hxv⟩
 
-
 /-- Uniformly vanishing tails of nonnegative continuous functions have a continuous supremum. -/
 lemma continuous_iSup_nonneg_of_finite_large {ι Ω : Type*} [Nonempty ι] [TopologicalSpace Ω]
     (f : ι → Ω → ℝ) (hf : ∀ i, Continuous (f i)) (h₀ : ∀ i x, 0 ≤ f i x)
@@ -155,7 +154,6 @@ lemma switchedTents_at {ι : Type*} {d : ℕ} (bump : ι → ℝ → ℝ) (f : �
   refine le_antisymm (ciSup_le hb) ?_
   simpa only [hi, one_mul] using (le_ciSup hB i)
 
-
 /-- A finite net includes a tent that aligns with every isolated positive seed
 and vanishes at all nonpositive seeds. -/
 lemma net_tent_alignment {d n : ℕ} {r : ℝ} (hr : 0 < r)
@@ -196,7 +194,6 @@ lemma net_tent_alignment {d n : ℕ} {r : ℝ} (hr : 0 < r)
   apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg n)
   have h := sum_le_sum (s := univ) (fun i _ => hpoint i)
   simpa [sum_ite, nsmul_eq_mul, mul_comm] using h
-
 
 /-- A compactly supported triangular bump with height one. -/
 private def scalarBump (c w x : ℝ) : ℝ := max 0 (1 - |x-c| / w)
