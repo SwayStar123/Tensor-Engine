@@ -22,15 +22,15 @@ from functools import cache, lru_cache
 
 import numpy as np
 
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused
 from ..exponents import ONE, is_mono
 from ..defn import term
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from .base import (first_order, ANY, FEATURES, POSITION, SCALE, Dependence, Primitive,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes)
+from .base import (first_order, ANY, SCALE, Dependence, Primitive,
+                   attr_axes, coupled_examples, gradient_formed, own_first)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
@@ -48,7 +48,6 @@ class FeatureSoftmax(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    equivariant = True                  # equal logits along any dim give equal weights along it
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
@@ -126,11 +125,10 @@ class FeatureSoftmax(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
-        # softmax(x + c) = softmax(x) for c constant along ``over`` (one entry: always 1); over a group of positions,
-        # for c the same at every position (a bias)
-        if "groups" in op.attrs:
-            return [passes(out) | {POSITION}]
-        return [passes(out) | {FEATURES} | ({ANY} if op.attrs["over"].extent == 1 else set())]
+        result = super().invariance(op, out, copies)
+        if "groups" not in op.attrs and op.attrs["over"].extent == 1:
+            result[0] |= {ANY}
+        return result
 
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
@@ -140,9 +138,6 @@ class FeatureSoftmax(Primitive):
         if op.output.dims == (dim,):
             return SCALE
         return super().local_along(op, dim, index)
-
-    def order_preserving(self, op, dim):
-        return dim == op.attrs["over"]          # e^x_e over one normaliser per position
 
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
@@ -157,17 +152,11 @@ class FeatureSoftmax(Primitive):
         backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=OVER),))
     claims = rule_set.claims()
 
-    def carried(self, op):
-        return ()                           # weights over the entries, not the logits' coordinates
-
     def dependence(self, op):
         # `predict` reads the N logits along ``over`` as i.i.d. (`mean_sum_p2`, `correlation_map`)
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):

@@ -1,0 +1,163 @@
+/- Actions on a labelled term. Node data elided by the read projection is sent in node order.
+   The sign projection runs Support on one generator at a time: an arbitrary many-source
+   parity need not enumerate the span of all the sources. -/
+import TensorEngine.Core.Support
+import TensorEngine.Core.Term
+
+namespace TensorEngine.Core.Equiv
+
+open Term
+
+structure Detail where
+  tag : String := ""
+  groups : Nat := 1
+  extents : List Nat := []
+  deriving Inhabited
+
+structure Program where
+  t : Term
+  xs : List Dims
+  y : Dims
+  param : Bool
+  detail : Array Detail
+
+def Program.tag (p : Program) (i : Nat) := (p.detail.getD i {}).tag
+
+def Program.storage (p : Program) := p.t.labels.any (·.sort == .storage)
+
+def Program.count (p : Program) := p.xs.length + p.param.toNat
+
+def Program.slot (p : Program) (i : Nat) : Option Nat :=
+  match node p.t i with
+  | .input j _ => some j
+  | _ => if p.tag i == "param" then some p.xs.length else none
+
+inductive Sign where
+  | zero | even | odd | unknown
+  deriving BEq, DecidableEq, Inhabited
+
+namespace Sign
+
+open Support
+
+def classify (cs : List Nat) : Sign :=
+  match cs with
+  | [] => .zero
+  | [0] => .even
+  | [1] => .odd
+  | _ => .unknown
+
+/-- Slot zero of the support program carries the generator itself. A mixed input can
+    be any function of it, a zero is the zero polynomial. -/
+def source : Sign → Instr
+  | .zero => .num 0
+  | .even => .const
+  | .odd => .gen 0
+  | .unknown => .map [0]
+
+structure Code where
+  st : State := []
+  ops : List Instr := []
+  refs : Array Nat := #[]
+  sound : run ops.reverse = .ok st
+
+def Code.ref (c : Code) (i : Nat) := c.refs.getD i 0
+
+def Code.sign (c : Code) (i : Nat) := classify (supportAt c.st (c.ref i))
+
+def emit (ins : Instr) : StateT Code (Except String) Nat := do
+  let c ← get
+  match h : step c.st ins with
+  | .error msg => throw msg
+  | .ok st =>
+    have prev := c.sound
+    have valid : run (ins :: c.ops).reverse = .ok st := by
+      unfold run at prev
+      rw [List.reverse_cons, run, List.foldlM_append, prev]
+      simp [bind, Except.bind, h, pure, Except.pure]
+    set { c with st, ops := ins :: c.ops, sound := valid }
+    return c.st.length
+
+def linear (a : Nat) : StateT Code (Except String) Nat := do
+  let one ← emit (.num 1)
+  emit (.bil a one)
+
+def unary (c : Code) (f : String) (i : Nat) : Instr :=
+  let a := c.ref i
+  if ["identity", "neg"].contains f then .lin [(if f == "neg" then -1 else 1, a)]
+  else if c.sign i == .odd then
+    if ["sin", "tanh"].contains f then .odd 1 [a]
+    else if ["abs", "cos"].contains f then .even 1 [a]
+    else .map [a]
+  else .map [a]
+
+def project (p : Program) (inputs : Array Sign) (state : Sign) (i : Nat) :
+    StateT Code (Except String) Nat := do
+  let c ← get
+  if let some j := p.slot i then return ← emit (source (inputs.getD j .unknown))
+  let tag := p.tag i
+  let x := node p.t i
+  let args := x.operands.map c.ref
+  match x with
+  | .slot _ =>
+    for r in p.t.nodes do
+      if let .recur _ ins s at_ .. := r then
+        if s == i then return ← emit (source state)
+        for (u, a) in at_.zip ins do
+          if u == i then return ← linear (c.ref a)
+    emit (source .unknown)
+  | .recur _ _ _ _ _ out => linear (c.ref out)
+  | .fold _ a _ | .stop _ a => pure (c.ref a)
+  | .ein _ [a, b] => emit (.bil (c.ref a) (c.ref b))
+  | .ein _ [a] => linear (c.ref a)
+  | .red _ _ a _ =>
+    if tag == "sum" || tag == "mean" then linear (c.ref a) else emit (.map args)
+  | .move _ _ =>
+    let parts ← args.mapM linear
+    let parts ← if ["fill", "infinity"].contains tag then do pure ((← emit .const) :: parts) else pure parts
+    emit (.lin (parts.map (1, ·)))
+  | .co _ "add" [a,b] => emit (.lin [(1, c.ref a), (1, c.ref b)])
+  | .co _ "sub" [a,b] => emit (.lin [(1, c.ref a), (-1, c.ref b)])
+  | .co _ "mul" [a,b] => emit (.mul (c.ref a) (c.ref b))
+  | .co _ "sq" [a] => emit (.mul (c.ref a) (c.ref a))
+  | .co _ "div" [a,b] =>
+    let u ← emit (if c.sign b == .odd then .odd 1 [c.ref b] else .map [c.ref b])
+    emit (.mul (c.ref a) u)
+  | .co _ "where" [g,a,b] =>
+    let f ← emit (.map [c.ref g])
+    let h ← emit (.map [c.ref g])
+    let l ← emit (.mul f (c.ref a))
+    let r ← emit (.mul h (c.ref b))
+    emit (.lin [(1,l), (1,r)])
+  | .co _ f [a] => emit (unary c f a)
+  | .co .. | .sel .. | .ein .. | .opaque .. => emit (.map args)
+  | _ => emit (if tag == "zero" then .num 0 else .const)
+
+/-- Unroll the body symbolically once. A proposed state character must be inductive;
+    zero is a valid starting state for either character. -/
+def compile (p : Program) (inputs : Array Sign) (state : Sign) : Except String Code := do
+  let build : StateT Code (Except String) Unit := do
+    let _ ← emit (.gen 0)
+    for i in [:p.t.nodes.size] do
+      let k ← project p inputs state i
+      modify fun c => { c with refs := c.refs.push k }
+  let (_, c) ← build.run { sound := rfl }
+  return c
+
+def closed (p : Program) (c : Code) (s : Sign) : Bool :=
+  p.t.nodes.all fun x => match x with
+    | .recur _ _ _ _ nx _ => s == .unknown || c.sign nx == s || c.sign nx == .zero
+    | _ => true
+
+def result (p : Program) (inputs : Array Sign) : Sign := Id.run do
+  for s in [Sign.even, .odd, .unknown] do
+    if let .ok c := compile p inputs s then
+      if closed p c s then return c.sign p.t.root
+  return .unknown
+
+def oddSlots (p : Program) : List Nat :=
+  (List.range p.count).filter fun j =>
+    result p ((Array.replicate p.count .even).set! j .odd) == .odd
+
+end Sign
+end TensorEngine.Core.Equiv

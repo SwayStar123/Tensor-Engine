@@ -18,7 +18,7 @@ from ..graph import Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import term
 from .base import (ZERO, Averaging, Dependence, Primitive, RegimeRead,
-                   count_attrs, rescaled, weights_logits)
+                   count_attrs, weights_logits)
 from .softmax import (RowLaw, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -35,7 +35,6 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 class Attend(Primitive):
     kind = "attend"
     sums_operands = False
-    carries_copies = True                   # the key weights are shared by every slice of the value axes
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
     unit_constant = True
 
@@ -99,12 +98,6 @@ class Attend(Primitive):
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
-
-    def carried(self, op):
-        return op.inputs[1:]                # mixes the values' coordinates over positions
-
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
         # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:
@@ -113,9 +106,6 @@ class Attend(Primitive):
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
 
     def constants(self, op, step):
         import torch

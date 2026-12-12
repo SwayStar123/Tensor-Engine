@@ -140,3 +140,25 @@ def same_coordinates(out: term.Term, *, layout=False) -> bool:
             continue
         live.add(t)
     return out in live or layout and isinstance(out, term.Const) and out.like is not None
+
+
+def implicit(out):
+    """Leave a singleton slot's repetitions to the array kernel. Slot norms take a maximum over those repetitions."""
+    from dataclasses import replace
+    if not isinstance(out, (term.Co, term.Fold)):
+        return out
+    rewritten = {}
+    for t in term.walk(out):
+        match t:
+            case term.Move(ix=term.Bc(axis=dst, extent=n), args=(
+                    term.Move(ix=term.Drop(axis=src), args=(x,)),)) if (
+                        n == dst and dst.sort == src.sort and dst.sort in (term.BATCH, term.POSITION)
+                        and src.extent == 1 and tuple(dst if l == src else l for l in x.labels) == t.labels):
+                rewritten[t] = rewritten.get(x, x)
+            case term.Co() if any(a in rewritten for a in t.args):
+                rewritten[t] = replace(t, args=tuple(rewritten.get(a, a) for a in t.args))
+            case term.Red() if t.arg in rewritten:
+                rewritten[t] = replace(t, arg=rewritten[t.arg])
+            case term.Fold() if t.step in rewritten or t.stream in rewritten:
+                rewritten[t] = replace(t, step=rewritten.get(t.step, t.step), stream=rewritten.get(t.stream, t.stream))
+    return rewritten.get(out, out)

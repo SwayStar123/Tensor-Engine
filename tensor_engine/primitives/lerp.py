@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, Dependence, Primitive, equal, own_sum, rescaled, weight_gradient, weight_std,
+from .base import (first_order, Dependence, Primitive, own_sum, weight_gradient, weight_std,
                    per_entry_support, use_positions)
 
 
@@ -24,7 +23,6 @@ class Lerp(Primitive):
     claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
-    affine = True
     sums_operands = True
 
     builders = ("lerp",)
@@ -80,21 +78,12 @@ class Lerp(Primitive):
     def gradient_support(self, op):
         return per_entry_support(op)
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
     def own_gains(self, op):
         return own_sum("its interpolation weights' coefficients are not derived")
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def constants(self, op, step):
         a, b = step.constants

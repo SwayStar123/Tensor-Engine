@@ -41,8 +41,7 @@ from ..objectives import CROSS_ENTROPY
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
-                   forward_accumulation, kept_inputs, read_through, rescaled,
-                   upstream_fact)
+                   forward_accumulation, kept_inputs, read_through, upstream_fact)
 from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
@@ -591,18 +590,6 @@ class DeltaRule(Primitive):
         return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
                 "primitive rule does not establish a contraction gap",)
 
-    def rescaling(self, op):
-        # o = sum_s beta_s (q . Phi k_s) v_s: degree one in q, v, k and beta; the erasure's I - beta k k^T ties k and
-        # beta (beta k^2 fixed), and pins k without a beta slot; the decay enters Phi's products: pinned
-        index = {slot: i for i, slot in enumerate(op.attrs["slots"])}
-        tied = op.attrs["erase"] and "beta" in index
-        free = ("q", "v") if op.attrs["erase"] and not tied else ("q", "v", "k", "beta")
-        ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
-        return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
-
-    def carried(self, op):
-        return (op.inputs[2],)             # mixes the values' coordinates over positions
-
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
@@ -616,10 +603,8 @@ class DeltaRule(Primitive):
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         s = dict(zip(op.attrs["slots"], xs))
-        # odd in q and v (linear) and in k (the state is odd in k: writes are linear in k, the erasure even)
-        gates = provenance.par_generic(*(s[slot] for slot in ("beta", "decay") if slot in s))
         q, k = op.inputs[0], op.inputs[1]
-        out = provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
+        out = super().init_parity(op, xs, sweep)
         if not provenance.grows(q.dims[-1:]):
             return out
         pq, pk = (provenance.summed_parity(s[slot], sweep.out) for slot in ("q", "k"))

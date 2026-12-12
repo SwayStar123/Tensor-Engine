@@ -6,7 +6,7 @@ import math
 
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang, rules
+from .. import rulelang, rules
 from ..capture import Law
 from ..assumptions import Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
@@ -195,7 +195,7 @@ class Sinkhorn(Primitive):
     def fixed_sums(self, op):
         # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
         exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
-        return frozenset({len(op.output.dims) - 2}) if op.attrs["eps"] == 0 and exact else frozenset()  # rows: 2nd last
+        return super().fixed_sums(op) if exact else frozenset()
 
     def mixing_bound(self, op, source, composition_depth=None):
         if source != op.attrs["rows"].name:
@@ -274,17 +274,11 @@ class Sinkhorn(Primitive):
             return [grad + scale - decay] if decay.powers else [grad]
         return [term - decay for term in rules._present(SINKHORN_EXECUTED, eps=scale, change=g)]
 
-    def carried(self, op):
-        return ()                           # weights over streams, not the logits' coordinates
-
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
 
@@ -297,7 +291,7 @@ class Sinkhorn(Primitive):
         cols = term.feature(op.attrs["cols"], "/column", attr=("cols", 0))
         lead = term.features(op.inputs[0].dims[:-2])
         logits = term.Input((*term.leading(op.inputs[0]), *lead, rows, cols), 0)
-        eps = term.Const((), lambda ctx: ctx.numeric(op, "eps"))
+        eps = term.Const((), term.Numeric(op, "eps"))
         iters = op.attrs["iters"]
 
         def normalise(x, axis, name):

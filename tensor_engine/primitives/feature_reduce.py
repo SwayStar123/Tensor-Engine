@@ -14,7 +14,7 @@ from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import Var, linear_reduction
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
+                   Tail, bounded, derived_factor, feature_sum_axis, independent_along, restricted,
                    scaled_tail, NONPOSITIVE)
 from .base import PhysicalSumAxis, forward_accumulation
 
@@ -53,8 +53,6 @@ class FeatureReduce(Primitive):
     unit_constant = False
     gradient_order = first_order
     claims = ("EQUICORRELATED_SUM",)
-    affine = True
-    equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
@@ -173,18 +171,9 @@ class FeatureReduce(Primitive):
         positive = op.factor is not None and op.attrs.get("base_factor", 1.0) > 0
         return NONPOSITIVE if positive and ceilings[0] is not None else None
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # a sum or a mean
-
-    def carried(self, op):
-        return ()
-
     def dependence(self, op):
         slots = self._layout_slots(op)
         return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
-
-    def invariance(self, op, out, copies):
-        return [passes(out)]
 
     def init_parity(self, op, xs, sweep):
         # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
@@ -195,15 +184,15 @@ class FeatureReduce(Primitive):
         if reduced:
             slots = self._layout_slots(op)
             if any(not isinstance(slots.get(a), tuple) for a in reduced):
-                return provenance.own_mixed(xs[0])  # no positional evidence to decide this sum (UNDECIDED_SUMS)
+                return provenance.own_mixed(super().init_parity(op, xs, sweep))  # no positional evidence to decide this sum (UNDECIDED_SUMS)
             axes = tuple(slots[a][2] for a in reduced)
             repeated = provenance.repeated_axes(sweep.out.lineage[x.name], x, axes)
             parity = provenance.summed_parity(xs[0], sweep.out)
             along = tuple(provenance.correlated(x, parity, shared, sweep.out) for shared in repeated)
             provenance.record_sum(op, sweep.out, tuple(x.dims[k] for k in axes), along, repeated,
                                   provenance.feature_mean(x, sweep.out))
-            return provenance.own_mixed(xs[0])
-        return xs[0]
+            return provenance.own_mixed(super().init_parity(op, xs, sweep))
+        return super().init_parity(op, xs, sweep)
 
     def constants(self, op, step):
         from .dependence import reduced_constants

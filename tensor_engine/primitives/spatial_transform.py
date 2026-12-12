@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
-from .. import lineage, provenance, rulelang
+from .. import lineage, rulelang
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -71,7 +71,6 @@ class SpatialTransform(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    affine = True
     builders = ("spatial_transform",)
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
@@ -108,17 +107,8 @@ class SpatialTransform(Gather, Primitive):
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
-    def rescaling(self, op):
-        return rescaled(op, {} if inserts_constant(op.attrs["transform"]) else {0: 1})   # zeros or a crop: linear
-
     def law(self, op, ins, sweep):
         return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
-
-    def coordinate_scale_input(self, op, dims):
-        return 0 if self.rescaling(op).homogeneous else None
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged
@@ -142,13 +132,6 @@ class SpatialTransform(Gather, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
-
-    def flip_parity(self, op, xs, w):
-        generic = inserts_constant(op.attrs["transform"])
-        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def defn(self, op):
         def execute(xs, w, ctx):

@@ -19,9 +19,9 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
-from .base import (EXACT, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+from .base import (EXACT, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Tail, declared_positions, derived_factor,
-                   fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, use_positions, weight_gradient)
+                   fresh_use, linked_slots, normalised_over, param_along, sign_symmetric_draw, use_positions, weight_gradient)
 from .route import support_stated
 from ..errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -101,7 +101,7 @@ def span_rank(op, prefix: list[int], fan_in: list[int]) -> Mono | None:
     x = op.inputs[0]
     try:
         while (p := x.producer) is not None and not of(p).applies_matrix(p):
-            if not of(p).keeps_span:
+            if not of(p).keeps_span(p):
                 return None
             linked = linked_slots(p, of(p).axis_links(p))
             if any(s[0] not in ("in", "out") for k in prefix for s in linked.get(("out", k), ())):
@@ -166,8 +166,6 @@ def input_gradient(op, d, length):
 
 class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
-    equivariant = True
-    affine = True
     output_factor = True
 
     def vanishing_order(self, op, orders, n):
@@ -214,9 +212,6 @@ class MatrixUse(Primitive):
         return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
-
     def carried(self, op):
         return ()                           # a new coordinate space
 
@@ -265,13 +260,6 @@ class MatrixUse(Primitive):
         # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
         return None
 
-    def invariance(self, op, out, copies):
-        # W (x + c) = W x + W c: a position-wide shift stays one, except where a convolution's zero padding drops taps
-        # at the border (W c then varies over positions)
-        padding = (op.attrs.get("spatial") or {}).get("padding", "valid")
-        pads = padding != "valid" and (padding == "same" or any(amount > 0 for amount in padding))
-        return [passes(out, () if pads else {POSITION})] + [passes(out)] * (op.param is not None)
-
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         p, x = op.param, xs[0]
@@ -287,7 +275,7 @@ class MatrixUse(Primitive):
             # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
             # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
             # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
-            y = provenance.par_mul(provenance.without_own(x), src)
+            y = self.flip_parity(op, [provenance.without_own(x)], src)
             if after:                                          # the Z-dot term, a combination of the vectors fed
                 sweep.out.zdot.append(op.output.name)          # to the other side
                 fed = reduce(provenance.par_merge,
@@ -302,9 +290,9 @@ class MatrixUse(Primitive):
             self._contraction(op, src, x, sweep)
             # its input's parity kept (a sum keeps its terms', `own_mixed`); W's flip, exact but read mixed: parities
             # see a shared mean, not the diagonal W W^T leaves, so a later read through W^T must not see W odd
-            y = provenance.own_mixed(provenance.par_mul(x, provenance.par_generic(src)))
+            y = provenance.own_mixed(self.flip_parity(op, xs, provenance.par_generic(src)))
         else:
-            y = provenance.par_mul(x, src)                     # columns times fixed-size inputs
+            y = self.flip_parity(op, xs, src)                     # columns times fixed-size inputs
         if not after:
             return y
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),

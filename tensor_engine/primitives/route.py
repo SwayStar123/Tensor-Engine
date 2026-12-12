@@ -61,7 +61,7 @@ from ..defn import rules as exponents
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
-                   entry_floor, passes, rescaled)
+                   entry_floor, passes)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -361,7 +361,6 @@ class Route(Primitive):
     kind = "route"
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # one selection per position for every slice of the values' axes
     output_factor = True
 
     def dead_entries(self, op):
@@ -541,9 +540,6 @@ class Route(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
-    def rescaling(self, op):
-        return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)
-
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
         # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output.
@@ -555,17 +551,10 @@ class Route(Primitive):
             return [frozenset(), passes(out, {SCALE})]
         return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
 
-    def carried(self, op):
-        return op.inputs[1:]                # a weighted sum of the members' output coordinates
-
     def dependence(self, op):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
-
-    def init_parity(self, op, xs, sweep):
-        # the selection and the weights are a generic (non-odd) function of the scores
-        return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
 
     def constants(self, op, step):
         import torch

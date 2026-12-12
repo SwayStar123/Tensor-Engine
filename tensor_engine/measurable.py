@@ -33,7 +33,6 @@ the rules read at init alone (`Primitive.certificates`); nothing here sets a coe
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import provenance
@@ -41,7 +40,7 @@ from .checks import Passed
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import UnlinkedAxes
 from .graph import Graph, Op, Tensor
-from .provenance import Parity, par_merge, par_mul, par_generic
+from .provenance import Parity, par_merge
 
 DATA = "data"                   # the atom of every graph input
 OTHER = "@"                     # suffix: the other layers' copies of a layer-local parameter
@@ -221,7 +220,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
     single = len(nonzero) - (w is not None and not varies) == 1
-    keeps = single and (prim.flip_sum or prim.scalar_function(op) is not None)
+    keeps = single and (prim.flip_sum(op) or prim.scalar_function(op) is not None)
     equivariant = prim.sign_equivariant(op)
 
     def carries(slot, axis) -> bool:     # an input slice along ``axis`` reaches the output's entries there alone
@@ -240,7 +239,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         for flip in flips:
             readers = [i for i in nonzero if (w.get(flip) is not None if i == PARAM else
                                               atoms[i] is None or flip in atoms[i])]
-            if not readers or (readers != nonzero if prim.flip_sum else len(readers) != 1 or readers[0] not in odd):
+            if not readers or (readers != nonzero if prim.flip_sum(op) else len(readers) != 1 or readers[0] not in odd):
                 continue
             carried = None
             for slot in readers:
@@ -268,27 +267,6 @@ def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]
                  if kind == "rotate" and (lo, hi) == (0, 1) and out.count(d) == 1 and x.count(d_in) == 1
                  and x.index(d_in) in alike}
     return frozenset(axes)
-
-
-def odd_in(xs: list[Mapping | None], w: Mapping | None, odd) -> Parity:
-    """The parity of a function odd in each slot of ``odd`` alone (input indices, `PARAM`), the rest fixed, and generic
-    in the others; None: an exactly zero slot (skipped)."""
-    from .primitives.base import PARAM
-    out = Parity()
-    for slot, p in [*enumerate(xs), (PARAM, w)]:
-        if p is not None:
-            out = par_mul(out, p if slot in odd else par_generic(p))
-    return out
-
-
-def summed(xs: list[Mapping | None], w: Mapping | None) -> Parity:
-    """The parity of a sum of one term per slot, each odd in its own slot (an arrangement of entries counts): the
-    common parity of the nonzero slots."""
-    ps = [Parity.of(p) for p in [*xs, w] if p is not None]
-    out = ps[0] if ps else Parity()
-    for p in ps[1:]:
-        out = par_merge(out, p)
-    return out
 
 
 # ----- per-use readings (`Primitive.certificates`) -------------------------------------------------------------------
