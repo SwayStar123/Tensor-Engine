@@ -382,20 +382,6 @@ theorem residual_zero : P.ResidualEq n 0 := by
   rw [← Measure.map_map hF (measurable_fst.comp measurable_fst),
     ← Measure.map_map hF measurable_snd, hleft, hright]
 
-/-- Conditioning induction step: the new observed and unobserved components are Frobenius-orthogonal. -/
-theorem residual_step (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c) (t : ℕ) (ht : t < P.T)
-    (hprev : P.ResidualEq n t) : P.ResidualEq n (t+1) := by
-  sorry
-
-/-- Conditioning induction (⋆ₜ), simultaneously for every underlying rectangular matrix. -/
-theorem residual_law (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c) (t : ℕ) (ht : t ≤ P.T) :
-    P.ResidualEq n t := by
-  induction t with
-  | zero => exact P.residual_zero n
-  | succ t ih =>
-    have ht' : t < P.T := Nat.lt_of_succ_le ht
-    exact P.residual_step n p q hp hn t ht' (ih ht'.le)
-
 /-- The exact Gaussian innovations are independent of the entire observed prefix. -/
 theorem innovation_law (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c)
     (hr : ∀ t ≤ P.T, P.ResidualEq n t)

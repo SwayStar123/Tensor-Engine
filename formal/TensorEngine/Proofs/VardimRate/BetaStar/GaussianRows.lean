@@ -1,4 +1,5 @@
 -- owner: S-G9
+import TensorEngine.Proofs.VardimRate.BetaStar.AdaptiveProgramResidual
 import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInnovation
 import TensorEngine.Proofs.VardimRate.BetaStar.Empirical
 
