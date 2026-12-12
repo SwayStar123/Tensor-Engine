@@ -61,8 +61,19 @@ def proved : List (String × List String) :=
      "clock_crossing_moves", "clock_no_average"]),
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
      "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
+   ("quad.cells", interval ["cellsInt_mem"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
+
+/-- The quad format, integrating only between the given endpoints against the standard normal density. -/
+def cells : Protocol.Parser String := do
+  let prog ← GaussApi.program
+  let ks ← GaussApi.slots prog
+  let (g, pts) ← GaussApi.grid
+  if g ≥ Interval.P then throw "grid too fine"
+  let a :: rest := pts | throw "no grid"
+  let sums ← StateT.lift (Interval.cellsInt g [] prog ks (ks.map fun _ => Interval.Ival.zero) a rest)
+  pure (" ".intercalate (sums.map fun i => s!"{GaussApi.showEnd i.lo} {GaussApi.showEnd i.hi}"))
 
 @[export te_core_call]
 def call (request : String) : String :=
@@ -76,6 +87,7 @@ def call (request : String) : String :=
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
+    | some "quad.cells" => cells.run' tokens.tail
     | some "quad" => GaussApi.run.run' tokens
     | some "moment" => MomentApi.run.run' tokens
     | some "proved" => if tokens.length == 1

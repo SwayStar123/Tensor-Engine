@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 
 from .. import constants
 from ..activations import ACTIVATIONS
@@ -25,6 +26,12 @@ class Iso:
     n: int
     fixed: bool
     source: Law | None = None
+    over: tuple = ()
+    passed: tuple[Fraction, Fraction] | None = None  # after division, the mean share of energy that passes
+
+    @property
+    def gaussian(self):
+        return not self.fixed and self.source is None and self.passed is None
 
 
 @dataclass(frozen=True)
@@ -47,20 +54,20 @@ class Law:
 
     def scaled(self, k):
         image = replace(self.image, scale=k * self.image.scale) if self.image else None
-        return replace(self, rms=self.rms * abs(k), image=image)
+        return replace(self, rms=self.rms * abs(k), image=image, rows=self.rows if k else {})
 
     def fluctuations(self, dims: tuple) -> tuple[float | None, float | None]:
         """Relative energy variance and variance of the position inner product per squared mean energy.
         Gaussian pairs use Isserlis; for images the pair term is not known."""
         if self.image:
             row = self.image.source.rows.get(dims)
-            if row and not row.fixed and row.source is None:
+            if row and row.gaussian:
                 kurt = constants.act_kurtosis(self.image.fn, self.image.source.rms)
                 return (kurt - 1) / row.n, None
         if row := self.rows.get(dims):
             if row.fixed:
                 return 0.0, None
-            if row.source is None:
+            if row.gaussian:
                 return 2 / row.n, (1 + self.gram[t.POSITION] ** 2) / row.n
         return None, None
 
@@ -156,10 +163,15 @@ def _normalised(r, op, x, ctx):
     else:
         rms = math.sqrt(ms / (total + eps)) if ms else 0.0
     gain = math.prod(_gain(g, op, ctx) for g in r.gains)
-    fixed = not eps and not r.centred and r.square.groups == 1 and None not in r.dims
     rows = {}
-    if fixed and ms and r.dims in x.rows and (op.param is None or unknown_value(op) is None):
-        rows[r.dims] = Iso(n, True)
+    row = x.rows.get(r.dims)
+    if row and row.gaussian and row.n == n and ms and r.square.groups == 1 and not r.clamp:
+        from ..radial import passed
+        low, high, value = passed(total, n - int(r.centred), eps, constants.MOMENT_TOLERANCE)
+        if value is not None:
+            rms = math.sqrt(value / (n if r.summed else 1))
+        if not r.centred and gain and (op.param is None or unknown_value(op) is None):
+            rows[r.dims] = Iso(n, not eps, x, r.dims, (low, high))
     return Law(rms * abs(gain), x.gram, rows)
 
 
@@ -180,7 +192,7 @@ def _projection(op, x, source, w, summed, ctx):
         dims = tuple(lab.dim for lab in w.labels if lab in summed)
         fixed = lookup or dims in x.rows and x.rows[dims].fixed
         for i in range(len(out)):
-            rows[out[i:]] = Iso(ctx.numel(out[i:]), False, None if fixed else x)
+            rows[out[i:]] = Iso(ctx.numel(out[i:]), False, None if fixed else x, dims)
     return Law(rms, x.gram, rows)
 
 

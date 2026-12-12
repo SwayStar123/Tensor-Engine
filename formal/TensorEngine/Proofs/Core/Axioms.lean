@@ -279,6 +279,7 @@ end TensorEngine.Core.Separable
 
 namespace TensorEngine.Core.Interval
 
+#print axioms cellsInt_mem
 #print axioms expectMany_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation

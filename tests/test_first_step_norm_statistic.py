@@ -1,5 +1,5 @@
 """`Norm.first_step` reads its statistic m by its derived row law (`Stat.row`): over i.i.d. Gaussian rows of one variance it
-averages 1/(m + eps) over chi^2_dof (`step_constants.chi2_mean`; E 1/m = dof/(dof - 2) / E m, a third more at QK-norm's
+averages 1/(m + eps) over chi^2_dof (`radial.chi2_mean`; E 1/m = dof/(dof - 2) / E m, a third more at QK-norm's
 head_dim 8, findings 2026-11-12), over a normalised row m is fixed, over a growing group of other rows free of atoms at 0
 and per-use factors m is read at its mean (stated with its Jensen gap), else it refuses. A norm's signal has no radial
 part left for the norm before it (the projection applies once). Checked on the executed op and on the shipped first
@@ -18,13 +18,14 @@ import torch.nn.functional as F
 from scipy import special
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
-from tensor_engine import step_constants
+from tensor_engine import radial, step_constants
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
+from tensor_engine.radial import chi2_mean
+from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
@@ -42,7 +43,7 @@ CONTROL_BUDGET = {ADAM: 0.15, SGD: 0.25}
 
 def concentrated(monkeypatch):
     """Mutant: the statistic at its mean (the rule before findings 2026-11-12)."""
-    monkeypatch.setattr(step_constants, "chi2_mean", lambda h, ms, dof, eps: h(ms))
+    monkeypatch.setattr(radial, "chi2_mean", lambda ms, dof, eps, j: (ms / (ms + eps)) ** j / (ms + eps))
 
 
 def projected_twice(monkeypatch):
@@ -91,7 +92,7 @@ def test_the_chi2_mean_matches_its_closed_form_at_few_entries(dof, eps):
     e^eps E1(eps)."""
     exact = (math.sqrt(math.pi / (2 * eps)) * special.erfcx(math.sqrt(eps / 2)) if dof == 1
              else math.exp(eps) * special.exp1(eps))
-    assert chi2_mean(lambda m: 1 / (m + eps), 1.0, dof, eps) == pytest.approx(exact, rel=1e-8)
+    assert chi2_mean(1.0, dof, eps) == pytest.approx(exact, rel=1e-8)
 
 
 @pytest.mark.parametrize("dof", [3, 8, 64, 768, 4096, 1e5, 1e6, 1e9])
@@ -99,11 +100,11 @@ def test_the_chi2_mean_matches_its_closed_form_at_few_entries(dof, eps):
 def test_the_chi2_mean_holds_at_small_mean_squares_and_many_entries(dof, ms):
     """Without eps E 1/m = dof / (dof - 2) / ms exactly; with eps, at dof >= 1e5, the second-order delta method
     (1 + 2 ms^2 / (dof (ms + eps)^2)) / (ms + eps), whose next term is O(dof^-2)."""
-    assert chi2_mean(lambda m: 1 / m, ms, dof, 0.0) * ms == pytest.approx(dof / (dof - 2), rel=1e-10)
+    assert chi2_mean(ms, dof, 0.0) * ms == pytest.approx(dof / (dof - 2), rel=1e-10)
     if dof >= 1e5:
         for eps in (1e-6, 1e-5 * ms, ms):
             expected = (1 + 2 * ms ** 2 / (dof * (ms + eps) ** 2)) / (ms + eps)
-            assert chi2_mean(lambda m: 1 / (m + eps), ms, dof, eps) == pytest.approx(expected, rel=1e-8)
+            assert chi2_mean(ms, dof, eps) == pytest.approx(expected, rel=1e-8)
 
 
 @pytest.mark.parametrize("eps", [0.0, 1e-12])

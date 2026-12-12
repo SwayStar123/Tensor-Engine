@@ -334,12 +334,13 @@ def independent_inputs(op) -> bool:
 
 def _atoms(law, moments, ctx):
     """A gate's channel atoms: probability and the (low, value, high) rows of their mean and mean square: its law's
-    (`channel_law.ChannelLaw.scales`) act moments at each scale (Gaussian, or the sphere's after a norm, its value in
-    all rows) around its input's pooled RMS (`ctx.moments`), times the executed output's ratio to the pooled act; one
+    (`channel_law.ChannelLaw.scales`) act moments at each scale (Gaussian, or the sphere's after a norm, enclosed by
+    `sphere.enclosed`) around its input's pooled RMS (`ctx.moments`), times the executed output's ratio to the pooled act; one
     pooled atom without a law. The ends are the certified enclosures' (`constants.act_moment_range`)."""
     import numpy as np
     from ..activations import ACTIVATIONS
     from ..channel_law import sphere_moment
+    from ..sphere import enclosed
     from ..constants import act_moment, act_moment_range
     from ..init_law import InitLaw
     from .act import executed
@@ -370,7 +371,8 @@ def _atoms(law, moments, ctx):
     scales = pooled * np.sqrt(ratio)
     if law.sphere is not None:
         f, n = ACTIVATIONS[fn].numpy, ctx.numel(law.sphere)
-        means, squares = rows(sphere_moment(f, scales, n, 1)), rows(sphere_moment(f, scales, n, 2))
+        candidates = zip(sphere_moment(f, scales, n, 1), sphere_moment(f, scales, n, 2))
+        means, squares = np.array([enclosed(fn, r, n, pair) for r, pair in zip(scales, candidates)]).transpose(1, 2, 0)
     else:
         ends = {p: np.array([act_moment_range(fn, p, x) for x in scales]).T for p in (1, 2)}
         means, squares = (np.stack([ends[p][0], [act_moment(fn, p, x) for x in scales], ends[p][1]]) for p in (1, 2))
