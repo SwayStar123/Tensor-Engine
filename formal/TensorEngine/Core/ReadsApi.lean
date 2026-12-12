@@ -246,7 +246,8 @@ def showVerdict : Option Bool → String | none => "_" | some b => showBit b
 def showReading (r : Reading) : String :=
   let features := showList (fun f => " ".intercalate [f.kind, f.outDim, f.inDim, showRat f.lo, showRat f.hi])
     r.map.features
-  " ".intercalate [showRel r.map.rel, (r.block.getD "_"), showBit r.kept, features, showBit r.map.passes,
+  let rel := if r.same then "window 2" else showRel r.map.rel
+  " ".intercalate [rel, (r.block.getD "_"), showBit r.kept, features, showBit r.map.passes,
     showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, r.keys, showBit r.keyConsumed,
     showBit r.through, showVerdict r.absent, showList showVerdict r.local_]
 
