@@ -2594,4 +2594,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **Scalar moments (O17c).** Isserlis for Gaussian polynomials and Gram contractions, Gaussian binade masses for MX,
-  Laplace root means for carried activation laws; remaining Gamma matching stated.
+  bounded Laplace root means per column for carried activation laws; remaining Gamma matching stated.

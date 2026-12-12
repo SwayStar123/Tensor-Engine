@@ -31,6 +31,14 @@ from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, PO
                    same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
 
 FN = Str("fn")
+NON_GAUSSIAN_ACT = Stated(
+    "first-step non-Gaussian activation input",
+    "A non-Gaussian input passes moments, not a Gaussian activation law. Integrate a carried activation up to "
+    "scale; otherwise read homogeneous maps with sign independent of magnitude "
+    "and other maps with a Gaussian matching mean and energy outside a known zero atom (unknown mean read zero). "
+    "Marginal quadrature is uncertified; use correlations and backward factors retain the Gaussian closure.")
+
+
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 NONPOSITIVE_INPUT = rulelang.Flag("nonpositive_input")     # `nonpositive_read`
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
@@ -536,10 +544,12 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis, act_moment)
+        from ..constants import (ActivationLaw, act_corr_map, act_derivative_abs, act_derivative_kurtosis,
+                                 act_derivative_rms, act_moment)
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
+        if ACTIVATIONS[fn].preserves_values:
+            return xs[0].pass_entries()
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
 
         def backward(g):
@@ -563,8 +573,14 @@ class Act(BaseValue, ConditionalMean, Primitive):
                 return {"radial": None}
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
-        # an odd activation of a centred Gaussian has mean zero exactly
-        mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
+        x = xs[0]
+        if x.gaussian_entry:
+            rms = math.sqrt(act_moment(fn, 2, r))
+            mean = 0.0 if activation.odd or not rms else act_moment(fn, 1, r) / rms
+            moments = ActivationLaw(fn, r).moments()
+        else:
+            sc.state(NON_GAUSSIAN_ACT)
+            mean, moments = _mapped_moments(fn, x)
         # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece
         # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
         # per-use factors
@@ -577,13 +593,52 @@ class Act(BaseValue, ConditionalMean, Primitive):
                         for lo, hi in activation.zero_pieces)
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
-        return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom,
-                        row_atom=row_atom, activation=(fn, r))
+        return StepRule(backward, **moments, uses=mapped_uses(z, h), structured=True,
+                        along=_forward_along(x.along, correlation, h, mean), atom=atom, row_atom=row_atom)
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r."""
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+
+
+def _mapped_moments(fn, x):
+    """First-step marginal closure off the Gaussian law. No composed law is attached to these moments."""
+    from ..constants import act_rms, gaussian_mean
+
+    f = ACTIVATIONS[fn]
+    mu = x.rms * (x.along.mean or 0.0) if x.along else 0.0
+    if x.activation and x.rms:
+        inner, r = x.activation.fn, x.activation.unit_input
+        scale = x.activation.sign * x.rms / act_rms(inner, r)
+        g = ACTIVATIONS[inner]
+        breaks = [b / r for b in g.breakpoints] if r else []
+
+        def moment(h):
+            return gaussian_mean(lambda z: h(f.numpy(scale * g.numpy(r * z))),
+                                 feature=1 / min(128, max(1, r, abs(scale) * r)), breaks=breaks)
+    elif f.scale == "homogeneous":
+        # f(X) = |X| f(sign X). The sign bias is E X / E|X| under independence.
+        p = (1 + np.clip(mu / x.abs, -1.0, 1.0)) / 2 if x.abs else 0.5
+        a, b = f.numpy(np.array([1.0, -1.0]))
+        power = p * a * a + (1 - p) * b * b
+        kurt = x.kurt * (p * a ** 4 + (1 - p) * b ** 4) / power ** 2 if power else 3.0
+        rms = x.rms * math.sqrt(power)
+        return (x.abs * (p * a + (1 - p) * b) / rms if rms else 0.0,
+                dict(rms=rms, abs_mean=x.abs * (p * abs(a) + (1 - p) * abs(b)), kurt=kurt))
+    else:
+        q = 1 - x.atom.mass if x.atom and x.atom.zero else 1.0
+        center = mu / q if q else 0.0
+        sd = math.sqrt(max(0.0, x.rms ** 2 / q - center ** 2)) if q else 0.0
+        breaks = [(b - center) / sd for b in (*f.breakpoints, 0.0)] if sd else []
+
+        def moment(h):
+            return (1 - q) * h(f.numpy(0.0)) + q * gaussian_mean(
+                lambda z: h(f.numpy(center + sd * z)), feature=1 / min(128, max(1, sd)), breaks=breaks)
+
+    ms = moment(np.square)
+    rms = math.sqrt(ms)
+    return (moment(lambda y: y) / rms if rms else 0.0,
+            dict(rms=rms, abs_mean=moment(np.abs), kurt=moment(lambda y: y ** 4) / ms ** 2 if ms else 3.0))
 
 
 _UNDERIVED = object()

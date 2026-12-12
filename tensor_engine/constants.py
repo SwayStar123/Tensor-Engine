@@ -7,16 +7,18 @@ from __future__ import annotations
 
 import functools
 import math
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
 from scipy.integrate import quad
+from scipy.special import ndtr
 
 from . import core
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
-from .closed_forms import INV_SQRT_2PI, Piecewise
-from .errors import DerivationError
+from .closed_forms import INV_SQRT_2PI, Exp, Piecewise
+from .errors import DerivationError, FirstStepRefused
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
 # set of nodes in z. `GL_ORDER` nodes per panel of width `PANEL` (in units of the length scale of f), on [-TAIL, TAIL],
@@ -90,50 +92,131 @@ def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
     return value, abs(value - _panel_mean(f, _panel_edges(feature / 2, breaks)))
 
 
-@functools.lru_cache(maxsize=512)
-def activation_norm(fn: str, r: float, k: int) -> float:
-    """E ||(f(r Z_i))|| for k independent normals. Integrate 1-L(t)^k with t=exp(u)/(k ms),
-    L(t)=E exp(-t f²). For the discrete Gaussian rule, after dividing by sqrt(k ms), the integrand
-    before 1/(2 sqrt(pi)) is bounded by min(exp(u/2), 2 exp(-u/2)) on |Im u| <= pi/2. Thus the
-    log trapezoid error is <= 12/expm1(pi²/h) (strip bound as in softmax_moments), tails <= 4 exp(-40).
+@dataclass(frozen=True)
+class ActivationLaw:
+    """An entry proportional to f(rZ), Z standard normal. The Stat holds its current RMS."""
+    fn: str
+    r: float
+    sign: int = 1
 
-    Gaussian discretisation bound (absolute, before roundoff): couple each Z to the node z_i of
-    mass w_i on its quantile interval I_i. By reverse triangle and Jensen the norm error is at most
-    sqrt(k sum_i int_{I_i} (f(r z)-f(r z_i))² dPhi). For Lipschitz f this costs <= sqrt(k) times
-    [program_excess + Lip r sqrt(1 + sum_i(w_i z_i² - 2 z_i (phi(left_i)-phi(right_i))))].
-    For exp, integrate each exponential by shifting Phi (exp(c z) phi(z)=exp(c²/2) phi(z-c)).
-    """
-    r = abs(r)
-    if not r:
-        return math.sqrt(k) * act_abs(fn, r)
-    if k == 1:
-        return act_abs(fn, r)
-    f = _numpy(fn)
-    # Large t resolves zeros on arbitrarily small scales. Add geometric panels at zeros and kinks.
-    breaks = _abs_breaks(f, r, tuple(x / r for x in _gaussian(fn).breakpoints))
+    @property
+    def unit_input(self) -> float:
+        """A degree-one activation's input scale factors out of every norm."""
+        return 1.0 if self.r and _gaussian(self.fn).scale == "homogeneous" else self.r
+
+    def scaled(self, factor: float):
+        return replace(self, sign=-self.sign) if factor < 0 else self
+
+    def moments(self):
+        return dict(abs_mean=act_abs(self.fn, self.r), kurt=act_kurtosis(self.fn, self.r), activation=self)
+
+    def norm(self, rms: float, k: float) -> float:
+        r = self.unit_input
+        return rms * (activation_norm(self.fn, r, k) / act_rms(self.fn, r))
+
+
+def _log_laplace(t, energy, mass):
+    """log E exp(-t energy). Resolve 1-L near zero and L itself for large t, even at fractional powers."""
+    def integrate(g, rates):
+        out = np.zeros_like(rates)
+        for start in range(0, len(energy), 1024):
+            part = slice(start, start + 1024)
+            out += np.einsum("ij,j->i", g(-rates[:, None] * energy[part]), mass[part])
+        return out
+
+    with np.errstate(over="ignore", divide="ignore"):
+        loss = -integrate(np.expm1, t)
+        large = loss > 0.5
+        log_l = np.log1p(-np.minimum(loss, 0.5))
+        log_l[large] = np.log(integrate(np.exp, t[large]))
+    return log_l
+
+
+def _energy_bracket(fn, r, rms, end):
+    """Discrete lower/upper amplitudes in RMS units, with Gaussian cell masses. In the tails take zero
+    and the conditional RMS: 1-exp(-t energy) is increasing and concave. Bounds exclude float roundoff."""
+    a, f = _gaussian(fn), _numpy(fn)
+    half = math.ceil(100 * end * max(1, r))
+    edges = np.linspace(-end, end, 2 * half + 1)
+    right = -np.diff(ndtr(-edges[half:]))
+    tail = 2 * ndtr(-end)
+    if a.gaussian is Exp:
+        # exp(2rZ) tilts Z to N(2r,1).
+        low, high = np.exp(r * edges[:-1]), np.exp(r * edges[1:])
+        tail_ms = 2 * math.exp(2 * r * r) * ndtr(2 * r - end)
+    else:
+        slope = r * a.lipschitz
+        error = slope * end / (2 * half) + a.program_excess
+        y = np.abs(f(r * (edges[:-1] + edges[1:]) / 2))
+        low, high = np.maximum(0, y - error), y + error
+        # |f| <= |f(0)| + excess + slope |Z|. Integrate its square by parts.
+        intercept = abs(float(f(np.zeros(())))) + a.program_excess
+        pdf = INV_SQRT_2PI * math.exp(-end ** 2 / 2)
+        tail_ms = (intercept ** 2 + slope ** 2) * tail + 2 * slope * (2 * intercept + end * slope) * pdf
+    mass = np.concatenate((right[::-1], right, [tail]))
+    return (np.append(low, 0) / rms) ** 2, (np.append(high, math.sqrt(tail_ms / tail)) / rms) ** 2, mass
+
+
+_LOG_STEP = 0.25
+
+
+@functools.lru_cache(maxsize=128)
+def _norm_grid(fn: str, r: float):
+    """One transform and its bracketing transforms for all effective counts."""
+    a, f = _gaussian(fn), _numpy(fn)
+    # Large t resolves zeros on small scales. Add geometric panels at zeros and kinks.
+    breaks = _abs_breaks(f, r, tuple(x / r for x in a.breakpoints))
     width = min(0.125, 1 / r)
     cuts = [x + sign * width * 2.0 ** -j for x in (0.0, *breaks) if abs(x) <= TAIL
             for sign in (-1, 1) for j in range(24)]
     edges = _panel_edges(width, (*breaks, *cuts))
-    if _gaussian(fn).on_range is not None:
-        # exp(r z)² tilts the density by 2r; cover that peak too.
-        edges = np.append(edges, np.linspace(TAIL, TAIL + 2 * r, 1 + math.ceil(2 * r / width))[1:])
+    # For exp the norm tilts Z to r + N(0,1), hence log energy spreads over 2r standard units.
+    tilt = 2 * r if a.gaussian is Exp else 0
+    if tilt:
+        edges = np.append(edges, np.linspace(TAIL, TAIL + tilt, 1 + math.ceil(tilt / width))[1:])
     z, w = _panel_nodes(edges)
     w /= w.sum()
-    energy = f(r * z) ** 2
-    total = k * float(w @ energy)
-    h = 0.25
-    u = np.arange(-80, 80 + h, h)
+    values = f(r * z)
+    rms = math.sqrt(float(w @ (values ** 2)))
+    u = np.arange(-120 - 10 * tilt, 96 + 10 * tilt + _LOG_STEP, _LOG_STEP)
     t = np.exp(u)
-    energy /= total
-    # Compute 1-L directly, then 1-L^k; neither subtraction is accurate near t=0.
-    loss = np.zeros_like(u)
-    for start in range(0, len(z), 1024):
-        part = slice(start, start + 1024)
-        loss -= np.einsum("ij,j->i", np.expm1(-t[:, None] * energy[part]), w[part])
-    with np.errstate(divide="ignore"):
-        integrand = -np.expm1(k * np.log1p(-np.minimum(loss, 1.0)))
-    return math.sqrt(total / math.pi) * h / 2 * float(integrand @ np.exp(-u / 2))
+    low, high, mass = _energy_bracket(fn, r, rms, TAIL + tilt)
+    logs = np.stack([_log_laplace(t, (values / rms) ** 2, w), _log_laplace(t, low, mass),
+                     _log_laplace(t, high, mass)])
+    weights = rms * _LOG_STEP / (2 * math.sqrt(math.pi)) * np.exp(-u / 2)
+    return logs, weights, t[0] * float(mass @ high)
+
+
+def activation_norm(fn: str, r: float, k: float) -> float:
+    """E norm of k independent f(rZ) entries, continued by L(t)^k at fractional k (not necessarily a law).
+    Integrate (1-L(t)^k)/sqrt(t) against d log t / (2 sqrt(pi)). For any k>0, 1-L^k is increasing concave
+    (L log-convex by Hölder), hence a positive mixture of min(t,c). Each such integrand is proportional
+    to exp(-|log t - log c|/2). Summing the geometric series, the infinite trapezoid / integral lies
+    between a/sinh(a) and a/tanh(a), a=step/4 (peak midway / on a node). Beyond the grid use
+    1-L^k <= min(1,k t E energy). Analytic enclosure only; float roundoff is not certified.
+    """
+    from .step_constants import ENCLOSURE_TOLERANCE
+
+    if k <= 0:
+        return 0.0
+    if not r:
+        return math.sqrt(k) * act_abs(fn, r)
+    r = abs(r)
+    activation = _gaussian(fn)
+    unit = ActivationLaw(fn, r).unit_input
+    scale, r = r / unit, unit
+    # Cap both grids before allocating; exp additionally needs its second-moment tilt in float range.
+    if r > 128 or (activation.lipschitz is None and (activation.gaussian is not Exp or r > 10)):
+        raise FirstStepRefused(f"{fn}: activation norm grid exceeds budget at RMS {r:g}")
+    logs, weights, left = _norm_grid(fn, r)
+    value, low, high = -np.expm1(k * logs) @ weights
+    a = _LOG_STEP / 4
+    tail = (k * left * weights[0] + weights[-1]) / math.expm1(2 * a)
+    low, high = low * math.tanh(a) / a, (high + tail) * math.sinh(a) / a
+    if not (0 < high * (1 - ENCLOSURE_TOLERANCE) <= value <= low * (1 + ENCLOSURE_TOLERANCE)):
+        raise FirstStepRefused(f"{fn}: activation norm {scale * value:g} at {k:g} uses only enclosed in "
+                               f"[{scale * low:g}, {scale * high:g}]")
+    return float(scale * value)
 
 
 def gaussian_mean_vector(f, covariance) -> float:

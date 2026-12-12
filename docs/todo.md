@@ -261,8 +261,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
-    (c) Scalar constants: energy laws beyond Gaussian activations (unknown mixtures and fractional effective
-    uses still Gamma-matched).
+    (c) Scalar constants: energy laws beyond Gaussian activations (unknown mixtures still Gamma-matched);
+    non-Gaussian activation inputs' correlation and derivative maps.
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined; the
     lifted-crossing rank decision (`lag_enclosure`, read by `RankReading.crossovers_at`) is Python: port to the core.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.

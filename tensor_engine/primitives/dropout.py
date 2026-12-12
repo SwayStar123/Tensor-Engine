@@ -205,7 +205,7 @@ class Dropout(Primitive):
 
         x = xs[0]
         if not sc.ctx.training:
-            return StepRule(lambda g: (g,), **x.entry_moments(), inherit=True)
+            return x.pass_entries()
         if op.attrs["per"] != "coordinate":
             raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
                                    "example's gradient at once, so the gradient entries are not independent given the mask")
@@ -213,6 +213,9 @@ class Dropout(Primitive):
             raise FirstStepRefused("first-step coefficients of dropout on attention probabilities: attend reads the "
                                    "softmax's weights (`ctx.notes`), not the dropped ones")
         q = 1.0 - rate(op, sc.ctx)
+
+        if q == 1:
+            return x.pass_entries()
 
         def masked(stat):
             """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
@@ -223,10 +226,10 @@ class Dropout(Primitive):
             across = q * u.across_matrix
             return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across), score_rows=None, activation=stat.activation if q == 1 else None)
+                           uses=Uses(within, across), score_rows=None, activation=None)
         out = masked(x)
         return StepRule(lambda g: (masked(g),), **out.entry_moments(), uses=out.uses,
-                        **({} if q == 1 else _dropped(xs[0], q)))
+                        **_dropped(x, q))
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
