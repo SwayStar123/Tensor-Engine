@@ -20,7 +20,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
-from .exponents import Mono, is_mono
+from .exponents import Mono, Scale, is_mono
 from .grades import MARK
 from .param_geometry import UNRECORDED, op_share
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
@@ -46,6 +46,10 @@ class Exposure:
         object.__setattr__(self, "constant", Fraction(self.constant))
         if self.constant <= 0:
             raise ValueError("exposure constant must be positive")
+
+    def seen(self, x: Scale) -> Scale:
+        """Read a scale at the parameter's own batch and tokens."""
+        return x if self.scale == Mono() else core.unit_shift(x, self.scale)
 
 
 def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
@@ -173,16 +177,10 @@ def _summed(scale: TrainingScale) -> TrainingScale:
 
 
 def seen_scale(scale: TrainingScale, exposure: Exposure, summed: bool) -> TrainingScale:
-    """``scale`` as one parameter sees it: every moment that moves with the data (A, the noise sigma, Delta) is read at
-    the exposure's unit change B -> B + E, D -> D + E, which shifts a power law by E times its batch plus tokens
-    powers; then, under a batch-sum objective (``summed``), A and sigma carry the global B (the loss is B times the
-    mean's, for every parameter alike, so the exposure never shifts that factor). The declared response
-    (`stationary_mean_response`, `integrated_covariance`) is the user's own law, read as stated, and the clocks move
-    through ``exposure`` in `schedule`."""
-    seen = replace(scale, **{name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
-                             for name, value in (("mean_gradient", scale.mean_gradient),
-                                                 ("token_noise", scale.token_noise),
-                                                 ("displacement", scale.displacement))})
+    """Read the moments in the parameter's units, then apply a summed objective's global B.
+    A declared response and covariance stay as stated; `schedule` shifts the clocks."""
+    seen = replace(scale, mean_gradient=exposure.seen(scale.mean_gradient),
+                   token_noise=exposure.seen(scale.token_noise), displacement=exposure.seen(scale.displacement))
     return _summed(seen) if summed else seen
 
 
@@ -190,7 +188,7 @@ def parameter_moments(graph, scale: TrainingScale, exposure: Exposure, *, requir
     """`TrainingScale.moments` of the parameter's own data (`seen_scale` under the graph's objective), at its effective
     batch and tokens."""
     return seen_scale(scale, exposure, sums_batch(graph)).moments(
-        batch=B + exposure.scale, tokens=D + exposure.scale, require_first=require_first)
+        batch=exposure.seen(B), tokens=exposure.seen(D), require_first=require_first)
 
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
@@ -734,8 +732,8 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale,
         status = f"unchecked because {missing} is not stated"
     else:
         ranges = dict((axis, (low, high)) for axis, low, high in scale.axis_ranges)
-        batch_scale = B + exposure.scale
-        token_scale = D + exposure.scale
+        batch_scale = exposure.seen(B)
+        token_scale = exposure.seen(D)
         required = sorted(batch_scale.axes | token_scale.axes)
         missing = [axis for axis in required if axis not in ranges]
         if missing:
@@ -1139,14 +1137,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     orders = clocks.orders
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
-    batch = B + exposure.scale
-    tokens = D + exposure.scale
-    horizon = batch - tokens
-    # each clock, and the moments (`seen_scale`), is read at this parameter's effective batch and duration
-    beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
-                    for clock in (clocks.first, clocks.second))
+    batch = exposure.seen(B)
+    tokens = exposure.seen(D)
+    horizon = H
+    beta1, beta2 = exposure.seen(clocks.first), exposure.seen(clocks.second)
     scale = seen_scale(scale, exposure, summed)
-    steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
+    steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
