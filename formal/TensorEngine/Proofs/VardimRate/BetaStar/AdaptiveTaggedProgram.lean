@@ -27,8 +27,7 @@ theorem taggedWeights_law :
   have hM : Measurable (P.taggedWeights n) :=
     Measurable.of_eval fun j => (measurable_pi_apply _).comp (measurable_pi_apply _)
   refine ⟨hM,?_⟩
-  unfold matrixLaw
-  rw [Measure.map_map hM hF]
+  rw [← map_ofFlat_stdG,Measure.map_map hM hF]
   exact (P.taggedWeightLaw n).map_eq
 
 abbrev BlockWidth := matrixWidth (P.TagCoord n) (P.TagCoord n)
