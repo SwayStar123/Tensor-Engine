@@ -8,6 +8,7 @@ from .vardim_recursion import real_ratio_limit
 
 AREA = "Vardim"
 LEAN_IMPORTS = (
+    "TensorEngine.Proofs.BorelFeedback.VarDim.BoundarySwitch",
     "TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission",
     "TensorEngine.Proofs.BorelFeedback.VarDim.DecoderExecution",
     "TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore",
@@ -2018,6 +2019,29 @@ open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.For
 """,
 )
 
+VARDIM_COUNTEREXAMPLE_6A = Claim(
+    name="vardim_counterexample_6a",
+    used_by="Failure of moving rank events to imply uniform tracking; no rule consumes it",
+    statement=(
+        "An exact moving rank event can hold for every draw on a balanced rectangular schedule, "
+        "with the restricted hypotheses throughout the box and continuous scalar and zero observable "
+        "centres, yet empirical deviations have probability bounded away from zero."
+    ),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
+    ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 3 4) (f : BorelFeedback.Row 6 × BorelFeedback.Row 4 → ℝ) (ε : ℝ) (η : ℝ≥0∞),
+      0 < ε ∧ 0 < η ∧
+      (∀ r ∈ ratioBox 2, RestrictedHyp P (P.balanced r) 6 ∧
+        P.zeroOsc (P.balanced r) (P.classTest 1 f) ∧ P.realLimit (P.balanced r) 1 f = 0) ∧
+      ContinuousOn (fun r => (P.pop (P.balanced r) 6).θ) (ratioBox 2) ∧
+      (∀ j, let n := profile6A j
+        n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 6 = Set.univ) ∧
+      (∀ᶠ j in atTop, let n := profile6A j
+        η ≤ matsLaw 3 (Width n) {W | ε ≤ |P.average .source n 1 f W|})
+""",
+)
+
 VARDIM_COUNTEREXAMPLE_6B = Claim(
     name="vardim_counterexample_6b",
     used_by="Degree restriction for rectangular rank-free feedback tests; no rule consumes it",
@@ -2138,7 +2162,8 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
           VARDIM_BOREL_WITNESS, VARDIM_COMPANION_IDENTIFY, VARDIM_STEIN_DIRECT_NECESSITY,
-          VARDIM_COUNTEREXAMPLE_6B, VARDIM_COUNTEREXAMPLE_76, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
+          VARDIM_COUNTEREXAMPLE_6A, VARDIM_COUNTEREXAMPLE_6B, VARDIM_COUNTEREXAMPLE_76,
+          VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
