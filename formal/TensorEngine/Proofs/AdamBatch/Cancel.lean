@@ -271,7 +271,7 @@ theorem agg_out_limit (hle : B' ≤ B) {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
         ∂(stdPi (K B' d T))) := by
   have hreg := reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
   exact (dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ ε hmap hsgn).toConst hle T t hb
-    (hreg.adam_out_limit ht (hmap b hb))
+    (adam_out_limit hreg.regA hreg.dactB hreg.dact ht (hmap b hb))
 
 end Avoid
 

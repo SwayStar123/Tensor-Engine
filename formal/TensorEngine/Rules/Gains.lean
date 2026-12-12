@@ -18,12 +18,17 @@ open Claims
 /-- `exponents.mono_max` of a nonempty list (Python's `mono_max` of an empty one is `None`). -/
 def maxOf (terms : List Exp) : RuleM Exp := need (Exp.maxList terms) "a term (max of an empty list)"
 
-/-- `rules._prune`: drop terms another term dominates on every axis (of two equal ones, the first is kept). -/
+/-- `b - a` reads no unknown (an `Exp` key starting with `$`): on every ray it is that exponent. -/
+def Exp.knownGap (a b : Exp) : Bool := (b.sub a).all fun (k, q) => q == 0 || !k.startsWith "$"
+
+/-- `rules.le`: `a ≤ b` componentwise and `b - a` reads no unknown. -/
+def pruneBelow (a b : Exp) : Bool := a.knownGap b && Exp.one.le (b.sub a)
+
+/-- `rules._prune`: drop terms another term is `pruneBelow` (of two equal ones, the first is kept). -/
 def prune (terms : List Exp) : List Exp :=
-  let le (a b : Exp) : Bool := Exp.one.le (b.sub a)
   let idx := (List.range terms.length).zip terms
   idx.filterMap fun (i, t) =>
-    if idx.any (fun (j, u) => j != i && le t u && (decide (j < i) || !le u t)) then none else some t
+    if idx.any (fun (j, u) => j != i && pruneBelow t u && (decide (j < i) || !pruneBelow u t)) then none else some t
 
 /-- `rules.init_gain`: a sum of `size` independent random terms (the noise term of claims.SUM_OF_MEAN_PLUS_NOISE). -/
 def initGain (size : Exp) : Exp := size.smul (SUM_OF_MEAN_PLUS_NOISE.coef 1 "size")
