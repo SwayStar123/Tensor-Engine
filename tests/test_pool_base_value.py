@@ -9,7 +9,7 @@ import pytest
 import torch
 from scipy import integrate, stats
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.assumptions import POOL_OUTPUT_CHECK
 from tensor_engine.exponents import Mono
 from tensor_engine.crossover import FLOORED_DIVISOR
@@ -18,10 +18,12 @@ from tensor_engine.rules_data import _crossovers
 from tensor_engine.parameterization import DerivationError, require_branch
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import pool as pool_module
-from tensor_engine.primitives.base import (AT_LEAST, UNIT, Premise, declared_base, floor_bound, lower_premises,
-                                          premised_base)
+from tensor_engine.primitives.base import (AT_LEAST, UNIT, Premise, UnsupportedFirstStepError, declared_base,
+                                          floor_bound, lower_premises, premised_base)
 from tensor_engine.primitives.pool import LOGIT_SHARE, pool, tail_mean
 from tensor_engine.validate import ShippedModel, pool_output_floor
+from tests.first_step_graphs import pool_graph
+from tests.step_constants_cases import predict
 from tests.test_norm_eps_dominance import Replayed, _base_sizes
 
 D_IN, CHANNELS, BATCH, POSITIONS, SEEDS = 32, 8, 64, 64, 6
@@ -450,3 +452,10 @@ def test_a_downstream_location_clipped_to_the_pool_premised_end_is_read_as_under
         old.setattr(validate, "inherited_premises", own)
         assert location(_evidenced(d, Executed((), None, True, on_branch=frozenset(), above_eps=frozenset()))
                         ).crossover is not None
+
+
+def test_random_logits_of_a_shared_input_are_refused():
+    """The first step of values and logits read from one input has no closed form: refused, not read independent."""
+    refusal = "values and logits of one input: the joint law .* no closed form"
+    with pytest.raises(UnsupportedFirstStepError, match=refusal):
+        predict(pool_graph(shared=True), SGD, {"feats": 16, "d": 32, "d2": 64, "block": 4, "classes": 8}, {}, 4, 16)

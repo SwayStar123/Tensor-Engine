@@ -12,7 +12,7 @@ from tensor_engine.primitives import delta_rule, of
 from tensor_engine.primitives.delta_rule import INDEPENDENT_INPUTS, POOLED_GATE_ENERGY, gate_laws
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.test_delta_mixers_gate import BASE as MIXER_BASE, mixer
-from tests.test_recurrence import _mean_band
+from tests.test_delta_rule_gate_laws import _mean_band
 
 pytestmark = pytest.mark.torch_threads(1)
 

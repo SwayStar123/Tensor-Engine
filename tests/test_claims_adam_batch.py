@@ -39,6 +39,7 @@ from .adam_programs import (BETAS, D, EPS0, ETA, T, adam_hist, check_concentrati
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m
 
+
 B, DIM = 2, 2                                     # batch size, input dimension
 XS = ((1.0, 0.5), (-0.4, 1.2))                    # the training inputs x_b
 YS = (1.0, -1.0)                                  # labels: loss_b(f) = log(1 + exp(-y_b f))
