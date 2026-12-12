@@ -30,6 +30,7 @@ def Certified (i : Input) : Premise → Prop
   | .equal => Discharged i (fun a b => a = b)
   | .run => Discharged i (fun a b => i.seen i.clocks.first = H ∧ a < b ∧ b ≤ 1/2)
   | .gaussian => Law i
+  | .offset pass lhs => offset i = .offset pass lhs
   | .filterBase => i.clocks.base.isSome
   | .dominant | .hybrid => ¬i.zeroEps
   | _ => True
@@ -71,8 +72,15 @@ theorem granted_clock (i : Input) : Granted i (clockPremises i) := by
 
 theorem granted_offset (i : Input) (ps : List Premise) (h : Granted i ps) : Granted i (withOffset i ps) := by
   have ok : Certified i (offset i) ∧ ((offset i matches .offset ..) → i.clocks.base.isSome) := by
-    simp only [offset,Id.run,pure,Pure.pure]
-    cases hb : i.clocks.base <;> simp only [Option.isNone] <;> repeat' first | exact ⟨True.intro,by simp⟩ | split
+    generalize he : offset i = p
+    have eq := he
+    simp only [offset,Id.run,pure,Pure.pure] at he
+    cases hb : i.clocks.base <;> simp only [hb,Option.isNone] at he
+    all_goals
+      repeat' first
+      | (cases he
+         exact ⟨by first | exact eq | trivial,by simp⟩)
+      | split at he
   simp only [withOffset,granted_append,granted_when,granted_cons,granted_nil]
   exact ⟨⟨h,fun e => ok.2 (Bool.and_eq_true_iff.mp e).2⟩,ok.1,by simp⟩
 

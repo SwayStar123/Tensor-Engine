@@ -1,6 +1,6 @@
 /- Successful readings refer to the reports on the actual filters, at either the bound base
    or every open-box base. The stochastic laws are inputs, not inferred from the orders. -/
-import TensorEngine.Proofs.Core.TimeProgramDepend
+import TensorEngine.Proofs.Core.TimeFilter
 import TensorEngine.Proofs.Core.TimeProgramEvidence
 import TensorEngine.Proofs.Core.TimeProgramBox
 

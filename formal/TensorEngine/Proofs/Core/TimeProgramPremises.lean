@@ -1,5 +1,6 @@
 /- Premises for every emitted field, including partial successes. The exclusive limit is a row:
    fixed can carry the declared-response or fast-diffusion conditions as well. -/
+import TensorEngine.Proofs.Core.TimeProgramDepend
 import TensorEngine.Proofs.Core.TimeProgramOutput
 
 namespace TensorEngine.Core.Time.Program
@@ -182,6 +183,12 @@ private theorem filter_bound {ps : List Premise} {pass lhs} (he : offset i = .of
   intro p hp
   cases p <;> simp_all
 
+/-- Even on a refusal the reported numeric certificate has a defined power-sum quotient. -/
+theorem offset_sound {lhs} (h : Premise.offset true lhs ∈ (schedule i).rests) :
+    ∃ rho eps s3 s2, i.skew = some (rho,eps) ∧ i.sums = some (s3,s2) ∧ 0 < s2 ∧ 0 ≤ s3 ∧
+      (0 : ℝ) < (s2 : ℝ) ^ (3/2 : ℝ) ∧ (0 ≤ eps → ∀ x, InBox i.toDemand x → OffsetBound i rho eps s3 s2 x) :=
+  offset_pass (i := i) (lhs := lhs) ((schedule_certified i).2 _ h)
+
 theorem schedule_offset (ho : AnyOK (schedule i)) (hf : i.fixed) (hd : ¬i.declared) :
     offset i ∈ (schedule i).rests ∧
     ∀ pass lhs, offset i = .offset pass lhs → Premise.filterBase ∈ (schedule i).rests := by
@@ -301,12 +308,15 @@ theorem schedule_follows (h : Emitted i (schedule i) r x) (hw : regime i r.b = .
     cases bound <;> exact dep
   · exact (hne hw).elim
 
-/-- Only declared responses may give an lr without a gradient unit; they still cannot
-    supply a size which needs that unit. -/
+/-- A declared response can supply an lr without a gradient unit. Its size consumers
+    of nonzero total grade still need the unit. -/
 theorem schedule_units (h : Emitted i (schedule i) r x) :
-    readsUnit i r.g (schedule i) →
+    (¬i.declared ∧ (schedule i).lr.isOk) ∨ (r.g.1 + r.g.2 ≠ 0 ∧ (schedule i).update.isOk) ∨
+    (i.dominant ≠ some true ∧ (∃ g ∈ i.damping, g.1 + g.2 ≠ 0) ∧ (schedule i).eps.any (·.isOk)) →
     i.unit.isSome ∧ (i.unit ≠ some [] → Premise.units ∈ (schedule i).rests) := by
-  intro uses
+  intro consumer
+  have uses : readsUnit i r.g (schedule i) := by
+    simpa [readsUnit, Input.epsReadsUnit, readsGradient, List.any_eq_true, or_assoc, and_assoc] using consumer
   cases unit : i.unit with
   | some e =>
     refine ⟨rfl, fun hn => ?_⟩

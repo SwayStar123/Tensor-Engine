@@ -28,9 +28,8 @@ import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
 
-/-- Verified guarantees by op, as stated by the listed theorems (`Proofs/Core`, each axiom-checked in
-    `Proofs/Core/Axioms.lean`); `proved` answers one line per op. Not `cert`: a checked rule replay is not proved the
-    rule model's term (`Proofs/Core/Replay.lean`). -/
+/-- Each theorem guarantees only its stated property of a typed reply, not the entire op or its codec.
+    Checked in `Proofs/Core/Axioms.lean`. Not `cert`: rule replay need not be the rule model's term. -/
 def proved : List (String × List String) :=
   let scale := fun (ts : List String) => ts.map ("TensorEngine.Core.Scale." ++ ·)
   let reads := fun (t : String) => ["TensorEngine.Core.Reads." ++ t]
@@ -51,18 +50,17 @@ def proved : List (String × List String) :=
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
    ("time.dominant", time ["Program.dominant_sound"]),
-   ("time.schedule", time ["Program.class_is_pattern", "Program.prepare_spec", "Program.seen_order",
-     "Program.memory_checked", "Program.CheckedFilter.weights", "Program.schedule_trace", "Program.schedule_lr",
+   ("time.schedule", time ["Program.schedule_class", "Program.schedule_guards", "Program.schedule_certified",
+     "Program.schedule_weights", "Program.schedule_follows", "Program.schedule_units", "Program.schedule_lr",
      "Program.schedule_regime", "Program.schedule_rows", "Program.schedule_unasserted", "Program.schedule_gain",
      "Program.schedule_size", "Program.schedule_readout", "Program.schedule_decay", "Program.schedule_per_step",
      "Program.schedule_coupled", "Program.schedule_update", "Program.schedule_diffusion", "Program.schedule_eps",
-     "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset"]),
+     "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("time.clock", time ["clock_average", "clock_class", "clock_growing", "clock_batch", "clock_crossing",
      "clock_crossing_moves", "clock_no_average"]),
-   ("time.filter", time ["Clocks.den_ne", "geometric_fixed", "Memory.exponential", "Memory.residual",
-     "Filter.report_defined", "Filter.report_total", "Filter.report_ratio", "Filter.report_nonneg",
-     "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
+   ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
+     "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
 

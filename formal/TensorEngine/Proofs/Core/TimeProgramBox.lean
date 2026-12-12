@@ -273,7 +273,7 @@ private theorem offset_upper {i : Input} {rho eps s3 s2 : ℚ} (hk : i.skew = so
   rw [div_eq_mul_inv, ← Real.rpow_neg h2.le]
   simpa [neg_div, factors, prod, coord, mul_assoc, p, atPoint, Function.comp_def] using bound
 
-theorem offset_sound {i : Input} {lhs} (h : offset i = .offset true lhs) :
+theorem offset_pass {i : Input} {lhs} (h : offset i = .offset true lhs) :
     ∃ rho eps s3 s2, i.skew = some (rho,eps) ∧ i.sums = some (s3,s2) ∧ 0 < s2 ∧ 0 ≤ s3 ∧
       (0 : ℝ) < (s2 : ℝ) ^ (3/2 : ℝ) ∧ (0 ≤ eps → ∀ x, InBox i.toDemand x → OffsetBound i rho eps s3 s2 x) := by
   have hh := h
@@ -292,6 +292,7 @@ theorem offset_sound {i : Input} {lhs} (h : offset i = .offset true lhs) :
   · contradiction
   rename_i good
   simp at good
-  exact ⟨rho,eps,s3,s2,hk,hs,good.1,good.2,Real.rpow_pos_of_pos (by exact_mod_cast good.1) _,fun he _ => offset_upper hk he hs h⟩
+  exact ⟨rho,eps,s3,s2,hk,hs,good.1,good.2,Real.rpow_pos_of_pos (by exact_mod_cast good.1) _,
+    fun he _ => offset_upper hk he hs h⟩
 
 end TensorEngine.Core.Time.Program

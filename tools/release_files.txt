@@ -1299,6 +1299,8 @@ formal/TensorEngine/Proofs/Core/TimeOrder.lean
 formal/TensorEngine/Proofs/Core/TimePoly.lean
 formal/TensorEngine/Proofs/Core/TimeProgram.lean
 formal/TensorEngine/Proofs/Core/TimeProgramBox.lean
+formal/TensorEngine/Proofs/Core/TimeProgramDepend.lean
+formal/TensorEngine/Proofs/Core/TimeProgramEvidence.lean
 formal/TensorEngine/Proofs/Core/TimeProgramOutput.lean
 formal/TensorEngine/Proofs/Core/TimeProgramPremises.lean
 formal/TensorEngine/Proofs/Core/TimeProgramRead.lean

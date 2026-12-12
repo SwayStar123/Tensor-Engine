@@ -1,7 +1,7 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
-into a shared library (`tools/build_core.py`) and called through ctypes. The ops `Proofs/Core` proves sound, on parsed
-requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not); the text protocol, its
-parser and the decoding here (through `exponents.normal`) are not.
+into a shared library (`tools/build_core.py`) and called through ctypes. `proved` lists theorems for properties of
+typed replies. They do not cover the text protocol, parser or decoding here. The certificate checker's LP layer
+is also proved, but not its rule replay.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
@@ -118,7 +118,7 @@ def ask(text: str) -> str:
 
 @lru_cache(maxsize=None)
 def proved() -> dict[str, tuple[str, ...]]:
-    """Each op the core proves sound, its soundness theorems (`Core/Api.lean`'s `proved`); none without the core."""
+    """Only the listed theorems' conclusions are guaranteed, not every property of an op. Empty without the core."""
     if _LIB is None:
         return {}
     return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}

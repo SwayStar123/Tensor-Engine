@@ -73,6 +73,16 @@ namespace TensorEngine.Core.Time
 #print axioms Program.CheckedFilter.weights
 #print axioms Program.prepare_spec
 #print axioms Program.schedule_trace
+#print axioms Program.clock_bound_spec
+#print axioms Program.law_of_gaussian
+#print axioms Program.varies_depends
+#print axioms Program.follows_live
+#print axioms Program.schedule_follows
+#print axioms Program.schedule_class
+#print axioms Program.schedule_guards
+#print axioms Program.schedule_certified
+#print axioms Program.schedule_units
+#print axioms Program.schedule_weights
 #print axioms Program.schedule_lr
 #print axioms Program.schedule_regime
 #print axioms Program.schedule_unasserted

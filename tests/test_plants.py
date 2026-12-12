@@ -5,7 +5,7 @@ or a lambda named check / checked / verify...; a def whose return annotation nam
 verdict names its polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to
 judge; in `LAYER`, where every def states its return type, every def returning ``bool``; in `RENDERERS`, every
 public function that raises; in `tensor_engine`, every def whose own body raises a refusal (`Found.refuses`); and
-every def nested in a check whose own body raises or asserts; but not a check the verified core decides (`proved`). A
+every nested def in a check that raises or asserts, except direct replies with registered guarantees (`proved`). A
 case passes only through the watched call: its verdict is what the check's outermost call returned, read from a copy
 taken as it returned, and its exception what unwound from that call; a raise or assert is credited only to the call
 whose own frame raised it there. A clean reading must be silent (a `CheckReading` confirmed) and a fired reading a
@@ -228,8 +228,8 @@ def _the_reply(value: ast.AST | None, module: str) -> bool:
 
 
 def proved(found: Found) -> bool:
-    """Whether the verified core decides ``found``: it judges nothing itself (no raise or assert of its own) and every
-    return is the reply, as it came, to a request for an op the compiled core proves sound (`core.proved`)."""
+    """A direct reply with no local judgment is exempt if the op has registered guarantees.
+    Only the properties stated by the theorems in `core.proved` are proved."""
     ops, returns = requested(found), [node for node in found.own() if isinstance(node, ast.Return)]
     body = getattr(found.node, "body", None)
     ends = isinstance(body, list) and isinstance(body[-1], ast.Return)      # no path falls off its end
