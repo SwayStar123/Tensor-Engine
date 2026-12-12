@@ -28,20 +28,6 @@ lemma norm_picked_le_reduced (S : Finset (Fin k)) (u : Row (Fintype.card ↑S)) 
   · simpa using norm_nonneg u
   · simpa using norm_nonneg u
 
-/-- The positive and singular restrictions, reassembled, recover the original row. -/
-lemma merge_picks (P : Program M L) (k : ℕ) (u : Row k) :
-    P.merge k (pick (P.pos k) u) (pick (P.deadAt Set.univ k) u) = u := by
-  funext i
-  by_cases hi : i ∈ P.pos k
-  · simp only [Program.merge,hi,if_true]
-    exact picked_pick_of_mem _ _ _ hi
-  · have hz : P.pivot i.val = 0 := le_antisymm
-      (le_of_not_gt fun hp => hi (Finset.mem_filter.2 ⟨Finset.mem_univ _,hp⟩))
-      (integral_nonneg fun _ => sq_nonneg _)
-    have hm : i ∈ P.deadAt Set.univ k := by simp [Program.deadAt,Program.zeros,hz]
-    simp only [Program.merge,hi,if_false]
-    exact picked_pick_of_mem _ _ _ hm
-
 /-- The reassembled row is bounded by the sum of the two coordinate norms. -/
 lemma norm_merge_le (P : Program M L) (k : ℕ) (u : Row (Fintype.card ↑(P.pos k)))
     (v : Row (Fintype.card ↑(P.deadAt Set.univ k))) :
@@ -52,33 +38,54 @@ lemma norm_merge_le (P : Program M L) (k : ℕ) (u : Row (Fintype.card ↑(P.pos
   · exact (norm_picked_le_reduced _ _ _).trans (le_add_of_nonneg_right (norm_nonneg v))
   · exact (norm_picked_le_reduced _ _ _).trans (le_add_of_nonneg_left (norm_nonneg u))
 
-/-- Restricting a selected family to an earlier prefix cannot increase its norm. -/
-lemma norm_pick_restr_le {j : ℕ} (hjk : j ≤ k)
-    (S : Finset (Fin j)) (T : Finset (Fin k)) (hST : ∀ i ∈ S, i.castLE hjk ∈ T) (u : Row k) :
-    ‖pick S (GenX.restrRow hjk u)‖ ≤ ‖pick T u‖ := by
-  refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => ?_
-  let a := (Fintype.equivFin ↑S).symm i
-  have hA := hST a.val a.property
-  have he : pick S (GenX.restrRow hjk u) i = picked T (pick T u) (a.val.castLE hjk).val :=
-    (picked_pick_of_mem T u (a.val.castLE hjk) hA).symm
-  rw [he]
-  exact norm_picked_le_reduced _ _ _
-
-private lemma restricted_picked_pos {j : ℕ} (hjk : j ≤ k) (w : Row k) {a : ℕ} (ha : a < j) :
-    picked (P.pos j) (pick (P.pos j) (GenX.restrRow hjk w)) a =
-      picked (P.pos k) (pick (P.pos k) w) a := by
+lemma restricted_picked_pos (pivot : ℕ → ℝ) {j : ℕ} (hjk : j ≤ k) (w : Row k) {a : ℕ} (ha : a < j) :
+    picked (positiveSlots pivot j) (pick (positiveSlots pivot j) (GenX.restrRow hjk w)) a =
+      picked (positiveSlots pivot k) (pick (positiveSlots pivot k) w) a := by
   classical
   let i : Fin j := ⟨a,ha⟩
   let I : Fin k := i.castLE hjk
-  by_cases h : 0 < P.pivot a
-  · have hi : i ∈ P.pos j := by simp [Program.pos,i,h]
-    have hI : I ∈ P.pos k := by simp [Program.pos,I,i,h]
+  by_cases h : 0 < pivot a
+  · have hi : i ∈ positiveSlots pivot j := by simp [positiveSlots,i,h]
+    have hI : I ∈ positiveSlots pivot k := by simp [positiveSlots,I,i,h]
     exact (picked_pick_of_mem _ _ i hi).trans (picked_pick_of_mem _ _ I hI).symm
-  · have hi : i ∉ P.pos j := by simp [Program.pos,i,h]
-    have hI : I ∉ P.pos k := by simp [Program.pos,I,i,h]
+  · have hi : i ∉ positiveSlots pivot j := by simp [positiveSlots,i,h]
+    have hI : I ∉ positiveSlots pivot k := by simp [positiveSlots,I,i,h]
     have hk : a < k := ha.trans_le hjk
-    have hI' : (⟨a,hk⟩ : Fin k) ∉ P.pos k := by simp [Program.pos,h]
+    have hI' : (⟨a,hk⟩ : Fin k) ∉ positiveSlots pivot k := by simp [positiveSlots,h]
     simp [picked,ha,hk,i,hi,hI']
+
+/-- Restricting an exactly reconstructed row preserves its earlier reconstructed coordinates. -/
+lemma restrict_rebuild (pivot : ℕ → ℝ) (keep : ℕ → Finset ℕ)
+    (hkeep : ∀ i, ∀ a ∈ keep i, a < i) (dead : Set ℕ) (c : Coefficients L) {j : ℕ} (hjk : j ≤ k)
+    (w : Row k) (t : Row L)
+    (hw : w = rebuildRow (positiveSlots pivot k) (zeroSlots pivot dead k) keep (fun a => c a t)
+       (pick (positiveSlots pivot k) w) (pick (zeroSlots pivot dead k) w)) :
+    let v := GenX.restrRow hjk w
+    v = rebuildRow (positiveSlots pivot j) (zeroSlots pivot dead j) keep (fun a => c a t)
+       (pick (positiveSlots pivot j) v) (pick (zeroSlots pivot dead j) v) := by
+  classical
+  let v := GenX.restrRow hjk w
+  funext i
+  let I : Fin k := i.castLE hjk
+  have hOld := congrFun hw I
+  have hPos : I ∈ positiveSlots pivot k ↔ i ∈ positiveSlots pivot j := by simp [positiveSlots,I]
+  have hDead : I ∈ zeroSlots pivot dead k ↔ i ∈ zeroSlots pivot dead j := by
+    simp [zeroSlots,I]
+  by_cases hp : i ∈ positiveSlots pivot j
+  · simp only [rebuildRow,hp,if_true]
+    exact (picked_pick_of_mem _ v i hp).symm
+  · by_cases hd : i ∈ zeroSlots pivot dead j
+    · simp only [rebuildRow,hp,hd,if_false,if_true]
+      exact (picked_pick_of_mem _ v i hd).symm
+    · have hp' : I ∉ positiveSlots pivot k := fun h => hp (hPos.1 h)
+      have hd' : I ∉ zeroSlots pivot dead k := fun h => hd (hDead.1 h)
+      simp only [rebuildRow,hp',hd',if_false] at hOld
+      simp only [rebuildRow,hp,hd,if_false]
+      change w I = _
+      rw [hOld]
+      apply Finset.sum_congr rfl
+      intro a ha
+      rw [restricted_picked_pos pivot hjk w ((hkeep _ a ha).trans i.isLt)] <;> rfl
 
 /-- Restricting an exactly reconstructed row preserves its earlier reconstructed coordinates. -/
 lemma restrRow_embed_of_eq {j : ℕ} {dead : Set ℕ} {c : Coefficients L} (hjk : j ≤ k)
@@ -86,29 +93,8 @@ lemma restrRow_embed_of_eq {j : ℕ} {dead : Set ℕ} {c : Coefficients L} (hjk 
     (hw : w = P.embed dead c k t (pick (P.pos k) w) (pick (P.deadAt dead k) w)) :
     let v := GenX.restrRow hjk w
     v = P.embed dead c j t (pick (P.pos j) v) (pick (P.deadAt dead j) v) := by
-  classical
-  let v := GenX.restrRow hjk w
-  funext i
-  let I : Fin k := i.castLE hjk
-  have hOld := congrFun hw I
-  have hPos : I ∈ P.pos k ↔ i ∈ P.pos j := by simp [Program.pos,I]
-  have hDead : I ∈ P.deadAt dead k ↔ i ∈ P.deadAt dead j := by
-    simp [Program.deadAt,Program.zeros,I]
-  by_cases hp : i ∈ P.pos j
-  · simp only [Program.embed,hp,if_true]
-    exact (picked_pick_of_mem _ v i hp).symm
-  · by_cases hd : i ∈ P.deadAt dead j
-    · simp only [Program.embed,hp,hd,if_false,if_true]
-      exact (picked_pick_of_mem _ v i hd).symm
-    · have hp' : I ∉ P.pos k := fun h => hp (hPos.1 h)
-      have hd' : I ∉ P.deadAt dead k := fun h => hd (hDead.1 h)
-      simp only [Program.embed,hp',hd',if_false] at hOld
-      simp only [Program.embed,hp,hd,if_false]
-      change w I = _
-      rw [hOld]
-      apply Finset.sum_congr rfl
-      intro a ha
-      rw [restricted_picked_pos hjk w ((Programs.Measurable.mem_retained_iff.1 ha).1.trans i.isLt)] <;> rfl
+  exact restrict_rebuild P.pivot P.same (fun _ _ ha => (Programs.Measurable.mem_retained_iff.1 ha).1)
+    dead c hjk w t hw
 
 /-- Project a reduced row to the positive coordinates visible at an earlier step. -/
 def Program.restrictPositiveRow (P : Program M L) (j k : ℕ) (v : Row (Fintype.card ↑(P.pos k))) :
@@ -134,7 +120,7 @@ lemma restrictPositiveRow_pick (P : Program M L) {j k : ℕ} (hj : j ≤ k) (u :
   funext i
   let a := (Fintype.equivFin ↑(P.pos j)).symm i
   have hA : a.val.castLE hj ∈ P.pos k := by
-    simpa [Program.pos] using a.property
+    simpa [Program.pos, positiveSlots] using a.property
   exact picked_pick_of_mem _ _ _ hA
 
 /-- The positive rows supplied to the embedding are recovered verbatim by projection. -/
@@ -145,7 +131,7 @@ lemma pick_embed_pos {dead : Set ℕ} {c : Coefficients L} (t : Row L)
   let a := (Fintype.equivFin ↑(P.pos k)).symm i
   have ha : a.val ∈ P.pos k := a.property
   change P.embed dead c k t u v a.val = u i
-  simp [Program.embed,picked,a,ha,a.val.isLt]
+  simp [Program.embed, rebuildRow,picked,a,ha,a.val.isLt]
 
 /-- The dead rows supplied to the embedding are recovered verbatim by projection. -/
 lemma pick_embed_dead {dead : Set ℕ} {c : Coefficients L} (t : Row L)
@@ -156,37 +142,10 @@ lemma pick_embed_dead {dead : Set ℕ} {c : Coefficients L} (t : Row L)
   let a := (Fintype.equivFin ↑(P.deadAt dead k)).symm i
   have ha : a.val ∈ P.deadAt dead k := a.property
   have hz : P.pivot a.val.val = 0 := by
-    have hz : a.val ∈ P.zeros k ∧ a.val.val ∈ dead := by
-      simpa only [Program.deadAt,Finset.mem_filter] using ha
-    exact (Finset.mem_filter.1 hz.1).2
-  have hp : a.val ∉ P.pos k := by simp [Program.pos,hz]
+    exact (Finset.mem_filter.1 ha).2.1
+  have hp : a.val ∉ P.pos k := by simp [Program.pos, positiveSlots,hz]
   change P.embed dead c k t u v a.val = v i
-  simp [Program.embed,picked,a,ha,hp,a.val.isLt]
-
-lemma pick_merge_dead (P : Program M L) (k : ℕ)
-    (u : Row (Fintype.card ↑(P.pos k))) (v : Row (Fintype.card ↑(P.deadAt Set.univ k))) :
-    pick (P.deadAt Set.univ k) (P.merge k u v) = v := by
-  classical
-  have he := pick_embed_dead (P := P) (dead := Set.univ) (c := fun _ _ => 0) (0 : Row L) u v
-  have hh : P.embed Set.univ (fun _ _ => 0) k 0 u v = P.merge k u v := by
-    funext i
-    by_cases hi : i ∈ P.pos k
-    · simp [Program.embed, Program.merge, hi]
-    · have hz : P.pivot i.val = 0 := le_antisymm
-        (le_of_not_gt fun hp => hi (Finset.mem_filter.2 ⟨Finset.mem_univ _,hp⟩))
-        (integral_nonneg fun _ => sq_nonneg _)
-      have hm : i ∈ P.deadAt Set.univ k := by simp [Program.deadAt,Program.zeros,hz]
-      simp [Program.embed,Program.merge,hi,hm]
-  rwa [hh] at he
-
-lemma pick_merge_pos (P : Program M L) (k : ℕ)
-    (u : Row (Fintype.card ↑(P.pos k))) (v : Row (Fintype.card ↑(P.deadAt Set.univ k))) :
-    pick (P.pos k) (P.merge k u v) = u := by
-  funext i
-  let a := (Fintype.equivFin ↑(P.pos k)).symm i
-  have ha : a.val ∈ P.pos k := a.property
-  change P.merge k u v a.val = u i
-  simp [Program.merge,picked,a,ha,a.val.isLt]
+  simp [Program.embed, rebuildRow,picked,a,ha,hp,a.val.isLt]
 
 lemma sum_picked_coords {d : ℕ} (S : Finset (Fin d)) (u : Row (Fintype.card ↑S))
     (f : Fin d → ℝ) :
