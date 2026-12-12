@@ -134,14 +134,15 @@ def test_full_selection_follows_the_executed_count():
     from types import SimpleNamespace
     from tensor_engine import Graph, Mono
     from tensor_engine.defn.laws import Law, Selected
-    from tensor_engine.defn.term import Sel, walk
+    from tensor_engine.defn.term import Sel
     from tensor_engine.graph import AVERAGED, DENSE
 
     g = Graph()
     n, d = g.dim("members", base_size=3), g.dim("features", base_size=2)
     s, v = g.input("s", n, encoding=DENSE), g.input("v", (n, d), encoding=DENSE)
-    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1., dtype=torch.float64, ratios={})
-    xs = [torch.ones(1, 1, 3), torch.arange(6.).reshape(1, 1, 3, 2)]
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1., dtype=torch.float64, ratios={},
+                          buffer=None)
+    xs = [torch.ones(1, 1, 3, dtype=ctx.dtype), torch.arange(6, dtype=ctx.dtype).reshape(1, 1, 3, 2)]
     for k in (3, 2):
         op = g.route(s, v, n, Mono(), f"y{k}", top_base_size=k, normalize=False).producer
         op.attrs["selects_all"] = k != 3
@@ -171,3 +172,15 @@ def test_a_statistic_needs_no_display_name_to_count_its_coordinates():
     square, = (t for t in walk(definition.out) if isinstance(t, term.Red))
     total, = counts.forward_sums(op, term.Defn(replace(square, name=None)), ())
     assert total.axes == (("in", 0, 0),) and total.length == d.size and not total.bounded
+
+
+def test_fixed_spatial_axes_need_no_scaling_accumulation():
+    from tensor_engine import Graph, Mono
+    from tensor_engine.graph import DENSE
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", d, Mono(), Mono())
+    pooled = g.spatial_pool(x, "avg", {"kind": "adaptive_avg", "output_size": (1, 1)})
+    assert of(pooled.producer).forward_sums(pooled.producer) == ()
