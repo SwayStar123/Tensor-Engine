@@ -856,6 +856,8 @@ def expected_l1(law: GradientLaw) -> float:
     def entry(col):
         if x is None:
             return c * d.rms * col.root
+        if law.uses == 1:            # one outer product, independent of trace rounding
+            return d.abs * col.root
         # A window's taps need not see the same number of uses. Apply the coherence ratio
         # to each column's count, just as _noise_f2 scales each column's energy.
         n, source = col.root_source if isinstance(col.root_source, tuple) else (law.uses, x)
