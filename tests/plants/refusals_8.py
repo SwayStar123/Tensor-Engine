@@ -274,6 +274,7 @@ NUMERICS = {
     "tensor_engine.constants:_correlation": (
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError),
+        *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError),
         *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
     "tensor_engine.constants:_derivative": guards(_declared_derivative, ("relu",), [("relu", True)], DerivationError),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
