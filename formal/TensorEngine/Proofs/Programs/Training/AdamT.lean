@@ -222,7 +222,7 @@ theorem rsA_moment_bound (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (hβ�
 
 theorem rsA_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) {η ε β₁ β₂ : ℝ}
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
-    (T : ℕ) (θ0 : ℕ → ℝ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
+    (T : ℕ) (θ0 : ParT T) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
     (hrule : ∀ F, LocReg (Θ := ParT T) F θ0 → P F → LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) θ0)
     (hP : ∀ s b, b < B → (s + 1) * B ≤ T → P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ B ξs s θ r).u (ξs b))) :
     ∀ t, t * B ≤ T →
@@ -233,7 +233,7 @@ theorem rsA_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ
       LocReg (Θ := ParT T) (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).mv) θ0 ∧
       LocReg (Θ := ParT T) (fun θ r => (rsA φ φ' η ε β₁ β₂ B ξs t θ r).Nv) θ0
   | 0, _ => ⟨fun j => ⟨LocReg.of_pl (pseudoLipschitz_coord j.castSucc), LocReg.const 0, LocReg.const 0⟩,
-      LocReg.of_pl (pseudoLipschitz_coord (Fin.last d)), LocReg.const 0, LocReg.const 0⟩
+      reg_vrow, LocReg.const 0, LocReg.const 0⟩
   | t + 1, ht => by
       obtain ⟨hj, hv, hmv, hNv⟩ := rsA_reg_le hφ hβ₁ hβ₁' hβ₂ hβ₂' hε B ξs T θ0 P hrule hP t (by nlinarith)
       set S := fun θ r => rsA φ φ' η ε β₁ β₂ B ξs t θ r
@@ -242,14 +242,14 @@ theorem rsA_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ
         ParT.coord (by rw [Finset.mem_range] at hb; nlinarith)
       have hgu : ∀ j, LocReg (Θ := ParT T) (fun θ r => (∑ b ∈ Finset.range B, θ (t * B + b) * ((S θ r).v
           * φ' (hu (S θ r).u (ξs b))) * (ξs b j * (1 / Real.sqrt d))) / B) θ0 := fun j =>
-        ((LocReg.finset_sum (Finset.range B) fun b hb =>
+        (LocReg.finset_sum (Finset.range B) fun b hb =>
           ((hc b hb).mul (hv.mul (hrule _ (hh b) (hP t b (Finset.mem_range.1 hb) ht)))).mul
-            (LocReg.const (ξs b j * (1 / Real.sqrt d)))).mul (LocReg.const (1 / (B : ℝ)))).congr fun θ r => by ring
+            (LocReg.const (ξs b j * (1 / Real.sqrt d)))).div_const B
       have hgv : LocReg (Θ := ParT T) (fun θ r => (∑ b ∈ Finset.range B, θ (t * B + b) * φ (hu (S θ r).u (ξs b))) / B) θ0 :=
-        ((LocReg.finset_sum (Finset.range B) fun b hb => (hc b hb).mul ((hh b).comp hφ)).mul
-          (LocReg.const (1 / (B : ℝ)))).congr fun θ r => by ring
+        (LocReg.finset_sum (Finset.range B) fun b hb => (hc b hb).mul ((hh b).comp hφ)).div_const B
       have step : ∀ (mF NF gF uF : (ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ),
-          LocReg (Θ := ParT T) mF θ0 → LocReg (Θ := ParT T) NF θ0 → LocReg (Θ := ParT T) gF θ0 → LocReg (Θ := ParT T) uF θ0 →
+          LocReg (Θ := ParT T) mF θ0 → LocReg (Θ := ParT T) NF θ0 →
+          LocReg (Θ := ParT T) gF θ0 → LocReg (Θ := ParT T) uF θ0 →
           LocReg (Θ := ParT T) (fun θ r => β₁ * mF θ r + (1 - β₁) * gF θ r) θ0 ∧
           LocReg (Θ := ParT T) (fun θ r => Real.sqrt (β₂ * NF θ r ^ 2 + (1 - β₂) * gF θ r ^ 2)) θ0 ∧
           LocReg (Θ := ParT T) (fun θ r => uF θ r - η * ((β₁ * mF θ r + (1 - β₁) * gF θ r) / (1 - β₁ ^ (t + 1))
@@ -299,12 +299,11 @@ theorem adamT_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → �
   refine ⟨hchi, fun t x ht => ?_, fun t x ht => ?_⟩
   · obtain ⟨hj, hv, -⟩ := hrows (t * B) ht t le_rfl
     have hL := lln_param_reg (hv.mul ((reg_hu (fun j => (hj j).1) x).comp hφ))
-      (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (ParT.tendsto fun s hs => hchi s (by omega))
+      (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (ParT.tendsto fun s hs => hchi s (hs.le.trans ht))
     exact CvP.congr (fun n E => (out_trajA_eq φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E t x).symm) hL
   · obtain ⟨hj, -⟩ := hrows (t * B) ht t le_rfl
-    have h0 : LocReg (Θ := ParT (t * B)) (fun _ r => hu (Fin.init r) x) θs :=
-      reg_hu (fun j => LocReg.of_pl (pseudoLipschitz_coord j.castSucc)) x
-    have hL := lln_param_reg ((reg_hu (fun j => (hj j).1) x).sub h0).sq (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (ParT.tendsto fun s hs => hchi s (by omega))
+    have hL := lln_param_reg ((reg_hu (fun j => (hj j).1) x).sub (reg_hrow x)).sq
+      (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (ParT.tendsto fun s hs => hchi s (hs.le.trans ht))
     refine CvP.congr (fun n E => ?_) hL
     rw [Ops.meanSquare_eq]
     congr 1
@@ -327,7 +326,8 @@ theorem adamT_limit {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ L�
         (fun n E => Ops.meanSquare n (fun i => hid (trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U x i - hid (Ue E) x i))
         (∫ r, (hu (rsA φ φ' η ε β₁ β₂ B ξs t (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r).u x
           - hu (Fin.init r) x) ^ 2 ∂(stdPi (d + 1)))) := by
-  have h := fun H => adamT_limit_of_rule_le (B := B) (η := η) hφ hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs H (fun _ => True) (fun _ _ hF _ => hF.comp hφ')
+  have h := fun H => adamT_limit_of_rule_le (B := B) (η := η) hφ hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs H
+    (fun _ => True) (fun _ _ hF _ => hF.comp hφ')
     (fun _ _ _ _ => trivial)
   exact ⟨fun p => (h p).1 p le_rfl, fun t x => (h _).2.1 t x le_rfl, fun t x => (h _).2.2 t x le_rfl⟩
 

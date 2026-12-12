@@ -21,10 +21,14 @@ instance (T : ℕ) : SeminormedAddCommGroup (ParT T) :=
 
 variable {T k : ℕ}
 
+def pd (T : ℕ) (θ θ' : ℕ → ℝ) : ℝ := ‖fun i : Fin T => θ i - θ' i‖
+
+lemma ParT.norm_sub (θ θ' : ParT T) : ‖θ - θ'‖ = pd T θ θ' := rfl
+
 lemma ParT.coord {θ₀ : ParT T} {s : ℕ} (hs : s < T) :
     LocReg (K := k) (fun θ _ => θ s) θ₀ :=
   LocReg.param fun θ θ' => by
-    rw [← Real.norm_eq_abs]
+    rw [ParT.norm_sub, ← Real.norm_eq_abs]
     exact norm_le_pi_norm (fun i : Fin T => θ i - θ' i) ⟨s, hs⟩
 
 lemma ParT.tendsto {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}

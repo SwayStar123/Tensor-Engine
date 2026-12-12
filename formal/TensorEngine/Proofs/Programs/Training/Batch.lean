@@ -126,13 +126,13 @@ theorem chiHatB_eq {n : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ
   rfl
 
 theorem rsB_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (η : ℝ) (B : ℕ)
-    (ξs : ℕ → Fin d → ℝ) (T : ℕ) (θ0 : ℕ → ℝ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
+    (ξs : ℕ → Fin d → ℝ) (T : ℕ) (θ0 : ParT T) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
     (hrule : ∀ F, LocReg (Θ := ParT T) F θ0 → P F → LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) θ0)
     (hP : ∀ s b, b < B → (s + 1) * B ≤ T → P (fun θ r => hu (rsB φ φ' η B ξs s θ r).1 (ξs b))) :
     ∀ t, t * B ≤ T → (∀ j, LocReg (Θ := ParT T) (fun θ r => (rsB φ φ' η B ξs t θ r).1 j) θ0) ∧
       LocReg (Θ := ParT T) (fun θ r => (rsB φ φ' η B ξs t θ r).2) θ0
   | 0, _ => ⟨fun j => LocReg.of_pl (pseudoLipschitz_coord j.castSucc),
-      LocReg.of_pl (pseudoLipschitz_coord (Fin.last d))⟩
+      reg_vrow⟩
   | t + 1, ht => by
       obtain ⟨hu', hv⟩ := rsB_reg_le hφ η B ξs T θ0 P hrule hP t (by nlinarith)
       have hh : ∀ b, LocReg (Θ := ParT T) (fun θ r => hu (rsB φ φ' η B ξs t θ r).1 (ξs b)) θ0 := fun b => reg_hu hu' (ξs b)
@@ -142,13 +142,9 @@ theorem rsB_reg_le {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ
       · have hs := LocReg.finset_sum (Finset.range B) fun b hb =>
           ((hc b hb).mul (hv.mul (hrule _ (hh b) (hP t b (Finset.mem_range.1 hb) ht)))).mul
             (LocReg.const (ξs b j * (1 / Real.sqrt d)))
-        exact ((hu' j).sub ((hs.mul (LocReg.const (1 / (B : ℝ)))).const_mul η)).congr fun θ r => by
-          simp only [rsB]
-          ring
+        exact (hu' j).sub ((hs.div_const B).const_mul η)
       · have hs := LocReg.finset_sum (Finset.range B) fun b hb => (hc b hb).mul ((hh b).comp hφ)
-        exact (hv.sub ((hs.mul (LocReg.const (1 / (B : ℝ)))).const_mul η)).congr fun θ r => by
-          simp only [rsB]
-          ring
+        exact hv.sub ((hs.div_const B).const_mul η)
 
 theorem batchSGD_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ : ℝ}
     (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hℓ : ∀ b, Continuous (dloss b)) (η : ℝ) {B : ℕ}
@@ -167,24 +163,23 @@ theorem batchSGD_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ �
         (∫ r, (hu (rsB φ φ' η B ξs t (thetaStarB φ φ' dloss η B ξs) r).1 x - hu (Fin.init r) x) ^ 2
           ∂(stdPi (d + 1)))) := by
   set θs := thetaStarB φ φ' dloss η B ξs
-  have hrows : ∀ T t, t * B ≤ T → T ≤ H → (∀ j, LocReg (Θ := ParT T) (fun θ r => (rsB φ φ' η B ξs t θ r).1 j) θs) ∧
-      LocReg (Θ := ParT T) (fun θ r => (rsB φ φ' η B ξs t θ r).2) θs := fun T t ht hT =>
-    rsB_reg_le hφ η B ξs T θs P (hrule T) (fun s b hb hs => hP s b hb (hs.trans hT)) t ht
+  have hrows := fun T (hT : T ≤ H) =>
+    rsB_reg_le hφ η B ξs T θs P (hrule T) (fun s b hb hs => hP s b hb (hs.trans hT))
   have hchi : ∀ p, p ≤ H → CvP (fun n => Limits.weightLaw n (d + 1)) (fun _ E => chiHatB φ φ' dloss η B ξs E p) (θs p) := by
     intro p hp
     refine rowProg_limit (fun p => dloss (p % B)) (fRowB φ φ' η B ξs) (fun p => (hℓ _).continuousAt)
-      (progStar_eq _ _ (fRowB_congr φ φ' η B ξs)) H (fun p hp => ?_) (fun n E p => chiHatB_eq φ φ' dloss η ξs E p) p hp
-    obtain ⟨hu', hv⟩ := hrows p (p / B) (Nat.div_mul_le_self p B) hp
+      (progStar_eq _ _ (fRowB_congr φ φ' η B ξs)) H (fun p hp => ?_)
+      (fun n E p => chiHatB_eq φ φ' dloss η ξs E p) p hp
+    obtain ⟨hu', hv⟩ := hrows p hp (p / B) (Nat.div_mul_le_self p B)
     exact hv.mul ((reg_hu hu' _).comp hφ)
   refine ⟨hchi, fun t x ht => ?_, fun t x ht => ?_⟩
-  · obtain ⟨hu', hv⟩ := hrows (t * B) t le_rfl ht
+  · obtain ⟨hu', hv⟩ := hrows (t * B) ht t le_rfl
     have hL := lln_param_reg (hv.mul ((reg_hu hu' x).comp hφ)) (θ := fun n E => chiHatB φ φ' dloss η B ξs E)
-      (ParT.tendsto fun s hs => hchi s (by omega))
+      (ParT.tendsto fun s hs => hchi s (hs.le.trans ht))
     exact CvP.congr (fun n E => (out_trajB_eq φ φ' dloss η ξs E t x).symm) hL
-  · obtain ⟨hu', -⟩ := hrows (t * B) t le_rfl ht
-    have h0 : LocReg (Θ := ParT (t * B)) (fun _ r => hu (Fin.init r) x) θs :=
-      reg_hu (fun j => LocReg.of_pl (pseudoLipschitz_coord j.castSucc)) x
-    have hL := lln_param_reg ((reg_hu hu' x).sub h0).sq (θ := fun n E => chiHatB φ φ' dloss η B ξs E) (ParT.tendsto fun s hs => hchi s (by omega))
+  · obtain ⟨hu', -⟩ := hrows (t * B) ht t le_rfl
+    have hL := lln_param_reg ((reg_hu hu' x).sub (reg_hrow x)).sq
+      (θ := fun n E => chiHatB φ φ' dloss η B ξs E) (ParT.tendsto fun s hs => hchi s (hs.le.trans ht))
     refine CvP.congr (fun n E => ?_) hL
     rw [Ops.meanSquare_eq]
     congr 1
@@ -206,7 +201,8 @@ theorem batchSGD_limit {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ
         (fun n E => Ops.meanSquare n (fun i => hid (trajB φ φ' dloss η B ξs E t).1 x i - hid (Ue E) x i))
         (∫ r, (hu (rsB φ φ' η B ξs t (thetaStarB φ φ' dloss η B ξs) r).1 x - hu (Fin.init r) x) ^ 2
           ∂(stdPi (d + 1)))) := by
-  have h := fun H => batchSGD_limit_of_rule_le (B := B) hφ hℓ η ξs H (fun _ => True) (fun _ _ hF _ => hF.comp hφ') (fun _ _ _ _ => trivial)
+  have h := fun H => batchSGD_limit_of_rule_le (B := B) hφ hℓ η ξs H
+    (fun _ => True) (fun _ _ hF _ => hF.comp hφ') (fun _ _ _ _ => trivial)
   exact ⟨fun p => (h p).1 p le_rfl, fun t x => (h _).2.1 t x le_rfl, fun t x => (h _).2.2 t x le_rfl⟩
 
 /-- **Batch SGD, T steps, relu-type φ'** (bounded, measurable, Lipschitz on each side of 0; relu' = 1[x > 0]
