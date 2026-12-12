@@ -99,9 +99,9 @@ def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
     assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
 
 
-def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exactly(monkeypatch):
-    """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) only within
-    a `free` block's budget (four times the bound): solved exactly at the plain sweeps' limit, not left approaching."""
+def test_only_concrete_scales_need_to_fit_the_size_bound(monkeypatch):
+    """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) does not:
+    solved exactly at the plain sweeps' limit, not left approaching."""
     sizes = {True: 0, False: 0}
     normal = exponents.normal
 
@@ -113,7 +113,7 @@ def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exact
     monkeypatch.setattr(exponents, "normal", spied)
     monkeypatch.setattr(exponents, "MAX_MONOMIALS", 12)
     assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
-    assert sizes[False] <= 12 < sizes[True] <= 4 * 12
+    assert sizes[False] <= 12 < sizes[True] == 16
 
 
 CAPPED = "a reduced scale of 4 monomials (more than 3)"
@@ -448,7 +448,6 @@ def test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone(monkeypatch):
         state = _bumped(*state)
     assert state[0].get("width") > 4
     monkeypatch.setattr(solve, "_pass", sweep)
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
     _solve_refused(monkeypatch)
     with fixpoint.bounded() as raised:
         ctx, *_ = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
@@ -467,7 +466,6 @@ def test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read(monkeypatch):
                                                                                                "y": y}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
     _solve_refused(monkeypatch)
     with fixpoint.bounded() as raised:
         ctx, *_ = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
@@ -500,13 +498,14 @@ def test_inside_bounded_a_solve_that_bounded_nothing_must_be_a_fixed_point(monke
         _swept_channels(lambda x, y: (mono_max([n(width=1), n(width=1) + x / 2]), n()), monkeypatch)
 
 
-def test_a_free_pass_s_solve_takes_its_budget():
-    """A scale of 34 monomials (17 mins of two axes each) outgrows the cap, but not inside `exponents.free_budget`,
+def test_intermediate_stream_equations_have_no_monomial_limit(monkeypatch):
+    """A scale of 34 monomials (17 mins of two axes each) outgrows the cap, but not inside `exponents.equations`,
     where `solve._least_fixed_point` solves a free pass's map."""
+    monkeypatch.setattr(exponents, "MAX_MONOMIALS", 8)
     pairs = [mono_min([n(**{f"a{i}": -1}), n(**{f"b{i}": -1})]) for i in range(17)]
     with pytest.raises(ScaleTooComplex):
         mono_max(pairs)
-    with exponents.free_budget():
+    with exponents.equations():
         assert sum(map(len, exponents._groups(mono_max(pairs)))) == 34
 
 

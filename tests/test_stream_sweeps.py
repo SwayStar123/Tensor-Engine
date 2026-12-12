@@ -428,10 +428,11 @@ def test_a_new_channel_can_cross_more_streams_than_the_plain_pass_count():
     assert result.settled and result.streams["h5"][Channel.PROP] == ONE
 
 
-@pytest.mark.parametrize("kind", ["noise", "deviation", "joint"])
+@pytest.mark.parametrize("kind", ["noise", "deviation", "joint", "gradient"])
 def test_gain_cycles_are_decided_without_a_sweep_cap(kind):
-    """These hand scales used to reach the 200-step stops. Each independent noise or copy
-    loop gains n; joint feedback passes through a moving fixed-sum mixing."""
+    """These hand scales used to reach all four 200-step stops. Each independent noise or copy
+    loop gains n; joint feedback passes through a moving fixed-sum mixing. A shared input gets
+    one gradient per stream, 129 distinct free axes, even though no stream reads that sum."""
     graph = Graph()
     d = graph.dim("d", base_size=4, width=1)
     j, k = graph.dim("j", base_size=2), graph.dim("k", base_size=2)
@@ -440,21 +441,22 @@ def test_gain_cycles_are_decided_without_a_sweep_cap(kind):
     if kind == "deviation":
         copies = graph.expand(x, (j, d), "copies", new=(0,))
         x = graph.add(copies, graph.input("v", (j, d), encoding="dense"), "different")
-    h = graph.stream(x, "h", depth=ONE)
-    if kind == "joint":
-        values = graph.linear(h, (j, d), "V")
-        graph.freeze("V")
-        a = graph.input("a", k, encoding="dense")
-        logits = graph.bias(graph.expand(a, (j, k), "dup", new=(0,)), "logits")
-        p = graph.sinkhorn(logits, j, k, "P", eps=0)
-        branch = graph.mix(p, values, j, "mixed")
-        scales = {"V": ParamScales(n(width="-1/2"), None), "logits": ParamScales(None, GROWTH)}
-    else:
-        branch = graph.dropout(h) if kind == "noise" else graph.scale(h, ONE, "id")
-    graph.loss(graph.residual(h, branch, "res", scale=ONE if kind == "joint" else GROWTH), CROSS_ENTROPY)
+    for i in range(129 if kind == "gradient" else 1):
+        h = graph.stream(x, f"h{i}", depth=ONE)
+        if kind == "joint":
+            values = graph.linear(h, (j, d), "V")
+            graph.freeze("V")
+            a = graph.input("a", k, encoding="dense")
+            logits = graph.bias(graph.expand(a, (j, k), "dup", new=(0,)), "logits")
+            p = graph.sinkhorn(logits, j, k, "P", eps=0)
+            branch = graph.mix(p, values, j, "mixed")
+            scales = {"V": ParamScales(n(width="-1/2"), None), "logits": ParamScales(None, GROWTH)}
+        else:
+            branch = graph.dropout(h) if kind == "noise" else graph.scale(h, ONE, f"id{i}")
+        graph.loss(graph.residual(h, branch, f"res{i}", scale=ONE if kind == "joint" else GROWTH), CROSS_ENTROPY)
     d = solve.evaluate(graph, scales, Assumptions(propagation=Propagation(), grown_starts=()), unsettled=True)
     label = {"noise": "residual streams' noise", "deviation": "copy deviations along j",
-             "joint": "joint changes and copy deviations"}[kind]
+             "joint": "joint changes and copy deviations", "gradient": "residual stream gradients"}[kind]
     assert not d.settled and d.unsettled[0].startswith(f"{label} diverge (derived):")
     assert "width=1" in d.unsettled[0]
 

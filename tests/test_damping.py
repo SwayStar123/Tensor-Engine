@@ -204,7 +204,7 @@ def test_stream_memo_accounts_for_solver_context():
         "exponents._BUDGET": "`scale_context_key` keys the monomial budget.",
         "exponents._EXACT": "`scale_context_key` keys exact arithmetic mode.",
         "exponents._FREE": "`scale_context_key` keys the free axes.",
-        "exponents._FREE_BUDGET": "`scale_context_key` keys the free-axis budget mode.",
+        "exponents._EQUATIONS": "`scale_context_key` keys the symbolic equation scope.",
         "exponents._MAX_HOOK": "`rule_memo.must_run` bypasses an active max hook.",
         "exponents._MESSAGE": "`scale_context_key` keys message mode.",
         "exponents._STEPS": "`scale_context_key` keys the budget message. Replay checks and charges the allowance.",

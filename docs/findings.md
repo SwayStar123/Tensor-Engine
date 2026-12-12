@@ -296,8 +296,8 @@ compositions are errors rather than a clock inferred from only one component.
 Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
-unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point, change and gradient
-alike, is solved exactly where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point, including gradients, noise
+and copy deviations, is solved exactly where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at
 n = L), which is refused for a derivation's own streams and read at a checked pre-fixed point for a built share (an
 upper bound, `built shares bounded`; the per-axis product shipped before under-read it). A jump has no least scale
 above it: its exact form is a value per cell of the ray cone, which no consumer carries yet.
@@ -465,7 +465,7 @@ before they are relied on.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
-    step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
+    step past the first is gated untrimmed). An unsolved copy deviation unsettles the derivation. The
     fuzzer's calibration band is 0.18 (master's calibration, Linux and Windows alike); on train v43 the bands re-select at 0.49 and over 0.54, open (findings log 2026-11-22)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
@@ -736,6 +736,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Late stream channels can defeat early extraction](findings_log.md#2026-12-12--late-stream-channels-can-defeat-early-extraction)
 - [The fixed-grid attention test's moved eps reading matches execution](findings_log.md#2026-12-12--the-fixed-grid-attention-tests-moved-eps-reading-matches-execution)
 - [Channels-first index maps fixed at the root: positions are the layout's grid, row-major](findings_log.md#2026-12-12--channels-first-index-maps-fixed-at-the-root-positions-are-the-layouts-grid-row-major)
 - [Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores](findings_log.md#2026-12-12--floor-bound-and-norms-saturate-are-the-cores-the-next-blocker-is-init-coherence-at-attention-scores)

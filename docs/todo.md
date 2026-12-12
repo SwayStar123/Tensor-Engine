@@ -243,10 +243,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     user's fused SDPA backward leaves a ~u residue).
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
-  - **O14 Stream fixed points without caps.** Changes and gradients already use Bekić. Let change support
-    settle before extraction; solve noise and joint copy deviations, remove refused-gradient retries and the
-    fitted free-pass budget. [Reachable caps, certificate design and V4 profile](research/stream_fixed_points.md):
-    100 s forward/copy sweeps of 262 CPU s, only 0.011 s in the exact solver.
+  - **O14 [Stream fixed points](research/stream_fixed_points.md).** Changes, gradients, noise and copy
+    deviations use Bekić or refuse; no iteration cap or fitted free-pass budget. Open: certified joint
+    max-strategy traces for mutual waits; ordinary rule replay dominates V4's sweep time.
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
@@ -747,10 +746,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Premises into export and codegen.** `coefficient_premises` carries the qualifying premises (`QUALIFYING_KINDS`)
   to every consumer; extend it to every stated premise on a coefficient (inits held on joint rays too; the nested-share
   premise on a factor owner reaches no export) and to `Traced.apply_multipliers` (owner: separate task).
-- **Stream solves past the free-pass budget (O14).** `free` and `free_budget` allow 128 rather than 32
-  monomials. Refused changes do not sweep on; refused gradients can. Avoid expanding irrelevant free
-  expressions (129 streams sharing one input suffice to overflow its gradient). A checked fixed point
-  alone does not certify leastness (`_creeping`).
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
@@ -1201,9 +1196,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
     value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings
     2026-11-19); mutual waits refuse representable systems (min(x + y, w), min(y + x, w)): a joint per-cell
-    policy-basis solve would decide them; refused where the swept pass outgrows the scale cap; copy-deviation rounds
-    (`solve._sweep`) are not solved; leastness rests on `_constant_growth`'s premises; the cell arrangement, envelope
-    and `substituted` are not in Lean.
+    solve would decide them. Leastness rests on the prefix and `free`'s uniformity premises; the cell arrangement,
+    envelope and `substituted` are not in Lean.
   - attained changes (fix-corpus-batched-mm): some tensors' attained change counts unattained updates (a weak
     parameter's grown part and a built share seeded by an unattained gradient: hyper_residual's W_res output at 1; a
     fused weight's rows reached only through an unattained gradient: mHC's getitem_4); no read sees them, as attained
@@ -1233,8 +1227,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Precision (tasks 16, 17).** → `research/precision.md`
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
-  S-1: copy rounds and sweeps, noise and the gradient retry still use `MAX_STREAM_ITERATIONS` (O14);
-  crossover diagnostics use `PROBE_SWEEPS`.
+  S-1: O14 removes the stream iteration caps; crossover diagnostics still use `PROBE_SWEEPS`.
 
 - **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
   own items. gpt-6-pro prompts: P52-P58.
