@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ProgramsModes.VarDimModes
 import TensorEngine.Proofs.VardimRate.BetaStar.SpikeChain
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessScalar
 import TensorEngine.Proofs.VardimRate.BetaStar.SquareReadout
@@ -117,7 +118,7 @@ theorem chainLimitLaw_integrable_abs_pow (c : C) (D p r : ℕ) (hD : 1 ≤ D) :
   simp only [Function.comp_apply,Real.norm_eq_abs,abs_of_nonneg (by positivity : 0 ≤ |F z| ^r)]
   exact (pow_le_pow_left₀ (abs_nonneg _) hh r).trans_eq (by rw [mul_pow,← pow_mul] <;> rfl)
 
-/-- A fixed positive coordinate tail propagates to the limiting row law by the shipped L¹ master theorem. -/
+/-- A fixed positive coordinate tail propagates to the limiting row law by the L¹ master theorem. -/
 theorem chainLimitLaw_right_pos (c : C) (D p : ℕ) (hD : 1 ≤ D) (T : ℝ) :
     0 < chainLimitLaw c D p {y | T < y} := by
   let P := chain c D p id false id
@@ -164,30 +165,24 @@ theorem chainLimitLaw_right_pos (c : C) (D p : ℕ) (hD : 1 ≤ D) (T : ℝ) :
       simp_rw [hf']
       exact (((continuous_chain_execute c D p id false id _ _ le_rfl j i).sub continuous_const).max
         continuous_const).min continuous_const
-    have hfN (W : WIdx S (N n) → ℝ) (i : Fin n) : 0 ≤ f W i := by rw [hf']; positivity
-    have hf1 (W : WIdx S (N n) → ℝ) (i : Fin n) : f W i ≤ 1 := by rw [hf']; exact min_le_right _ _
+    have hfN (W : WIdx S (N n) → ℝ) (i : Fin n) : 0 ≤ f W i := by
+      rw [hf']
+      positivity
+    have hf1 (W : WIdx S (N n) → ℝ) (i : Fin n) : f W i ≤ 1 := by
+      rw [hf']
+      exact min_le_right _ _
     have hfI (i : Fin n) : Integrable (fun W => f W i) (law S (N n)) :=
       (integrable_const (1:ℝ)).mono' (hfC i).aestronglyMeasurable
-        (ae_of_all _ fun W => by rw [Real.norm_eq_abs,abs_of_nonneg (hfN W i)]; exact hf1 W i)
-    have hEq (i : Fin n) : (∫ W, f W i ∂law S (N n)) = ∫ W, f W i₀ ∂law S (N n) := by
-      let π (d : C) : Equiv.Perm (Fin (N n d)) := Equiv.swap i i₀
-      have hpres := permuteWeights_measurePreserving S π
-      have hpt (W : WIdx S (N n) → ℝ) : f (permuteWeights S π W) i = f W i₀ := by
-        simp only [hf',execute_permute S,permuteHistory,hc,coordinateMap,dif_pos i.isLt]
-        have hi : i.val < N n c := i.isLt
-        simp [π,hi]
-      have hm : AEStronglyMeasurable (fun W => f W i)
-          ((law S (N n)).map (permuteWeights S π)) := by
-        rw [hpres.map_eq]
-        exact (hfI i).aestronglyMeasurable
-      have he := integral_map hpres.aemeasurable hm
-      rw [hpres.map_eq] at he
-      simpa only [hpt] using he
-    have hAvg : (∫ W, avg n W ∂law S (N n)) = ∫ W, f W i₀ ∂law S (N n) := by
-      change (∫ W, (∑ i : Fin n, f W i)/n ∂law S (N n)) = _
-      rw [integral_div,integral_finsetSum _ (fun i _ => hfI i)]
-      simp only [hEq,sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul]
-      exact mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hi0.ne')
+        (ae_of_all _ fun W => by
+          rw [Real.norm_eq_abs,abs_of_nonneg (hfN W i)]
+          exact hf1 W i)
+    have hP : PLProgram S (D+1) (freezeConst (p+1) p (D+1) (fun _ => 0)) p :=
+      (chain_regular c D p).freeze_pl (fun _ => 0)
+    let rows := ProgramsModes.historyRowModel S (D+1) c ρ N
+    have hsym := ProgramsModes.historyRows_symmetric (ρ := ρ) (n := N) hP c
+    have hAvg : (∫ W, avg n W ∂law S (N n)) = ∫ W, f W i₀ ∂law S (N n) :=
+      (rows.row_integral_eq_average n i₀ (hsym.measurable_row n) (hsym.exchangeable n)
+        hψ.continuous.measurable hfI).symm
     rw [hAvg]
     let E : Set (WIdx S (N n) → ℝ) := {W | u ≤ spikeValue P (N n) W (D-1)}
     have hEm : MeasurableSet E := measurableSet_le measurable_const
@@ -222,7 +217,9 @@ theorem chainLimitLaw_right_pos (c : C) (D p : ℕ) (hD : 1 ≤ D) (T : ℝ) :
             · exact (continuous_chain_execute c D p id false id _ _ le_rfl k i).measurable
             · exact measurable_const)).div_const _).aestronglyMeasurable
       · exact ae_of_all _ fun W => by
-          have hfn (u : Fin (D+1) → ℝ) : 0 ≤ ψ u := by unfold ψ; positivity
+          have hfn (u : Fin (D+1) → ℝ) : 0 ≤ ψ u := by
+            unfold ψ
+            positivity
           change |(∑ i : Fin n, ψ (history S c (execute S (N n) W (D+1)) i)) / (n:ℝ)| ≤ 1
           rw [abs_of_nonneg (div_nonneg (sum_nonneg fun _ _ => hfn _) (Nat.cast_nonneg _))]
           apply (div_le_iff₀ (by exact_mod_cast (by omega : 0<n))).2

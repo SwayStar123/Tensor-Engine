@@ -9,7 +9,7 @@ namespace TensorEngine.VardimReal.BetaStar
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
-/-- The Gaussian innovation at one observed coordinate of a real MatMul slot. -/
+/-- Coordinate zero of the executed MatMul output at slot j. -/
 def spikeValue (P : Program C) (n : C → ℕ) (W : WIdx P.spec n → ℝ) (j : ℕ) : ℝ :=
   execute P.spec n W (j+1) (Fin.last j) 0
 
@@ -56,9 +56,15 @@ theorem variance_coordinate_tail (c : C) (D p : ℕ) (hD : 2 ≤ D) :
         law (varianceWitness c D p T terminal).spec n
           {W | u ≤ spikeValue (varianceWitness c D p T terminal) n W (2*(D/2)-2)} := by
   let j := 2*(D/2)-1
-  have hj : 1 ≤ j := by unfold j; omega
-  have hjD : j ≤ D := by unfold j; omega
-  have hjodd : j % 2 ≠ 0 := by unfold j; omega
+  have hj : 1 ≤ j := by
+    unfold j
+    omega
+  have hjD : j ≤ D := by
+    unfold j
+    omega
+  have hjodd : j % 2 ≠ 0 := by
+    unfold j
+    omega
   obtain ⟨k,hk,b,hb,N,hc⟩ := chain_coordinate_tail c j p hj
   refine ⟨k,hk,b,hb,N,?_⟩
   intro threshold terminal n hn hN u hu
@@ -136,8 +142,12 @@ theorem variance_coordinate_tail (c : C) (D p : ℕ) (hD : 2 ≤ D) :
   have hh := hc id false id n hn hN u hu
   change ENNReal.ofReal (k*Real.exp (-(b*u^(2/((p:ℝ)+1)^((j-1)/2))))) ≤
     law Z.spec n {W | u ≤ spikeValue Z n W (j-1)} at hh
-  have he : (j-1)/2 = D/2-1 := by unfold j; omega
-  have hj' : j-1 = 2*(D/2)-2 := by unfold j; omega
+  have he : (j-1)/2 = D/2-1 := by
+    unfold j
+    omega
+  have hj' : j-1 = 2*(D/2)-2 := by
+    unfold j
+    omega
   rw [he] at hh
   change _ ≤ law P.spec n {W | u ≤ spikeValue P n W (2*(D/2)-2)}
   rw [← hj']
