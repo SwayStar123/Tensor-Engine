@@ -930,7 +930,7 @@ private lemma first_encoded_gram (i j : Fin K) :
 
 /-- Hat covariances use the input Gram exactly on equal oriented matrix labels. -/
 private lemma first_hat_gram (hi : ∀ b, Joint (P.input b)) (i j : Fin K) :
-    dot (firstHatCoef P K c i) (firstHatCoef P K c j) =
+    dotProduct (firstHatCoef P K c i) (firstHatCoef P K c j) =
       if P.matIndex i = P.matIndex j ∧ P.tr i = P.tr j then
         ∫ z, firstPopInput P K c i z * firstPopInput P K c j z ∂stdPi Hₑ else 0 := by
   have hi' := Nat.add_lt_add_left i.isLt D
@@ -939,7 +939,7 @@ private lemma first_hat_gram (hi : ∀ b, Joint (P.input b)) (i j : Fin K) :
     (GenX.zHat_cov matₑ trₑ σₑ ψₑ (IV.jointPL_encPhi μ₀ (CFC.sqrt S₀) (first_freeze_joint hi c)) hi' hj')
   simpa only [cls_eq_iff, IV.encMat_ge P.matIndex (Nat.le_add_right D _),
     IV.encTr_ge P.tr (Nat.le_add_right D _), Nat.add_sub_cancel_left, Fin.castAdd_inj,
-    first_encoded_gram P K c i j, firstHatCoef, dot] using he
+    first_encoded_gram P K c i j, firstHatCoef, dotProduct] using he
 
 /-- Decoding a matrix column leaves its encoded output value unchanged. -/
 private lemma first_output_zG (i : Fin K) (z : Fin Hₑ → ℝ) : Zₑ z (Fin.natAdd D i) =
@@ -950,7 +950,7 @@ private lemma first_output_zG (i : Fin K) (z : Fin Hₑ → ℝ) : Zₑ z (Fin.n
 /-- At a use with no previous transpose the entire output is its Gaussian hat. -/
 private lemma first_fresh_hat (hi : ∀ b, Joint (P.input b)) (b : Fin K)
     (hf : ∀ t : Fin b.val, cls P.matIndex P.tr t ≠ oppClass P.matIndex P.tr b) (z : Fin Hₑ → ℝ) :
-    Zₑ z (Fin.natAdd D b) = dot (firstHatCoef P K c b) z := by
+    Zₑ z (Fin.natAdd D b) = dotProduct (firstHatCoef P K c b) z := by
   have hn (t : Fin (D+b.val)) : cls matₑ trₑ t ≠ oppClass matₑ trₑ (D+b.val) := by
     induction t using Fin.addCases with
     | left t => exact fun he => first_seed_mat_ne P t b ((cls_eq_opp_iff _ _).1 he).1
@@ -966,8 +966,8 @@ private lemma first_fresh_hat (hi : ∀ b, Joint (P.input b)) (b : Fin K)
 private lemma first_reused_hat (hi : ∀ b, Joint (P.input b)) (b t : Fin K) (ht : t < b)
     (hf : ∀ i : Fin b.val, cls P.matIndex P.tr i = oppClass P.matIndex P.tr b ↔ i.val = t.val)
     (z : Fin Hₑ → ℝ) :
-    Zₑ z (Fin.natAdd D b) = dot (firstHatCoef P K c b) z +
-      ((∫ y, dot (firstHatCoef P K c t) y * firstPopInput P K c b y ∂stdPi Hₑ) /
+    Zₑ z (Fin.natAdd D b) = dotProduct (firstHatCoef P K c b) z +
+      ((∫ y, dotProduct (firstHatCoef P K c t) y * firstPopInput P K c b y ∂stdPi Hₑ) /
         (∫ y, firstPopInput P K c t y * firstPopInput P K c t y ∂stdPi Hₑ)) *
         firstPopInput P K c t z := by
   let t' : Fin (D+b.val) := Fin.natAdd D (⟨t.val, ht⟩ : Fin b.val)
@@ -1216,29 +1216,29 @@ private def firstUpCoef (l : Layer k) : Fin H₁ → ℝ :=
 
 /-- Adding matrix innovations preserves the training input and readout covariance. -/
 private lemma first_seed_gram (a b : Fin 3) :
-    dot (firstSeedCoef (k := k) ξ a) (firstSeedCoef (k := k) ξ b) = Training.zCov ξ ξ a b := by
+    dotProduct (firstSeedCoef (k := k) ξ a) (firstSeedCoef (k := k) ξ b) = Training.zCov ξ ξ a b := by
   have h := Training.rowZ_cov ξ ξ a b
   rw [← stdG_fin, cov_linear] at h
-  simpa only [dot, firstSeedCoef, Fin.sum_univ_add, Fin.append_left, Fin.append_right,
+  simpa only [dotProduct, firstSeedCoef, Fin.sum_univ_add, Fin.append_left, Fin.append_right,
     Pi.zero_apply, mul_zero, Finset.sum_const_zero, add_zero, Training.coefOf_rowZ] using h
 
 /-- A functional of the initial columns is orthogonal to every matrix hat. -/
 private lemma first_seed_perp (a : Fin 3) (j : Fin K₁) :
-    dot (firstSeedCoef (k := k) ξ a) (C₁ j) = 0 := by
-  simp only [firstSeedCoef, dot, Fin.sum_univ_add, Fin.append_left, Fin.append_right,
+    dotProduct (firstSeedCoef (k := k) ξ a) (C₁ j) = 0 := by
+  simp only [firstSeedCoef, dotProduct, Fin.sum_univ_add, Fin.append_left, Fin.append_right,
     first_hat_seed, Pi.zero_apply, mul_zero, zero_mul, Finset.sum_const_zero, zero_add]
 
 /-- The zero-mean identity-covariance seed block reads its coordinates directly. -/
 private lemma first_seed_values (z : Fin H₁ → ℝ) :
-    Y₁ 0 z 0 = dot (firstSeedCoef (k := k) ξ 0) z ∧
-    Y₁ (Fin.last k) z 2 = dot (firstSeedCoef (k := k) ξ 2) z := by
+    Y₁ 0 z 0 = dotProduct (firstSeedCoef (k := k) ξ 0) z ∧
+    Y₁ (Fin.last k) z 2 = dotProduct (firstSeedCoef (k := k) ξ 2) z := by
   let x := fun i : Fin (d+1) => z (Fin.castAdd K₁ i)
   have he (i : Fin (d+1)) : Z₁ z (Fin.castAdd K₁ i) = x i := by
     have h := IV.zV_init (P₁).matIndex (P₁).tr (P₁).σ (fixed (P₁).input c₁) (fixed (P₁).ψ c₁)
       (0 : Fin (d+1) → ℝ) (CFC.sqrt (1 : Matrix (Fin (d+1)) (Fin (d+1)) ℝ)) K₁ z i
     simpa [x, Program.limitRow, CFC.sqrt_one, Matrix.one_apply, ite_mul] using h
-  have hd (a : Fin 3) : dot (firstSeedCoef (k := k) ξ a) z = Training.rowZ ξ ξ x a := by
-    simp only [dot, firstSeedCoef, Fin.sum_univ_add, Fin.append_left, Fin.append_right, Pi.zero_apply,
+  have hd (a : Fin 3) : dotProduct (firstSeedCoef (k := k) ξ a) z = Training.rowZ ξ ξ x a := by
+    simp only [dotProduct, firstSeedCoef, Fin.sum_univ_add, Fin.append_left, Fin.append_right, Pi.zero_apply,
       zero_mul, Finset.sum_const_zero, add_zero, Training.rowZ_sum, x]
   constructor
   · change firstOldRead ξ (0 : Layer k) (Z₁ z) = _
@@ -1248,7 +1248,7 @@ private lemma first_seed_values (z : Fin H₁ → ℝ) :
 
 /-- The initialization sweep has no preceding opposite use. -/
 private lemma first_eq_old_hat (hφ : Smooth N.act) (l : Layer k) (z : Fin H₁ → ℝ) :
-    Y₁ l z 0 = dot (firstOldCoef N ξ η l) z := by
+    Y₁ l z 0 = dotProduct (firstOldCoef N ξ η l) z := by
   refine Fin.cases (first_seed_values N ξ η z).1 (fun j => ?_) l
   change firstOldRead ξ j.succ (Z₁ z) = _
   have h := first_fresh_hat P₁ K₁ c₁ (first_program_regular N hφ ξ η l K₁).1 (firstForwardSlot j)
@@ -1262,10 +1262,10 @@ private lemma first_eq_old_hat (hφ : Smooth N.act) (l : Layer k) (z : Fin H₁ 
 
 /-- Forward hats are orthogonal to both the readout seed and transpose hats. -/
 private lemma first_forward_up_perp (hφ : Smooth N.act) (j : Fin K₁) (ht : (P₁).tr j = false) (l : Layer k) :
-    dot (C₁ j) (firstUpCoef N ξ η l) = 0 := by
+    dotProduct (C₁ j) (firstUpCoef N ξ η l) = 0 := by
   refine Fin.lastCases ?_ (fun a => ?_) l
   · rw [firstUpCoef, Fin.lastCases_last]
-    simpa only [dot, mul_comm] using first_seed_perp N ξ η 2 j
+    simpa only [dotProduct, mul_comm] using first_seed_perp N ξ η 2 j
   · rw [firstUpCoef, Fin.lastCases_castSucc]
     rw [first_hat_gram P₁ K₁ c₁ (first_program_regular N hφ ξ η l K₁).1]
     simp only [ht, (first_sweep_labels N ξ η a).2.1.2,
@@ -1273,7 +1273,7 @@ private lemma first_forward_up_perp (hφ : Smooth N.act) (j : Fin K₁) (ht : (P
 
 /-- Centering the independent upstream hat kills the initialization transpose correction. -/
 private lemma first_eq_up_hat (hφ : Smooth N.act) (l : Layer k) : ∀ z : Fin H₁ → ℝ,
-    Y₁ l z 2 = dot (firstUpCoef N ξ η l) z := by
+    Y₁ l z 2 = dotProduct (firstUpCoef N ξ η l) z := by
   refine Fin.reverseInduction (fun z => by simpa only [firstUpCoef, Fin.lastCases_last] using
     (first_seed_values N ξ η z).2) (fun j ih z => ?_) l
   let f := C₁ (firstForwardSlot j)
@@ -1285,11 +1285,11 @@ private lemma first_eq_up_hat (hφ : Smooth N.act) (l : Layer k) : ∀ z : Fin H
   have hF : Measurable F := (measurable_pi_apply 0).mul (hm.comp (measurable_pi_apply 0))
   have hperp := Blocks.integral_mul_perp (K := H₁) (t := 1) id Function.injective_id
     (fun _ => f) u (fun _ => first_forward_up_perp N ξ η hφ (firstForwardSlot j) (first_sweep_labels N ξ η j).1.2 j.succ) F hF
-  have hnum : (∫ y, dot f y * X₁ (firstReverseSlot j) y ∂stdPi H₁) = 0 := by
+  have hnum : (∫ y, dotProduct f y * X₁ (firstReverseSlot j) y ∂stdPi H₁) = 0 := by
     refine Eq.trans (integral_congr_ae (ae_of_all _ fun y => ?_)) hperp
     beta_reduce
     rw [(first_use_inputs N ξ η j y).2.1, ih, first_eq_old_hat N ξ η hφ j.succ]
-    change dot f y * (dot u y * deriv N.act (dot f y)) = (dot f y * deriv N.act (dot f y)) * dot u y
+    change dotProduct f y * (dotProduct u y * deriv N.act (dotProduct f y)) = (dotProduct f y * deriv N.act (dotProduct f y)) * dotProduct u y
     ring
   have hj := j.isLt
   have ht : firstForwardSlot j < firstReverseSlot j := by
@@ -1307,18 +1307,18 @@ private lemma first_eq_up_hat (hφ : Smooth N.act) (l : Layer k) : ∀ z : Fin H
 /-- Read both diagonal entries of the unchanged rows from the initialization contractions. -/
 private lemma first_initial_hat_gram (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)) (l : Layer k) :
-    dot (firstOldCoef N ξ η l) (firstOldCoef N ξ η l) = featureCov N.act l.val ξ ξ ∧
-    dot (firstUpCoef N ξ η l) (firstUpCoef N ξ η l) = firstBackVar N ξ l ∧
-    dot (firstOldCoef N ξ η l) (firstUpCoef N ξ η l) = 0 := by
+    dotProduct (firstOldCoef N ξ η l) (firstOldCoef N ξ η l) = featureCov N.act l.val ξ ξ ∧
+    dotProduct (firstUpCoef N ξ η l) (firstUpCoef N ξ η l) = firstBackVar N ξ l ∧
+    dotProduct (firstOldCoef N ξ η l) (firstUpCoef N ξ η l) = 0 := by
   have hi := (first_program_regular N hφ ξ η l K₁).1
-  have diag (i : Fin K₁) : dot (C₁ i) (C₁ i) = ∫ z, X₁ i z * X₁ i z ∂stdPi H₁ := by
+  have diag (i : Fin K₁) : dotProduct (C₁ i) (C₁ i) = ∫ z, X₁ i z * X₁ i z ∂stdPi H₁ := by
     simpa only [and_self, ite_true] using first_hat_gram P₁ K₁ c₁ hi i i
   have hK (a : Layer k) : 2*k+a.val ≤ K₁ := by
     have := a.isLt
     omega
   constructor
   · refine Fin.cases (first_seed_gram (k := k) ξ 0 0) (fun j => ?_) l
-    change dot (C₁ (firstForwardSlot j)) (C₁ (firstForwardSlot j)) = _
+    change dotProduct (C₁ (firstForwardSlot j)) (C₁ (firstForwardSlot j)) = _
     rw [diag]
     simpa only [(first_use_inputs N ξ η j _).1, pow_two, Fin.val_castSucc, Fin.val_succ] using
       (first_initial_energies N hφ hp ξ η hc j.castSucc (hK j.castSucc)).1
@@ -1335,7 +1335,7 @@ private lemma first_initial_hat_gram (hφ : Smooth N.act) (hp : N.param.Pseudost
         omega
       simpa only [firstBackVar, he, (first_use_inputs N ξ η j _).2.1, pow_two] using
         (first_initial_energies N hφ hp ξ η hc j.succ (hK j.succ)).2
-  · have seed (a : Layer k) : dot (firstSeedCoef (k := k) ξ 0) (firstUpCoef N ξ η a) = 0 := by
+  · have seed (a : Layer k) : dotProduct (firstSeedCoef (k := k) ξ 0) (firstUpCoef N ξ η a) = 0 := by
       refine Fin.lastCases ?_ (fun j => ?_) a
       · have h := first_seed_gram (k := k) ξ 0 2
         rw [show Training.zCov ξ ξ 0 2 = 0 by simp [Training.zCov]] at h
@@ -1351,7 +1351,7 @@ private lemma first_reuse_moments (hφ : Smooth N.act) (hp : N.param.Pseudostabl
     let v := firstMoments N ξ η j.castSucc
     (∫ z, X₁ (firstForwardSlot j) z * X₁ (firstReuseSlot j) z ∂stdPi H₁) = v.overlap ∧
     (∫ z, X₁ (firstReuseSlot j) z * X₁ (firstReuseSlot j) z ∂stdPi H₁) = v.energyX ∧
-    (∫ z, dot (C₁ (firstReverseSlot j)) z * X₁ (firstReuseSlot j) z ∂stdPi H₁) =
+    (∫ z, dotProduct (C₁ (firstReverseSlot j)) z * X₁ (firstReuseSlot j) z ∂stdPi H₁) =
       ∫ z, firstGaussian N ξ η j.castSucc z 2 * N.act (firstGaussian N ξ η j.castSucc z 1) ∂stdPi 3 := by
   have hK : 2*k+j.val ≤ K₁ := by
     have := j.isLt
@@ -1376,7 +1376,7 @@ private lemma first_reuse_moments (hφ : Smooth N.act) (hp : N.param.Pseudostabl
     refine square.trans ?_
     dsimp only [G, firstGaussian]
     rw [firstMoments_unfold N ξ η j.castSucc] <;> simp [firstLayerMoments, firstRow, firstBackVar, pow_two]
-  · have hadj (z) : dot (C₁ (firstReverseSlot j)) z = Y₁ j.castSucc z 2 :=
+  · have hadj (z) : dotProduct (C₁ (firstReverseSlot j)) z = Y₁ j.castSucc z 2 :=
       by simpa only [firstUpCoef, Fin.lastCases_castSucc] using (first_eq_up_hat N ξ η hφ j.castSucc z).symm
     simpa only [updated, hadj, G] using mixed
 
@@ -1387,8 +1387,8 @@ private lemma first_reuse_population (hφ : Smooth N.act) (hp : N.param.Pseudost
     let v := firstMoments N ξ η j.castSucc
     let f := firstForwardSlot j
     let u := firstReuseSlot j
-    dot (C₁ f) (C₁ u) = v.overlap ∧ dot (C₁ u) (C₁ u) = v.energyX ∧ α₁ u = v.overlap ∧
-      ∀ z, Z₁ z (Fin.natAdd (d+1) u) = dot (C₁ u) z + firstReuseGain N ξ η j.succ *
+    dotProduct (C₁ f) (C₁ u) = v.overlap ∧ dotProduct (C₁ u) (C₁ u) = v.energyX ∧ α₁ u = v.overlap ∧
+      ∀ z, Z₁ z (Fin.natAdd (d+1) u) = dotProduct (C₁ u) z + firstReuseGain N ξ η j.succ *
         (Y₁ j.succ z 2 * deriv N.act (Y₁ j.succ z 0)) := by
   let t := firstReverseSlot j
   let f := firstForwardSlot j
@@ -1409,7 +1409,7 @@ private lemma first_reuse_population (hφ : Smooth N.act) (hp : N.param.Pseudost
       have := j.isLt
       omega
     have hr := first_reused_hat P₁ K₁ c₁ hi u t ht (first_opposites N ξ η j).2.2 z
-    have hd : dot (C₁ t) (C₁ t) = firstBackVar N ξ j.castSucc := by
+    have hd : dotProduct (C₁ t) (C₁ t) = firstBackVar N ξ j.castSucc := by
       simpa only [t, firstUpCoef, Fin.lastCases_castSucc] using (first_initial_hat_gram N ξ η hφ hp hc j.castSucc).2.1
     have hd₀ : 0 ≤ firstBackVar N ξ j.castSucc := by
       rw [← hd]
@@ -1426,9 +1426,9 @@ private lemma first_new_hat (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     let v := firstIncoming N ξ η l
     let g := if N.param.layerR l = 0 then -v.overlap else 0
     ∃ w : Fin H₁ → ℝ,
-      dot (firstOldCoef N ξ η l) w = v.overlap ∧ dot w w = v.energyX ∧
-      dot w (firstUpCoef N ξ η l) = 0 ∧ ∀ z, Y₁ l z 1 =
-        dot w z + (η * g + firstReuseGain N ξ η l) * Y₁ l z 2 * deriv N.act (Y₁ l z 0) := by
+      dotProduct (firstOldCoef N ξ η l) w = v.overlap ∧ dotProduct w w = v.energyX ∧
+      dotProduct w (firstUpCoef N ξ η l) = 0 ∧ ∀ z, Y₁ l z 1 =
+        dotProduct w z + (η * g + firstReuseGain N ξ η l) * Y₁ l z 2 * deriv N.act (Y₁ l z 0) := by
   refine Fin.cases ?_ (fun j => ?_) l
   · intro _
     have h := first_initial_hat_gram N ξ η hφ hp hc 0
@@ -1482,18 +1482,17 @@ private lemma first_population_trace (hφ : Smooth N.act) (hp : N.param.Pseudost
   let o := firstOldCoef N ξ η l
   let u := firstUpCoef N ξ η l
   let A : Matrix (Fin 3) (Fin H₁) ℝ := ![o,w,u]
-  have comm (a b : Fin H₁ → ℝ) : dot a b = dot b a := Finset.sum_congr rfl fun i _ => mul_comm _ _
   refine ⟨A, ?_, ?_⟩
   · ext a b
     fin_cases a <;> fin_cases b
     · exact h₀₀
     · exact h₀₁
     · exact h₀₂
-    · exact (comm w o).trans h₀₁
+    · exact (dotProduct_comm w o).trans h₀₁
     · exact h₁₁
     · exact h₁₂
-    · exact (comm u o).trans h₀₂
-    · exact (comm u w).trans h₁₂
+    · exact (dotProduct_comm u o).trans h₀₂
+    · exact (dotProduct_comm u w).trans h₁₂
     · exact h₂₂
   · intro z
     funext j
