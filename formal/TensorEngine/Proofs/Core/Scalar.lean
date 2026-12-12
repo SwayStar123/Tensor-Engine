@@ -115,7 +115,7 @@ theorem multiplicities_sound (ns : List Nat) :
     ((multiplicities ns).2 → ∀ values : List (ℝ × Nat), values.map Prod.snd = ns →
       0 ≤ (values.map fun p => p.1 ^ p.2).prod) := by
   simp only [multiplicities, List.any_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq]
-  refine ⟨Iff.rfl, Iff.rfl, ?_⟩
+  refine ⟨trivial, trivial, ?_⟩
   rintro h values rfl
   induction values with
   | nil => simp
