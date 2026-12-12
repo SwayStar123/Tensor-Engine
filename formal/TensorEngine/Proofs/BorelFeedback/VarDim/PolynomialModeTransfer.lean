@@ -342,16 +342,12 @@ lemma balanced_center_bound {R : ℝ} (hc : CentersContinuous P (ratioBox R) P.b
   refine ⟨|B|,abs_nonneg _,fun n hn => ?_⟩
   simpa only [Real.norm_eq_abs] using (hB _ (hr n hn)).trans (le_abs_self B)
 
-/-- Polynomial envelope truncation and the same conditional estimate work on a balanced box. -/
-lemma balanced_polynomial_modes {R : ℝ} (hR : 1 ≤ R)
-    (hp : P.jointBorel K) (hm : Measurable (P.classTest c f))
-    (hg : P.globalPoly K) (hf : GlobalPoly f)
-    (hc : CentersContinuous P (ratioBox R) P.balanced c f)
-    (ht : BoxTails P R c f (allDraws M))
+/-- The box bounds the moments of a class envelope independently of any terminal test. -/
+lemma balanced_envelope_moments {R : ℝ} (hR : 1 ≤ R)
+    (hp : P.jointBorel K) (hg : P.globalPoly K)
     (henv : ∀ q : ℕ, let g := fun x : Row K × Row L => (1 + ‖x.1‖ + ‖x.2‖)^q
       CentersContinuous P (ratioBox R) P.balanced c g ∧ BoxTails P R c g (allDraws M)) :
-    EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
-      BalancedModes.{u} P .source c f R := by
+    EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) := by
   let p := fun n : PosProfile C => P.balanced (minimumRatios n.1)
   have hw (n : PosProfile C) (hn : n ∈ widthBox R) :
       1 + (Width n : ℝ) ≤ (1+R) * (minDim n.1 : ℝ)^1 := by
@@ -364,8 +360,19 @@ lemma balanced_polynomial_modes {R : ℝ} (hR : 1 ≤ R)
     intro q
     obtain ⟨A,_,hA⟩ := balanced_center_bound (henv q).1
     exact ⟨⟨A,hA⟩,(henv q).2⟩
+  exact hE
+
+/-- Polynomial envelope truncation and the same conditional estimate work on a balanced box. -/
+lemma balanced_polynomial_modes {R : ℝ}
+    (hp : P.jointBorel K) (hm : Measurable (P.classTest c f))
+    (hg : P.globalPoly K) (hf : GlobalPoly f)
+    (hc : CentersContinuous P (ratioBox R) P.balanced c f)
+    (ht : BoxTails P R c f (allDraws M))
+    (hE : EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val)) :
+    BalancedModes.{u} P .source c f R := by
+  let p := fun n : PosProfile C => P.balanced (minimumRatios n.1)
   obtain ⟨A,hA,hb⟩ := balanced_center_bound hc
-  refine ⟨hE,polynomial_marginal_on_box hp hm hg hf hE hA hb ht,?_⟩
+  refine ⟨polynomial_marginal_on_box hp hm hg hf hE hA hb ht,?_⟩
   intro n hn hs
   have he : EnvelopeMoments P .source c (K := K) n := by
     intro q t

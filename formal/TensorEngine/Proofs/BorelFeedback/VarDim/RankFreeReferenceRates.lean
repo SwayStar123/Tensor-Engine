@@ -16,7 +16,7 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 private lemma momentfree_constant_prefix {Q : Program C M 0} (h : ConstantHyp Q p K) (hk : k ≤ K) :
     ConstantHyp Q p k := by
   have hreg : Q.scalarRegular p k := ⟨fun j => Fin.elim0 j,fun j => Fin.elim0 j⟩
-  exact ⟨h.1,hreg,⟨fun j hj => h.2.2.1.1 j (hj.trans_le hk),fun j => Fin.elim0 j⟩,
+  exact ⟨h.1.mono hk,hreg,⟨fun j hj => h.2.2.1.1 j (hj.trans_le hk),fun j => Fin.elim0 j⟩,
     fun j hj => h.2.2.2 j (hj.trans_le hk)⟩
 
 private lemma activeLimits_prefix {L : ℕ} {Q : Program C M L} (h : ActiveLimits Q v p F K) (hk : k ≤ K) :

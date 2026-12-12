@@ -19,7 +19,7 @@ variable (P : Program C M L) (v : Convention) (c : C) (f : Row K × Row L → �
 lemma ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
     (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop) :
     (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
-    (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
+    (P.globalPoly K → ∀ b, EnvelopeMoments P .source b (K := K) n) ∧
     (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
     ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
       (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
@@ -39,7 +39,7 @@ theorem vardim_feedback_ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h 
     (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop) :
     ClassExchangeable P .source K ∧
     (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
-    (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
+    (P.globalPoly K → ∀ b, EnvelopeMoments P .source b (K := K) n) ∧
     (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
     ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
       (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →

@@ -129,7 +129,8 @@ private lemma spike_answer {q ρ : ℝ} (hq : 2 < q) (hr : ρ ∈ Set.Icc (1:ℝ
   have hα : 0 < α := div_pos (by linarith) (by linarith)
   have ha : α ≤ 1 := (div_le_iff₀ (by linarith : 0 < 2*q)).2 (by linarith)
   have hq' : 0 < q := by linarith
-  obtain ⟨_,_,hTest,h,_⟩ := spike_admissible q hq _ hbox
+  obtain ⟨_,_,hReal,h,_⟩ := spike_admissible q hq _ hbox
+  have hTest := hReal.ceil
   have hB : P.jointBorel 4 := valid_jointBorel (q := .restricted) h
   have hg (i) (hi : i < 4) : PolyBounded (P.freeze p i) := restricted_frozen_growth h hi
   obtain ⟨hθ,hv,hpass⟩ := spike_pass hr h
@@ -355,7 +356,7 @@ lemma spike_population (q : ℝ) (hq : 2 < q) :
     rw [show minimumRatios n.1 = ![1,r j] from (spike_schedule j).2.2.1] at hz
     exact ((((spike_answer hq (hr j)).2 (hv j)).1 k hk).ne' hz).elim
 
-/-- CE 6B: for every q > 2, a linearly bounded gate and degree-q test give blow-up only in the box claim. -/
+/-- For every q > 2, a linearly bounded gate and degree-q test give blow-up only in the box claim. -/
 theorem vardim_counterexample_6B (q : ℝ) (hq : 2 < q) :
     let α := (q-2)/(2*q)
     let P := program6B α

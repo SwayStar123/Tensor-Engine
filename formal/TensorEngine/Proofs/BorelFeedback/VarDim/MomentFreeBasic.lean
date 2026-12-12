@@ -23,7 +23,7 @@ lemma moment_free_constant (P₀ : Program C M 0) (p : Scales)
     (hg : ∀ k < K, PolyBounded (fun u => P₀.gate k u 0)) (hs : ClassScales P₀ p) :
     ConstantHyp P₀ p K := by
   classical
-  refine ⟨hs, ⟨fun j => Fin.elim0 j, fun j => Fin.elim0 j⟩, ⟨?_, fun j => Fin.elim0 j⟩, ?_⟩
+  refine ⟨hs.prefix K, ⟨fun j => Fin.elim0 j, fun j => Fin.elim0 j⟩, ⟨?_, fun j => Fin.elim0 j⟩, ?_⟩
   · intro k hk
     have he : (fun x : Row k × Row 0 => P₀.gate k x.1 x.2) =
         (fun x => P₀.gate k x.1 0) := funext fun x => by rw [Subsingleton.elim x.2 0]

@@ -89,7 +89,8 @@ lemma continuous_window_coeff (h : Valid P p (.hybrid dead b) K)
     apply Finset.sum_congr rfl
     intro a ha
     have hscale : p.σ a = p.σ k := by
-      rw [congrFun hσ a,congrFun hσ k,(mem_retained_iff.1 ha).2.1]
+      have hs (j : ℕ) (hj : j ≤ k) : p.σ j = σ (cls P.mat P.tr j) := congrFun hσ ⟨j,Nat.lt_succ_of_le hj⟩
+      rw [hs a (mem_retained_iff.1 ha).1.le,hs k le_rfl,(mem_retained_iff.1 ha).2.1]
     rw [hscale,mul_left_comm]
 
 end TensorEngine.BorelFeedback.VarDim

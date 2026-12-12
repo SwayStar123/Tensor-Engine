@@ -82,9 +82,9 @@ theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, Hy
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
     ClassExchangeable P .source K ∧
     (TestBounded f → BalancedModes.{u} P .source c f R) ∧
-    (P.globalPoly K → GlobalPoly f →
-      EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
-      BalancedModes.{u} P .source c f R) := by
+    (P.globalPoly K →
+      (∀ b, EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val)) ∧
+      (GlobalPoly f → BalancedModes.{u} P .source c f R)) := by
   have hlocal (g : Row K × Row L → ℝ) (hg : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c g) :
       ∀ r ∈ ratioBox R, LocalTails P r c g (allDraws M) :=
     fun r hr => (vardim_hybrid_local.{u} (fun b => zero_lt_one.trans_le (hr.1 b).1) (hg r hr)).1
@@ -96,12 +96,15 @@ theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, Hy
   have hp := hybrid_joint_borel P c f (h 1 h1)
   refine ⟨hc, ht, ha, class_exchangeable P .source K hp,
     bounded_box_modes P c f hp hm ht, ?_⟩
-  intro hg hf
-  apply balanced_polynomial_modes hR hp hm hg hf hc ht
-  intro q
-  obtain ⟨hC,hT,_⟩ := unconditional_box.{u} P c _ (R := R)
-    (hlocal _ fun r hr => hybrid_envelope_power P c f (h r hr) q)
-  exact ⟨hC,hT⟩
+  intro hg
+  have he (b : C) : EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val) := by
+    apply balanced_envelope_moments hR hp hg
+    intro q
+    obtain ⟨hC,hT,_⟩ := unconditional_box.{u} P b _ (R := R) (fun r hr =>
+      (vardim_hybrid_local.{u} (fun a => zero_lt_one.trans_le (hr.1 a).1)
+        (hybrid_envelope_power P b f (h r hr) q)).1)
+    exact ⟨hC,hT⟩
+  exact ⟨he, fun hf => balanced_polynomial_modes hp hm hg hf hc ht (he c)⟩
 
 /-- Moving centres and box modes use box hypotheses, ratio-schedule modes use only the local ratio. -/
 theorem vardim_feedback_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, ExactHyp P (P.balanced r) K c f) :
@@ -109,9 +112,9 @@ theorem vardim_feedback_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, 
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
     ClassExchangeable P .source K ∧
     (TestBounded f → BalancedModes.{u} P .source c f R) ∧
-    (P.globalPoly K → GlobalPoly f →
-      EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
-      BalancedModes.{u} P .source c f R) :=
+    (P.globalPoly K →
+      (∀ b, EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val)) ∧
+      (GlobalPoly f → BalancedModes.{u} P .source c f R)) :=
   vardim_hybrid_box P c f hR (fun r hr => comp_to_hybrid (h r hr))
 
 end TensorEngine.BorelFeedback.VarDim

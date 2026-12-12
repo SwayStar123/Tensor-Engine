@@ -31,7 +31,7 @@ def lattice (D : ℝ) : Set (PosProfile C) := {n | ∀ b, (n.1 b : ℝ) ≤ (min
 def LatticeAS (v : Convention) (B : Set (PosProfile C)) (p : PosProfile C → Scales) : Prop :=
   ∀ D ≥ (1 : ℝ), ∀ {Ω : Type u} [MeasurableSpace Ω] (μ : Measure Ω)
     (W : ∀ n : PosProfile C, Ω → Draw M n),
-    (∀ n, Measurable (W n)) → (∀ n, μ.map (W n) = matsLaw M (Width n)) →
+    (∀ n ∈ B ∩ lattice D, Measurable (W n)) → (∀ n ∈ B ∩ lattice D, μ.map (W n) = matsLaw M (Width n)) →
     ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ m : ℕ, ∀ n ∈ B ∩ lattice D, m ≤ minDim n.1 →
       |P.average v n c f (W n ω) - P.realLimit (p n) c f| < ε ∧
       ‖P.parameters v n K (W n ω) - (P.pop (p n) K).θ‖ < ε
@@ -87,8 +87,8 @@ lemma lattice_as_of_tails {v : Convention} {B : Set (PosProfile C)} {p : PosProf
     obtain ⟨A,hA,hRate⟩ := h ε hε s
     refine ⟨A,hA,fun n hn => ?_⟩
     have hRn := Filter.eventually_principal.1 hRate n hn.1
-    have hE := Measure.le_map_apply (μ := μ) (hW n).aemeasurable {w | ε ≤ err n w}
-    rw [hLaw] at hE
+    have hE := Measure.le_map_apply (μ := μ) (hW n hn).aemeasurable {w | ε ≤ err n w}
+    rw [hLaw n hn] at hE
     refine hE.trans ?_
     simp only [err, le_max_iff]
     simpa only [allDraws, Set.univ_inter] using hRn)

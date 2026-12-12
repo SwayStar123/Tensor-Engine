@@ -90,7 +90,7 @@ lemma embedded_class_osc (h : Valid P p (.hybrid dead b) K) (c : C) (i : Fin K) 
 
 /-- All envelope powers are admitted even if the partition changes with the profile. -/
 lemma hybrid_envelope_power (P : Program C M L) (c : C) (f : Row K × Row L → ℝ)
-    {p : Scales} (h : HybridHyp P p K c f) (q : ℕ) :
+    {p : Scales} {a : C} (h : HybridHyp P p K a f) (q : ℕ) :
     HybridHyp P p K c (fun x => (1 + ‖x.1‖ + ‖x.2‖) ^ q) := by
   obtain ⟨dead,b,he,hi,_⟩ := h
   have hv : Valid P p (.hybrid dead b) K := ⟨he,hi⟩
