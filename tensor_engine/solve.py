@@ -1407,6 +1407,17 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> Unattained
                           lambda: _unattained_paths_of(graph, a, zero))
 
 
+def copy_cut_sites(graph: Graph, a: Assumptions) -> tuple[set[str], set[str]]:
+    """The ops (by output name) whose coherent sum over copies not identical (over depth or not, a training-built common
+    part included) is a bound: an expand's or a use's members' sum over its input's gradient, and a parameter use's
+    own gradient."""
+    bounded = bounded_copy_sums(graph, a)
+    inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}
+    own = {c.site for c in bounded if c.site not in inputs} | {
+        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
+    return inputs, own
+
+
 def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
     from .onset import gradient_reach         # cycle: onset imports solve
     attained: set[Tensor] = set(graph.loss_inputs)
@@ -1420,11 +1431,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
     typed_edges: set[tuple[int, int]] = set()
     typed_uses: set[str] = set()
     why: dict = {}
-    # a coherent sum over copies not identical, over depth or not (a training-built common part included): a bound
-    bounded = bounded_copy_sums(graph, a)
-    inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}    # its input's
-    own = {c.site for c in bounded if c.site not in inputs} | {      # a parameter use's own gradient
-        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
+    inputs, own = copy_cut_sites(graph, a)
     unattained = _unattained(graph, zero, a)
     gradients, live_uses = gradient_reach(graph)        # the rest's gradient is identically zero: no bound
     live_tensors = [t for t in graph.tensors.values() if t.name in gradients]
