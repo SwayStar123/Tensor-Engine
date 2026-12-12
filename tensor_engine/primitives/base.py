@@ -1321,7 +1321,7 @@ class Primitive:
         view = derived_keys(op, term_for(self, op))
         if view.kind == "mask":
             x = op.inputs[view.inputs[0]]
-            read = derived_keys(op, term_for(self, op), _own_pairs(x), visible_keys(x))
+            read = derived_keys(op, term_for(self, op), own_pairs(x), visible_keys(x))
             pairs = PairCounts(read.count, read.queries, op.attrs.get("given", (False, False)))
             return KeyRestriction(pairs, MASKED, empty=read.empty)
         if view.kind == "unknown":
@@ -2712,7 +2712,7 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
 
 
-def _own_pairs(t) -> bool:
+def own_pairs(t) -> bool:
     """The pair sources and intervening position/key maps, once per producer."""
     from ..defn.reads import aligned
     from . import of
