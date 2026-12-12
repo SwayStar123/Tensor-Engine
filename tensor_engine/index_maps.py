@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import functools
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -546,10 +546,55 @@ def transfer(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> 
     return found, d.thresholds() if at is EVENTUALLY else ()
 
 
+def _key_floors(op: Op, spans: dict, floors: dict, at):
+    """The position floors that witness a retained or contracted key. A pair's own span counts queries only."""
+    from .defn import term
+    from .defn.reads import _inputs
+    from .primitives import of
+    from .primitives.base import pairwise_contractions, term_for
+
+    def least(x):
+        count, fitted = floors[x]
+        if fitted and at is not EVENTUALLY:
+            count = _Bound(spans[x]) if spans[x] not in (None, FREE) else 0
+        # A disjoint union contains each part, even if the whole expression has no known lower bound.
+        step = x.producer
+        if step is not None and step.inputs and all(m.kind == "part" for m in of(step).index_map(step).inputs):
+            return ("max", count, *(_Bound(spans[t]) for t in step.inputs if spans[t] not in (None, FREE)))
+        return count
+
+    def sources(step):
+        return [(step.inputs[i], lab, any(l.sort == term.POSITION for l in a.labels))
+                for i, a in _inputs(term_for(of(step), step)).items() for lab in a.labels if lab.sort == term.KEY]
+    axes = sources(op)
+    direct = {lab for _, lab, pair in axes if not pair}
+    for x, lab, pair in axes:
+        if not pair:
+            yield least(x)
+        elif lab not in direct:
+            for origin in pairwise_contractions(x):
+                for key, _, has_queries in sources(origin):
+                    if not has_queries:
+                        yield least(key)
+        if lab.extent not in (None, "infer") and not isinstance(lab.extent, term.Label):
+            yield _Bound(lab.extent)
+
+
 def _pull(op: Op, out: Reads, spans: dict, floors: dict, at) -> tuple[list[Reads], tuple]:
     from .primitives import of
-    inputs = [Input(m, spans[x], floors[x][0], x.dims) for x, m in zip(op.inputs, of(op).index_map(op).inputs)]
-    return transfer(inputs, spans[op.output], op.output.dims, out, at)
+    maps = of(op).index_map(op).inputs
+    thresholds = ()
+    # No key means no weight entry and no query gradient. This guard applies to every operand.
+    for least in dict.fromkeys(_key_floors(op, spans, floors, at)) if not out.unread else ():
+        witness, recorded = _seed(least, at)
+        if not witness.some:
+            maps = tuple(replace(m, unsure=True, positions="top" if m.kind in ("all", "window") else m.positions)
+                         for m in maps)
+            break
+        thresholds += recorded
+    inputs = [Input(m, spans[x], floors[x][0], x.dims) for x, m in zip(op.inputs, maps)]
+    found, recorded = transfer(inputs, spans[op.output], op.output.dims, out, at)
+    return found, thresholds + recorded
 
 
 def _union_unproven(a: Reads, b: Reads) -> Reads:
