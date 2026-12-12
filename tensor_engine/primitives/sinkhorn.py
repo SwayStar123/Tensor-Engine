@@ -102,21 +102,6 @@ class Sinkhorn(Primitive):
         return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
                 ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
 
-    def equivariant_at(self, op, axis):
-        """A square matrix is equivariant only to the same permutation on both axes."""
-        return op.attrs["rows"] == op.attrs["cols"]
-
-    def copy_flow(self, op, copies, shared):
-        """Each normalisation treats identical slices alike, so the leading axes and the rows stay copies. Logits
-        constant along the column axis are the matrix 1/n after the first softmax, whatever they are, and each later
-        step maps a constant c to c/(n c + eps): one matrix at every index of every axis. Logits constant along the row
-        axis are that too at eps = 0 (every column normalises to 1/n); eps > 0 leaves each column its own value."""
-        c, = copies
-        rank = len(op.output.dims)
-        if rank - 1 in c or (rank - 2 in c and op.attrs["eps"] == 0):
-            return frozenset(range(rank))
-        return frozenset(c)
-
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,
                  eps: float = 1e-6) -> Tensor:
@@ -179,11 +164,6 @@ class Sinkhorn(Primitive):
         # the adjoint of the change map: the same bound
         backward=(claim("SINKHORN_STEP_DERIVATIVE", v=G, size=ROWS),))
     claims = rule_set.claims() + ("SINKHORN_COLUMN_SENSITIVITY",)     # the copy rule reads its fact
-
-    def fixed_sums(self, op):
-        # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
-        exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
-        return super().fixed_sums(op) if exact else frozenset()
 
     def mixing_bound(self, op, source, composition_depth=None):
         if source != op.attrs["rows"].name:
@@ -264,9 +244,6 @@ class Sinkhorn(Primitive):
 
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
 

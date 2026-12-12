@@ -26,7 +26,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, weights_logits)
+from .base import Dependence, Primitive, Sums, own_first, weights_logits
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -39,13 +39,6 @@ def _expression(x, law, per_example):
 
 class Dropout(Primitive):
     kind = "dropout"
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
-
-    def entry_ceiling(self, op, floors, ceilings):
-        return ceilings[0]
-
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
 
@@ -88,9 +81,6 @@ class Dropout(Primitive):
     def noise_channel(self, op):
         return NOISE_CHANNEL[op.attrs["per"]]
 
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN
-
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
 
@@ -99,16 +89,6 @@ class Dropout(Primitive):
 
     def own_gains(self, op):
         return own_first()                  # the mask's mean is 1, independent of the rows
-
-    # ----- structural zeros: m x / q -------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def constants(self, op, step):
-        return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

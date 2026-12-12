@@ -2,17 +2,16 @@
 with its scale: these are what the depth join uses, not necessarily every input to the computation."""
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass, replace
 
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import (BOUNDED_LOGITS, Law, averaged, factor_scale, join, join_scaled, leading_indices,
                        renormalized, shifted)
 from ..exponents import ONE, mono_max
-from ..primitives.base import term_for
 from . import contractions, fold, movement, normalise, scan, selection, structure, term as t
 from .key_sum import over_keys
 from .laws import Law as TensorLaw
+from .scalar import powers
 
 
 @dataclass(frozen=True)
@@ -47,19 +46,6 @@ def _sum(terms, sizes=None):
                       tuple(dict.fromkeys(s for x in leading for s in x.stated)))
 
 
-def _powers(x, seen):
-    """Exponents of the tensor leaves of a pointwise product, retaining shared factors."""
-    from ..primitives import of
-    if x not in seen:
-        seen[x] = Counter({x: 1})
-        if (op := x.producer) is not None:
-            out = term_for(of(op), op).out
-            if (isinstance(out, t.Co) and out.fn == "mul"
-                    and all(isinstance(a, t.Input) and a.labels == out.labels for a in out.args)):
-                seen[x] = sum((_powers(op.inputs[a.index], seen) for a in out.args), Counter())
-    return seen[x]
-
-
 def _product(op, xs, scales):
     inputs = tuple(i for x in xs for i in x.inputs)
     laws = [x.law for x in xs]
@@ -67,10 +53,11 @@ def _product(op, xs, scales):
         return Population(Law.UNKNOWN, inputs)
     if Law.DIFFUSE not in laws:
         return Population(Law.MEAN if Law.MEAN in laws else Law.FRAME, inputs)
-    seen = {}
-    powers = sum((_powers(op.inputs[i], seen) for i in inputs), Counter())
-    if max(powers.values()) > 1:
-        return Population(Law.MEAN if all(k % 2 == 0 for k in powers.values()) else Law.UNKNOWN, inputs)
+    counts = powers([op.inputs[i] for i in inputs])
+    if counts is None:
+        return Population(Law.UNKNOWN, inputs)
+    if counts[0]:
+        return Population(Law.MEAN if counts[1] else Law.UNKNOWN, inputs)
     if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT:
         return Population(Law.DIFFUSE, inputs, stated=(JOINT_CAPTURE_INDEPENDENCE,))
     return Population(Law.UNKNOWN, inputs)

@@ -28,9 +28,6 @@ class Rope(Primitive):
     assumes = ()
     builders = ("rope",)
 
-    def vanishing_order(self, op, orders, n):
-        return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
-
     sums = Sums.NONE  # rotates pairs: two-term sums
 
     @staticmethod
@@ -109,24 +106,11 @@ class Rope(Primitive):
     def own_gains(self, op):
         return own_first("a rotation mixes its coordinate pairs")
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def lipschitz(self, op, xs, weight, ctx):
         # a fixed rotation of feature pairs at each position: linear and orthogonal per slot (an entry is at most its
         # pair's l2 norm, sqrt(2) max)
         x = xs[0]
         return OpBound(("rms",), (const(1.0),), x.size_in("rms"), also={"max": math.sqrt(2) * x.size_in("max")})
-
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        first, second = (step.constants[0] != 0).chunk(2, -1)
-        pair = first | second
-        return zero_unless(torch.cat([pair, pair], -1), step.out_shape)
 
     def defn(self, op):
         def execute(xs, w, ctx):

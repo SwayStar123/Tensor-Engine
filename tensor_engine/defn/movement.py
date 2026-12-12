@@ -24,8 +24,9 @@ def at(axis):
 
 
 def physical_labels(x):
-    labels = term.laid_out(x, term.features(x.dims))
-    return tuple(replace(lab, count=size if is_mono(size) else ONE) if lab.sort == term.POSITION else lab
+    from ..primitives.base import laid_out_pairwise
+    labels = term.bind_axes(x.physical_layout, x.dims, term.features(x.dims), pairwise=laid_out_pairwise(x))
+    return tuple(replace(lab, count=size if is_mono(size) else ONE) if lab.sort in (term.POSITION, term.KEY) else lab
                  for lab, size in zip(labels, x.physical_layout, strict=True))
 
 
@@ -101,3 +102,72 @@ def pads(out):
             if any(not isinstance(n, int) or n > 0 for n in (node.ix.lo, node.ix.hi)):
                 return True
     return False
+
+
+def _bin(mask, src):
+    """The adaptive interval intersecting this bin, in units of 1/output_size."""
+    if not isinstance(mask, term.Pred):
+        return False
+    match mask.pred:
+        case ("and", ("<", ("mul", term.Label() as dst, n), ("mul", ("add", i, 1), size)), other):
+            return (n == ("size", src) and i == src and isinstance(size, int) and size > 0
+                    and dst.extent == size and dst != src
+                    and other == ("<", ("mul", src, size), ("mul", ("add", dst, 1), n)))
+    return False
+
+
+def _frame(op, mask, tap, source):
+    """A fixed tap mask and the window whose points it bounds. The kernel requires nonempty spatial axes."""
+    from .. import core
+    if not isinstance(mask, term.Pred) or not core.available():
+        return None
+    match mask.pred:
+        case ("and", ("<=", low, ("add", ("mul", term.Label() as win, stride),
+                                   ("mul", j, dilation), shift) as offset),
+              ("<", same, ("add", ("size", term.Label() as src), pad))):
+            if (j != tap or offset != same or low != -pad or pad < 0 or shift > 0
+                    or not isinstance(tap.extent, int) or not isinstance(win.extent, tuple)
+                    or win.extent[:-1] != ("pool", src, tap.extent, stride, -shift, dilation)):
+                return None
+            extent = src.extent
+            layout = op.attrs.get("input_shape")
+            if layout and source is not None and len(layout) == len(source.labels) and src in source.labels:
+                extent = layout[source.labels.index(src)]
+            n = extent if isinstance(extent, int) else 1
+            if n > 0 and core.ask(f"scalar.taps {-shift} {dilation} {tap.extent} {n}") == "1":
+                return src, win, stride, dilation, -shift
+    return None
+
+
+def count_mask(op, node):
+    """A product of nonempty indicator sums is a positive integer."""
+    if isinstance(node, term.Red) and node.how == "sum" and len(node.over) == 1 and node.groups == 1:
+        axis, = node.over
+        return _bin(node.arg, axis) or _frame(op, node.arg, axis, None) is not None
+    if isinstance(node, term.Co) and node.fn == "mul":
+        return all(isinstance(a, term.Const) and a.value == 1 or count_mask(op, a) for a in node.args)
+    return False
+
+
+def winner_source(op, node):
+    """A maximum copies a payload, not a padding entry, only with a real witness in every window."""
+    if not isinstance(node, term.Red) or node.how != "max" or node.first is None or node.groups != 1:
+        return None
+    x, mask = node.arg, node.first
+    if len(node.over) == 1 and _bin(mask, node.over[0]) and isinstance(x, term.Co) and x.fn == "where":
+        return x.args[1] if x.args[0] is mask else None
+    frames = []
+    for tap in reversed(node.over):
+        if not (isinstance(mask, term.Co) and mask.fn == "mul" and isinstance(x, term.Move)
+                and isinstance(x.ix, term.Aff) and x.ix.tap == tap):
+            return None
+        mask, predicate = mask.args
+        frames.append((x.ix, predicate))
+        x, = x.args
+    if not isinstance(mask, term.Const) or mask.value != 1 or not isinstance(x, term.Input):
+        return None
+    for ix, predicate in frames:
+        if (_frame(op, predicate, ix.tap, x) != (ix.axis, ix.window, ix.stride, ix.dilation, ix.lo)
+                or ix.kernel != ix.tap.extent or ix.reverse or ix.mode != "zeros" or predicate.pred[1][1] != 0):
+            return None
+    return x

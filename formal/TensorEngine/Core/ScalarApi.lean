@@ -18,6 +18,7 @@ def precision : Parser Precision := do
 def range : Parser Scalar.Range := do
   let s ← match ← token with
     | "positive" => pure positive
+    | "negative" => pure negative
     | "nonnegative" => pure { nn := true }
     | "_" => pure {}
     | t => throw s!"unknown floor {t}"
@@ -28,11 +29,11 @@ def range : Parser Scalar.Range := do
 def instruction : Parser Op := do
   match ← token with
   | "in" => .input <$> nat <*> range
-  | "param" => .param <$> nat <*> flag
+  | "param" => .param <$> nat <*> flag <*> (Scalar.Range.sign <$> range)
   | "const" => .const <$> rat
   | "mask" => pure .mask
   | "eps" => pure .epsilon
-  | "leaf" => pure .leaf
+  | "leaf" => .leaf <$> range
   | "sel" =>
     let axis ← nat
     if (← nat) == 0 then return .partialSel axis
@@ -45,6 +46,9 @@ def instruction : Parser Op := do
   | "red" => .red <$> token <*> ids <*> flag <*> flag <*> nat <*> flag
   | "ein" => pure .ein
   | "patch" => pure .patch
+  | "fill" => pure .fill
+  | "row" => pure .row
+  | "copy" => pure .copy
   | "cat" => pure .cat
   | "radix" => pure .radix
   | "stop" => pure .stop
@@ -103,11 +107,28 @@ def jets : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   let n := s.start.length
   if s.finish.length != n || s.moved.length != n || n < p.arity || n > p.arity + 1 ||
-      p.nodes.any (fun a => match a.op with | .param i _ => n ≤ i | _ => false) then
+      p.nodes.any (fun a => match a.op with | .param i _ _ => n ≤ i | _ => false) then
     throw "invalid jet slots"
   let j := jet s p.nodes
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
   return String.join (bit j.now :: bit (!j.same) :: dead)
+
+def scaled : Parser String := do
+  let r ← range
+  let s := scaledFloor r.sign (← flag) (← flag) (← flag)
+  if !(← get).isEmpty then throw "trailing input"
+  return bit s.nn ++ bit s.pos
+
+def windows : Parser String := do
+  let ok := taps (← nat) (← nat) (← nat) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return bit ok
+
+def powers : Parser String := do
+  let ns ← ids
+  if !(← get).isEmpty then throw "trailing input"
+  let (repeated, even) := multiplicities ns
+  return bit repeated ++ bit even
 
 def uniform : Parser String := do
   let fn ← token
@@ -116,5 +137,22 @@ def uniform : Parser String := do
   match uniformValues fn values with
   | none => return "_"
   | some qs => return " ".intercalate (qs.map fun q => toString q.num ++ "/" ++ toString q.den)
+
+def cells : Parser String := do
+  let op ← match ← token with
+    | "eval" => pure CellOp.eval
+    | "product" => pure .product
+    | "quotient" => pure .quotient
+    | "difference" => pure .difference
+    | "selection" => pure .selection
+    | "weights" => pure .weights
+    | "guarded" => pure .guarded
+    | t => throw s!"unknown cell operation {t}"
+  if !(← get).isEmpty then throw "trailing input"
+  return String.join ((Scalar.cells op).map fun a => match a with
+    | .unknown => "_"
+    | .value => "v"
+    | .zero => "0"
+    | .one => "1")
 
 end TensorEngine.Core.ScalarApi

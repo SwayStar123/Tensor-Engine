@@ -10,13 +10,8 @@ import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
-import TensorEngine.Proofs.Core.ScalarTerm
-import TensorEngine.Proofs.Core.ScalarEntry
 import TensorEngine.Proofs.Core.ScalarFlat
-import TensorEngine.Proofs.Core.ScalarSignals
 import TensorEngine.Proofs.Core.ScalarSweep
-import TensorEngine.Proofs.Core.ScalarKeys
-import TensorEngine.Proofs.Core.ScalarProject
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -49,6 +44,11 @@ namespace TensorEngine.Core
 #print axioms Scalar.softmax_safe
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.cells_sound
+#print axioms Scalar.scaledFloor_sound
+#print axioms Scalar.taps_sound
+#print axioms Scalar.bin_witness
+#print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
 #print axioms Scalar.keyReply_sound
@@ -369,10 +369,15 @@ end TensorEngine.Core.Moment
 namespace TensorEngine.Core.Equiv
 
 #print axioms Sign.sign_sound
+#print axioms Sign.result_sound
+#print axioms Sign.oddSlots_sound
+#print axioms Sign.feedback_sound
+#print axioms Sign.spread_sound
 #print axioms Sign.scan_sound
 #print axioms Weight.input_sound
 #print axioms Weight.prod_sound
 #print axioms Weight.add_sound
+#print axioms Weight.equations_sound
 #print axioms Weight.power_sound
 #print axioms Weight.pin_sound
 #print axioms Weight.quotient_invariant
@@ -386,6 +391,14 @@ namespace TensorEngine.Core.Equiv
 #print axioms coordinate_order
 #print axioms fixed_sum
 #print axioms contract_permutation
+#print axioms constant_digit
+#print axioms contract_translation
+#print axioms copied_contraction
+#print axioms normalized_copy
+#print axioms single_selection
+#print axioms selected_scale
+#print axioms slice_statistic
+#print axioms local_pull
 #print axioms joint
 
 end TensorEngine.Core.Equiv

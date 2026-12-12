@@ -38,14 +38,9 @@ class Lerp(Primitive):
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
 
-
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
     def own_gains(self, op):
         return own_sum("its interpolation weights' coefficients are not derived")
-
-    def constants(self, op, step):
-        a, b = step.constants
-        return a.where((a == 0) & (b == 0), float("nan"))

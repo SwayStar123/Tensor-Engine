@@ -7,7 +7,7 @@ from .. import rulelang
 from ..errors import DerivationError, LimitRefusal
 from ..physical_layout import factors
 from ..index_maps import IndexMap, Map
-from .base import Dependence, Primitive, Sums, passes
+from .base import Dependence, Primitive, Sums
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -104,30 +104,6 @@ def _pool(kind, value, config):
     return functions[kind](value, **config)
 
 
-def _windows(op, shape, out_shape):
-    """Which input index each output index's window covers, along each of the two spatial axes."""
-    from .dependence import windows
-    config = op.attrs["spatial_pool"]
-    adaptive = config["kind"].startswith("adaptive")
-    kernel, padding, dilation = (_pair(config.get(key, default)) for key, default in
-                                 (("kernel_size", 1), ("padding", 0), ("dilation", 1)))
-    stride = _pair(config.get("stride") or kernel)
-    return tuple(windows(shape[i - 2], out_shape[i - 2], kernel[i], stride[i], padding[i], dilation[i], adaptive).any(1)
-                 for i in range(2))
-
-
-def _may_be_empty(op):
-    """A dilated maximum can jump from left padding straight into right padding."""
-    config = op.attrs["spatial_pool"]
-    if config["kind"] != "max":
-        return False
-    pads = _pair(config.get("padding", 0))
-    steps = _pair(config.get("dilation", 1))
-    # Windows start before the end. From a negative start the first nonnegative tap lies in [0, dilation).
-    return any(p and d > 1 and (type(n) is not int or n < d)
-               for n, p, d in zip(op.attrs["input_shape"][2:], pads, steps))
-
-
 def covers(config, sizes) -> bool:
     """Whether every input position lies in some window at every shape (``sizes``: the spatial extents): adaptive
     windows tile the input; fixed ones of contiguous taps leave no gap where the stride is at most the kernel, and reach
@@ -200,16 +176,13 @@ class SpatialPool(Primitive):
         # backward reaches only each window's argmax, so only an average's windows cover
         config = op.attrs["spatial_pool"]
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
-        return IndexMap((Map(("window", covered), "top", unsure=_may_be_empty(op)),), None)
+        out = self.defn(op).out
+        unsure = any(isinstance(t, term.Red) and t.first is not None and movement.winner_source(op, t) is None
+                     for t in term.walk(out))
+        return IndexMap((Map(("window", covered), "top", unsure=unsure),), None)
 
     def local_along(self, op, dim, index):
         return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
-
-    def forward_zero(self, op, z, pz):
-        return z[0] and not _may_be_empty(op)
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
@@ -232,18 +205,6 @@ class SpatialPool(Primitive):
 
     rule_set = rulelang.identity("spatial_pool")
 
-    def invariance(self, op, out, copies):
-        return [passes(out)]
-
-    def constants(self, op, step):
-        # An empty maximum is -inf, not a window of zeros.
-        from .dependence import einsum, zero_unless
-        a, b = _windows(op, step.shapes[0], step.out_shape)
-        result = zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
-        if op.attrs["spatial_pool"]["kind"] == "max":
-            present = a.any(1)[:, None] & b.any(1)[None, :]
-            return result.masked_fill(~present, -math.inf)
-        return result
 
     def defn(self, op):
         def execute(xs, w, ctx):

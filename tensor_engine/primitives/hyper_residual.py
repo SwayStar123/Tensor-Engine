@@ -15,9 +15,9 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
+from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention,
-                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, passes, stream_depth_sums)
+                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, stream_depth_sums)
 from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -263,24 +263,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             return super().unattained_inputs(op, claim, graph)
         return frozenset({1})
 
-    def copy_flow(self, op, copies, shared):
-        """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
-        is one along its target axis k (every target the same sum of the sources) or the streams are and the mixing's
-        columns sum to one; a feature axis is a copy where the stream and the branch are."""
-        stream, mixing, write, branch = copies
-        keep = {k for k in range(1, len(op.output.dims)) if k in stream and k - 1 in branch}
-        if 0 in write and (1 in mixing or (0 in stream and op.attrs["defect"] is None)):
-            keep.add(0)
-        return frozenset(keep)
-
-    def invariance(self, op, out, copies):
-        """For identical streams the mixing's column sums are one whatever it is: the output does not depend on it (the
-        mixing's gradient <g_k, x_j> is the same for every source j, which the fixed-sum projection removes)."""
-        operands = [passes(out)] * (len(op.inputs) + (op.param is not None))
-        if op.attrs["defect"] is None and 0 in copies[0]:
-            operands[1] = ALL
-        return operands
-
     # ----- theory --------------------------------------------------------------------------------------------------
     def depth_share(self, op, derivation):
         """The L writes summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.MUL_DELTA,
@@ -331,9 +313,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def carried(self, op):
-        return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
-
     def lineage(self, op, ins, sweep):
         # X'_k = sum_j M_jk X_j: every stream reads every other's entries
         return lineage.merged(lineage.spread(read, op.output.dims) for read in ins)
@@ -352,14 +331,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         # the branch written into the stream times its learned write weights
         return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2], a.blocks(op))),
                         "its streams mix through learned weights, whose coefficient is not derived")
-
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        stream, mixing, write, branch = (step.nonzero(i) for i in range(4))
-        lead = mixing.dim() - 2
-        mixed = (mixing.reshape(*mixing.shape, *[1] * (stream.dim() - lead - 1)) & stream.unsqueeze(lead + 1)).any(lead)
-        written = write.reshape(*write.shape, *[1] * (branch.dim() - lead)) & branch.unsqueeze(lead)
-        return zero_unless(mixed | written, step.out_shape)
 
     def defn(self, op):
         """One stream step: transport the old streams and add the scaled branch write."""

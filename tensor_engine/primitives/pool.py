@@ -40,8 +40,8 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..defn import term
-from .base import (Accumulation, BaseValue, Dependence, Primitive,
-                   backward_coherence, sign_symmetric_draw, weight_gradient, use_positions, unmasked)
+from .base import (Accumulation, BaseValue, Dependence, Primitive, backward_coherence, sign_symmetric_draw,
+                   weight_gradient, use_positions)
 from .base import forward_accumulation
 
 
@@ -181,13 +181,6 @@ class Pool(BaseValue, Primitive):
         param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
     claims = rule_set.claims()
 
-    def flat_at(self, op, values, graph):
-        # one slot a block: the output reads no logit, nor the bias added to them
-        return [False, one_slot(op)], one_slot(op) and op.param is not None
-
-    def carried(self, op):
-        return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
-
     def dependence(self, op):
         # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
         # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent). Values and
@@ -197,33 +190,6 @@ class Pool(BaseValue, Primitive):
         size = op.attrs["block"].size
         return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size), across=((0, 1),),
                           logits=op.inputs[1], across_moment=True, means=(0,))
-
-    # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
-    def divisor_nonzero(self, op, z, step=None):
-        """A block's softmax sum: nonzero unless all its logits are masked (-inf; an unknown one is taken finite)."""
-        if step is None:
-            return unmasked(op.inputs[1])
-        return _slots(op, step)[3].any(2)
-
-    def forward_zero(self, op, z, pz):
-        return self.divisor_nonzero(op, z) and z[0]
-
-    def backward_zero(self, op, z, pz):
-        nonzero = self.divisor_nonzero(op, z)
-        return [False, nonzero and z[0]], (nonzero and z[0] if op.param is not None else None)
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
-            return True
-        return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
-
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import zero_unless
-        _, values, _, finite = _slots(op, step)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step))
-        return zero_unless((values & finite).any(2) | ~nonzero, step.out_shape)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def defn(self, op):
@@ -317,11 +283,6 @@ class Pool(BaseValue, Primitive):
         return Value(out, axes)
 
 
-def one_slot(op) -> bool:
-    """Whether every block of pool ``op`` has one slot (a fixed block of size 1, no overlap): each weight is 1."""
-    block = op.attrs["block"]
-    return not op.attrs["overlap"] and block.extent == 1
-
 
 def conformance_graph() -> Graph:
     """A pooling of two linear maps of a dense input over blocks of r positions, plain and overlapped (CSA-style:
@@ -360,17 +321,6 @@ def _through_logits(graph: Graph, op) -> list[str]:
             if p.param is not None and p.param.trainable and p not in values and not bypasses(p.output)]
     return maps + ([op.param.name] if op.param is not None and op.param.trainable else [])
 
-
-def _slots(op, step):
-    """Each output's pool slots (`blocks`): which value and logit entry each slot copies, which values are not exact
-    zeros and which logits are not -inf."""
-    from .dependence import copies, gather_constants
-    ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
-    (value_index, _), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[0], step.shapes)
-    values = gather_constants([value_index], inserted, step.constants[:1]) != 0
-    (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
-    finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
-    return value_index, values, logit_index, finite
 
 
 def pool(values, logits, ratio: int, bias=None, overlap: bool = False):

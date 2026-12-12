@@ -50,7 +50,9 @@ def applies(op, parts_):
     return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
             and sel.along.dim == op.inputs[0].dims[0]
             and sel.executed_k == selection_count(op) and sel.k == op.attrs["top"]
-            and sel.every == op.attrs["selects_all"]
+            and sel.k - sel.along.dim.size == op.attrs["exposure_scale"]
+            # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
+            and (not op.attrs["selects_all"] or sel.every)
             and (sel.arg is not scores) == op.attrs["selection_bias"]
             and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
 

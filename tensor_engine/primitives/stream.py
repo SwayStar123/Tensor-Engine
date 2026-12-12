@@ -93,6 +93,3 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def own_gains(self, op):
         return own_first()
-
-    def constants(self, op, step):
-        return step.constants[0]

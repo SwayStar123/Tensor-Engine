@@ -277,11 +277,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
-    def eps_dominated(self, op, z):
-        # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the
-        # conservative side, which drops invariances), a zero branch over a nonzero stream does not
-        return _normalized(op) and z[0]
-
     def renormalises_output(self, op):
         return _normalized(op)
 
@@ -301,11 +296,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.one, a.mul(a.factor(op), a.blocks(op))),
                         "a normalised residual renormalises its sum" if _normalized(op) else None)
-
-    # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
-    def constants(self, op, step):
-        x, branch = step.constants
-        return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
 
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the

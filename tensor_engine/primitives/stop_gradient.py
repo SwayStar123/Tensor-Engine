@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+from .base import BaseValue, Dependence, Primitive, Sums, own_first
 
 
 def _expression(x):
@@ -41,9 +41,6 @@ class StopGradient(BaseValue, Primitive):
         """``x`` itself, through which no gradient flows (torch's ``x.detach()``)."""
         return graph._op(StopGradient.kind, (x,), x.dims, name or f"stop_gradient({x.name})")
 
-    def hidden_after(self, op, hidden):
-        return KEPT                         # the identity forward
-
     def overlap_carry(self, op, i):
         return Carry(Role.SAME)
 
@@ -52,9 +49,6 @@ class StopGradient(BaseValue, Primitive):
 
     def own_gains(self, op):
         return own_first()
-
-    def constants(self, op, step):
-        return step.constants[0]
 
     def scalar_function(self, op):
         return ()

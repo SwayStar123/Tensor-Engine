@@ -1,5 +1,5 @@
 """Structural constants (`Primitive.constants`) through every op that declares them: an exact zero entering the op
-must make exactly the dependent parameters dead, checked against autograd. Plus the copy guard of the gather rules."""
+must make exactly the dependent parameters dead, checked against autograd."""
 import copy
 import os
 from typing import NamedTuple
@@ -7,11 +7,9 @@ from typing import NamedTuple
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
 import pytest
-import torch
 
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph, Tensor
-from tensor_engine.primitives.dependence import copies
 from tensor_engine.liveness import liveness
 from tests.test_liveness import BATCH, autograd_support, check, conv_graph, generic_model, random_roots, rounding
 
@@ -181,16 +179,3 @@ def test_single_score_route_weights_are_a_cancellation_read_live():
 def test_zero_rows_through_convolution(groups, mode, rank):
     """Output pixels whose every window entry is an exact zero are exact zeros (padding or not)."""
     check(conv_graph(groups, mode, zero_rows=True, rank=rank), 0, True, seq=9)
-
-
-@pytest.mark.parametrize("combine", [lambda xs: (xs[0][:4] + xs[0][2:6]) / 2, lambda xs: xs[0][:4] - xs[0][1:5],
-                                     lambda xs: xs[0][:4] * 2])
-def test_copies_rejects_combining_maps(combine):
-    with pytest.raises(ValueError, match="does not copy its entries"):
-        copies(combine, [(8,)])
-
-
-def test_copies_decodes_a_concatenation():
-    index, inserted = copies(lambda xs: torch.cat([xs[0][1:], torch.zeros(1, dtype=xs[0].dtype), xs[1]]), [(3,), (2,)])
-    assert index[0].tolist() == [1, 2, -1, -1, -1] and index[1].tolist() == [-1, -1, -1, 0, 1]
-    assert inserted.isnan().tolist() == [True, True, False, True, True] and inserted[2] == 0

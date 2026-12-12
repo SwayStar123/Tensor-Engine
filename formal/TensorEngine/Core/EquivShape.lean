@@ -64,8 +64,37 @@ def direct (t : Term) (i : Nat) : Option Nat :=
   | .input j _ => some j
   | _ => none
 
+/-- Peel a fixed scalar on either side of a product. -/
+def body (p : Program) : Nat := Id.run do
+  let mut i := p.t.root
+  for _ in [:p.t.nodes.size] do
+    match node p.t i with
+    | .co _ "mul" [a,b] =>
+      if (p.labels b).isEmpty && p.tag b == "factor" then i := a
+      else if (p.labels a).isEmpty && p.tag a == "factor" then i := b
+      else break
+    | _ => break
+  return i
+
+/-- Transposing a pair contraction exchanges its two position axes. -/
+def pairAxes (p : Program) (i : Nat) : Option (Nat × Nat) := do
+  let .ein ls [a,b] := node p.t i | none
+  let .input _ left := node p.t a | none
+  let .input _ right := node p.t b | none
+  let [q] := left.filter fun l => !right.contains l | none
+  let [k] := right.filter fun l => !left.contains l | none
+  guard (ls.contains q && ls.contains k && (labelOf p.t q).sort == .position &&
+    (labelOf p.t k).sort == .key && left.map (fun l => if l == q then k else l) == right)
+  return (q,k)
+
 def exchange (p : Program) : List Nat :=
-  match node p.t p.t.root with
+  match node p.t (body p) with
+  | .ein _ [a,b] => Id.run do
+    let some (q,k) := pairAxes p (body p) | return []
+    let count := fun l => p.counts.ids.getD l 0
+    if count q == 0 || count q != count k || p.counts.keys != p.counts.queries ||
+        p.counts.explicitKey then return []
+    return [a,b].filterMap (direct p.t)
   | .co _ "add" [a,b] | .co _ "mul" [a,b] =>
     if direct p.t a == some 0 && direct p.t b == some 1 then [0,1] else []
   | .move _ ((_,_,.part l ..) :: _) =>
@@ -78,6 +107,14 @@ def scalarFactor (p : Program) : Bool :=
   | .co _ "mul" [a,b] => direct p.t a == some 0 && p.tag b == "factor"
   | _ => false
 
+def multiplier (p : Program) : Option (Rat × Bool) := do
+  guard (scalarFactor p)
+  let .co _ _ [_,j] := node p.t p.t.root | none
+  let d := p.detail.getD j {}
+  let q ← d.coefficient
+  guard (d.fixedPower || q == 0)
+  return (q, q != 0)
+
 def diagonal (p : Program) : Bool :=
   match node p.t p.t.root with
   | .co _ "mul" [a,b] | .co _ "add" [a,b] =>
@@ -89,22 +126,13 @@ def diagonal (p : Program) : Bool :=
 def history (p : Program) : Bool :=
   (node p.t p.t.root).labels.any fun l => (labelOf p.t l).sort == .entries
 
-end TensorEngine.Core.Equiv
-
-namespace TensorEngine.Core.Equiv
-open Term
-
 /-- Labels where the coordinate action is obstructed. A fixed leaf indexed by
     the axis must itself be symmetric; a parameter transforms with its inputs. -/
 def obstructs (p : Program) (l i : Nat) : Bool :=
   let has := fun ls : List Nat => ls.contains l
   match node p.t i with
-  | .leaf ls => has ls && p.tag i != "param"
-  | .table ls .. =>
-    let axes := ls.reverse.takeWhile fun a => (labelOf p.t a).sort == .feature
-    let d := p.detail.getD i {}
-    let singleton := d.tag == "literal" && axes.contains l && d.extents.reverse.getD (axes.idxOf l) 1 == 1
-    has ls && !singleton
+  | .leaf _ => p.tag i != "param" && varies p i l
+  | .table .. => varies p i l
   | .pred ls _ | .draw ls => has ls
   | .red _ over .. => has over && (p.detail.getD i {}).groups != 1
   | .sel _ axis _ => axis == l
@@ -124,26 +152,31 @@ def symmetric (p : Program) (l : Nat) : Bool :=
 def blocked (p : Program) : List String :=
   ((p.y ++ p.xs.flatten).filterMap fun (name,l) => if symmetric p l then none else some name).eraseDups
 
-def identical (p : Program) (given : Array (List Nat)) (shared : Bool) : List Nat :=
-  p.y.zipIdx.filterMap fun ((_,l),j) => Id.run do
-    if let some origin := (copies p).lookup j then
-      return if origin.all (given.getD 0 []).contains then some j else none
-    for i in [:p.t.nodes.size] do
-      if obstructs p l i then
-        match node p.t i with
-        | .red .. => pure ()
-        | .move _ [(a,_,.affine ..)] =>
-          if !shared || p.tag a != "param" || p.tag i == "fill" then return none
-        | _ => return none
-    if !shared && (List.range p.t.nodes.size).any (fun i => p.tag i == "param" && (node p.t i).labels.contains l)
-    then return none
-    let mut found := false
-    for (dims,i) in p.xs.zipIdx do
-      for ((_,a),k) in dims.zipIdx do
-        if a == l then
-          found := true
-          if !(given.getD i []).contains k then return none
-    return if found then some j else none
+/-- A parameter contraction can introduce a fresh space even if no output
+    axis remains. Taps shared with the value channels preserve their space. -/
+def matrix (p : Program) (i : Nat) : Bool :=
+  let d := p.detail.getD i {}
+  d.tag == "param" && d.sides.contains "in_dims"
+
+/-- Which argument supplies the transported vector. A new copy of a bound
+    digit is not an independent output feature. -/
+def vectors (p : Program) (i : Nat) (args : List Nat) (read : Nat → List Nat) : List Nat := Id.run do
+  let free := (p.labels i).filter p.feature
+  let factors := args.filter fun j => !(read j).isEmpty
+  if args.any (matrix p) then return []
+  if let [a,b] := factors then
+    if (pairAxes p i).isSome then return []
+    let axes := (p.bound i).filter p.feature
+    if !axes.isEmpty then
+      for l in free do
+        if let .axis source := (labelOf p.t l).extent then
+          if axes.contains source && (p.labels a).contains source && !(p.labels a).contains l then return read a
+      let left := (p.labels a).filter p.feature
+      let right := (p.labels b).filter p.feature
+      if left.take axes.length == axes && right.take axes.length == axes &&
+          left.drop axes.length ++ right.drop axes.length == free then return read b
+  let whole := factors.filter fun a => free.all (p.labels a).contains
+  return if whole.length == 1 then whole.flatMap read else []
 
 /-- The input edges that transport the output vector. A contraction starts
     a new space unless the whole free feature tuple comes from one factor. -/
@@ -161,10 +194,14 @@ def carriers (p : Program) : List Nat := Id.run do
     | .sel .. => ins := []
     | .co _ "where" [_,a,b] => ins := read a ++ read b
     | .co _ "div" _ => if (normalizer p.t x).isSome then ins := []
-    | .ein ls args =>
-      let free := ls.filter feature
-      let whole := args.filter fun a => free.all (node p.t a).labels.contains && !(read a).isEmpty
-      if whole.length == 1 then ins := whole.flatMap read else ins := []
+    | .ein _ args => ins := vectors p i args read
+    | .co ls "mul" [a,b] =>
+      let left := (p.labels a).filter feature
+      let right := (p.labels b).filter feature
+      if !left.isEmpty && !right.isEmpty && left ++ right == ls.filter feature &&
+          left.all (fun l => !right.contains l) then ins := read b
+    | .move _ [(_,_,.radix xs ys)] =>
+      if xs.any feature && ys.any (fun l => (labelOf p.t l).sort == .entries) then ins := []
     | .recur _ args _ at_ next out =>
       let values := (args.zip at_).filter fun (_,a) =>
         (node p.t a).labels == (node p.t out).labels && (below p.t [next]).contains a
@@ -173,21 +210,41 @@ def carriers (p : Program) : List Nat := Id.run do
     vs := vs.push ins
   return (List.range p.xs.length).filter (vs.getD p.t.root []).contains
 
-end TensorEngine.Core.Equiv
-
-namespace TensorEngine.Core.Equiv
-open Term
-
 /-- A normalising quotient, on its domain. A nonzero offset in the sum
     destroys the fixed-sum identity. -/
-def fixedSums (p : Program) : List Nat := Id.run do
-  let .co _ "div" [a,b] := node p.t p.t.root | return []
+def normalAxis (p : Program) (i : Nat) : Option Nat := do
+  let .co _ "div" [a,b] := node p.t i | none
   let d := match node p.t b with
     | .co _ "add" [s,e] => if ["zero","numericZero"].contains (p.tag e) then s else b
     | _ => b
-  let .red _ [axis] y true := node p.t d | return []
-  if y != a || (p.detail.getD d {}).groups != 1 then return []
-  return p.y.zipIdx.filterMap fun ((_,l),j) => if l == axis then some j else none
+  let .red _ [axis] y true := node p.t d | none
+  guard (y == a && (p.detail.getD d {}).groups == 1)
+  if let .co _ "add" [_,e] := node p.t b then
+    guard (p.tag e != "numericZero" || p.facts.contains "eps_zero_column_sums_one")
+  return axis
+
+def fixedSums (p : Program) : List Nat :=
+  p.y.zipIdx.filterMap fun ((_,l),j) => if normalAxis p p.t.root == some l then some j else none
+
+/-- Only the executed sum of squares and mean square actions carry the
+    corresponding external slice certificates. -/
+def signAxis (p : Program) (l : Nat) : Bool := Id.run do
+  if !slice p l then return false
+  let mut found := false
+  for i in [:p.t.nodes.size] do
+    let x := node p.t i
+    if let .co _ "clamp" _ := x then return false
+    if let .red _ axes a _ := x then
+      if axes.contains l then
+        if (p.detail.getD i {}).axes then return false
+        let .co _ "sq" [_] := node p.t a | return false
+        let fact := match p.tag i with
+          | "sum" => "l2_sign_equivariant"
+          | "mean" => "rms_sign_equivariant"
+          | _ => ""
+        if !p.facts.contains fact then return false
+        found := true
+  return found
 
 /-- Independent coordinate scales commute with homogeneous pointwise maps
     and with motion off those coordinates. A pure row-major feature regroup
@@ -214,15 +271,45 @@ def coordinateMap (p : Program) : Bool := Id.run do
   if regroup then return direct
   return (p.xs.headD []).map Prod.fst == p.y.map Prod.fst
 
-end TensorEngine.Core.Equiv
-
-namespace TensorEngine.Core.Equiv
-open Term
-
 def commonShift (p : Program) (l : Nat) : Bool := Id.run do
   let .co _ "div" [e,_] := node p.t p.t.root | return false
   let .co _ "exp" [a] := node p.t e | return false
   if let .co _ "sub" [_,s] := node p.t a then return !(node p.t s).labels.contains l
   return true
+
+inductive View where
+  | unknown
+  | order (slots : List Nat)
+  | regroup (lead tail : Nat)
+
+/-- Every held coordinate comes from a whole input digit or one contiguous
+    feature regroup. No positional regroup or unknown storage map is crossed. -/
+def view (p : Program) (s : Shape) : View := Id.run do
+  let some i := s.value | return .unknown
+  if p.storage || p.unplaced then return .unknown
+  let xs := (p.xs.getD i []).map Prod.snd
+  let ys := p.y.map Prod.snd
+  for n in p.t.nodes do
+    if let .move ls [(j,_,.radix a b)] := n then
+      if !(a ++ b).all p.feature then return .unknown
+      let positions := fun labs : List Nat => labs.filter (!p.feature ·)
+      if positions ls != positions (p.labels j) then return .unknown
+  if ys.length == xs.length && ys.all xs.contains && ys.eraseDups.length == ys.length then
+    return .order (ys.map xs.idxOf)
+  let common := fun (us vs : List Nat) => ((us.zip vs).takeWhile fun (a,b) => a == b).length
+  let lead := common xs ys
+  let tail := common (xs.drop lead).reverse (ys.drop lead).reverse
+  return .regroup lead tail
+
+/-- A row of a matrix may split into independent digits. A permutation
+    of physical features is not such a split. -/
+def rowMap (p : Program) (dims : List String) : Bool := Id.run do
+  if p.storage || p.unplaced || !coordinateMap p then return false
+  if !(dims.any (blocked p).contains) then return true
+  if let .regroup .. := view p (shape p) then
+    let xs := (p.xs.headD []).map Prod.fst
+    let ys := p.y.map Prod.fst
+    return dims.all fun name => !xs.contains name || !ys.contains name || !(blocked p).contains name
+  return false
 
 end TensorEngine.Core.Equiv

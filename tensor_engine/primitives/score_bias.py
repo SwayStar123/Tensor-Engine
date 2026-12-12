@@ -13,7 +13,6 @@ from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError
 from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
-from .base import (ALL, KEYS, POSITION, SHIFTS, passes)
 from .bias import AddedParameter, shifted_parameter
 
 
@@ -75,14 +74,6 @@ class ScoreBias(AddedParameter):
         if max(row for keys in op.attrs["index_table"] for row in keys) >= ctx.size(op.param.out_dims[0]):
             raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
                              "rows")
-
-    def invariance(self, op, out, copies):
-        # a change of b is a shift constant along the keys where each query reads one row, the same everywhere where
-        # the whole table reads one
-        index = op.attrs["index_table"]
-        invisible = (POSITION in out and len({row for keys in index for row in keys}) == 1
-                     or KEYS in out and all(len(set(keys)) == 1 for keys in index))
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
     # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
 

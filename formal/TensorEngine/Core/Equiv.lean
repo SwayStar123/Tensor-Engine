@@ -12,6 +12,22 @@ structure Detail where
   tag : String := ""
   groups : Nat := 1
   extents : List Nat := []
+  widths : List Nat := []
+  values : Array Rat := #[]
+  sides : List String := []
+  axes : Bool := false
+  rank : Nat := 0
+  coefficient : Option Rat := none
+  fixedPower : Bool := false
+  deriving Inhabited
+
+/-- Count laws are interned together, including the two counts seen by a pairwise use. -/
+structure Counts where
+  ids : Array Nat
+  growth : Array Bool
+  queries : Nat
+  keys : Nat
+  explicitKey : Bool
   deriving Inhabited
 
 structure Program where
@@ -20,21 +36,60 @@ structure Program where
   y : Dims
   param : Bool
   detail : Array Detail
+  counts : Counts
+  facts : List String
 
 def Program.tag (p : Program) (i : Nat) := (p.detail.getD i {}).tag
 
 def Program.storage (p : Program) := p.t.labels.any (·.sort == .storage)
 
+/-- A slice whose domain was not recorded has no coordinate witness. -/
+def Program.unplaced (p : Program) := p.detail.any (·.tag == "unplaced")
+
 def Program.count (p : Program) := p.xs.length + p.param.toNat
+
+def Program.grows (p : Program) (l : Nat) := p.counts.growth.getD l false
+
+def Program.feature (p : Program) (l : Nat) := (labelOf p.t l).sort == .feature
+
+def Program.labels (p : Program) (n : Nat) := (node p.t n).labels
+
+def Program.bound (p : Program) (n : Nat) : List Nat :=
+  let x := node p.t n
+  ((x.operands.flatMap p.labels).filter fun l => !x.labels.contains l).eraseDups
 
 def Program.slot (p : Program) (i : Nat) : Option Nat :=
   match node p.t i with
   | .input j _ => some j
   | _ => if p.tag i == "param" then some p.xs.length else none
 
+/-- The suffix of the storage shape is broadcast against the named labels.
+    All digits of a packed axis use the same test. -/
+def Detail.constantAt (d : Detail) (slot : Nat) : Bool := Id.run do
+  if d.tag != "literal" || d.values.isEmpty then return false
+  let mut k := slot
+  let mut axis := 0
+  for width in d.widths do
+    if k < width then break
+    axis := axis + 1
+    k := k - width
+  let fromEnd := d.widths.length - axis
+  if fromEnd == 0 then return false
+  if fromEnd > d.extents.length then return true
+  let extents := d.extents.reverse
+  let step := (extents.take (fromEnd - 1)).prod
+  let n := extents.getD (fromEnd - 1) 0
+  if n == 0 || step == 0 then return false
+  return (List.range d.values.size).all fun j =>
+    d.values.getD j 0 == d.values.getD (j - (j / step % n) * step) 0
+
+def varies (p : Program) (i l : Nat) : Bool :=
+  let ls := p.labels i
+  ls.contains l && !(p.detail.getD i {}).constantAt (ls.idxOf l)
+
 inductive Sign where
   | zero | even | odd | unknown
-  deriving BEq, DecidableEq, Inhabited
+  deriving DecidableEq, Inhabited
 
 namespace Sign
 
@@ -145,15 +200,28 @@ def compile (p : Program) (inputs : Array Sign) (state : Sign) : Except String C
   return c
 
 def closed (p : Program) (c : Code) (s : Sign) : Bool :=
-  p.t.nodes.all fun x => match x with
+  p.t.nodes.toList.all fun x => match x with
     | .recur _ _ _ _ nx _ => s == .unknown || c.sign nx == s || c.sign nx == .zero
     | _ => true
 
-def result (p : Program) (inputs : Array Sign) : Sign := Id.run do
+structure Witness (p : Program) (inputs : Array Sign) where
+  state : Sign
+  code : Code
+  built : compile p inputs state = .ok code
+  inductiveStep : closed p code state = true
+
+def witness (p : Program) (inputs : Array Sign) : Option (Witness p inputs) := Id.run do
   for s in [Sign.even, .odd, .unknown] do
-    if let .ok c := compile p inputs s then
-      if closed p c s then return c.sign p.t.root
-  return .unknown
+    match h : compile p inputs s with
+    | .error _ => pure ()
+    | .ok c =>
+      if hc : closed p c s then return some ⟨s,c,h,hc⟩
+  return none
+
+def result (p : Program) (inputs : Array Sign) : Sign :=
+  match witness p inputs with
+  | none => .unknown
+  | some w => w.code.sign p.t.root
 
 def oddSlots (p : Program) : List Nat :=
   (List.range p.count).filter fun j =>

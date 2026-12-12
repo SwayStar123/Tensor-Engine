@@ -1,7 +1,7 @@
 /- Scalar interpretation of a tensor program. Tensor sets range over all entries
    and all shapes covered by the same input facts. None is a masked entry. -/
 import Mathlib.Data.List.Induction
-import TensorEngine.Core.ScalarKeys
+import TensorEngine.Core.ScalarTerm
 import TensorEngine.Proofs.Core.Scalar
 
 namespace TensorEngine.Core.Scalar
@@ -153,11 +153,12 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .input k r =>
     let sign := if env.zeros.getD k false then zero else if env.measured == some st.size then env.row.getD r.sign else r.sign
     Contains {r with sign} out
-  | .param k _ => ∃ x, out = some x ∧ (env.zeros.getD k false → x = 0)
+  | .param k _ domain => ∃ x, out = some x ∧ (env.zeros.getD k false → x = 0) ∧ Holds domain x
   | .const q => ∃ x, out = some x ∧ Rounded env.precision q x
   | .epsilon => ∃ x : ℝ, out = some x ∧ 0 < x
   | .mask => out = none
-  | .leaf | .state | .loop => ∃ x, out = some x
+  | .leaf r => Contains r out
+  | .state | .loop => ∃ x, out = some x
   | .partialSel _ | .sel _ | .relation .. => out = some 0 ∨ out = some 1
   | .co "where" => v j out ∨ v (n.args.getD 2 st.size) out
   | .co "add" => ∃ x y, v i (some x) ∧ v j (some y) ∧ out = some (x+y)
@@ -165,6 +166,7 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .co "mul" => ∃ x y z, v i (some x) ∧ v j (some y) ∧ out = some z ∧ RoundProduct x y z
   | .sharedMul => ∃ x z, v i (some x) ∧ v j (some x) ∧ out = some z ∧ RoundProduct x x z
   | .co "div" => ∃ x y z, v i (some x) ∧ v j (some y) ∧ out = some z ∧ RoundProduct x y⁻¹ z
+  | .co "pow" => ∃ x, out = some x
   | .co "rsqrt" => ∃ x : ℝ, out = some x ∧ 0 < x
   | .co fn => ∃ x, v i (some x) ∧ out = some (K.act fn x)
   | .clamp q => ∃ x y, v i (some x) ∧ Rounded env.precision q y ∧ out = some (max x y)
@@ -172,11 +174,12 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
     nonempty && (how == "mean" || how == "sum") →
       ∃ x, out = some x ∧ Row v st env i axes groups (how == "mean") x
   | .ein => ∃ xs : List ℝ, xs ≠ [] ∧ (∀ t ∈ xs, ProductOf v n.args t) ∧ out = some xs.sum
-  | .alias | .stop | .radix => v i out
+  | .alias | .stop | .copy | .radix => v i out
   | .fold => if i == j then ∃ x, out = some x else v i out
   | .cat => v i out ∨ ∃ k ∈ n.args.drop 1, v k out
   | .patch => v i out ∨ out = some 0
-  | .unsupported => True
+  | .row => ∃ a b : ℝ, 0 ≤ a ∧ 0 < b ∧ out = some (a/b)
+  | .fill | .unsupported => True
 
 theorem Holds.inv {a x} (h : Holds a x) : Holds a x⁻¹ :=
   ⟨fun p => inv_nonneg.mpr (h.nn p), fun p => inv_nonpos.mpr (h.np p),
@@ -190,15 +193,15 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
   rcases n with ⟨op,args⟩
   cases op with
   | input => exact exec
-  | param k fixed =>
-    obtain ⟨x,rfl,h⟩ := exec
+  | param k fixed domain =>
+    obtain ⟨x,rfl,h,sign⟩ := exec
     simp only [transfer]
     apply plain
     split
     · rename_i e
       rw [h e]
       exact zero_holds
-    · exact any_real _
+    · exact sign
   | const =>
     obtain ⟨x,rfl,h⟩ := exec
     exact plain (literal_sound h)
@@ -209,7 +212,8 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
     change out = none at exec
     subst out
     rfl
-  | leaf | state | loop =>
+  | leaf => exact exec
+  | state | loop =>
     obtain ⟨x,rfl⟩ := exec
     exact plain (any_real _)
   | partialSel | sel | relation =>
@@ -238,7 +242,7 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
     | append_singleton =>
       simp only [transfer, factors, List.foldl_append, List.foldl_cons, List.foldl_nil] at sound ⊢
       exact plain sound
-  | «alias» | stop | radix => exact model _ _ exec
+  | «alias» | stop | copy | radix => exact model _ _ exec
   | fold =>
     simp only [transfer, Exec] at *
     split at exec
@@ -258,7 +262,10 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
     · simpa only [cat, transfer, Bool.and_true, Fact.sign] using
         (join_sound (a := atNode st _) (b := {range := {sign := zero}}) (.inl (model _ _ h)))
     · exact plain zero_holds.right
-  | unsupported => exact unknown_contains _
+  | row =>
+    obtain ⟨a,b,ha,hb,rfl⟩ := exec
+    exact plain ⟨fun _ => div_nonneg ha hb.le, by simp, by simp, by simp⟩
+  | fill | unsupported => exact unknown_contains _
   | co fn =>
     simp only [Exec, transfer] at *
     split at exec <;> try contradiction
@@ -288,6 +295,11 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
       subst fn
       obtain ⟨x,y,z,a,b,rfl,r⟩ := exec
       exact plain ((model_sign model a).mul (model_sign model b).inv r)
+    · rename_i h
+      injection h with e
+      subst fn
+      obtain ⟨x,rfl⟩ := exec
+      exact plain (any_real _)
     · rename_i h
       injection h with e
       subst fn
