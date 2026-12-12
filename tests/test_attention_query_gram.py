@@ -82,11 +82,11 @@ def test_query_gram_states_its_law_or_the_reason_for_dropping_the_term(options, 
     _, base, seq = SIGNAL_CASES["T4"]
     result = predict(_attention_graph(**options), ADAM, {**base, "vocab": 4}, {}, 4, seq)
     assert (softmax.QUERY_SHARED_INPUT in result.stated) == (reason is None)
-    omissions = [s.statement for s in result.stated if "drops the shared-input Gram term because" in s.statement]
+    omissions = [s for s in result.stated if "drops the shared-input Gram term" in s.statement]
     if reason is None:
         assert not omissions
     else:
-        assert len(omissions) == 1 and reason in omissions[0]
+        assert len(omissions) == 1 and omissions[0].at and reason in omissions[0].reasons[0]
 
 
 def test_uniform_query_gram_refuses_between_sequence_cotangent_covariance():

@@ -2324,7 +2324,7 @@ def coherent_copies_stated(c: CopySum) -> Stated:
     """A coherent reading of a sum over copies not derived identical (an expand's, `Assumptions.init_coherent`; a use's
     members'): an upper bound on it, derived so (``bound``) or given."""
     why = c.bound or "given; derived a sum of mean-zero copies at init (each odd in its own draw)"
-    return Stated(f"coherent copies at {c.site}", "The sum over the copies is read coherent at either gradient "
+    return Stated("coherent copies", "The sum over the copies is read coherent at either gradient "
                   f"scale, an upper bound: where it is smaller, {BOUND_ERRS}.", at=(c.site,),
                   reasons=(f"{c.site}: {why}",))
 

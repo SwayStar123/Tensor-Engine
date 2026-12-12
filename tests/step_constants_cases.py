@@ -2946,7 +2946,8 @@ def test_selecting_input_overrides_are_reported(name):
     law = Stat(1, rho=0.5, kurt=1)
     result = step_constants(model, ADAM, seq_len=4, input_stats={name: law}, betas=DEFAULT_BETAS)
     assert result.input_laws[name] == replace(law, positions=4)
-    assert any(name + ":" in s.statement and "overridden" in s.statement for s in result.stated)
+    assert any(s.at == (name,) and s.name == "input law override" and "overridden" in s.statement
+               for s in result.stated)
 
 
 def test_input_report_identifies_default_gaussian_law():

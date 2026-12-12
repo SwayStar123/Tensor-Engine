@@ -2543,7 +2543,7 @@ def desideratum_members(open_members, failed) -> dict[str, tuple[str, ...]]:
     labelled = [(member, status) for members, status in ((open_members, "open"), (failed, "failed"))
                 for member in sorted(members, key=lambda m: (m[0], m[1] or ""))]
     return {"at": tuple(dict.fromkeys(name for (name, _), _ in labelled)),
-            "reasons": tuple(f"{name} {status}" + (f" ({why})" if why else "") for (name, why), status in labelled)}
+            "reasons": tuple(f"{name}: {status}" + (f" ({why})" if why else "") for (name, why), status in labelled)}
 
 
 def nondegenerate_reads(open_reads, failed) -> Stated:

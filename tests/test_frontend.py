@@ -5527,9 +5527,9 @@ def test_an_orthogonal_init_leaves_the_sub_gaussian_input_premise_uncovered():
                     g.dim("out"), "W_out"))
     assert "i.i.d. zero-mean weight entries" in subgaussian_input("e", "exp", EXP_CLAIMS).statement
     laws = init_law.InitLaw
-    covered = {law: init_law.stated(law, g)[0].statement for law in (laws.ORTHOGONAL, laws.UNIFORM)}
-    assert "the sub-Gaussian inputs of e (" in covered[laws.ORTHOGONAL]
-    assert "sub-Gaussian inputs" not in covered[laws.UNIFORM]
+    covered = {law: init_law.stated(law, g)[0] for law in (laws.ORTHOGONAL, laws.UNIFORM)}
+    assert "e: sub-Gaussian input" in covered[laws.ORTHOGONAL].reasons
+    assert "sub-Gaussian input" not in covered[laws.UNIFORM].statement + "".join(covered[laws.UNIFORM].reasons)
 
 
 def test_memoised_entry_tails_keep_their_ops_alive():

@@ -2628,10 +2628,12 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             found.exchanges += [row for v, m in mean.items()
                                 for row in ((Affine.var(v) - m, why), (m - Affine.var(v), why))]
             found.moved.update(mean)
-            taken = ", ".join(f"{v} = {m}" for v, m in sorted(mean.items(), key=str))
+            taken = {owner: ", ".join(f"{v} = {m}" for v, m in sorted(mean.items(), key=str) if v.owner == owner)
+                     for owner in owners}
             statement = Stated(EXCHANGE_MIDPOINT, f"They trade exactly (a rescaling of the loss) and only the {how} "
                                "ranks them; each is taken at the mean of its maximal points over every order of the "
-                               f"members that trade ({taken}).", at=owners)
+                               "members that trade.", at=owners,
+                               reasons=tuple(f"{owner}: {taken[owner]}" for owner in owners))
             found.state(statement, ())
             found.exchanged.append(Exchange(statement, owners, len(points) + 1))
             return
@@ -6569,9 +6571,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 given.append(f"{name}: {', '.join(scales)}")
             choices.state(Stated(SYMMETRIC_POINT, "An automorphism of the graph (and of what the derivation reads "
                                  "beside it) exchanges them, and no rescaling relates their orders' points; they take "
-                                 "equal rules, the lexicographic maximum over the points it fixes: "
-                                 f"{'; '.join(given)}.",
-                                 at=tuple(sorted(names))), [name for name in names if name not in held])
+                                 "equal rules, the lexicographic maximum over the points it fixes.",
+                                 at=tuple(sorted(names)), reasons=tuple(given)),
+                          [name for name in names if name not in held])
     derivation.stated += tuple(choices.stated)
     derivation.exchanges = tuple(choices.exchanged)
     for name, items in choices.by_param.items():
@@ -8936,18 +8938,18 @@ def _depth_copy_stated(c: CopySum, a: Assumptions) -> Stated:
     if c.bound is not None:
         return coherent_copies_stated(c)
     if c.identical:
-        return Stated(f"identical depth copies at {c.site}", "every layer's use reads the same inputs and a Jacobian to "
-                      "its write the same in every layer, and the stream's cotangent at every write shares the part "
-                      "the identity path carries from the loss: the L gradient contributions add coherently (L)")
+        return Stated("identical depth copies", "Every layer's use reads the same inputs and a Jacobian to its write "
+                      "the same in every layer, and the stream's cotangent at every write shares the part the identity "
+                      "path carries from the loss: the L gradient contributions add coherently (L).", at=(c.site,))
     if c.common and a.gradient_scale == GradientScale.TRAINING:
-        return Stated(f"common part of depth copies at {c.site}", "each layer's gradient contribution, mean zero at "
-                      "init through its layer's own draws or zero parameters, gains a part common to every layer once "
-                      "one of those trains (its update is built from the cotangent every layer shares): read coherent "
-                      "(L) at the training gradient scale, an upper bound (the part's size is not derived)")
-    return Stated(f"independent depth copies at {c.site}", "the L layers' gradient contributions, each mean zero "
-                  "(through its layer's own draws, none of them trained, or fresh noise), are read as uncorrelated: a "
-                  "CLT sum (sqrt L), exact in the width limit only (finite width leaves correlations through the "
-                  "shared stream)")
+        return Stated("common part of depth copies", "Each layer's gradient contribution, mean zero at init through "
+                      "its layer's own draws or zero parameters, gains a part common to every layer once one of those "
+                      "trains (its update is built from the cotangent every layer shares): read coherent (L) at the "
+                      "training gradient scale, an upper bound (the part's size is not derived).", at=(c.site,))
+    return Stated("independent depth copies", "The L layers' gradient contributions, each mean zero (through its "
+                  "layer's own draws, none of them trained, or fresh noise), are read as uncorrelated: a CLT sum "
+                  "(sqrt L), exact in the width limit only (finite width leaves correlations through the shared "
+                  "stream).", at=(c.site,))
 
 
 def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
@@ -9258,12 +9260,12 @@ def _bounds_grown_response(op: Op, required: dict) -> bool:
 
 def _built_below_certified(below: tuple) -> Stated:
     """Traced builds whose free counts may lie below the lengths the certain reads hold from."""
-    counts = "; ".join(f"{leaf}: {'not recorded' if built is None else built} (from {start})"
-                       for leaf, built, start in below)
     return Stated("build below certified reads",
-                  f"a traced build's free count may lie below the length from which the positions the loss certainly "
-                  f"reads hold (`index_maps.uncertified_builds`: {counts}): there the rules read the longer builds' "
-                  "reads")
+                  "A traced build's free count may lie below the length from which the positions the loss certainly "
+                  "reads hold (`index_maps.uncertified_builds`): there the rules read the longer builds' reads.",
+                  at=tuple(dict.fromkeys(leaf for leaf, _, _ in below)),
+                  reasons=tuple(f"{leaf}: built {'not recorded' if built is None else built} (from {start})"
+                                for leaf, built, start in below))
 
 
 def _grown_response_unchecked(updates: list[str]) -> Stated:

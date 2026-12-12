@@ -388,9 +388,9 @@ def test_a_feature_concat_reads_its_parts_alike():
     assert rules(pair("contract", True, coupled="concat"), ADAM) == expected
     assert expected[0]["U"] == expected[0]["W"]
     (point,) = [s for s in derive_for(pair("contract", coupled="concat"), ADAM).stated if s.name == SYMMETRIC_POINT]
-    assert point.at == ("U", "W") and point.statement.endswith(
-        "U: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1); "
-        "W: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1).")
+    assert point.at == ("U", "W") and point.reasons == (
+        "U: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)",
+        "W: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)")
 
 
 @pytest.mark.parametrize("combine", ["add", "mul", "contract", "concat", "lerp"])

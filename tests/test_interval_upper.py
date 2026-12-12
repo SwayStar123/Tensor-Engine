@@ -169,7 +169,8 @@ def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeyp
     monkeypatch.setattr(onset_module, "state", diverging)
     run = orders(model_c(gain=True), SGD)
     (stated,) = run.interval_inputs["M"]
-    assert stated.name == NORMALISER_ATTAINED.name and "planted" in stated.statement
+    assert stated.name == NORMALISER_ATTAINED.name and stated.at == ("M",)
+    assert stated.reasons[-1].startswith("M: ") and "planted" in stated.reasons[-1]
     assert lows[-1] and "M" not in lows[-1]
 
 

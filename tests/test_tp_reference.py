@@ -645,7 +645,7 @@ def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined():
         orders(d, ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
     stated = REFUSED_RECURRENCE.refused_by(refused.value)
-    assert str(refused.value) in stated.statement
+    assert str(refused.value) in stated.reasons[-1]
     assert trained and all(stated in d.param_stated[name] for name in trained)
     assert not any(s.name == TRAINED_ALIGNMENT.name for stated in d.param_stated.values() for s in stated)
 
@@ -662,7 +662,7 @@ def test_a_recurrence_state_outgrowing_the_scale_cap_leaves_every_attainment_und
     d = derive_for(mlp(2), ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
     stated = REFUSED_RECURRENCE.refused_by(_CAP)
-    assert str(_CAP) in stated.statement and REFUSED_RECURRENCE not in d.stated
+    assert str(_CAP) in stated.reasons[-1] and REFUSED_RECURRENCE not in d.stated
     assert trained and all(stated in d.param_stated[name] for name in trained)
 
 

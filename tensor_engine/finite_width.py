@@ -451,12 +451,13 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
             missed[op.output.name] = (law or SignAction, fan_in, why)
     hard = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)))
     behind = sorted({c.tensor for c in hard if c.tensor in laws and not laws[c.tensor][0].positions.own_row})
-    whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
-        f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
-        f"{name}: its own row's crossover is undetermined: its law counts only the rows behind its normaliser"
+    whys = [(name, why) for name, (*_, why) in missed.items()] + list(dict.fromkeys(
+        (c.tensor, why) for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
+        (name, "its own row's crossover is undetermined: its law counts only the rows behind its normaliser")
         for name in behind]
-    record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
-                    "step-one crossover is undetermined: " + "; ".join(whys))
+    record = Stated("undetermined finite-width reads", "The declared input's law does not cover these reads, whose "
+                    "step-one crossover is undetermined.", at=tuple(dict.fromkeys(name for name, _ in whys)),
+                    reasons=tuple(f"{name}: {why}" for name, why in whys))
 
     def read(key, c):
         if c in hard and c.tensor in laws:

@@ -116,7 +116,7 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     assert off.params["W_q"].grad == Mono.of(width=-1)
     assert not any(s.name == "depth-tied blocks" for s in off.stated)
     (use,) = [op.output.name for op in off.graph.ops if op.param is not None and op.param.name == "W_q"]
-    assert f"coherent copies at {use}" in {s.name for s in off.stated}
+    assert ("coherent copies", (use,)) in {(s.name, s.at) for s in off.stated}
 
 
 def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
@@ -1070,8 +1070,8 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
         how = "aligned" if identical or bounded else "independent"
         d, u = _at_scale(tied, scale), _at_scale(untied, scale)
         assert _shared_gain(kind, frozen, zero, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
-        own = {s.name for s in d.param_stated.get(SHARED[kind], ())}
-        assert (f"common part of depth copies at {SHARED[kind]}" in own) == bounded
+        own = {(s.name, s.at) for s in d.param_stated.get(SHARED[kind], ())}
+        assert (("common part of depth copies", (SHARED[kind],)) in own) == bounded
         assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set()).uses) == bounded     # one-sided
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
@@ -1129,7 +1129,7 @@ def test_a_trainable_gain_after_the_shared_one_makes_its_depth_sum_a_stated_boun
     (c, _), = provenance.depth_copy_sums(g)
     assert "gain a's Jacobian reads values that differ per block" in c.bound and not c.identical
     for scale in GradientScale:
-        assert "coherent copies at s" in {s.name for s in _at_scale(g, scale).param_stated["s"]}
+        assert ("coherent copies", ("s",)) in {(s.name, s.at) for s in _at_scale(g, scale).param_stated["s"]}
 
 
 def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated():
@@ -1150,9 +1150,10 @@ def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated
         derived = _at_scale(g, scale)
         assert _tied_gradient_gains(g, derived.assumptions)["s"] == mono_max(rules.sum_gains(Mono.of(depth=1),
                                                                                             "aligned"))
-        (stated,) = [s.statement for s in derived.stated if s.name == "coherent copies at s"]
-        assert "an upper bound" in stated and "evolves with depth" in stated and BOUND_ERRS in stated
-        assert "coherent copies at s" in {s.name for s in derived.param_stated["s"]}
+        (stated,) = [s for s in derived.stated if s.name == "coherent copies" and s.at == ("s",)]
+        assert "an upper bound" in stated.statement and BOUND_ERRS in stated.statement
+        assert "evolves with depth" in stated.reasons[0]
+        assert ("coherent copies", ("s",)) in {(s.name, s.at) for s in derived.param_stated["s"]}
         assert "s" in unattained_paths(g, derived.assumptions, set()).uses
 
 

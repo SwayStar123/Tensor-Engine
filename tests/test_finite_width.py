@@ -215,7 +215,7 @@ def test_a_batch_scaled_use_count_is_read_along_the_width_and_undetermined_along
     reads = fw.report(d, ADAM, p, "batch", (1, 2), **SIGN)
     why = "crossover along batch undetermined: P_eff is not fixed along batch"
     assert {x.tensor for x in reads} == {"W1", "head"} and all(x.undetermined.startswith(why) for x in reads)
-    assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
+    assert all(f"{x.tensor}: {x.undetermined}" in "; ".join(record.reasons) for x in reads)
 
 
 def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():
@@ -314,7 +314,7 @@ def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_coun
         assert {fw.unlocated(c, read) for c in first} == {expected}
         assert all((fw.UNDECLARED in c.under) == (expected is not None) for c in first)
         (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-        assert f"W1: {w1.undetermined}" in record.statement
+        assert f"W1: {w1.undetermined}" in "; ".join(record.reasons)
     d = derive_for(head(), muon)
     assert not any(c.tensor == "W1" and c.claim == SIGN_UPDATE_COHERENCE.name
                    for found in d.crossovers.values() for c in found)
@@ -337,7 +337,7 @@ def test_a_sign_read_of_unknown_fan_in_is_undetermined():
              and c.claim == SIGN_UPDATE_COHERENCE.name}
     assert first and all(c.span == (0, math.inf) for c in first)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-    assert f"W1: {why}" in record.statement
+    assert f"W1: {why}" in "; ".join(record.reasons)
 
 
 def test_an_uncertified_estimate_decides_nothing():
@@ -359,7 +359,7 @@ def test_an_uncertified_estimate_decides_nothing():
         first = {c for found in read.crossovers.values() for c in found if c.span is not None and c.tensor == tensor}
         assert first and all(c.span == (0, math.inf) for c in first)
         (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-        assert f"{tensor}: {r.undetermined}" in record.statement
+        assert f"{tensor}: {r.undetermined}" in "; ".join(record.reasons)
 
 
 def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
@@ -464,7 +464,7 @@ def test_an_empty_mapping_leaves_every_sign_read_undetermined():
     first = {c for found in read.crossovers.values() for c in found if c.span is not None}
     assert {c.tensor for c in first} == {"W1", "head"} and all(c.span == (0, math.inf) for c in first)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-    assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
+    assert all(f"{x.tensor}: {x.undetermined}" in "; ".join(record.reasons) for x in reads)
 
 
 def test_declare_records_the_supplied_damping():
@@ -548,7 +548,7 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     assert read.crossed_along("width", (1, 4, 16), step=2, tolerance=0.25) == r.derivation.crossed_along(
         "width", (1, 4, 16), step=2, tolerance=0.25)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-    assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in mixed)
+    assert all(f"{x.tensor}: {x.undetermined}" in "; ".join(record.reasons) for x in mixed)
     assert all(record in c.under for c in undetermined)
     assert r.derivation.crossed_along("width", (1, 4, 16), step=1, tolerance=0.25) == {}
     deep = next(x.tensor for x in mixed)
@@ -655,7 +655,7 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
     reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4), **SIGN)}
     assert reads["W"].undetermined is None and "new coordinate space" in reads["head"].undetermined
     (record,) = (s for s in fw.declare(d_, ADAM, p, **SIGN).stated if s.name == "undetermined finite-width reads")
-    assert f"head: {reads['head'].undetermined}" in record.statement
+    assert f"head: {reads['head'].undetermined}" in "; ".join(record.reasons)
     with pytest.raises(DerivationError, match="one use per step"):
         fw.declare(d_, ADAM, {"head": declared(40.0, "a test's declared P_eff")}, **SIGN)
 

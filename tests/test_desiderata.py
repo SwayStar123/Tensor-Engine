@@ -113,8 +113,9 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
         return set(), set()
     assert stated.at, stated
     found = {"open": set(), "failed": set()}
-    for reason in stated.reasons:          # "name status" or "name status (how it is read)"
-        name, status, *how = reason.split(" ", 2)
+    for reason in stated.reasons:          # "name: status" or "name: status (how it is read)"
+        name, rest = reason.split(": ", 1)
+        status, *how = rest.split(" ", 1)
         found[status].add(f"{name} {how[0]}" if how else name)
     assert {label.split(" ")[0] for labels in found.values() for label in labels} == set(stated.at), stated
     assert not found["open"] & found["failed"], stated
