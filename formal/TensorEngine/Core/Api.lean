@@ -6,6 +6,7 @@
    `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the parity (`parity`):
    `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   the clock class, averaging order and filter report (`time.clock`, `time.filter`): `Core/TimeFilterApi.lean`;
    the schedule and moment dominance (`time.schedule`, `time.dominant`): `Core/TimeProgramApi.lean`;
    the product comparison (`sign-log`): `Core/SignLogApi.lean`;
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
@@ -54,7 +55,11 @@ def proved : List (String × List String) :=
      "Program.duration_shift", "Program.eps_least", "Program.decay_rows", "Program.limit_total",
      "Program.class_is_pattern"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
-   ("time.filter", time ["Filter.report_total", "Filter.report_ratio", "Filter.report_nonneg", "Filter.report_moves"]),
+   ("time.clock", time ["clock_average", "clock_class", "clock_growing", "clock_batch", "clock_crossing",
+     "clock_crossing_moves", "clock_no_average"]),
+   ("time.filter", time ["Clocks.den_ne", "geometric_fixed", "Memory.exponential", "Memory.residual",
+     "Filter.report_defined", "Filter.report_total", "Filter.report_ratio", "Filter.report_nonneg",
+     "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
 

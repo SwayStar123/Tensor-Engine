@@ -85,22 +85,19 @@ private theorem normal_map {R : Type} [AddCommMonoid R] (p : Poly) (f : ℕ × �
     generalize ((p.filter (·.1 == k)).map (·.2)).sum = w
     by_cases hw : w = 0 <;> simp [hw, ih]
 
-noncomputable def subAt {R : Type} [CommRing R] (φ : ℚ →+* R) (u v : R) (p : Poly) : R :=
-  (p.map fun a => φ a.2 * u ^ a.1.1 * v ^ a.1.2).sum
+variable (p q : Poly)
 
-variable {R : Type} [CommRing R] (φ : ℚ →+* R) (u v : R) (p q : Poly)
+theorem eval_normal (g : ℝ × ℝ) : p.normal.eval g = p.eval g :=
+  normal_map p fun k => (AddMonoidHom.mulRight (g.2 ^ k.2)).comp
+    ((AddMonoidHom.mulRight (g.1 ^ k.1)).comp (Rat.castHom ℝ).toAddMonoidHom)
 
-theorem subAt_normal : subAt φ u v p.normal = subAt φ u v p :=
-  normal_map p fun k => (AddMonoidHom.mulRight (v ^ k.2)).comp
-    ((AddMonoidHom.mulRight (u ^ k.1)).comp φ.toAddMonoidHom)
+theorem eval_add (g : ℝ × ℝ) : (p.add q).eval g = p.eval g + q.eval g := by
+  rw [add, eval_normal]
+  simp [eval]
 
-theorem subAt_add : subAt φ u v (p.add q) = subAt φ u v p + subAt φ u v q := by
-  rw [add, subAt_normal]
-  simp [subAt]
-
-theorem subAt_mul : subAt φ u v (p.mul q) = subAt φ u v p * subAt φ u v q := by
-  rw [mul, subAt_normal]
-  unfold subAt
+theorem eval_mul (g : ℝ × ℝ) : (p.mul q).eval g = p.eval g * q.eval g := by
+  rw [mul, eval_normal]
+  unfold eval
   induction p with
   | nil => simp
   | cons a p ih =>
@@ -110,12 +107,8 @@ theorem subAt_mul : subAt φ u v (p.mul q) = subAt φ u v p * subAt φ u v q := 
     congr 1
     apply List.map_congr_left
     intro b _
-    simp only [Function.comp_apply, map_mul, pow_add]
+    simp only [Function.comp_apply, Rat.cast_mul, pow_add]
     ring
-
-theorem eval_normal (g : ℝ × ℝ) : p.normal.eval g = p.eval g := subAt_normal (Rat.castHom ℝ) g.1 g.2 p
-
-theorem eval_add (g : ℝ × ℝ) : (p.add q).eval g = p.eval g + q.eval g := subAt_add (Rat.castHom ℝ) g.1 g.2 p q
 
 theorem eval_neg (g : ℝ × ℝ) : p.neg.eval g = -p.eval g := by
   induction p <;> simp_all [neg, eval, add_comm]
@@ -261,18 +254,22 @@ theorem lead_some (h : k.lead f = .ok (some l)) :
   obtain ⟨_ | d, hd, h⟩ := bind_ok.mp h
   · contradiction
   obtain ⟨_ | n, hn, h⟩ := bind_ok.mp h
-  · cases h
+  · dsimp only at h
+    split at h <;> cases h
   refine ⟨d, n, hd, hn, ?_⟩
   cases hx : n.div d <;> simp [hx, Functor.map, Except.map] at h ⊢
   exact h
 
 theorem lead_none (h : k.lead f = .ok none) :
-    (∃ d, k.polyLead f.den = .ok (some d)) ∧ k.polyLead f.num = .ok none := by
+    (∃ d, k.polyLead f.den = .ok (some d) ∧ d.sign.exact) ∧ k.polyLead f.num = .ok none := by
   unfold lead at h
   obtain ⟨_ | d, hd, h⟩ := bind_ok.mp h
   · contradiction
   obtain ⟨_ | n, hn, h⟩ := bind_ok.mp h
-  · exact ⟨⟨d, hd⟩, hn⟩
+  · dsimp only at h
+    split at h
+    · exact ⟨⟨d, hd, by assumption⟩, hn⟩
+    · contradiction
   cases hx : n.div d <;> simp [hx, Functor.map, Except.map] at h
 
 theorem lead_reads (hc : k.Base c) (h : k.lead f = .ok (some l)) :

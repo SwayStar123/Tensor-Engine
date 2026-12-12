@@ -92,6 +92,26 @@ private theorem reads_iff {f : ℝ → ℝ → ℝ} {x : Lead} :
     · exact ⟨b, h.mono fun _ _ _ _ ⟨lo, hi⟩ => ⟨lo, (le_abs_self _).trans hi⟩⟩
     · exact ⟨b, h.mono fun _ _ _ _ h => h.2⟩
 
+theorem Reads.positive {f : ℝ → ℝ → ℝ} {o : Order} (h : Reads f ⟨o, .pos⟩) :
+    Late fun B K => 0 < f B K := by
+  obtain ⟨a, ha, _, hb⟩ := h
+  exact hb.mono fun B hB K hK e => (mul_pos ha (o.val_pos hB hK)).trans_le e.1
+
+theorem Reads.upper {f : ℝ → ℝ → ℝ} {x : Lead} (h : Reads f x) :
+    ∃ b > 0, Late fun B K => |f B K| ≤ b * x.order.val B K := by
+  obtain ⟨_, _, b, hb, e⟩ := reads_iff.mp h
+  exact ⟨b, hb, e.mono fun _ _ _ _ he => he.2⟩
+
+theorem Reads.lower {f : ℝ → ℝ → ℝ} {x : Lead} (h : Reads f x) (he : x.sign.exact) :
+    ∃ a > 0, Late fun B K => a * x.order.val B K ≤ |f B K| := by
+  rcases x with ⟨o,s⟩
+  cases s
+  · obtain ⟨a, ha, _, hb⟩ := h
+    exact ⟨a, ha, hb.mono fun _ _ _ _ e => e.1.trans (le_abs_self _)⟩
+  · obtain ⟨a, ha, _, hb⟩ := h
+    exact ⟨a, ha, hb.mono fun _ _ _ _ e => e.1.trans (neg_le_abs _)⟩
+  all_goals contradiction
+
 namespace Lead
 
 /-- An excluded term lies below an exact survivor: take a witness of maximal step degree. -/
