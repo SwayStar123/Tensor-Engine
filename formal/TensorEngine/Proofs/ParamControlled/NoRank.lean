@@ -36,13 +36,6 @@ lemma opp_condition_univ (hA : ClassALoc p)
   · obtain ⟨δ, hδ, C, r, hC, hr⟩ := (hA.input t (ht.trans hc)).growth
     exact ⟨δ, hδ, C, r, hC, fun m u hm => by simpa [maskedNorm] using hr m u hm⟩
 
-lemma opp_full_momBdd (hA : ClassALoc p) (hO : RankStableOpp p.mat p.tr p.σ p.φ p.ψ p.K) :
-    MomBdd (p.rows p.K) :=
-  momBdd_of_masked_univ p
-    (mixed_stage p hA Set.univ (opp_condition_univ p hA hO)
-      (fun a ha => all_admissible (Or.inr rfl) (hA.input a ha))
-      (fun b hb => all_admissible (Or.inl rfl) (hA.moment b hb)) p.K le_rfl).2.2
-
 /-- Only opposite-orientation reuse requires rank stability. -/
 theorem opposite_master (hA : ClassALoc p) (hO : RankStableOpp p.mat p.tr p.σ p.φ p.ψ p.K) :
     MomBdd (p.rows p.K) ∧ LocalConclusion p ProbRate := by

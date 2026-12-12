@@ -1715,7 +1715,6 @@ formal/TensorEngine/Proofs/ParamControlled/RankLocal.lean
 formal/TensorEngine/Proofs/ParamControlled/RankPreimages.lean
 formal/TensorEngine/Proofs/ParamControlled/RankRelations.lean
 formal/TensorEngine/Proofs/ParamControlled/Regularity.lean
-formal/TensorEngine/Proofs/ParamControlled/StageAverages.lean
 formal/TensorEngine/Proofs/ParamControlled/StageCoordinates.lean
 formal/TensorEngine/Proofs/ParamControlled/StageGram.lean
 formal/TensorEngine/Proofs/ParamControlled/StageKernel.lean

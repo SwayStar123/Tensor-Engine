@@ -58,12 +58,17 @@ theorem netsor_relu_mlp_t_steps_identity_holds : netsor_relu_mlp_t_steps_identit
   obtain ⟨h1, h2, h3⟩ := relu_t_steps_full hl hη hND hlast
   exact ⟨hND, hlast, pwFun_tPhiE dl η T, pwFun_tPsiE dl η T, h1, h2, h3, h4⟩
 
-open Programs.GenX.NonSmooth in
-theorem netsor_param_controlled_master_identity_holds : netsor_param_controlled_master_identity :=
-  ⟨fun mat tr σ _ _ _ hA hRS => ⟨fun _ hfm hf ε hε => netsorA_master mat tr σ hA hRS hfm hf ε hε,
-    fun b hb ε hε => netsorA_moments mat tr σ hA hRS b hb ε hε⟩,
-   @continuousAt_stacked_of_paramCtrl,
-   fun mat tr σ _ _ hφ hψ _ hKO => classA_of_pw mat tr σ hφ hψ hKO⟩
+open Programs.GenX.NonSmooth Programs.GenX.ParamControlled in
+theorem netsor_param_controlled_master_identity_holds : netsor_param_controlled_master_identity := by
+  refine ⟨?_, @continuousAt_stacked_of_paramCtrl,
+    fun mat tr σ _ _ hφ hψ _ hKO => classA_of_pw mat tr σ hφ hψ hKO⟩
+  intro M mat tr σ φ ψ K hA hRS
+  let p : Spec M := ⟨mat, tr, σ, φ, ψ, K⟩
+  have hRank : p.rank Rate.ProbRate := hRS
+  have hP : p.pivots Rate.ProbRate K := Rate.pivotsOKI_of_rankStableI mat tr σ hRank K
+  have hStage := global_stage_prob.1 p hA K le_rfl hP
+  exact ⟨fun f hfm hf ε hε => hStage.2.1 f hfm hf ε hε,
+    fun b hb ε hε => hStage.1 b hb ε hε⟩
 
 theorem netsor_pc_global_stage_prob_identity_holds : netsor_pc_global_stage_prob_identity :=
   @Programs.GenX.ParamControlled.global_stage_prob

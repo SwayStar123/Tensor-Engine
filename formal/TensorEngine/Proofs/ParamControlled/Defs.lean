@@ -93,7 +93,7 @@ def LocalConclusion (I : (ℕ → ℝ≥0∞) → Prop) : Prop :=
   (∀ b ≤ p.K, CvI I (matsLaw M) (p.moment p.K b) (p.mstar b)) ∧
   ∀ f : p.Test, p.LocalTest f → CvI I (matsLaw M) (p.average f) (p.expect f)
 
-/-- Abstract global stage interface of Theorem 1.7. -/
+/-- Stagewise convergence of moments and row tests, with moment-reading tests at the terminal stage. -/
 def GlobalStage (I : (ℕ → ℝ≥0∞) → Prop) : Prop :=
   ∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots I k →
     (∀ b ≤ k, CvI I (matsLaw M) (p.moment k b) (p.mstar b)) ∧

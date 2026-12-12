@@ -435,7 +435,7 @@ NETSOR_PARAM_CONTROLLED_MASTER = Claim(
 # Parameter-controlled NETSOR⊤+ extensions.
 NETSOR_PC_GLOBAL_STAGE_PROB = Claim(
     name="netsor_pc_global_stage_prob",
-    used_by="Probability specialization of the global class-A stage theorem.",
+    used_by="Probability specialization of the global class-A stage theorem",
     statement=("Under stagewise pivot control, global class A moments, test averages and resampled parameters "
                "converge in probability. The final Gaussian readout allows tests of the realised terminal moment."),
     terms=(),
@@ -448,7 +448,7 @@ GlobalStage ProbRate ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K
 
 NETSOR_PC_GLOBAL_STAGE_RATE = Claim(
     name="netsor_pc_global_stage_rate",
-    used_by="Global stage interface used by the local clamping reduction.",
+    used_by="Global stage interface used by the local clamping reduction",
     statement=("Under stagewise pivot control, the order-two rate ideal controls fixed-tolerance deviation "
                "probabilities of class A moments, test averages and resampled parameters. Final tests can read the "
                "realised terminal moment."),
@@ -464,7 +464,7 @@ NETSOR_PC_GLOBAL_STAGE_RATE = Claim(
 
 NETSOR_PC_CLAMP_REDUCTION = Claim(
     name="netsor_pc_clamp_reduction",
-    used_by="Reduces the local-growth master theorem to global stages.",
+    used_by="Reduces the local-growth master theorem to global stages",
     statement="Clamping preserves the limit and confines changes in the executed program to a rate-ideal exceptional event.",
     terms=(),
     lean_identity=r"""
@@ -483,7 +483,7 @@ NETSOR_PC_CLAMP_REDUCTION = Claim(
 
 NETSOR_PC_LOCAL_MASTER_PROB = Claim(
     name="netsor_pc_local_master_prob",
-    used_by="Probability consequence of the local clamping reduction.",
+    used_by="Probability consequence of the local clamping reduction",
     statement=("Under rank stability, local class A moments converge to their limiting values, and tests reading "
                "the realised terminal moment converge in probability to their Gaussian expectations."),
     terms=(),
@@ -496,7 +496,7 @@ NETSOR_PC_LOCAL_MASTER_PROB = Claim(
 
 NETSOR_PC_LOCAL_MASTER_RATE = Claim(
     name="netsor_pc_local_master_rate",
-    used_by="Transfers the global fixed-tolerance rates through the local clamp.",
+    used_by="Transfers the global fixed-tolerance rates through the local clamp",
     statement=("Under rate-ideal rank stability, fixed-tolerance deviation probabilities of local class A "
                "moments and test averages from their Gaussian limits belong to the same rate ideal. "
                "Tests can read the realised terminal moment."),
@@ -510,7 +510,7 @@ NETSOR_PC_LOCAL_MASTER_RATE = Claim(
 
 NETSOR_PC_FROZEN_STAR_BRIDGE = Claim(
     name="netsor_pc_frozen_star_bridge",
-    used_by="Identifies the finite Gaussian row before taking its law.",
+    used_by="Identifies the finite Gaussian row before taking its law",
     statement="Freezing moments preserves the first four starred parameter slots and the pointwise limit row.",
     terms=(),
     lean_identity=r"""
@@ -523,7 +523,7 @@ NETSOR_PC_FROZEN_STAR_BRIDGE = Claim(
 
 NETSOR_PC_ZG_EQ_ZROW_AE = Claim(
     name="netsor_pc_zg_eq_zrow_ae",
-    used_by="Identifies the frozen limit row for the law comparison.",
+    used_by="Identifies the frozen limit row for the law comparison",
     statement="The four-slot frozen limit row agrees almost everywhere with the measurable master row.",
     terms=(),
     lean_identity=r"""
@@ -538,7 +538,7 @@ NETSOR_PC_ZG_EQ_ZROW_AE = Claim(
 
 NETSOR_PC_LIMLAW_FROZEN_EQ_MAP_ZG = Claim(
     name="netsor_pc_limlaw_frozen_eq_map_zg",
-    used_by="Supplies the frozen readout law in mixed-growth transfer.",
+    used_by="Supplies the frozen readout law in mixed-growth transfer",
     statement="The measurable frozen-program limit law is the Gaussian pushforward by the original starred row.",
     terms=(),
     lean_identity=r"""
@@ -552,7 +552,7 @@ NETSOR_PC_LIMLAW_FROZEN_EQ_MAP_ZG = Claim(
 
 NETSOR_PC_UNIFORM_OFF_RANK = Claim(
     name="netsor_pc_uniform_off_rank",
-    used_by="Uniform bound used to integrate out an independent parameter.",
+    used_by="Uniform bound used to integrate out an independent parameter",
     statement="Off rank failure, the test deviation probability is at most C/n², uniformly for external parameters near the center.",
     terms=(),
     lean_identity=r"""
@@ -566,7 +566,7 @@ NETSOR_PC_UNIFORM_OFF_RANK = Claim(
 
 NETSOR_PC_INDEPENDENT_OFF_RANK = Claim(
     name="netsor_pc_independent_off_rank",
-    used_by="Single-width estimate used in the independent-parameter modes.",
+    used_by="Single-width estimate used in the independent-parameter modes",
     statement="At independent external parameters, test deviations outside rank failure and the parameter tail have probability at most C/n².",
     terms=(),
     lean_identity=r"""
@@ -583,7 +583,7 @@ NETSOR_PC_INDEPENDENT_OFF_RANK = Claim(
 
 NETSOR_PC_EXTERNAL_TEST_TRANSFER = Claim(
     name="netsor_pc_external_test_transfer",
-    used_by="Transfers a frozen-parameter row limit to parameter-dependent tests.",
+    used_by="Transfers a frozen-parameter row limit to parameter-dependent tests",
     statement="Final test averages retain their rate or almost sure limit when the external parameters share the program randomness.",
     terms=(),
     lean_identity=r"""
@@ -605,7 +605,7 @@ NETSOR_PC_EXTERNAL_TEST_TRANSFER = Claim(
 
 NETSOR_PC_INTERNAL_INDEPENDENT_RATE = Claim(
     name="netsor_pc_internal_independent_rate",
-    used_by="Combines off-rank test estimates with parameter and rank tails.",
+    used_by="Combines off-rank test estimates with parameter and rank tails",
     statement="With independent external parameters, moment and test tails belong to the common rate ideal of parameter and rank deviations.",
     terms=(),
     lean_identity=r"""
@@ -620,7 +620,7 @@ NETSOR_PC_INTERNAL_INDEPENDENT_RATE = Claim(
 
 NETSOR_PC_INTERNAL_MOMENTS_RATE = Claim(
     name="netsor_pc_internal_moments_rate",
-    used_by="Encodes external parameters as functions of the stored moments.",
+    used_by="Encodes external parameters as functions of the stored moments",
     statement=("Under rank stability, continuous moment-defined parameters preserve the local class A rates for "
                "moments and for test averages reading the realised terminal moment, with the corresponding "
                "Gaussian expectations."),
@@ -638,7 +638,7 @@ NETSOR_PC_INTERNAL_MOMENTS_RATE = Claim(
 
 NETSOR_PC_RANKSTABLEI_INVSQ_OF_DEGMOMENTFREE_A = Claim(
     name="netsor_pc_rankstablei_invsq_of_degmomentfree_a",
-    used_by="Supplies the rank premise for local class-A rates.",
+    used_by="Supplies the rank premise for local class-A rates",
     statement="Moment-free degenerate inputs give an inverse-square probability bound on rank failure.",
     terms=(),
     lean_identity=r"""
@@ -651,7 +651,7 @@ NETSOR_PC_RANKSTABLEI_INVSQ_OF_DEGMOMENTFREE_A = Claim(
 
 NETSOR_PC_INTERNAL_INDEPENDENT_AS = Claim(
     name="netsor_pc_internal_independent_as",
-    used_by="Almost-sure mode on a given coupling with independent parameters.",
+    used_by="Almost-sure mode on a given coupling with independent parameters",
     statement="Under eventual rank stability, moment and test averages with independent external parameters converge almost surely.",
     terms=(),
     lean_identity=r"""
@@ -665,7 +665,7 @@ NETSOR_PC_INTERNAL_INDEPENDENT_AS = Claim(
 
 NETSOR_PC_EXTERNAL_READOUT_AS = Claim(
     name="netsor_pc_external_readout_as",
-    used_by="Almost-sure mode with parameters used only by the readout.",
+    used_by="Almost-sure mode with parameters used only by the readout",
     statement="With eventual rank stability, final test averages converge almost surely even with dependent external readout parameters.",
     terms=(),
     lean_identity=r"""
@@ -678,7 +678,7 @@ NETSOR_PC_EXTERNAL_READOUT_AS = Claim(
 
 NETSOR_PC_PIVOT_ZERO_OF_RANKS_A = Claim(
     name="netsor_pc_pivot_zero_of_ranks_a",
-    used_by="Turns Yang rank equalities into exact empirical pivot identities.",
+    used_by="Turns Yang rank equalities into exact empirical pivot identities",
     statement="A zero limit pivot and matching ranks with and without its input force a zero empirical pivot.",
     terms=(),
     lean_identity=r"""
@@ -697,7 +697,7 @@ NETSOR_PC_PIVOT_ZERO_OF_RANKS_A = Claim(
 
 NETSOR_PC_YANG_PROBABILITY = Claim(
     name="netsor_pc_yang_probability",
-    used_by="Local probability limit under Yang rank stability.",
+    used_by="Local probability limit under Yang rank stability",
     statement="Yang rank stability on any coupling gives convergence in probability of local moment and test averages.",
     terms=(),
     lean_identity=r"""
@@ -710,7 +710,7 @@ NETSOR_PC_YANG_PROBABILITY = Claim(
 
 NETSOR_PC_YANG_PRODUCT_MODES = Claim(
     name="netsor_pc_yang_product_modes",
-    used_by="Complete and almost-sure modes under a product coupling.",
+    used_by="Complete and almost-sure modes under a product coupling",
     statement="Yang rank stability on the product coupling gives summable deviations and almost sure convergence of local averages.",
     terms=(),
     lean_identity=r"""
@@ -724,7 +724,7 @@ NETSOR_PC_YANG_PRODUCT_MODES = Claim(
 
 NETSOR_PC_GOODBAD_SPLIT_MIXED = Claim(
     name="netsor_pc_goodbad_split_mixed",
-    used_by="Controls input, moment and test error averages in the stage proof.",
+    used_by="Controls input, moment and test error averages in the stage proof",
     statement="Mixed-growth row errors converge to zero in empirical mean q-th power under quadratic row closeness and tight selected moments.",
     terms=(),
     lean_identity=r"""
@@ -741,7 +741,7 @@ NETSOR_PC_GOODBAD_SPLIT_MIXED = Claim(
 
 NETSOR_PC_MOMBDD_CHARACTERIZATION = Claim(
     name="netsor_pc_mombdd_characterization",
-    used_by="Links convergence of local readouts and tightness of the full empirical moments.",
+    used_by="Links convergence of local readouts and tightness of the full empirical moments",
     statement="Tight empirical moments characterize the local class A probability limit and row approximation; tight Ż moments suffice.",
     terms=(),
     lean_identity=r"""
@@ -754,7 +754,7 @@ NETSOR_PC_MOMBDD_CHARACTERIZATION = Claim(
 
 NETSOR_PC_OPPOSITE_MASTER = Claim(
     name="netsor_pc_opposite_master",
-    used_by="Obtains local readouts from the opposite-class rank hypothesis.",
+    used_by="Obtains local readouts from the opposite-class rank hypothesis",
     statement="Opposite-orientation rank stability implies tight empirical moments and convergence of local class A averages.",
     terms=(),
     lean_identity=r"""
@@ -766,10 +766,12 @@ NETSOR_PC_OPPOSITE_MASTER = Claim(
 
 NETSOR_PC_MIXED_MASTER = Claim(
     name="netsor_pc_mixed_master",
-    used_by="Specializes the driven result at zero external dimension.",
-    statement=("Under the mixed-growth bounds and condition (ii) on opposite-class pivots, selected empirical "
-               "moments are tight and admissible moment and test averages converge in probability to their frozen "
-               "limits. No other rank hypothesis is required."),
+    used_by="Specializes the driven result at zero external dimension",
+    statement=("Under mixed-growth bounds, selected empirical moments are tight and admissible moment "
+               "and test averages converge in probability to their frozen limits. For each earlier input of the opposite class of a selected coordinate, "
+               "the limit pivot must be nonzero or the probability of a nonzero empirical pivot must tend to zero, "
+               "and the input must have local polynomial growth in the selected row coordinates alone. "
+               "No other rank hypothesis is required."),
     terms=(),
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M)
@@ -783,7 +785,7 @@ NETSOR_PC_MIXED_MASTER = Claim(
 
 NETSOR_PC_LINQUAD_MASTER = Claim(
     name="netsor_pc_linquad_master",
-    used_by="Specializes the driven mixed result to the empty selected set.",
+    used_by="Specializes the driven mixed result to the empty selected set",
     statement=("With at-most-linear row growth of inputs and at-most-quadratic row growth of moments and tests, "
                "anticipative parameters give convergence in probability of moment and test averages to their "
                "frozen limits, without rank stability."),
@@ -802,10 +804,13 @@ NETSOR_PC_LINQUAD_MASTER = Claim(
 
 NETSOR_PC_DRIVEN_MIXED_MASTER = Claim(
     name="netsor_pc_driven_mixed_master",
-    used_by="Selected-prefix comparison and mixed-growth readouts with anticipative parameters.",
-    statement=("With a parameter-free selected prefix and mixed-growth bounds, selected empirical moments are "
-               "tight and moment and test averages converge in probability to their frozen limits. No rank "
-               "hypothesis beyond condition (ii) is required."),
+    used_by="Selected-prefix comparison and mixed-growth readouts with anticipative parameters",
+    statement=("With converging anticipative parameters, a parameter-free selected prefix and mixed-growth bounds, "
+               "selected empirical moments are tight and admissible moment and test averages converge in probability "
+               "to their frozen limits. For each earlier input of the opposite class of a selected coordinate, "
+               "the limit pivot must be nonzero or the probability of a nonzero empirical pivot must tend to zero, "
+               "and the input must have local polynomial growth in the selected row coordinates alone. "
+               "No other rank hypothesis is required."),
     terms=(),
     lean_identity=r"""
 ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)

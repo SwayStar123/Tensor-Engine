@@ -48,7 +48,7 @@ lemma limit_rank_eq_A (hA : ClassALoc p) {u : ℕ} (hu : u < p.K) (h0 : p.pivotS
     rw [hsym u b, hlin]
     exact Finset.sum_congr rfl fun s _ => congrArg (β s * ·) (hsym b s)
 
-/-- Cor 2.4(1) pathwise consequence of the two rank equalities. -/
+/-- If the prefix ranks with and without the current column match their limits, a zero limit pivot is zero pathwise. -/
 theorem pivot_zero_of_ranks_A (hA : ClassALoc p) {u n : ℕ} (hu : u < p.K) (h0 : p.pivotStar u = 0)
     (X : Idx M n → ℝ)
     (h₁ : (Matrix.of fun (i : Fin n) (t : (insert u (earlier p.mat p.tr u) : Finset ℕ)) =>

@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.ParamControlled.StageAverages
+import TensorEngine.Proofs.ParamControlled.StageGram
 import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open Filter MeasureTheory Topology
@@ -24,13 +24,10 @@ lemma thetaHatA_cvI (hI : RateIdeal I 2) (hA : p.Global) {k : ℕ} (hk : k ≤ p
     have h := ih (Nat.le_of_succ_le hk')
     have hOK : p.pivots I (a+1) :=
       fun u j hu hj hua hm => hP u j hu hj (hua.trans_le hk') hm
-    refine stageCvI_grow p I hI h fun q => ?_
-    fin_cases q
-    · exact stageSlot_zero p hI hA ha hOK h
-    · exact stageSlot_noise p hI hA ha h
-    · exact stageSlot_transpose p hI hA ha h (stageGram_cholesky p hI hA ha hOK h)
-    · exact stageSlot_inverse p hI hA ha hOK h
-    · exact stageSlot_moment p hI hA ha h
+    exact stageCvI_grow p I hI h fun q t =>
+      StageKernel.newRow p.mat p.tr p.σ id (fun _ => p.φ) hI (fun _ => p.ψ) (p.star a)
+        (fixedPrefix p a) p.K ha (fixedStageRegular p hA ha) (fixedAverage p hI h)
+        (fixedPivot p hA ha hOK) t q
 
 lemma cvI_rows_of_resample (hA : p.Global) {k : ℕ} {F : ∀ n, (Fin n → Fin k → ℝ) → ℝ}
     (hF : ∀ n, Measurable (F n)) {c : ℝ}

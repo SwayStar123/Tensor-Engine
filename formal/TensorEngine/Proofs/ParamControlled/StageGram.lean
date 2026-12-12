@@ -58,22 +58,4 @@ lemma fixedPivot {k : ℕ} (hA : p.Global) (hk : k < p.K) (hOK : p.pivots I (k+1
       (p.star k) (fixedPrefix p k) p.K :=
   fun _ hu hl => stageGram_pivot_event p hA hk hu hOK hl
 
-lemma stageGram_cholesky {k : ℕ} (hI : RateIdeal I 2) (hA : p.Global) (hk : k < p.K)
-    (hOK : p.pivots I (k+1)) (h : StageCvI p I k) (t : ℕ) :
-    CvI I (fun n => Limits.weightLaw n (k+1))
-      (fun n E => cholRec (cls p.mat p.tr) (stageGram p k n E) k t)
-      (cholRec (cls p.mat p.tr) (gramG p.mat p.tr p.σ p.φ k (p.star k)) k t) :=
-  StageKernel.cholesky p.mat p.tr p.σ id (fun _ => p.φ) hI (p.star k) (fixedPrefix p k) p.K hk
-    (fixedStageRegular p hA hk).input (fixedAverage p hI h) (fixedPivot p hA hk hOK) t
-
-lemma stageSlot_zero {k : ℕ} (hI : RateIdeal I 2) (hA : p.Global) (hk : k < p.K)
-    (hOK : p.pivots I (k+1)) (h : StageCvI p I k) : RowSlotCvI p I k 0 :=
-  fun t => stageGram_cholesky p hI hA hk hOK h t
-
-lemma stageSlot_inverse {k : ℕ} (hI : RateIdeal I 2) (hA : p.Global) (hk : k < p.K)
-    (hOK : p.pivots I (k+1)) (h : StageCvI p I k) : RowSlotCvI p I k 3 :=
-  fun t => StageKernel.inverseSlot p.mat p.tr p.σ id (fun _ => p.φ) hI (fun _ => p.ψ) (p.star k)
-    (fixedPrefix p k) p.K (fixedStageRegular p hA hk) (fixedAverage p hI h) t
-    (stageGram_cholesky p hI hA hk hOK h) (fixedPivot p hA hk hOK)
-
 end TensorEngine.Programs.GenX.ParamControlled

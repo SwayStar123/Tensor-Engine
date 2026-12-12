@@ -31,7 +31,7 @@ lemma pb_comp_pb {k d : ℕ} {f : Fin d → (Fin k → ℝ) → ℝ} {g : (Fin d
     _ ≤ B * ((1 + A) * (1 + ‖ξ‖)^Q)^r := by gcongr
     _ = B * (1 + A)^r * (1 + ‖ξ‖)^(Q * r) := by rw [mul_pow, ← pow_mul, mul_assoc]
 
-/-- Cor 1.5, TP III parameter control uses a finite local envelope rather than ∞ away from the centre. -/
+/-- TP III parameter control and regularity at the limit parameter imply joint local regularity and polynomial row growth. -/
 theorem localRegAt_of_paramControl {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ}
     {m₀ : Fin a → ℝ} {z : (Fin a → ℝ) → Fin a → ℝ}
     (hm : Measurable (Function.uncurry f)) (hctrl : ParamControl f m₀)
@@ -71,7 +71,7 @@ theorem localRegAt_of_paramControl {a : ℕ} {f : (Fin a → ℝ) → (Fin a →
         exact add_le_add (bnd_mono u hC le_rfl (le_max_left _ _))
           (bnd_mono u hB le_rfl (le_max_right _ _))
 
-/-- Cor 1.6(2), the global jointly pseudo-Lipschitz subclass. -/
+/-- Programs with jointly pseudo-Lipschitz input and moment maps belong to global class A. -/
 theorem classA_of_jointPL {M : ℕ} (p : Spec M) (hφ : JointPL p.φ) (hψ : JointPL p.ψ) :
     p.Global := by
   have reg {f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hf : JointPL f) (a : ℕ) :
