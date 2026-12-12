@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.RankFree.OpNorm
-import TensorEngine.Proofs.RankFree.OscTransfer
 import TensorEngine.Proofs.Programs.Rate.Stab
+import TensorEngine.Proofs.RankFree.OscTransfer
 
 open MeasureTheory
 
@@ -8,33 +7,20 @@ noncomputable section
 
 namespace TensorEngine.Programs.RankFree
 
-/-- For fast tails, run the arbitrary-law perturbation step at every polynomial weight. -/
+/-- Apply the perturbation bound at each polynomial order. -/
 private lemma gvar_step_fast {M k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X Y : GenX.InMap)
     (hx : Conv Rate.FastRate (fun n W => Stab.ms
       (GenX.xin X (GenX.gvarsT mat tr X n k W) k - GenX.xin Y (GenX.gvarsT mat tr Y n k W) k)) 0) :
     Conv Rate.FastRate (fun n W => Stab.ms fun i =>
       GenX.gvarsT mat tr X n (k + 1) W i (Fin.last k) -
         GenX.gvarsT mat tr Y n (k + 1) W i (Fin.last k)) 0 := by
-  intro ε hε
-  apply Rate.fast_event_of_weighted_prob (matsLaw M)
-  intro q
-  let μ := Rate.widthWeighted (matsLaw M) q
-  have hop : Stab.OpNormBoundC M 8 μ := by
-    intro m
-    apply Rate.rateIdeal_invSqRate.null
-    refine (Rate.fast_event_iff_weighted (matsLaw M) _).mp ?_ q
-    refine Rate.FastRate.mono ?_ (fast_op_norm_eight (M := M))
-    exact fun n _ => measure_mono fun W hW => ⟨m, hW⟩
-  have hin : Stab.MsApprox 0 (fun n W => GenX.xin X (GenX.gvarsT mat tr X n k W) k -
-      GenX.xin Y (GenX.gvarsT mat tr Y n k W) k) μ := by
-    intro δ hδ
-    have hd := (Rate.cvIFast_iff_weighted (matsLaw M) _ _).mp hx q δ hδ
-    simpa only [sub_zero, abs_of_nonneg (Stab.ms_nonneg _), zero_add] using
-      Rate.rateIdeal_invSqRate.null hd
-  have h := Stab.gvar_step_msApprox mat tr (fun _ _ => X) (fun _ _ => Y)
-    (Nat.lt_succ_self k) hop hin ε hε
-  simp only [Rate.ProbRate, sub_zero, abs_of_nonneg (Stab.ms_nonneg _), mul_zero, zero_add] at h ⊢
-  exact h
+  intro ε hε s
+  rcases Nat.eq_zero_or_pos s with rfl | hs
+  · refine ⟨1, ENNReal.one_ne_top, fun n _ => ?_⟩
+    rw [pow_zero, div_one]
+    exact prob_le_one
+  exact Rate.gvar_step_I mat tr X Y (Rate.rateIdeal_invPow hs) (Nat.lt_succ_self k)
+    (fun δ hδ => hx δ hδ s) ε hε
 
 variable {M K L : ℕ} (P : Program M K L)
 

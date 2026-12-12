@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Program
-import TensorEngine.Proofs.Programs.Rate.Fast
 
 open Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
