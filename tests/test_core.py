@@ -3,6 +3,8 @@ against `exponents` on scales of every form, and the call log's replay."""
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 import warnings
 from fractions import Fraction
 from itertools import product
@@ -85,6 +87,29 @@ def test_malformed_requests_are_refused():
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
                                                           "balanced 1 -1", "spectral width", "sign")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
+
+
+HEAP_PROBE = """
+import ctypes, threading
+from tensor_engine import core
+for _ in range(8):
+    thread = threading.Thread(target=core.request, args=("proved",))
+    thread.start()
+    thread.join()
+kernel32 = ctypes.WinDLL("kernel32")
+kernel32.GetProcessHeap.restype = ctypes.c_void_p
+kernel32.HeapValidate.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+print("intact" if kernel32.HeapValidate(kernel32.GetProcessHeap(), 0, None) else "corrupted")
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows failure: only there does a runtime with "
+                                                    "local-exec TLS link into a shared library")
+def test_the_cores_thread_state_leaves_the_process_heap_intact():
+    """Threads that call the core and exit, in a fresh process: the runtime's thread-locals stay in the core's own TLS
+    block (`tools/build_core.py`)."""
+    done = subprocess.run([sys.executable, "-c", HEAP_PROBE], cwd=FORMAL.parent, capture_output=True, text=True)
+    assert (done.returncode, done.stdout.strip()) == (0, "intact"), done.stderr
 
 
 def test_every_transforms_rank_is_its_cap_when_flat():
