@@ -6377,9 +6377,9 @@ class _Builder:
         except (TypeError, ValueError, FrontendError, DerivationError) as error:
             raise FrontendError(f"{where}: {error}") from error
         labels = definition.out.labels
-        for port, source, value in zip(ports, sources, values):
-            if port.labels == labels and self.shapes(source) == self.shapes(n):
-                return replace(value, tensor=result)
+        # Only a unary call can reuse its layout without checking shared coordinates against a peer.
+        if len(ports) == 1 and ports[0].labels == labels and self.shapes(sources[0]) == self.shapes(n):
+            return replace(values[0], tensor=result)
         # A contraction or permutation can return a different ordered subset of the input axes.
         axes = {}
         for port, source, value in zip(ports, sources, values):
@@ -6393,6 +6393,9 @@ class _Builder:
         if (len(labels) != len(self.shapes(n)[0]) or any(
                 l not in axes or axes[l][1] != self.sizes(n, k) for k, l in enumerate(labels))):
             raise FrontendError(f"{where}: output has no matching traced operand layout")
+        for port, value in zip(ports, values):
+            if port.labels == labels:
+                return replace(value, tensor=result)
         out = [axes[l][0] for l in labels]
         return Value(result, out, physical_axes=[a.role for a in out])
 
