@@ -1314,5 +1314,10 @@ Measured at the grown-map operator (executed ||ΔW||_R over μ N^gain, #350): Ad
 batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 (cause open; a Marchenko–Pastur gradient spectrum is not
 flat, the noisy regime `EIGENBASIS_DIAGONAL_GRADIENT` excludes).
 
+Exposed moments (time-calculus stage 0, 2026-12-11): a declared `stationary_mean_response` / `integrated_covariance` is
+read in global units on an exposed parameter and under a summed objective, while A, sigma and Delta move
+(`sde.seen_scale`): refuse or state it. Where the routed weight's mean-loss factor k / N lives: its derivation `grad`
+carries experts^-1/2 and `b` is the per-member minibatch mean sigma / sqrt(B k / N); check it is not counted twice.
+
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`
