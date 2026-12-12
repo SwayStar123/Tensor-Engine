@@ -383,7 +383,7 @@ class Route(Primitive):
         v = term.Input(term.laid_out(values, (n, *d)), 1)
         bias = term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)) if op.attrs["selection_bias"] else None
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
-                          count=_selection_count(op),
+                          count=selection_count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         def execute(xs, w, ctx):
@@ -1077,14 +1077,14 @@ def members_sum(weights, values):
     return (weights.reshape(*weights.shape, *([1] * (values.dim() - weights.dim()))) * values).sum(lead)
 
 
-def _selection_count(op):
+def selection_count(op):
     return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
 
 
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    count = _selection_count(op)
+    count = selection_count(op)
     k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:
