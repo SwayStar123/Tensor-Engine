@@ -211,7 +211,7 @@ def test_a_dominant_eps_reads_the_numerator(transform):
     grade 1) for Adam (eps on sqrt(v)), eps on g^2, Shampoo's L + eps I, a graft's either part, and Newton-Schulz,
     whose seed m / (||M|| + eps) is then small, so its linear term a^K m / eps leads. Their lr and step RMS are those
     of the undamped step of grade 1 on the same first-moment filter: Adam's numerator m (bias-corrected), SGD's
-    heavy ball otherwise (an uncorrected filter's gain, `sde._filter_gain`)."""
+    heavy ball otherwise (an uncorrected filter's gain, `core.schedule`)."""
     assert transform.output.without(transform.damping).grade == Grade(first=1)
     reference = schedule(Elementwise() if transform.bias_corrected else Identity(), DOMINANT)
     reading = schedule(transform, DOMINANT)

@@ -1,0 +1,87 @@
+/- Conditions discharged by a schedule instruction, as distinct from assumptions
+   on which its stochastic interpretation still rests. -/
+import TensorEngine.Core.TimeProgram
+import Mathlib.Tactic.Linarith
+
+namespace TensorEngine.Core.Time.Program
+
+def Law (i : Input) : Prop :=
+  i.gaussian = some true ∧ i.window = some true ∧ ¬i.declared ∧ i.dominant ≠ some true ∧
+  (i.fixed → i.stationary ≠ .centred)
+
+theorem law_of_gaussian {i : Input} (h : gaussian i) : Law i := by
+  simp [gaussian] at h
+  obtain ⟨⟨hg,hw⟩,h⟩ := h
+  unfold unused at h
+  simp [whenP, Option.isSome_iff_ne_none] at h hg hw
+  unfold Law
+  cases he : i.gaussian <;> cases hf : i.window <;> simp_all
+  split_ifs at h
+  grind
+
+/-- Conditions for an Adam bound, with gap coordinates a = 1 - β₁, b = 1 - β₂. -/
+def Discharged (i : Input) (condition : Rat → Rat → Prop) : Prop :=
+  i.sized ∧ i.positiveEps ∧ ¬i.zeroEps ∧ i.adamForm ∧
+  i.seen i.clocks.first = i.seen i.clocks.second ∧ i.seen i.clocks.second ≠ [] ∧
+  ∃ a b, i.clocks.base = some (a,b) ∧ 0 < a ∧ a ≤ 1 ∧ 0 < b ∧ b ≤ 1 ∧ condition a b
+
+def Certified (i : Input) : Premise → Prop
+  | .clock => Discharged i (fun a b => b < a)
+  | .equal => Discharged i (fun a b => a = b)
+  | .run => Discharged i (fun a b => i.seen i.clocks.first = H ∧ a < b ∧ b ≤ 1/2)
+  | .gaussian => Law i
+  | .offset pass lhs => offset i = .offset pass lhs
+  | .filterBase => i.clocks.base.isSome
+  | .dominant | .hybrid => ¬i.zeroEps
+  | _ => True
+
+def Granted (i : Input) (ps : List Premise) : Prop := ∀ p ∈ ps, Certified i p
+
+variable {i : Input} {ps qs : List Premise}
+
+@[simp] theorem granted_append : Granted i (ps ++ qs) ↔ Granted i ps ∧ Granted i qs := by
+  simp [Granted,or_imp,forall_and]
+
+@[simp] theorem granted_cons {p} : Granted i (p :: ps) ↔ Certified i p ∧ Granted i ps := List.forall_mem_cons
+
+@[simp] theorem granted_nil : Granted i [] := by simp [Granted]
+
+@[simp] theorem granted_when {b p} : Granted i (whenP b p) ↔ (b → Certified i p) := by
+  cases b <;> simp [whenP]
+
+theorem clock_bound_spec (i : Input) :
+    match clockBound i with
+    | .none => ¬i.sized ∨ i.seen i.clocks.second = []
+    | .assumed => True
+    | .clock => Certified i .clock
+    | .equal => Certified i .equal
+    | .run => Certified i .run := by
+  simp only [clockBound]
+  cases he : i.clocks.base with
+  | none => split_ifs <;> simp_all
+  | some p =>
+    rcases p with ⟨a,b⟩
+    simp only
+    split_ifs <;> simp_all [Certified,Discharged]
+    grind
+
+theorem granted_clock (i : Input) : Granted i (clockPremises i) := by
+  have hb := clock_bound_spec i
+  simp only [clockPremises, granted_append, granted_when, granted_cons, Certified, granted_nil, and_true]
+  cases he : clockBound i <;> rw [he] at hb <;> split_ifs <;> simp_all [Certified]
+
+theorem granted_offset (i : Input) (ps : List Premise) (h : Granted i ps) : Granted i (withOffset i ps) := by
+  have ok : Certified i (offset i) ∧ ((offset i matches .offset ..) → i.clocks.base.isSome) := by
+    generalize he : offset i = p
+    have eq := he
+    simp only [offset,Id.run,pure,Pure.pure] at he
+    cases hb : i.clocks.base <;> simp only [hb,Option.isNone] at he
+    all_goals
+      repeat' first
+      | (cases he
+         exact ⟨by first | exact eq | trivial,by simp⟩)
+      | split at he
+  simp only [withOffset,granted_append,granted_when,granted_cons,granted_nil]
+  exact ⟨⟨h,fun e => ok.2 (Bool.and_eq_true_iff.mp e).2⟩,ok.1,by simp⟩
+
+end TensorEngine.Core.Time.Program

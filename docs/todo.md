@@ -44,12 +44,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
     relu' `NoAtom` witnesses).
+    - Consolidate the `BorelFeedback.StagePolicy.Invariant` and `Programs.Measurable.PrefixInvariant` inductions, deriving
+      `netsor_measurable_master_rate` and `netsor_measurable_gram_rank_stability` as its corollaries.
+    - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
+      (`Rate.frozen_feedback_prefix`).
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
     `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
     tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
-  - Time: research swarm running.
+  - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
+    whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
+    crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
@@ -63,9 +69,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
   for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
   update attained are the core's, 9 of 355 strict; 2026-12-12: floor bound and norm's saturate are the core's
-  (over-stated reads, per-op floor premises), still 9; next: init coherence beyond parameter-side sums (177, attention
-  scores' `contract`), `measurable.independent_where_read` (54), frozen reads and pins (80), the premise bugs E1/E2
-  holding mlp's sigmas, a contraction's share in an upper-bound row: the reason names each decider);
+  (over-stated reads, per-op floor premises), still 9; later: the nondegenerate desideratum at exact scales and attend's
+  prune over unknowns; next: init coherence on `Core/Dependence.lean` (177), a nondegenerate read without an exact
+  scale (llama's silu: the engine's lowered forward terms), a partial input's attained change (`mul`'s `Ashared`), the premise bugs E1/E2 holding mlp's
+  sigmas, a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
   update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
@@ -74,16 +81,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
-  proved on paper and refereed (P445–P454); in Lean, branches below are sorry-free unless noted, none merged yet:
-  - G10 `cl-g10-nonstaged`: the W_q vector rate for every program on Setup 2.6.4 (transcript likelihood, P451);
-    reviewed twice, verified on master at 1f4873c03; the last review's items are pushed (9ec6ec2b7): re-review that
-    delta, re-verify, merge.
-  - G5b `cl-136-g5b-loc` (P447b: 𝒜_loc, complete and a.s. modes, R3); reviews applied, verification fixes pushed (5bb6a1e8b);
-    re-review that delta, re-verify, merge.
-  - G5 `cl-136-g5-rankfree` (P446 Thm 4.2 square, P449 T2): review CHANGES (T2.1 at the certified constant, one
-    frozen-feedback driver over the rate ideal, shared iid-moment lemmas, witness strength).
-  - G5 `cl-136-g5-feedback` (P446 Thms 1.1B–1.5, 2.4, square) and G9 `cl-136-betastar` (P445 β*, sharpness, schedule
-    iff): sorry-free, not yet code-reviewed or verified.
+  proved on paper and refereed (P445–P454); G10, G5b, G9's β*, and G5's square
+  forms (Borel feedback, rank-free) are in Lean. In progress:
   - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
     library as its unit instance, one uniform prefix induction. G9 `cl-136-g9-borel` (P453; ~70 sorry).
   - Each needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
@@ -752,13 +751,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
-  4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
-  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
-  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
-  test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
-  The slow / lean classes of the 51 files above `SPLIT_SECONDS` get per-test rows from the next full
-  `--write-file-times` train run; until then their split units are even-share guesses.
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,583 s, 6,881 s without the
+  memory budget (8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
+  run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units' retained memory, so the
+  high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only fit once others shut down
+  and run last on one worker; a memory-first order helps only at a hand-picked threshold. Units whose item count
+  changed in the 2026-12-12 merges keep their earlier seconds. Interim time rows until a complete reference run:
+  unfinished units are their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
+  share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
+  readers' rows now lack). Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d (`lean_cache`
+  lists the whole R2 prefix, ~200 s, in its setup), claims_positivity, conformance_coverage, routing, disk_cache;
+  grouped-softmax conformance ~1,050 s x 3 (per-seed fx interpretation and fold checks).
+  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against
@@ -951,8 +955,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
-  - `spatial_pool` and `spatial_transform` (crop, roll) declare index maps of physical axis 1 (the channels), while
-    counts read channels-first positions over the grid: declare them over the grid (`tests/test_soundness.py` REFUTED).
   - A concat of a parameter (`param_tensor`, torch order) with float parts stored otherwise (laid out channels-first,
     an unstored inserted axis, the batch off dim 0) crashes in the graph check: lay the parameter out too or refuse.
 - Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
@@ -1175,8 +1177,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
   - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
     is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
-    EMA dominates `sde._filter_gain`, its only reader); False would break clocks beyond the run. Declare the uncorrected
-    part (`uncorrected_filter`, also giving `zero_state_term`), read it in `_filter_gain`, gate on an executed check.
+    EMA dominates `core.schedule`, its only reader); False would break clocks beyond the run. Declare the uncorrected
+    part (`uncorrected_filter`, also giving `zero_state_term`), read it in `core.schedule`, gate on an executed check.
 - **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.

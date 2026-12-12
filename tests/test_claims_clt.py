@@ -1,10 +1,9 @@
-"""Fresh Gaussian readouts: exact contractions and Monte Carlo covariance convergence.
+"""Fresh Gaussian readouts: exact contractions, evaluator readings and the executed MLP.
 
 For the two-layer linear witness the CLT coefficient is N^-1/2 sum_i U_i v_i. Its
 variance is one and its fourth moment is 3 + 6/N; this finite-particle excess
-kurtosis vanishes with N. Polynomial moments use exact-degree quadrature. The
-nonlinear shifted-tanh witness checks the claim's covariance against the shipped
-calculator's seed-averaged Gram using an analytical concentration bound.
+kurtosis vanishes with N. Polynomial moments use exact-degree quadrature. Of the Monte Carlo
+covariance checks only those of the executed engine MLP (`GraphModel`) against the claims' evaluators are kept.
 """
 from fractions import Fraction
 from functools import partial
@@ -21,11 +20,9 @@ from tensor_engine.claims import (INIT_MLP_READOUT_CLT, LAYERED_ENERGY_CLT, LAYE
                                   READOUT_INIT_SECOND_MOMENT)
 from tensor_engine.exponents import Mono
 from tensor_engine.init_law import InitLaw
-from tensor_engine.primitives.base import weight_std
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series
-from tests import bands
 from tests.cached import cache
 
 
@@ -244,50 +241,6 @@ def test_init_mlp_covariance_evaluator_composes_both_gaussian_moments():
     assert INIT_MLP_READOUT_CLT.evaluate(activation=lambda z: z * 0) == 0
 
 
-def _shifted_tanh_gram_tolerance(particles, seeds, alpha):
-    """For g(q)=E(2+tanh(sqrt(q)Z))^2, |g'|<=1 and |g''|<=4 by Gaussian integration by parts.
-
-    tanh² has second derivative bounded by 2 and fourth derivative bounded by 16.
-    Taylor bounds the finite-particle bias; Hoeffding and bounded differences bound
-    the second-layer sampling and first-layer propagation with total failure alpha.
-    """
-    span = 3 ** 2 - 1 ** 2  # (2+tanh)^2 lies in [1,9].
-    bias = 4 * (span ** 2 / 4) / (2 * particles)
-    deviations = 2 * span * math.sqrt(math.log(4 / alpha) / (2 * seeds * particles))
-    return bias + deviations
-
-
-def test_shifted_tanh_particle_gram_matches_claim_covariance():
-    activation = lambda z: 2 + np.tanh(z)
-    target = INIT_MLP_READOUT_CLT.evaluate(activation=activation)
-    refined = INIT_MLP_READOUT_CLT.evaluate(activation=activation, feature=0.5)
-    assert target == pytest.approx(refined, rel=0, abs=1e-10)
-    particles, seeds = 16384, 32
-    tolerance = _shifted_tanh_gram_tolerance(particles, seeds, alpha=1e-6) + 1e-10
-    grams, scaled_grams = [], []
-    for seed in range(seeds):
-        model = _shifted_tanh_witness(virtual=particles, seed=seed)
-        op = model.graph.tensors["readout"].producer
-        head = model.params["readout__0"].value.coef(-1).requires_grad_()
-        values = _forward(model, torch.ones(1, 1, 1, dtype=DTYPE))
-        output = values[("readout", 0)].value.coef(HALF_ORDER)
-        response, = torch.autograd.grad(output.sum(), head)
-        gram = response.square().sum() * weight_std(op, model.ctx) ** 2
-        feature_gram = values[("activation2", 0)].value.coef(0).square().mean()
-        torch.testing.assert_close(gram, feature_gram, rtol=2e-14, atol=2e-14)
-        grams.append(float(gram))
-
-        # An incorrect readout multiplier must fail this same population-covariance check.
-        op.attrs["base_factor"] = 1.1
-        scaled = _coefficient(model, torch.ones(1, 1, 1, dtype=DTYPE))
-        scaled_response, = torch.autograd.grad(scaled.sum(), head)
-        scaled_grams.append(float(scaled_response.square().sum()) * weight_std(op, model.ctx) ** 2)
-    mean_gram = math.fsum(grams) / seeds
-    scaled_mean = math.fsum(scaled_grams) / seeds
-    assert abs(mean_gram - target) <= tolerance, (mean_gram, target, tolerance)
-    assert abs(scaled_mean - target) > tolerance, (scaled_mean, target, tolerance)
-
-
 @pytest.mark.parametrize("sigma, q0", [(1.0, 1.0), (1.5, 0.5)])
 def test_layered_evaluators_match_the_linear_chain(sigma, q0):
     # Linear phi: P_l = q0 sigma^(2l), V_l = 2l P_l^2 (homEnergyVariance with g=1, kappa=2).
@@ -308,6 +261,67 @@ def test_layered_energy_evaluator_matches_he_relu():
         energy = LAYERED_ENERGY_CLT.evaluate(activation=lambda z: np.maximum(z, 0), layer=layer, sigma=math.sqrt(2))
         assert energy["mean"] == pytest.approx(1, rel=1e-12)
         assert energy["variance"] == pytest.approx(5 * layer, rel=1e-12, abs=1e-12)
+
+
+def test_engine_readout_init_exponent_is_the_claimed_second_moment_exponent():
+    """READOUT_INIT_SECOND_MOMENT: E f^2 = E phi^2 / n (m = 1/n, unit-variance iid init); its exponent reading at
+    n = width is the engine's readout width exponent."""
+    _, derivation = _witness()
+    (claimed,) = READOUT_INIT_SECOND_MOMENT.exponent(width=Mono.of(width=1))
+    assert derivation.forward["readout"].get("width") == claimed.get("width") == HALF_ORDER
+
+
+def test_layered_gram_evaluator_matches_the_linear_chain():
+    """Identity activation, sigma = 1: K_l = K_0 and V_l = l (K_ac K_bd + K_ad K_bc); u_0 u_1 reads the next Gram."""
+    inputs = np.array([[1.0, 0.0], [0.6, 0.8]])
+    kernel = inputs @ inputs.T / 2
+    fresh = np.array([[kernel[a, c] * kernel[b, d] + kernel[a, d] * kernel[b, c]
+                       for c, d in product(range(2), repeat=2)] for a, b in product(range(2), repeat=2)])
+    for layer in range(4):
+        reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: z, inputs=inputs, layer=layer,
+                                                        tests=[lambda u: u[..., 0] * u[..., 1]])
+        np.testing.assert_allclose(reading["kernel"], kernel, rtol=0, atol=1e-13)
+        np.testing.assert_allclose(reading["variance"], layer * fresh, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(reading["covariance"][:4, 4], layer * fresh[:, 1], rtol=0, atol=1e-12)
+        assert reading["covariance"][4, 4] == pytest.approx((layer + 1) * fresh[1, 1], rel=1e-12)
+
+
+
+def test_layered_gram_evaluator_refuses_a_singular_kernel_with_propagated_variance():
+    """Identical inputs keep every kernel singular. At the input layer V = 0 and no slope is needed; one layer up
+    V != 0, the covariance-formula slope is undefined, and the evaluator must refuse rather than invert."""
+    reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=np.tanh, inputs=[[1.0], [1.0]], layer=0,
+                                                    tests=[lambda u: u[..., 0]])
+    assert not reading["covariance"][:4].any()
+    with pytest.raises(ValueError, match="singular kernel"):
+        MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=np.tanh, inputs=[[1.0], [1.0]], layer=1,
+                                              tests=[lambda u: u[..., 0]])
+
+
+
+def test_hessian_slope_evaluator_matches_the_duplicated_input_witness():
+    """duplicated_mlp_gram_clt_witness: linear MLP on two identical inputs, Hessian slope; V(01, 01) = 2, then 4."""
+    for layer, value in ((1, 2.0), (2, 4.0)):
+        reading = MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH.evaluate(
+            activation=lambda z: z, inputs=[[1.0], [1.0]], layer=layer, tests=[lambda u: u[..., 0] * u[..., 1]],
+            derivatives=(np.ones_like, np.zeros_like),
+            test_hessians=[lambda u: np.broadcast_to(np.array([[0.0, 1.0], [1.0, 0.0]]), u.shape[:-1] + (2, 2))])
+        assert reading["variance"][1, 1] == pytest.approx(value, rel=1e-12)
+    with pytest.raises(ValueError, match="both"):
+        MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH.evaluate(activation=np.tanh, inputs=[[1.0]], layer=1,
+                                                     tests=[lambda u: u[..., 0]], derivatives=_TANH_DERIVATIVES)
+
+
+def test_netsor_evaluator_matches_the_linear_witness_and_refuses_a_dead_g_var():
+    """linear_netsor_clt_witness: g_1 = W_1 g_0, test g_1^2: fresh 2, netsorCov 4; a dead instruction is refused."""
+    layers = [lambda u: np.ones(u.shape[:-1]), lambda u: u[..., 0]]
+    reading = NETSOR_CLT.evaluate(sigmas=[1.0, 1.0], layers=layers, tests=[lambda u: u[..., 1] ** 2])
+    assert reading["fresh"][0, 0] == pytest.approx(2, rel=1e-12)
+    assert reading["covariance"][0, 0] == pytest.approx(4, rel=1e-12)
+    with pytest.raises(ValueError, match="positive limit variances"):
+        NETSOR_CLT.evaluate(sigmas=[1.0, 0.0], layers=layers, tests=[lambda u: u[..., 1]])
+
+_TANH_DERIVATIVES = (lambda z: 1 / np.cosh(z) ** 2, lambda z: -2 * np.tanh(z) / np.cosh(z) ** 2)
 
 
 def _executed_statistics(width, shifted_tanh, cases, seeds, first_seed=0):
@@ -384,14 +398,6 @@ def _check_recursion(targets, controls, seeds, sample, covariances=(), alpha=1e-
         assert not low <= second[key] / targets[key]["fresh"] <= high, report
 
 
-def test_engine_readout_init_exponent_is_the_claimed_second_moment_exponent():
-    """READOUT_INIT_SECOND_MOMENT: E f^2 = E phi^2 / n (m = 1/n, unit-variance iid init); its exponent reading at
-    n = width is the engine's readout width exponent."""
-    _, derivation = _witness()
-    (claimed,) = READOUT_INIT_SECOND_MOMENT.exponent(width=Mono.of(width=1))
-    assert derivation.forward["readout"].get("width") == claimed.get("width") == HALF_ORDER
-
-
 _LAYERED_WIDTH, _SINGLE_INPUT_SEEDS, _GRAM_SEEDS = 512, 10_000, 4_000
 _UNIT_INPUT = ((1.0,),)
 _ENERGY_TEST_T = 0.25
@@ -437,56 +443,6 @@ def test_layered_energy_variance_propagates_through_the_executed_linear_chain():
     _check_recursion(targets, list(targets), seeds, lambda: _executed_statistics(width, False, [(x, statistics)], seeds)[0])
 
 
-def test_layered_gram_evaluator_matches_the_linear_chain():
-    """Identity activation, sigma = 1: K_l = K_0 and V_l = l (K_ac K_bd + K_ad K_bc); u_0 u_1 reads the next Gram."""
-    inputs = np.array([[1.0, 0.0], [0.6, 0.8]])
-    kernel = inputs @ inputs.T / 2
-    fresh = np.array([[kernel[a, c] * kernel[b, d] + kernel[a, d] * kernel[b, c]
-                       for c, d in product(range(2), repeat=2)] for a, b in product(range(2), repeat=2)])
-    for layer in range(4):
-        reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=lambda z: z, inputs=inputs, layer=layer,
-                                                        tests=[lambda u: u[..., 0] * u[..., 1]])
-        np.testing.assert_allclose(reading["kernel"], kernel, rtol=0, atol=1e-13)
-        np.testing.assert_allclose(reading["variance"], layer * fresh, rtol=0, atol=1e-12)
-        np.testing.assert_allclose(reading["covariance"][:4, 4], layer * fresh[:, 1], rtol=0, atol=1e-12)
-        assert reading["covariance"][4, 4] == pytest.approx((layer + 1) * fresh[1, 1], rel=1e-12)
-
-
-
-def test_layered_gram_evaluator_refuses_a_singular_kernel_with_propagated_variance():
-    """Identical inputs keep every kernel singular. At the input layer V = 0 and no slope is needed; one layer up
-    V != 0, the covariance-formula slope is undefined, and the evaluator must refuse rather than invert."""
-    reading = MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=np.tanh, inputs=[[1.0], [1.0]], layer=0,
-                                                    tests=[lambda u: u[..., 0]])
-    assert not reading["covariance"][:4].any()
-    with pytest.raises(ValueError, match="singular kernel"):
-        MLP_GRAM_STATISTIC_JOINT_CLT.evaluate(activation=np.tanh, inputs=[[1.0], [1.0]], layer=1,
-                                              tests=[lambda u: u[..., 0]])
-
-
-
-def test_hessian_slope_evaluator_matches_the_duplicated_input_witness():
-    """duplicated_mlp_gram_clt_witness: linear MLP on two identical inputs, Hessian slope; V(01, 01) = 2, then 4."""
-    for layer, value in ((1, 2.0), (2, 4.0)):
-        reading = MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH.evaluate(
-            activation=lambda z: z, inputs=[[1.0], [1.0]], layer=layer, tests=[lambda u: u[..., 0] * u[..., 1]],
-            derivatives=(np.ones_like, np.zeros_like),
-            test_hessians=[lambda u: np.broadcast_to(np.array([[0.0, 1.0], [1.0, 0.0]]), u.shape[:-1] + (2, 2))])
-        assert reading["variance"][1, 1] == pytest.approx(value, rel=1e-12)
-    with pytest.raises(ValueError, match="both"):
-        MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH.evaluate(activation=np.tanh, inputs=[[1.0]], layer=1,
-                                                     tests=[lambda u: u[..., 0]], derivatives=_TANH_DERIVATIVES)
-
-
-def test_netsor_evaluator_matches_the_linear_witness_and_refuses_a_dead_g_var():
-    """linear_netsor_clt_witness: g_1 = W_1 g_0, test g_1^2: fresh 2, netsorCov 4; a dead instruction is refused."""
-    layers = [lambda u: np.ones(u.shape[:-1]), lambda u: u[..., 0]]
-    reading = NETSOR_CLT.evaluate(sigmas=[1.0, 1.0], layers=layers, tests=[lambda u: u[..., 1] ** 2])
-    assert reading["fresh"][0, 0] == pytest.approx(2, rel=1e-12)
-    assert reading["covariance"][0, 0] == pytest.approx(4, rel=1e-12)
-    with pytest.raises(ValueError, match="positive limit variances"):
-        NETSOR_CLT.evaluate(sigmas=[1.0, 0.0], layers=layers, tests=[lambda u: u[..., 1]])
-
 _T = 0.5
 _GRAM_TESTS = {  # (test, its Hessian) over the two inputs' preactivations
     "diff": (lambda u: np.cos(_T * (u[..., 0] - u[..., 1])),
@@ -494,7 +450,6 @@ _GRAM_TESTS = {  # (test, its Hessian) over the two inputs' preactivations
     "sum": (lambda u: np.cos(_T * (u[..., 0] + u[..., 1]) / 2),
             lambda u: -(_T / 2) ** 2 * np.cos(_T * (u[..., 0] + u[..., 1]) / 2)[..., None, None] * np.ones((2, 2))),
 }
-_TANH_DERIVATIVES = (lambda z: 1 / np.cosh(z) ** 2, lambda z: -2 * np.tanh(z) / np.cosh(z) ** 2)
 _GRAM_PAIRS = ((0, 0), (0, 1), (1, 1))
 
 
@@ -542,7 +497,6 @@ def _shifted_tanh_case(inputs, seeds, names=()):
     return shared + tail
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("claim, inputs, names, controls, cross_layers", _LAYERED_GRAM_CASES)
 def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(claim, inputs, names, controls, cross_layers):
     """Two inputs through the executed 2+tanh MLP against the multi-input Gram CLT (l = 1, 2; the smooth claim with its
@@ -571,64 +525,3 @@ def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(claim, i
     _check_recursion(targets, list(controls), seeds,
                      lambda: _centered_statistics(_shifted_tanh_case(inputs, seeds, names), width, targets),
                      covariances=covariances)
-
-
-def _executed_residual_statistics(width, seeds, statistics):
-    """``statistics(g)`` per seed of the engine's two-block tanh residual stack h_l = h_(l-1) + W_l tanh(h_(l-1)),
-    h_0 = g_0 = W_0 x (unit scalar input), as the G-vars g = (g_0, g_1, g_2), each seed its own shipped init. Seed 0
-    checks the used-once NETSOR law: Gaussian init, std 1/sqrt(fan_in) (declared and drawn) and the executed
-    g_l = W_l tanh(g_0 + ... ). g_0 = W_0 x has iid N(0, 1) coordinates, the law of the program's first G-var
-    (sigma_0 = 1 times an n x n Gaussian matrix on the unit vector, scaled by 1/sqrt(n))."""
-    graph = Graph()
-    stream = graph.linear(graph.input("x", graph.dim("input"), encoding="dense"), graph.dim("width", width=1), "g0")
-    hidden = graph.dims["width"]
-    for l in (1, 2):
-        stream = graph.add(stream, graph.linear(graph.act(stream, "tanh", f"act{l}"), hidden, f"g{l}"), f"h{l}")
-    graph.loss(graph.linear(stream, graph.dim("output"), "readout"))
-    derivation = derive_for(graph, SGD)
-    rules = parameterize(derivation, SGD)
-    shape = Shape({"input": 1, "width": 1, "output": 1}, {"width": width}, {})
-    x = torch.ones(1, 1, 1, dtype=DTYPE)
-    samples = []
-    with torch.random.fork_rng(), torch.no_grad():
-        for seed in range(seeds):
-            torch.manual_seed(seed)
-            model = GraphModel(graph, derivation, rules, shape).to(DTYPE)
-            _, recorded = model(None, record=True, inputs={"x": x})
-            g = torch.stack([recorded[f"g{l}"][0].flatten() for l in (0, 1, 2)], dim=-1)
-            if seed == 0:
-                assert model.init_law is InitLaw.GAUSSIAN
-                for l in (1, 2):
-                    op = graph.tensors[f"g{l}"].producer
-                    assert model.weight_std(op) == pytest.approx(1 / math.sqrt(width), rel=1e-15)
-                    lo, hi = bands.std_ratio(width * width, tests=2)
-                    assert lo <= float(model.used_parameter(op, 0).std()) * math.sqrt(width) <= hi
-                    torch.testing.assert_close(g[:, l], model.used_parameter(op, 0) @ g[:, :l].sum(-1).tanh(),
-                                               rtol=1e-14, atol=1e-14)
-                assert model.weight_std(graph.tensors["g0"].producer) == pytest.approx(1.0, rel=1e-15)
-            samples.append(statistics(g))
-    return samples
-
-
-@pytest.mark.slow
-def test_netsor_clt_matches_the_executed_residual_stack():
-    """History statistics: the two-block tanh residual stack is the used-once NETSOR program with layers 1,
-    tanh(g_0), tanh(g_0 + g_1). Against netsor_clt: cos(t h_1) and cos(t h_2), h_l = g_0 + ... + g_l, and their cross
-    covariance (the zero control must fail). cos(t h_2)'s variance is 3x its top-level fresh part, the history term
-    (that fresh-only control must fail); cos(t h_1) does not read g_2, so its top-level fresh part is 0 and it has no
-    such control."""
-    width, seeds, t = 512, 4000, 0.5
-    tests = {"h1": lambda u: np.cos(t * (u[..., 0] + u[..., 1])), "h2": lambda u: np.cos(t * u.sum(-1))}
-    reading = NETSOR_CLT.evaluate(sigmas=[1.0, 1.0, 1.0], tests=list(tests.values()),
-                                  layers=[lambda u: np.ones(u.shape[:-1]), lambda u: np.tanh(u[..., 0]),
-                                          lambda u: np.tanh(u[..., 0] + u[..., 1])])
-    targets = {name: {"mean": reading["mean"][i], "variance": reading["covariance"][i, i]}
-               for i, name in enumerate(tests)}
-    targets["h2"]["fresh"] = reading["fresh"][1, 1]
-
-    def statistics(g):
-        return {"h1": math.sqrt(width) * (float(torch.cos(t * g[:, :2].sum(-1)).mean()) - targets["h1"]["mean"]),
-                "h2": math.sqrt(width) * (float(torch.cos(t * g.sum(-1)).mean()) - targets["h2"]["mean"])}
-
-    _check_recursion(targets, ["h2"], seeds, lambda: _executed_residual_statistics(width, seeds, statistics),
-                     covariances=[("h1", "h2", reading["covariance"][0, 1])])

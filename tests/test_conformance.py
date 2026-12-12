@@ -6,18 +6,20 @@ errors). Exponents the derivation marks as bounds are checked one-sided (`bounds
 are listed one-sided with the reason (`validate.Deviation`) and must be seen; anything else fails, so a wrong rule, a
 missing sum, or drift between the rules and the executor shows up here.
 """
+import contextlib
+import copy
 import dataclasses
 import math
 import re
-from contextlib import contextmanager
 from dataclasses import replace
-from fractions import Fraction
 from functools import partial
+from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 from scipy import stats
 from torch import nn
 
@@ -35,27 +37,57 @@ from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
-from tensor_engine.validate import (UPPER_ONLY_EPS, Check, Deviation, conformance, expect, expected_quantities, gate,
-                                    measured, off, powered_seeds, stale)
+from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, conformance,
+                                    engine_slope, expect, expected_quantities, fired, gate, held_reading,
+                                    mean_loss, measure, measure_first_step, measured, off, powered_seeds,
+                                    stale)
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
-from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale,
-                                       bounded_input_range, nonpositive_input, positive_input_floor, subgaussian_input)
+from tensor_engine.assumptions import (FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale, bounded_input_range,
+                                       nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
-from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
-from tensor_engine.rules import Assumptions
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, mlp, prenorm_attention_block
+from tensor_engine.rules import Assumptions, coherent_average_names
 from tensor_engine.solve import derive_for, unattained_reasons
 from tests import bands
 from tests.cached import cache, copied
+from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _case_run, _cases,
+                                          _counts, _deriving, _optimizer, _plain_derivation, _runs,
+                                          _shared_derivation, _structure, gate_rows, lr_miss)
 from tests.diagnosed import DiagnosedMiss, expect_departure
-from tests.conftest import is_slow
 from tests.known_misses import listed
-from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
-from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
+from tests.rank_counts import first_step_crossed
+from tests.slope_null import LEVEL, POWER, SETS, Mean, log_slope, misses, planned
+
+from experiments.models import kimi
+from experiments.precision_emulation import recursive_sum
+from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
+from experiments.reporting import slope
+from tensor_engine.formats import FP16
+from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41
+from tensor_engine.newton_schulz import orthogonalise
+from tensor_engine.parameterization import UnitInit
+from tensor_engine.precision.accumulation import accumulation_errors
+from tensor_engine.provenance import correlated_operands
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.update_norms import UnitRMS
+from tests import slope_checks
+from tests.derivation_grid import GRAPHS as DERIVATION_GRAPHS
+from tests.lipschitz_harness import OpCheck
+from tests.references import KIMI_K2_MLA_QK_CLIP
+from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
+from tests.test_exchange import points
+from tests.test_lineage import _coherent, _correlated, _mla
+from tests.test_lipschitz import TOL as LIPSCHITZ_TOL, made, survey
+from tests.test_recurrence import _ids_graph, _kda_graph
+from tests.test_routing import INIT as GRANULARITY_INIT, LEVEL as GRANULARITY_LEVEL, _row
+from tests.test_routing import _measured as _granularity_measured
+from tests.tp_models import attention_graph, unit
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
@@ -843,45 +875,6 @@ def test_exp_of_an_exp_is_refused():
         mlp(act="exp")
 
 
-SLOW_LAWS = [pytest.param("gaussian"), pytest.param("uniform", marks=pytest.mark.slow),
-             pytest.param("orthogonal", marks=pytest.mark.slow)]
-
-
-@dataclasses.dataclass(frozen=True)
-class LrMiss:
-    """A diagnosed first-step miss the lr-conformance lead owns, on its ``rows`` ((quantity, name)) alone."""
-    rows: frozenset
-    diagnosis: str
-
-
-def lr_miss(diagnosis: str, *rows: tuple[str, str]) -> LrMiss:
-    return LrMiss(frozenset(rows), f"lr-conformance lead; docs/todo.md 'lr detection': {diagnosis}")
-
-
-def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
-    """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
-    (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
-    (XPASS), any only underpowered or undetermined fails, so labelled."""
-    level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
-    failed, underpowered, undetermined = {}, {}, {}
-    for c in checks:
-        failing, weak = gate([c], allowance, level)
-        failed.setdefault((c.quantity, c.name), []).extend(failing)
-        (undetermined if c.undetermined is not None else underpowered).setdefault((c.quantity, c.name), []).extend(weak)
-    unresolved = {key: underpowered.get(key, []) + undetermined.get(key, []) for key in failed}
-    rows = frozenset() if miss is None else miss.rows
-    assert {key: found + unresolved[key] for key, found in failed.items()
-            if key not in rows and (found or unresolved[key])} == {}
-    if miss is not None:
-        if conforming := sorted(key for key in rows if not failed.get(key) and not unresolved.get(key)):
-            pytest.fail(f"XPASS(strict): {conforming} conform: {miss.diagnosis}")
-        assert not (weak := sorted(key for key in rows if not failed.get(key) and underpowered.get(key))), \
-            f"underpowered, the diagnosed miss not detected: {weak}"
-        assert not (open_rows := sorted(key for key in rows if not failed.get(key))), \
-            f"undetermined, the diagnosed miss not detected: {open_rows}"
-        expected_miss([m for key in sorted(rows) for m in failed[key]], miss.diagnosis)
-
-
 def test_a_diagnosed_miss_excuses_its_rows_alone():
     """`gate_rows`: a diagnosed row missing xfails; a miss on any other row is a hard failure beside it; a diagnosed row
     conforming fails as XPASS, one only underpowered or undetermined fails, so labelled."""
@@ -900,12 +893,13 @@ def test_a_diagnosed_miss_excuses_its_rows_alone():
         gate_rows([replace(hit, engine=math.nan, undetermined="crossed"), ok], validate.SMALL_SIZES, miss)
 
 
+INIT_LAWS = ("gaussian", "uniform", "orthogonal")
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
 
 
 @cache
 def _transformer_width(opt, init_law):
-    """One width run of the transformer (the head's deviation attached), shared by the gate and the seen tests."""
+    """One width run of the transformer (the head's deviation attached)."""
     checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
                          gradient_scale="init", init_law=init_law)
@@ -919,11 +913,11 @@ WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the pol
                                           "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
                                           *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
                                                                        *("W_down",) * (law == "uniform"))))
-                for law in ("gaussian", "uniform", "orthogonal")}
+                for law in INIT_LAWS}
 
 
-@pytest.mark.parametrize("opt,init_law", [
-    pytest.param(opt, *law.values, marks=law.marks) for opt in WIDTH_OPTIMIZERS for law in SLOW_LAWS])
+@pytest.mark.parametrize("init_law", INIT_LAWS)
+@pytest.mark.parametrize("opt", WIDTH_OPTIMIZERS)
 def test_transformer_width(opt, init_law):
     """Every row passes but those the derivation leaves undetermined over these widths: AdaMuon's eps, sized on its
     step's entry, which a read fixed term count fixes only past an undetermined width (`SIGN_TERM_COUNT`, at 4 uses),
@@ -937,8 +931,8 @@ def test_transformer_width(opt, init_law):
 
 
 def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law."""
-    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
+    """The head's change below its exponent (`HEAD`) is seen in some run."""
+    assert stale([_transformer_width(opt) for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
 
 
 @pytest.mark.parametrize("batch", [4, 16])
@@ -958,7 +952,7 @@ def test_final_gain_gradient_mean_bends_its_width_slope(batch):
     assert abs(check.measured - float(check.engine)) > margin, (check, margin)
 
 
-@pytest.mark.parametrize("init_law", SLOW_LAWS)
+@pytest.mark.parametrize("init_law", INIT_LAWS)
 def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS, init_law=init_law)
@@ -1051,9 +1045,14 @@ def test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule(aggregate):
 # a biased readout's output is W h (n^-1/2) plus the bias (n^0): its slope reads the bias only once the bias leads
 BIASED = {"bias": True, "outputs": 2}
 BIASED_SEEDS = powered_seeds(200)   # 191 needed at 63 seeds (forward head.bias: an RMS over two bias entries)
+BIASED_MUTANT_SEEDS = powered_seeds(192)   # 192 needed at 63 held-out seeds (187 at the default ones)
 
 
-@pytest.mark.slow           # ~20 s: 250 seeds (`powered_seeds(200)`, POWER_MARGIN 1.25)
+# a biased readout's output is W h (n^-1/2) plus the bias (n^0): its slope reads the bias only once the bias leads
+BIASED = {"bias": True, "outputs": 2}
+BIASED_SEEDS = powered_seeds(200)   # 191 needed at 63 seeds (forward head.bias: an RMS over two bias entries)
+
+
 def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     """The node map with a two-feature biased readout (the probe's GCN), its bias drawn at std 1 so that it leads W h
     (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""
@@ -1062,10 +1061,6 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     assert off(checks, GRAPH_SIZES) == []
 
 
-BIASED_MUTANT_SEEDS = powered_seeds(192)   # 192 needed at 63 held-out seeds (187 at the default ones)
-
-
-@pytest.mark.slow           # ~13 s: 240 seeds
 def test_frontend_fixed_node_map_conformance_of_a_biased_readout_fires_on_a_mutated_rule():
     """The same readout flags its bias's init lowered by n^-1/2 (head.bias forward -0.60 se 0.04, held-out -0.49)."""
     def mutate(rules):
@@ -1155,7 +1150,6 @@ def _attention_checks(traced, derivation, rules):
     return _measured_module(Attending, EXAMPLES["TF"], traced, derivation, rules, GRAPH_ATTENTION_SEEDS, (1, 2, 4))
 
 
-@pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_node_map_conformance():
     """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
     edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
@@ -1164,7 +1158,6 @@ def test_frontend_grouped_softmax_node_map_conformance():
     assert off([c for c in checks if (c.quantity, c.name) not in damped], GRAPH_SIZES) == []
 
 
-@pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule():
     """The same measurement flags the score vector with its init raised by n^1/2."""
     traced, derivation, rules = _attention_setup()
@@ -1174,7 +1167,6 @@ def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule()
     assert any(f.startswith("forward sum_1 ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
-@pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
     """The same measurement flags the grouped softmax's own forward rule lowered by n^1/2, at its weights."""
     from experiments.fuzz.mutants import Mutant, planted
@@ -1405,7 +1397,6 @@ def test_muon_moves_a_position_table_by_its_steps_rank():
                                                               r.mu + g.dims["ctx"].size * half])
 
 
-@pytest.mark.slow
 def test_a_position_table_measures_its_row_share_under_sgd():
     """Fuzzer A2 measured: the table's gradient falls like its row share along the sequence, and SGD's lr, sized by it,
     keeps the table's change Theta(1)."""
@@ -2013,268 +2004,10 @@ def test_one_run_raises_a_later_steps_error_after_the_earlier_steps_null_check(f
 
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
 
-def _optimizer(name):
-    from tensor_engine.calculus import SGD
-    from tensor_engine.geometry import HYPERP
-    return {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}[name]
-
-
-def _runs(case):
-    return [(axis, opt) for axis in case.axes for opt in case.optimizers]
-
-
-QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), "
-                       "early blocks dominate the pooled mean square (≈ -0.56)", ("own", "read_attn0"),
-                       ("own", "read_mlp0"))
-ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
-# the damped rows `test_primitive_case`'s runs leave undetermined below their eps reading's depth range
-# (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run
-SHALLOW = {run: {("damped", query) for query in ATTNRES_QUERIES}
-           for run in (("depth_push", "depth", "adam"), ("depth_stack", "depth", "muon"))}
-# the diagnosed first-step misses of `test_primitive_case`, by run
-CASE_MISSES = {
-    ("depth_push", "depth", "adam"): QUERY_UPDATE,
-    ("depth_stack", "depth", "muon"): QUERY_UPDATE,
-}
-
-
-# the own rows of `test_primitive_case` its first steps leave undecided on `FIRST_STEP_ALIGNMENT` (too few seeds to
-# place the overlaps' shift against the allowance), by run: a new one is a failure, a removed one a diff
-UNDECIDED = {("grouped", "width", "adam"): {"W_block", "W_o", "unembed"}}
-
-
-def _case_ids():
-    from tensor_engine.primitives import conformance_cases
-    return [pytest.param(kind, axis, opt)
-            for kind, case in sorted(conformance_cases().items()) for axis, opt in _runs(case)]
-
-
-@cache
-def _cases():
-    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`); a case's
-    deviations derive its graph through `_plain_derivation`."""
-    from tensor_engine.primitives import conformance_cases
-    return {kind: _sharing_deviations(case) for kind, case in conformance_cases().items()}
-
-
-def _sharing_deviations(case):
-    if case.deviations is tuple:
-        return case
-
-    def deviations():
-        with _deriving(_plain_derivation(case), solve):
-            return case.deviations()
-    return replace(case, deviations=deviations)
-
-
-@copied
-def _plain_graph_derivation(build, optimizer, arguments, options):
-    return derive_for(build(), optimizer, *arguments, **dict(options))
-
-
-def _plain_derivation(case):
-    """A `derive_for` of a case's graph as built, not at a measurement's base sizes (as a deviation derives it), shared
-    across a case's deviations and tests."""
-    def shared(graph, optimizer, *arguments, **options):
-        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph derived"
-        return _plain_graph_derivation(case.graph, optimizer, arguments, tuple(sorted(options.items())))
-    return shared
-
-
-def _counts(case):
-    """A case's measurement counts, hashable: its base sizes and depths, batch and positions."""
-    k = dict(case.kwargs)
-    return (tuple(k["base"].items()), tuple((k.get("base_depth") or {}).items()), k.get("batch", validate.BATCH),
-            k.get("seq", validate.SEQ))
-
-
-def _at_measurement(build, counts):
-    """A case's graph at its measurement's ``counts`` (`validate.at_measurement`)."""
-    base, depth, batch, seq = counts
-    return validate.at_measurement(build(), dict(base), dict(depth), batch=batch, seq=seq)
-
-
-@copied
-def _case_derivation(build, opt, counts, arguments, options):
-    """`derive_for` of a case's graph at its measurement's counts, rebuilt so that one entry serves every axis and
-    every primitive sharing the builder and the counts."""
-    return derive_for(_at_measurement(build, counts), _optimizer(opt), *arguments, **dict(options))
-
-
-@contextmanager
-def _deriving(derive, module=validate):
-    """``module``'s `derive_for` routed through ``derive``; yields the list of the derivations it returns."""
-    derived = []
-
-    def record(*args, **kwargs):
-        derived.append(derive(*args, **kwargs))
-        return derived[-1]
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "derive_for", record)
-        yield derived
-
-
-def _shared_derivation(case, opt):
-    """A `derive_for` for a case's graph under ``opt``, answered from `_case_derivation`."""
-    def shared(graph, optimizer, *arguments, **options):
-        assert optimizer is _optimizer(opt)
-        assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
-            "the cache key does not stand for the graph run built"
-        return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
-    return shared
-
-
-@cache
-def _case_run(kind, axis, opt):
-    """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
-    case = _cases()[kind]
-    assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
-    with _deriving(_shared_derivation(case, opt)) as derived:
-        checks = tuple(case.measure(axis, _optimizer(opt)))
-    (derivation,) = derived
-    return checks, derivation
-
-
-def _case_checks(kind, axis, opt):
-    return _case_run(kind, axis, opt)[0]
-
-
-@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
-def test_primitive_case(kind, axis, opt):
-    """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
-    displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), the
-    first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
-    refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
-    the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
-    unattained claims, across an eps crossover, its premise, or on an earliest layer's reading measured below its depth
-    range: exactly those of `SHALLOW`)."""
-    checks, d = _case_run(kind, axis, opt)
-    case = _cases()[kind]
-    crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
-    labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
-    unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
-    assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
-    unverified = first_step_unverified(d, _optimizer(opt), case.graph())
-    damped = [c for c in checks if c.quantity == "damped" and c.undetermined is not None]
-    shallow = {(c.quantity, c.name) for c in damped
-               if c.undetermined.startswith("outside the asymptotic claim's depth range")}
-    assert shallow == SHALLOW.get((kind, axis, opt), set())
-    assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined
-               or (c.quantity, c.name) in shallow for c in damped)
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
-        crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
-    gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
-
-
-def _blocks(d, name):
-    """(members, contracted) of class ``name``'s one use where its input ends in its members then its contracted dims
-    (members the input does not carry read the same rows), else None."""
-    uses = validate.param_uses(d.graph, name)
-    if len(uses) != 1:
-        return None
-    (op,) = uses
-    roles = list(zip(op.param.shape, of(op).param_roles(op)))
-    contracted = tuple(dim for dim, role in roles if role == "in")
-    members = tuple(dim for dim, role in roles if role == "diag" and dim in op.inputs[0].dims)
-    dims = op.inputs[0].dims
-    return (members, contracted) if dims[len(dims) - len(members) - len(contracted):] == members + contracted else None
-
-
-def _executed_overlaps(d, case, axis, opt, names) -> dict:
-    """Per class of ``names`` (`_blocks`), nu per ratio and seed from its use's input on each executed first step: per
-    member block, the explicit overlap matrix less its mean over the own terms, the largest over the blocks; the graph
-    built and fed as `validate.measure` builds it."""
-    kwargs = dict(case.kwargs)
-    graph, rules = d.graph, parameterize(d, _optimizer(opt))
-    found = {name: [] for name in names}
-    for ratio in kwargs.get("ratios", validate.DEFAULT_RATIOS):
-        shape = validate.Shape(kwargs["base"], validate._ratios(axis, ratio), kwargs.get("base_depth", {}))
-        batch, seq = kwargs.get("batch", validate.BATCH), kwargs.get("seq", validate.SEQ)
-        T = validate._positions(seq, kwargs.get("positions", ONE), shape.ratios)
-        by_seed = {name: [] for name in names}
-        for seed in range(kwargs.get("seeds", 3)):
-            torch.manual_seed(seed)
-            model = validate.GraphModel(graph, d, rules, shape)
-            inputs = validate._inputs(graph, shape, batch, T)
-            with torch.no_grad():
-                _, rec = model(None, record=True, inputs=inputs)
-            for name in names:
-                members, contracted = _blocks(d, name)
-                x = validate.param_uses(graph, name)[0].inputs[0]
-                values = [inputs[x.name]] if x.producer is None else rec[x.name]
-                block = len(members) + len(contracted)
-                rows = torch.cat([v.reshape(-1, math.prod(v.shape[v.dim() - block:v.dim() - len(contracted)]),
-                                            math.prod(v.shape[v.dim() - len(contracted):])).double() for v in values])
-                nus = []
-                for member in rows.unbind(1):
-                    overlaps = member @ member.T
-                    cross = overlaps[~torch.eye(len(member), dtype=torch.bool)]
-                    nus.append(((cross - cross.mean()).pow(2).sum() / overlaps.diagonal().pow(2).sum()).item())
-                by_seed[name].append(max(nus))
-        for name in names:
-            found[name].append(tuple(by_seed[name]))
-    return found
-
-
-def _alignment_label(check) -> str | None:
-    """A stating own row's alignment verdict: held (determined), refuted or undecided; None: undetermined otherwise."""
-    if check.undetermined is None:
-        return "held"
-    return next((v for v in ("refuted", "undecided") if f"`{FIRST_STEP_ALIGNMENT.name}`, {v}" in check.undetermined),
-                None)
-
-
-@pytest.mark.parametrize("kind,axis,opt,labels", [
-    ("pool", "compression", "adam", {"W_out": "refuted"}),
-    ("grouped", "width", "adam", {"W_block": "undecided"}),
-    ("delta_rule", "width", "adam", {"W_q": "held"})])
-def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, opt, labels):
-    """The own rows' `FIRST_STEP_ALIGNMENT` verdicts (refuted, undecided, held) of a case's classes, members included,
-    are those read from nu recomputed on the executed first steps' inputs (plain torch, per member block) at the gate's
-    level and the case's allowance. Only nu is independent: the slope, margin and thresholds are the shared
-    `_alignment_verdict`'s. ``labels`` pins the classes the cases exist for (pool's refuted readout, grouped's member
-    matrix, a held class)."""
-    checks, d = _case_run(kind, axis, opt)
-    case = _cases()[kind]
-    own = {c.name: c for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated
-           and _alignment_label(c) is not None}
-    names = [name for name in own if _blocks(d, name) is not None]
-    ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
-    nus = _executed_overlaps(d, case, axis, opt, names)
-    level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
-
-    def verdict(name):
-        margin, why = validate._alignment_verdict(nus[name], tuple(np.log(ratios)), level, case.allowance)
-        return "undecided" if margin is None else "refuted" if why else "held"
-    expected = {name: verdict(name) for name in names}
-    assert {name: _alignment_label(own[name]) for name in names} == expected
-    assert labels.items() <= expected.items()
-
-
-@pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))
-def test_primitive_case_deviations_are_seen(kind):
-    """Each deviation of a case but those derived under premises is seen, beyond the allowance on its side, in some run
-    of the case (`stale`)."""
-    case = _cases()[kind]
-    assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
-
-
-def test_primitive_case_misses_are_listed():
-    """A case's deviations but the derived ones (`Deviation.derived`) are known misses: exactly tests/known_misses.py's,
-    at its caps."""
-    misses = {(kind, d.axis, d.quantity, d.name): d.cap for kind, case in _cases().items() for d in case.deviations()
-              if not d.derived}
-    known = listed("primitive deviations")
-    assert sorted(misses.keys() - known.keys(), key=str) == [], "unlisted: add them to tests/known_misses.py"
-    assert sorted(known.keys() - misses.keys(), key=str) == [], "closed: remove them from tests/known_misses.py"
-    assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
-
 
 SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-32 blocks
 
 
-@pytest.mark.slow
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="the queries' gradient rests on the unattained `propagation_split`: their damped rows are "
                           "undetermined (docs/todo.md: Damped rows over upper-only gradients)")
@@ -2361,34 +2094,6 @@ def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():
     assert _joint_degree(pinned, 0) == 0
 
 
-# seeds of the fast routed run: the power rule's need on route experts / Muon
-ROUTED_FAST_SEEDS = powered_seeds(56)
-
-
-def test_routed_experts_run_in_the_fast_tier():
-    """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, its members'
-    first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`), and
-    the damped rows its ratios cross or whose eps is sized on a one-sided gradient."""
-    case = _cases()["route"]
-    assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
-    checks, d = _case_run("route", "experts", "muon")
-    crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
-    unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
-    assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
-    # the damped rows whose crossovers its experts' ratios cross, its eps operand's selection tail among them: at
-    # P k / N = 16 the bound admits no expert move (`route.SelectionTail`)
-    selected = damped_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
-    assert {("damped", name) for name in ("W_gate", "W_up", "W_down")} <= selected
-    # a damped row is open where it crosses, or where its eps is sized on an upper-only gradient (`validate._checks`)
-    open_damped = {(c.quantity, c.name): c.undetermined for c in checks
-                   if c.undetermined is not None and c.quantity == "damped"}
-    assert selected <= open_damped.keys() and all(key in selected or why.startswith(UPPER_ONLY_EPS)
-                                                  for key, why in open_damped.items())
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
-        crossed | unverified | open_damped.keys()
-    assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
-
-
 def test_final_gain_bend_is_the_same_under_each_case_optimizer():
     """A case's `depth_read.final_gain_mean` renders Adam's init for all its runs: the bend is the same under each
     optimizer the case runs."""
@@ -2425,10 +2130,6 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
         assert (after[0] == before[0]).all()
         moved |= bool((after[1] != before[0]).any())
     assert moved, "no selection moved: the test would not tell holding from redrawing"
-
-
-def _structure(graph):
-    return repr(vars(graph))
 
 
 def test_every_case_graph_is_rebuilt_identically():
@@ -2479,10 +2180,10 @@ def test_every_new_primitive_has_a_conformance_case():
 
 # ----- negative controls: a wrong rule of a primitive's own must fail its conformance run -----------------------
 
-RULES = ("forward", "delta", "backward", "param_activation")
 CERTIFIED_FORWARD = frozenset(kind for kind, _ in forward_homogeneity_certificates())
 
 
+RULES = ("forward", "delta", "backward", "param_activation")
 def _rules_of(kind, graph):
     """The rules of ``kind`` a run of ``graph`` evaluates: its parameter's gradient rule only with a parameter."""
     has_param = any(op.param is not None for op in graph.ops if op.kind == kind)
@@ -2660,8 +2361,6 @@ def _assert_mutation_seen(kind, rule, sign, verdicts):
             break
         if reason:
             reasons.append(reason)
-    if (kind, rule, sign) in listed("primitive mutation misses"):
-        expected_miss(reasons, f"{kind} {rule} {sign:+d}/2 (tests/known_misses.py)")
     assert not reasons, "; ".join(reasons)
 
 
@@ -2669,56 +2368,12 @@ def _mutation_id(kind, rule, sign):
     return f"{kind}-{rule}-{'up' if sign > 0 else 'down'}"
 
 
-def _mutation_ids():
-    """Every rule of every case's primitive, both signs, over all the case's runs (all slow)."""
-    return [pytest.param(kind, rule, sign, id=_mutation_id(kind, rule, sign), marks=pytest.mark.slow)
-            for kind, case in sorted(_cases().items())
-            for rule in _rules_of(kind, case.graph()) for sign in (1, -1)]
-
-
-def _measure_case_mutation(case, kind, rule, sign, axis, opt):
-    return _mutation_verdict(kind, rule, sign, axis, case.allowance, _case_run(kind, axis, opt),
-                             partial(case.measure, axis, _optimizer(opt)))
-
-
-# Mutants whose case's seeds lack power against them: seeds = powered_seeds(Check.seeds_for(departure, POWER, level))
-# at the case's own spread, departure the shifted exponent's 1/2 less the allowance (the slope does not move with it).
-# sink_softmax param -1/2: param sink se 0.064 at 44 seeds, departure 0.25, level 0.05 / 29 tests: 52 needed.
-MUTANT_SEEDS = {("sink_softmax", "param_activation", -1): powered_seeds(52)}
-
-
-def _mutant_case(kind, rule, sign):
-    """A fresh case (so the patch reaches all its derivations), at its mutant's seeds (`MUTANT_SEEDS`) if listed."""
-    case = PRIMITIVES[kind].conformance_case()
-    if (kind, rule, sign) not in MUTANT_SEEDS:
-        return case
-    return replace(case, kwargs=tuple({**dict(case.kwargs), "seeds": MUTANT_SEEDS[kind, rule, sign]}.items()))
-
-
 @cache
 def _case_mutation(kind, rule, sign, axis, opt):
-    """One mutant run's verdict."""
-    return _measure_case_mutation(_mutant_case(kind, rule, sign), kind, rule, sign, axis, opt)
-
-
-def _case_mutations(kind, rule, sign):
-    case = _mutant_case(kind, rule, sign)
-    for axis, opt in _runs(case):
-        # A multi-axis walk can carry deviations derived under an earlier axis's patch.
-        if case.deviations is tuple or len(case.axes) == 1:
-            yield _case_mutation(kind, rule, sign, axis, opt)
-        else:
-            yield _measure_case_mutation(case, kind, rule, sign, axis, opt)
-
-
-MUTATION_IDS = _mutation_ids()
-DEPTH_STACK_DELTA_UP = next(case for case in MUTATION_IDS if case.id == "depth_stack-delta-up")
-
-
-@pytest.mark.parametrize("kind,rule,sign", [case for case in MUTATION_IDS if case is not DEPTH_STACK_DELTA_UP])
-def test_primitive_case_fires_on_a_mutated_own_rule(kind, rule, sign):
-    """Negative control of `test_primitive_case`: see `_assert_mutation_seen`."""
-    _assert_mutation_seen(kind, rule, sign, _case_mutations(kind, rule, sign))
+    """One mutant run's verdict, on a fresh case so the patch reaches all its derivations."""
+    case = PRIMITIVES[kind].conformance_case()
+    return _mutation_verdict(kind, rule, sign, axis, case.allowance, _case_run(kind, axis, opt),
+                             partial(case.measure, axis, _optimizer(opt)))
 
 
 def _observable(kind, rule, graph) -> bool:
@@ -2735,20 +2390,8 @@ def _observable(kind, rule, graph) -> bool:
     return not (rule == "delta" and primitive.stream_role == "start")
 
 
-def _run_is_slow(kind, run) -> bool:
-    """Whether the case's unmutated run is listed slow (`tests.conftest.SLOW`): a mutated one costs at least as much."""
-    return is_slow(f"tests/test_conformance.py::test_primitive_case[{kind}-{run[0]}-{run[1]}]")
-
-
-def _cheapest_run(kind):
-    """The case's first run whose own run is not slow, else its first."""
-    runs = _runs(_cases()[kind])
-    return next((run for run in runs if not _run_is_slow(kind, run)), runs[0])
-
-
 def _fast_ids():
-    """One mutation per case kind: its first observable rule, up, in the cheapest run (a mutant re-derives uncached, so
-    some are listed slow in `tests.conftest.SLOW`)."""
+    """One mutation per case kind: its first observable rule, up, in the case's first run."""
     out = []
     for kind, case in sorted(_cases().items()):
         rule = next((r for r in _rules_of(kind, case.graph()) if _observable(kind, r, case.graph())), None)
@@ -2759,9 +2402,9 @@ def _fast_ids():
 
 
 @pytest.mark.parametrize("kind,rule", _fast_ids())
-def test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run(kind, rule):
-    """The structural subset of the negative control: see `_assert_mutation_seen`, judged in the cheapest run only."""
-    verdict = _case_mutation(kind, rule, 1, *_cheapest_run(kind))
+def test_primitive_case_fires_on_a_mutated_own_rule_in_its_first_run(kind, rule):
+    """The structural subset of the negative control: see `_assert_mutation_seen`, judged in the first run only."""
+    verdict = _case_mutation(kind, rule, 1, *_runs(_cases()[kind])[0])
     _assert_mutation_seen(kind, rule, 1, (verdict,))
 
 
@@ -2991,10 +2634,10 @@ def test_declared_entry_floors_hold_on_every_executed_op():
     """`Primitive.entry_floor`: where the graph derives a floor (`base.entry_floor`), every executed entry meets it (a
     positive floor: no entry at or below zero), on every conformance case and executed grid graph; the softmax kinds,
     whose floor the fixed-member spread routing reads (`route.spreads`), among them."""
-    from tests.test_measurable import case_tapes
+    from tests.measurable_cases import case_tapes
     from tensor_engine.primitives.base import NONNEGATIVE, entry_floor
     floored = set()
-    for _, _, tape in case_tapes():
+    for _, _, tape in case_tapes(lambda graph: any(entry_floor(op.output) is not None for op in graph.ops)):
         for op, _, _, out in tape:
             floor = entry_floor(op.output)
             if floor is None:
@@ -3002,6 +2645,8 @@ def test_declared_entry_floors_hold_on_every_executed_op():
             floored.add(op.kind)
             assert bool((out >= 0).all() if floor == NONNEGATIVE else (out > 0).all()), (op.kind, op.output.name)
     assert {"softmax", "feature_softmax", "sink_softmax"} <= floored, floored
+
+
 def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
     """A small allowance needs ~2e6 seeds: the scan returns the first count whose margin is within it, the same with
     blocks of 8 counts, never building an array of more than `SCAN_BLOCK` counts; an allowance needing more than 2^53
@@ -3038,3 +2683,614 @@ def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():
     """An allowance so small that (z se / allowance)^2 overflows a float is refused as more than 2^53 seeds."""
     with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
         _check(0.0).seeds_needed(1e-300, 0.05)
+
+
+# ----- folded cases: the only executed check of a shipped rule outside its primitive's own case -----------------------
+
+# First steps through a feature concat (`Concat.first_step`) and a feature slice (`Reshape.first_step`) against the
+# shipped execution (`validate.measure_first_step`, float64, hashed seeds). A slice's backward pads the gradient with
+# zeros: its mean square is diluted by the kept fraction (claim `reshape_backward_scatter`) and the zero rows are the
+# same at every use (`Stat.profile`), which a sign step reads (a linear whose output keeps a quarter has 3/4 zero
+# gradient rows: its Adam gain is half of a flat signal's of the same mean square, its step a quarter of the entries).
+# Error budget, for the gain and the step's Frobenius norm alike: 15% for Adam plus the sampling margin of the seeds
+# (`sampling_sds`).
+SLICE_CONCAT_BASE = {"in": 32, "in2": 32, "hidden": 64, "quarter": 16, "rest": 48, "narrow": 16, "joined": 80,
+                     "classes": 10, "heads": 8, "head_dim": 8, "half": 4, "mid": 8, "merged": 32}
+SLICE_CONCAT_SEEDS = 50
+SLICE_CONCAT_SEED_BLOCK = 4     # `hashed_seeds` block (0-3: the attention, selection and signal tests')
+SLICE_CONCAT_TOLERANCE = 0.15
+
+
+def _slice_concat_graph(kind):
+    """``sliced``: W_in's output keeps its first quarter; ``joined``: two linears concatenated (16 + 64 features) before
+    a tanh."""
+    g = Graph()
+    hidden, classes = g.dim("hidden", width=1), g.dim("classes")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in")
+    if kind == "sliced":
+        quarter = {0: (Fraction(0), Fraction(1, 4))}
+        g.loss(g.linear(g.slice(h, (g.dim("quarter", width=1),), "kept", select=quarter), classes, "W_out"),
+               CROSS_ENTROPY)
+        return g
+    a = g.linear(g.input("x2", g.dim("in2"), encoding="dense"), g.dim("narrow", width=1), "W_a")
+    g.loss(g.linear(g.act(g.concat([a, h], (g.dim("joined", width=1),), "joined"), "tanh", name="act"), classes,
+                    "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _slice_concat_compare(sc, ms):
+    """Every parameter's gain and step size (predicted over measured) within the budget plus the sampling margin."""
+    k = sampling_sds(len(ms), 2 * len(sc.params))
+    failures = []
+    for key, p in sc.params.items():
+        for name, predicted in (("gain", p.gain), ("step_fro", p.step_fro)):
+            values = np.array([getattr(m, name)[key] for m in ms])
+            ratio, se = predicted / values.mean(), values.std() / math.sqrt(len(values)) / values.mean()
+            if k * se > SLICE_CONCAT_TOLERANCE:
+                failures.append((key, name, "underpowered", se))
+            elif abs(ratio - 1) > SLICE_CONCAT_TOLERANCE + k * se:
+                failures.append((key, name, "off", ratio, se))
+    assert not failures, failures
+
+
+@pytest.mark.parametrize("kind", ["sliced", "joined"])
+def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(kind):
+    graph = _slice_concat_graph(kind)
+    sc = predict(graph, ADAM, SLICE_CONCAT_BASE, {"width": 1.0}, 1, 1)
+    _slice_concat_compare(sc, [measure_first_step(graph, ADAM, SLICE_CONCAT_BASE, {"width": 1.0}, batch=1, seq=1, seed=s)
+                               for s in hashed_seeds(SLICE_CONCAT_SEEDS, SLICE_CONCAT_SEED_BLOCK)])
+    if kind == "sliced":            # 48 of 64 rows identically zero, the rest at 4x the diluted mean square
+        profile = sc.params[("W_in", 0)].law.delta.profile
+        np.testing.assert_array_equal(profile, np.repeat([4.0, 0.0], [16, 48]))
+
+
+def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
+    """GPT-2's fused c_attn: nn.Linear with a bias, chunked in two, one chunk read out (the bias carries the profile)."""
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+
+    class Fused(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.c_attn = nn.Linear(16, 2 * width)
+            self.head = nn.Linear(width, 10)
+
+        def forward(self, x):
+            return self.head(self.c_attn(x).chunk(2, dim=-1)[0])
+
+    traced = trace(Fused, lambda model: (torch.randn(2, 4, 16),), (16, 32), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 16}), {}))
+    sc = step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+    rows = {key[0]: p.law.delta.profile for key, p in sc.params.items()}
+    np.testing.assert_array_equal(rows["c_attn.weight"], np.repeat([2.0, 0.0], [16, 16]))
+    np.testing.assert_array_equal(rows["c_attn.bias"], np.repeat([2.0, 0.0], [16, 16]))
+    _slice_concat_compare(sc, [measure_first_step(traced.graph, ADAM, base, traced.ratios({"width": 16}), batch=2,
+                                                  seq=4, seed=s, derivation=derivation)
+                               for s in hashed_seeds(SLICE_CONCAT_SEEDS, SLICE_CONCAT_SEED_BLOCK)])
+
+# A group norm's coefficients against the traced module (`module_conformance`) along width: a 3x3 conv, a group norm
+# and a pooled head. Finite-size allowance (`validate.off`): the pooled map's subleading terms; and the seeds giving
+# every check k se within it (`validate.off`'s power rule).
+GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 80
+
+
+class _GroupedStack(nn.Module):
+    """Bias-free, so every quantity is observed (a pre-bias output has no FX node): an affine norm's bias is a frozen
+    zero, which the trace leaves out."""
+
+    def __init__(self, width, affine):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 3, padding=1, bias=False)
+        self.norm = nn.GroupNorm(4, width, affine=affine)
+        if affine:
+            self.norm.bias.requires_grad_(False)
+        self.mix = nn.Conv2d(width, width, 3, padding=1, bias=False)
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, image):
+        return self.out(self.mix(F.silu(self.norm(self.conv(image)))).mean((2, 3)))
+
+
+def test_group_norm_coefficients_conform_across_widths():
+    build = lambda width: _GroupedStack(width, True)  # noqa: E731
+    example = lambda m: (torch.randn(4, 3, 4, 4),)  # noqa: E731
+    traced = trace(build, example, (8, 16), {"image": "BCHW"})
+    derivation = derive_for(traced.graph, ADAM)
+    checks = validate.module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                         ratios=(4, 8, 16), seeds=GROUP_NORM_SEEDS, device="cpu")
+    assert {(check.quantity, check.name) for check in checks["width"]} >= {
+        ("forward", "norm.weight"), ("grad", "norm.weight"), ("delta", "norm.weight"), ("forward", "mix.weight")}
+    failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, GROUP_NORM_SIZES)]
+    assert not failures, "\n".join(map(str, failures))
+
+
+# The unit gauge's coherent forward use of a shared query / key projection stays order one; a CLT multiplier would
+# instead produce width^1/2. Finite-size allowances (`validate.off`) on the coherent scale's slope over width 32..128,
+# and on the CLT reading's gap to it (exactly width^1/2 in the engine), and the seeds giving each k se within them.
+UNIT_RATIOS = (1, 2, 4)
+UNIT_SIZES, CLT_GAP_SIZES = 0.3, 0.1
+UNIT_SEEDS = 3
+
+
+def _unit_forward_seeds(graph, derivation, base, target):
+    """The target's forward RMS at each width ratio, per seed, in the unit gauge, and its reading
+    (`validate.seed_slopes`)."""
+    _, _, data, executed = measure(graph, SGD, "width", UNIT_RATIOS, base, {}, seeds=UNIT_SEEDS, derivation=derivation,
+                                   gauge=UnitInit())
+    return [data[r][("forward", target)] for r in UNIT_RATIOS], ("forward", target) in executed.varying
+
+
+def test_unit_gauge_coherent_forward_conforms_at_three_widths():
+    graph = unit(lambda: attention_graph(shared_qk=True, scale_heads=False), "scores")()
+    base = {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "ctx": 4}
+    derivation = derive_for(graph, SGD)
+    coherent, varying = _unit_forward_seeds(graph, derivation, base, "scores")
+    engine = engine_slope(derivation.forward["scores"], "width", UNIT_RATIOS)
+    assert engine == 0
+    check = slope_checks.slope_check("forward", "scores", engine, UNIT_RATIOS, coherent, varying=varying)
+    assert off([check], UNIT_SIZES) == []
+
+    clt = derive_for(graph, SGD, Assumptions(init_coherent=()))
+    clt_seeds, clt_varying = _unit_forward_seeds(graph, clt, base, "scores")
+    # The readings' derived scores factors (`Derivation.factors`) differ by width^1/2; comparing paired slopes
+    # avoids accepting a shared finite-width bias merely because it happens to have the convenient sign.
+    gap = [[a / b for a, b in zip(c, o)] for c, o in zip(clt_seeds, coherent)]
+    engine_gap = (engine_slope(clt.factors["scores"], "width", UNIT_RATIOS)
+                  - engine_slope(derivation.factors["scores"], "width", UNIT_RATIOS))
+    varying |= clt_varying
+    assert off([slope_checks.slope_check("forward", "CLT over coherent", engine_gap, UNIT_RATIOS, gap,
+                                         varying=varying)], CLT_GAP_SIZES) == []
+    # no gap (the readings agree) fires, at the level of the run's two slope checks
+    refuted = slope_checks.slope_check("forward", "CLT over coherent", 0.0, UNIT_RATIOS, gap, varying=varying)
+    assert str(refuted) in fired([check, refuted], CLT_GAP_SIZES)
+
+
+# Exchange certificates (`exchange.certify`), executed: the exchanged points' rules trained through `GraphModel` and
+# `EngineOptimizer` give one loss trajectory where the certificate fires.
+EXCHANGE_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+
+
+def _exchange_losses(d, rules, optimizer, shape, steps=6, scale=1.0, degree=1):
+    """The loss before each of ``steps`` steps (lr 0.1 / ``scale`` ** ``degree`` on the loss times ``scale``: for a
+    step of that gradient degree, the same unclipped dynamics on gradients ``scale`` times larger; eps 1e-3, decoupled
+    weight decay 0.1), in float64."""
+    dtype = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        torch.manual_seed(0)
+        model = GraphModel(d.graph, d, rules, shape)
+        opt = EngineOptimizer(param_groups(model, 0.1 / scale ** degree, 1e-3, optimizer=optimizer,
+                                           base_weight_decay=0.1, base_betas=(0.9, 0.99)))
+        out = []
+        for step in range(steps):
+            torch.manual_seed(100 + step)
+            inputs = _inputs(d.graph, shape, 2, 4)
+            targets = torch.randint(0, _classes(d.graph, shape), (2, 4))
+            opt.zero_grad()
+            loss = mean_loss(d.graph, model(None, inputs=inputs)[0], targets, 2)
+            (loss * scale).backward()
+            opt.step()
+            out.append(loss.item())
+        return out
+    finally:
+        torch.set_default_dtype(dtype)
+
+
+def _exchange_gap(a, b) -> float:
+    return max(abs(x - y) / abs(x) for x, y in zip(a, b))
+
+
+def test_certified_points_train_identically_at_two_depths():
+    """Fourth-power depth ratios make the quarter-power gain shifts binary: identical loss trajectories.
+    The check can fire: the order's point with one coefficient of a moved gain left at the
+    midpoint's departs."""
+    d, others = points(DERIVATION_GRAPHS["deep_alpha_half"](), ADAM)
+    assert d.exchange_certificates
+    rules = parameterize(d, ADAM)
+    for ratio in (1 / 16, 16):
+        shape = Shape(EXCHANGE_BASE, _ratios("depth", ratio), {"stream": 2})
+        mid = _exchange_losses(d, rules, ADAM, shape)
+        for other in others:
+            assert mid == _exchange_losses(other, parameterize(other, ADAM), ADAM, shape)
+    other = parameterize(others[0], ADAM)
+    broken = {**other, "q_norm": replace(other["q_norm"], lr=rules["q_norm"].lr)}
+    assert _exchange_gap(mid, _exchange_losses(others[0], broken, ADAM, shape)) > 1e-6
+
+
+# Source lineage (`tensor_engine.lineage`) of multi-head latent attention, executed: weights and values both map the
+# fixed-size latent, so they meet at each key (E[p_s v_s] does not vanish with T) and the average over the keys is a
+# coherent sum, Theta(1) in T as executed (the CLT reading's T^-1/2 is off); values of a latent of an independent input
+# average down by T^-1/2, as executed. Finite-size allowance (`validate.off`): positions 16-256 around a weighted read,
+# its subleading terms; and the seeds giving the check k se within it (`validate.off`'s power rule).
+READ_SIZES, READ_SEEDS = 0.15, 24
+
+
+def _read_conformance(graph, axis: str, base: dict, out: str, **kwargs):
+    """The engine's and the executed exponent of ``out``'s RMS along ``axis`` at init (`validate.conformance`)."""
+    checks = conformance(graph, ADAM, axis, ratios=(1, 4, 16), base=base, batch=4, seeds=READ_SEEDS,
+                         gradient_scale="init", **kwargs)
+    return next(c for c in checks if (c.quantity, c.name) == ("forward", out))
+
+
+def test_mla_with_a_fixed_size_latent_reads_a_growing_sequence_coherently():
+    found = correlated_operands(_mla())[0]
+    assert [str(c) for c in found] == [_correlated("o", "attend", "probs", "W_vb", "W_a") + _coherent("seq")]
+    assert coherent_average_names(derive_for(_mla(), ADAM).assumptions) == ("o",)
+    assert coherent_average_names(derive_for(_mla(own_values=True), ADAM).assumptions) == ()
+    base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 64, "out": 3}
+    for graph, engine in ((_mla(), 0), (_mla(own_values=True), -0.5)):
+        check = _read_conformance(graph, "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+        assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
+
+
+def test_uniform_weights_over_values_of_ids_are_read_coherent():
+    """Zero queries (the muP recipe: uniform weights reading no source) average values of a fixed vocabulary's ids, whose
+    mean no sign flip cancels: read coherent, as executed past the crossover (4 ids; at 64, T^-0.3 lies below it)."""
+    (found,) = correlated_operands(_mla("W_q"))[0]
+    assert (found.op, found.growing) == ("o", ("seq",)) and "averaged terms (W_vb)" in found.reason
+    base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 4, "out": 3}
+    check = _read_conformance(_mla("W_q"), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+    assert check.engine == 0 and validate.off([check], READ_SIZES) == []
+
+
+@pytest.mark.parametrize("own_values", [False, True])
+def test_a_growing_memory_over_a_fixed_vocabularys_ids_reads_coherent_as_executed(own_values):
+    """`test_recurrence`'s ids memory (P52): the read over values of the same ids or of ids of their own grows as seq,
+    as executed past the crossover (4 ids; at 64, T^-1/2 lies below it)."""
+    base = {"vocab": 4, "d": 16, "heads": 1, "dk": 8, "dv": 8, "hv": 8, "out": 3}
+    check = _read_conformance(_ids_graph(own_values), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+    assert validate.off([check], READ_SIZES) == []
+
+
+# Primitive Lipschitz bounds (`lipschitz`, `Primitive.bound`) hold at random points and at the worst points a gradient
+# ascent on the ratio finds, on a model of `test_lipschitz`'s corpus.
+def _broken(m, name: str) -> list[str]:
+    """The ops whose bound fails between their executed inputs and perturbed ones (inputs and weight), at random points
+    or at the worst points a gradient ascent on the ratio finds, or whose magnitude bounds fail at either; an op is
+    skipped only where its own rule is unbounded."""
+    failures = []
+    for op, reasons in survey(name):
+        if reasons:
+            continue
+        change, magnitude = OpCheck(m.model, op, m.values, m.certificate, m.seq).worst(trials=6, steps=25)
+        if change > LIPSCHITZ_TOL or magnitude > LIPSCHITZ_TOL:
+            failures.append(f"{op.kind} {op.output.name}: change ratio {change:.6g}, magnitude ratio {magnitude:.6g}")
+    return failures
+
+
+def test_primitive_bounds_hold():
+    failures = _broken(made("mlp"), "mlp")
+    assert not failures, "\n".join(failures)
+
+
+# Granularity (fine-grained experts: N and k grow, each expert's hidden width shrinks) along the routed down projection
+# of a member-private hidden, at the init reading (`GRANULARITY_INIT`).
+
+
+@pytest.mark.parametrize("power, gaps, a", [(2.0, [0.5], 0.4), (-2.0, [-0.5], 0.4), (2.0, [0.5, 1.0], 1.0)],
+                         ids=["lowers", "raises", "joint"])
+def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
+    """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, multiplicative 2% seed noise) on the
+    law RMS^power = a + sum_i n^(-power gaps_i) (lowering, raising with a negative power, and a joint law of two gaps):
+    one without its leading term (a = 0) passes `fit_passes` (the t-test), and one that holds at ``a`` fails it (the
+    lack of fit), each at `GRANULARITY_LEVEL` within the binomial band; at ``a`` the t-test misses at most at it (its
+    power)."""
+    rng = np.random.default_rng(3)
+    ratios, draws = np.array([1.0, 2.0, 4.0, 8.0]), 40000
+    rates = {}
+    for lead in (0.0, a):
+        law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
+        noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
+        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
+        passed = np.array([fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL) for fit in fits])
+        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
+    band = bands.proportion(draws, GRANULARITY_LEVEL, tests=2)
+    assert abs(rates[0.0][0] - GRANULARITY_LEVEL) <= band, rates
+    assert abs(1 - rates[a][0] - GRANULARITY_LEVEL) <= band and rates[a][1] <= GRANULARITY_LEVEL, rates
+
+
+def _judged(check, derivation, axis: str, ratios, data):
+    """(why the crossovers along ``axis`` leave a forward or change row undetermined, else None; its slope check; its
+    judged low-side fit, None where no crossover moves it) by the gate's own rule (`coord.row_law`, `coord.slope_check`,
+    `coord.law_fit`, `coord.fit_passes`) at SMALL_SIZES plus the slope's margin and GRANULARITY_LEVEL: two-sided where
+    no crossover moves it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it,
+    with their joint law fitted per seed (a mix's against its stated null set; a mix of several gaps undetermined),
+    normalised by its own seeds (`coord.low_side`'s pilot mode: no level is claimed, and its error can only fail a
+    correct row, never pass a wrong one). The measured passes hold the selections, so the rows are ``derivation``'s
+    held reading (`validate.held_reading`)."""
+    reached = held_reading(derivation).crossover_reach(axis).get((check.quantity, check.name), ())
+    direction, _, _, undetermined, _ = row_law(reached)
+    if undetermined:
+        return undetermined, False, None
+    seeds = [list(s) for s in zip(*(data[r][check.quantity, check.name] for r in ratios))]
+    row = {"quantity": check.quantity, "tensor": check.name, "direction": direction, "predicted": check.engine,
+           "measured": check.measured, "slope": {"se": check.se, "seeds": len(seeds)}}
+    slope = slope_check(row).failure(SMALL_SIZES, GRANULARITY_LEVEL) is None
+    if direction is None:
+        return None, slope, None
+    undetermined, fits, _ = law_fit(reached, check.engine, ratios, seeds)
+    if undetermined:
+        return undetermined, slope, None
+    (fit,) = fits
+    fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL)
+    return None, slope, fit
+
+
+def _holds(check, derivation, axis: str, ratios, data) -> bool:
+    """Whether a forward or change row conforms to ``derivation`` (`_judged`): determined, its slope check holds and
+    its law fits with a leading coefficient significantly positive."""
+    undetermined, slope, fit = _judged(check, derivation, axis, ratios, data)
+    return undetermined is None and slope and (fit is None or fit["passed"])
+
+
+@contextlib.contextmanager
+def _aligned_members():
+    """The route's reading of values that are not member-private (`route.member_values` false): every member's change
+    summed aligned, the reading before task 37."""
+    from tensor_engine.primitives import route as module
+    saved, module.member_values = module.member_values, lambda op: False
+    try:
+        yield
+    finally:
+        module.member_values = saved
+
+
+def _private_down_projection_block() -> Graph:
+    """A routed down projection of a member-private hidden (each member's own silu(W_u x)). The scores are a fixed
+    i.i.d. input, so the routed change is the members' term. Derived at the measured counts (`at_measurement`,
+    reference k = 2)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    ff = g.dim("ff", width=1, granularity=-1)
+    experts = g.dim("experts", base_size=1, experts=1, granularity=1)
+    topk = g.dim("topk", base_size=1, granularity=1)
+    h = x = g.input("x", d, encoding="dense")
+    scores = g.act(g.input("logits", experts, encoding="dense"), "sqrt_softplus", "scores")
+    u = g.act(g.grouped(g.norm(x, "ln"), experts, ff, "W_u"), "silu", "u")
+    g.freeze("ln", "W_u")
+    h = g.add(h, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+def test_granularity_conformance_member_input():
+    """On a member-private input the members' sign fluctuations add as sqrt(k): the routed change conforms and the
+    aligned reading fails (6 seeds: its fits' a / spread measured >= 19, power ~1 at the level). Four sizes, the tied
+    rows' path mix to second order (`coord.law_drops`)."""
+    base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": 4, "topk": 2}
+    ratios, key = (4, 8, 16, 32), ("delta", "routed")
+    graph = _private_down_projection_block()
+    d, data, checks = _granularity_measured(graph, ADAM, "granularity", ratios, base, seeds=6, batch=16, seq=16)
+    routed = checks[key]
+    assert _holds(routed, d, "granularity", ratios, data), routed
+    with _aligned_members():
+        aligned = derive_for(copy.deepcopy(d.graph), ADAM, GRANULARITY_INIT)
+    assert not _holds(_row(graph, aligned, "granularity", ratios, data, key), aligned, "granularity", ratios, data)
+
+
+# A stack through a crossed init (hourglass's merge and split inits, solved jointly): every forward and change conforms
+# along both widths. Finite-size allowance (`validate.off`): base widths 32-64 up to x8 through norms and residual
+# streams, where subleading terms bend a per-step change's slope (measured up to 0.29 off, hourglass); and the seeds
+# giving each run's checks k se within it (`validate.off`'s power rule).
+STACK_SIZES, STACK_SEEDS = 0.35, 8
+
+
+def _stack_gate(graph, optimizer, base):
+    """Check each axis's forward and change at STACK_SIZES using one derivation at the measurement counts; the only
+    rows without an exponent are the changes its first step's eps damping crosses (`validate.first_step_eps_crossed`)."""
+    counted = validate.at_measurement(graph, base, {}, batch=validate.BATCH, seq=validate.SEQ)
+    d = derive_for(counted, optimizer, init_independent_of=("depth",))
+    ratios = (1, 2, 4, 8)
+
+    def gate(axis):
+        checks = validate.conformance(graph, optimizer, axis, ratios=ratios, base=base, base_depth={},
+                                      seeds=STACK_SEEDS, derivation=d)
+        checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], (), axis)
+        changes = {(c.quantity, c.name) for c in checks if c.quantity == "delta"}
+        assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+            validate.first_step_eps_crossed(d, optimizer, axis, ratios).keys() & changes
+        assert validate.off([c for c in checks if c.undetermined is None], STACK_SIZES) == []
+        return checks
+
+    return gate
+
+
+def test_the_crossed_init_conforms():
+    gate = _stack_gate(hourglass(), ADAM, {"a": 32, "b": 32, "in": 8, "out": 8})
+    for axis in ("outer", "inner"):
+        gate(axis)
+
+
+def test_adam_tangent_orbit_runs_on_the_shipped_step():
+    """`decay_adam_tangent_orbit` on the shipped Adam step with coupled decay: from the orbit's state at t (stationary
+    buffers, bias corrections at their limit 1, i.e. zero beta products), with autograd's gradient of
+    F = log(y^2 / x^2) / 2, one step gives the orbit's state at t + 1. Adam from zero buffers is not the orbit. The
+    claim's identity proves the loss's gradient, not only the vector field it names."""
+    from tensor_engine.claims import DECAY_ADAM_TANGENT_ORBIT
+    assert "HasDerivAt (fun x' : ℝ => Real.log (y ^ 2 / x' ^ 2) / 2) (-1 / x) x" in DECAY_ADAM_TANGENT_ORBIT.lean_identity
+    eps = 0.25
+    a, eta, beta1, beta2 = 0.5, 0.1, 0.5, 0.75
+    kappa = (1 - beta1) / (1 + beta1)
+    c, d = eta / (1 - a), eta * kappa / (1 + a)
+    H, b = 2 * c / (1 + math.sqrt(1 + 4 * eps * c)), 2 * d / (1 + math.sqrt(1 + 4 * eps * d))
+    weight = torch.zeros(1, 2, dtype=torch.float64, requires_grad=True)
+    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (beta1, beta2), "params": [weight], "lr": eta,
+                            "weight_decay": (1 - a) / eta, "direction": "adam", "eps": eps}])
+    sign = lambda t: (-1.0) ** t
+    point = lambda t: torch.tensor([[H, sign(t) * b]], dtype=torch.float64)
+    first = lambda t: torch.tensor([[-1 / H, kappa * sign(t) / b]], dtype=torch.float64)
+    second = torch.tensor([[1 / H ** 2, 1 / b ** 2]], dtype=torch.float64)
+    # every quantity is at most 16 roundings deep, and the alternating coordinate's two cancellations (its buffer and
+    # its decayed step) each lose at most a factor 1 + 2 max(a, beta1) = 2: 4 * 16 ulps
+    tol = 64 * 2.0 ** -53
+    for t in range(1, 5):
+        with torch.no_grad():
+            weight.copy_(point(t))
+        opt.state[weight] = {"t": t, "m": first(t - 1), "v": second.clone(), "m_beta_product": 0.0,
+                             "m_constant_beta": None, "v_beta_product": 0.0, "v_constant_beta": None}
+        x, y = weight[0, 0], weight[0, 1]
+        (weight.grad,) = torch.autograd.grad(torch.log(y ** 2 / x ** 2) / 2, weight)
+        opt.step()
+        state = opt.state[weight]
+        for executed, orbit in ((weight.detach(), point(t + 1)), (state["m"], first(t)), (state["v"], second)):
+            assert ((executed - orbit).abs() <= tol * orbit.abs()).all(), (executed, orbit)
+
+
+# Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
+# per-step-change slope within the allowance of the engine. Finite-size allowance (`validate.off`): d 64-1024 with
+# heads 4-64 at a fixed head dim, the scan's subleading terms; and the seeds giving every check k se within the
+# allowance (`validate.off`'s power rule).
+HEADS_SIZES = 0.2
+HEADS_SEEDS = 10
+HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
+                    batch=1, seq=16, seeds=HEADS_SEEDS, gradient_scale="init")
+
+
+def test_heads_regime_conforms():
+    """Under Adam no class meets the first step's rank crossover (`validate.first_step_crossings`) inside the ratios."""
+    checks = conformance(_kda_graph(head_dim_grows=False), ADAM, "width", **HEADS_KWARGS)
+    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False), first_step=True)
+    graph = validate.at_measurement(_kda_graph(head_dim_grows=False), HEADS_KWARGS["base"], {},
+                                    batch=HEADS_KWARGS["batch"], seq=HEADS_KWARGS["seq"])
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    crossed = first_step_crossed(d, ADAM, "width", HEADS_KWARGS["ratios"])
+    assert not crossed
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
+    assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
+
+
+# Accumulation precision (`precision.accumulation`): repeated positive terms (Higham-Mary's constant vectors) summed
+# with every partial sum rounded to fp16 reach the derived worst exponent K under round to nearest; each slope over
+# independent seed sets rejects the exponent of the other rounding with power. Slopes are log-log over 5 sizes (a
+# factor 16) of an rms over 512 rows, read through `tests/slope_null.py`.
+ACCUMULATION_ROWS = 512
+
+
+def _fp16_exponents():
+    """(error, worst) exponents along the sum's length of fp16 accumulation, as the engine derives them for each
+    rounding."""
+    d = derive(prenorm_attention_block())
+    out = {}
+    for rounding in ("nearest", "stochastic"):
+        entry = next(e for e in accumulation_errors(d, FP16, rounding, {("ln", "mean square"): 32})
+                     if (e.op, e.sum.what) == ("ln", "mean square"))
+        out[rounding] = float(entry.error.exponent.get("width")), float(entry.worst.exponent.get("width"))
+    return out
+
+
+def test_adversarial_same_sign_terms():
+    """Round to nearest attains the derived worst exponent K and stays under the worst-case bound u K."""
+    lengths = [32, 64, 128, 256, 512]
+    error_e, worst_e = _fp16_exponents()["nearest"]
+    curves = []
+    for first in range(SETS):
+        errors = []
+        for k in lengths:
+            gen = torch.Generator().manual_seed(1000 * first + k)
+            terms = (0.5 + 0.5 * torch.rand(ACCUMULATION_ROWS, 1, dtype=torch.float64, generator=gen)).expand(
+                ACCUMULATION_ROWS, k)
+            exact = terms.sum(1)
+            error = (recursive_sum(terms, torch.float16, False) - exact).abs().mean() / exact.pow(2).mean().sqrt()
+            assert float(error) <= float(FP16.unit_roundoff) * k
+            errors.append(float(error))
+        curves.append(errors)
+    mean = Mean.of([slope(lengths, curve) for curve in curves])
+    assert mean.rejects(error_e, at=worst_e), (mean, worst_e, error_e)
+    assert not misses({None: mean}, {None: worst_e}, {}), mean
+
+
+# The shipped optimizer clips a full MLA logit through its additive NoPE/RoPE structure (Kimi K2).
+def test_kimi_k2_mla_qk_clip_follows_the_decoupled_split():
+    from tensor_engine.frontend import _build_check_graph
+    from tensor_engine.score_clip import ScoreClip, clip_plan
+
+    torch.manual_seed(4)
+    replica = kimi.KimiK2MLA()
+    traced = trace(lambda width: kimi.KimiK2MLA(width), lambda model: (torch.randint(0, 64, (2, 8)),),
+                   (32, 64), {"idx": "BT"})
+    model, _ = _build_check_graph(traced, replica)
+    score = next(op for op in traced.graph.ops if of(op).bilinear_score)
+    plan = clip_plan(traced.graph, score)
+    shares = {name.removesuffix(".weight"): share for name, _, share, _ in plan.entries}
+    assert shares == {name: float(share) for name, share in KIMI_K2_MLA_QK_CLIP.items() if share}
+
+    tokens = torch.randint(0, 64, (3, 8), generator=torch.Generator().manual_seed(7))
+    _, recorded = model(tokens, record=True)
+    before_logits = recorded[score.output.name][0]
+    before_max = before_logits.abs().amax(dim=(0, 1, 2))
+    tau = 0.7 * before_max.max().item()
+    clip = ScoreClip(model, tau=tau)
+    before = {name: model.params[model.key(f"{name}.weight", 0)].clone()
+              for name in KIMI_K2_MLA_QK_CLIP}
+    model(tokens)[0][0].sum().backward()
+    optimizer = EngineOptimizer([{"optimizer": SGD, "betas": (0.9, 0.99), "params": list(model.parameters()), "lr": 0.0,
+                                  "direction": "sgd"}],
+                                score_clip=clip)
+    optimizer.step()
+
+    eta = (tau / before_max).clamp(max=1.0)
+    for name, share in KIMI_K2_MLA_QK_CLIP.items():
+        parameter = model.params[model.key(f"{name}.weight", 0)]
+        expected = before[name] if not share else before[name].view(4, -1, 32) * eta.pow(float(share))[:, None, None]
+        assert torch.allclose(parameter.view_as(expected), expected)
+    _, recorded = model(tokens, record=True)
+    after_max = recorded[score.output.name][0].abs().amax(dim=(0, 1, 2))
+    assert torch.allclose(after_max, before_max.clamp(max=tau), rtol=1e-6, atol=1e-8)
+    assert after_max.max().item() == pytest.approx(tau, rel=1e-6)
+
+
+# A broadcast stack of heads (growing count, fixed head_dim) read by a class readout: one member's sqrt(max(rows,
+# cols)) is width's, the stacked matrix's heads x head_dim's.
+PER_HEAD_BASE, PER_HEAD_BATCH, PER_HEAD_SEQ = {"width": 32, "heads": 16, "head_dim": 4, "classes": 16}, 2, 16
+
+
+def _per_head_graph():
+    graph = Graph()
+    width, heads = graph.dim("width", width=1), graph.dim("heads", heads=1)
+    head_dim, classes = graph.dim("head_dim"), graph.dim("classes")
+    q = graph.grouped(graph.input("x", width, encoding="dense"), heads, head_dim, "query")
+    graph.loss(graph.linear(q, classes, "readout"), CROSS_ENTROPY)
+    return graph
+
+
+def test_per_head_unit_rms_executes_member_by_member():
+    """The shipped step of each preset's stack member is gamma sqrt(max(rows, cols)) NS(M) of that member alone; the
+    stacked matrix's step (another multiplier and cross-head orthogonalisation) is not it."""
+    graph, base, batch, seq = _per_head_graph(), PER_HEAD_BASE, PER_HEAD_BATCH, PER_HEAD_SEQ
+    for optimizer, gamma in ((DEEPSEEK_V41, 0.18), (BLOCK_UNIT_RMS, 0.2)):
+        model, inputs = validate._model_and_inputs(graph, optimizer, base, {}, batch=batch, seq=seq, seed=0,
+                                                   base_depth=None, data=None, derivation=None, init_independent_of=())
+        logits, _ = model(None, inputs=inputs)
+        validate.mean_loss(graph, logits, None, batch).backward()
+        opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
+        group = next(g for g in opt.param_groups if g["name"] == "query__0")
+        assert isinstance(group["transform"], UnitRMS)
+        (weight,) = group["params"]
+        before = weight.detach().clone()
+        grad = weight.grad
+        momentum = (1 + group["transform"].inner.momentum) * grad      # the first Nesterov step: G + mu M, M = G
+        rows, cols = grad.shape[1:]
+        lr, eps = group["lr"], group["eps"]
+        expected = lr * gamma * math.sqrt(max(rows, cols)) * torch.stack(
+            [orthogonalise(member, eps=eps) for member in momentum])
+        whole = momentum.flatten(0, 1)
+        flat_step = lr * gamma * math.sqrt(max(whole.shape)) * orthogonalise(whole, eps=eps)
+        opt.step()
+        change = before - weight.detach()
+        roundoff = 8 * torch.finfo(change.dtype).eps * (before.abs() + expected.abs()).max().item()
+        torch.testing.assert_close(change, expected, rtol=0, atol=roundoff)
+        assert not torch.allclose(change, flat_step.view_as(change), rtol=0, atol=roundoff)
+
+
+def test_per_head_unit_rms_conforms_to_ratio_16():
+    """The stack's measured forward, gradient, change, parameter, step and damped-row (UnitRMS's eps) slopes under
+    BLOCK_UNIT_RMS match the derivation."""
+    checks = validate.conformance(_per_head_graph(), BLOCK_UNIT_RMS, "width", ratios=(1, 2, 4, 8, 16),
+                                  base=PER_HEAD_BASE, batch=PER_HEAD_BATCH, seq=PER_HEAD_SEQ, seeds=12,
+                                  gradient_scale="init")
+    query = [check for check in checks if check.name == "query"]
+    assert {check.quantity for check in query} == {"forward", "grad", "delta", "param", "update", "own", "damped"}
+    assert validate.off(query, validate.SMALL_SIZES) == []

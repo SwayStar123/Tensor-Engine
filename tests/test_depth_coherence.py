@@ -9,7 +9,7 @@ from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.primitives.depth_read import attnres_graph
-from tests.test_mhc_depth import _FusedMHC
+from tests.mhc_depth_cases import _FusedMHC
 
 READINGS = ("aligned", "1/2", "1")
 

@@ -13,7 +13,7 @@ import math
 from fractions import Fraction
 from typing import Callable, Mapping
 
-from . import certified
+from . import certified, core
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
 from .copies import computed, exact_axes
 from .errors import DerivationError, LimitRefusal
@@ -92,7 +92,7 @@ def reordered_sum_seed(u: float, terms: int, coherent: bool) -> float:
     ``terms`` addends, relative to the sum's own scale (K mu if ``coherent``, else sqrt(K) sigma):
     2 kappa u^2 sum_k E S_k^2 / E S_K^2, kappa = E[1/m^2] / 3, ~0.35 sqrt(K) u and ~0.42 sqrt(K) u. The two orders'
     errors are treated as independent, so the measured ratio is 0.70-0.97 of this on float32 sums, with the same K^(1/2)
-    (`tests/test_seeded.py`, `test_shuffled_escape_shift_is_the_reduction_seed_ratio`)."""
+    (`tests/test_seeded.py::test_reordered_float32_sums_follow_the_seed_estimate`)."""
     if terms < 2:
         raise ValueError("a reordered sum needs at least two terms")
     k = terms
@@ -425,10 +425,10 @@ class EscapeScaling:
 
         x, e, c = (scale.power_terms(ratios, base) if base else [] for scale, base in (
             (self.coupling, coupling), (self.momentum, 1 - Fraction(beta)), (self.decay or ONE, decay)))
-        if certified.sign_of_log(e) > 0 or (c and certified.sign_of_log(c) >= 0):
+        if core.sign_of_product(e) > 0 or (c and core.sign_of_product(c) >= 0):
             raise ValueError("the momentum step 1 - beta must stay <= 1 and lr wd < 1 at these ratios")
         # d = x - e c = 0 (no growth) exactly: both 0, or a product identity x / (e c) = 1
-        still = not x and not c or bool(x and c) and certified.product_is_one([*x, *_inverse(e), *_inverse(c)])
+        still = not x and not c or bool(x and c) and core.sign_of_product([*x, *_inverse(e), *_inverse(c)]) == 0
         lam = 0.0 if still else growth_log(*(certified.enclosure(t) if t else _exact(Fraction(0)) for t in (x, e, c)))
         # the seed rounds monotonically, so its comparison with the float threshold in `escape_steps` is exact
         return escape_steps(lam, self.seed.value(ratios, seed), threshold)
