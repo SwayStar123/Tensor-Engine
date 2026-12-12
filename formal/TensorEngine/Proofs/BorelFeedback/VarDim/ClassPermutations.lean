@@ -138,4 +138,3 @@ lemma run_permuteDraw (W : Draw M n) (k : ℕ) :
         using congrFun (congrFun ih i) a
 
 end TensorEngine.BorelFeedback.VarDim
-
