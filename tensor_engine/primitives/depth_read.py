@@ -631,9 +631,9 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f") -> tuple
 
 STATE_SHARE = ("at these depths a query's sources are not yet a dominant start beside its writes' sum "
                "(`STATE_DIRECTION`): per block the share of their mean square its gradient sees (`key_share`: the part "
-               "orthogonal to the state over independent uniform keys, `ORTHOGONAL_KEYS`) falls to its depth exponent from "
-               "above, block 1's read of the start alone has no gradient, and the blocks' copies pool by their "
-               "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
+               "orthogonal to the state over independent uniform keys, `ORTHOGONAL_KEYS`) falls to its depth "
+               "exponent from above, block 1's read of the start alone has no gradient, and the blocks' copies pool by "
+               "their consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
 
 def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]]:

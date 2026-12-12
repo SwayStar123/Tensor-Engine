@@ -1,7 +1,8 @@
-"""The share of a weighted sum of rank-one maps that an isotropic gradient off their sum sees, over independent uniform
-keys: an exact value enclosed with a certified bound (results/pro_answers/P473, refereed).
+"""The share of a weighted sum of rank-one maps that an isotropic gradient off their sum sees, over independent
+uniform keys: an exact value enclosed with a certified bound (results/pro_answers/P473, refereed).
 
-Keys u_1..u_n i.i.d. uniform on S^(N-1), weights r_s > 0, A = sum r^2, B = sum r, M = sum r_s u_s u_s^T, h = sum r_s u_s:
+Keys u_1..u_n i.i.d. uniform on S^(N-1), weights r_s > 0, A = sum r^2, B = sum r, M = sum r_s u_s u_s^T,
+h = sum r_s u_s:
     share = E[tr M^2 - |M h|^2 / |h|^2] / A = (T - Q) / A,  T = A + (B^2 - A) / N,
     Q = T / N + a sum_i r_i^2 [B K_i({i}) - d sum_(j != i) r_j K_i({i, j})],  a = (N - 1) / N, d = (N - 2) / N,
     K_i(J) = r_i / (N + 2) int_0^inf t phi_(N+4)(r_i t) prod_(l != i) phi_(N + 2 [l in J])(r_l t) dt,
