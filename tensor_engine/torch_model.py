@@ -340,17 +340,15 @@ class GraphModel(torch.nn.Module):
         dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``; with
         ``with_laws`` return each tensor's law, including its radial and Gram fluctuation readings."""
-        from .defn.laws import opaque
-        state: dict[Tensor, Moments] = {}
-        laws = {}
-        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=state,
-                      laws=None if unit_inputs else laws)
+        from .defn.laws import Law, opaque
+        state: dict[Tensor, Law] = {}
+        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=None if unit_inputs else state)
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
         out: dict[str, list] = {}
 
         def run(op, layer):
-            xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            laws.pop(op.output, None)
+            xs = [(1.0, 0.0) if unit_inputs else state[t].moments for t in op.inputs]
+            state.pop(op.output, None)
             if op.output.name in self.unpredicted:
                 raise DerivationError(self.unpredicted[op.output.name])
             row = self.own_rows.get(op.output.name)
@@ -360,12 +358,12 @@ class GraphModel(torch.nn.Module):
                     raise DerivationError(f"{op.output.name}: its init moment reads its input's own component "
                                           "(`own_rows`), which unit inputs do not carry")
                 c = own.get(op.inputs[0], {}).get(row.source, 0.0)
-                y = row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law,
-                                replace(ctx, laws=None))
+                y = row.moments(xs[0], c, state[row.source.inputs[0]].moments, self.init_law,
+                                replace(ctx, moments=None))
             elif scalar is None or not self._dependent(op):
                 y = of(op).predict(op, xs, ctx)
             else:
-                z = (1.0, 0.0) if unit_inputs else state[scalar.source]
+                z = (1.0, 0.0) if unit_inputs else state[scalar.source].moments
                 y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
@@ -374,10 +372,9 @@ class GraphModel(torch.nn.Module):
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
-            laws[op.output] = laws.get(op.output, opaque(y)).scaled(factor)
-            y = (y[0] * factor, y[1])
-            state[op.output] = y
-            out.setdefault(op.output.name, []).append(laws[op.output] if with_laws else y if with_rho else y[0])
+            law = state.get(op.output) or opaque(y)
+            state[op.output] = law = law.scaled(factor)
+            out.setdefault(op.output.name, []).append(law if with_laws else law.moments if with_rho else law.rms)
 
         stated = dict(inputs or {})
         for t in self.graph.tensors.values():
@@ -385,13 +382,14 @@ class GraphModel(torch.nn.Module):
                 continue
             if t.name in stated and t.encoding != DENSE:
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
-            state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
-                        else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho if t.ids is None else
-                                                               self._collision(t, seq_len)))
+            if t.name in stated:
+                state[t] = opaque((math.sqrt(stated.pop(t.name)), 0.0))
+            else:
+                rho = input_rho if t.ids is None else self._collision(t, seq_len)
+                state[t] = opaque(ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), rho))
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
-        laws.update((x, opaque(m)) for x, m in state.items())
-        self._walk(run, state, own, laws)
+        self._walk(run, state, own)
         return out
 
     @cached_property

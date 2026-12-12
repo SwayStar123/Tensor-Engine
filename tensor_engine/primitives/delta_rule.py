@@ -360,7 +360,7 @@ def _atoms(law, moments, ctx):
     if ctx.moments is None or pre not in ctx.moments:
         raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
                               "which only a prediction pass holds (`GraphModel.predicted_rms`)")
-    fn, pooled = executed(law.act), ctx.moments[pre][0]
+    fn, pooled = executed(law.act), ctx.moments[pre].rms
     if rms == 0:
         return weight, rows(np.zeros_like(ratio)), rows(np.zeros_like(ratio))
     low, high = act_moment_range(fn, 2, pooled)

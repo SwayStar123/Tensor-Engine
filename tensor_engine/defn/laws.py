@@ -176,25 +176,67 @@ def _normalised(r, op, x, ctx):
     return Law(rms * abs(gain), x.gram, rows)
 
 
-def projected(op, x, fan_in, lookup, ctx):
-    """E (W x)^2 by linearity, with a one-hot input selecting one entry."""
-    return weight_std(op, ctx) * (1.0 if lookup else x * math.sqrt(ctx.numel(fan_in)))
+@dataclass(frozen=True)
+class Projection:
+    """The parameter slots contracted against a row and those indexing independent outputs."""
+    fan: tuple
+    out: tuple
+    lookup: bool
+    window: bool
+
+    def apply(self, op, x, ctx):
+        rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))
+        rows = {}
+        if (self.out and rms and getattr(ctx, "init_law", None) == InitLaw.GAUSSIAN and not self.window
+                and unknown_value(op) == "random draw" and fresh_use(op) and not op.value_mapped):
+            fixed = self.lookup or self.fan in x.rows and x.rows[self.fan].fixed
+            for i in range(len(self.out)):
+                dims = self.out[i:]
+                rows[dims] = Iso(ctx.numel(dims), False, None if fixed else x, self.fan)
+        return Law(rms, x.gram, rows)
+
+    def limit(self, op, source, out):
+        """A lookup or CLT over a growing side of a steady input, not a moment or a transpose correction."""
+        from .. import provenance
+        if op.param.name in out.zero | out.pretrained or op.output.name in out.zdot:
+            return None
+        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
+        steady = source is not None and provenance.grows(self.fan) and not moment
+        return "gaussian" if self.lookup or steady else None
+
+    def order(self, op, orders, n):
+        """A Gaussian projection is an independent Gaussian row times its input norm."""
+        from ..claims.core import growing
+        if op.param.zero_init or op.param.tied:
+            return None
+        count = math.inf if any(growing(d.size) for d in self.fan) else orders.numel(self.fan)
+        x = orders.of(op.inputs[0], count)
+        return None if x is None else min(n, x)
+
+    def channel(self, op, inner):
+        if self.lookup or self.window or "embedding" in op.attrs or unknown_value(op) != "random draw":
+            return None
+        law = inner()
+        return None if law is None else law.through(op, self.fan, self.out)
 
 
-def _projection(op, x, source, w, summed, ctx):
-    sides = {lab: getattr(op.param, side)[k] for lab, (side, k) in zip(w.labels, w.slots)}
-    fan = tuple(sides[lab] for lab in w.labels if lab in summed)
-    out = tuple(lab.dim for lab in w.labels if lab not in summed and lab not in source.labels)
-    lookup = isinstance(source, t.Input) and source.one_hot
-    rms = projected(op, x.rms, fan, lookup, ctx)
-    rows = {}
-    if (out and rms and getattr(ctx, "init_law", None) == InitLaw.GAUSSIAN and unknown_value(op) == "random draw"
-            and fresh_use(op) and not op.value_mapped and not isinstance(source, t.Window)):
-        dims = tuple(lab.dim for lab in w.labels if lab in summed)
-        fixed = lookup or dims in x.rows and x.rows[dims].fixed
-        for i in range(len(out)):
-            rows[out[i:]] = Iso(ctx.numel(out[i:]), False, None if fixed else x, dims)
-    return Law(rms, x.gram, rows)
+def _projection(op, source, w, summed):
+    slots = {lab: getattr(op.param, side)[k] for lab, (side, k) in zip(w.labels, w.slots) if side != "group_dims"}
+    fan = tuple(d for lab, d in slots.items() if lab in summed)
+    out = tuple(d for lab, d in slots.items() if lab not in summed and lab not in source.labels)
+    return Projection(fan, out, isinstance(source, t.Input) and source.one_hot, isinstance(source, t.Window))
+
+
+def matrix(op, definition):
+    """A matrix use: read the actual contraction, or the declared sides where it has no term."""
+    if definition is None:
+        from ..primitives.linear import fan_dims
+        from ..param_geometry import is_lookup_input
+        return Projection(*fan_dims(op), is_lookup_input(op.inputs[0]), op.attrs.get("kernel") is not None)
+    match definition.out:
+        case t.Co(fn="mul", args=(t.Ein(args=(a, t.Param() as w)) as y, t.Fac())):
+            return _projection(op, a, w, set(w.labels) - set(y.labels))
+    raise NotImplementedError(f"{op.output.name}: not a projection")
 
 
 @dataclass(frozen=True)
@@ -244,7 +286,7 @@ def _ein(y, op, read, ctx, scale=1):
     a, b = y.args
     summed = (set(a.labels) | set(b.labels)) - set(y.labels)
     if isinstance(b, t.Param) and summed <= set(b.labels):
-        return _projection(op, read(a), a, b, summed, ctx).scaled(scale)
+        return _projection(op, a, b, summed).apply(op, read(a), ctx).scaled(scale)
     if len(summed) == 1:
         lab, = summed
         if lab.sort == t.KEY and isinstance(a, t.Input):
@@ -300,7 +342,7 @@ def evaluate(out, op, xs, ctx) -> Law:
 
 
 def predict(out, op, xs, ctx):
-    state = getattr(ctx, "laws", None)
+    state = getattr(ctx, "moments", None)
     inputs = [state[x] for x in op.inputs] if state is not None else list(map(opaque, xs))
     law = evaluate(out, op, inputs, ctx)
     if state is not None:
