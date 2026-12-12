@@ -75,10 +75,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
   proved on paper and refereed (P445–P454); in Lean, branches below are sorry-free unless noted, none merged yet:
   - G10 `cl-g10-nonstaged`: the W_q vector rate for every program on Setup 2.6.4 (transcript likelihood, P451);
-    reviewed twice, verified on master; open: the last review's mechanical items (dead staged route, two stale
-    sentences, `used_by`, docstring citations), then merge.
-  - G5b `cl-136-g5b-loc` (P447b: 𝒜_loc, complete and a.s. modes, R3); reviews applied, last verification fixes pushed;
-    re-verify and merge.
+    reviewed twice, verified on master at 1f4873c03; the last review's items are pushed (9ec6ec2b7): re-review that
+    delta, re-verify, merge.
+  - G5b `cl-136-g5b-loc` (P447b: 𝒜_loc, complete and a.s. modes, R3); reviews applied, verification fixes pushed (5bb6a1e8b);
+    re-review that delta, re-verify, merge.
   - G5 `cl-136-g5-rankfree` (P446 Thm 4.2 square, P449 T2): review CHANGES (T2.1 at the certified constant, one
     frozen-feedback driver over the rate ideal, shared iid-moment lemmas, witness strength).
   - G5 `cl-136-g5-feedback` (P446 Thms 1.1B–1.5, 2.4, square) and G9 `cl-136-betastar` (P445 β*, sharpness, schedule
