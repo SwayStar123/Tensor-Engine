@@ -1340,6 +1340,15 @@ formal/TensorEngine/Proofs/GateLevel/TwoCone.lean
 formal/TensorEngine/Proofs/GaussMoments.lean
 formal/TensorEngine/Proofs/GaussPi.lean
 formal/TensorEngine/Proofs/Gaussian.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Adaptive.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/AdaptiveKernel.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Blocks.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/GaussianSlice.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Innovations.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Marked.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Matrix.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Sandwich.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Witness.lean
 formal/TensorEngine/Proofs/Gaussian/Basic.lean
 formal/TensorEngine/Proofs/Gaussian/Defs.lean
 formal/TensorEngine/Proofs/Gelu/Cdf.lean
@@ -4055,6 +4064,7 @@ tests/test_assumption_reach.py
 tests/test_assumptions.py
 tests/test_attained_step.py
 tests/test_attend_gate.py
+tests/test_attend_init_moments.py
 tests/test_attention_block_grid.py
 tests/test_attention_coherence.py
 tests/test_attention_mask_signals.py
