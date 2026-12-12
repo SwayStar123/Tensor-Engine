@@ -52,9 +52,9 @@ def rms(out, op, xs, w, ctx):
     from .run import interpret
     from .term import Defn
     if radial := laws.radial(out):
-        from ..primitives.norm import _per_statistic
-        values = interpret(Defn(radial.square.arg, None), op, xs, w, ctx)
-        return _per_statistic(op, values, lambda t, axes: t.mean(axes, keepdim=True)).sqrt()
+        from ..primitives.norm import _centred, _per_statistic
+        values = _centred(op, xs[radial.source.index])
+        return _per_statistic(op, values.square(), lambda t, axes: t.mean(axes, keepdim=True)).sqrt()
     for t in walk(out):
         if square := structure.projection(t):
             mean = replace(square, how="mean")
