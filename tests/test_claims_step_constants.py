@@ -240,6 +240,32 @@ def test_log_normal_norm_and_fractional_continuation():
         assert activation_norm("identity", 1, k) == pytest.approx(sc.chi_mean(k), rel=1e-13)
 
 
+@pytest.mark.parametrize("r", [2.5, 3.0, 5.0])
+def test_exp_after_a_scale_or_activation_keeps_the_fourth_moment_peak(r):
+    """The lognormal moment tilts the density by p r. ReLU replaces the negative half with a constant."""
+    from tensor_engine.primitives.act import _mapped_moments
+
+    for source in (sc.Stat(r, row=sc.SCALED_ROWS),
+                   sc.Stat(r / math.sqrt(2), activation=ActivationLaw("relu", r))):
+        mean, moments = _mapped_moments("exp", source)
+        with mp.workdps(40):
+            def reference(p):
+                tilted = mp.exp(mp.mpf(p * r) ** 2 / 2)
+                return tilted if not source.activation else mp.mpf("0.5") + tilted * mp.ncdf(p * r)
+            first, second, fourth = map(reference, (1, 2, 4))
+            expected = (first / mp.sqrt(second), first, mp.sqrt(second), fourth / second ** 2)
+        assert (mean, moments["abs_mean"], moments["rms"], moments["kurt"]) == pytest.approx(
+            tuple(map(float, expected)), rel=1e-12)
+
+
+def test_gaussian_read_compares_zero_row_perturbation_not_atom_presence():
+    def signal(n):
+        return sc.Stat(1., row_atom=sc.PointMass(0.5 ** n, zero=True))
+    assert signal(64).gaussian_entry
+    assert not signal(4).gaussian_entry
+    assert not replace(signal(64), atom=sc.PointMass(0.5, zero=True)).gaussian_entry
+
+
 def test_activation_energy_is_read_at_the_effective_count():
     from types import SimpleNamespace
 

@@ -12,7 +12,7 @@ from fractions import Fraction
 
 import numpy as np
 from scipy.integrate import quad
-from scipy.special import ndtr
+from scipy.special import log_ndtr, ndtr
 
 from . import core
 from .activations import ACTIVATIONS as REGISTRY
@@ -157,6 +157,7 @@ def _energy_bracket(fn, r, rms, end):
     return (np.append(low, 0) / rms) ** 2, (np.append(high, math.sqrt(tail_ms / tail)) / rms) ** 2, mass
 
 
+NORM_TOLERANCE = 0.02
 _LOG_STEP = 0.25
 
 
@@ -195,8 +196,6 @@ def activation_norm(fn: str, r: float, k: float) -> float:
     between a/sinh(a) and a/tanh(a), a=step/4 (peak midway / on a node). Beyond the grid use
     1-L^k <= min(1,k t E energy). Analytic enclosure only; float roundoff is not certified.
     """
-    from .step_constants import ENCLOSURE_TOLERANCE
-
     if k <= 0:
         return 0.0
     if not r:
@@ -213,10 +212,75 @@ def activation_norm(fn: str, r: float, k: float) -> float:
     a = _LOG_STEP / 4
     tail = (k * left * weights[0] + weights[-1]) / math.expm1(2 * a)
     low, high = low * math.tanh(a) / a, (high + tail) * math.sinh(a) / a
-    if not (0 < high * (1 - ENCLOSURE_TOLERANCE) <= value <= low * (1 + ENCLOSURE_TOLERANCE)):
+    if not (0 < high * (1 - NORM_TOLERANCE) <= value <= low * (1 + NORM_TOLERANCE)):
         raise FirstStepRefused(f"{fn}: activation norm {scale * value:g} at {k:g} uses only enclosed in "
                                f"[{scale * low:g}, {scale * high:g}]")
     return float(scale * value)
+
+
+@functools.lru_cache(maxsize=256)
+def mapped_moments(fn: str, center: float, scale: float, inner: str, r: float):
+    """Mean, absolute, second and fourth moments of f(center + scale g(rZ)), Z standard Gaussian.
+    Bound each composite Gauss value by the midpoint's cell enclosure and the tilted tails. The signed
+    mean's absolute error is measured in units of E|f|. Bounds exclude floating-point roundoff."""
+    f, g = _gaussian(fn), _gaussian(inner)
+    p = np.array([1., 1., 2., 4.])
+    if f.gaussian is Exp and g.preserves_values:
+        # Lognormal, including a shift. Do not square a truncated first-moment estimate.
+        with np.errstate(over="ignore"):
+            values = np.exp(p * center + 0.5 * (p * scale * r) ** 2)
+        if not np.isfinite(values).all():
+            raise FirstStepRefused("non-finite lognormal moments")
+        return tuple(map(float, values))
+
+    # |Y| <= exp(a + b |Z|): exponential tilting puts the p-th moment's tail beyond p b.
+    if f.gaussian is Exp:
+        if g.lipschitz is None:
+            raise FirstStepRefused(f"no exponential moment bound for {fn} after {inner}")
+        offset, slope, _ = g.magnitude
+        a, b = center + abs(scale) * offset, abs(scale) * slope * r
+        if g.nonnegative and scale < 0:
+            a, b = center, 0.0
+    else:
+        # 1+|z| <= exp(|z|); exp itself needs rate r.
+        height, b = (1.0, r) if g.gaussian is Exp else (g.magnitude[0] + g.magnitude[1] * r, 1.0)
+        a = math.log(max(np.finfo(float).tiny, f.magnitude[0] + f.magnitude[1] * (abs(center) + abs(scale) * height)))
+    if not 0 <= b <= 10:
+        raise FirstStepRefused(f"{fn} after {inner}: fourth-moment tilt exceeds the grid budget")
+    end = 12 + 4 * b
+    n = math.ceil(end * max(2048, 1200 * b))
+    h = end / (2 * n)
+    mid = (np.arange(-n, n) + 0.5) * (2 * h)
+
+    def integral(z, width):
+        # Variation from the midpoint to either edge: input, then output and Gaussian log density.
+        v = g.numpy(r * z)
+        x = center + scale * v
+        dx = abs(scale) * (v * math.expm1(r * width) if g.gaussian is Exp
+                           else g.lipschitz * r * width + (g.program_excess if width else 0))
+        log_density = -z * z / 2 + width * (np.abs(z) + width / 2)
+        if f.gaussian is Exp:
+            # Combine the exponents before evaluation: exp(4x) alone may overflow.
+            summed = [np.exp(j * (x + dx) + log_density).sum() for j in p]
+        else:
+            y = f.numpy(x)
+            size = np.abs(y) + f.lipschitz * dx + (f.program_excess if width else 0)
+            density = np.exp(log_density)
+            summed = [density @ t for t in (y, size, size ** 2, size ** 4)]
+        return 2 * h * INV_SQRT_2PI * np.array(summed)
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        middle = integral(mid, 0)
+        shift = h * math.sqrt(3 / 5)
+        values = (8 * middle + 5 * (integral(mid - shift, 0) + integral(mid + shift, 0))) / 18
+        # The increase in the absolute majorant bounds variation in either direction, also for signed Y.
+        variation = integral(mid, h) - middle
+        variation[0] = variation[1]
+        tails = 2 * np.exp(p * a + (p * b) ** 2 / 2 + log_ndtr(p * b - end))
+        error = np.abs(values - middle) + variation + tails
+    if not (np.isfinite(values).all() and np.all(error <= NORM_TOLERANCE / 4 * values[[1, 1, 2, 3]])):
+        raise FirstStepRefused(f"{fn} after {inner}: mapped activation moment enclosure too wide")
+    return tuple(map(float, values))
 
 
 def gaussian_mean_vector(f, covariance) -> float:

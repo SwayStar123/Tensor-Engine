@@ -232,12 +232,20 @@ class Stat:
     coupled: Coupling | None = field(default=None, compare=False, repr=False)
     # Forward entry law up to scale: f(r Z) for Z standard normal. None: only the moments are carried.
     activation: constants.ActivationLaw | None = None
+    # Position groups with different marginal laws, e.g. a signal with zero padding.
+    position_parts: tuple[Stat, ...] = field(default=(), compare=False, repr=False)
 
     @property
     def gaussian_entry(self) -> bool:
         """The centred Gaussian reading (abs_mean absent) with no contrary row, atom, mean or moment facts."""
-        return (self.abs_mean is None and self.activation is None and self.atom is None and self.row_atom is None
+        # Coupling a zero-row mask of mass p to the unmasked Gaussian at equal RMS costs
+        # sqrt(2 - 2 sqrt(1-p)) in relative L2. Compare in p to avoid cancellation.
+        tol = constants.NORM_TOLERANCE
+        row = self.row_atom
+        return (self.abs_mean is None and self.activation is None and self.atom is None and not self.position_parts
+                and (row is None or (row.zero and row.mass <= tol ** 2 * (1 - tol ** 2 / 4)))
                 and self.row in (None, GAUSSIAN_ROWS) and not self.gated and not (self.along and self.along.mean)
+                and (self.uses is None or np.allclose(np.diag(self.uses.within), 1, atol=1e-12, rtol=0))
                 and math.isclose(self.kurt, 3.0, rel_tol=math.ulp(1.0)))
 
     def entry_moments(self, scale: float = 1.0) -> dict:
@@ -253,12 +261,15 @@ class Stat:
             along = replace(along, mean=-along.mean)
         return StepRule(lambda g: (g if factor == 1 else scaled(g, abs(factor)),), gradient=gradient,
                         abs_mean=out.abs_mean, kurt=out.kurt, activation=out.activation, inherit=True, structured=True,
-                        along=along, row=out.row, atom=out.atom, row_atom=out.row_atom)
+                        along=along, row=out.row, atom=out.atom, row_atom=out.row_atom, position_parts=out.position_parts)
 
     def norm(self, count, context=None):
         """An independent-entry norm; state its reading only for an actual step using it."""
         if count == 1:
             return self.abs
+        live = [part for part in self.position_parts if part.rms]
+        if len(live) == 1:
+            return live[0].norm(count * live[0].positions / self.positions, context)
         if context is not None and not self.gaussian_entry and count > 0 and self.rms:
             context.state(LAPLACE_ENERGY if self.activation else MATCHED_ENERGY)
         return gamma_root(count, self.rms, self.kurt, self.activation)
@@ -335,7 +346,8 @@ def scaled(stat: Stat, factor: float) -> Stat:
     correlations do not."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, **stat.entry_moments(factor), **atoms)
+    return replace(stat, rms=abs(factor) * stat.rms, **stat.entry_moments(factor), **atoms,
+                   position_parts=tuple(scaled(part, factor) for part in stat.position_parts))
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -420,6 +432,16 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
                   loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
     return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
+
+
+def position_moments(parts: Sequence[Stat]) -> dict:
+    """Position mixture: average raw moments, not kurtoses. Keep parts for subsequent pointwise maps."""
+    total = sum(x.positions for x in parts)
+    ms = sum(x.positions * x.rms ** 2 for x in parts) / total
+    rms = math.sqrt(ms)
+    kurt = sum(x.positions * x.kurt * (x.rms / rms) ** 4 for x in parts) / total if rms else 3.0
+    return dict(rms=rms, abs_mean=sum(x.positions * x.abs for x in parts) / total,
+                kurt=kurt, position_parts=tuple(parts))
 
 
 def _unit_diagonal(m) -> np.ndarray:
@@ -560,7 +582,8 @@ def union_mass(atoms: Sequence[PointMass]) -> float:
 LAPLACE_ENERGY = Stated(
     "first-step activation energy",
     "Independent copies of a Gaussian activation, with a Gaussian signal for a sign gain. Norm means use "
-    "Laplace quadrature (analytic bound excluding roundoff); fractional k continues the integral by L(t)^k, "
+    "Laplace quadrature (refuse above 2% relative error, excluding roundoff); zero-row masks within 2% input "
+    "RMS in L2 are neglected. Fractional k continues the integral by L(t)^k, "
     "not necessarily the norm of any random vector.")
 MATCHED_ENERGY = Stated(
     "first-step matched energy",
@@ -943,6 +966,7 @@ class StepRule:
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
     activation: constants.ActivationLaw | None = None    # its output's entry law (`Stat.activation`)
+    position_parts: tuple[Stat, ...] = ()
 
 
 @dataclass
@@ -1865,6 +1889,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
                        activation=rule.activation.scaled(factor) if rule.activation else None,
+                       position_parts=tuple(scaled(part, factor) for part in rule.position_parts),
                        abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
                        rms=None if rule.rms is None else abs(factor) * rule.rms)
         y = (abs(factor) * y[0], y[1])
@@ -1884,7 +1909,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, activation=rule.activation, **atoms))
+                            row=rule.row, activation=rule.activation, position_parts=rule.position_parts, **atoms))
     return rule, stat
 
 

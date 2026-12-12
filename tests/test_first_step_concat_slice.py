@@ -307,6 +307,39 @@ def test_feature_concat_mixes_its_parts_by_size_and_hands_each_its_coordinates()
     np.testing.assert_allclose(gb.profile, [0.0, 1.5, 1.5])
 
 
+def test_position_concat_keeps_the_live_moments_and_zeros_through_a_map():
+    from tensor_engine.constants import MOMENT_TOLERANCE
+
+    graph = Graph()
+    width = graph.dim("w", width=1)
+    a = graph.input("a", width, encoding="dense")
+    padded = graph.concat([a, a], (width,), "padded", along="positions")
+    relu = graph.act(padded, "relu")
+    ctx = SimpleNamespace(notes={})
+    step = sc_module.StepContext(ctx, 1, 1, frozenset())
+
+    def apply(t, *xs):
+        return sc_module._rule(t.producer, xs, 1., step, ctx, None, 0)[1]
+
+    z = Stat(1., positions=1)
+    empty = Stat(0., positions=1)
+    mixed = apply(padded, z, empty)
+    assert not Stat(mixed.rms, uses=mixed.uses).gaussian_entry
+    assert not mixed.gaussian_entry and mixed.activation is None
+    assert (mixed.rms, mixed.abs, mixed.kurt) == pytest.approx((1 / math.sqrt(2), z.abs / 2, 6.))
+    out = apply(relu, mixed)
+    np.testing.assert_array_equal(np.diag(out.uses.within), [2., 0.])
+    assert out.activation is None
+    assert (out.abs, out.norm(2)) == pytest.approx((z.abs / 4, z.abs / 2))
+    # E|tanh(Z)| by half-line integration; padding adds no energy.
+    tanh = apply(graph.act(padded, "tanh"), mixed)
+    assert tanh.norm(2) == pytest.approx(0.5559793157820996, rel=MOMENT_TOLERANCE)
+    transformed = apply(graph.act(a, "gelu"), z)
+    joined = apply(padded, transformed, empty)
+    assert (joined.abs, joined.kurt) == pytest.approx((transformed.abs / 2, 2 * transformed.kurt))
+    assert joined.norm(2) == pytest.approx(transformed.abs)
+
+
 def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_refused():
     """Feature parts of different mean squares differ per feature at every use (no consumer reads a law per column); a
     positions concat of several signal parts needs their cross-part use correlation, which no `Stat` carries."""

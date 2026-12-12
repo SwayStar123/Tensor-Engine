@@ -36,7 +36,7 @@ NON_GAUSSIAN_ACT = Stated(
     "A non-Gaussian input passes moments, not a Gaussian activation law. Integrate a carried activation up to "
     "scale; otherwise read homogeneous maps with sign independent of magnitude "
     "and other maps with a Gaussian matching mean and energy outside a known zero atom (unknown mean read zero). "
-    "Marginal quadrature is uncertified; use correlations and backward factors retain the Gaussian closure.")
+    "Marginal quadrature is checked excluding roundoff; use correlations and backward factors retain the Gaussian closure.")
 
 
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -544,13 +544,19 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..constants import (ActivationLaw, act_corr_map, act_derivative_abs, act_derivative_kurtosis,
-                                 act_derivative_rms, act_moment)
+        from ..constants import act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
         if ACTIVATIONS[fn].preserves_values:
             return xs[0].pass_entries()
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
+        # Mehler takes correlations, not a position covariance with a non-unit diagonal.
+        diag = np.diag(z.within)
+        if not np.allclose(diag, 1, atol=1e-12, rtol=0):
+            scales = np.sqrt(np.outer(diag, diag))
+            def correlation_matrix(m):
+                return np.clip(np.divide(m, scales, out=np.zeros_like(scales), where=scales > 0), -1, 1)
+            z = replace(z, within=correlation_matrix(z.within), across=correlation_matrix(z.across_matrix))
 
         def backward(g):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
@@ -574,13 +580,16 @@ class Act(BaseValue, ConditionalMean, Primitive):
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
         x = xs[0]
-        if x.gaussian_entry:
-            rms = math.sqrt(act_moment(fn, 2, r))
-            mean = 0.0 if activation.odd or not rms else act_moment(fn, 1, r) / rms
-            moments = ActivationLaw(fn, r).moments()
-        else:
+        if not x.gaussian_entry:
             sc.state(NON_GAUSSIAN_ACT)
-            mean, moments = _mapped_moments(fn, x)
+        mean, moments = _mapped_moments(fn, x)
+        uses = mapped_uses(z, h)
+        if x.position_parts and moments["rms"]:
+            sizes = np.concatenate([np.full(p.positions, p.rms) for p in moments["position_parts"]])
+            weights = np.outer(sizes, sizes) / np.mean(sizes ** 2)
+            uses = replace(uses, within=uses.within * weights, across=uses.across_matrix * weights,
+                           spread_within=None if uses.spread_within is None else uses.spread_within * weights ** 2,
+                           spread_across=uses.spread_across_matrix * weights ** 2)
         # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece
         # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
         # per-use factors
@@ -593,7 +602,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
                         for lo, hi in activation.zero_pieces)
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
-        return StepRule(backward, **moments, uses=mapped_uses(z, h), structured=True,
+        return StepRule(backward, **moments, uses=uses, structured=True,
                         along=_forward_along(x.along, correlation, h, mean), atom=atom, row_atom=row_atom)
 
     def limit(self, op, model, xs, layer, name):
@@ -602,20 +611,33 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
 
 def _mapped_moments(fn, x):
-    """First-step marginal closure off the Gaussian law. No composed law is attached to these moments."""
-    from ..constants import act_rms, gaussian_mean
+    """Apply the activation separately to distinct position laws before pooling their raw moments."""
+    from ..constants import ActivationLaw, act_abs, act_moment, act_rms, mapped_moments
+    from ..closed_forms import Exp
+    from ..step_constants import Stat, position_moments
 
     f = ACTIVATIONS[fn]
+    if x.position_parts:
+        parts, total = [], 0.0
+        for part in x.position_parts:
+            mean, moments = _mapped_moments(fn, part)
+            parts.append(Stat(**moments, positions=part.positions, along=Along(mean)))
+            total += part.positions * moments["rms"] * mean
+        mixture = position_moments(parts)
+        return (total / (x.positions * mixture["rms"]) if mixture["rms"] else 0.0), mixture
+    if not x.rms:
+        y = float(f.numpy(np.zeros(())))
+        return float(np.sign(y)), dict(rms=abs(y), abs_mean=abs(y), kurt=1.0 if y else 3.0)
+    if x.gaussian_entry:
+        rms = act_rms(fn, x.rms)
+        mean = 0.0 if f.odd or not rms else act_moment(fn, 1, x.rms) / rms
+        return mean, dict(rms=rms, **ActivationLaw(fn, x.rms).moments())
+
     mu = x.rms * (x.along.mean or 0.0) if x.along else 0.0
-    if x.activation and x.rms:
+    if x.activation:
         inner, r = x.activation.fn, x.activation.unit_input
         scale = x.activation.sign * x.rms / act_rms(inner, r)
-        g = ACTIVATIONS[inner]
-        breaks = [b / r for b in g.breakpoints] if r else []
-
-        def moment(h):
-            return gaussian_mean(lambda z: h(f.numpy(scale * g.numpy(r * z))),
-                                 feature=1 / min(128, max(1, r, abs(scale) * r)), breaks=breaks)
+        m1, absolute, ms, fourth = mapped_moments(fn, 0.0, scale, inner, r)
     elif f.scale == "homogeneous":
         # f(X) = |X| f(sign X). The sign bias is E X / E|X| under independence.
         p = (1 + np.clip(mu / x.abs, -1.0, 1.0)) / 2 if x.abs else 0.5
@@ -629,16 +651,15 @@ def _mapped_moments(fn, x):
         q = 1 - x.atom.mass if x.atom and x.atom.zero else 1.0
         center = mu / q if q else 0.0
         sd = math.sqrt(max(0.0, x.rms ** 2 / q - center ** 2)) if q else 0.0
-        breaks = [(b - center) / sd for b in (*f.breakpoints, 0.0)] if sd else []
-
-        def moment(h):
-            return (1 - q) * h(f.numpy(0.0)) + q * gaussian_mean(
-                lambda z: h(f.numpy(center + sd * z)), feature=1 / min(128, max(1, sd)), breaks=breaks)
-
-    ms = moment(np.square)
+        if center or f.gaussian is Exp:
+            live = mapped_moments(fn, center, sd, "identity", 1.0)
+        else:
+            live = (act_moment(fn, 1, sd), act_abs(fn, sd), act_moment(fn, 2, sd), act_moment(fn, 4, sd))
+        y = float(f.numpy(np.zeros(())))
+        m1, absolute, ms, fourth = (q * a + (1 - q) * b for a, b in zip(live, (y, abs(y), y ** 2, y ** 4)))
     rms = math.sqrt(ms)
-    return (moment(lambda y: y) / rms if rms else 0.0,
-            dict(rms=rms, abs_mean=moment(np.abs), kurt=moment(lambda y: y ** 4) / ms ** 2 if ms else 3.0))
+    return (m1 / rms if rms else 0.0,
+            dict(rms=rms, abs_mean=absolute, kurt=fourth / ms ** 2 if ms else 3.0))
 
 
 _UNDERIVED = object()
