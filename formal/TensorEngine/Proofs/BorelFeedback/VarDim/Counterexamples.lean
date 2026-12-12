@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderDrift
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderExecution
 import TensorEngine.Proofs.BorelFeedback.BaireSelector
 import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
@@ -388,15 +389,6 @@ lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :
     rw [Measure.map_snd_prod, measure_univ, one_smul] at he
     exact he.symm.trans integral_id_gaussianReal
 
-/-- The cross correction dominates a diverging active-window absolute Gaussian mean. -/
-lemma decoder76_drift (D : Decoder76) (h : GoodDecoder76 D) :
-    let P := program76 D
-    (∀ B : ℝ, Tendsto (fun j => let n := profile76 j
-        matsLaw 2 (Width n) {W | P.average .input n 1 (fun x : Row 3 × Row 4 => x.1 2) W ≤ B}) atTop (𝓝 0)) ∧
-      (∀ ε > (0 : ℝ), Tendsto (fun j => let n := profile76 j
-        matsLaw 2 (Width n) {W | ε ≤
-          |P.average .input n 1 (fun x : Row 3 × Row 4 => Real.tanh (x.1 2)) W - 1|}) atTop (𝓝 0)) := by
-  sorry
 
 /-- CE 7.6: feedback can hide the opposite read in moment scalars although it is absent from the G-only graph. -/
 theorem vardim_counterexample_76 :
