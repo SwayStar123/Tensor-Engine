@@ -3,6 +3,7 @@
    (conditional Chebyshev for Σ D_i² (ζ_i² − 1)), the quadratic minimum, and the unit-vector fourth moment. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
+import TensorEngine.Proofs.Programs.Rate.Envelope
 import TensorEngine.Soundness.Rates
 import TensorEngine.Soundness.Vec
 
@@ -30,19 +31,32 @@ private lemma cvP_prod_snd {X : ∀ n, (Fin n → ℝ) → ℝ} {c : ℝ} (h : C
   h.transport (fun _ => measurable_snd) fun n => by
     rw [Measure.map_snd_prod, measure_univ, one_smul]
 
-/-- Rows supplied by a fresh standard Gaussian, with parameters from the past. -/
-theorem lln_paramProd {Ψ : ℝ → ℝ → ℝ} {a : ℝ} (hΨ : LocReg (fun θ (x : Fin 1 → ℝ) => Ψ θ (x 0)) a)
-    {θ : ∀ n, Ω n → ℝ} (hθ : CvP μ θ a) :
+/-- An L² Lipschitz bound suffices for random vector parameters and fresh Gaussian samples. -/
+theorem lln_paramProd {r : ℕ} (Ψ : (Fin r → ℝ) → ℝ → ℝ) (θs : Fin r → ℝ) (K : ℝ → ℝ)
+    (hΨ : MemLp (Ψ θs) 2 (gaussianReal 0 1)) (hK : MemLp K 2 (gaussianReal 0 1))
+    (hlip : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ ‖θ - θs‖ * K x)
+    {θ : ∀ n, Ω n → Fin r → ℝ} (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (θs a)) :
     CvP (fun n => (μ n).prod (stdG (Fin n))) (fun n p => (∑ i, Ψ (θ n p.1) (p.2 i)) / n)
-      (∫ x, Ψ a x ∂(gaussianReal 0 1)) := by
-  have mp := measurePreserving_funUnique (gaussianReal 0 1) (Fin 1)
-  have he : (∫ x, Ψ a (x 0) ∂Programs.stdPi 1) = ∫ x, Ψ a x ∂gaussianReal 0 1 := mp.integral_comp' (Ψ a)
-  refine CvP.congr_lim he
-    (lln_param_reg_of_rows (μ := fun n => (μ n).prod (stdG (Fin n))) hΨ (fun _ p i _ => p.2 i) ?_ (fun n p => θ n p.1) ?_)
-  · intro g hg
-    exact cvP_prod_snd μ (X := fun n z => (∑ i, g (fun _ => z i)) / n)
-      ((CvP.pi_mean _ (hg.comp_measurePreserving mp.symm)).congr_lim (mp.symm.integral_comp' g))
-  · simpa only [CvP, Real.norm_eq_abs] using cvP_prod_fst μ hθ
+      (∫ x, Ψ θs x ∂(gaussianReal 0 1)) := by
+  let ν := fun n => (μ n).prod (stdG (Fin n))
+  have hs : ∀ a, CvP ν (fun n p => θ n p.1 a) (θs a) :=
+    fun a => cvP_prod_fst μ (X := fun n ω => θ n ω a) (hθ a)
+  have avg {g : ℝ → ℝ} (hg : MemLp g 2 (gaussianReal 0 1)) :
+      CvP ν (fun n p => (∑ i, g (p.2 i)) / n) (∫ x, g x ∂gaussianReal 0 1) :=
+    cvP_prod_snd μ (X := fun n z => (∑ i, g (z i)) / n) (CvP.pi_mean _ hg)
+  let a := fun j : ℕ => 1 / ((j : ℝ) + 1)
+  have hd : Tendsto (fun j => a j * ∫ x, |K x| ∂gaussianReal 0 1) atTop (𝓝 0) := by
+    simpa only [a, zero_mul] using tendsto_one_div_add_atTop_nhds_zero_nat.mul_const (∫ x, |K x| ∂gaussianReal 0 1)
+  refine Rate.lln_envelope Rate.rateIdeal_probRate (μ := ν) (F := Ψ) (θ₀ := θs)
+    (D := fun j x => a j * |K x|) ?_ hd (fun _ p => p.2) (fun n p => θ n p.1) (avg hΨ) ?_
+    (fun _ hδ => tendsto_norm_of_cvP hs hδ)
+  · intro j t x ht
+    exact (hlip t x (ht.trans (inv_succ_le_one j))).trans
+      ((mul_le_mul_of_nonneg_left (le_abs_self _) (norm_nonneg _)).trans
+        (mul_le_mul_of_nonneg_right ht (abs_nonneg _)))
+  · intro j
+    rw [← integral_const_mul]
+    exact avg (g := fun x => a j * |K x|) (hK.abs.const_mul (a j))
 
 /-! ### Weighted χ² -/
 
