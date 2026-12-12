@@ -451,6 +451,26 @@ open VardimReal VardimReal.BorelTails in
 """,
 )
 
+VARDIM_BOREL_TWO_SCALE = Claim(
+    name="vardim_borel_two_scale",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For moment-free polynomially bounded Borel programs with transposes, one pair of constants K, c "
+        "on each balanced box bounds the moving-centre deviation tail by K exp(-c min(m t², (m t)^β)) "
+        "for every 0 < t <= 1, with m the minimum width and β the depth exponent. No joint optimality claim."
+    ),
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+    (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+    (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R : ℝ) (_hR : 1 ≤ R),
+  ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ box R, ∀ t : ℝ, 0 < t → t ≤ 1 →
+    BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) t ≤
+      ENNReal.ofReal (K * Real.exp (-(c * twoScale (BorelTails.exponent P.D q b) (minDim n) t)))
+""",
+)
+
 VARDIM_BOREL_STRETCHED_BALANCED = Claim(
     name="vardim_borel_stretched_balanced",
     used_by="No rule consumes this claim",
@@ -635,6 +655,7 @@ CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDI
           VARDIM_BOREL_ACTUAL_TAIL_IFF,
           VARDIM_BOREL_DISTINCT_PROFILES_BOX,
           VARDIM_BOREL_DISTINCT_RATIO_AS,
+          VARDIM_BOREL_TWO_SCALE,
           VARDIM_BOREL_STRETCHED_BALANCED,
           VARDIM_BOREL_STRETCHED_FORWARD,
           VARDIM_BOREL_CONTROLLED_LOG_RATE,

@@ -244,6 +244,17 @@ def vardim_borel_distinct_ratio_as_identity : Prop :=
       (_hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
 
+/-- For moment-free polynomially bounded Borel programs with transposes, one pair of constants K, c on each balanced box bounds the moving-centre deviation tail by K exp(-c min(m t², (m t)^β)) for every 0 < t <= 1, with m the minimum width and β the depth exponent. No joint optimality claim.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_two_scale_identity : Prop :=
+  open VardimReal VardimReal.BorelTails in
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
+      (P : BorelTails.Observable C) (q b : ℝ) (_hq : 1 ≤ q) (_hb : 0 ≤ b)
+      (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R : ℝ) (_hR : 1 ≤ R),
+    ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ box R, ∀ t : ℝ, 0 < t → t ≤ 1 →
+      BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) t ≤
+        ENNReal.ofReal (K * Real.exp (-(c * twoScale (BorelTails.exponent P.D q b) (minDim n) t)))
+
 /-- For polynomially bounded Borel gates and tests at fixed positive tolerance, the moving-centre deviation on balanced boxes has a stretched exponential tail with the beta-star depth exponent. Transposes are allowed; moment feedback is not.
     Used by: No rule consumes this claim. -/
 def vardim_borel_stretched_balanced_identity : Prop :=

@@ -27,6 +27,7 @@ namespace TensorEngine
 #print axioms vardim_borel_actual_tail_iff_identity_holds
 #print axioms vardim_borel_distinct_profiles_box_identity_holds
 #print axioms vardim_borel_distinct_ratio_as_identity_holds
+#print axioms vardim_borel_two_scale_identity_holds
 #print axioms vardim_borel_stretched_balanced_identity_holds
 #print axioms vardim_borel_stretched_forward_identity_holds
 #print axioms vardim_borel_controlled_log_rate_identity_holds
