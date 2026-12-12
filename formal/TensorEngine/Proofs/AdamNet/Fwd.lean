@@ -53,6 +53,10 @@ structure FNet (Tag Mat Vec : Type) [Fintype Tag] where
   vlr : Vec → ℝ
   veps : Vec → ℝ
 
+/-- Every learning rate scaled by η. -/
+def FNet.scaleLr {Tag Mat Vec : Type} [Fintype Tag] (F : FNet Tag Mat Vec) (η : ℝ) : FNet Tag Mat Vec :=
+  { F with mlr := fun k => η * F.mlr k, vlr := fun v => η * F.vlr v }
+
 /-- A term c(m_ms) ⟨l, r⟩_n of a moment adjoint: the adjoint of moment b. -/
 structure MomTerm (G Tag Vec : Type) where
   b : Tag
@@ -75,6 +79,13 @@ def toRE (f : Tag → G) : FE Tag Vec → RE G Vec
   | scl σ _ ms e => .scl σ (f ∘ ms) (e.toRE f)
   | lip g _ e => .lip g (e.toRE f)
   | vmul v e => .vmul v (e.toRE f)
+
+lemma toRE_sum_vec2 (f : Tag → G) (a b : FE Tag Vec) :
+    (sum ![a, b]).toRE f = RE.sum ![a.toRE f, b.toRE f] := by
+  simp only [toRE]
+  congr 1
+  funext i
+  fin_cases i <;> rfl
 
 variable [DecidableEq Tag] [DecidableEq Vec] (f : Tag → G)
 

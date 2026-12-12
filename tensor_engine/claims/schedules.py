@@ -393,7 +393,7 @@ GRADIENT_NOISE_SCALE = Claim(
 WEIGHT_DECAY_EQUILIBRIUM = Claim(
     name="weight_decay_equilibrium",
     bounds=Bounds.EXACT,
-    used_by=("calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, "
+    used_by=("calculus.Optimizer.weight_decay (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
              "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it; "
