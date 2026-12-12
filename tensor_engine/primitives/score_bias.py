@@ -11,11 +11,11 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
+from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import (first_order, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
-                   suffix_axes)
+from .base import (first_order, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
 from .bias import AddedParameter
 
 
@@ -35,12 +35,22 @@ class ScoreBias(AddedParameter):
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
+    def defn(self, op):
+        from .. import torch_ops
+        index = op.attrs["index_table"]
+        query, key = term.P, term.Label("k", term.KEY)
+        features = term.features(op.inputs[0].dims)
+        scores = term.Input((term.B, query, key, *features), 0)
+        rows, *dims = op.param.out_dims
+        row = term.feature(rows, "#row")
+        suffix = features[len(features) - len(dims):]
+        table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
+        selected = term.pred(("=", row, ("table", index, query, key)))
+        bias = term.ein((query, key, *suffix), selected, table, grads=(None, "weight gradient"))
+        return term.Defn(term.co("add", scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
+
     def keeps_entries(self, op):
         return False
-
-    def axis_links(self, op):
-        dims = param_axes(op, "out_dims")[1:]           # stored (rows, *dims), dims a suffix of x's
-        return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims)
 
     def index_map(self, op):
         return IndexMap((Map(),), None)          # a (query, key) table row by relative position
@@ -106,10 +116,6 @@ class ScoreBias(AddedParameter):
         # read counts; RMS(b) is its norm (its stored axes all written: one column, `param_geometry.ParamNorm`)
         rows = extent(ctx, op.param.out_dims[:1]) ** 0.5
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + rows * weight, weight=rows)
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.indexed_bias(xs[0], w, op.attrs["index_table"])
 
     # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
 

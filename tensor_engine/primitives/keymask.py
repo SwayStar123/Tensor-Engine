@@ -38,6 +38,7 @@ from .. import provenance, rules, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
+from ..defn import term
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
@@ -45,7 +46,7 @@ from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, visible_keys, same_axes)
+                   key_position_count, own_first, visible_counts, visible_keys)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -108,6 +109,24 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
     return capped
 
 
+def _selected(op, scores, key, count, block):
+    """A detached selection on a prefix of the scores' features, expanded over complete groups of keys."""
+    query = scores.labels[1]
+    group = key if block is None else term.Label("group", term.KEY, extent=("floordiv", key, block))
+    prefix = scores.labels[3:3 + len(op.inputs[1].dims)]
+    labels = (term.B, query, group, *prefix)
+    selector = term.Input(labels, 1)
+    k = count.size if isinstance(count, Dim) else ONE
+    chosen = term.Sel(labels, selector, group, k, count, finite=True)
+    if block is None:
+        return chosen
+    slot = term.Label("slot", term.KEY, extent=block)
+    complete = term.Label("complete", term.KEY)
+    repeated = term.move((term.B, query, group, slot, *prefix), term.Bc(slot, block), chosen)
+    flat = term.move((term.B, query, complete, *prefix), term.Radix((group, slot), (complete,), ("infer",)), repeated)
+    return term.move((term.B, query, key, *prefix), term.Aff(complete, key, hi=("mod", key, block)), flat)
+
+
 class Keymask(Primitive):
     kind = "keymask"
     sums_operands = False
@@ -115,6 +134,28 @@ class Keymask(Primitive):
     gradient_order = first_order
     carries_copies = True                   # one mask per position pair for every slice of the dims
     first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
+
+    def defn(self, op):
+        query = term.position(op.attrs["queries"])
+        key = term.Label("k", term.KEY, count=op.attrs["keys"])
+        scores = term.Input((term.B, query, key, *term.features(op.output.dims)), 0)
+        mode, count, block = (op.attrs[k] for k in ("mode", "count", "block"))
+        if mode == "window":
+            visible = term.Pred((query, key), ("and", ("<=", key, query), ("<", query, ("add", key, count))))
+        elif mode == "blocks":
+            visible = term.Pred((query, key), ("<", key, ("floordiv", query, block)))
+        else:
+            visible = _selected(op, scores, key, count, block)
+        out = term.Co(scores.labels, "where", (visible, scores, term.Const((), float("-inf"))))
+
+        def execute(xs, w, ctx):
+            n = ctx.size(count) if isinstance(count, Dim) else count
+            r = ctx.size(block) if block is not None else None
+            x = xs[0].movedim((1, 2), (-2, -1))
+            selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
+            return keymask(x, mode, n, r, selector).movedim((-2, -1), (1, 2))
+
+        return term.Defn(out, execute)
 
     def keeps_entries(self, op):
         return False        # a masked score is replaced by -inf, not kept (a fixed mask table)
@@ -133,13 +174,6 @@ class Keymask(Primitive):
         # sends no gradient (`backward_zero`)
         scores = Map(unsure=not shows_every_row(op))
         return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
-
-    def axis_links(self, op):
-        links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
-        for i, t in enumerate(op.inputs[1:], 1):
-            for k in range(len(t.dims)):
-                links[k].append(("in", i, k))
-        return links
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
@@ -334,15 +368,6 @@ class Keymask(Primitive):
         return c.where(shown, float("-inf"))
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        count = op.attrs["count"]
-        if isinstance(count, Dim):
-            count = ctx.size(count)
-        block = ctx.size(op.attrs["block"]) if op.attrs["block"] is not None else None
-        scores = xs[0].movedim((1, 2), (-2, -1))
-        selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
-        return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
-
     def predict(self, op, xs, ctx):
         # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
         count = op.attrs["count"]
