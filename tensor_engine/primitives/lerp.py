@@ -17,7 +17,7 @@ def _expression(a, b, w):
 
 class Lerp(Primitive):
     kind = "lerp"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
     claims = rule_set.claims()
     builders = ("lerp",)
 

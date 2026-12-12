@@ -40,7 +40,7 @@ def _expression(x, law, per_example):
 
 class Dropout(Primitive):
     kind = "dropout"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(masked, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
 
     builders = ("dropout",)

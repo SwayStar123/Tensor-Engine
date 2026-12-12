@@ -84,7 +84,7 @@ class PositionReduce(Primitive):
         return (reduction_sum(op, d, self.assumes),)
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.POSITION))
+    rule_set, assumes = exponents.declare(kind, exponents.reduced(term.POSITION))
 
     def dependence(self, op):
         return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent

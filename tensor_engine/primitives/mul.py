@@ -14,7 +14,7 @@ def _expression(a, b):
 
 class Mul(Primitive):
     kind = "mul"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("mul"))
+    rule_set, assumes = exponents.declare(kind, exponents.binary("mul"))
     claims = rule_set.claims()
     builders = ("mul",)
 

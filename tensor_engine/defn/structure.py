@@ -16,11 +16,15 @@ def _is(t, *fns):
     return isinstance(t, Co) and t.fn in fns
 
 
-def activation(out):
-    if isinstance(out, Co) and len(out.args) == 1 and isinstance(out.args[0], Input):
-        if out.fn.partition("@")[0] in ACTIVATIONS:
-            return ACTIVATIONS[out.fn]
+def function(out):
+    if isinstance(out, Co) and len(out.args) == 1 and out.fn.partition("@")[0] in ACTIVATIONS:
+        return ACTIVATIONS[out.fn]
     return None
+
+
+def activation(out):
+    fn = function(out)
+    return fn if fn is not None and isinstance(out.args[0], Input) else None
 
 
 def shift(out):
@@ -281,6 +285,11 @@ def roles(out):
         # A logit shift indexes separate maps on the kept axes; a pure shift only writes.
         normalized = any(contractions.normalized(t) for t in ports)
         return tuple("out" if added and (not normalized or l.sort == ENTRIES) else "diag" for l in w.labels)
+    return contraction_roles(mat, w)
+
+
+def contraction_roles(mat, w):
+    """Use the immediate operand labels; a producer can have its own, unrelated parameter."""
     read = {l for a in mat.args if w not in walk(a) for l in a.labels}
     return tuple("in" if l not in mat.labels else "diag" if l in read or slot and slot[0] == "group_dims"
                  else "out" for l, slot in zip(w.labels, w.slots))

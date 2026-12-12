@@ -15,7 +15,7 @@ def _expression(x):
 
 class Zero(Primitive):
     kind = "zero"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.zero())
+    rule_set, assumes = exponents.declare(kind, exponents.zero())
     builders = ("zero",)
 
     def defn(self, op):

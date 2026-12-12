@@ -104,6 +104,15 @@ def _repeated():
     return graph, (x, y), t.Input((t.B, t.P, i, j), 0)
 
 
+def test_a_scalar_contraction_has_one_output_but_must_read_the_entire_input_side():
+    graph, inputs, a = _repeated()
+    w = t.Param(a.labels[2:], (("in_dims", 0), ("in_dims", 1)))
+    score = graph.define(t.Defn(t.ein((t.B, t.P), a, w)), inputs, "score")
+    assert score.dims == () and score.producer.param.in_dims == inputs[0].dims
+    with pytest.raises(DerivationError, match="matrix action"):
+        graph.define(t.Defn(t.ein(a.labels[:-1], a, w)), inputs, "partial")
+
+
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
 def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op):
     graph, inputs, a = _repeated()
@@ -331,6 +340,43 @@ def test_a_scaled_reduction_binds_the_requested_factor(monkeypatch):
         graph.define(t.Defn(t.co("mul", a, t.Fac())), [x], "fixed", factor=-d.size)
 
 
+def test_premises_are_instantiated_on_the_same_checked_axes_as_the_rule(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph, (x, y), _ = _repeated()
+    z = graph.mix(x, y, x.dims[0], "mix")
+    p, op = of(z.producer), z.producer
+    assert p.own_stated(op)
+    out = p.defn(op).out
+    contraction, factor = out.args
+    w, v = contraction.args
+    swapped = replace(v, labels=(*v.labels[:-2], v.labels[-1], v.labels[-2]))
+    wrong = replace(out, args=(replace(contraction, args=(w, swapped)), factor))
+    monkeypatch.setattr(p, "defn", lambda op: t.Defn(wrong))
+    with pytest.raises(DerivationError):
+        p.own_stated(op)
+    with pytest.raises(DerivationError):
+        p.post_solve_premises(op, None, {})
+
+
+def test_an_extra_slot_must_share_the_normalizing_shift(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph = Graph()
+    d = graph.dim("h", base_size=3)
+    x = graph.input("scores", d, encoding="dense")
+    op = graph.sink_softmax(x, "weights").producer
+    p = of(op)
+    assert p.own_stated(op)
+    out = p.defn(op).out
+    numerator, total = out.args
+    denominator, extra = total.args
+    wrong = replace(out, args=(numerator, replace(total, args=(denominator, replace(extra, args=(numerator,))))))
+    monkeypatch.setattr(p, "defn", lambda op: t.Defn(wrong))
+    with pytest.raises(DerivationError):
+        p.own_stated(op)
+
+
 def test_a_ray_does_not_discharge_the_global_selection_boundary():
     from fractions import Fraction
     from tensor_engine.primitives import of
@@ -358,3 +404,20 @@ def test_an_id_window_must_not_erase_a_growing_fan():
     growing = graph.conv(x, hidden, graph.dim("taps", length=1), "growing").producer
     with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
         of(growing)._rules(growing)
+
+
+def test_a_join_preserves_its_new_feature_and_sums_the_peers_cotangent():
+    from tensor_engine import derive
+    from tensor_engine.primitives import of
+    length = Mono.of(seq=1)
+    g = Graph(seq=length, positions=length)
+    d, both = g.dim("d", width=1), g.dim("both", width=1)
+    x = g.linear(g.input("data", g.dim("in"), encoding="dense"), d, "x")
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    joined = g.concat([x, first], (both,), "joined")
+    assert joined.physical_layout == ("batch", length, both)
+    g.loss(g.linear(joined, g.dim("out"), "read"), MSE)
+    scales = derive(g)
+    assert scales.grad["first"] == scales.grad["joined"] + length
+    total, = of(joined.producer).accumulations(joined.producer, scales)
+    assert not total.forward and total.length == total.gain == length

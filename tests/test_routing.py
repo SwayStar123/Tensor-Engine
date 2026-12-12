@@ -2863,11 +2863,13 @@ def test_aligned_routed_product_is_stated_where_the_product_is_read():
 def _route_reading(monkeypatch, held) -> None:
     """Patch `Route`'s change at the selection held to ``held`` (the flip term kept)."""
     from tensor_engine import rulelang
-    from tensor_engine.defn import selection
+    from tensor_engine.defn import rules as exponents, selection
     from tensor_engine.primitives.route import Route
-    monkeypatch.setattr(Route, "rule_set", rulelang.RuleSet(
-        "route", forward=selection.FORWARD, delta=rulelang.Cat(rulelang.Sum(held, selection.K), selection.FLIP),
-        backward=(selection.D_SCORES, selection.D_VALUES), ranks=0))
+    original = selection.selected
+    change = rulelang.Cat(rulelang.Sum(held, selection.K), selection.FLIP)
+    monkeypatch.setattr(selection, "selected", lambda s, v: replace(original(s, v), change=change))
+    exported, _ = exponents.declare(Route.kind, exponents.summary(selection.selected, 2))
+    monkeypatch.setattr(Route, "rule_set", exported)
 
 
 def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch):
