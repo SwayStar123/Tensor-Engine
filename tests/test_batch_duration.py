@@ -277,7 +277,8 @@ def test_expert_exposure_reaches_moments_steps_clocks_and_decay():
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(Mono.of(tokens=-1), h)
     data = _clock_data(Elementwise(), MemoryClass.SLOW, clocks)
-    declared = replace(ROUTED, stationary_mean_response=Mono(), integrated_covariance=-h, duration_exponent=None)
+    declared = replace(scale, stationary_mean_response=Mono(), integrated_covariance=-h,
+                       axis_ranges=ROUTED.axis_ranges, mean_noise_ratio=0.5)
     for exposure, lr, decay, first in (
         (Exposure(), Mono.of(batch=2, tokens="-3/2"), Mono.of(batch=-1, tokens="1/2"), Mono.of(tokens=-1)),
         (expert, Mono.of(batch=2, tokens="-3/2", experts="-1/2"), Mono.of(batch=-1, tokens="1/2", experts="1/2"),
@@ -286,8 +287,13 @@ def test_expert_exposure_reaches_moments_steps_clocks_and_decay():
         heavy = schedule(Identity(), ROUTED, exposure=exposure)
         assert (heavy.lr, heavy.weight_decay, heavy.weight_decay_decoupled) == (lr, decay, h)
         assert heavy.steps == Mono.of(batch=-1, tokens=1)
-        custom = schedule(data, declared, exposure=exposure)
+        custom = schedule(data, declared, exposure=exposure, zero_init=True)
         assert (custom.one_minus_beta1, custom.one_minus_beta2) == (first, h)
+        if exposure == expert:
+            for point in EXPERT_POINTS:
+                # sigma / sqrt(B) at the expert's data, rounded only once.
+                assert custom.eps.value(point) == _at_expert_data(Mono.of(batch="1/2", tokens="-1/2"), point)
+                assert custom.one_minus_beta1.value(point) == _at_expert_data(clocks.first, point)
 
 
 def test_declared_clocks_pass_through_and_lr_matches_declared_response():

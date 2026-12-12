@@ -3730,8 +3730,8 @@ def _warning_without_core(entry):
             while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
                 caller = caller.f_back
             warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
-                "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
-                "(see Derivation.stated); build it from a clone with `python tools/build_core.py` (README, Install)",
+                f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts are refused; "
+                "fallback coefficients may differ (see Derivation.stated). Build with `python tools/build_core.py`.",
                 CoreUnavailableWarning,
                 caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
         token = _deriving.set(True)

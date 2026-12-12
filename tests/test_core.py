@@ -69,12 +69,15 @@ def test_answers_agree_with_exponents(x, y):
     assert total.le(x + y) and (x + y).le(total)
 
 
-def test_exposure_substitutes_both_units_in_an_envelope():
-    x = Mono.of(batch=1).min(Mono.of(tokens="1/2")).max(Mono.of(width=1))
-    seen = Exposure(Mono.from_dict({"ä %": -1})).seen(x)
-    for batch, tokens, width in ((2, 5, 0), (4, 4, 0), (2, 4, 3)):
-        ray = {"batch": batch, "tokens": tokens, "width": width, "ä %": 1}
-        assert seen.at(ray) == x.at(dict(ray, batch=batch - 1, tokens=tokens - 1))
+def test_product_comparisons_at_large_exact_endpoints():
+    n = 4 * 10 ** 6
+    delta = Fraction(1, 10 ** 55)
+    for k in (-1, 0, 1):
+        assert core.sign_of_product([(Fraction(1, 1 << n), Fraction(1)),
+                                     (Fraction(np.int64(2)), n + k * delta)]) == k
+    assert core.sign_of_product([(Fraction(3 ** 2001), Fraction(1, 2001)), (Fraction(3), Fraction(-1))]) == 0
+    assert core.sign_of_product([(Fraction(3 ** 2003), Fraction(2001, 2003)),
+                                 (Fraction(3 ** 2001), Fraction(-1))]) == 0
 
 
 def test_axis_names_round_trip():
@@ -174,13 +177,6 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.le(x, y)
         core.witness(y, x)
         core.scale_max(x, y)
-    # Near the operand limit, compare (a^3 + k)^(2/3) with a^2.
-    a = (1 << 1364) + 1
-    power = Fraction(np.int64(2), np.int64(3))
-    for k in (0, -1):
-        left, right = (a ** 3 + k) ** 2, a ** 6
-        assert core.sign_of_product([(Fraction(a ** 3 + k), power),
-                                     (Fraction(a ** 2), Fraction(-1))]) == (left > right) - (left < right)
     b, d, u, v = (Fraction(1, 2 ** k - 1) for k in (4095, 4094, 4093, 4091))
     original = Mono.of(batch=b, tokens=d, experts=u)
     shifted = core.unit_shift(original, Mono.of(experts=-v))

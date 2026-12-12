@@ -26,17 +26,18 @@ from pathlib import Path
 
 from .assumptions import Stated, Structure
 from .errors import DerivationError
-from .exponents import Mono, Scale, _exact, normal, representation
+from .exponents import Mono, Scale, _exact, is_mono, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
     sys.platform, "libtecore.so")
 
 NOT_BUILT = "in the verified core, which is not built"
 UNAVAILABLE = Stated("verified core unavailable",
-                     "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
-                     "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
+                     "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
+                     "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
 class CoreError(Exception):
@@ -142,9 +143,6 @@ def _unname(token: str) -> str:
 
 
 def _integer(n: int) -> str:
-    """Hex for large operands, independent of Python's decimal digit limit."""
-    if n.bit_length() <= 2048:
-        return str(n)
     return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
 
 
@@ -191,14 +189,13 @@ def _ray(answer: str) -> tuple | None:
     return None if answer == "none" else read_mono(iter(answer.split()))._powers
 
 
-_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode, "unit-shift": decode}
+_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 
 
 @lru_cache(maxsize=1 << 16)
 def _reply(op: str, fx, fy) -> str:
     """Scale op reply before normalisation; a refusal raises and is not cached."""
-    first = _mono(fx) if op == "unit-shift" else encode(fx)
-    return ask(f"{op} {first} {encode(fy)}")
+    return ask(f"{op} {encode(fx)} {encode(fy)}")
 
 
 _cached = _exact(_reply)        # representations hashed as raw values, also inside swept blocks
@@ -225,7 +222,7 @@ def sign_of_product(terms: Iterable[tuple[Fraction, Fraction]]) -> int:
     """Sign of prod r^q - 1 for positive r (`signLog_sound`); DerivationError without the core.
     ValueError if undecided, past 256 terms or with a cleared exponent of more than 4097 bits."""
     if not available():
-        raise DerivationError(f"cannot compare products: {UNAVAILABLE.name}")
+        raise DerivationError(REQUIRED)
     try:
         return _sign_reply(tuple(n for r, q in terms for x in (r, q) for n in _parts(x)))
     except CoreError as error:
@@ -269,11 +266,17 @@ def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
 
 
-def unit_shift(x: Scale, e: Mono) -> Scale:
-    """Read batch and tokens in units of ``e`` (`Proofs/Core/TimeUnits.lean`: `sval_unitShift`)."""
+def unit_shift(x: Mono, e: Mono) -> Mono:
+    """A shrinking exposure can revive terms dropped from a normalized envelope. Shift only monomials."""
+    if not is_mono(x) or not is_mono(e):
+        raise TypeError("changing data units requires monomials")
+    if e == Mono():
+        return x
     if not available():
-        raise DerivationError(f"cannot change data units: {UNAVAILABLE.name}")
-    return _answer("unit-shift", e, representation(x))
+        raise DerivationError(REQUIRED)
+    answer = ask(f"unit-shift {_mono(e)} 1 1 {_mono(x)}")
+    ((shifted,),) = read_groups(iter(answer.split()))
+    return shifted
 
 
 @lru_cache(maxsize=None)

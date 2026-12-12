@@ -58,10 +58,10 @@ def _sign(reply: str | None):
         return core.sign_of_product([])
 
 
-def _shift(built: bool):
+def _shift(built: bool, x=Mono()):
     lib = object() if built else None
     with mock.patch.object(core, "_LIB", lib), mock.patch.object(core, "ask", return_value="1 1 0"):
-        return core.unit_shift(Mono(), Mono.of(experts=-1))
+        return core.unit_shift(x, Mono.of(experts=-1))
 
 
 def _rounded(reply: str):
@@ -90,7 +90,9 @@ PLANTS = {
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
-    "tensor_engine.core:unit_shift": Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),
+    "tensor_engine.core:unit_shift": (
+        Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),
+        Plant(lambda: _shift(True, Mono.of(batch=1).min(Mono.of(tokens=1))), lambda: _shift(True), raises=TypeError)),
     "tensor_engine.core:sign_of_product": (
         Plant(lambda: _sign(None), lambda: _sign("ok 0"), raises=DerivationError),
         Plant(lambda: _sign("error undecided"), lambda: _sign("ok 0"), raises=ValueError)),

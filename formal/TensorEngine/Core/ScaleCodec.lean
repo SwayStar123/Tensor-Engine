@@ -40,8 +40,7 @@ def mono : Parser Exp := do
 def scale : Parser Scale := boundedList (boundedList mono)
 
 private def showInt (n : Int) : String :=
-  if n.natAbs.log2 < 2048 then toString n
-  else (if n < 0 then "-0x" else "0x") ++ (String.ofList (Nat.toDigits 16 n.natAbs)).toUpper
+  (if n < 0 then "-0x" else "0x") ++ (String.ofList (Nat.toDigits 16 n.natAbs)).toUpper
 
 def showMono (m : Exp) : String :=
   " ".intercalate (toString m.length :: m.flatMap fun (a, q) => [escape a, showInt q.num, showInt q.den])

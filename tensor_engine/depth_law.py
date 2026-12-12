@@ -181,8 +181,8 @@ def _transfer(coherence: RunCoherence, base_depth: int, target_depth: int, e_ind
     s = None if shift is None else ((1 + (target_depth - 1) * coherence.rho * shift)
                                     / (1 + (base_depth - 1) * coherence.rho))
 
-    def tie(m: Fraction) -> bool | None:
-        return None if s is None else sign_of_product([(r, e_ind), (s, e_coh - e_ind), (m, Fraction(-1))]) == 0
+    def compare(m: Fraction) -> int | None:
+        return None if s is None else sign_of_product([(r, e_ind), (s, e_coh - e_ind), (m, Fraction(-1))])
 
     def log_sum(a: Arithmetic, depth: int, drift: Fraction) -> Interval:
         if depth == 1:
@@ -192,7 +192,7 @@ def _transfer(coherence: RunCoherence, base_depth: int, target_depth: int, e_ind
     def log(a: Arithmetic) -> Interval:
         sums = a.sub(log_sum(a, target_depth, coherence.drift), log_sum(a, base_depth, Fraction(0)))
         return a.add(a.mul(a.value(e_ind), a.ln(r)), a.mul(a.value(e_coh - e_ind), sums))
-    return rounded(log, tie)
+    return rounded(log, compare)
 
 
 def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coherence: RunCoherence | None = None,
